@@ -11,18 +11,26 @@ import {
   appName,
   type Credentials,
   type PullReport,
+  type ReviewBudget,
+  type ReviewLength,
   type ReviewModel,
+  reviewBudget,
   validateCredentials,
 } from "./contracts";
 import type { FilePatch } from "./file-change";
-import { connectionPrompt, type ReviewTool, reviewPrompt } from "./prompts";
-import type { PullDetails } from "./pull-details";
-import { parsePullReport, reviewEvidence } from "./pull-report";
+import {
+  connectionPrompt,
+  type ReviewTool,
+  reviewCorrection,
+  reviewPrompt,
+} from "./prompts";
+import { parsePullReport, ReviewFormatError } from "./pull-report";
 import type {
   CommentDraft,
   CommentTarget,
   RiskAssessment,
 } from "./pull-requests";
+import type { PullEvidence } from "./pull-synthesis";
 
 const mockDiff = defineTool("get_pr_diff", {
   description: "Return a fixed demonstration diff, not a real repository.",
@@ -86,21 +94,24 @@ export class CopilotService implements AnalysisEngine {
       tool: mockDiff,
       ...connectionPrompt,
       onText,
+      result: () => undefined,
     });
   }
 
   async summarisePull(
     input: Credentials,
-    details: PullDetails,
+    evidence: PullEvidence,
     signal: AbortSignal,
     model?: string,
+    length?: ReviewLength,
   ): Promise<PullReport> {
     return this.assess(input, signal, {
       model,
       name: "get_pr_evidence",
+      budget: reviewBudget(evidence.scope, length),
       description:
-        "Read the selected pull request's title, description, commit messages and changed file names. No diff or source code.",
-      evidence: reviewEvidence(details),
+        "Read the selected PR's stated intent, changed code and file assessments, or grounded assessments of groups of changes for larger PRs.",
+      evidence,
     });
   }
 
@@ -109,10 +120,12 @@ export class CopilotService implements AnalysisEngine {
     change: FilePatch,
     signal: AbortSignal,
     model?: string,
+    length?: ReviewLength,
   ): Promise<PullReport> {
     return this.assess(input, signal, {
       model,
       name: "get_file_diff",
+      budget: reviewBudget("file", length),
       description:
         "Read only the displayed diff and path information for the selected file.",
       evidence: {
@@ -131,6 +144,7 @@ export class CopilotService implements AnalysisEngine {
     task: {
       model?: string;
       name: ReviewTool;
+      budget: ReviewBudget;
       description: string;
       evidence: object;
     },
@@ -149,13 +163,15 @@ export class CopilotService implements AnalysisEngine {
         return JSON.stringify(task.evidence);
       },
     });
-    const { content, model } = await this.runAgent(input, signal, {
+    return this.runAgent(input, signal, {
       model: task.model,
       tool,
-      ...reviewPrompt(task.name),
+      ...reviewPrompt(task.name, task.budget),
+      result: (content, model) => {
+        if (!consulted) throw new Error("No review evidence was consulted.");
+        return { ...parsePullReport(content, task.budget), model };
+      },
     });
-    if (!consulted) throw new Error("No review evidence was consulted.");
-    return { ...parsePullReport(content), model };
   }
 
   async listReviewModels(
@@ -230,7 +246,7 @@ export class CopilotService implements AnalysisEngine {
     }
   }
 
-  private async runAgent(
+  private async runAgent<T>(
     input: Credentials,
     signal: AbortSignal,
     task: {
@@ -239,8 +255,9 @@ export class CopilotService implements AnalysisEngine {
       instruction: string;
       prompt: string;
       onText?: (text: string) => void;
+      result: (content: string, model?: string) => T;
     },
-  ): Promise<{ content: string; model?: string }> {
+  ): Promise<T> {
     return this.withClient(
       input,
       signal,
@@ -288,20 +305,27 @@ export class CopilotService implements AnalysisEngine {
           }
         });
         try {
-          const result = await session.sendAndWait(task.prompt, 60_000);
-          lifetime.throwIfAborted();
-          if (!streamed) {
-            if (!result?.data.content)
-              throw new Error("The provider returned no text.");
-            task.onText?.(result.data.content);
+          let prompt = task.prompt;
+          for (let attempt = 0; ; attempt++) {
+            const result = await session.sendAndWait(prompt, 60_000);
+            lifetime.throwIfAborted();
+            if (task.onText && !streamed) {
+              if (!result?.data.content)
+                throw new Error("The provider returned no text.");
+              task.onText?.(result.data.content);
+            }
+            try {
+              return task.result(
+                result?.data.content ?? "",
+                credentials.mode === "byok"
+                  ? model
+                  : (result?.data.model ?? model),
+              );
+            } catch (error) {
+              if (attempt || !(error instanceof ReviewFormatError)) throw error;
+              prompt = reviewCorrection(error.message);
+            }
           }
-          return {
-            content: result?.data.content ?? "",
-            model:
-              credentials.mode === "byok"
-                ? model
-                : (result?.data.model ?? model),
-          };
         } finally {
           off();
         }

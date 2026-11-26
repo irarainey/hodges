@@ -1,8 +1,8 @@
 import type {
   DesktopBridge,
-  PullReport,
   ReviewedPullDetails,
   ReviewModel,
+  ReviewResult,
 } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
 import type { PullPage } from "@workspace/core/repositories";
@@ -53,17 +53,19 @@ const bridge: DesktopBridge = {
     repositoryRequest<string>(channels.connectRepository, input),
   removeRepository: (url) =>
     repositoryRequest<void>(channels.removeRepository, url),
-  listPullRequests: (url, page, model) =>
+  listPullRequests: (url, page, model, length) =>
     repositoryRequest<PullPage>(channels.listPullRequests, {
       url,
       page,
       model,
+      length,
     }),
-  getPullDetails: (url, number, model) =>
+  getPullDetails: (url, number, model, length) =>
     repositoryRequest<ReviewedPullDetails>(channels.getPullDetails, {
       url,
       number,
       model,
+      length,
     }),
   getFileChange: (url, number, path, register) =>
     cancellable(register, (id) =>
@@ -74,14 +76,15 @@ const bridge: DesktopBridge = {
         id,
       }),
     ),
-  summarisePull: (url, number, register, file, model) =>
+  summarisePull: (url, number, register, file, model, length) =>
     cancellable(register, (id) =>
-      repositoryRequest<PullReport>(channels.summarisePull, {
+      repositoryRequest<ReviewResult>(channels.summarisePull, {
         url,
         number,
         id,
         ...(file && { file }),
         ...(model !== undefined && { model }),
+        length,
       }),
     ),
   controlWindow: (action) => ipcRenderer.invoke(channels.windowControl, action),

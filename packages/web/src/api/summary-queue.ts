@@ -1,14 +1,36 @@
 import { type PullReport, reviewConcurrency } from "@workspace/core/contracts";
 
 let running = 0;
+let limit = reviewConcurrency;
 const waiting: Array<() => void> = [];
 
-export async function queueSummary(
+function drain() {
+  while (running < limit && waiting.length) {
+    const start = waiting.shift();
+    if (start) {
+      running++;
+      start();
+    }
+  }
+}
+
+export function validReviewLimit(value: number) {
+  return Number.isInteger(value) && value >= 1 && value <= reviewConcurrency;
+}
+
+export function setQueueLimit(value: number) {
+  if (!validReviewLimit(value))
+    throw new RangeError("Invalid concurrent review limit.");
+  limit = value;
+  drain();
+}
+
+export async function queueSummary<T extends PullReport>(
   signal: AbortSignal,
-  run: () => Promise<PullReport>,
+  run: () => Promise<T>,
 ) {
   signal.throwIfAborted();
-  if (running < reviewConcurrency) running++;
+  if (running < limit) running++;
   else {
     await new Promise<void>((resolve, reject) => {
       const start = () => {
@@ -27,8 +49,7 @@ export async function queueSummary(
     signal.throwIfAborted();
     return await run();
   } finally {
-    const next = waiting.shift();
-    if (next) next();
-    else running--;
+    running--;
+    drain();
   }
 }

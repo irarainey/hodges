@@ -1,5 +1,8 @@
 import { appName } from "@workspace/core/contracts";
-import { parseRepository } from "@workspace/core/repositories";
+import {
+  type PullSummary,
+  parseRepository,
+} from "@workspace/core/repositories";
 import { defineStore } from "pinia";
 import { ref } from "vue";
 
@@ -48,6 +51,7 @@ export const useWorkspace = defineStore("workspace", () => {
     }
   }
   const repositories = ref<string[]>([]);
+  const selectedPull = ref<PullSummary>();
   const error = ref("");
   function load() {
     try {
@@ -83,6 +87,7 @@ export const useWorkspace = defineStore("workspace", () => {
   load();
   return {
     repositories,
+    selectedPull,
     error,
     load,
     remember,

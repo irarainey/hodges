@@ -2,15 +2,18 @@ import {
   type ApiClient,
   type CachedFileReport,
   type PullReport,
+  type ReviewLength,
   reviewConcurrency,
 } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
-import { shallowReactive } from "vue";
+import { computed, shallowReactive } from "vue";
 import { queueSummary } from "../api/summary-queue";
 
 type State =
   | { kind: "queued" | "running" | "unavailable" }
   | { kind: "error"; message: string };
+
+export type FileActivity = "queued" | "running";
 
 // One instance per open PR. Both the background pass and the diff viewer share
 // reads: Electron supports one preview at a time, independently of model calls.
@@ -21,14 +24,26 @@ export function createFileReviews(
   reports: CachedFileReport[],
   onReport: (report: PullReport) => void,
   model?: string,
+  length?: ReviewLength,
 ) {
   const states = shallowReactive(new Map<string, State>());
+  const activity = computed(() => {
+    let pending: FileActivity | undefined;
+    for (const state of states.values()) {
+      if (state.kind === "running") return "running";
+      if (state.kind === "queued") pending = "queued";
+    }
+    return pending;
+  });
   const completed = shallowReactive(new Map(reports.map((r) => [r.path, r])));
   const lifetime = new AbortController();
   const previews = new Map<string, FileChange>();
   const reading = new Map<string, Promise<FileChange>>();
   let reads = Promise.resolve();
-  const jobs = new Map<string, AbortController>();
+  const jobs = new Map<
+    string,
+    { controller: AbortController; done: Promise<void> }
+  >();
 
   function preview(path: string): Promise<FileChange> {
     const cached = previews.get(path);
@@ -61,7 +76,7 @@ export function createFileReviews(
   }
 
   function cancel(path: string) {
-    jobs.get(path)?.abort();
+    jobs.get(path)?.controller.abort();
     jobs.delete(path);
     states.delete(path);
   }
@@ -71,10 +86,23 @@ export function createFileReviews(
     completed.delete(path);
   }
 
-  async function review(path: string, displayed?: FileChange) {
-    if (jobs.has(path) || lifetime.signal.aborted) return;
+  function review(path: string, displayed?: FileChange) {
+    const existing = jobs.get(path);
+    if (existing) return existing.done;
+    if (lifetime.signal.aborted) return Promise.resolve();
     const job = new AbortController();
-    jobs.set(path, job);
+    const done = run(path, job, displayed).finally(() => {
+      if (jobs.get(path)?.controller === job) jobs.delete(path);
+    });
+    jobs.set(path, { controller: job, done });
+    return done;
+  }
+
+  async function run(
+    path: string,
+    job: AbortController,
+    displayed?: FileChange,
+  ) {
     states.set(path, { kind: "queued" });
     try {
       const change = displayed ?? (await preview(path));
@@ -96,6 +124,7 @@ export function createFileReviews(
             fingerprint,
           },
           model,
+          length,
         );
       });
       job.signal.throwIfAborted();
@@ -113,8 +142,6 @@ export function createFileReviews(
               : "Could not review this file.",
         });
       }
-    } finally {
-      if (jobs.get(path) === job) jobs.delete(path);
     }
   }
 
@@ -133,7 +160,13 @@ export function createFileReviews(
             : remaining.values().next().value;
         if (path === undefined) break;
         remaining.delete(path);
-        if (completed.has(path) || states.has(path)) continue;
+        const pending = jobs.get(path);
+        if (pending) {
+          await pending.done;
+          continue;
+        }
+        if (completed.has(path) || states.get(path)?.kind === "unavailable")
+          continue;
         const stop = () => cancel(path);
         signal.addEventListener("abort", stop, { once: true });
         try {
@@ -153,10 +186,11 @@ export function createFileReviews(
 
   function dispose() {
     lifetime.abort();
-    for (const job of jobs.values()) job.abort();
+    for (const job of jobs.values()) job.controller.abort();
   }
   return {
     states,
+    activity,
     completed,
     preview,
     review,

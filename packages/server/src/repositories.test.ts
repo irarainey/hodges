@@ -38,9 +38,10 @@ function queue(
   url: string,
   page = 1,
   model?: string,
+  length?: string,
 ) {
   return api.request(
-    `/api/repositories?${new URLSearchParams({ url, page: String(page), ...(model && { model }) })}`,
+    `/api/repositories?${new URLSearchParams({ url, page: String(page), ...(model && { model }), ...(length && { length }) })}`,
     { headers: { Cookie: cookie } },
   );
 }
@@ -50,9 +51,10 @@ function details(
   url: string,
   number = 7,
   model?: string,
+  length?: string,
 ) {
   return api.request(
-    `/api/repositories?${new URLSearchParams({ url, pull: String(number), ...(model && { model }) })}`,
+    `/api/repositories?${new URLSearchParams({ url, pull: String(number), ...(model && { model }), ...(length && { length }) })}`,
     { headers: { Cookie: cookie } },
   );
 }
@@ -63,6 +65,7 @@ function fileRequest(
   file: string,
   fingerprint?: string,
   model?: string,
+  length?: string,
 ) {
   const summary = fingerprint !== undefined;
   return api.request(
@@ -72,6 +75,7 @@ function fileRequest(
       pull: "7",
       ...(summary && { fingerprint }),
       ...(model && { model }),
+      ...(length && { length }),
     })}`,
     { method: summary ? "POST" : "GET", headers: { Cookie: cookie } },
   );
@@ -109,7 +113,7 @@ it("forgets only the selected grant in the current session, without contacting t
   expect((await queue(api, b, github)).ok).toBe(true);
 });
 
-it("allows three reviews per session without letting a fourth or a connection test overlap", async () => {
+it("allows five reviews per session without letting a sixth or a connection test overlap", async () => {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -143,9 +147,16 @@ it("allows three reviews per session without letting a fourth or a connection te
       `/api/repositories/summary?${new URLSearchParams({ url: github, pull: "7" })}`,
       { method: "POST", headers: { Cookie } },
     );
-  const pending = [request(a), request(a), request(a), request(b)];
+  const pending = [
+    request(a),
+    request(a),
+    request(a),
+    request(a),
+    request(a),
+    request(b),
+  ];
   try {
-    await vi.waitFor(() => expect(summarisePull).toHaveBeenCalledTimes(4));
+    await vi.waitFor(() => expect(summarisePull).toHaveBeenCalledTimes(6));
     expect((await request(a)).status).toBe(409);
     expect(
       (
@@ -208,7 +219,10 @@ it("summarises only granted PRs on an explicit POST and does not expose model fa
   const failed = await request(cookie);
   expect(failed.status).toBe(502);
   expect(await failed.text()).not.toContain("private SDK response");
-  expect(await (await request(cookie)).json()).toEqual(report);
+  expect(await (await request(cookie)).json()).toMatchObject({
+    ...report,
+    coverage: { reviewed: 0, listed: 0 },
+  });
   expect(model).toHaveBeenLastCalledWith(
     expect.objectContaining({ mode: "github" }),
     expect.objectContaining({
@@ -217,6 +231,7 @@ it("summarises only granted PRs on an explicit POST and does not expose model fa
     }),
     expect.any(AbortSignal),
     undefined,
+    "medium",
   );
   expect(fetcher.mock.calls.every(([, init]) => init?.method === "GET")).toBe(
     true,
@@ -304,6 +319,12 @@ it("restores reviews for this session and head, refreshes on request, and discar
   } as const;
   const file = { ...pull, summary: "Added a heading." };
   const updated = { ...pull, summary: "A fresh assessment." };
+  const coverage = {
+    reviewed: 1,
+    listed: 1,
+    partialDiffs: 0,
+    listTruncated: false,
+  };
   const summarisePull = vi
     .fn()
     .mockResolvedValueOnce(pull)
@@ -338,34 +359,59 @@ it("restores reviews for this session and head, refreshes on request, and discar
   });
   const open = async (session = cookie) =>
     (await details(api, session, github)).json();
-  const generate = (model?: string) =>
+  const generate = (model?: string, length?: string) =>
     api.request(
-      `/api/repositories/summary?${new URLSearchParams({ url: github, pull: "7", ...(model && { model }) })}`,
+      `/api/repositories/summary?${new URLSearchParams({ url: github, pull: "7", ...(model && { model }), ...(length && { length }) })}`,
       { method: "POST", headers: { Cookie: cookie } },
     );
   expect((await connect(api, cookie, { url: github, auth: "github" })).ok).toBe(
     true,
   );
   expect((await open()).cached).toBeUndefined();
-  const listed = async (session = cookie, model?: string) =>
-    (await (await queue(api, session, github, 1, model)).json()).items[0];
+  const listed = async (session = cookie, model?: string, length?: string) =>
+    (await (await queue(api, session, github, 1, model, length)).json())
+      .items[0];
   expect((await listed()).reviewLevel).toBeUndefined();
   expect((await generate()).ok).toBe(true);
   expect((await listed()).reviewLevel).toBe("low");
   const { fingerprint } = await (
     await fileRequest(api, cookie, github, "guide.md")
   ).json();
+  const files = [{ path: "guide.md", fingerprint, report: file }];
+  expect((await open()).cached).toEqual({ pull: { ...pull, coverage }, files });
+  expect(summarisePull).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({
+      title: "Guide",
+      changes: [
+        {
+          path: "guide.md",
+          status: "modified",
+          patch: "+# Guide",
+          partial: false,
+          review: file,
+        },
+      ],
+    }),
+    expect.any(AbortSignal),
+    undefined,
+    "medium",
+  );
+  expect(summariseFile).toHaveBeenCalledOnce();
   expect(
     (await fileRequest(api, cookie, github, "guide.md", fingerprint)).ok,
   ).toBe(true);
-  const files = [{ path: "guide.md", fingerprint, report: file }];
-  expect((await open()).cached).toEqual({ pull, files });
+  expect((await open()).cached).toEqual({ files });
   expect(summarisePull).toHaveBeenCalledOnce();
-  expect(summariseFile).toHaveBeenCalledOnce();
+  expect(summariseFile).toHaveBeenCalledTimes(2);
 
   expect((await generate()).ok).toBe(true);
   expect((await generate()).ok).toBe(false);
-  expect((await open()).cached).toEqual({ pull: updated, files });
+  expect((await open()).cached).toEqual({
+    pull: { ...updated, coverage },
+    files,
+  });
+  expect(summariseFile).toHaveBeenCalledTimes(2);
   const other = await login(api);
   expect((await connect(api, other, { url: github, auth: "github" })).ok).toBe(
     true,
@@ -374,6 +420,42 @@ it("restores reviews for this session and head, refreshes on request, and discar
   expect((await listed(other)).reviewLevel).toBeUndefined();
 
   const chosen = "other-model";
+  expect((await generate(undefined, "huge")).status).toBe(400);
+  expect(
+    (await listed(cookie, undefined, "short")).reviewLevel,
+  ).toBeUndefined();
+  const shortDetails = async () =>
+    (await details(api, cookie, github, 7, undefined, "short")).json();
+  expect((await shortDetails()).cached).toBeUndefined();
+  const shortFile = { ...file, summary: "Short file review" };
+  const shortPull = { ...pull, summary: "Short PR review" };
+  summariseFile.mockResolvedValueOnce(shortFile);
+  expect(
+    (
+      await fileRequest(
+        api,
+        cookie,
+        github,
+        "guide.md",
+        fingerprint,
+        undefined,
+        "short",
+      )
+    ).ok,
+  ).toBe(true);
+  expect(summariseFile.mock.lastCall?.[4]).toBe("short");
+  summarisePull.mockResolvedValueOnce(shortPull);
+  expect((await generate(undefined, "short")).ok).toBe(true);
+  expect(summarisePull.mock.lastCall?.[4]).toBe("short");
+  expect((await shortDetails()).cached).toMatchObject({
+    pull: shortPull,
+    files: [{ report: shortFile }],
+  });
+  expect((await listed(cookie, undefined, "short")).reviewLevel).toBe("low");
+  expect(
+    (await (await details(api, cookie, github, 7, undefined, "medium")).json())
+      .cached,
+  ).toEqual({ pull: { ...updated, coverage }, files });
   expect((await listed(cookie, chosen)).reviewLevel).toBeUndefined();
   const forModel = async () =>
     (await details(api, cookie, github, 7, chosen)).json();
@@ -382,14 +464,16 @@ it("restores reviews for this session and head, refreshes on request, and discar
   summarisePull.mockResolvedValueOnce(pull);
   expect((await generate(chosen)).ok).toBe(true);
   expect((await listed(cookie, chosen)).reviewLevel).toBe("low");
-  expect(
-    (await fileRequest(api, cookie, github, "guide.md", fingerprint, chosen))
-      .ok,
-  ).toBe(true);
   expect(summarisePull.mock.lastCall?.[3]).toBe(chosen);
   expect(summariseFile.mock.lastCall?.[3]).toBe(chosen);
-  expect((await forModel()).cached).toEqual({ pull, files });
-  expect((await open()).cached).toEqual({ pull: updated, files });
+  expect((await forModel()).cached).toEqual({
+    pull: { ...pull, coverage },
+    files,
+  });
+  expect((await open()).cached).toEqual({
+    pull: { ...updated, coverage },
+    files,
+  });
 
   // A late result for the old head must not repopulate the invalidated cache.
   let finish!: (value: typeof pull) => void;
@@ -410,11 +494,93 @@ it("restores reviews for this session and head, refreshes on request, and discar
   expect((await listed()).reviewLevel).toBeUndefined();
   expect((await open()).cached).toBeUndefined();
   finish(pull);
-  expect((await oldReview).ok).toBe(true);
+  const stale = await oldReview;
+  expect(stale.status).toBe(400);
+  expect(await stale.text()).toContain("PR changed");
   expect((await open()).cached).toBeUndefined();
   head = "a".repeat(40);
   expect((await open()).cached).toBeUndefined();
   expect((await forModel()).cached).toBeUndefined();
+});
+
+it("does not publish a combined review after a file failure and reuses finished work on retry", async () => {
+  const report = {
+    level: "risky",
+    summary: "Changed an interface.",
+    rationale: "Check its caller.",
+  } as const;
+  const summariseFile = vi
+    .fn()
+    .mockResolvedValueOnce(report)
+    .mockRejectedValueOnce(new Error("private model failure"))
+    .mockResolvedValue(report);
+  const summarisePull = vi.fn().mockResolvedValue(report);
+  const api = createApp(
+    {
+      listReviewModels: vi.fn(),
+      testConnection: vi.fn(),
+      summariseFile,
+      summarisePull,
+    },
+    { origin, byokUrls: [] },
+  );
+  const cookie = await login(api);
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const path = new URL(String(input)).pathname;
+    if (path.endsWith("/7"))
+      return Response.json({
+        number: 7,
+        title: "Interface",
+        body: "Keep old callers working",
+        head: { sha: "tip" },
+        changed_files: 4,
+      });
+    if (path.endsWith("/files"))
+      return Response.json([
+        { filename: "writer.ts", status: "modified", patch: "-name\n+id" },
+        {
+          filename: "reader.ts",
+          status: "modified",
+          patch: "+read(id)",
+          additions: 2,
+        },
+        { filename: "icon.png", status: "added" },
+      ]);
+    return Response.json([]);
+  });
+  await connect(api, cookie, { url: github, auth: "github" });
+  const generate = () =>
+    api.request(
+      `/api/repositories/summary?${new URLSearchParams({ url: github, pull: "7" })}`,
+      { method: "POST", headers: { Cookie: cookie } },
+    );
+  expect((await generate()).ok).toBe(false);
+  expect(summarisePull).not.toHaveBeenCalled();
+  const result = await (await generate()).json();
+  expect(result.coverage).toEqual({
+    listed: 3,
+    reviewed: 2,
+    partialDiffs: 1,
+    listTruncated: true,
+  });
+  expect(summariseFile.mock.calls.map(([, change]) => change.path)).toEqual([
+    "writer.ts",
+    "reader.ts",
+    "reader.ts",
+  ]);
+  expect(summarisePull.mock.calls[0][1]).toMatchObject({
+    description: "Keep old callers working",
+    scope: "whole PR",
+    partial: true,
+    changes: [
+      { path: "writer.ts", patch: "-name\n+id", review: report },
+      { path: "reader.ts", patch: "+read(id)", partial: true, review: report },
+      {
+        path: "icon.png",
+        unavailable: expect.stringContaining("no text diff"),
+      },
+    ],
+  });
 });
 
 it("loads only the selected file's bounded patch and checks it again before calling the model", async () => {

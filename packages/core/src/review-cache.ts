@@ -1,11 +1,14 @@
 import { createHash } from "node:crypto";
-import type {
-  CachedFileReport,
-  PullReport,
-  ReviewedPullDetails,
+import {
+  type CachedFileReport,
+  defaultReviewLength,
+  type PullReport,
+  type ReviewedPullDetails,
+  type ReviewLength,
 } from "./contracts";
 import type { PullDetails } from "./pull-details";
-import { reviewEvidence } from "./pull-report";
+import { reviewMetadata } from "./pull-report";
+import { RepositoryError } from "./repositories";
 
 interface Entry {
   pull?: { evidence: string; stamp?: string; report: PullReport };
@@ -14,8 +17,15 @@ interface Entry {
 
 function evidenceKey(details: PullDetails) {
   return createHash("sha256")
-    .update(JSON.stringify(reviewEvidence(details)))
+    .update(JSON.stringify([reviewMetadata(details), details.files]))
     .digest("hex");
+}
+
+function profileKey(
+  model?: string,
+  length: ReviewLength = defaultReviewLength,
+) {
+  return JSON.stringify([model, length]);
 }
 
 // Owned by one authenticated host session. Replacing an entry also detaches
@@ -23,18 +33,24 @@ function evidenceKey(details: PullDetails) {
 export class ReviewCache {
   private entries = new Map<
     string,
-    { revision: string; models: Map<string | undefined, Entry> }
+    { revision: string; profiles: Map<string, Entry> }
   >();
 
   clear() {
     this.entries.clear();
   }
 
-  rating(url: string, number: number, stamp?: string, model?: string) {
+  rating(
+    url: string,
+    number: number,
+    stamp?: string,
+    model?: string,
+    length?: ReviewLength,
+  ) {
     if (!stamp) return;
     const pull = this.entries
       .get(JSON.stringify([url, number]))
-      ?.models.get(model)?.pull;
+      ?.profiles.get(profileKey(model, length))?.pull;
     return pull?.stamp === stamp ? pull.report.level : undefined;
   }
 
@@ -43,6 +59,7 @@ export class ReviewCache {
     number: number,
     revision?: string,
     model?: string,
+    length?: ReviewLength,
   ) {
     const key = JSON.stringify([url, number]);
     const previous = this.entries.get(key);
@@ -51,17 +68,20 @@ export class ReviewCache {
     const pull =
       previous?.revision === revision
         ? previous
-        : { revision, models: new Map<string | undefined, Entry>() };
+        : { revision, profiles: new Map<string, Entry>() };
     this.entries.set(key, pull);
     if (this.entries.size > 24) {
       const oldest = this.entries.keys().next().value;
       if (oldest !== undefined) this.entries.delete(oldest);
     }
-    const entry: Entry = pull.models.get(model) ?? { files: new Map() };
-    pull.models.delete(model);
-    pull.models.set(model, entry);
-    if (pull.models.size > 4)
-      pull.models.delete(pull.models.keys().next().value);
+    const profile = profileKey(model, length);
+    const entry: Entry = pull.profiles.get(profile) ?? { files: new Map() };
+    pull.profiles.delete(profile);
+    pull.profiles.set(profile, entry);
+    if (pull.profiles.size > 4) {
+      const oldest = pull.profiles.keys().next().value;
+      if (oldest !== undefined) pull.profiles.delete(oldest);
+    }
     return entry;
   }
 
@@ -70,8 +90,9 @@ export class ReviewCache {
     number: number,
     { queueStamp: _stamp, ...details }: PullDetails,
     model?: string,
+    length?: ReviewLength,
   ): ReviewedPullDetails {
-    const entry = this.entry(url, number, details.revision, model);
+    const entry = this.entry(url, number, details.revision, model, length);
     if (!entry) return details;
     const pull =
       entry.pull?.evidence === evidenceKey(details)
@@ -82,21 +103,50 @@ export class ReviewCache {
     return { ...details, cached: { pull, files: [...entry.files.values()] } };
   }
 
-  pullWriter(
+  beginPull(
     url: string,
     number: number,
     details: PullDetails,
     model?: string,
+    length?: ReviewLength,
   ) {
-    const entry = this.entry(url, number, details.revision, model);
+    const entry = this.entry(url, number, details.revision, model, length);
     const evidence = evidenceKey(details);
-    return (report: PullReport) => {
-      if (entry) entry.pull = { evidence, stamp: details.queueStamp, report };
+    const files = new Map(entry?.files);
+    return {
+      files,
+      saveFile(file: CachedFileReport) {
+        files.set(file.path, file);
+        if (entry) {
+          entry.pull = undefined;
+          entry.files.set(file.path, file);
+        }
+      },
+      savePull(report: PullReport) {
+        if (!entry) return;
+        for (const [path, file] of entry.files) {
+          if (files.get(path) !== file)
+            throw new RepositoryError(
+              "A file review changed during synthesis. Regenerate the PR review.",
+            );
+        }
+        entry.pull = { evidence, stamp: details.queueStamp, report };
+      },
     };
   }
 
-  fileWriter(url: string, number: number, revision?: string, model?: string) {
-    const entry = this.entry(url, number, revision, model);
-    return (file: CachedFileReport) => entry?.files.set(file.path, file);
+  fileWriter(
+    url: string,
+    number: number,
+    revision?: string,
+    model?: string,
+    length?: ReviewLength,
+  ) {
+    const entry = this.entry(url, number, revision, model, length);
+    return (file: CachedFileReport) => {
+      if (!entry) return;
+      entry.pull = undefined;
+      entry.files.set(file.path, file);
+    };
   }
 }

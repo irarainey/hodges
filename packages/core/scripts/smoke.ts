@@ -12,15 +12,19 @@ const model = "smoke-model";
 const reviewModel = "smoke-review-model";
 const chunks: string[] = [];
 const report = {
-  summary: "**Documentation:**\n- Renames `review-guide.md`.",
+  summary:
+    "The review guide moves to `review-guide.md`, and the README now points readers to that path instead of the old guide. Those edits work together: renaming the guide changes where it can be found, while updating the link preserves the route from the project’s starting page. The PR description mentions the move but not the change inside the guide. Readers who follow the updated link will also see a welcome message in place of the generic hello. The visible changes affect where readers find the instructions and what they read there; neither diff shows a corresponding change to application output.",
   level: "low",
-  rationale: "Only a documentation path changed.",
+  rationale:
+    "The visible changes affect documentation only. Open the renamed guide and check that its example displays the new greeting. That verifies both the intended move and the wording change in the same place.",
 };
 const fileReport = {
-  summary: "Changes the greeting in the review guide.",
+  summary:
+    "The example greeting in `review-guide.md` now welcomes readers to the guide instead of giving a generic hello. Someone following the guide sees a message that refers to the document they are reading. The displayed hunk replaces the greeting on one line; it does not introduce another step for the reader to follow or show a corresponding change to an application message.",
   level: "low",
-  rationale: "Only the **example greeting** changes.",
-};
+  rationale:
+    "Only the **example greeting** changes in the supplied diff. Read the updated passage in the rendered guide and confirm that its welcome message matches the new text and still makes sense in the surrounding example. If the example is meant to quote output verbatim, compare that line with the output it illustrates; the displayed diff does not establish whether the two are expected to match.",
+} as const;
 let calls = 0;
 let providerFailure: unknown;
 
@@ -94,17 +98,24 @@ const provider = createServer(async (request, response) => {
       frame(response, { content: "verified." });
       frame(response, {}, "stop");
     } else if (calls === 4) {
-      assert(
-        body.messages.some(
-          (m) =>
-            m.role === "tool" &&
-            JSON.stringify(m.content).includes("review-guide.md"),
-        ),
+      assert.match(
+        JSON.stringify(body.messages),
+        /short review, write 90 to 130/,
       );
+      const evidence = JSON.stringify(
+        body.messages.filter((m) => m.role === "tool"),
+      );
+      assert.match(evidence, /Move the review guide/);
+      assert.match(evidence, /README\.md/);
+      assert.match(evidence, /\+Welcome to the guide/);
+      assert.match(evidence, /example greeting/);
       frame(response, { role: "assistant", content: JSON.stringify(report) });
       frame(response, {}, "stop");
-    } else {
-      assert.equal(calls, 6);
+    } else if (calls === 6) {
+      assert.match(
+        JSON.stringify(body.messages),
+        /medium review, write 60 to 90/,
+      );
       const evidence = JSON.stringify(
         body.messages.filter((m) => m.role === "tool"),
       );
@@ -113,6 +124,17 @@ const provider = createServer(async (request, response) => {
       assert.doesNotMatch(
         evidence,
         /Move the review guide|smoke-only|fingerprint/,
+      );
+      frame(response, {
+        role: "assistant",
+        content: JSON.stringify({ ...fileReport, summary: "Too short." }),
+      });
+      frame(response, {}, "stop");
+    } else {
+      assert.equal(calls, 7);
+      assert.match(
+        JSON.stringify(body.messages.at(-1)?.content),
+        /60 to 90 words/,
       );
       frame(response, {
         role: "assistant",
@@ -154,17 +176,38 @@ try {
         {
           title: "Rename the guide",
           description: "Move the review guide.",
-          commits: {
-            items: [{ id: "synthetic", message: "Rename the guide" }],
-            truncated: false,
-          },
-          files: {
-            items: [{ path: "review-guide.md", status: "renamed" }],
-            truncated: false,
+          commits: ["Rename the guide"],
+          changes: [
+            {
+              path: "review-guide.md",
+              status: "renamed",
+              patch: "-Hello\n+Welcome to the guide",
+              partial: false,
+              review: fileReport,
+            },
+            {
+              path: "README.md",
+              status: "modified",
+              patch: "-[Guide](guide.md)\n+[Guide](review-guide.md)",
+              partial: false,
+              review: {
+                ...fileReport,
+                summary: "Points readers to the renamed guide.",
+              },
+            },
+          ],
+          scope: "whole PR",
+          partial: false,
+          coverage: {
+            listed: 2,
+            reviewed: 2,
+            partialDiffs: 0,
+            listTruncated: false,
           },
         },
         AbortSignal.timeout(60_000),
         reviewModel,
+        "short",
       ),
       { ...report, model: reviewModel },
     );
@@ -188,7 +231,7 @@ try {
     throw providerFailure ?? error;
   }
   assert.ifError(providerFailure);
-  assert.equal(calls, 6);
+  assert.equal(calls, 7);
   assert(
     chunks.length >= 2,
     "Expected incremental SDK text deltas, not a final-message fallback.",

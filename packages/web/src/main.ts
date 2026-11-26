@@ -1,4 +1,3 @@
-import { displayName } from "@workspace/core/contracts";
 import { createPinia } from "pinia";
 import { createApp } from "vue";
 import { createRouter, createWebHashHistory } from "vue-router";
@@ -27,7 +26,6 @@ const router = createRouter({
 const api = window.desktopApi
   ? new IpcApiClient(window.desktopApi)
   : new HttpApiClient();
-document.title = displayName;
 createApp(App)
   .provide(apiKey, api)
   .use(createPinia())

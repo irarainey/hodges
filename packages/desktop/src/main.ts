@@ -18,6 +18,7 @@ import {
   githubInstallationUrl,
 } from "@workspace/core/github-login";
 import { readPullDetails } from "@workspace/core/pull-details";
+import { ReviewFormatError } from "@workspace/core/pull-report";
 import {
   isPullRequestUrl,
   parseRepository,
@@ -26,6 +27,7 @@ import {
   validateGrant,
   validatePage,
   validatePullNumber,
+  validateReviewLength,
   validateReviewModel,
 } from "@workspace/core/repositories";
 import { ReviewCache } from "@workspace/core/review-cache";
@@ -115,7 +117,11 @@ function installApi() {
         try {
           return { value: await fn(input) };
         } catch (error) {
-          if (error instanceof RepositoryError) return { error: error.message };
+          if (
+            error instanceof RepositoryError ||
+            error instanceof ReviewFormatError
+          )
+            return { error: error.message };
           throw error;
         }
       },
@@ -208,6 +214,9 @@ function installApi() {
       if (!input || typeof input !== "object" || !("page" in input))
         throw new RepositoryError("Invalid repository request.");
       const page = validatePage(input.page);
+      const length = validateReviewLength(
+        "length" in input ? input.length : undefined,
+      );
       const model = validateReviewModel(
         "model" in input ? input.model : undefined,
       );
@@ -217,7 +226,8 @@ function installApi() {
         credentials,
         page,
         signal,
-        (number, stamp) => reviews.rating(grant.url, number, stamp, model),
+        (number, stamp) =>
+          reviews.rating(grant.url, number, stamp, model, length),
       );
       signal.throwIfAborted();
       return result;
@@ -230,13 +240,16 @@ function installApi() {
       if (!input || typeof input !== "object" || !("number" in input))
         throw new RepositoryError("Invalid pull request number.");
       const number = validatePullNumber(input.number);
+      const length = validateReviewLength(
+        "length" in input ? input.length : undefined,
+      );
       const model = validateReviewModel(
         "model" in input ? input.model : undefined,
       );
       const { grant, credentials, signal } = await savedRepository(input);
       const result = await readPullDetails(grant, credentials, number, signal);
       signal.throwIfAborted();
-      return reviews.restore(grant.url, number, result, model);
+      return reviews.restore(grant.url, number, result, model, length);
     },
   );
   handleRepository(
@@ -311,7 +324,7 @@ function installApi() {
         const signal = AbortSignal.any([
           lifetime,
           controller.signal,
-          AbortSignal.timeout(90_000),
+          AbortSignal.timeout("file" in input ? 90_000 : 30 * 60_000),
         ]);
         const report = await summariseSelection(
           service,
@@ -322,6 +335,7 @@ function installApi() {
           "file" in input ? input.file : undefined,
           reviews,
           validateReviewModel("model" in input ? input.model : undefined),
+          validateReviewLength("length" in input ? input.length : undefined),
         );
         signal.throwIfAborted();
         return report;

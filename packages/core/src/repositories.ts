@@ -1,7 +1,21 @@
-import type { Credentials, PullReport } from "./contracts";
+import {
+  type Credentials,
+  defaultReviewLength,
+  type PullReport,
+  type ReviewLength,
+  reviewLengths,
+} from "./contracts";
 import { explainGitHub404 } from "./github-access";
 
 export class RepositoryError extends Error {}
+
+export function validateReviewLength(value: unknown): ReviewLength {
+  if (value === undefined) return defaultReviewLength;
+  const length = reviewLengths.find((option) => option === value);
+  if (!length)
+    throw new RepositoryError("Choose a short, medium or long review.");
+  return length;
+}
 
 export function validateReviewModel(model: unknown): string | undefined {
   if (model === undefined) return undefined;
@@ -268,20 +282,19 @@ export function repositoryReader(
     throw new RepositoryError(
       "Reconnect this repository using a read-only token.",
     );
-  const timeout = AbortSignal.timeout(15000);
-  const signal = lifetime ? AbortSignal.any([lifetime, timeout]) : timeout;
   const headers = {
     Accept: "application/json",
     Authorization: github ? `Bearer ${token}` : `Basic ${btoa(`:${token}`)}`,
     "User-Agent": "Hodges",
   };
-  const init = {
-    method: "GET",
-    redirect: "error",
-    signal,
-    headers,
-  } satisfies RequestInit;
   async function request(endpoint: URL) {
+    const timeout = AbortSignal.timeout(15000);
+    const init = {
+      method: "GET",
+      redirect: "error",
+      headers,
+      signal: lifetime ? AbortSignal.any([lifetime, timeout]) : timeout,
+    } satisfies RequestInit;
     let response: Response;
     try {
       response = await fetch(endpoint, init);

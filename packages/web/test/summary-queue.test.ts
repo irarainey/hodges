@@ -1,8 +1,9 @@
 import type { PullReport } from "@workspace/core/contracts";
 import { expect, it, vi } from "vitest";
-import { queueSummary } from "../src/api/summary-queue";
+import { queueSummary, setQueueLimit } from "../src/api/summary-queue";
 
 it("shares three slots across reviews, skips cancelled waiters and releases a slot on failure", async () => {
+  setQueueLimit(3);
   const report: PullReport = {
     level: "low",
     rationale: "A small change.",
@@ -42,4 +43,37 @@ it("shares three slots across reviews, skips cancelled waiters and releases a sl
   slots[0].finish();
   slots[2].finish();
   await Promise.all([slots[0].result, slots[2].result]);
+  setQueueLimit(5);
+});
+
+it("admits queued work when the limit rises and drains existing work when it falls", async () => {
+  setQueueLimit(1);
+  const started: number[] = [];
+  const finish: Array<() => void> = [];
+  const jobs = Array.from({ length: 6 }, (_, i) =>
+    queueSummary(new AbortController().signal, async () => {
+      started.push(i);
+      await new Promise<void>((resolve) => {
+        finish[i] = resolve;
+      });
+      return {
+        level: "low",
+        summary: "Example",
+        rationale: "Example",
+      } as const;
+    }),
+  );
+  expect(started).toEqual([0]);
+  setQueueLimit(5);
+  await vi.waitFor(() => expect(started).toEqual([0, 1, 2, 3, 4]));
+  setQueueLimit(1);
+  for (const i of [0, 1, 2, 3]) finish[i]();
+  await Promise.all(jobs.slice(0, 4));
+  expect(started).toHaveLength(5);
+  finish[4]();
+  await vi.waitFor(() => expect(started[5]).toBe(5));
+  finish[5]();
+  await Promise.all(jobs);
+  expect(() => setQueueLimit(6)).toThrow();
+  setQueueLimit(5);
 });
