@@ -29,7 +29,7 @@ During the wartime blackout, an air raid warden had a patch of streets to look a
 
 ## How it works
 
-Setup and the per-repository PR queue are available today. The full review workflow is planned as follows:
+Setup, the per-repository PR queue, file diffs and on-demand PR and file summaries are available today. The full review workflow is planned as follows:
 
 1. **Connect.** Sign in with GitHub or bring your own model API key. Linking your GitHub or Azure DevOps PR sources is a separate step, with read-only access by default.
 2. **Walk the patch.** See the PRs waiting for you and which ones most need your attention.
@@ -38,7 +38,7 @@ Setup and the per-repository PR queue are available today. The full review workf
 5. **Have a word, if it's worth it.** Read the draft against the diff, edit it and choose **Send**. Saying nothing is an option.
 6. **Make the call.** Approve or request changes in your own tools. Hodges never approves, merges or votes.
 
-Under the bonnet, Hodges uses the [GitHub Copilot SDK](https://github.com/github/copilot-sdk) and its CLI runtime. The plan is to give the agent read-only tools to fetch a diff, check a file's history and find callers of a changed function. **Today the connection test has just one tool:** `get_pr_diff`, which returns a fixed mock diff. It has no access to your repository.
+Under the bonnet, Hodges uses the [GitHub Copilot SDK](https://github.com/github/copilot-sdk) and its CLI runtime. Each summary gets one read-only tool: `get_pr_evidence` for PR metadata or `get_file_diff` for one file's displayed changes. The separate connection test uses only `get_pr_diff`, a fixed demonstration diff. None can run shell commands or post a review.
 
 ## Review comments
 
@@ -79,7 +79,11 @@ bun run desktop      # build the same UI and open Electron
 
 Use one of the two run commands. To stop both the web and API dev servers, press **Ctrl+C** in the terminal running `bun run dev`.
 
-On first launch, choose **Setup** beneath the Hodges logo. Connect your model account, then enter an HTTPS repository URL and verify read access. Add another repository or select **Open Workspace**. Subsequent launches open the workspace directly: choose a repository on the left, then a PR to see its author, branches and link. Diff analysis and risk ratings are not yet available.
+On first launch, choose **Setup** beneath the Hodges logo. Connect your model account, then enter an HTTPS repository URL and verify read access. Add another repository or select **Open Workspace**. Subsequent launches open the workspace directly: choose a repository on the left, then select a PR to see its description, commits and changed files alongside its author, branches and provider link.
+
+Choose **Summarise PR** under **Hodges says…** to send a bounded selection of the title, description, commit messages and file names to your configured model. Selecting a PR alone makes no model call. The result explains the preliminary **All clear** or **Take cover** rating, or says **Not rated** when the evidence is insufficient. This uses your model allowance and does not analyse source code or diffs.
+
+Under **Files changed**, expand a path for a read-only Monaco comparison: **Before** on the left, **After** on the right. Use **Change block** to jump between excerpts or **Unified** to read the entire available patch. Viewing a diff uses no model allowance. Choose **Summarise file** to send that file's preview (all displayed blocks, not just the selected one) and path information to your configured model. Partial previews are labelled; if no text diff is available, Hodges explains why and doesn't offer a model summary.
 
 | Source                | Repository address                                           | Read access                                                                                                                                                             |
 | --------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

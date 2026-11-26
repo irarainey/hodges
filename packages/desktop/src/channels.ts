@@ -1,6 +1,9 @@
 export const channels = {
   connectRepository: "desktop:connect-repository",
   listPullRequests: "desktop:list-pull-requests",
+  getPullDetails: "desktop:get-pull-details",
+  getFileChange: "desktop:get-file-change",
+  summarisePull: "desktop:summarise-pull",
   windowControl: "desktop:window-control",
   status: "desktop:status",
   signIn: "desktop:sign-in",

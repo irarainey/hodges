@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { CopilotService } from "../src/copilot";
+import { parsePullReport, reviewEvidence } from "../src/pull-report";
 import {
   AzureDevOpsProvider,
   type CommentTarget,
@@ -54,6 +55,35 @@ function setup() {
 }
 
 describe("drafting and review authority", () => {
+  it("bounds evidence, discloses omissions and never defaults an invalid response to low risk", () => {
+    const evidence = reviewEvidence({
+      title: "Change",
+      description: "x".repeat(10_000),
+      commits: { items: [], truncated: false },
+      files: {
+        items: Array.from({ length: 61 }, (_, i) => ({
+          path: `file-${i}`,
+          status: "added",
+        })),
+        truncated: false,
+      },
+    });
+    expect(evidence.partial).toBe(true);
+    expect(evidence.files).toHaveLength(60);
+    expect(evidence.description.length).toBeLessThan(3500);
+    for (const value of [
+      { level: "low", summary: "Change", rationale: " " },
+      { level: "approved", summary: "Looks good", rationale: "Routine" },
+    ]) {
+      expect(() => parsePullReport(JSON.stringify(value))).toThrow();
+    }
+    const report = {
+      level: "unrated",
+      summary: "The PR changes configuration.",
+      rationale: "No description or change intent was supplied.",
+    };
+    expect(parsePullReport(JSON.stringify(report))).toEqual(report);
+  });
   it("produces at most one grounded draft and none by default for low risk", async () => {
     const engine = new CopilotService();
     expect(
