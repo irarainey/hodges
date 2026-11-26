@@ -102,6 +102,7 @@ export interface CachedFileReport {
 }
 
 export type ReviewProgress = { revision?: string } & (
+  | { kind: "files-listed"; total: number }
   | { kind: "file-start" | "file-unavailable"; path: string }
   | { kind: "file-error"; path: string; message: string }
   | { kind: "file-done"; file: CachedFileReport }

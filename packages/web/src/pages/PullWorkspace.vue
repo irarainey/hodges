@@ -116,7 +116,6 @@ function goToPage(index: number) {
     >
       <aside ref="queue" class="queue" aria-label="Pull request queue">
         <header class="queue-head">
-          <p class="eyebrow">Workspace</p>
           <h1>Pull requests</h1>
           <div class="repo-tools">
             <RepositoryPicker v-model="repository" :repositories="workspace.repositories" />
@@ -253,6 +252,7 @@ function goToPage(index: number) {
             v-if="details"
             :report="selectedReview?.report" :busy="!!selectedReview?.phase"
             :waiting="selectedReview?.phase === 'queued'" :preparing="selectedReview?.phase === 'files'" :error="selectedReview?.error"
+            :file-count="selectedReview?.fileCount"
             @summarise="pullReviews?.review(selected.number)" @cancel="pullReviews?.cancel(selected.number)"
           />
           <div v-if="detailError" class="notice">
@@ -268,12 +268,11 @@ function goToPage(index: number) {
             <TabsList aria-label="Pull request sections">
               <TabsTrigger value="overview"><Layers /> Overview</TabsTrigger>
               <TabsTrigger value="files"
-                ><ReviewProgress v-if="fileActivity || awaitingFileResults" compact :preparing="!!fileActivity" :queued="fileActivity === 'queued' && !awaitingFileResults" /><FileDiff v-else /> Files
-                <Badge variant="secondary"
-                  >{{ details.files.items.length }}{{
-                    details.files.truncated ? "+" : ""
-                  }}</Badge
-                ></TabsTrigger
+                ><ReviewProgress v-if="fileActivity || awaitingFileResults" compact :preparing="awaitingFileResults" :queued="fileActivity?.phase === 'queued' && !awaitingFileResults" :label="!awaitingFileResults ? fileActivity?.label : undefined" :file-count="selectedReview?.fileCount" /><FileDiff v-else /> Files
+                <Badge variant="secondary">
+                  <template v-if="selectedReview?.fileCount">{{ selectedReview.fileCount.checked }}/{{ selectedReview.fileCount.total }}</template>
+                  <template v-else>{{ details.files.items.length }}{{ details.files.truncated ? "+" : "" }}</template>
+                </Badge></TabsTrigger
               >
               <TabsTrigger value="commits"
                 ><GitCommitHorizontal /> Commits
@@ -314,6 +313,7 @@ function goToPage(index: number) {
                 :files="details.files.items"
                 :host-files="selectedReview?.files"
                 :preparing="awaitingFileResults"
+                :file-count="selectedReview?.fileCount"
                 :revision="details.revision"
                 @cancel-pr="pullReviews?.cancel(selected.number)"
               />

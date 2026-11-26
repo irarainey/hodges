@@ -123,6 +123,7 @@ it("opens and reviews one snapshot, streams progress before completion, and veri
     await vi.waitFor(() =>
       expect(events.filter((e) => e.kind === "file-start")).toHaveLength(2),
     );
+    expect(events[0]).toMatchObject({ kind: "files-listed", total: 20 });
     expect(f.summarisePull).not.toHaveBeenCalled();
   } finally {
     release();

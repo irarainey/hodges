@@ -9,11 +9,17 @@ import type {
 import { shallowReactive } from "vue";
 import { queueSummary } from "../api/summary-queue";
 
+export interface FileReviewCount {
+  checked: number;
+  total: number;
+}
+
 export interface PullReviewState {
   level?: PullReport["level"];
   report?: PullReport;
   phase?: "files" | "queued" | "running";
   files?: Map<string, ReviewProgress>;
+  fileCount?: FileReviewCount;
   error?: string;
 }
 
@@ -42,7 +48,11 @@ export function createPullReviews(
     if (!request || jobs.get(number) !== request) return;
     request.abort();
     jobs.delete(number);
-    update(number, { phase: undefined, files: undefined });
+    update(number, {
+      phase: undefined,
+      files: undefined,
+      fileCount: undefined,
+    });
   }
   async function review(number: number, request = new AbortController()) {
     if (jobs.has(number)) return;
@@ -62,13 +72,25 @@ export function createPullReviews(
           options?.(number),
           (event) => {
             if (request.signal.aborted) return;
-            if (event.kind === "synthesis")
-              update(number, { phase: "running" });
-            else
-              files.set(
-                event.kind === "file-done" ? event.file.path : event.path,
-                event,
-              );
+            if (event.kind === "files-listed") {
+              update(number, { fileCount: { checked: 0, total: event.total } });
+            } else if (event.kind === "synthesis") {
+              update(number, { phase: "running", fileCount: undefined });
+            } else {
+              const path =
+                event.kind === "file-done" ? event.file.path : event.path;
+              files.set(path, event);
+              if (
+                event.kind === "file-done" ||
+                event.kind === "file-unavailable"
+              ) {
+                const count = states.get(number)?.fileCount;
+                if (count)
+                  update(number, {
+                    fileCount: { ...count, checked: count.checked + 1 },
+                  });
+              }
+            }
             progressed?.(number, event);
           },
         );
@@ -88,7 +110,11 @@ export function createPullReviews(
     } finally {
       if (jobs.get(number) === request) {
         jobs.delete(number);
-        update(number, { phase: undefined, files: undefined });
+        update(number, {
+          phase: undefined,
+          files: undefined,
+          fileCount: undefined,
+        });
       }
     }
   }

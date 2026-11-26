@@ -11,7 +11,7 @@ import RiskPill from "./RiskPill.vue";
 
 const props = defineProps<{ pr: PullSummary; selected: boolean; state?: PullReviewState; fileActivity?: FileActivity; change?: string; refreshing: boolean; refreshDisabled: boolean }>();
 const emit = defineEmits<{ open: []; refresh: []; review: []; cancel: [] }>();
-const activity = computed(() => props.fileActivity === "running" ? "files" : props.state?.phase ?? props.fileActivity);
+const activity = computed(() => props.state?.phase ?? props.fileActivity?.phase);
 const action = computed(() => props.state?.phase ? "Cancel review" : props.state?.error ? "Retry review" : props.state?.level ? "Review again" : "Review PR");
 const actionLabel = computed(() => `${action.value}${action.value === "Review PR" ? "" : " — PR"} #${props.pr.number}`);
 </script>
@@ -26,16 +26,10 @@ const actionLabel = computed(() => `${action.value}${action.value === "Review PR
       </span>
     </button>
     <div class="queue-footer">
-      <div class="queue-review-status" :id="`queue-status-${pr.number}`">
-        <Badge v-if="change" variant="secondary">{{ change }}</Badge>
-        <RiskPill v-if="state?.level" :level="state.level" :report="state.report" :qualifier="pr.reviewQualifier" />
-        <Badge v-else-if="!activity" variant="outline">Not reviewed</Badge>
-        <ReviewProgress v-if="activity" :queued="activity === 'queued'" :preparing="activity === 'files'" />
-      </div>
       <div class="queue-actions">
-        <Button type="button" size="xs" variant="outline" :aria-label="`Refresh PR #${pr.number}`"
-          :title="`Check PR #${pr.number} for changes`" :disabled="refreshDisabled" @click="emit('refresh')">
-          <RefreshCw :class="{ 'motion-safe:animate-spin': refreshing }" /> Refresh PR
+        <Button type="button" size="icon-xs" variant="outline" :aria-label="`Refresh PR #${pr.number}`"
+          :title="`Refresh PR #${pr.number}`" :disabled="refreshDisabled" @click="emit('refresh')">
+          <RefreshCw :class="{ 'motion-safe:animate-spin': refreshing }" />
         </Button>
         <Button type="button" size="xs" variant="outline" :aria-label="actionLabel" :title="actionLabel"
           @click="state?.phase ? emit('cancel') : emit('review')">
@@ -43,6 +37,12 @@ const actionLabel = computed(() => `${action.value}${action.value === "Review PR
           <Play v-else-if="!state?.level" />
           {{ action }}
         </Button>
+      </div>
+      <div class="queue-review-status" :id="`queue-status-${pr.number}`">
+        <Badge v-if="change" variant="secondary">{{ change }}</Badge>
+        <ReviewProgress v-if="activity" :queued="activity === 'queued'" :preparing="activity === 'files'" :file-count="state?.fileCount" :label="!state?.phase ? fileActivity?.label : undefined" />
+        <RiskPill v-if="state?.level" :level="state.level" :report="state.report" :qualifier="pr.reviewQualifier" />
+        <Badge v-else-if="!activity" variant="outline">Not reviewed</Badge>
       </div>
     </div>
     <p v-if="state?.error" role="alert" class="notice">{{ state.error }}</p>

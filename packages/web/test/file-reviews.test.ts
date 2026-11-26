@@ -117,12 +117,21 @@ it("tracks file activity for the tab and PR until the last running review settle
   );
   const reviews = createFileReviews(client, "repo", 1, [], vi.fn());
   const pending = reviews.review("first");
-  expect(reviews.activity.value).toBe("queued");
-  await vi.waitFor(() => expect(reviews.activity.value).toBe("running"));
+  expect(reviews.activity.value).toEqual({
+    phase: "queued",
+    label: "1 file queued",
+  });
+  await vi.waitFor(() => expect(reviews.activity.value?.phase).toBe("running"));
   const failed = reviews.review("broken");
-  expect(reviews.activity.value).toBe("running");
+  expect(reviews.activity.value).toEqual({
+    phase: "running",
+    label: "2 files left",
+  });
   await failed;
-  expect(reviews.activity.value).toBe("running");
+  expect(reviews.activity.value).toEqual({
+    phase: "running",
+    label: "1 file left",
+  });
   finish();
   await pending;
   expect(reviews.activity.value).toBeUndefined();

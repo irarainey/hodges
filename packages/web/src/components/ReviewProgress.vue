@@ -1,9 +1,15 @@
 <script setup lang="ts">
 import { Clock3, LoaderCircle } from "@lucide/vue";
 import { computed } from "vue";
+import type { FileReviewCount } from "../review/pull-reviews";
 
-const props = defineProps<{ label?: string; queued?: boolean; preparing?: boolean; compact?: boolean }>();
-const status = computed(() => props.label ?? (props.queued ? "Queued" : props.preparing ? "Reviewing files…" : "Reviewing…"));
+const props = defineProps<{ label?: string; queued?: boolean; preparing?: boolean; compact?: boolean; fileCount?: FileReviewCount }>();
+const status = computed(() => {
+  if (props.label) return props.label;
+  if (props.queued) return "Queued";
+  if (props.fileCount) return `Files checked: ${props.fileCount.checked} of ${props.fileCount.total}`;
+  return props.preparing ? "Reviewing files…" : "Reviewing…";
+});
 </script>
 
 <template>

@@ -13,7 +13,10 @@ type State =
   | { kind: "queued" | "running" | "unavailable" }
   | { kind: "error"; message: string };
 
-export type FileActivity = "queued" | "running";
+export interface FileActivity {
+  phase: "queued" | "running";
+  label: string;
+}
 
 // Manual file reviews and the diff viewer share one preview per path.
 export function createFileReviews(
@@ -27,13 +30,18 @@ export function createFileReviews(
   options?: () => ReviewOptions,
 ) {
   const states = shallowReactive(new Map<string, State>());
-  const activity = computed(() => {
-    let pending: FileActivity | undefined;
+  const activity = computed<FileActivity | undefined>(() => {
+    let remaining = 0;
+    let running = false;
     for (const state of states.values()) {
-      if (state.kind === "running") return "running";
-      if (state.kind === "queued") pending = "queued";
+      if (state.kind === "running") running = true;
+      if (state.kind === "queued" || state.kind === "running") remaining++;
     }
-    return pending;
+    if (!remaining) return;
+    return {
+      phase: running ? "running" : "queued",
+      label: `${remaining} ${remaining === 1 ? "file" : "files"} ${running ? "left" : "queued"}`,
+    };
   });
   const completed = shallowReactive(new Map(reports.map((r) => [r.path, r])));
   const lifetime = new AbortController();

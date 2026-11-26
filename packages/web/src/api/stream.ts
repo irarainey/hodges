@@ -70,6 +70,10 @@ function progress(value: unknown): value is ReviewProgress {
     record(value) &&
     (value.revision === undefined || typeof value.revision === "string") &&
     (value.kind === "synthesis" ||
+      (value.kind === "files-listed" &&
+        typeof value.total === "number" &&
+        Number.isSafeInteger(value.total) &&
+        value.total >= 0) ||
       (value.kind === "file-done" && fileReport(value.file)) ||
       (value.kind === "file-error" &&
         typeof value.path === "string" &&

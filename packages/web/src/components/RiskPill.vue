@@ -10,6 +10,8 @@ const labels = { ok: "OK", low: "Low", medium: "Medium", risky: "Risky", dangero
 </script>
 
 <template>
-  <Badge variant="secondary" class="risk-label" :data-level="level">{{ labels[level] }}</Badge>
-  <span v-if="note" class="text-xs text-muted-foreground">{{ note }}</span>
+  <span class="inline-flex min-w-0 items-center justify-end gap-1.5 text-right">
+    <span v-if="note" class="text-xs text-muted-foreground">{{ note }}</span>
+    <Badge variant="secondary" class="risk-label" :data-level="level">{{ labels[level] }}</Badge>
+  </span>
 </template>

@@ -66,10 +66,25 @@ it("tracks host file progress and ignores events arriving after cancellation", a
   expect(reviews.states.get(7)?.phase).toBe("files");
   const progress = api.summarisePull.mock.calls[0][7];
   if (!progress) throw new Error("Expected a progress listener");
+  progress({ kind: "files-listed", total: 3 });
   progress({ kind: "file-start", path: "a.ts" });
   expect(reviews.states.get(7)?.files?.has("a.ts")).toBe(true);
+  const count = () => reviews.states.get(7)?.fileCount;
+  expect(count()).toEqual({ checked: 0, total: 3 });
+  progress({ kind: "file-unavailable", path: "binary.png" });
+  progress({
+    kind: "file-done",
+    file: { path: "cached.ts", fingerprint: "cached", report },
+  });
+  expect(count()).toEqual({ checked: 2, total: 3 });
+  progress({
+    kind: "file-done",
+    file: { path: "a.ts", fingerprint: "new", report },
+  });
+  expect(count()).toEqual({ checked: 3, total: 3 });
   progress({ kind: "synthesis" });
   expect(reviews.states.get(7)?.phase).toBe("running");
+  expect(count()).toBeUndefined();
   reviews.cancel(7);
   progress({ kind: "file-start", path: "late.ts" });
   expect(reviews.states.get(7)?.files).toBeUndefined();

@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { createFileReviews } from "../review/file-reviews";
+import type { FileReviewCount } from "../review/pull-reviews";
 import { usePreferences } from "../stores/preferences";
 import FileComparison from "./FileComparison.vue";
 import ReportCard from "./ReportCard.vue";
@@ -20,6 +21,7 @@ const props = defineProps<{
   reviews: ReturnType<typeof createFileReviews>;
   hostFiles?: Map<string, HostProgress>;
   preparing?: boolean;
+  fileCount?: FileReviewCount;
   revision?: string;
 }>();
 defineEmits<{ cancelPr: [] }>();
@@ -75,8 +77,9 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
 </script>
 
 <template>
-  <ReviewProgress v-if="visibleCount < files.length" label="Loading changed files…" class="notice" />
-  <ReviewProgress v-else-if="preparing" preparing class="notice" />
+  <ReviewProgress v-if="preparing" preparing :file-count="fileCount" class="notice" />
+  <ReviewProgress v-else-if="reviews.activity.value" :label="reviews.activity.value.label" :queued="reviews.activity.value.phase === 'queued'" class="notice" />
+  <ReviewProgress v-else-if="visibleCount < files.length" :label="`Loading changed files: ${visibleCount} of ${files.length}`" class="notice" />
   <ul class="file-list">
     <li v-for="{ file, state, report, hostState } in rows" :key="file.path">
       <button
@@ -97,9 +100,9 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
             >Previously {{ file.previousPath }}</small
           ></span
         >
-        <RiskPill v-if="report" :level="report.level" :report="report" />
         <small v-if="state?.kind === 'error'" class="muted">Review failed</small>
         <small v-else-if="state?.kind === 'unavailable'" class="muted">Diff unavailable</small>
+        <RiskPill v-if="report" :level="report.level" :report="report" />
         <Badge variant="secondary" :data-change="file.status">{{
           file.status
         }}</Badge>

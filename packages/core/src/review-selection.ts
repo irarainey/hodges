@@ -161,6 +161,7 @@ export function summariseSelection(
           }
         }
       }
+      await progress({ kind: "files-listed", total: entries.length });
       const workers = await Promise.allSettled(
         Array.from({ length: Math.min(concurrency, entries.length) }, worker),
       );
