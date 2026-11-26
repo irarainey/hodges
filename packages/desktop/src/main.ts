@@ -3,6 +3,7 @@ import {
   appName,
   displayName,
   githubDeviceUrl,
+  reviewConcurrency,
   validateCredentials,
 } from "@workspace/core/contracts";
 import { CopilotService } from "@workspace/core/copilot";
@@ -25,7 +26,9 @@ import {
   validateGrant,
   validatePage,
   validatePullNumber,
+  validateReviewModel,
 } from "@workspace/core/repositories";
+import { ReviewCache } from "@workspace/core/review-cache";
 import {
   app,
   BrowserWindow,
@@ -33,12 +36,14 @@ import {
   type IpcMainInvokeEvent,
   ipcMain,
   protocol,
+  screen,
   session,
   shell,
 } from "electron";
 import { webAssets } from "./assets";
 import { channels, type RepositoryReply } from "./channels";
 import { Vault } from "./vault";
+import { loadWindowState, saveWindowState } from "./window-state";
 
 app.setName(appName);
 app.enableSandbox();
@@ -47,7 +52,14 @@ protocol.registerSchemesAsPrivileged([
 ]);
 const page = `app://${appName}/index.html`;
 let window: BrowserWindow | null = null;
-let active: { id: string; controller: AbortController } | undefined;
+type RequestHandle = { id: string; controller: AbortController };
+let connectionTest: RequestHandle | undefined;
+const activeReviews = new Map<string, AbortController>();
+
+function abortModelRequests() {
+  connectionTest?.controller.abort();
+  for (const controller of activeReviews.values()) controller.abort();
+}
 
 function trusted(event: IpcMainEvent | IpcMainInvokeEvent) {
   const frame = event.senderFrame;
@@ -64,11 +76,14 @@ function trusted(event: IpcMainEvent | IpcMainInvokeEvent) {
 function installApi() {
   let githubLogin: GitHubLogin | undefined;
   let sourceLifetime = new AbortController();
-  let preview: typeof active;
+  let preview: RequestHandle | undefined;
+  let listingModels = false;
+  const reviews = new ReviewCache();
   function resetAccess() {
+    reviews.clear();
     sourceLifetime.abort();
     sourceLifetime = new AbortController();
-    active?.controller.abort();
+    abortModelRequests();
   }
   const vault = new Vault(join(app.getPath("userData"), "credentials.bin"));
   const service = new CopilotService({
@@ -118,6 +133,8 @@ function installApi() {
           return window.isMaximized() ? window.unmaximize() : window.maximize();
         case "close":
           return window.close();
+        case "quit":
+          return app.quit();
         default:
           throw new Error("Unknown window action");
       }
@@ -127,6 +144,31 @@ function installApi() {
     channels.status,
     "Cannot read the OS-backed credential store",
     async () => authStatus(await vault.read()),
+  );
+  handleRepository(
+    channels.listReviewModels,
+    "Could not load review models. Check your connection and try again.",
+    async () => {
+      if (listingModels)
+        throw new RepositoryError(
+          "Already loading review models. Try again shortly.",
+        );
+      listingModels = true;
+      try {
+        const signal = AbortSignal.any([
+          sourceLifetime.signal,
+          AbortSignal.timeout(30_000),
+        ]);
+        const credentials = await vault.read();
+        if (!credentials)
+          throw new RepositoryError("Sign in to list review models.");
+        const models = await service.listReviewModels(credentials, signal);
+        signal.throwIfAborted();
+        return models;
+      } finally {
+        listingModels = false;
+      }
+    },
   );
   handleRepository(
     channels.connectRepository,
@@ -161,8 +203,17 @@ function installApi() {
       if (!input || typeof input !== "object" || !("page" in input))
         throw new RepositoryError("Invalid repository request.");
       const page = validatePage(input.page);
+      const model = validateReviewModel(
+        "model" in input ? input.model : undefined,
+      );
       const { grant, credentials, signal } = await savedRepository(input);
-      const result = await readPullPage(grant, credentials, page, signal);
+      const result = await readPullPage(
+        grant,
+        credentials,
+        page,
+        signal,
+        (number, stamp) => reviews.rating(grant.url, number, stamp, model),
+      );
       signal.throwIfAborted();
       return result;
     },
@@ -174,10 +225,13 @@ function installApi() {
       if (!input || typeof input !== "object" || !("number" in input))
         throw new RepositoryError("Invalid pull request number.");
       const number = validatePullNumber(input.number);
+      const model = validateReviewModel(
+        "model" in input ? input.model : undefined,
+      );
       const { grant, credentials, signal } = await savedRepository(input);
       const result = await readPullDetails(grant, credentials, number, signal);
       signal.throwIfAborted();
-      return result;
+      return reviews.restore(grant.url, number, result, model);
     },
   );
   handleRepository(
@@ -232,13 +286,17 @@ function installApi() {
         !/^[a-f0-9-]{36}$/.test(input.id)
       )
         throw new RepositoryError("Invalid summary request.");
-      if (active)
+      if (
+        connectionTest ||
+        activeReviews.size >= reviewConcurrency ||
+        activeReviews.has(input.id)
+      )
         throw new RepositoryError(
-          "Another model request is running. Try again when it finishes.",
+          "The review cannot start while the model is busy. Try again shortly.",
         );
       const number = validatePullNumber(input.number);
       const controller = new AbortController();
-      active = { id: input.id, controller };
+      activeReviews.set(input.id, controller);
       try {
         const {
           grant,
@@ -257,11 +315,13 @@ function installApi() {
           number,
           signal,
           "file" in input ? input.file : undefined,
+          reviews,
+          validateReviewModel("model" in input ? input.model : undefined),
         );
         signal.throwIfAborted();
         return report;
       } finally {
-        active = undefined;
+        activeReviews.delete(input.id);
       }
     },
   );
@@ -300,10 +360,15 @@ function installApi() {
     channels.test,
     "Connection test did not complete",
     async (event, id) => {
-      if (active || typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id))
+      if (
+        connectionTest ||
+        activeReviews.size ||
+        typeof id !== "string" ||
+        !/^[a-f0-9-]{36}$/.test(id)
+      )
         throw new Error("Invalid or busy");
       const controller = new AbortController();
-      active = { id, controller };
+      connectionTest = { id, controller };
       try {
         const credentials = await vault.read();
         if (!credentials) throw new Error("Not signed in");
@@ -319,21 +384,37 @@ function installApi() {
         );
         controller.signal.throwIfAborted();
       } finally {
-        active = undefined;
+        connectionTest = undefined;
       }
     },
   );
   ipcMain.on(channels.cancel, (event, id: unknown) => {
     if (!trusted(event)) return;
-    if (active && active.id === id) active.controller.abort();
+    if (typeof id !== "string") return;
+    activeReviews.get(id)?.abort();
+    if (connectionTest?.id === id) connectionTest.controller.abort();
     if (preview && preview.id === id) preview.controller.abort();
   });
 }
 
 async function openWindow() {
+  const placementPath = join(app.getPath("userData"), "window-state.json");
+  const primary = screen.getPrimaryDisplay();
+  const placement = loadWindowState(placementPath, [
+    primary.workArea,
+    ...screen
+      .getAllDisplays()
+      .filter((display) => display.id !== primary.id)
+      .map((display) => display.workArea),
+  ]);
   const view = new BrowserWindow({
-    width: 1080,
-    height: 760,
+    x: placement.x,
+    y: placement.y,
+    width: placement.width,
+    height: placement.height,
+    show: false,
+    resizable: true,
+    movable: true,
     title: displayName,
     icon: join(app.getAppPath(), "web", "web-app-manifest-512x512.png"),
     frame: false,
@@ -347,6 +428,18 @@ async function openWindow() {
     },
   });
   window = view;
+  view.once("ready-to-show", () => {
+    if (placement.maximized) view.maximize();
+    if (placement.fullScreen) view.setFullScreen(true);
+    view.show();
+  });
+  view.on("close", () =>
+    saveWindowState(placementPath, {
+      ...view.getNormalBounds(),
+      maximized: view.isMaximized(),
+      fullScreen: view.isFullScreen(),
+    }),
+  );
   if (process.platform !== "darwin") view.removeMenu();
   view.webContents.setWindowOpenHandler(({ url }) => {
     if (
@@ -361,12 +454,12 @@ async function openWindow() {
   });
   view.webContents.on("will-navigate", (event) => event.preventDefault());
   view.webContents.on("will-attach-webview", (event) => event.preventDefault());
-  view.webContents.on("render-process-gone", () => active?.controller.abort());
+  view.webContents.on("render-process-gone", abortModelRequests);
   view.webContents.on("did-start-navigation", (_event, _url, sameDocument) => {
-    if (!sameDocument) active?.controller.abort();
+    if (!sameDocument) abortModelRequests();
   });
   view.on("closed", () => {
-    active?.controller.abort();
+    abortModelRequests();
     window = null;
   });
   await view.loadURL(page);

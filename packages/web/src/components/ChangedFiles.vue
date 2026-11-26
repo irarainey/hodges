@@ -1,58 +1,114 @@
 <script setup lang="ts">
-import type { PullReport as Assessment } from "@workspace/core/contracts";
+import { ChevronRight, FileCode } from "@lucide/vue";
 import type { FileChange } from "@workspace/core/file-change";
 import type { FileSummary } from "@workspace/core/pull-details";
-import { ref, watch } from "vue";
-import { useApiClient } from "../api/injection";
+import { computed, ref, watch } from "vue";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import type { createFileReviews } from "../review/file-reviews";
+import { usePreferences } from "../stores/preferences";
 import FileComparison from "./FileComparison.vue";
-import PullReport from "./PullReport.vue";
+import ReportCard from "./ReportCard.vue";
+import ReviewProgress from "./ReviewProgress.vue";
+import RiskPill from "./RiskPill.vue";
 
-const props = defineProps<{ repository: string; number: number; files: FileSummary[] }>();
-const api = useApiClient();
-const selected = ref<string>();
+const props = defineProps<{
+  files: FileSummary[];
+  reviews: ReturnType<typeof createFileReviews>;
+}>();
+const prefs = usePreferences();
+const selected = defineModel<string>("selected");
 const retry = ref(0);
 const change = ref<FileChange>();
 const error = ref("");
-const reports = new Map<string, Assessment>();
+const rows = computed(() => props.files.map(file => ({
+  file, state: props.reviews.states.get(file.path), report: props.reviews.completed.get(file.path)?.report,
+})));
 
-watch([selected, retry], async ([path], _, onCleanup) => {
+watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCleanup) => {
   change.value = undefined;
   error.value = "";
   if (path === undefined) return;
   const controller = new AbortController();
   onCleanup(() => controller.abort());
   try {
-    const result = await api.getFileChange(props.repository, props.number, path, controller.signal);
-    if (!controller.signal.aborted) change.value = result;
+    const result = await reviews.preview(path);
+    if (!controller.signal.aborted) {
+      change.value = result;
+      const previous = reviews.completed.get(path);
+      if (previous && (result.kind !== "patch" || previous.fingerprint !== result.fingerprint)) {
+        reviews.invalidate(path);
+        if (prefs.autoSummarise) void reviews.review(path);
+      }
+    }
   } catch (cause) {
     if (!controller.signal.aborted)
-      error.value = cause instanceof Error ? cause.message : "Could not load the file diff.";
+      error.value =
+        cause instanceof Error
+          ? cause.message
+          : "Could not load the file diff.";
   }
-});
+}, { immediate: true });
 </script>
 
 <template>
-  <ul class="pr-items">
-    <li v-for="file in files" :key="file.path">
-      <button type="button" class="secondary file-toggle" :aria-expanded="selected === file.path"
-        @click="selected = selected === file.path ? undefined : file.path">
-        <span aria-hidden="true">{{ selected === file.path ? "▾" : "▸" }}</span>
-        <span class="file-status">{{ file.status }}</span>
-        <template v-if="file.previousPath"><code>{{ file.previousPath }}</code> → </template><code>{{ file.path }}</code>
+  <ul class="file-list">
+    <li v-for="{ file, state, report } in rows" :key="file.path">
+      <button
+        type="button"
+        class="file-toggle"
+        :aria-expanded="selected === file.path"
+        @click="selected = selected === file.path ? undefined : file.path"
+      >
+        <ChevronRight class="disclosure-chevron" aria-hidden="true" /><FileCode
+          class="file-icon"
+          aria-hidden="true"
+        />
+        <span class="file-path"
+          ><code>{{ file.path }}</code
+          ><small v-if="file.previousPath"
+            >Previously {{ file.previousPath }}</small
+          ></span
+        >
+        <RiskPill v-if="report" :level="report.level" />
+        <small v-if="state?.kind === 'error'" class="muted">Review failed</small>
+        <small v-else-if="state?.kind === 'unavailable'" class="muted">No text diff</small>
+        <ReviewProgress v-else-if="state?.kind === 'running' || state?.kind === 'queued'" :queued="state.kind === 'queued'" />
+        <Badge variant="secondary" :data-change="file.status">{{
+          file.status
+        }}</Badge>
       </button>
-      <section v-if="selected === file.path" :aria-label="`Changes to ${file.path}`">
+      <section
+        v-if="selected === file.path"
+        :aria-label="`Changes to ${file.path}`"
+      >
         <template v-if="error">
-          <p role="alert">{{ error }}</p>
-          <button type="button" class="secondary" @click="retry++">Retry diff</button>
+          <p role="alert" class="notice">{{ error }}</p>
+          <Button size="sm" variant="outline" @click="retry++"
+            >Retry diff</Button
+          >
         </template>
-        <p v-else-if="!change" role="status">Loading file diff…</p>
-        <p v-else-if="change.kind === 'unavailable'">{{ change.reason }}</p>
+        <p v-else-if="!change" role="status" class="notice">
+          Loading file diff…
+        </p>
+        <p v-else-if="change.kind === 'unavailable'" class="notice">
+          {{ change.reason }}
+        </p>
         <template v-else>
-          <p v-if="change.partial">Partial diff. Open the pull request on the provider for the full change.</p>
-          <PullReport :key="change.fingerprint" :repository="repository" :number="number"
-            :file="{ path: file.path, fingerprint: change.fingerprint }" :previous="reports.get(change.fingerprint)"
-            @generated="reports.set(change.fingerprint, $event)" />
-          <FileComparison :key="change.fingerprint" :change="change" />
+          <ReportCard file
+            :report="report"
+            :error="state?.kind === 'error' ? state.message : undefined"
+            :busy="state?.kind === 'queued' || state?.kind === 'running'"
+            :waiting="state?.kind === 'queued'"
+            @summarise="reviews.review(file.path, change)" @cancel="reviews.cancel(file.path)" />
+          <p v-if="change.partial" class="notice">
+            Partial diff. Open the pull request on the provider for the full
+            change.
+          </p>
+          <FileComparison
+            :key="change.fingerprint"
+            :change="change"
+          />
         </template>
       </section>
     </li>

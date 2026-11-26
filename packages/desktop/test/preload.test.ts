@@ -59,14 +59,14 @@ it("cancels the old file preview and overview without delivering a late result t
   );
   const preview = api.getFileChange(url, 7, "old.ts", old.signal);
   const file = { path: "old.ts", fingerprint: "f".repeat(64) };
-  const overview = api.summarisePull(url, 7, old.signal, file);
+  const overview = api.summarisePull(url, 7, old.signal, file, "test-model");
   old.abort();
   expect(mock.send.mock.calls).toEqual(
     mock.invoke.mock.calls.map(([, input]) => [channels.cancel, input.id]),
   );
   expect(mock.invoke.mock.calls[1]).toEqual([
     channels.summarisePull,
-    { url, number: 7, file, id: expect.any(String) },
+    { url, number: 7, file, model: "test-model", id: expect.any(String) },
   ]);
   const next = api.getFileChange(
     url,

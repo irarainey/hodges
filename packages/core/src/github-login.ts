@@ -16,10 +16,39 @@ export function githubInstallationUrl() {
   return `https://github.com/apps/${slug}/installations/new`;
 }
 
-export function authStatus(credentials?: Credentials | null): AuthStatus {
-  return credentials?.mode === "github"
-    ? { mode: "github", githubInstallationUrl: githubInstallationUrl() }
-    : { mode: credentials?.mode ?? "signed-out" };
+export async function authStatus(
+  credentials?: Credentials | null,
+): Promise<AuthStatus> {
+  if (!credentials) return { mode: "signed-out" };
+  if (credentials.mode === "byok")
+    return {
+      mode: "byok",
+      model: credentials.model,
+      provider: credentials.provider,
+    };
+  const status: AuthStatus = {
+    mode: "github",
+    githubInstallationUrl: githubInstallationUrl(),
+  };
+  // Resolve the display name with the model credential, not a repository grant.
+  try {
+    const response = await fetch("https://api.github.com/user", {
+      headers: {
+        Authorization: `Bearer ${credentials.token}`,
+        Accept: "application/vnd.github+json",
+      },
+      redirect: "error",
+      signal: AbortSignal.timeout(4000),
+    });
+    if (response.ok) {
+      const { login } = await response.json();
+      if (typeof login === "string" && /^[a-z\d_-]{1,100}$/i.test(login))
+        status.login = login;
+    }
+  } catch {
+    // An offline profile lookup must not invalidate a saved sign-in.
+  }
+  return status;
 }
 
 async function post(path: string, fields: Record<string, string>) {

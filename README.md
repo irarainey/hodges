@@ -22,14 +22,12 @@ During the wartime blackout, an air raid warden had a patch of streets to look a
 | **Doing your rounds** | Working through the PRs waiting on you, in an order that reflects their risk             |
 | **A light showing**   | A specific hazard: an auth tweak, a schema migration, a leaked secret or a vanished test |
 | **The report**        | What changed, what it reaches and why it matters                                         |
-| **All clear**         | Low risk. Routine, contained, fine to review at a brisk walk                             |
-| **Take cover**        | Risky. Give this your full attention before it goes anywhere                             |
 | **Having a word**     | A review comment drafted with Hodges and sent by you                                     |
 | **The warden's call** | Yours. Hodges flags, explains and drafts; you decide                                     |
 
 ## How it works
 
-Setup, the per-repository PR queue, file diffs and on-demand PR and file summaries are available today. The full review workflow is planned as follows:
+Setup, the per-repository PR queue, file diffs and configurable PR and file summaries are available today. The full review workflow is planned as follows:
 
 1. **Connect.** Sign in with GitHub or bring your own model API key. Linking your GitHub or Azure DevOps PR sources is a separate step, with read-only access by default.
 2. **Walk the patch.** See the PRs waiting for you and which ones most need your attention.
@@ -39,6 +37,8 @@ Setup, the per-repository PR queue, file diffs and on-demand PR and file summari
 6. **Make the call.** Approve or request changes in your own tools. Hodges never approves, merges or votes.
 
 Under the bonnet, Hodges uses the [GitHub Copilot SDK](https://github.com/github/copilot-sdk) and its CLI runtime. Each summary gets one read-only tool: `get_pr_evidence` for PR metadata or `get_file_diff` for one file's displayed changes. The separate connection test uses only `get_pr_diff`, a fixed demonstration diff. None can run shell commands or post a review.
+
+To edit what Hodges asks the model, start with the [PR prompt](packages/core/src/prompts/pull-request.md) or [file prompt](packages/core/src/prompts/file-review.md). Both plug into the [shared review instructions](packages/core/src/prompts/review.md), which define the ratings and response format. Keep `{{scope}}` where the task-specific guidance belongs and `{{tool}}` where the evidence tool is named. The [prompts directory](packages/core/src/prompts/) also contains the connection test and short request messages. Restart the hosted server or rebuild the desktop app to pick up edits.
 
 ## Review comments
 
@@ -81,16 +81,28 @@ Use one of the two run commands. To stop both the web and API dev servers, press
 
 On first launch, choose **Setup** beneath the Hodges logo. Connect your model account, then enter an HTTPS repository URL and verify read access. Add another repository or select **Open Workspace**. Subsequent launches open the workspace directly: choose a repository on the left, then select a PR to see its description, commits and changed files alongside its author, branches and provider link.
 
-Choose **Summarise PR** under **Hodges says…** to send a bounded selection of the title, description, commit messages and file names to your configured model. Selecting a PR alone makes no model call. The result explains the preliminary **All clear** or **Take cover** rating, or says **Not rated** when the evidence is insufficient. This uses your model allowance and does not analyse source code or diffs.
+Opening a PR automatically summarises its title, description, commit messages and changed paths under **Hodges says…**. The PR overview explains the stated intent and suggests where to start reading; it does not inspect the code. Each file review uses the displayed diff to explain what changed and suggest a concrete check. **Low risk** means the evidence points to a contained change; **Risky** highlights a consequential change worth checking, not necessarily a bug. **Not rated** means Hodges needs more evidence and should say what is missing. Turn off **Automatically summarise PRs and files** in **Application preferences** (the toolbar in the browser, or the **File** menu on desktop) to use **Summarise PR** and **Summarise file** manually instead.
 
-Under **Files changed**, expand a path for a read-only Monaco comparison: **Before** on the left, **After** on the right. Use **Change block** to jump between excerpts or **Unified** to read the entire available patch. Viewing a diff uses no model allowance. Choose **Summarise file** to send that file's preview (all displayed blocks, not just the selected one) and path information to your configured model. Partial previews are labelled; if no text diff is available, Hodges explains why and doesn't offer a model summary.
+When automatic summaries are on, opening a PR starts reviewing its files even while you stay on **Overview**. Up to three assessments run at once, including the PR summary. Each file assessment uses only that file's bounded preview. Ratings appear on the rows in **Files** as they arrive; expand a row to see the assessment above the diff. Leaving the PR stops outstanding work. In manual mode, expanding a file reads its diff without calling the model.
+
+Reopening a PR checks its current revision and restores completed reviews from the host session without calling the model again. A new source commit invalidates both the PR summary and all file reviews; automatic mode generates replacements, while manual mode waits for you. Use **Regenerate PR review** to replace just the PR assessment, or **Regenerate file review** in an expanded file to refresh only that file. Recent reviews stay in host memory, not in the browser profile, and are cleared when you sign out or the host session ends.
+
+The PR queue shows the rating for the current review model. **Not reviewed** means there is no current assessment; **Not rated** means Hodges reviewed the PR but had too little evidence to rate it. Use the play or refresh button beside a PR to run its assessment without opening it or starting file reviews.
+
+In **Preferences → General**, choose the light or dark theme and whether to run automatic reviews. **Linked Accounts** shows the current connection and lets you sign in, test it, or sign out. Account actions take effect immediately; theme and review settings apply when you select **Save**. Use **Cancel** or **Escape** to discard edits.
+
+**Model** chooses the model for PR and file reviews across repositories. Clicking **Review model** in the status bar opens this tab directly. GitHub sign-in offers your account's Copilot models and **Copilot default**. With an API key, enter a model or deployment ID, or leave it blank to use the model from Setup. Quitting the application with the dialog open still remembers a valid model choice for the next launch. Switching models restores that model's cached reviews or, if automatic summaries are on, generates missing ones. The connection test still uses the model from Setup.
+
+On desktop, **File → Exit** quits the application. **Help → About Hodges** shows the installed version. In the browser, use **About Hodges** in the toolbar.
+
+Use **Overview**, **Files** and **Commits** to navigate a PR. Overview formats Markdown descriptions and preserves plain text. Drag the divider to resize the queue; its width is remembered. Narrow windows show one pane at a time and default to the unified diff. The status bar shows the review model and Copilot account. The desktop app restores its window position, size and maximized or full-screen state.
 
 | Source                | Repository address                                           | Read access                                                                                                                                                             |
 | --------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | GitHub                | `https://github.com/owner/repository`                        | Use your signed-in GitHub account if it can read that repository's PRs, or supply a fine-grained token restricted to that repository with **Pull requests: Read-only**. |
 | Azure DevOps Services | `https://dev.azure.com/organisation/project/_git/repository` | Supply an Azure DevOps personal access token with **Code: Read**. Use the repository's web URL without embedded credentials.                                            |
 
-Only repository addresses are remembered in the browser profile, not tokens or PR contents. Desktop stores repository grants with the model credentials using OS-backed encryption. Hosted grants expire with the session: sign in again and reconnect each saved repository in Setup. Neither host requests write access.
+The browser profile remembers repository addresses and application preferences, not tokens or PR contents. Desktop stores repository grants with the model credentials using OS-backed encryption. Hosted grants expire with the session: sign in again and reconnect each saved repository in Setup. Neither host requests write access.
 
 ## Signing in and keys
 

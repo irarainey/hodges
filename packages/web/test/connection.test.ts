@@ -22,6 +22,33 @@ describe("HTTP auth status", () => {
   });
 });
 
+it("resumes a hosted summary after the previous model releases its slot", async () => {
+  vi.useFakeTimers();
+  try {
+    const report = {
+      level: "low",
+      summary: "Text changed.",
+      rationale: "No logic changed.",
+    };
+    const transport = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ error: "Model busy" }, { status: 409 }),
+      )
+      .mockResolvedValueOnce(Response.json(report));
+    const result = new HttpApiClient(transport).summarisePull(
+      "https://github.com/example/repo",
+      1,
+      new AbortController().signal,
+    );
+    await vi.runAllTimersAsync();
+    await expect(result).resolves.toEqual(report);
+    expect(transport).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 describe("HTTP connection stream", () => {
   it("yields fragmented UTF-8 text before the terminal event and releases the stream on done", async () => {
     let stream!: ReadableStreamDefaultController<Uint8Array>;

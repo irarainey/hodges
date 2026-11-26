@@ -24,6 +24,9 @@ export type Credentials =
 export type AuthStatus = {
   mode: "signed-out" | Credentials["mode"];
   githubInstallationUrl?: string;
+  login?: string;
+  provider?: Extract<Credentials, { mode: "byok" }>["provider"];
+  model?: string;
 };
 
 export const githubDeviceUrl = "https://github.com/login/device";
@@ -35,21 +38,44 @@ export interface AuthProvider {
 }
 
 export interface PullReport {
+  model?: string;
   summary: string;
   level: RiskLevel | "unrated";
   rationale: string;
 }
 
+export interface ReviewModel {
+  id: string;
+  name: string;
+}
+export const reviewConcurrency = 3;
+
+export interface CachedFileReport {
+  path: string;
+  fingerprint: string;
+  report: PullReport;
+}
+
+export interface ReviewedPullDetails extends PullDetails {
+  cached?: { pull?: PullReport; files: CachedFileReport[] };
+}
+
 export interface AnalysisEngine {
+  listReviewModels(
+    credentials: Credentials,
+    signal: AbortSignal,
+  ): Promise<ReviewModel[]>;
   summariseFile(
     credentials: Credentials,
     change: FilePatch,
     signal: AbortSignal,
+    model?: string,
   ): Promise<PullReport>;
   summarisePull(
     credentials: Credentials,
     details: PullDetails,
     signal: AbortSignal,
+    model?: string,
   ): Promise<PullReport>;
   draftComment(
     target: CommentTarget,
@@ -63,9 +89,18 @@ export interface AnalysisEngine {
 }
 
 export interface ApiClient {
+  listReviewModels(): Promise<ReviewModel[]>;
   connectRepository(input: RepositoryInput): Promise<string>;
-  listPullRequests(url: string, page: number): Promise<PullPage>;
-  getPullDetails(url: string, number: number): Promise<PullDetails>;
+  listPullRequests(
+    url: string,
+    page: number,
+    model?: string,
+  ): Promise<PullPage>;
+  getPullDetails(
+    url: string,
+    number: number,
+    model?: string,
+  ): Promise<ReviewedPullDetails>;
   getFileChange(
     url: string,
     number: number,
@@ -77,6 +112,7 @@ export interface ApiClient {
     number: number,
     signal: AbortSignal,
     file?: FileSelection,
+    model?: string,
   ): Promise<PullReport>;
   status(): Promise<AuthStatus>;
   startGitHubSignIn(): Promise<GitHubChallenge>;
@@ -106,9 +142,10 @@ export interface DesktopBridge
     number: number,
     registerCancel: (cancel: () => void) => void,
     file?: FileSelection,
+    model?: string,
   ): Promise<PullReport>;
   controlWindow(
-    action: "minimize" | "toggle-maximize" | "close",
+    action: "minimize" | "toggle-maximize" | "close" | "quit",
   ): Promise<void>;
   testConnection(
     onText: (text: string) => void,

@@ -15,6 +15,7 @@ const { version, description } = manifest;
 await rm("dist/app", { recursive: true, force: true });
 await mkdir("dist/app", { recursive: true });
 await mkdir("dist/runtime", { recursive: true });
+await cp("../core/src/prompts", "dist/runtime/prompts", { recursive: true });
 for (const [entry, format, out] of [
   ["src/main.ts", "esm", "dist/runtime/main.mjs"],
   ["src/preload.ts", "cjs", "dist/app/preload.cjs"],

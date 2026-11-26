@@ -1,5 +1,6 @@
 import type { Credentials } from "./contracts";
 import {
+  queueStamp,
   RepositoryError,
   type RepositoryGrant,
   repositoryReader,
@@ -20,6 +21,8 @@ interface DetailList<T> {
   truncated: boolean;
 }
 export interface PullDetails {
+  queueStamp?: string;
+  revision?: string;
   title: string;
   description: string;
   commits: DetailList<CommitSummary>;
@@ -122,6 +125,14 @@ interface ProviderFile {
   after?: unknown;
 }
 
+// Use the source tip, not a commit message or the last row of a paginated list.
+// Include the comparison base so a retargeted PR cannot reuse old file ratings.
+function revision(head: unknown, base: unknown) {
+  return typeof head === "string" && head
+    ? JSON.stringify([head, typeof base === "string" ? base : null])
+    : undefined;
+}
+
 async function changedFiles(ctx: PullContext, selected?: string) {
   const { github, pr, root, read, get } = ctx;
   const match =
@@ -129,7 +140,7 @@ async function changedFiles(ctx: PullContext, selected?: string) {
       ? undefined
       : (entry: ProviderFile) => entry.file.path === selected;
   if (github) {
-    return pages<ProviderFile>(
+    const files = await pages<ProviderFile>(
       ctx,
       "/files",
       (row) => ({
@@ -145,6 +156,13 @@ async function changedFiles(ctx: PullContext, selected?: string) {
       }),
       match,
     );
+    return {
+      ...files,
+      revision: revision(
+        isRecord(pr.head) && pr.head.sha,
+        isRecord(pr.base) && pr.base.sha,
+      ),
+    };
   }
   function fileEntries(rows: unknown[], before: unknown, after: unknown) {
     const items: ProviderFile[] = [];
@@ -172,7 +190,7 @@ async function changedFiles(ctx: PullContext, selected?: string) {
     // Older PRs have no iteration history. Compare their source tip to the merge base.
     const baseVersion = text(object(pr.lastMergeTargetCommit).commitId);
     const targetVersion = text(object(pr.lastMergeSourceCommit).commitId);
-    return collect(async (cursor) => {
+    const files = await collect(async (cursor) => {
       const url = new URL("diffs/commits", root);
       const skip = Number(cursor);
       url.search = new URLSearchParams({
@@ -197,6 +215,7 @@ async function changedFiles(ctx: PullContext, selected?: string) {
             : String(skip + changes.length),
       };
     }, match);
+    return { ...files, revision: revision(targetVersion, baseVersion) };
   }
   const iterations = list(object((await read("/iterations")).data).value);
   let latest = 0;
@@ -220,7 +239,7 @@ async function changedFiles(ctx: PullContext, selected?: string) {
     throw new RepositoryError(
       "Azure DevOps did not return an iteration for this pull request.",
     );
-  return collect(async (cursor) => {
+  const files = await collect(async (cursor) => {
     const data = object(
       (
         await read(`/iterations/${latest}/changes`, {
@@ -239,6 +258,10 @@ async function changedFiles(ctx: PullContext, selected?: string) {
       return invalid();
     return { items, next: skip ? String(skip) : null };
   }, match);
+  return {
+    ...files,
+    revision: revision(after, before) ?? JSON.stringify(["iteration", latest]),
+  };
 }
 
 export async function selectedFile(
@@ -256,12 +279,13 @@ export async function selectedFile(
   )
     throw new RepositoryError("Invalid changed file path.");
   const ctx = await pullContext(grant, credentials, number, signal);
-  const [entry] = (await changedFiles(ctx, path)).items;
+  const files = await changedFiles(ctx, path);
+  const [entry] = files.items;
   if (!entry)
     throw new RepositoryError(
       "This file is not listed in the selected pull request. Refresh its details.",
     );
-  return { ctx, entry };
+  return { ctx, entry, revision: files.revision };
 }
 
 export async function readPullDetails(
@@ -307,5 +331,12 @@ export async function readPullDetails(
     )
       files.truncated = true;
   }
-  return { title, description, commits, files };
+  return {
+    title,
+    description,
+    commits,
+    files,
+    revision: entries.revision,
+    queueStamp: queueStamp(pr, github),
+  };
 }

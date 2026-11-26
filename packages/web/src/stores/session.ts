@@ -7,6 +7,7 @@ export const useSession = defineStore("session", () => {
   const api = useApiClient();
   const status = ref<AuthStatus | null>(null);
   const busy = ref(false);
+  const reviewModel = ref<string>();
   const error = ref("");
 
   async function update(action: () => Promise<AuthStatus>): Promise<boolean> {
@@ -28,13 +29,15 @@ export const useSession = defineStore("session", () => {
   const signIn = (credentials: Credentials) =>
     update(async () => {
       await api.signIn(credentials);
-      return { mode: credentials.mode };
+      reviewModel.value = undefined;
+      return api.status();
     });
   const signOut = () =>
     update(async () => {
       await api.signOut();
+      reviewModel.value = undefined;
       return { mode: "signed-out" };
     });
 
-  return { status, busy, error, refresh, signIn, signOut };
+  return { status, busy, error, reviewModel, refresh, signIn, signOut };
 });

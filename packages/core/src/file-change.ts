@@ -7,6 +7,7 @@ import {
   selectedFile,
 } from "./pull-details";
 import { RepositoryError, type RepositoryGrant } from "./repositories";
+import type { ReviewCache } from "./review-cache";
 
 export interface FileSelection {
   path: string;
@@ -18,9 +19,10 @@ export type FilePatch = FileSummary & {
   partial: boolean;
   fingerprint: string;
 };
-export type FileChange =
+export type FileChange = (
   | FilePatch
-  | (FileSummary & { kind: "unavailable"; reason: string });
+  | (FileSummary & { kind: "unavailable"; reason: string })
+) & { revision?: string };
 
 const maxChars = 24_000;
 const maxLines = 800;
@@ -97,14 +99,15 @@ export async function readFileChange(
   path: unknown,
   signal: AbortSignal,
 ): Promise<FileChange> {
-  const { ctx, entry } = await selectedFile(
+  const { ctx, entry, revision } = await selectedFile(
     grant,
     credentials,
     number,
     path,
     signal,
   );
-  const { file, row } = entry;
+  const { row } = entry;
+  const file = { ...entry.file, revision };
   const unavailable = (reason: string): FileChange => ({
     ...file,
     kind: "unavailable",
@@ -185,11 +188,22 @@ export async function summariseSelection(
   number: number,
   signal: AbortSignal,
   selection?: unknown,
+  cache?: ReviewCache,
+  model?: string,
 ) {
   if (selection === undefined) {
     const details = await readPullDetails(grant, credentials, number, signal);
     signal.throwIfAborted();
-    return engine.summarisePull(credentials, details, signal);
+    const save = cache?.pullWriter(grant.url, number, details, model);
+    const report = await engine.summarisePull(
+      credentials,
+      details,
+      signal,
+      model,
+    );
+    signal.throwIfAborted();
+    save?.(report);
+    return report;
   }
   if (
     !selection ||
@@ -212,5 +226,9 @@ export async function summariseSelection(
       "The file diff has changed. Reopen it before requesting an overview.",
     );
   signal.throwIfAborted();
-  return engine.summariseFile(credentials, change, signal);
+  const save = cache?.fileWriter(grant.url, number, change.revision, model);
+  const report = await engine.summariseFile(credentials, change, signal, model);
+  signal.throwIfAborted();
+  save?.({ path: change.path, fingerprint: change.fingerprint, report });
+  return report;
 }

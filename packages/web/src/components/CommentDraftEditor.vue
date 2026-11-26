@@ -3,13 +3,17 @@ import type {
   CommentDraft,
   HumanConfirmedComment,
 } from "@workspace/core/pull-requests";
-import { computed, ref, watch } from "vue";
+import { computed, ref, useId, watch } from "vue";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 
 const props = defineProps<{ draft: CommentDraft }>();
 const emit = defineEmits<{ send: [comment: HumanConfirmedComment] }>();
 const read = ref(false);
 const body = ref("");
 const revision = ref(0);
+const bodyId = useId();
 watch(
   () => props.draft,
   (draft) => {
@@ -41,11 +45,27 @@ function send(event: MouseEvent) {
 </script>
 
 <template>
-  <section :key="revision" aria-label="Review comment draft">
-    <p>{{ draft.target.pullRequestUrl }} · {{ draft.target.path }}:{{ draft.target.line }} ({{ draft.target.side }}, {{ draft.target.commit }})</p>
-    <p>{{ draft.severity }} · Confidence: {{ draft.confidence }} · {{ draft.rationale }}</p>
-    <label>Review and edit the comment <textarea v-model="body"></textarea></label>
-    <label class="choice"><input v-model="read" type="checkbox"> I have read this comment.</label>
-    <button type="button" :disabled="!canSend" @click="send">Send Review Comment</button>
+  <section :key="revision" class="form-card" aria-label="Review comment draft">
+    <h2>Review comment draft</h2>
+    <div>
+      <p class="muted">{{ draft.target.pullRequestUrl }}</p>
+      <code>{{ draft.target.path }}:{{ draft.target.line }}</code>
+      <small>({{ draft.target.side }}, {{ draft.target.commit }})</small>
+    </div>
+    <div class="action-row">
+      <Badge variant="outline">{{ draft.severity }}</Badge
+      ><small>Confidence: {{ draft.confidence }}</small>
+    </div>
+    <p><strong>Rationale:</strong> {{ draft.rationale }}</p>
+    <label :for="bodyId"
+      >Review and edit the comment
+      <Textarea :id="bodyId" v-model="body" /></label
+    >
+    <label class="choice"
+      ><input v-model="read" type="checkbox"> I have read this comment.</label
+    >
+    <Button type="button" :disabled="!canSend" @click="send"
+      >Send review comment</Button
+    >
   </section>
 </template>

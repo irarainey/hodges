@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { type DesktopBridge, displayName } from "@workspace/core/contracts";
 import { ref } from "vue";
-import { RouterLink } from "vue-router";
 
 const props = defineProps<{
-  controlWindow: DesktopBridge["controlWindow"];
-  theme: "light" | "dark";
+  controlWindow: (
+    ...args: Parameters<DesktopBridge["controlWindow"]>
+  ) => Promise<void>;
 }>();
-const emit = defineEmits<{ toggleTheme: [] }>();
+const emit = defineEmits<{ preferences: []; about: [] }>();
 const fileMenu = ref<HTMLElement>();
-const viewMenu = ref<HTMLElement>();
+const helpMenu = ref<HTMLElement>();
 const notice = ref("");
 
 function switchOpenMenu(event: PointerEvent) {
@@ -33,38 +33,73 @@ async function act(action: Parameters<DesktopBridge["controlWindow"]>[0]) {
     notice.value = "The window command could not be completed.";
   }
 }
-
-function toggleTheme() {
-  viewMenu.value?.hidePopover();
-  emit("toggleTheme");
-}
 </script>
 
 <template>
   <header class="titlebar">
-    <img src="/favicon-96x96.png" alt="" width="16" height="16" draggable="false">
+    <img
+      src="/favicon-96x96.png"
+      alt=""
+      width="16"
+      height="16"
+      draggable="false"
+    >
     <nav aria-label="Application">
-      <button type="button" popovertarget="titlebar-file" @pointerenter="switchOpenMenu">File</button>
+      <button
+        type="button"
+        popovertarget="titlebar-file"
+        @pointerenter="switchOpenMenu"
+      >
+        File
+      </button>
       <div ref="fileMenu" id="titlebar-file" popover>
-        <RouterLink to="/" @click="fileMenu?.hidePopover()">Workspace</RouterLink>
-        <RouterLink to="/connection" @click="fileMenu?.hidePopover()">Connection Settings</RouterLink>
-        <button type="button" @click="act('close')">Close Window</button>
+        <button type="button" @click="fileMenu?.hidePopover(); emit('preferences')">
+          Preferences…
+        </button>
+        <hr>
+        <button type="button" @click="act('quit')">Exit</button>
       </div>
-      <button type="button" popovertarget="titlebar-view" @pointerenter="switchOpenMenu">View</button>
-      <div ref="viewMenu" id="titlebar-view" popover>
-        <button type="button" @click="toggleTheme">Switch to {{ theme === "dark" ? "Light" : "Dark" }} Theme</button>
+      <button
+        type="button"
+        popovertarget="titlebar-help"
+        @pointerenter="switchOpenMenu"
+      >
+        Help
+      </button>
+      <div ref="helpMenu" id="titlebar-help" popover>
+        <button type="button" @click="helpMenu?.hidePopover(); emit('about')">About {{ displayName }}…</button>
       </div>
     </nav>
     <span class="caption">{{ displayName }}</span>
     <div class="controls">
-      <button type="button" aria-label="Minimise" title="Minimise" @click="act('minimize')">
+      <button
+        type="button"
+        aria-label="Minimise"
+        title="Minimise"
+        @click="act('minimize')"
+      >
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h12" /></svg>
       </button>
-      <button type="button" aria-label="Maximise or restore" title="Maximise / Restore" @click="act('toggle-maximize')">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="0.75" /></svg>
+      <button
+        type="button"
+        aria-label="Maximise or restore"
+        title="Maximise / Restore"
+        @click="act('toggle-maximize')"
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <rect x="3" y="3" width="10" height="10" rx="0.75" />
+        </svg>
       </button>
-      <button type="button" class="close" aria-label="Close" title="Close" @click="act('close')">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 3 10 10m0-10L3 13" /></svg>
+      <button
+        type="button"
+        class="close"
+        aria-label="Close"
+        title="Close"
+        @click="act('close')"
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="m3 3 10 10m0-10L3 13" />
+        </svg>
       </button>
     </div>
   </header>
@@ -73,15 +108,19 @@ function toggleTheme() {
 
 <style scoped>
 .titlebar {
+  flex: none;
+  border-bottom: 1px solid var(--border);
   position: sticky;
   inset-block-start: 0;
   z-index: 1;
   display: flex;
   align-items: center;
   height: 36px;
-  color: var(--text);
+  color: var(--foreground);
   background: var(--panel);
-  font: 12px system-ui, sans-serif;
+  font:
+    12px system-ui,
+    sans-serif;
   user-select: none;
   -webkit-app-region: drag;
 }
@@ -100,10 +139,9 @@ nav,
 }
 .controls {
   margin-inline-start: auto;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
-button,
-a {
+button {
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -113,13 +151,10 @@ a {
   cursor: default;
 }
 button:hover,
-a:hover,
-button:focus-visible,
-a:focus-visible {
-  background: var(--hover);
+button:focus-visible {
+  background: var(--accent);
 }
-button:focus-visible,
-a:focus-visible {
+button:focus-visible {
   outline-offset: -2px;
 }
 .caption {
@@ -135,7 +170,7 @@ a:focus-visible {
   place-items: center;
 }
 .controls .close:hover {
-  background: var(--close-hover);
+  background: #b91c1c;
   color: white;
 }
 svg {
@@ -151,11 +186,11 @@ svg {
 #titlebar-file {
   position-anchor: --file-trigger;
 }
-[popovertarget="titlebar-view"] {
-  anchor-name: --view-trigger;
+[popovertarget="titlebar-help"] {
+  anchor-name: --help-trigger;
 }
-#titlebar-view {
-  position-anchor: --view-trigger;
+#titlebar-help {
+  position-anchor: --help-trigger;
 }
 [popover] {
   inset: auto;
@@ -164,18 +199,23 @@ svg {
   margin: 0;
   padding: 4px 0;
   min-width: 12rem;
-  border: 1px solid var(--edge);
+  border: 1px solid var(--border);
+  border-radius: 6px;
   background: var(--panel);
   color: inherit;
   box-shadow: 0 4px 12px #0004;
 }
-[popover] > * {
+[popover] > button {
   display: block;
   box-sizing: border-box;
   width: 100%;
   padding: 6px 12px;
   text-align: start;
   text-decoration: none;
+}
+[popover] hr {
+  margin: 4px 0;
+  border-color: var(--border);
 }
 @media (max-width: 400px) {
   .caption {
