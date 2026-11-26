@@ -10,6 +10,7 @@
     "./pull-requests": "./src/pull-requests.ts",
     "./pull-details": "./src/pull-details.ts",
     "./file-change": "./src/file-change.ts",
+    "./diff-lines": "./src/diff-lines.ts",
     "./pull-report": "./src/pull-report.ts",
     "./repositories": "./src/repositories.ts",
     "./review-session": "./src/review-session.ts",

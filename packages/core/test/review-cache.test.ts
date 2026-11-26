@@ -10,7 +10,16 @@ const report = {
   summary: "First review",
   rationale: "No risk",
 } as const;
-const file = { path: "guide.md", fingerprint: "guide-patch", report };
+const file = {
+  path: "guide.md",
+  fingerprint: "guide-patch",
+  report: {
+    level: report.level,
+    summary: report.summary,
+    scores: report.scores,
+    findings: [],
+  },
+};
 const details: PullDetails = {
   revision: "old",
   title: "Guide",
@@ -55,19 +64,14 @@ it("drops the former aggregate immediately if the provider disproves a current f
   expect(cache.restore(url, 1, details).cached).toBeUndefined();
 });
 
-it("rejects stale synthesis and group writes across metadata changes, even if metadata reverts", () => {
+it("rejects stale synthesis across metadata changes, even if metadata reverts", () => {
   const cache = new ReviewCache();
   const old = cache.beginPull(url, 1, details);
-  old.groups?.set("key", report);
   const changed = { ...details, title: "Different intent" };
   cache.restore(url, 1, changed, "other profile");
   cache.restore(url, 1, details);
-  expect(() =>
-    old.groups?.set("key", { ...report, summary: "Stale" }),
-  ).toThrow();
   expect(() => old.savePull(report)).toThrow();
   expect(cache.restore(url, 1, details).cached).toBeUndefined();
-  expect(cache.beginPull(url, 1, details).groups?.get("key")).toBe(report);
 });
 
 it("does not let an overlapping PR or older file writer overwrite an explicit file refresh", () => {
@@ -76,7 +80,7 @@ it("does not let an overlapping PR or older file writer overwrite an explicit fi
   old.saveFile(file);
   const slow = cache.fileWriter(url, 1, details.revision);
   const otherPath = cache.fileWriter(url, 1, details.revision);
-  const fresh = { ...file, report: { ...report, summary: "New review" } };
+  const fresh = { ...file, report: { ...file.report, summary: "New review" } };
   cache.fileWriter(url, 1, details.revision)(fresh);
   slow(file);
   otherPath({ ...file, path: "other.md", fingerprint: "other" });
@@ -111,18 +115,15 @@ it("detaches writers even after a revision reverts or a repo grant is replaced",
   expect(cache.restore(other, 1, details).cached?.files).toEqual([file]);
 });
 
-it("bounds restored files, historical fingerprints and group reports independently of input size", () => {
+it("bounds restored files and historical fingerprints independently of input size", () => {
   const cache = new ReviewCache();
   const snapshot = cache.beginPull(url, 1, details);
   for (let index = 0; index < 300; index++) {
     const key = String(index);
-    snapshot.saveFile({ path: key, fingerprint: key, report });
-    snapshot.groups?.set(key, report);
+    snapshot.saveFile({ path: key, fingerprint: key, report: file.report });
   }
   expect(cache.restore(url, 1, details).cached?.files.length).toBeLessThan(300);
   const next = cache.beginPull(url, 1, { ...details, revision: "next" });
   expect(next.reuseFile("0", "0")).toBeUndefined();
-  expect(next.reuseFile("299", "299")?.report).toBe(report);
-  expect(next.groups?.get("0")).toBeUndefined();
-  expect(next.groups?.get("299")).toBe(report);
+  expect(next.reuseFile("299", "299")?.report).toBe(file.report);
 });

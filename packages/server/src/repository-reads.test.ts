@@ -89,9 +89,22 @@ it("reads only the selected GitHub PR through its saved grant, follows pages and
 });
 
 it("loads only the selected file's bounded patch and checks it again before calling the model", async () => {
-  const summariseFile = vi
-    .fn()
-    .mockResolvedValue({ summary: "Only the selected file changed." });
+  const unchanged = {
+    score: 0,
+    reason: "The edit does not change the guidance.",
+  };
+  const fileReport = {
+    level: "ok",
+    scores: {
+      accuracy: unchanged,
+      safety: unchanged,
+      completeness: unchanged,
+      clarity: unchanged,
+    },
+    summary: "Only the selected file changed.",
+    findings: [],
+  };
+  const summariseFile = vi.fn().mockResolvedValue(fileReport);
   const api = createApp(
     {
       listReviewModels: vi.fn(),
@@ -170,7 +183,7 @@ it("loads only the selected file's bounded patch and checks it again before call
     preview.fingerprint,
   );
   expect(reviewed.ok).toBe(true);
-  expect(await reviewed.json()).toMatchObject({ partialDiff: true });
+  expect(await reviewed.json()).toEqual({ ...fileReport, partialDiff: true });
   expect(summariseFile.mock.calls[0][1]).toEqual(preview);
   expect(JSON.stringify(preview)).not.toMatch(
     /private contents|Other metadata/,

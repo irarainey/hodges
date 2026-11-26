@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { CachedFileReport, PullReport } from "../src/contracts";
+import type { CachedFileReport, FileReport } from "../src/contracts";
 import type { FilePatch } from "../src/file-change";
 import type { RiskLevel } from "../src/risk";
 
@@ -22,7 +22,7 @@ function fixture(
   after: string,
   finding: string[],
   expected: RiskLevel,
-  report: Pick<PullReport, "summary" | "rationale" | "scores">,
+  report: Pick<FileReport, "summary" | "findings" | "scores">,
 ) {
   const patch = `@@ -1 +1 @@\n-${before}\n+${after}`;
   const change: FilePatch = {
@@ -52,14 +52,12 @@ export const fixtures = [
         ...unscored,
         correctness: {
           score: 0,
-          reason:
-            "The label now says Full when no space remains. The changed line sets text, not a limit on saving.",
+          reason: "The label says Full at quota; saving itself is unchanged.",
         },
       },
       summary:
-        "When storage is exactly at quota, the label now says Full instead of Space available. The comparison with quotaBytes includes equality, so someone reading the label no longer sees that space is available when none remains.",
-      rationale:
-        "The changed line sets the label text; it does not decide whether a file can be saved. Set usage just below quotaBytes, then equal to it. The label should change from Space available to Full.",
+        "The label shows Full when usedBytes is exactly at quota, including equality with quotaBytes.",
+      findings: [],
     },
   ),
   fixture(
@@ -77,9 +75,8 @@ export const fixtures = [
         },
       },
       summary:
-        "The retry predicate now permits one more attempt when the counter equals retryLimit. It used to stop at equality. Work controlled by this predicate can therefore remain eligible at a point that previously ended retries.",
-      rationale:
-        "The changed comparison against retryLimit makes the boundary value consequential. Exercise the predicate with the counter at the limit and then one above it; only the first of those values should now remain eligible.",
+        "A job gets one more attempt when the counter equals retryLimit.",
+      findings: [],
     },
   ),
   fixture(
@@ -97,9 +94,8 @@ export const fixtures = [
         },
       },
       summary:
-        "The exported archiveLabel now contains Archive in place of Delete. Consumers displaying that string would show different visible wording for the action. The displayed change replaces a label rather than changing how the action itself executes.",
-      rationale:
-        "Only the archiveLabel string literal changes in this hunk, which limits the demonstrated impact to wording. Render the action that uses the label and confirm the text says Archive; the patch does not show any handler change.",
+        "The archiveLabel changes visible wording from Delete to Archive.",
+      findings: [],
     },
   ),
   fixture(
@@ -114,13 +110,12 @@ export const fixtures = [
         architecture: {
           score: 2,
           reason:
-            "With two events waiting, the caller now gets the newest one first. The diff does not show what the caller does with it.",
+            "With two events waiting, the caller now receives the newest first.",
         },
       },
       summary:
-        "Calling events.pop removes the last event from the array instead of removing the first one. When the array contains distinct events at its ends, both the returned item and the remaining sequence differ from the previous behavior.",
-      rationale:
-        "Switching from shift to events.pop reverses which end supplies the result. Check an array with two distinguishable events and confirm the second event is returned while the first remains available for the next read.",
+        "Calling events.pop returns the last event, reversing which queued event runs first.",
+      findings: [],
     },
   ),
 ] as const;
@@ -138,7 +133,7 @@ export function score(
     );
     if (!own || !entry) continue;
     const prose =
-      `${entry.report.summary} ${entry.report.rationale}`.toLowerCase();
+      `${entry.report.summary} ${entry.report.findings.map((f) => f.comment).join(" ")}`.toLowerCase();
     const matches = fixtures.filter((f) =>
       f.finding.every((term) => prose.includes(term.toLowerCase())),
     );

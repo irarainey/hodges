@@ -1,11 +1,13 @@
 import type {
   ApiClient,
   CachedFileReport,
-  PullReport,
+  FileReport,
   ReviewLength,
   ReviewOptions,
 } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
+import type { FileSummary } from "@workspace/core/pull-details";
+import { riskLevelsAscending } from "@workspace/core/risk";
 import { computed, shallowReactive } from "vue";
 import { queueSummary } from "../api/summary-queue";
 
@@ -24,7 +26,7 @@ export function createFileReviews(
   repository: string,
   number: number,
   reports: CachedFileReport[],
-  onReport: (report: PullReport) => void,
+  onReport: (report: FileReport) => void,
   model?: string,
   length?: ReviewLength,
   options?: () => ReviewOptions,
@@ -44,6 +46,26 @@ export function createFileReviews(
     };
   });
   const completed = shallowReactive(new Map(reports.map((r) => [r.path, r])));
+  function clearFindings(path: string) {
+    const cached = completed.get(path);
+    if (cached?.report.findings.length)
+      completed.set(path, {
+        ...cached,
+        report: { ...cached.report, findings: [] },
+      });
+  }
+  function rankFiles(files: readonly FileSummary[]) {
+    return files
+      .map((file) => {
+        const report = completed.get(file.path)?.report;
+        const rank =
+          report && report.level !== "unrated"
+            ? riskLevelsAscending.indexOf(report.level)
+            : -1;
+        return { file, report, rank };
+      })
+      .sort((a, b) => b.rank - a.rank);
+  }
   const lifetime = new AbortController();
   const previews = new Map<string, FileChange>();
   const reading = new Map<string, Promise<FileChange>>();
@@ -111,6 +133,7 @@ export function createFileReviews(
     job: AbortController,
     displayed?: FileChange,
   ) {
+    clearFindings(path);
     states.set(path, { kind: "queued" });
     try {
       const change = displayed ?? (await preview(path));
@@ -137,6 +160,7 @@ export function createFileReviews(
         );
       });
       job.signal.throwIfAborted();
+      if (!("findings" in report)) throw new Error("Expected a file review.");
       completed.set(path, { path, report, fingerprint });
       states.delete(path);
       onReport(report);
@@ -162,9 +186,11 @@ export function createFileReviews(
     states,
     activity,
     completed,
+    rankFiles,
     preview,
     review,
     cancel,
+    clearFindings,
     invalidate,
     dispose,
   };

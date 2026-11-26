@@ -1,8 +1,8 @@
-import { reviewConcurrency } from "./contracts";
+import { defaultReviewConcurrency, reviewConcurrency } from "./contracts";
 import { RepositoryError } from "./repositories";
 
 export function validatedConcurrency(value: unknown) {
-  if (value === undefined) return reviewConcurrency;
+  if (value === undefined) return defaultReviewConcurrency;
   if (
     typeof value !== "number" ||
     !Number.isInteger(value) ||
@@ -28,11 +28,18 @@ function drain() {
 // does not reserve capacity or bypass a subsequently lowered session limit.
 export class SessionReviewSlots {
   private running = 0;
-  private limit: number = reviewConcurrency;
+  private limit: number = defaultReviewConcurrency;
+  get capacity() {
+    return this.limit;
+  }
 
   setLimit(limit: number) {
     this.limit = validatedConcurrency(limit);
     drain();
+  }
+  runIfAvailable(signal: AbortSignal, task: () => Promise<void>) {
+    if (this.running < this.limit && hostRunning < reviewConcurrency)
+      return this.run(signal, task);
   }
   async run<T>(signal: AbortSignal, task: () => Promise<T>): Promise<T> {
     signal.throwIfAborted();

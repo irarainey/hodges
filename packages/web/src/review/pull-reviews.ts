@@ -1,10 +1,10 @@
 import type {
   ApiClient,
   PullReport,
+  PullReviewResult,
   ReviewLength,
   ReviewOptions,
   ReviewProgress,
-  ReviewResult,
 } from "@workspace/core/contracts";
 import { shallowReactive } from "vue";
 import { queueSummary } from "../api/summary-queue";
@@ -28,7 +28,7 @@ export function createPullReviews(
   api: Pick<ApiClient, "summarisePull">,
   repository: string,
   model: string | undefined,
-  generated: (result: ReviewResult, number: number) => void,
+  generated: (result: PullReviewResult, number: number) => void,
   length?: ReviewLength,
   options?: (number: number) => ReviewOptions,
   progressed?: (number: number, event: ReviewProgress) => void,
@@ -80,10 +80,7 @@ export function createPullReviews(
               const path =
                 event.kind === "file-done" ? event.file.path : event.path;
               files.set(path, event);
-              if (
-                event.kind === "file-done" ||
-                event.kind === "file-unavailable"
-              ) {
+              if (event.kind !== "file-start") {
                 const count = states.get(number)?.fileCount;
                 if (count)
                   update(number, {
@@ -96,6 +93,7 @@ export function createPullReviews(
         );
       });
       request.signal.throwIfAborted();
+      if (!("rationale" in result)) throw new Error("Expected a PR review.");
       const { fileReviews, revision, ...report } = result;
       update(number, { report, level: report.level });
       generated(result, number);

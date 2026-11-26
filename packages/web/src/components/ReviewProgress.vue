@@ -8,7 +8,7 @@ const status = computed(() => {
   if (props.label) return props.label;
   if (props.queued) return "Queued";
   if (props.fileCount) return `Files checked: ${props.fileCount.checked} of ${props.fileCount.total}`;
-  return props.preparing ? "Reviewing files…" : "Reviewing…";
+  return props.preparing ? "Loading review evidence…" : "Reviewing…";
 });
 </script>
 

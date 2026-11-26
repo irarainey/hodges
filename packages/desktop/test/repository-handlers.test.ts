@@ -1,4 +1,5 @@
 import { setImmediate } from "node:timers/promises";
+import { reviewConcurrency } from "@workspace/core/contracts";
 import { SessionReviewSlots } from "@workspace/core/review-scheduler";
 import { expect, it, vi } from "vitest";
 import { channels } from "../src/channels";
@@ -28,10 +29,11 @@ it("waits for a host model slot before the desktop handler lists GitHub models",
   expect.assert(listing);
 
   const slots = new SessionReviewSlots();
+  slots.setLimit(reviewConcurrency);
   const signal = new AbortController().signal;
   const releases: (() => void)[] = [];
   const started = vi.fn();
-  const jobs = Array.from({ length: 5 }, () => {
+  const jobs = Array.from({ length: reviewConcurrency }, () => {
     const gate = new Promise<void>((resolve) => releases.push(resolve));
     return slots.run(signal, () => {
       started();
@@ -40,7 +42,7 @@ it("waits for a host model slot before the desktop handler lists GitHub models",
   });
   try {
     await setImmediate();
-    expect(started).toHaveBeenCalledTimes(5);
+    expect(started).toHaveBeenCalledTimes(reviewConcurrency);
     const result = listing(undefined, vi.fn());
     await setImmediate();
     expect(read).toHaveBeenCalledOnce();

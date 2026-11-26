@@ -1,7 +1,7 @@
 import type {
+  PullReviewResult,
   ReviewedPullDetails,
   ReviewProgress,
-  ReviewResult,
 } from "@workspace/core/contracts";
 import type { PullSummary } from "@workspace/core/repositories";
 import { computed, onScopeDispose, ref, shallowRef, toRef, watch } from "vue";
@@ -101,12 +101,9 @@ export function usePullWorkspace() {
           length,
           () => ({ concurrency: preferences.concurrentReviews }),
         );
-        for (const event of reviews.states.get(number)?.files?.values() ?? []) {
-          if (event.kind === "file-done" && event.revision === data.revision) {
-            files.completed.set(event.file.path, event.file);
-          }
-        }
         fileReviews.value = files;
+        for (const event of reviews.states.get(number)?.files?.values() ?? [])
+          progressed(number, event);
       }
       if (intent === "open") maybeAutoReview();
     } catch (cause) {
@@ -119,7 +116,7 @@ export function usePullWorkspace() {
     }
   }
 
-  function generated(result: ReviewResult, number: number) {
+  function generated(result: PullReviewResult, number: number) {
     session.reviewModel = result.model;
     if (
       selected.value?.number !== number ||
@@ -141,10 +138,12 @@ export function usePullWorkspace() {
     if (event.kind === "file-done") {
       files.completed.set(event.file.path, event.file);
       files.states.delete(event.file.path);
-    } else if (event.kind === "file-error") {
-      files.states.set(event.path, { kind: "error", message: event.message });
-    } else if (event.kind === "file-unavailable") {
-      files.states.set(event.path, { kind: "unavailable" });
+    } else if ("path" in event) {
+      files.clearFindings(event.path);
+      if (event.kind === "file-error")
+        files.states.set(event.path, { kind: "error", message: event.message });
+      else if (event.kind === "file-unavailable")
+        files.states.set(event.path, { kind: "unavailable" });
     }
   }
 

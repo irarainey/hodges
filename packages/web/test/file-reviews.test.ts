@@ -1,13 +1,17 @@
-import type { ApiClient, PullReport } from "@workspace/core/contracts";
+import {
+  type ApiClient,
+  defaultReviewConcurrency,
+  type FileReport,
+} from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
 import { expect, it, vi } from "vitest";
 import { fixtureScores } from "../../core/test/risk-fixture";
 import { createFileReviews } from "../src/review/file-reviews";
 
-const report: PullReport = {
+const report: FileReport = {
   level: "low",
   scores: fixtureScores(1),
-  rationale: "Text only.",
+  findings: [],
   summary: "Updated text.",
 };
 function api() {
@@ -80,19 +84,23 @@ it("shares an in-flight preview and does not publish or start further work after
 
 it("cancels pending standalone file requests when the open PR is disposed", async () => {
   const client = api();
-  let finish!: (value: PullReport) => void;
-  const pending = new Promise<PullReport>((resolve) => {
+  let finish!: (value: FileReport) => void;
+  const pending = new Promise<FileReport>((resolve) => {
     finish = resolve;
   });
   client.summarisePull.mockImplementation(() => pending);
   const reviewed = vi.fn();
   const reviews = createFileReviews(client, "repo", 1, [], reviewed);
   const scan = Promise.all(
-    ["a", "b", "c", "d", "e", "f"].map((path) => reviews.review(path)),
+    Array.from({ length: defaultReviewConcurrency + 1 }, (_, i) =>
+      reviews.review(`file-${i}`),
+    ),
   );
   try {
     await vi.waitFor(() =>
-      expect(client.summarisePull).toHaveBeenCalledTimes(5),
+      expect(client.summarisePull).toHaveBeenCalledTimes(
+        defaultReviewConcurrency,
+      ),
     );
     reviews.dispose();
     expect(
@@ -102,7 +110,7 @@ it("cancels pending standalone file requests when the open PR is disposed", asyn
     finish(report);
     await scan;
   }
-  expect(client.summarisePull).toHaveBeenCalledTimes(5);
+  expect(client.summarisePull).toHaveBeenCalledTimes(defaultReviewConcurrency);
   expect(reviewed).not.toHaveBeenCalled();
 });
 
@@ -151,12 +159,85 @@ it("restores cached ratings without starting any requests", () => {
   expect(client.summarisePull).not.toHaveBeenCalled();
 });
 
-it("refreshes only the requested file and keeps its previous review until a replacement succeeds", async () => {
+it("ranks new and cached reviews worst first without shuffling ties or unscored files", async () => {
   const client = api();
+  client.summarisePull.mockResolvedValue({
+    ...report,
+    level: "dangerous",
+    scores: fixtureScores(4),
+  });
+  const files = ["pending", "first", "unrated", "new", "second", "ok"].map(
+    (path) => ({ path, status: "modified" }),
+  );
+  const cached = [
+    { path: "second", report },
+    { path: "first", report },
+    {
+      path: "ok",
+      report: { ...report, level: "ok", scores: fixtureScores(0) },
+    },
+    {
+      path: "unrated",
+      report: { ...report, level: "unrated", scores: fixtureScores(null) },
+    },
+  ] as const;
+  const reviews = createFileReviews(
+    client,
+    "repo",
+    1,
+    cached.map((file) => ({ ...file, fingerprint: file.path })),
+    vi.fn(),
+  );
+  const order = () => reviews.rankFiles(files).map(({ file }) => file.path);
+  expect(order()).toEqual([
+    "first",
+    "second",
+    "ok",
+    "pending",
+    "unrated",
+    "new",
+  ]);
+  await reviews.review("new");
+  expect(order()).toEqual([
+    "new",
+    "first",
+    "second",
+    "ok",
+    "pending",
+    "unrated",
+  ]);
+  reviews.invalidate("first");
+  expect(order()).toEqual([
+    "new",
+    "second",
+    "ok",
+    "pending",
+    "first",
+    "unrated",
+  ]);
+});
+
+it("keeps cached ratings but removes the requested file's previous annotations even when its refresh fails", async () => {
+  const client = api();
+  const annotated: FileReport = {
+    ...report,
+    scores: fixtureScores(3),
+    level: "risky",
+    findings: [
+      {
+        area: "correctness",
+        kind: "incorrect",
+        side: "after",
+        startLine: 1,
+        endLine: 1,
+        comment: "The returned value is ignored.",
+      },
+    ],
+  };
   const cached = ["first", "second"].map((path) => ({
     path,
     fingerprint: path,
-    report,
+    report: annotated,
   }));
   const reviews = createFileReviews(
     client,
@@ -174,7 +255,10 @@ it("refreshes only the requested file and keeps its previous review until a repl
     kind: "error",
     message: "Model unavailable",
   });
-  expect(reviews.completed.get("first")).toEqual(cached[0]);
+  expect(reviews.completed.get("first")).toEqual({
+    ...cached[0],
+    report: { ...annotated, findings: [] },
+  });
 
   const updated = {
     ...report,

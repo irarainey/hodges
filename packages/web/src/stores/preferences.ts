@@ -1,5 +1,6 @@
 import {
   appName,
+  defaultReviewConcurrency,
   defaultReviewLength,
   type ReviewLength,
   type ReviewModel,
@@ -43,7 +44,7 @@ export const usePreferences = defineStore("preferences", () => {
     }
   }
   const limitKey = `${appName}.concurrentReviews`;
-  const concurrentReviews = ref<number>(reviewConcurrency);
+  const concurrentReviews = ref<number>(defaultReviewConcurrency);
   const limitError = ref("");
   try {
     const raw = localStorage.getItem(limitKey);

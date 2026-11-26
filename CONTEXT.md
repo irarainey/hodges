@@ -1,6 +1,6 @@
 # Hodges
 
-Hodges helps people understand changes in GitHub and Azure DevOps pull requests. It compares the PR description and commits with the changed code, explains the risk at file and PR level, and identifies missing evidence. The workspace reads repositories; it does not draft or post comments.
+Hodges helps people understand changes in GitHub and Azure DevOps pull requests. Explain what changed first. A review can find no issues; don't invent a warning or follow-up to fill space. Reserve local diff notes for concrete, serious problems in the change, not style preferences or speculative edge cases. The workspace reads repositories; it does not draft or post PR comments.
 
 ## Constraints
 

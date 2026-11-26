@@ -1,15 +1,14 @@
 <script setup lang="ts">
 import { ChevronDown } from "@lucide/vue";
-import type { PullReport } from "@workspace/core/contracts";
+import type { ReviewReport } from "@workspace/core/contracts";
 import { ref } from "vue";
 import { Button } from "@/components/ui/button";
-import type { FileReviewCount } from "../review/pull-reviews";
 import MarkdownText from "./MarkdownText";
 import ReviewProgress from "./ReviewProgress.vue";
 import RiskBreakdown from "./RiskBreakdown.vue";
 import RiskPill from "./RiskPill.vue";
 
-defineProps<{ file?: boolean; report?: PullReport; busy?: boolean; waiting?: boolean; preparing?: boolean; fileCount?: FileReviewCount; error?: string; cancelLabel?: string }>();
+defineProps<{ file?: boolean; report?: ReviewReport; busy?: boolean; waiting?: boolean; preparing?: boolean; error?: string; cancelLabel?: string }>();
 defineEmits<{ summarise: []; cancel: [] }>();
 const expanded = ref(true);
 </script>
@@ -22,7 +21,7 @@ const expanded = ref(true);
         {{ expanded ? "Hide" : "Show" }} review details <ChevronDown />
       </Button>
       <template v-if="busy">
-        <ReviewProgress :queued="waiting" :preparing="preparing" :file-count="fileCount" />
+        <ReviewProgress compact :queued="waiting" :preparing="preparing" />
         <Button size="sm" variant="ghost" @click="$emit('cancel')">{{ cancelLabel ?? "Cancel" }}</Button>
       </template>
       <Button v-else size="sm" variant="outline" :class="{ 'summary-action': !report }" @click="$emit('summarise')">
@@ -32,22 +31,24 @@ const expanded = ref(true);
     </div>
     <div v-if="report && expanded" class="report-body">
       <div>
-        <strong>What changed</strong>
+        <strong>{{ 'findings' in report ? "Summary" : "What changed" }}</strong>
         <MarkdownText :text="report.summary" reflow />
       </div>
-      <div>
+      <div v-if="!('findings' in report)">
         <strong>Why this rating</strong>
         <MarkdownText :text="report.rationale" reflow />
       </div>
-      <details v-if="!file">
+      <details v-if="!('findings' in report)">
         <summary class="font-bold">Risk by area</summary>
         <RiskBreakdown :scores="report.scores" />
       </details>
-      <small v-if="file">Based only on this file’s preview.</small>
+      <small v-if="'findings' in report">Based only on this file’s preview.</small>
       <small v-else-if="report.coverage">
-        Based on the PR description, changed code and file reviews.
-        Reviewed {{ report.coverage.reviewed }} of {{ report.coverage.listed }} {{ report.coverage.listed === 1 ? "file" : "files" }}.
-        <template v-if="report.coverage.reviewed < report.coverage.listed">{{ report.coverage.listed - report.coverage.reviewed }} {{ report.coverage.listed - report.coverage.reviewed === 1 ? "diff unavailable" : "diffs unavailable" }}.</template>
+        Individually reviewed {{ report.coverage.reviewed }} of {{ report.coverage.listed }} listed {{ report.coverage.listed === 1 ? "file" : "files" }}.
+        <template v-if="report.coverage.digest">The overall review used PR metadata and selected file summaries and findings, not raw diffs. File entries omitted from the digest: {{ report.coverage.digest.omittedFileDetails }}.</template>
+        <template v-else>The overall review used PR metadata and the diffs for completed file assessments.</template>
+        <template v-if="report.coverage.failedReviews">File reviews that failed: {{ report.coverage.failedReviews }}. Review again to retry.</template>
+        <template v-if="report.coverage.listed > report.coverage.reviewed + (report.coverage.failedReviews ?? 0)">Diffs unavailable: {{ report.coverage.listed - report.coverage.reviewed - (report.coverage.failedReviews ?? 0) }}.</template>
         <template v-if="report.coverage.partialDiffs">Partial diffs: {{ report.coverage.partialDiffs }}.</template>
         <template v-if="report.coverage.listTruncated">The provider’s file list is incomplete.</template>
         <template v-if="report.coverage.metadataPartial">Some PR text or commit history was shortened.</template>

@@ -1,0 +1,136 @@
+import {
+  type CachedFileReport,
+  type FileReport,
+  isFileFinding,
+  maxFileFindings,
+  type ReviewProgress,
+  type ReviewResult,
+} from "@workspace/core/contracts";
+import {
+  isRiskScores,
+  overallRisk,
+  type RiskScores,
+  riskLevelsAscending,
+} from "@workspace/core/risk";
+
+export type ReviewScope = "file" | "pull";
+
+function record(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function report(
+  value: unknown,
+): value is Record<string, unknown> & { scores: RiskScores } {
+  return (
+    record(value) &&
+    typeof value.summary === "string" &&
+    (value.model === undefined || typeof value.model === "string") &&
+    (value.partialDiff === undefined || value.partialDiff === true) &&
+    isRiskScores(value.scores) &&
+    value.level === overallRisk(value.scores)
+  );
+}
+
+function fileReport(value: unknown): value is FileReport {
+  if (!report(value)) return false;
+  const { findings, scores } = value;
+  return (
+    !(
+      "rationale" in value ||
+      "coverage" in value ||
+      "revision" in value ||
+      "fileReviews" in value
+    ) &&
+    Array.isArray(findings) &&
+    findings.length <= maxFileFindings &&
+    findings.every((finding) => isFileFinding(finding, scores))
+  );
+}
+
+function cachedFile(value: unknown): value is CachedFileReport {
+  return (
+    record(value) &&
+    typeof value.path === "string" &&
+    typeof value.fingerprint === "string" &&
+    fileReport(value.report)
+  );
+}
+
+function count(value: unknown) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+const severities = new Set<string>([
+  ...riskLevelsAscending,
+  "unrated",
+  "unavailable",
+  "failed",
+]);
+function coverage(value: unknown) {
+  if (!record(value)) return false;
+  const digest = value.digest;
+  return (
+    count(value.listed) &&
+    count(value.reviewed) &&
+    count(value.partialDiffs) &&
+    (value.failedReviews === undefined || count(value.failedReviews)) &&
+    typeof value.listTruncated === "boolean" &&
+    (value.metadataPartial === undefined ||
+      typeof value.metadataPartial === "boolean") &&
+    (digest === undefined ||
+      (record(digest) &&
+        count(digest.omittedFileDetails) &&
+        record(digest.bySeverity) &&
+        Object.entries(digest.bySeverity).every(
+          ([key, n]) => severities.has(key) && count(n),
+        )))
+  );
+}
+
+export function isReviewResult(
+  value: unknown,
+  scope: ReviewScope,
+): value is ReviewResult {
+  if (scope === "file") return fileReport(value);
+  return (
+    report(value) &&
+    typeof value.rationale === "string" &&
+    !("findings" in value) &&
+    (value.coverage === undefined || coverage(value.coverage)) &&
+    (value.revision === undefined || typeof value.revision === "string") &&
+    (value.fileReviews === undefined ||
+      (Array.isArray(value.fileReviews) && value.fileReviews.every(cachedFile)))
+  );
+}
+
+export function checkCachedReviews(cached: unknown) {
+  if (
+    cached !== undefined &&
+    !(
+      record(cached) &&
+      (cached.pull === undefined || isReviewResult(cached.pull, "pull")) &&
+      Array.isArray(cached.files) &&
+      cached.files.every(cachedFile)
+    )
+  )
+    throw new Error("Invalid cached review.");
+}
+
+export function isReviewProgress(value: unknown): value is ReviewProgress {
+  return (
+    record(value) &&
+    (value.revision === undefined || typeof value.revision === "string") &&
+    (value.kind === "synthesis" ||
+      (value.kind === "files-listed" &&
+        typeof value.total === "number" &&
+        Number.isSafeInteger(value.total) &&
+        value.total >= 0) ||
+      (value.kind === "file-done" && cachedFile(value.file)) ||
+      (value.kind === "file-error" &&
+        typeof value.path === "string" &&
+        typeof value.message === "string") ||
+      ((value.kind === "file-start" || value.kind === "file-unavailable") &&
+        typeof value.path === "string"))
+  );
+}

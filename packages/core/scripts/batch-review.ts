@@ -9,7 +9,7 @@ import {
 import { CopilotService } from "../src/copilot";
 import type { FilePatch } from "../src/file-change";
 import { formatReviewInstructions } from "../src/prompts";
-import { parsePullReport, ReviewFormatError } from "../src/pull-report";
+import { parseFileReport, ReviewFormatError } from "../src/pull-report";
 
 const template = readFileSync(
   new URL("./batch-review.md", import.meta.url),
@@ -93,7 +93,10 @@ export function parseBatch(
     reports[index] = {
       path: change.path,
       fingerprint: change.fingerprint,
-      report: { ...parsePullReport(JSON.stringify(row.report), budget), model },
+      report: {
+        ...parseFileReport(JSON.stringify(row.report), budget, change.patch),
+        model,
+      },
     };
   }
   return reports;
@@ -116,11 +119,10 @@ export class BatchExperiment extends CopilotService {
       input,
       signal,
       {
-        name: "get_file_diffs",
-        description: "Read the independent small file patches in this batch.",
+        maxOutputTokens: budget.maxOutputTokens * changes.length + 256,
         evidence: batchEvidence(changes),
         instruction: formatReviewInstructions(template, budget),
-        prompt: "Read get_file_diffs and return the independent reviews.",
+        prompt: "Review the independent file diffs in this JSON array.",
       },
       (content, model) => parseBatch(content, changes, budget, model),
     );

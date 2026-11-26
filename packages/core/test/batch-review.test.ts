@@ -76,7 +76,7 @@ describe("offline independent batch candidate", () => {
       expect(() => batchEvidence(files)).toThrow();
   });
 
-  it("requires complete unique entries, per-file evidence and the original paragraph schema", () => {
+  it("requires complete unique entries, per-file evidence and the file report schema", () => {
     const [a, b] = rows;
     for (const values of [
       [a],
@@ -106,7 +106,7 @@ describe("offline independent batch candidate", () => {
     reviews[0].report = {
       ...a.report,
       level: pair[0].expected,
-      summary: a.report.rationale,
+      summary: "Changes a condition.",
     };
     expect(score(changes, reviews)).toEqual({
       grounded: 0,

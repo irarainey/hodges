@@ -11,7 +11,6 @@ import {
 import { reviewCorrection, reviewPrompt } from "./prompts";
 import type { PullDetails } from "./pull-details";
 import { reviewMetadata } from "./pull-report";
-import type { GroupReportCache } from "./pull-synthesis";
 import { RepositoryError } from "./repositories";
 
 interface Entry {
@@ -19,7 +18,6 @@ interface Entry {
   // Only these reports have been verified for the current revision.
   files: Map<string, { file: CachedFileReport; order: number }>;
   history: Map<string, CachedFileReport>;
-  groups: Map<string, PullReport>;
   epoch: number;
   evictedOrder: number;
 }
@@ -40,9 +38,11 @@ const promptVersions = new Map(
   reviewLengths.map((length) => [
     length,
     digest([
-      reviewPrompt("get_file_diff", reviewBudget("file", length)),
-      reviewPrompt("get_pr_evidence", reviewBudget("group", length)),
-      reviewPrompt("get_pr_evidence", reviewBudget("whole PR", length)),
+      ...(["code", "document"] as const).flatMap((profile) =>
+        (["file", "whole PR"] as const).map((scope) =>
+          reviewPrompt(scope, reviewBudget(scope, length), profile),
+        ),
+      ),
       reviewCorrection("{{problem}}"),
     ]),
   ]),
@@ -158,7 +158,6 @@ export class ReviewCache {
     const entry: Entry = pull.profiles.get(profile) ?? {
       files: new Map(),
       history: new Map(),
-      groups: new Map(),
       epoch: 0,
       evictedOrder: 0,
     };
@@ -220,7 +219,6 @@ export class ReviewCache {
     // Keep the bounded warm candidates for this run: early cold misses in a
     // large PR must not evict later hits before their evidence can be checked.
     const candidates = new Map(entry?.history);
-    const warmGroups = new Map(entry?.groups);
     const files = new Map(
       Array.from(
         entry?.files ?? [],
@@ -242,21 +240,8 @@ export class ReviewCache {
       remember(entry, file, order);
       epoch = entry.epoch;
     };
-    const groups: GroupReportCache | undefined = entry && {
-      get(key) {
-        assertCurrent();
-        const hit = entry.groups.get(key) ?? warmGroups.get(key);
-        if (hit) retain(entry.groups, key, hit, 32);
-        return hit;
-      },
-      set(key, report) {
-        assertCurrent();
-        retain(entry.groups, key, report, 32);
-      },
-    };
     return {
       files,
-      groups,
       reuseFile(path: string, fingerprint: string) {
         assertCurrent();
         const current = files.get(path);

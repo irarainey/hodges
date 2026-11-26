@@ -12,6 +12,11 @@ import {
   RepositoryAccessError,
   type RepositoryInput,
 } from "@workspace/core/repositories";
+import {
+  checkCachedReviews,
+  isReviewProgress,
+  isReviewResult,
+} from "./review-payload";
 
 declare global {
   interface Window {
@@ -63,13 +68,20 @@ export class IpcApiClient implements ApiClient {
   setReviewConcurrency(value: number) {
     return this.bridge.setReviewConcurrency(value);
   }
-  getPullDetails(
+  async getPullDetails(
     url: string,
     number: number,
     model?: string,
     length?: ReviewLength,
   ) {
-    return this.bridge.getPullDetails(url, number, model, length);
+    const details = await this.bridge.getPullDetails(
+      url,
+      number,
+      model,
+      length,
+    );
+    checkCachedReviews(details.cached);
+    return details;
   }
   getFileChange(
     url: string,
@@ -81,7 +93,7 @@ export class IpcApiClient implements ApiClient {
       this.bridge.getFileChange(url, number, path, register),
     );
   }
-  summarisePull(
+  async summarisePull(
     url: string,
     number: number,
     signal: AbortSignal,
@@ -91,7 +103,8 @@ export class IpcApiClient implements ApiClient {
     options?: ReviewOptions,
     onProgress?: (event: ReviewProgress) => void,
   ) {
-    return this.cancellable(signal, (register) =>
+    let invalidProgress = false;
+    const result = await this.cancellable(signal, (register) =>
       this.bridge.summarisePull(
         url,
         number,
@@ -102,10 +115,16 @@ export class IpcApiClient implements ApiClient {
         options,
         onProgress &&
           ((event) => {
-            if (!signal.aborted) onProgress(event);
+            if (signal.aborted || invalidProgress) return;
+            if (!isReviewProgress(event)) invalidProgress = true;
+            else onProgress(event);
           }),
       ),
     );
+    if (invalidProgress) throw new Error("Invalid review event.");
+    if (!isReviewResult(result, file ? "file" : "pull"))
+      throw new Error("Invalid review result.");
+    return result;
   }
 
   startGitHubSignIn() {

@@ -251,8 +251,7 @@ function goToPage(index: number) {
           <ReportCard
             v-if="details"
             :report="selectedReview?.report" :busy="!!selectedReview?.phase"
-            :waiting="selectedReview?.phase === 'queued'" :preparing="selectedReview?.phase === 'files'" :error="selectedReview?.error"
-            :file-count="selectedReview?.fileCount"
+            :waiting="selectedReview?.phase === 'queued'" :preparing="awaitingFileResults && !selectedReview?.fileCount" :error="selectedReview?.error"
             @summarise="pullReviews?.review(selected.number)" @cancel="pullReviews?.cancel(selected.number)"
           />
           <div v-if="detailError" class="notice">
@@ -291,12 +290,9 @@ function goToPage(index: number) {
             <TabsContent value="commits" class="section-body">
               <ul v-if="details.commits.items.length" class="commit-list">
                 <li v-for="commit in details.commits.items" :key="commit.id">
-                  <GitCommitHorizontal aria-hidden="true" /><code
-                    :title="commit.id"
-                    >{{
-                      commit.id.slice(0, 8)
-                    }}</code
-                  > {{ commit.message }}
+                  <GitCommitHorizontal aria-hidden="true" />
+                  <code class="commit-sha" :title="commit.id">{{ commit.id.slice(0, 8) }}</code>
+                  <MarkdownText :text="commit.message" />
                 </li>
               </ul>
               <p v-else-if="!details.commits.truncated">No commits.</p>
@@ -313,7 +309,6 @@ function goToPage(index: number) {
                 :files="details.files.items"
                 :host-files="selectedReview?.files"
                 :preparing="awaitingFileResults"
-                :file-count="selectedReview?.fileCount"
                 :revision="details.revision"
                 @cancel-pr="pullReviews?.cancel(selected.number)"
               />

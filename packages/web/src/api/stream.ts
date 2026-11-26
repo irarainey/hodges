@@ -1,10 +1,9 @@
-import type {
-  CachedFileReport,
-  PullReport,
-  ReviewProgress,
-  ReviewResult,
-} from "@workspace/core/contracts";
-import { isRiskScores, overallRisk } from "@workspace/core/risk";
+import type { ReviewProgress, ReviewResult } from "@workspace/core/contracts";
+import {
+  isReviewProgress,
+  isReviewResult,
+  type ReviewScope,
+} from "./review-payload";
 
 type Outcome = "continue" | "done";
 
@@ -36,54 +35,9 @@ export function readConnectionStream(
   );
 }
 
-function record(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object";
-}
-function report(value: unknown): value is PullReport {
-  return (
-    record(value) &&
-    typeof value.summary === "string" &&
-    typeof value.rationale === "string" &&
-    isRiskScores(value.scores) &&
-    value.level === overallRisk(value.scores)
-  );
-}
-function fileReport(value: unknown): value is CachedFileReport {
-  return (
-    record(value) &&
-    typeof value.path === "string" &&
-    typeof value.fingerprint === "string" &&
-    report(value.report)
-  );
-}
-export function isReviewResult(value: unknown): value is ReviewResult {
-  return (
-    record(value) &&
-    report(value) &&
-    (value.revision === undefined || typeof value.revision === "string") &&
-    (value.fileReviews === undefined ||
-      (Array.isArray(value.fileReviews) && value.fileReviews.every(fileReport)))
-  );
-}
-function progress(value: unknown): value is ReviewProgress {
-  return (
-    record(value) &&
-    (value.revision === undefined || typeof value.revision === "string") &&
-    (value.kind === "synthesis" ||
-      (value.kind === "files-listed" &&
-        typeof value.total === "number" &&
-        Number.isSafeInteger(value.total) &&
-        value.total >= 0) ||
-      (value.kind === "file-done" && fileReport(value.file)) ||
-      (value.kind === "file-error" &&
-        typeof value.path === "string" &&
-        typeof value.message === "string") ||
-      ((value.kind === "file-start" || value.kind === "file-unavailable") &&
-        typeof value.path === "string"))
-  );
-}
 export async function readReviewStream(
   body: ReadableStream<Uint8Array>,
+  scope: ReviewScope,
   onProgress: (event: ReviewProgress) => void,
 ): Promise<ReviewResult> {
   let result: ReviewResult | undefined;
@@ -94,11 +48,11 @@ export async function readReviewStream(
       const value: unknown = JSON.parse(data.join("\n"));
       if (event === "error" && typeof value === "string")
         throw new Error(value);
-      if (event === "progress" && progress(value)) {
+      if (event === "progress" && isReviewProgress(value)) {
         onProgress(value);
         return "continue";
       }
-      if (event === "done" && isReviewResult(value)) {
+      if (event === "done" && isReviewResult(value, scope)) {
         result = value;
         return "done";
       }

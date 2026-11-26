@@ -37,20 +37,24 @@ Users do not need to register a GitHub App. If you publish a build or host an in
 
 Choose a repository to see its open PRs in the order returned by GitHub or Azure DevOps. The queue isn't filtered by assigned reviewer or sorted by risk. It shows each PR's rating for the selected model and review length.
 
-**Before opening your first PR:** Automatic reviews are on by default. When a review is needed, opening a PR sends changed code, file paths, the PR title and description, and commit messages to your model provider. To browse without sending that material, turn off **Automatically review PRs and files** in **Preferences → General** first. In manual mode, **Review file** sends just that file's diff and path information; **Review PR** reviews the PR as a whole.
+**Before opening your first PR:** Automatic reviews are on by default. When a review is needed, opening a PR sends file changes (including document text), file paths, the PR title and description, and commit messages to your model provider. To browse without sending that material, turn off **Automatically review PRs and files** in **Preferences → General** first. In manual mode, **Review file** sends just that file's diff and path information; **Review PR** reviews the PR as a whole.
 
 Open a PR to read its description in **Overview**, inspect diffs in **Files** or see its **Commits**. A PR review starts with the changed text files, even if you stay on Overview. File ratings appear as they're ready. The **Hodges says…** report compares the description and commits with the changes, explains **What changed** and **Why this rating**, and flags partial diffs, unavailable text or an incomplete file list.
 
-File and PR reviews score six areas: **architecture** (how the parts fit together), **security** (who can access what), **maintainability** (how easily the code can be tested and changed), **performance** (time and resources used), **complexity** (paths and states to reason through) and **correctness and reliability** (whether the change gives the right result, including when something fails). The PR review assesses the parts together rather than averaging file ratings.
+Code and configuration reviews score **architecture, security, maintainability, performance, complexity, and correctness and reliability**. Prose such as Markdown, plain text and READMEs uses four different areas: **accuracy, clarity, completeness, and safety of guidance**. A wrong command in a guide matters because a reader might follow it, not because the document executes it. Machine-read text such as dependency lists and build instructions still gets a code review.
 
-Expand a file under **Files** and select **Risk by area**. Each meter shows one area's score out of four. Select an area to read the reason, or switch back to **Diff** to check the evidence. Neither action makes a model call. In the PR review, expand **Risk by area** to see the same meters.
+A PR known to contain only documents uses the document scorecard. A mixed or incomplete file list uses the code scorecard for the combined impact, not an average of file ratings. Large PRs still get individual file reviews. The overall review gets a bounded digest that prioritises serious findings, reports coverage and says when individual details were omitted. Use **Files** for the underlying reports, sorted most serious first.
+
+Expand a file under **Files** to read what changed. A moved import or documented migration belongs in the summary, not the risk score, unless the evidence shows what breaks. If a file review finds a serious problem, select its line number under **Local review notes** to jump to the change. Each note names the consequence, such as data loss or a wrong result. A file can have up to three notes or none at all. They stay in Hodges; they aren't posted to the PR.
+
+Select **Risk by area** to see each area's score out of four and its reason, or switch back to **Diff** to check the evidence. Neither action makes a model call. In the PR review, expand **Risk by area** to see the same meters.
 
 The highest area score sets the overall rating:
 
 | Score | Rating    | What it means                                                                                  |
 | ----- | --------- | ---------------------------------------------------------------------------------------------- |
 | 0     | OK        | No added risk was found. Correcting a typo can be OK.                                          |
-| 1     | Low       | A minor inconvenience is easy to recover from, such as needing to refresh a preview once.      |
+| 1     | Low       | A real regression is easy to recover from, such as a stale preview that clears on refresh.     |
 | 2     | Medium    | A task can be disrupted, but there's a practical workaround.                                   |
 | 3     | Risky     | An important task can fail with no practical workaround, or recovery takes substantial effort. |
 | 4     | Dangerous | The change creates a credible risk of severe harm, such as permanent data loss.                |
@@ -67,15 +71,15 @@ Reviews are kept in memory, not saved as a history. Restarting the desktop app o
 
 ### Preferences and workspace
 
-In **Preferences → General**, choose the theme, automatic reviews, review length and **Concurrent reviews** (1–5, default 5). PR and file reviews share that limit. Lower it if memory is tight or the provider throttles requests; work already running finishes. Select **Save** to apply changes or **Cancel** to discard them.
+In **Preferences → General**, choose the theme, automatic reviews, review length and **Concurrent reviews** (1–12, default 8). PR and file reviews share that limit. A saved limit still applies. Lower it if memory is tight or the provider throttles requests; work already running finishes. Select **Save** to apply changes or **Cancel** to discard them.
 
-| Review length    | File review     | Overall PR review |
-| ---------------- | --------------- | ----------------- |
-| Short            | Up to 100 words | Up to 180 words   |
-| Medium (default) | Up to 180 words | Up to 300 words   |
-| Long             | Up to 300 words | Up to 500 words   |
+| Review length    | File summary   | Overall PR review |
+| ---------------- | -------------- | ----------------- |
+| Short            | Up to 18 words | Up to 130 words   |
+| Medium (default) | Up to 28 words | Up to 200 words   |
+| Long             | Up to 42 words | Up to 300 words   |
 
-These are ceilings, not targets to fill. A simple change can have a short explanation at any length. The totals exclude area scores, their reasons and coverage notes. If the response misses the format or exceeds a limit, Hodges requests one revision; a second invalid response shows an error and isn't saved.
+These are ceilings, not targets. The PR limit covers its summary and rationale. File scorecards and any line notes are separate from the file summary. API-key reviews set an output-token limit on the provider request. Both sign-in modes validate the response and allow one format correction. Invalid responses are not saved as file reviews.
 
 - **Change the review model:** Select **Review model** in the status bar to open **Preferences → Model**. The choice applies across repositories. With automatic reviews on, Hodges reviews the open PR if it has no matching review. Quitting with the dialog open also retains a valid model choice.
 - **Test the connection:** Under **Preferences → Account connection**, **Test connection** sends a sample diff, not your PR. It uses the connection's default model, not the review override, and may use your Copilot allowance or incur API charges.
@@ -86,7 +90,7 @@ Drag the queue divider to resize it; Hodges remembers the width. Narrow windows 
 
 ## Planned features
 
-**Review comments are planned, not available in the workspace.** The proposal is to suggest a comment on a specific changed line, explain why it matters, and let you decide whether to edit and send it. [Decision 0006](docs/adr/0006-human-sent-comments.md) sets the limits on suggestions, consent and permissions.
+**Posting comments to the PR is planned, not available.** Hodges can show findings in your local diff. It does not send them to GitHub or Azure DevOps. [Decision 0006](docs/adr/0006-human-sent-comments.md) describes the proposed human-controlled posting flow.
 
 ## Run locally
 
@@ -123,7 +127,7 @@ bun run build
 
 ### Review prompts
 
-Start with the [PR prompt](packages/core/src/prompts/pull-request.md) or [file prompt](packages/core/src/prompts/file-review.md). Both use the [shared review instructions](packages/core/src/prompts/review.md) and [risk rubric](packages/core/src/prompts/risk-rubric.md). The [scoring rule](packages/core/src/risk.ts), not the model, converts area scores to a rating. `{{scope}}` inserts the task and `{{tool}}` names its read-only evidence tool (`get_pr_evidence` or `get_file_diff`). The [connection test](packages/core/src/prompts/connection-test.md) uses `get_pr_diff` on a fixed demonstration diff. None of these tools runs shell commands or posts a review. Restart the hosted server or rebuild the desktop app after editing prompts.
+Start with the [PR prompt](packages/core/src/prompts/pull-request.md) or [file prompt](packages/core/src/prompts/file-review.md). Both use the [shared instructions](packages/core/src/prompts/review.md) and either the [code rubric](packages/core/src/prompts/risk-rubric.md) or the [document rubric](packages/core/src/prompts/document-rubric.md). The [scoring rule](packages/core/src/risk.ts), not the model, converts area scores to a rating. Reviews receive host-supplied evidence with the first request and have no tools. Only the [connection test](packages/core/src/prompts/connection-test.md) calls `get_pr_diff`, on a fixed sample. Restart the hosted server or rebuild the desktop app after editing prompts.
 
 ### Copilot runtime
 
@@ -131,7 +135,7 @@ The [core adapter](packages/core/src/copilot.ts) imports the pinned [`@github/co
 
 Bun hosts the SDK on the web server and in Docker; Electron uses its built-in Node main process. `bun run sdk:smoke` exercises the real SDK, platform CLI, tool calls and streamed text in an isolated temporary directory with a loopback provider and dummy key. It has run on Windows x64 and in the Linux x64 container under Bun 1.4.5.
 
-Set `HODGES_REVIEW_METRICS=1` on the host to log source reads, cache hits, file/group/final assessments, time to the first file report and total review time. SDK metrics distinguish startup and shutdown, session creation, prompt sends, format retries, agent turns and model dispatches. They do not count provider HTTP requests. Times for overlapping SDK calls are summed. Metrics omit repository names, paths, prompts, credentials and responses.
+Set `HODGES_REVIEW_METRICS=1` on the host to log source reads, cache hits, file and final assessments, time to the first file report and total review time. SDK metrics distinguish startup and shutdown, session creation, prompt sends, format retries, agent turns and model dispatches. They do not count provider HTTP requests. Times for overlapping SDK calls are summed. Metrics omit repository names, paths, prompts, credentials and responses.
 
 Run `bun run bench:batch` to compare individual file calls with small batches using the real SDK and a loopback provider. It checks which response belongs to which file, malformed responses and call counts, not live-model quality. Production reviews files individually.
 

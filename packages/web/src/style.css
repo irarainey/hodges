@@ -537,7 +537,7 @@
   justify-content: space-between;
 }
 .saved-list li,
-.commit-list li {
+.commit-list > li {
   display: flex;
   align-items: baseline;
   gap: 0.6rem;
@@ -545,9 +545,13 @@
   border-bottom: 1px solid var(--border);
   overflow-wrap: anywhere;
 }
-.saved-list svg,
-.commit-list svg {
+.saved-list svg {
   align-self: center;
+  color: var(--muted-foreground);
+}
+.commit-list svg {
+  align-self: flex-start;
+  margin-top: 0.25rem;
   color: var(--muted-foreground);
 }
 .settings-heading > svg {
@@ -797,7 +801,7 @@
   min-width: 0;
 }
 .branches code,
-.commit-list code {
+.commit-sha {
   background: var(--secondary);
   border-radius: 0.25rem;
   padding: 0.08rem 0.3rem;
@@ -889,9 +893,15 @@
   color: var(--primary);
   text-decoration: underline;
 }
-.commit-list code {
+.commit-sha {
+  flex: 0 0 calc(8ch + 0.6rem);
+  white-space: nowrap;
+  text-align: center;
   color: var(--primary);
   font-size: 0.75rem;
+}
+.commit-list .markdown-text {
+  min-width: 0;
 }
 .hodges-report {
   border: 1px solid var(--border);
@@ -931,6 +941,11 @@
 }
 .file-list > li + li {
   border-top: 1px solid var(--border);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .file-rank-move {
+    transition: transform 220ms ease-out;
+  }
 }
 .file-toggle {
   width: 100%;
@@ -1007,6 +1022,42 @@
   height: clamp(12rem, 48vh, 32rem);
   overflow: hidden;
   overflow-wrap: normal;
+}
+.note-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  padding: 0.3rem 0.75rem;
+  font-size: 0.78rem;
+}
+.note-nav button {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.annotated-line {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+.annotated-gutter {
+  border-inline-start: 3px solid var(--primary);
+}
+.diff-note {
+  box-sizing: border-box;
+  padding: 0.35rem 0.6rem;
+  border-inline-start: 3px solid var(--primary);
+  background: var(--selected);
+  color: var(--foreground);
+  font:
+    0.8rem / 1.4 "Segoe UI",
+    system-ui,
+    sans-serif;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.diff-note:focus {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
 }
 .file-diff {
   overflow: auto;

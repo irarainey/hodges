@@ -1,3 +1,4 @@
+import { type FileFinding, maxFindingChars } from "./file-findings";
 import type {
   CommentDraft,
   CommentTarget,
@@ -6,6 +7,12 @@ import type {
 import type { RiskLevel, RiskScores } from "./risk";
 
 export { appName, displayName } from "./constants";
+export {
+  type FileFinding,
+  findingKindLabels,
+  isFileFinding,
+  maxFileFindings,
+} from "./file-findings";
 
 import type { FileChange, FilePatch, FileSelection } from "./file-change";
 import type { PullDetails } from "./pull-details";
@@ -42,55 +49,71 @@ export interface AuthProvider {
   write(credentials: Credentials | null): Promise<void>;
 }
 
-export interface PullReport {
+interface ReviewSummary {
   model?: string;
   summary: string;
   scores: RiskScores;
   level: RiskLevel | "unrated";
-  rationale: string;
   partialDiff?: true;
+}
+export interface FileReport extends ReviewSummary {
+  findings: FileFinding[];
+  coverage?: never;
+}
+export interface PullReport extends ReviewSummary {
+  rationale: string;
   coverage?: {
     listed: number;
     reviewed: number;
+    failedReviews?: number;
     partialDiffs: number;
     listTruncated: boolean;
     metadataPartial?: boolean;
+    digest?: {
+      bySeverity: Partial<
+        Record<RiskLevel | "unrated" | "unavailable" | "failed", number>
+      >;
+      omittedFileDetails: number;
+    };
   };
 }
+export type ReviewReport = FileReport | PullReport;
 
 export interface ReviewModel {
   id: string;
   name: string;
 }
-export const reviewConcurrency = 5;
+export const defaultReviewConcurrency = 8;
+export const reviewConcurrency = 12;
 export const reviewLengths = ["short", "medium", "long"] as const;
 export type ReviewLength = (typeof reviewLengths)[number];
 export const defaultReviewLength: ReviewLength = "medium";
-const paragraphWords = {
-  short: [30, 50],
-  medium: [60, 90],
-  long: [100, 150],
-} as const satisfies Record<ReviewLength, readonly [number, number]>;
-
-const overallSummaryWords = {
-  short: [90, 130],
-  medium: [140, 210],
-  long: [220, 350],
-} as const satisfies Record<ReviewLength, readonly [number, number]>;
+const fileBudgets = {
+  short: [18, 0, 320],
+  medium: [28, 0, 384],
+  long: [42, 0, 448],
+} as const;
+const pullBudgets = {
+  short: [90, 40, 768],
+  medium: [140, 60, 1024],
+  long: [210, 90, 1536],
+} as const;
 
 export function reviewBudget(
   scope: "file" | PullEvidence["scope"],
   length: ReviewLength = defaultReviewLength,
 ) {
-  const [min, max] = paragraphWords[length];
   const overall = scope === "whole PR";
-  const [summaryMin, summaryMax] = overall
-    ? overallSummaryWords[length]
-    : paragraphWords[length];
+  const [summary, rationale, maxOutputTokens] = (
+    overall ? pullBudgets : fileBudgets
+  )[length];
   return {
+    scope,
     length,
-    summary: { min: summaryMin, max: summaryMax, chars: overall ? 4000 : 2000 },
-    rationale: { min, max, chars: 1600 },
+    summary: { max: summary, chars: summary * 12 },
+    rationale: { max: rationale, chars: rationale * 12 },
+    reasonChars: overall ? 160 : maxFindingChars,
+    maxOutputTokens,
   };
 }
 export type ReviewBudget = ReturnType<typeof reviewBudget>;
@@ -98,7 +121,7 @@ export type ReviewBudget = ReturnType<typeof reviewBudget>;
 export interface CachedFileReport {
   path: string;
   fingerprint: string;
-  report: PullReport;
+  report: FileReport;
 }
 
 export type ReviewProgress = { revision?: string } & (
@@ -114,17 +137,28 @@ export interface ReviewOptions {
   snapshot?: string;
 }
 
-export interface ReviewResult extends PullReport {
+export interface PullReviewResult extends PullReport {
   fileReviews?: CachedFileReport[];
   revision?: string;
 }
+export type ReviewResult = FileReport | PullReviewResult;
 
 export interface ReviewedPullDetails extends PullDetails {
   snapshot?: string;
   cached?: { pull?: PullReport; files: CachedFileReport[] };
 }
 
+export type PullAssessments = Pick<
+  AnalysisEngine,
+  "summariseFile" | "summarisePull"
+> & { prepareRuntime?(): Promise<void> };
+
 export interface AnalysisEngine {
+  withPullReview?<T>(
+    credentials: Credentials,
+    signal: AbortSignal,
+    run: (assessments: PullAssessments) => Promise<T>,
+  ): Promise<T>;
   listReviewModels(
     credentials: Credentials,
     signal: AbortSignal,
@@ -135,7 +169,7 @@ export interface AnalysisEngine {
     signal: AbortSignal,
     model?: string,
     length?: ReviewLength,
-  ): Promise<PullReport>;
+  ): Promise<FileReport>;
   summarisePull(
     credentials: Credentials,
     evidence: PullEvidence,

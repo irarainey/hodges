@@ -17,11 +17,8 @@ import {
   RepositoryAccessError,
   type RepositoryInput,
 } from "@workspace/core/repositories";
-import {
-  isReviewResult,
-  readConnectionStream,
-  readReviewStream,
-} from "./stream";
+import { checkCachedReviews, isReviewResult } from "./review-payload";
+import { readConnectionStream, readReviewStream } from "./stream";
 
 class HttpError extends Error {
   constructor(
@@ -95,12 +92,14 @@ export class HttpApiClient implements ApiClient {
     model?: string,
     length?: ReviewLength,
   ): Promise<ReviewedPullDetails> {
-    return (
+    const details: ReviewedPullDetails = await (
       await this.request(
         `repositories?${new URLSearchParams({ url, pull: String(number), ...(model && { model }), ...(length && { length }) })}`,
         { cache: "no-store" },
       )
     ).json();
+    checkCachedReviews(details.cached);
+    return details;
   }
 
   async getOpenPull(
@@ -150,6 +149,7 @@ export class HttpApiClient implements ApiClient {
     options?: ReviewOptions,
     onProgress?: (event: ReviewProgress) => void,
   ): Promise<ReviewResult> {
+    const scope = file ? "file" : "pull";
     const path = `repositories/summary?${new URLSearchParams({ url, pull: String(number), ...(model && { model }), ...(length && { length }), ...(options?.concurrency !== undefined && { concurrency: String(options.concurrency) }), ...(options?.snapshot && { snapshot: options.snapshot }), ...(file && { file: file.path, fingerprint: file.fingerprint }) })}`;
     // Fetch can abort before the host finishes releasing the previous model.
     // Only retry 409: the host declined the request before starting a model call.
@@ -163,7 +163,7 @@ export class HttpApiClient implements ApiClient {
         });
         if (!onProgress) {
           const result: unknown = await response.json();
-          if (!isReviewResult(result))
+          if (!isReviewResult(result, scope))
             throw new Error("Invalid review result.");
           return result;
         }
@@ -172,7 +172,7 @@ export class HttpApiClient implements ApiClient {
           !response.headers.get("Content-Type")?.includes("text/event-stream")
         )
           throw new Error("Review progress stream missing.");
-        return await readReviewStream(response.body, (event) => {
+        return await readReviewStream(response.body, scope, (event) => {
           if (!signal.aborted) onProgress(event);
         });
       } catch (error) {

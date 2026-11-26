@@ -3,12 +3,11 @@ import { ChevronRight, FileCode } from "@lucide/vue";
 import type { ReviewProgress as HostProgress } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
 import type { FileSummary } from "@workspace/core/pull-details";
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { createFileReviews } from "../review/file-reviews";
-import type { FileReviewCount } from "../review/pull-reviews";
 import { usePreferences } from "../stores/preferences";
 import FileComparison from "./FileComparison.vue";
 import ReportCard from "./ReportCard.vue";
@@ -21,7 +20,6 @@ const props = defineProps<{
   reviews: ReturnType<typeof createFileReviews>;
   hostFiles?: Map<string, HostProgress>;
   preparing?: boolean;
-  fileCount?: FileReviewCount;
   revision?: string;
 }>();
 defineEmits<{ cancelPr: [] }>();
@@ -42,10 +40,27 @@ watch(() => props.files, (files, _, onCleanup) => {
   }
   onCleanup(() => cancelAnimationFrame(frame));
 }, { immediate: true });
-const rows = computed(() => props.files.slice(0, visibleCount.value).map(file => {
+const rankedFiles = computed(() => props.reviews.rankFiles(props.files));
+watch(rankedFiles, async () => {
+  const focused = document.activeElement;
+  if (!(focused instanceof HTMLElement) || !focused.closest(".file-list")) return;
+  await nextTick();
+  // Moving a keyed row can blur its focused control even though it is still mounted.
+  if (focused.isConnected && document.activeElement === document.body)
+    focused.focus({ preventScroll: true });
+});
+// A later PR progress event can replace the cached report while a diff is open.
+const displayedReport = computed(() => {
+  const preview = change.value;
+  if (preview?.kind !== "patch" || preview.path !== selected.value) return;
+  const cached = props.reviews.completed.get(preview.path);
+  if (cached?.path === preview.path && cached.fingerprint === preview.fingerprint)
+    return cached.report;
+});
+const rows = computed(() => rankedFiles.value.slice(0, visibleCount.value).map(({ file, report: cached }) => {
+  const report = selected.value === file.path && change.value ? displayedReport.value : cached;
   const progress = props.hostFiles?.get(file.path);
   const kind = progress?.revision === props.revision ? progress?.kind : undefined;
-  const report = props.reviews.completed.get(file.path)?.report;
   const hostState = kind === "file-start" ? "running" : kind === "file-unavailable" ? "unavailable" : props.preparing && !report && !kind ? "queued" : undefined;
   return { file, report, hostState, state: props.reviews.states.get(file.path) ?? (hostState && {kind: hostState}) };
 }));
@@ -77,10 +92,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
 </script>
 
 <template>
-  <ReviewProgress v-if="preparing" preparing :file-count="fileCount" class="notice" />
-  <ReviewProgress v-else-if="reviews.activity.value" :label="reviews.activity.value.label" :queued="reviews.activity.value.phase === 'queued'" class="notice" />
-  <ReviewProgress v-else-if="visibleCount < files.length" :label="`Loading changed files: ${visibleCount} of ${files.length}`" class="notice" />
-  <ul class="file-list">
+  <TransitionGroup tag="ul" name="file-rank" class="file-list">
     <li v-for="{ file, state, report, hostState } in rows" :key="file.path">
       <button
         type="button"
@@ -120,7 +132,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
         <ReviewProgress v-else-if="!change" label="Loading file diff…" class="notice" />
         <template v-else>
           <ReportCard v-if="change.kind === 'patch'" file
-            :report="report"
+            :report="displayedReport"
             :error="state?.kind === 'error' ? state.message : undefined"
             :busy="state?.kind === 'queued' || state?.kind === 'running'"
             :waiting="state?.kind === 'queued'"
@@ -136,12 +148,13 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
               <TabsTrigger value="scores">Risk by area</TabsTrigger>
             </TabsList>
             <TabsContent value="diff">
-              <FileComparison v-if="change.kind === 'patch'" :key="change.fingerprint" :change="change" />
+              <FileComparison v-if="change.kind === 'patch'" :key="change.fingerprint" :change="change"
+                :report="state ? undefined : displayedReport" />
               <p v-else class="notice">{{ change.reason }}</p>
             </TabsContent>
             <TabsContent value="scores" class="px-3 pb-3">
               <p v-if="change.kind === 'unavailable'" class="muted">This file cannot be scored without a text diff. {{ change.reason }}</p>
-              <RiskBreakdown v-else-if="report" :scores="report.scores" />
+              <RiskBreakdown v-else-if="displayedReport" :scores="displayedReport.scores" />
               <p v-else-if="state?.kind === 'queued' || state?.kind === 'running'" class="muted" role="status">Scores will appear when the file review finishes.</p>
               <p v-else-if="state?.kind === 'error'" class="muted">No scores are available. Select Retry review above to try again.</p>
               <p v-else class="muted">Select Review file above to see scores and reasons for this change.</p>
@@ -150,5 +163,5 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
         </template>
       </section>
     </li>
-  </ul>
+  </TransitionGroup>
 </template>

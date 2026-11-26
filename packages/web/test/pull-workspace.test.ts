@@ -1,4 +1,5 @@
 import type {
+  CachedFileReport,
   PullReport,
   ReviewedPullDetails,
 } from "@workspace/core/contracts";
@@ -120,6 +121,46 @@ it("does not let late open details replace a refreshed revision or trigger a mod
   expect(summarise).not.toHaveBeenCalled();
 });
 
+it("keeps cached ratings but removes annotations only for the revision being re-reviewed", async () => {
+  const { controller, prefs, getDetails, summarise } = launch();
+  prefs.autoSummarise = false;
+  const cached: CachedFileReport = {
+    path: "a.ts",
+    fingerprint: "old",
+    report: {
+      summary: "Changed job handling.",
+      level: "risky",
+      scores: fixtureScores(3),
+      findings: [
+        {
+          area: "correctness",
+          kind: "failure",
+          side: "after",
+          startLine: 1,
+          endLine: 1,
+          comment: "The job remains pending.",
+        },
+      ],
+    },
+  };
+  getDetails.mockResolvedValue({ ...data("a"), cached: { files: [cached] } });
+  await controller.open(pr);
+  const host = deferred<PullReport>();
+  summarise.mockReturnValueOnce(host.promise);
+  const reviews = controller.pullReviews.value;
+  const reviewing = reviews?.review(pr.number);
+  const progress = summarise.mock.lastCall?.[7];
+  assert.isDefined(progress);
+  const row = () => controller.fileReviews.value?.completed.get(cached.path);
+  progress({ kind: "file-start", revision: "older", path: cached.path });
+  expect(row()).toEqual(cached);
+  progress({ kind: "file-start", revision: "a", path: cached.path });
+  reviews?.cancel(pr.number);
+  host.resolve(report);
+  await reviewing;
+  expect(row()?.report).toEqual({ ...cached.report, findings: [] });
+});
+
 it("keeps an in-flight refresh metadata-only if automatic reviews become enabled", async () => {
   const { controller, prefs, getDetails, summarise } = launch();
   prefs.autoSummarise = false;
@@ -175,7 +216,12 @@ it.each([false, true])(
     expect(summarise).not.toHaveBeenCalled();
     const replacement = deferred<PullReport>();
     summarise
-      .mockResolvedValueOnce(report)
+      .mockResolvedValueOnce({
+        level: report.level,
+        scores: report.scores,
+        summary: report.summary,
+        findings: [],
+      })
       .mockReturnValueOnce(replacement.promise);
     await controller.fileReviews.value?.review("a.ts", {
       path: "a.ts",

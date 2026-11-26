@@ -1,3 +1,4 @@
+import { reviewConcurrency } from "@workspace/core/contracts";
 import { afterEach, expect, it, vi } from "vitest";
 import { fixtureScores } from "../../core/test/risk-fixture";
 import { createApp } from "./app";
@@ -15,7 +16,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("limits model work to five across sessions and rejects excess requests within a session", async () => {
+it("shares the host ceiling across sessions and rejects excess requests within a session", async () => {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -51,19 +52,17 @@ it("limits model work to five across sessions and rejects excess requests within
     await connect(api, cookie, { url: github, auth: "github" });
   const request = (Cookie: string) =>
     api.request(
-      `/api/repositories/summary?${new URLSearchParams({ url: github, pull: "7" })}`,
+      `/api/repositories/summary?${new URLSearchParams({ url: github, pull: "7", concurrency: String(reviewConcurrency) })}`,
       { method: "POST", headers: { Cookie } },
     );
   const pending = [
-    request(a),
-    request(a),
-    request(a),
-    request(a),
-    request(a),
+    ...Array.from({ length: reviewConcurrency }, () => request(a)),
     request(b),
   ];
   try {
-    await vi.waitFor(() => expect(summarisePull).toHaveBeenCalledTimes(5));
+    await vi.waitFor(() =>
+      expect(summarisePull).toHaveBeenCalledTimes(reviewConcurrency),
+    );
     expect((await request(a)).status).toBe(409);
     expect(
       (
@@ -77,7 +76,7 @@ it("limits model work to five across sessions and rejects excess requests within
     release();
   }
   expect((await Promise.all(pending)).every((r) => r.ok)).toBe(true);
-  expect(summarisePull).toHaveBeenCalledTimes(6);
+  expect(summarisePull).toHaveBeenCalledTimes(reviewConcurrency + 1);
   expect((await request(a)).ok).toBe(true);
 });
 
@@ -149,16 +148,24 @@ it("summarises only granted PRs on an explicit POST and does not expose model fa
 
 it("restores reviews for this session and head and reuses only verified files on a new commit", async () => {
   let head = "a".repeat(40);
+  const unknown = { score: null, reason: "Only a heading is shown." };
   const pull = {
     level: "ok",
     summary: "Updated the guide.",
     scores: {
-      ...fixtureScores(null),
-      complexity: { score: 0, reason: "No runtime change." },
+      accuracy: unknown,
+      safety: unknown,
+      completeness: unknown,
+      clarity: { score: 0, reason: "The heading is readable." },
     },
     rationale: "Docs only.",
   } as const;
-  const file = { ...pull, summary: "Added a heading." };
+  const file = {
+    level: pull.level,
+    scores: pull.scores,
+    summary: "Added a heading.",
+    findings: [],
+  };
   const updated = { ...pull, summary: "A fresh assessment." };
   const coverage = {
     reviewed: 1,
@@ -216,7 +223,7 @@ it("restores reviews for this session and head and reuses only verified files on
   expect((await generate()).ok).toBe(true);
   expect(await listed()).toMatchObject({
     reviewLevel: "ok",
-    reviewQualifier: "1 of 6 areas scored",
+    reviewQualifier: "1 of 4 areas scored",
   });
   const { fingerprint } = await (
     await fileRequest(api, cookie, github, "guide.md")
@@ -236,7 +243,7 @@ it("restores reviews for this session and head and reuses only verified files on
           review: {
             summary: file.summary,
             scores: file.scores,
-            rationale: file.rationale,
+            findings: file.findings,
           },
         },
       ],
@@ -367,14 +374,16 @@ it("does not publish a combined review after a file failure and reuses finished 
         reason: "A caller uses the changed interface.",
       },
     },
-    rationale: "Check its caller.",
   } as const;
+  const file = { ...report, findings: [] };
   const summariseFile = vi
     .fn()
-    .mockResolvedValueOnce(report)
+    .mockResolvedValueOnce(file)
     .mockRejectedValueOnce(new Error("private model failure"))
-    .mockResolvedValue(report);
-  const summarisePull = vi.fn().mockResolvedValue(report);
+    .mockResolvedValue(file);
+  const summarisePull = vi
+    .fn()
+    .mockResolvedValue({ ...report, rationale: "Check its caller." });
   const api = createApp(
     {
       listReviewModels: vi.fn(),
@@ -431,7 +440,7 @@ it("does not publish a combined review after a file failure and reuses finished 
   const evidence = {
     summary: report.summary,
     scores: report.scores,
-    rationale: report.rationale,
+    findings: file.findings,
   };
   expect(
     result.fileReviews.find(

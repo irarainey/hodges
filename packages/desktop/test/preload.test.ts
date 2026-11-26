@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import type { DesktopBridge } from "@workspace/core/contracts";
 import { RepositoryAccessError } from "@workspace/core/repositories";
 import { afterEach, expect, it, vi } from "vitest";
+import { fixtureScores } from "../../core/test/risk-fixture";
 import { IpcApiClient } from "../../web/src/api/ipc";
 import { channels } from "../src/channels";
 
@@ -63,6 +64,27 @@ it("handles a pre-aborted renderer signal without sending IPC", async () => {
   expect(mock.invoke).not.toHaveBeenCalled();
   expect(mock.send).not.toHaveBeenCalled();
   expect(events.listenerCount(channels.text)).toBe(0);
+});
+
+it("accepts a file result through the bridge but rejects it as the terminal PR review", async () => {
+  const api = new IpcApiClient(bridge);
+  const signal = new AbortController().signal;
+  const file = {
+    summary: "Corrects the displayed label.",
+    level: "low",
+    scores: fixtureScores(1),
+    findings: [],
+  };
+  mock.invoke.mockResolvedValue({ value: file });
+  await expect(
+    api.summarisePull("repo", 7, signal, {
+      path: "label.ts",
+      fingerprint: "a",
+    }),
+  ).resolves.toEqual(file);
+  await expect(api.summarisePull("repo", 7, signal)).rejects.toThrow(
+    "Invalid review result",
+  );
 });
 
 it("cancels the old file preview and overview without delivering a late result to the new selection", async () => {

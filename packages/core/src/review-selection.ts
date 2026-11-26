@@ -2,6 +2,7 @@ import type {
   AnalysisEngine,
   CachedFileReport,
   Credentials,
+  PullAssessments,
   ReviewLength,
   ReviewOptions,
   ReviewProgress,
@@ -25,11 +26,8 @@ import {
   measureReview,
   recordReviewMetric,
 } from "./review-metrics";
-import {
-  hostModelSlots,
-  type SessionReviewSlots,
-  validatedConcurrency,
-} from "./review-scheduler";
+import { SessionReviewSlots } from "./review-scheduler";
+import { overallRisk } from "./risk";
 
 interface ReviewExecution extends ReviewOptions {
   slots?: SessionReviewSlots;
@@ -51,7 +49,7 @@ interface ReviewRequest {
 }
 
 export function summariseSelection(
-  engine: Pick<AnalysisEngine, "summarisePull" | "summariseFile">,
+  service: PullAssessments & Pick<AnalysisEngine, "withPullReview">,
   {
     grant,
     credentials,
@@ -64,9 +62,11 @@ export function summariseSelection(
     execution = {},
   }: ReviewRequest,
 ) {
-  return measureReview(async () => {
-    const concurrency = validatedConcurrency(execution.concurrency);
-    const slots = execution.slots ?? hostModelSlots;
+  async function run(engine: PullAssessments) {
+    const slots = execution.slots ?? new SessionReviewSlots();
+    if (execution.concurrency !== undefined)
+      slots.setLimit(execution.concurrency);
+    const concurrency = slots.capacity;
     async function assessFile(change: FilePatch) {
       recordReviewMetric("fileAssessments");
       const report = await engine.summariseFile(
@@ -80,17 +80,27 @@ export function summariseSelection(
         ? { ...report, partialDiff: true as const }
         : report;
     }
-    if (execution.concurrency !== undefined)
-      execution.slots?.setLimit(concurrency);
     if (selection === undefined) {
-      const { details, ctx, entries } = await readPullSnapshot(
-        grant,
-        credentials,
+      const prepared = execution.prepared?.take(
+        grant.url,
         number,
-        signal,
-        reviewPatchChars,
-        execution.prepared?.take(grant.url, number, execution.snapshot),
+        execution.snapshot,
       );
+      // An explicit review can start its private CLI while the host rechecks a
+      // recent ticket. Never queue a warmup or open a model session for it.
+      const [{ details, ctx, entries, resolveEntry }] = await Promise.all([
+        readPullSnapshot(
+          grant,
+          credentials,
+          number,
+          signal,
+          reviewPatchChars,
+          prepared,
+        ),
+        prepared && engine.prepareRuntime
+          ? slots.runIfAvailable(signal, engine.prepareRuntime)
+          : undefined,
+      ]);
       signal.throwIfAborted();
       const snapshot = cache?.beginPull(
         grant.url,
@@ -103,12 +113,15 @@ export function summariseSelection(
       const fileResults: (CachedFileReport | undefined)[] = [];
       let next = 0;
       let stopped = false;
+      let formatFailure: ReviewFormatError | undefined;
       const progress = async (event: ReviewProgress) => {
         signal.throwIfAborted();
         await execution.progress?.({ ...event, revision: details.revision });
       };
       async function processEntry(index: number) {
-        const entry = entries[index];
+        const entry = resolveEntry
+          ? await resolveEntry(entries[index])
+          : entries[index];
         const change = await snapshotChange(
           { ctx, entry, revision: details.revision },
           signal,
@@ -123,9 +136,28 @@ export function summariseSelection(
           const report = await slots.run(signal, async () => {
             await progress({ kind: "file-start", path: change.path });
             signal.throwIfAborted();
-            return assessFile(change);
+            try {
+              return await assessFile(change);
+            } catch (error) {
+              if (!(error instanceof ReviewFormatError)) throw error;
+              return error;
+            }
           });
           signal.throwIfAborted();
+          if (report instanceof ReviewFormatError) {
+            formatFailure ??= report;
+            changes[index] = {
+              ...entry.file,
+              reviewFailed: true,
+              partial: change.partial,
+            };
+            await progress({
+              kind: "file-error",
+              path: change.path,
+              message: report.message,
+            });
+            return;
+          }
           file = { path: change.path, fingerprint: change.fingerprint, report };
           snapshot?.saveFile(file);
         } else recordReviewMetric("fileCacheHits");
@@ -165,19 +197,25 @@ export function summariseSelection(
       const workers = await Promise.allSettled(
         Array.from({ length: Math.min(concurrency, entries.length) }, worker),
       );
+      signal.throwIfAborted();
       for (const job of workers)
         if (job.status === "rejected") throw job.reason;
+      if (
+        formatFailure &&
+        !changes.some(
+          (change) =>
+            "review" in change &&
+            overallRisk(change.review.scores) !== "unrated",
+        )
+      )
+        throw formatFailure;
       await progress({ kind: "synthesis" });
       const report = await synthesisePull(
         details,
         changes,
         (evidence) =>
           slots.run(signal, () => {
-            recordReviewMetric(
-              evidence.scope === "group"
-                ? "groupAssessments"
-                : "finalAssessments",
-            );
+            recordReviewMetric("finalAssessments");
             return engine.summarisePull(
               credentials,
               evidence,
@@ -187,7 +225,6 @@ export function summariseSelection(
             );
           }),
         signal,
-        snapshot?.groups,
       );
       signal.throwIfAborted();
       if (details.queueStamp) {
@@ -249,5 +286,12 @@ export function summariseSelection(
     save?.({ path: change.path, fingerprint: change.fingerprint, report });
     firstFileReady();
     return report;
-  }, execution.metrics);
+  }
+  return measureReview(
+    () =>
+      selection === undefined && service.withPullReview
+        ? service.withPullReview(credentials, signal, run)
+        : run(service),
+    execution.metrics,
+  );
 }

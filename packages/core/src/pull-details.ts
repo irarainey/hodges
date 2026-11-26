@@ -9,6 +9,11 @@ import {
   validatePullNumber,
 } from "./repositories";
 import { recordReviewMetric } from "./review-metrics";
+import {
+  deferredEntryReader,
+  type ProviderFile,
+  retainPatches,
+} from "./snapshot-patches";
 
 interface CommitSummary {
   id: string;
@@ -124,28 +129,80 @@ export async function readOpenPull(
   return queueItem(pr, github, rating);
 }
 
-function pages<T>(
+async function pages<T>(
   { read }: PullContext,
   path: string,
-  project: (row: Record<string, unknown>) => T,
+  project: (row: Record<string, unknown>, page: number) => T,
   match?: (item: T) => boolean,
 ) {
-  return collect(async (cursor) => {
-    const page = cursor || "1";
-    const { data, headers } = await read(path, { per_page: "100", page });
+  async function load(page: number) {
+    const { data, headers } = await read(path, {
+      per_page: "100",
+      page: String(page),
+    });
     return {
-      items: list(data).map((row) => project(object(row))),
-      next: headers.get("link")?.includes('rel="next"')
-        ? String(Number(page) + 1)
-        : null,
+      items: list(data).map((row) => project(object(row), page)),
+      links: headers.get("link") ?? "",
     };
-  }, match);
+  }
+  const items: T[] = [];
+  let batch = [await load(1)];
+  let page = 0;
+  while (true) {
+    for (const result of batch) {
+      page++;
+      if (match) {
+        const found = result.items.find(match);
+        if (found !== undefined) return { items: [found], truncated: false };
+      } else items.push(...result.items);
+      if (!result.links.includes('rel="next"'))
+        return { items, truncated: false };
+      if (page === 30) return { items, truncated: true };
+    }
+    // GitHub's last-page hint lets us overlap a small window of reads.
+    // Only use the number, never a URL from the header. Keep lookups lazy.
+    const lastLink = batch
+      .at(-1)
+      ?.links.match(/<[^>]*[?&]page=(\d+)(?:&[^>]*)?>;\s*rel="last"/u);
+    const last = Number(lastLink?.[1]);
+    const count =
+      !match && Number.isSafeInteger(last) && last > page
+        ? Math.min(last - page, 30 - page, 3)
+        : 1;
+    batch = await Promise.all(
+      Array.from({ length: count }, (_, i) => load(page + i + 1)),
+    );
+  }
 }
-interface ProviderFile {
-  file: FileSummary;
-  row: Record<string, unknown>;
-  before?: unknown;
-  after?: unknown;
+function githubFile(
+  row: Record<string, unknown>,
+  page: number,
+  patchChars?: number,
+): ProviderFile {
+  return {
+    githubPage: page,
+    row:
+      patchChars === undefined
+        ? {}
+        : {
+            patch:
+              typeof row.patch === "string"
+                ? row.patch.slice(0, patchChars + 1)
+                : undefined,
+            additions:
+              typeof row.additions === "number" ? row.additions : undefined,
+            deletions:
+              typeof row.deletions === "number" ? row.deletions : undefined,
+          },
+    file: {
+      path: text(row.filename),
+      status: text(row.status),
+      previousPath:
+        typeof row.previous_filename === "string"
+          ? row.previous_filename
+          : undefined,
+    },
+  };
 }
 
 // Use the source tip, not a commit message or the last row of a paginated list.
@@ -167,32 +224,10 @@ async function changedFiles(
       ? undefined
       : (entry: ProviderFile) => entry.file.path === selected;
   if (github) {
-    const files = await pages<ProviderFile>(
+    const files = await pages(
       ctx,
       "/files",
-      (row) => ({
-        row:
-          selected !== undefined
-            ? row
-            : patchChars !== undefined
-              ? {
-                  patch:
-                    typeof row.patch === "string"
-                      ? row.patch.slice(0, patchChars + 1)
-                      : undefined,
-                  additions: row.additions,
-                  deletions: row.deletions,
-                }
-              : {},
-        file: {
-          path: text(row.filename),
-          status: text(row.status),
-          previousPath:
-            typeof row.previous_filename === "string"
-              ? row.previous_filename
-              : undefined,
-        },
-      }),
+      (row, page) => githubFile(row, page, patchChars),
       match,
     );
     return {
@@ -318,7 +353,7 @@ export async function selectedFile(
   )
     throw new RepositoryError("Invalid changed file path.");
   const ctx = await pullContext(grant, credentials, number, signal);
-  const files = await changedFiles(ctx, path);
+  const files = await changedFiles(ctx, path, reviewPatchChars);
   const [entry] = files.items;
   if (!entry)
     throw new RepositoryError(
@@ -352,6 +387,7 @@ export class RepositoryLifetimes {
 type PreparedSnapshot = {
   details: PullDetails;
   entries: ProviderFile[];
+  deferred: ReturnType<typeof retainPatches>;
   root: string;
   reads: number;
 };
@@ -390,22 +426,28 @@ export class PreparedPulls {
       },
     );
     signal.throwIfAborted();
-    const chars = entries.reduce(
-      (sum, e) =>
+    const metadataChars = entries.reduce(
+      (sum, { file }) =>
         sum +
-        e.file.path.length +
-        (typeof e.row.patch === "string" ? e.row.patch.length : 0),
+        file.path.length +
+        file.status.length +
+        (file.previousPath?.length ?? 0),
       details.description.length +
-        details.commits.items.reduce((sum, c) => sum + c.message.length, 0),
+        details.title.length +
+        details.commits.items.reduce(
+          (sum, c) => sum + c.message.length + c.id.length,
+          0,
+        ),
     );
     const base = ctx.github ? ctx.pr.base : ctx.pr.lastMergeTargetCommit;
     if (
       !details.queueStamp ||
       !isRecord(base) ||
       typeof base[ctx.github ? "sha" : "commitId"] !== "string" ||
-      chars > 2_000_000
+      metadataChars > 2_000_000
     )
       return { details };
+    const deferred = retainPatches(entries, 2_000_000 - metadataChars);
     this.clear();
     const id = crypto.randomUUID();
     this.pending = {
@@ -413,7 +455,7 @@ export class PreparedPulls {
       url: grant.url,
       number,
       expires: Date.now() + 30_000,
-      data: { details, entries, root: ctx.root.href, reads },
+      data: { details, entries, deferred, root: ctx.root.href, reads },
     };
     this.expiry = setTimeout(() => this.clear(), 30_000);
     this.expiry.unref();
@@ -442,11 +484,15 @@ export async function readPullSnapshot(
   prepared?: PreparedSnapshot,
   onRead?: () => void,
 ) {
-  const ctx = await pullContext(grant, credentials, number, lifetime, onRead);
+  const stopReads = new AbortController();
+  const readSignal = lifetime
+    ? AbortSignal.any([lifetime, stopReads.signal])
+    : stopReads.signal;
+  const ctx = await pullContext(grant, credentials, number, readSignal, onRead);
   const { github, pr, read } = ctx;
   const body = github ? pr.body : pr.description;
-  const title = text(pr.title);
   const description = body == null ? "" : text(body);
+  const title = text(pr.title);
   const stamp = queueStamp(pr, github);
   if (
     prepared &&
@@ -457,7 +503,20 @@ export async function readPullSnapshot(
   ) {
     recordReviewMetric("snapshotHits");
     recordReviewMetric("sourceReads", prepared.reads);
-    return { ctx, details: prepared.details, entries: prepared.entries };
+    return {
+      ctx,
+      details: prepared.details,
+      entries: prepared.entries,
+      resolveEntry: deferredEntryReader(prepared.deferred, async (page) => {
+        const { data } = await read("/files", {
+          per_page: "100",
+          page: String(page),
+        });
+        return list(data).map((row) =>
+          githubFile(object(row), page, reviewPatchChars),
+        );
+      }),
+    };
   }
   const [commits, entries] = await Promise.all([
     github
@@ -477,7 +536,10 @@ export async function readPullSnapshot(
           return { items, next: headers.get("x-ms-continuationtoken") || null };
         }),
     changedFiles(ctx, undefined, patchChars),
-  ]);
+  ]).catch((error: unknown) => {
+    stopReads.abort();
+    throw error;
+  });
   const files = {
     items: entries.items.map(({ file }) => file),
     truncated: entries.truncated,

@@ -4,6 +4,8 @@ export interface DiffSide {
   text: string;
 }
 export interface DiffHunk {
+  // Ordinal in the patch, including earlier blocks omitted from the split view.
+  id: number;
   before: DiffSide;
   after: DiffSide;
 }
@@ -12,6 +14,7 @@ export interface DiffHunk {
 // separate hunks or treat missing lines in a clipped hunk as deletions.
 export function splitHunks(patch: string) {
   const hunks: DiffHunk[] = [];
+  let nextId = 0;
   let incomplete = false;
   for (const block of patch.split(/^(?=@@ )/m)) {
     const [header, ...lines] = block.split("\n");
@@ -20,6 +23,7 @@ export function splitHunks(patch: string) {
       if (block.trim()) incomplete = true;
       continue;
     }
+    const id = nextId++;
     const before = {
       start: Number(match[1]),
       count: Number(match[2] ?? 1),
@@ -66,7 +70,7 @@ export function splitHunks(patch: string) {
       newLines === after.count &&
       (oldLines || newLines)
     )
-      hunks.push({ before, after });
+      hunks.push({ id, before, after });
     else incomplete = true;
   }
   return { hunks, incomplete };

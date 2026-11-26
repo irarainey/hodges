@@ -4,6 +4,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import type { CachedFileReport } from "../src/contracts";
+import { numberedPatch } from "../src/diff-lines";
 import { ReviewFormatError } from "../src/pull-report";
 import { measureReview } from "../src/review-metrics";
 import { fixtures, score } from "./batch-fixtures";
@@ -18,7 +19,7 @@ let trial: Trial | undefined;
 let failure: unknown;
 
 // Only this loopback HTTP server stands in for a provider. It will not supply
-// a finding until it receives the actual, exact patch via the real SDK tool.
+// a finding until it receives the actual, exact patch from the SDK.
 const provider = createServer(async (request, response) => {
   try {
     assert.equal(request.method, "POST");
@@ -30,23 +31,18 @@ const provider = createServer(async (request, response) => {
     const body = JSON.parse(Buffer.concat(parts).toString()) as {
       stream: boolean;
       model: string;
-      tools: { function: { name: string } }[];
+      tools?: { function: { name: string } }[];
       messages: { role: string; content: string }[];
     };
     const { arm, fault } = trial;
-    const tool = arm === "batch" ? "get_file_diffs" : "get_file_diff";
     assert.equal(body.model, model);
     assert.equal(body.stream, true);
-    assert.deepEqual(
-      body.tools.map((t) => t.function.name),
-      [tool],
-    );
+    assert.equal(body.tools?.length ?? 0, 0);
     assert.match(
       JSON.stringify(body.messages),
-      /short review, aim for 30 to 50 words/,
+      /short review, summary: at most 18 words/i,
     );
     trial.turns++;
-    const toolMessage = body.messages.find((m) => m.role === "tool");
     response.writeHead(200, { "content-type": "text/event-stream" });
     const frame = (delta: object, finish: string | null = null) => {
       response.write(
@@ -59,21 +55,21 @@ const provider = createServer(async (request, response) => {
         })}\n\n`,
       );
     };
-    if (!toolMessage) {
-      frame({
-        role: "assistant",
-        tool_calls: [
-          {
-            index: 0,
-            id: "fixture-tool",
-            type: "function",
-            function: { name: tool, arguments: "{}" },
-          },
-        ],
-      });
-      frame({}, "tool_calls");
-    } else {
-      const data = JSON.parse(toolMessage.content);
+    {
+      const message = body.messages.find(
+        (m) =>
+          m.role === "user" &&
+          typeof m.content === "string" &&
+          m.content.includes('"patch"'),
+      );
+      assert(message, "Missing file evidence");
+      const json = message.content
+        .split(/\r?\n/u)
+        .find(
+          (line) => line.startsWith('{"path":') || line.startsWith('[{"path":'),
+        );
+      assert(json, "Missing serialized evidence");
+      const data = JSON.parse(json);
       const files = arm === "batch" ? data : [data];
       assert(
         Array.isArray(files) && files.length > 0 && files.length <= batchLimit,
@@ -84,7 +80,10 @@ const provider = createServer(async (request, response) => {
           assert(found, "Mock received an unknown path");
           assert.deepEqual(file, {
             path: found.change.path,
-            patch: found.change.patch,
+            patch:
+              arm === "batch"
+                ? found.change.patch
+                : numberedPatch(found.change.patch),
             partial: false,
             status: "modified",
           });
@@ -95,7 +94,9 @@ const provider = createServer(async (request, response) => {
           };
         })
         .reverse();
-      const corrected = body.messages.at(-1)?.role === "user";
+      const corrected = body.messages
+        .at(-1)
+        ?.content.includes("corrected JSON");
       if (corrected)
         assert.match(
           JSON.stringify(body.messages.at(-1)?.content),
@@ -206,7 +207,7 @@ try {
       retries,
       Number(["empty", "omit", "wrong-line"].includes(fault)),
     );
-    assert.equal(trial.turns, sessions * 2 + retries);
+    assert.equal(trial.turns, sessions + retries);
     return {
       arm,
       fault,

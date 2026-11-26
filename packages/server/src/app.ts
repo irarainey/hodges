@@ -33,6 +33,7 @@ import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { streamSSE } from "hono/streaming";
+import { compressibleJson } from "./compression";
 import { Sessions } from "./sessions";
 
 export function createApp(
@@ -121,7 +122,7 @@ export function createApp(
         engine.listReviewModels(credentials, signal),
       );
       signal.throwIfAborted();
-      return c.json(models);
+      return compressibleJson(c, models);
     } catch {
       return c.json(
         {
@@ -200,7 +201,7 @@ export function createApp(
           signal,
         );
         signal.throwIfAborted();
-        return c.json(change);
+        return compressibleJson(c, change);
       }
       const model = validateReviewModel(c.req.query("model"));
       const length = validateReviewLength(c.req.query("length"));
@@ -215,7 +216,7 @@ export function createApp(
           rating,
         );
         signal.throwIfAborted();
-        return c.json(result);
+        return compressibleJson(c, result);
       }
       if (number !== undefined) {
         const pull = Number(number);
@@ -226,7 +227,7 @@ export function createApp(
           signal,
         );
         signal.throwIfAborted();
-        return c.json({
+        return compressibleJson(c, {
           ...session.reviews.restore(url, pull, details, model, length),
           snapshot,
         });
@@ -239,7 +240,7 @@ export function createApp(
         rating,
       );
       signal.throwIfAborted();
-      return c.json(result);
+      return compressibleJson(c, result);
     } catch (error) {
       if (session.lifetime.signal.aborted)
         return c.json(
@@ -340,6 +341,7 @@ export function createApp(
           outstandingReviews--;
         }
       };
+      c.header("Vary", "Accept", { append: true });
       if (c.req.header("Accept") === "text/event-stream")
         return streamSSE(c, async (stream) => {
           stream.onAbort(() => disconnect.abort());
@@ -362,7 +364,7 @@ export function createApp(
               });
           }
         });
-      return c.json(await run());
+      return compressibleJson(c, await run());
     } catch (error) {
       const { message, status } = failure(error);
       return c.json({ error: message }, status);

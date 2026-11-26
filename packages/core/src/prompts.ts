@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { ReviewBudget } from "./contracts";
-import { riskAreaLabels } from "./risk";
+import { findingKindLabels } from "./file-findings";
+import { documentAreaLabels, type ReviewProfile, riskAreaLabels } from "./risk";
 
 function readPrompt(name: string) {
   return readFileSync(new URL(`./prompts/${name}.md`, import.meta.url), "utf8")
@@ -10,21 +11,13 @@ function readPrompt(name: string) {
 
 const review = readPrompt("review");
 const riskRubric = readPrompt("risk-rubric");
-const scoreTemplate = JSON.stringify(
-  Object.fromEntries(
-    Object.keys(riskAreaLabels).map((area) => [
-      area,
-      { score: null, reason: "..." },
-    ]),
-  ),
-);
+const documentRubric = readPrompt("document-rubric");
 const request = readPrompt("review-request");
 const correction = readPrompt("review-correction");
 const scopes = {
-  get_pr_evidence: readPrompt("pull-request"),
-  get_file_diff: readPrompt("file-review"),
+  "whole PR": readPrompt("pull-request"),
+  file: readPrompt("file-review"),
 };
-export type ReviewTool = keyof typeof scopes;
 
 export function reviewCorrection(problem: string) {
   return correction.replace("{{problem}}", () => problem);
@@ -32,28 +25,46 @@ export function reviewCorrection(problem: string) {
 
 export function formatReviewInstructions(
   template: string,
-  { length, summary, rationale }: ReviewBudget,
+  { scope, length, summary, rationale, reasonChars }: ReviewBudget,
+  profile: ReviewProfile = "code",
 ) {
+  const labels = profile === "document" ? documentAreaLabels : riskAreaLabels;
+  const scores = Object.fromEntries(
+    Object.keys(labels).map((key) => [
+      key,
+      scope === "file" ? 0 : { score: null, reason: "..." },
+    ]),
+  );
   return template
-    .replaceAll("{{riskRubric}}", () => riskRubric)
-    .replaceAll("{{scores}}", scoreTemplate)
+    .replaceAll("{{riskRubric}}", () =>
+      profile === "document" ? documentRubric : riskRubric,
+    )
+    .replaceAll("{{scores}}", JSON.stringify(scores))
+    .replaceAll("{{findingKinds}}", Object.keys(findingKindLabels).join(", "))
+    .replaceAll("{{reasonChars}}", String(reasonChars))
     .replaceAll("{{length}}", length)
     .replaceAll(
       "{{summaryBudget}}",
-      `${summary.min} to ${summary.max} words (max ${summary.chars} characters)`,
+      `at most ${summary.max} words (${summary.chars} characters)`,
     )
     .replaceAll(
       "{{rationaleBudget}}",
-      `${rationale.min} to ${rationale.max} words (max ${rationale.chars} characters)`,
+      `at most ${rationale.max} words (${rationale.chars} characters)`,
     );
 }
 
-export function reviewPrompt(tool: ReviewTool, budget: ReviewBudget) {
+export function reviewPrompt(
+  scope: keyof typeof scopes,
+  budget: ReviewBudget,
+  profile: ReviewProfile = "code",
+) {
   return {
-    instruction: formatReviewInstructions(review, budget)
-      .replaceAll("{{tool}}", tool)
-      .replaceAll("{{scope}}", () => scopes[tool]),
-    prompt: request.replaceAll("{{tool}}", tool),
+    instruction: formatReviewInstructions(
+      review.replace("{{scope}}", () => scopes[scope]),
+      budget,
+      profile,
+    ),
+    prompt: request,
   };
 }
 

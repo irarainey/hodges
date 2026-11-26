@@ -1,50 +1,272 @@
 import { createHash } from "node:crypto";
-import type { PullReport } from "./contracts";
+import type { FileReport, PullReport } from "./contracts";
 import type { FileSummary, PullDetails } from "./pull-details";
 import { reviewMetadata } from "./pull-report";
-import { recordReviewMetric } from "./review-metrics";
+import { RepositoryError } from "./repositories";
+import {
+  fileReviewProfile,
+  overallRisk,
+  type ReviewProfile,
+  type RiskLevel,
+  riskLevelsAscending,
+} from "./risk";
 
-type Assessment = Pick<PullReport, "summary" | "scores" | "rationale">;
-
-function assessment({ summary, scores, rationale }: Assessment): Assessment {
-  return { summary, scores, rationale };
-}
-
+type Assessment = Pick<FileReport, "summary" | "scores" | "findings">;
+type Coverage = NonNullable<PullReport["coverage"]>;
+type Severity = RiskLevel | "unrated" | "unavailable" | "failed";
 export type ChangeEvidence = FileSummary &
   (
     | { patch: string; partial: boolean; review: Assessment }
     | { unavailable: string }
+    | { reviewFailed: true; partial: boolean }
   );
-type Finding = ChangeEvidence | { groupReview: Assessment };
+
+type DigestFinding = FileSummary & {
+  severity: Severity;
+  partial?: true;
+  summary?: string;
+  findings?: { area: string; score: number | null; reason: string }[];
+  unavailable?: string;
+};
+
 export interface PullEvidence {
   title: string;
   description: string;
   commits: string[];
   partial: boolean;
-  scope: "group" | "whole PR";
-  changes: Finding[];
-  coverage: NonNullable<PullReport["coverage"]>;
+  scope: "whole PR";
+  profile: ReviewProfile;
+  changes: (ChangeEvidence | DigestFinding)[];
+  coverage: Coverage;
+  largestFolders?: { folder: string; files: number }[];
 }
 
-export interface GroupReportCache {
-  get(key: string): PullReport | undefined;
-  set(key: string, report: PullReport): void;
+// Bound the entire JSON payload (including escaping and multibyte paths), not
+// just the patch text. Count array separators as each row is admitted.
+export const maxPullEvidenceBytes = 32_000;
+const jsonBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+function appendWithinBudget(evidence: PullEvidence) {
+  let bytes = jsonBytes(evidence);
+  return (change: PullEvidence["changes"][number]) => {
+    const extra = jsonBytes(change) + Number(evidence.changes.length > 0);
+    if (bytes + extra > maxPullEvidenceBytes) return false;
+    evidence.changes.push(change);
+    bytes += extra;
+    return true;
+  };
 }
 
-// Reduce large reviews in bounded groups rather than discarding the tail of the PR.
-function batches(findings: Finding[]) {
-  const groups: Finding[][] = [[]];
-  let length = 0;
-  for (const finding of findings) {
-    const chars = JSON.stringify(finding).length;
-    if (length && length + chars > 48_000) {
-      groups.push([]);
-      length = 0;
-    }
-    groups[groups.length - 1].push(finding);
-    length += chars;
+function excerpt(text: string, chars: number) {
+  if (text.length <= chars) return text;
+  return `${text.slice(0, chars - 1).replace(/[\uD800-\uDBFF]$/u, "")}…`;
+}
+
+function displayPath(path: string) {
+  if (path.length <= 160) return path;
+  const id = createHash("sha256")
+    .update(path, "utf16le")
+    .digest("hex")
+    .slice(0, 16);
+  return `${excerpt(path, 60)}[${id}]…${path.slice(-80).replace(/^[\uDC00-\uDFFF]/u, "")}`;
+}
+
+const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+function digestRow(change: ChangeEvidence): DigestFinding {
+  const file = {
+    path: displayPath(change.path),
+    status: excerpt(change.status, 32),
+    ...(change.previousPath && {
+      previousPath: displayPath(change.previousPath),
+    }),
+  };
+  if ("unavailable" in change)
+    return {
+      ...file,
+      severity: "unavailable",
+      unavailable: excerpt(change.unavailable, 160),
+    };
+  if ("reviewFailed" in change)
+    return {
+      ...file,
+      severity: "failed",
+      ...(change.partial && { partial: true }),
+    };
+  const { scores, summary, findings } = change.review;
+  const areas = Object.entries(scores).sort(
+    ([a, x], [b, y]) => (y.score ?? -1) - (x.score ?? -1) || compare(a, b),
+  );
+  return {
+    ...file,
+    severity: overallRisk(scores),
+    ...(change.partial && { partial: true }),
+    summary: excerpt(summary, 200),
+    // Routine edits need only their description. Keep serious consequences once,
+    // preferring specific line comments over repeating the same score reason.
+    ...((areas[0][1].score === null || areas[0][1].score >= 2) && {
+      findings: areas
+        .filter(([, { score }], index) => !index || (score ?? -1) >= 3)
+        .flatMap(([area, { score, reason }]) => {
+          const notes = findings.filter((f) => f.area === area);
+          return notes.length
+            ? notes.map(({ kind, side, startLine, endLine, comment }) => ({
+                area,
+                kind,
+                score,
+                reason: comment,
+                side,
+                startLine,
+                endLine,
+              }))
+            : [{ area, score, reason: excerpt(reason, 240) }];
+        }),
+    }),
+  };
+}
+
+function digest(evidence: PullEvidence, changes: ChangeEvidence[]) {
+  evidence.changes = [];
+  evidence.partial = true;
+  const { title, description, commits } = evidence;
+  // Leave room for findings even if nearly every metadata character expands
+  // to a six-byte JSON escape.
+  if (jsonBytes([title, description, commits]) > 8_000) {
+    evidence.title = excerpt(title, 128);
+    evidence.description = excerpt(description, 720);
+    evidence.commits = commits.map((message) => excerpt(message, 64));
+    if (
+      title !== evidence.title ||
+      description !== evidence.description ||
+      commits.some((message, i) => message !== evidence.commits[i])
+    )
+      evidence.coverage.metadataPartial = true;
   }
-  return groups;
+  const counts: NonNullable<Coverage["digest"]> = {
+    bySeverity: {},
+    omittedFileDetails: changes.length,
+  };
+  evidence.coverage.digest = counts;
+  const tiers: Severity[] = [...riskLevelsAscending].reverse();
+  tiers.push("unrated", "unavailable", "failed");
+  const buckets = new Map<Severity, { row: DigestFinding; turn: number }[]>();
+  const turns = new Map<string, number>();
+  const files = changes.map((change) => ({
+    path: change.path,
+    row: digestRow(change),
+  }));
+  files.sort(
+    (a, b) =>
+      compare(a.path, b.path) ||
+      compare(JSON.stringify(a.row), JSON.stringify(b.row)),
+  );
+  // Reserve a little of the digest for orientation: a handful of blockers
+  // may not represent where most of a large change actually happened.
+  const folders = new Map<
+    string,
+    { folder: string; files: number; example: DigestFinding }
+  >();
+  for (const { path, row } of files) {
+    const segments = path.split(/[\\/]/u, 3);
+    const folder =
+      segments.length === 1 ? "(root)" : segments.slice(0, -1).join("/");
+    const group = folders.get(folder);
+    if (group) {
+      group.files++;
+      if (!group.example.summary && row.summary) group.example = row;
+    } else folders.set(folder, { folder, files: 1, example: row });
+    counts.bySeverity[row.severity] =
+      (counts.bySeverity[row.severity] ?? 0) + 1;
+    const slash = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+    const directory = slash < 0 ? "" : displayPath(path.slice(0, slash));
+    const lane = JSON.stringify([
+      row.severity,
+      directory,
+      row.findings?.[0]?.area,
+    ]);
+    const turn = turns.get(lane) ?? 0;
+    turns.set(lane, turn + 1);
+    const bucket = buckets.get(row.severity) ?? [];
+    bucket.push({ row, turn });
+    buckets.set(row.severity, bucket);
+  }
+  const ranked = tiers.flatMap((severity) => {
+    const bucket = buckets.get(severity);
+    // Stable sort interleaves directories/leading concerns, then full paths.
+    return bucket ? [bucket.sort((a, b) => a.turn - b.turn)] : [];
+  });
+  const largest = [...folders.values()]
+    .sort((a, b) => b.files - a.files || compare(a.folder, b.folder))
+    .slice(0, 6);
+  evidence.largestFolders = largest.map(({ folder, files }) => ({
+    folder: displayPath(folder),
+    files,
+  }));
+  const append = appendWithinBudget(evidence);
+  const included = new Set<DigestFinding>();
+  function include(row: DigestFinding) {
+    if (!included.has(row) && append(row)) {
+      included.add(row);
+      counts.omittedFileDetails--;
+    }
+  }
+  // First give each observed severity a representative, then spend the
+  // remaining space on the highest-risk files. Omitted counts only shrink.
+  for (const bucket of ranked) include(bucket[0].row);
+  for (const { example } of largest) include(example);
+  for (const bucket of ranked)
+    for (let i = 1; i < bucket.length; i++) include(bucket[i].row);
+  return evidence;
+}
+
+function pullEvidence(details: PullDetails, changes: ChangeEvidence[]) {
+  const metadata = reviewMetadata(details);
+  const failed = changes.filter((change) => "reviewFailed" in change).length;
+  const coverage: Coverage = {
+    listed: changes.length,
+    reviewed: changes.filter((change) => "review" in change).length,
+    ...(failed && { failedReviews: failed }),
+    partialDiffs: changes.filter(
+      (change) => "partial" in change && change.partial,
+    ).length,
+    listTruncated: details.files.truncated,
+    ...(metadata.partial && { metadataPartial: true }),
+  };
+  const evidence: PullEvidence = {
+    ...metadata,
+    partial:
+      metadata.partial ||
+      coverage.listTruncated ||
+      coverage.reviewed < coverage.listed ||
+      coverage.partialDiffs > 0,
+    scope: "whole PR",
+    profile:
+      changes.length &&
+      !coverage.listTruncated &&
+      changes.every(({ path }) => fileReviewProfile(path) === "document")
+        ? "document"
+        : "code",
+    coverage,
+    changes: [],
+  };
+  if (jsonBytes(evidence) > maxPullEvidenceBytes)
+    return digest(evidence, changes);
+  const append = appendWithinBudget(evidence);
+  for (const change of changes) {
+    // A single unbounded provider field cannot fit, even before JSON escaping.
+    if (
+      Object.values(change).some(
+        (value) =>
+          typeof value === "string" && value.length >= maxPullEvidenceBytes,
+      )
+    )
+      return digest(evidence, changes);
+    if ("review" in change) {
+      const { summary, scores, findings } = change.review;
+      if (append({ ...change, review: { summary, scores, findings } }))
+        continue;
+    } else if (append(change)) continue;
+    return digest(evidence, changes);
+  }
+  return evidence;
 }
 
 export async function synthesisePull(
@@ -52,68 +274,22 @@ export async function synthesisePull(
   changes: ChangeEvidence[],
   assess: (evidence: PullEvidence) => Promise<PullReport>,
   signal: AbortSignal,
-  cache?: GroupReportCache,
-  onGroupHit?: () => void,
 ): Promise<PullReport> {
-  const metadata = reviewMetadata(details);
-  const coverage = {
-    listed: changes.length,
-    reviewed: changes.filter((change) => "review" in change).length,
-    partialDiffs: changes.filter(
-      (change) => "partial" in change && change.partial,
-    ).length,
-    listTruncated: details.files.truncated,
-    ...(metadata.partial && { metadataPartial: true }),
-  };
-  const common = {
-    title: metadata.title,
-    description: metadata.description,
-    commits: metadata.commits,
-    coverage,
-    partial:
-      metadata.partial ||
-      coverage.listTruncated ||
-      coverage.reviewed < coverage.listed ||
-      coverage.partialDiffs > 0,
-  };
-  let groups = batches(
-    changes.map((change) =>
-      "review" in change
-        ? { ...change, review: assessment(change.review) }
-        : change,
-    ),
-  );
-  while (groups.length > 1) {
-    const findings: Finding[] = [];
-    for (const group of groups) {
-      signal.throwIfAborted();
-      const evidence: PullEvidence = {
-        ...common,
-        scope: "group",
-        changes: group,
-      };
-      const key =
-        cache &&
-        createHash("sha256").update(JSON.stringify(evidence)).digest("hex");
-      const hit = key && cache?.get(key);
-      if (hit) {
-        recordReviewMetric("groupCacheHits");
-        onGroupHit?.();
-        findings.push({ groupReview: assessment(hit) });
-      } else {
-        const report = await assess(evidence);
-        signal.throwIfAborted();
-        if (key) cache?.set(key, report);
-        findings.push({ groupReview: assessment(report) });
-      }
-    }
-    groups = batches(findings);
-  }
   signal.throwIfAborted();
-  const report = await assess({
-    ...common,
-    scope: "whole PR",
-    changes: groups[0],
-  });
+  const evidence = pullEvidence(details, changes);
+  const report = await assess(evidence);
+  signal.throwIfAborted();
+  const { coverage } = evidence;
+  if (
+    report.level === "ok" &&
+    (coverage.listed > 0 || coverage.listTruncated) &&
+    !changes.some(
+      (change) =>
+        "review" in change && overallRisk(change.review.scores) !== "unrated",
+    )
+  )
+    throw new RepositoryError(
+      "There wasn’t enough file evidence to support an OK rating. No PR review was saved.",
+    );
   return { ...report, coverage };
 }

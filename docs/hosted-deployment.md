@@ -13,6 +13,8 @@ Open `http://localhost:3000`. Without Docker, install the [local prerequisites a
 
 For remote access, serve HTTPS through a trusted reverse proxy. Set `PUBLIC_ORIGIN` for the Hodges server to the address users visit, for example `https://changes.example.com` (no path or trailing slash). Don't log request bodies, cookies or authorization headers.
 
+Forward `Accept-Encoding` and preserve `Vary` and `Content-Encoding`. Hodges negotiates gzip for completed JSON responses (PR lists/details, file changes, reviews and model lists), normally from 1 KiB to 8 MiB. Browsers decode them automatically. Don't enable blanket proxy compression on `/api`: authentication, errors and event streams are intentionally excluded. Gzip reduces transfer bytes, not model tokens or generation time. It doesn't apply to desktop IPC or change requests sent to providers.
+
 Disable proxy buffering for **both** server-sent event streams. Otherwise the operation may run while the browser shows no progress until it finishes.
 
 | Endpoint                         | What the browser receives                                        |
