@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { ArrowRight, Copy, ExternalLink } from "@lucide/vue";
 import { type Credentials, githubDeviceUrl } from "@workspace/core/contracts";
 import { onBeforeUnmount, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { useApiClient } from "../api/injection";
 import { useSession } from "../stores/session";
 
@@ -10,6 +13,15 @@ const session = useSession();
 const mode = ref<Credentials["mode"]>("github");
 const githubBusy = ref(false);
 const userCode = ref("");
+const copyNotice = ref("");
+async function copyCode() {
+  try {
+    await navigator.clipboard.writeText(userCode.value);
+    copyNotice.value = "Code copied.";
+  } catch {
+    copyNotice.value = "Select and copy the code manually.";
+  }
+}
 let attempt = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 const provider =
@@ -32,6 +44,7 @@ function stopGitHubSignIn() {
   clearTimeout(timer);
   githubBusy.value = false;
   userCode.value = "";
+  copyNotice.value = "";
 }
 onBeforeUnmount(stopGitHubSignIn);
 
@@ -48,7 +61,8 @@ async function githubSignIn() {
   function fail(error: unknown) {
     if (current !== attempt) return;
     stopGitHubSignIn();
-    session.error = error instanceof Error ? error.message : "GitHub sign-in failed.";
+    session.error =
+      error instanceof Error ? error.message : "GitHub sign-in failed.";
   }
   try {
     const challenge = await api.startGitHubSignIn();
@@ -77,10 +91,15 @@ async function githubSignIn() {
 
 async function submit() {
   if (mode.value === "github") return githubSignIn();
-  if (await session.signIn({
-    mode: "byok", provider: provider.value, baseUrl: baseUrl.value,
-    apiKey: apiKey.value, model: model.value,
-  })) {
+  if (
+    await session.signIn({
+      mode: "byok",
+      provider: provider.value,
+      baseUrl: baseUrl.value,
+      apiKey: apiKey.value,
+      model: model.value,
+    })
+  ) {
     apiKey.value = "";
   }
 }
@@ -88,34 +107,86 @@ async function submit() {
 
 <template>
   <h1>Configure GitHub Copilot</h1>
-  <p>Sign in to use your Copilot access, or connect your own model provider.</p>
+  <p class="page-intro">
+    Sign in to use your Copilot access, or connect your own model provider.
+  </p>
   <form v-if="session.status?.mode === 'signed-out'" @submit.prevent="submit">
-    <fieldset :disabled="session.busy || githubBusy">
-      <legend>Sign-in method</legend>
-      <div class="actions">
-        <label class="choice choice-panel"><input v-model="mode" type="radio" name="mode" value="github" /> Sign In with GitHub</label>
-        <label class="choice choice-panel"><input v-model="mode" type="radio" name="mode" value="byok" /> Bring Your Own Key</label>
+    <fieldset v-if="!githubBusy" class="form-card" :disabled="session.busy">
+      <legend class="sr-only">Sign-in method</legend>
+      <div class="choice-group">
+        <label class="choice choice-panel"
+          ><input v-model="mode" type="radio" name="mode" value="github"> Sign
+          In with GitHub</label
+        >
+        <label class="choice choice-panel"
+          ><input v-model="mode" type="radio" name="mode" value="byok"> Bring
+          Your Own Key</label
+        >
       </div>
       <template v-if="mode === 'byok'">
-        <label>Provider
-          <select v-model="provider">
+        <label
+          >Provider
+          <select class="select-control" v-model="provider">
             <option value="openai">OpenAI</option>
             <option value="anthropic">Anthropic</option>
             <option value="azure">Azure</option>
           </select>
         </label>
-        <label>Base URL <input v-model.trim="baseUrl" type="url" required placeholder="https://api.example.com/v1" /></label>
-        <label>Model <input v-model.trim="model" required /></label>
-        <label>API key <input v-model.trim="apiKey" type="password" autocomplete="off" required /></label>
+        <label for="model-url"
+          >Base URL
+          <Input
+            id="model-url"
+            v-model.trim="baseUrl"
+            type="url"
+            required
+            placeholder="https://api.example.com/v1"
+          /></label
+        >
+        <label for="model-name"
+          >Model <Input id="model-name" v-model.trim="model" required /></label
+        >
+        <label for="model-key"
+          >API key
+          <Input
+            id="model-key"
+            v-model.trim="apiKey"
+            type="password"
+            autocomplete="off"
+            required
+          /></label
+        >
       </template>
-      <button v-if="!githubBusy" type="submit">Sign In</button>
+      <Button type="submit">Sign in <ArrowRight /></Button>
     </fieldset>
-    <template v-if="githubBusy">
-      <p v-if="userCode" role="status">Open <a :href="githubDeviceUrl" target="_blank" rel="noopener noreferrer">github.com/login/device</a> and enter <strong>{{ userCode }}</strong>. This page will update when you approve.</p>
+    <div v-if="githubBusy" class="form-card">
+      <template v-if="userCode">
+        <strong>Enter this code on GitHub</strong>
+        <div class="device-code">
+          <code>{{ userCode }}</code
+          ><Button type="button" size="sm" variant="ghost" @click="copyCode"
+            ><Copy />Copy</Button
+          >
+        </div>
+        <p v-if="copyNotice" role="status">{{ copyNotice }}</p>
+        <Button as-child
+          ><a :href="githubDeviceUrl" target="_blank" rel="noopener noreferrer"
+            >Open GitHub <ExternalLink /></a
+          ></Button
+        >
+        <p class="muted" role="status">
+          Waiting for approval. This page will update automatically.
+        </p>
+      </template>
       <p v-else role="status">Requesting a GitHub sign-in code…</p>
-      <button v-if="userCode" type="button" @click="cancelGitHubSignIn">Cancel</button>
-    </template>
+      <Button
+        v-if="userCode"
+        type="button"
+        variant="outline"
+        @click="cancelGitHubSignIn"
+        >Cancel</Button
+      >
+    </div>
   </form>
   <p v-else>Already signed in.</p>
-  <RouterLink to="/">Back</RouterLink>
+  <p class="page-footer"><RouterLink to="/">Back</RouterLink></p>
 </template>

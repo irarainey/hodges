@@ -11,7 +11,8 @@
     "./file-change": "./src/file-change.ts",
     "./pull-report": "./src/pull-report.ts",
     "./repositories": "./src/repositories.ts",
-    "./review-session": "./src/review-session.ts"
+    "./review-session": "./src/review-session.ts",
+    "./review-cache": "./src/review-cache.ts"
   },
   "scripts": {
     "smoke": "bun run ./scripts/smoke.ts"

@@ -26,6 +26,7 @@ import {
   validatePage,
   validatePullNumber,
 } from "@workspace/core/repositories";
+import { ReviewCache } from "@workspace/core/review-cache";
 import {
   app,
   BrowserWindow,
@@ -33,12 +34,14 @@ import {
   type IpcMainInvokeEvent,
   ipcMain,
   protocol,
+  screen,
   session,
   shell,
 } from "electron";
 import { webAssets } from "./assets";
 import { channels, type RepositoryReply } from "./channels";
 import { Vault } from "./vault";
+import { loadWindowState, saveWindowState } from "./window-state";
 
 app.setName(appName);
 app.enableSandbox();
@@ -65,7 +68,9 @@ function installApi() {
   let githubLogin: GitHubLogin | undefined;
   let sourceLifetime = new AbortController();
   let preview: typeof active;
+  const reviews = new ReviewCache();
   function resetAccess() {
+    reviews.clear();
     sourceLifetime.abort();
     sourceLifetime = new AbortController();
     active?.controller.abort();
@@ -177,7 +182,7 @@ function installApi() {
       const { grant, credentials, signal } = await savedRepository(input);
       const result = await readPullDetails(grant, credentials, number, signal);
       signal.throwIfAborted();
-      return result;
+      return reviews.restore(grant.url, number, result);
     },
   );
   handleRepository(
@@ -257,6 +262,7 @@ function installApi() {
           number,
           signal,
           "file" in input ? input.file : undefined,
+          reviews,
         );
         signal.throwIfAborted();
         return report;
@@ -331,9 +337,23 @@ function installApi() {
 }
 
 async function openWindow() {
+  const placementPath = join(app.getPath("userData"), "window-state.json");
+  const primary = screen.getPrimaryDisplay();
+  const placement = loadWindowState(placementPath, [
+    primary.workArea,
+    ...screen
+      .getAllDisplays()
+      .filter((display) => display.id !== primary.id)
+      .map((display) => display.workArea),
+  ]);
   const view = new BrowserWindow({
-    width: 1080,
-    height: 760,
+    x: placement.x,
+    y: placement.y,
+    width: placement.width,
+    height: placement.height,
+    show: false,
+    resizable: true,
+    movable: true,
     title: displayName,
     icon: join(app.getAppPath(), "web", "web-app-manifest-512x512.png"),
     frame: false,
@@ -347,6 +367,18 @@ async function openWindow() {
     },
   });
   window = view;
+  view.once("ready-to-show", () => {
+    if (placement.maximized) view.maximize();
+    if (placement.fullScreen) view.setFullScreen(true);
+    view.show();
+  });
+  view.on("close", () =>
+    saveWindowState(placementPath, {
+      ...view.getNormalBounds(),
+      maximized: view.isMaximized(),
+      fullScreen: view.isFullScreen(),
+    }),
+  );
   if (process.platform !== "darwin") view.removeMenu();
   view.webContents.setWindowOpenHandler(({ url }) => {
     if (

@@ -56,7 +56,10 @@ describe("GitHub device sign-in", () => {
         .mockResolvedValueOnce(
           Response.json({ error: "authorization_pending" }),
         )
-        .mockResolvedValueOnce(Response.json({ access_token: "test-token" }));
+        .mockResolvedValueOnce(Response.json({ access_token: "test-token" }))
+        .mockResolvedValueOnce(
+          Response.json({ login: "test-reviewer", email: "not-returned" }),
+        );
       const api = app();
       const start = await api.request("/api/auth/github/start", {
         method: "POST",
@@ -88,6 +91,7 @@ describe("GitHub device sign-in", () => {
       expect(await (await check()).json()).toBe(true);
       expect(await status()).toEqual({
         mode: "github",
+        login: "test-reviewer",
         githubInstallationUrl: `https://github.com/apps/${override ? "self-hosted-app" : "bundled-app"}/installations/new`,
       });
     },
@@ -98,6 +102,9 @@ describe("GitHub device sign-in", () => {
     async (slug) => {
       vi.stubEnv("GITHUB_CLIENT_ID", "other-registration");
       vi.stubEnv("GITHUB_APP_SLUG", slug);
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        new Response(null, { status: 503 }),
+      );
       const api = app();
       const signedIn = await api.request("/api/auth", login);
       const Cookie = signedIn.headers.get("Set-Cookie")?.split(";")[0] ?? "";
@@ -120,7 +127,11 @@ describe("GitHub device sign-in", () => {
 });
 
 describe("session boundaries", () => {
+  afterEach(() => vi.restoreAllMocks());
   it("streams only for the signed-in session and revokes it at sign-out", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({ login: "test-reviewer" }),
+    );
     const api = app();
     const result = await api.request("/api/auth", login);
     const cookie = result.headers.get("Set-Cookie")?.split(";")[0] ?? "";

@@ -24,6 +24,8 @@ export type Credentials =
 export type AuthStatus = {
   mode: "signed-out" | Credentials["mode"];
   githubInstallationUrl?: string;
+  login?: string;
+  model?: string;
 };
 
 export const githubDeviceUrl = "https://github.com/login/device";
@@ -35,9 +37,20 @@ export interface AuthProvider {
 }
 
 export interface PullReport {
+  model?: string;
   summary: string;
   level: RiskLevel | "unrated";
   rationale: string;
+}
+
+export interface CachedFileReport {
+  path: string;
+  fingerprint: string;
+  report: PullReport;
+}
+
+export interface ReviewedPullDetails extends PullDetails {
+  cached?: { pull?: PullReport; files: CachedFileReport[] };
 }
 
 export interface AnalysisEngine {
@@ -65,7 +78,7 @@ export interface AnalysisEngine {
 export interface ApiClient {
   connectRepository(input: RepositoryInput): Promise<string>;
   listPullRequests(url: string, page: number): Promise<PullPage>;
-  getPullDetails(url: string, number: number): Promise<PullDetails>;
+  getPullDetails(url: string, number: number): Promise<ReviewedPullDetails>;
   getFileChange(
     url: string,
     number: number,

@@ -188,6 +188,92 @@ it("reads only the selected GitHub PR through its saved grant, follows pages and
   expect(provider).toHaveBeenCalledTimes(4);
 });
 
+it("restores reviews for this session and head, refreshes on request, and discards all reviews on a new commit", async () => {
+  let head = "a".repeat(40);
+  const pull = {
+    level: "low",
+    summary: "Updated the guide.",
+    rationale: "Docs only.",
+  } as const;
+  const file = { ...pull, summary: "Added a heading." };
+  const updated = { ...pull, summary: "A fresh assessment." };
+  const summarisePull = vi
+    .fn()
+    .mockResolvedValueOnce(pull)
+    .mockResolvedValueOnce(updated)
+    .mockRejectedValueOnce(new Error("offline"));
+  const summariseFile = vi.fn().mockResolvedValue(file);
+  const api = createApp(
+    { testConnection: vi.fn(), summarisePull, summariseFile },
+    { origin, byokUrls: [] },
+  );
+  const cookie = await login(api);
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
+    const path = new URL(String(address)).pathname;
+    if (path.endsWith("/pulls/7"))
+      return Response.json({ number: 7, title: "Guide", head: { sha: head } });
+    if (path.endsWith("/files"))
+      return Response.json([
+        { filename: "guide.md", status: "modified", patch: "+# Guide" },
+      ]);
+    return Response.json([]);
+  });
+  const open = async (session = cookie) =>
+    (await details(api, session, github)).json();
+  const generate = () =>
+    api.request(
+      `/api/repositories/summary?${new URLSearchParams({ url: github, pull: "7" })}`,
+      { method: "POST", headers: { Cookie: cookie } },
+    );
+  expect((await connect(api, cookie, { url: github, auth: "github" })).ok).toBe(
+    true,
+  );
+  expect((await open()).cached).toBeUndefined();
+  expect((await generate()).ok).toBe(true);
+  const { fingerprint } = await (
+    await fileRequest(api, cookie, github, "guide.md")
+  ).json();
+  expect(
+    (await fileRequest(api, cookie, github, "guide.md", fingerprint)).ok,
+  ).toBe(true);
+  const files = [{ path: "guide.md", fingerprint, report: file }];
+  expect((await open()).cached).toEqual({ pull, files });
+  expect(summarisePull).toHaveBeenCalledOnce();
+  expect(summariseFile).toHaveBeenCalledOnce();
+
+  expect((await generate()).ok).toBe(true);
+  expect((await generate()).ok).toBe(false);
+  expect((await open()).cached).toEqual({ pull: updated, files });
+  const other = await login(api);
+  expect((await connect(api, other, { url: github, auth: "github" })).ok).toBe(
+    true,
+  );
+  expect((await open(other)).cached).toBeUndefined();
+
+  // A late result for the old head must not repopulate the invalidated cache.
+  let finish!: (value: typeof pull) => void;
+  let started!: () => void;
+  const running = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  summarisePull.mockImplementationOnce(() => {
+    started();
+    return new Promise((resolve) => {
+      finish = resolve;
+    });
+  });
+  const oldReview = generate();
+  await running;
+  // Same metadata, returned commit list and file patch; only the provider tip changes.
+  head = "b".repeat(40);
+  expect((await open()).cached).toBeUndefined();
+  finish(pull);
+  expect((await oldReview).ok).toBe(true);
+  expect((await open()).cached).toBeUndefined();
+  head = "a".repeat(40);
+  expect((await open()).cached).toBeUndefined();
+});
+
 it("loads only the selected file's bounded patch and checks it again before calling the model", async () => {
   const summariseFile = vi
     .fn()
@@ -391,6 +477,7 @@ it.each([true, false])(
       ).ok,
     ).toBe(true);
     expect(await (await details(api, cookie, azure)).json()).toEqual({
+      revision: JSON.stringify([after, supportsIterations ? before : "base"]),
       description: "",
       title: "Update files",
       commits: {

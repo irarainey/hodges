@@ -11,14 +11,14 @@ assert(process.versions.bun, "Run this runtime compatibility probe with Bun.");
 const model = "smoke-model";
 const chunks: string[] = [];
 const report = {
-  summary: "Renames the review guide.",
+  summary: "**Documentation:**\n- Renames `review-guide.md`.",
   level: "low",
   rationale: "Only a documentation path changed.",
 };
 const fileReport = {
   summary: "Changes the greeting in the review guide.",
   level: "low",
-  rationale: "Only the example greeting changes.",
+  rationale: "Only the **example greeting** changes.",
 };
 let calls = 0;
 let providerFailure: unknown;
@@ -164,7 +164,7 @@ try {
         },
         AbortSignal.timeout(60_000),
       ),
-      report,
+      { ...report, model },
     );
     assert.deepEqual(
       await service.summariseFile(
@@ -179,7 +179,7 @@ try {
         },
         AbortSignal.timeout(60_000),
       ),
-      fileReport,
+      { ...fileReport, model },
     );
   } catch (error) {
     throw providerFailure ?? error;

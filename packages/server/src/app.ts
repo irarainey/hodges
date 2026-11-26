@@ -118,15 +118,18 @@ export function createApp(
         signal.throwIfAborted();
         return c.json(change);
       }
-      const result =
-        number === undefined
-          ? await readPullPage(
-              grant,
-              credentials,
-              validatePage(Number(c.req.query("page"))),
-              signal,
-            )
-          : await readPullDetails(grant, credentials, Number(number), signal);
+      if (number !== undefined) {
+        const pull = Number(number);
+        const details = await readPullDetails(grant, credentials, pull, signal);
+        signal.throwIfAborted();
+        return c.json(session.reviews.restore(url, pull, details));
+      }
+      const result = await readPullPage(
+        grant,
+        credentials,
+        validatePage(Number(c.req.query("page"))),
+        signal,
+      );
       session.lifetime.signal.throwIfAborted();
       return c.json(result);
     } catch (error) {
@@ -172,6 +175,7 @@ export function createApp(
         path === undefined
           ? undefined
           : { path, fingerprint: c.req.query("fingerprint") },
+        session.reviews,
       );
       signal.throwIfAborted();
       return c.json(report);
@@ -193,7 +197,7 @@ export function createApp(
   });
   app.get("/api/auth", async (c) => {
     const credentials = await sessions.get(getCookie(c, cookie))?.read();
-    return c.json(authStatus(credentials));
+    return c.json(await authStatus(credentials));
   });
   app.post("/api/auth/github/start", async (c) => {
     try {

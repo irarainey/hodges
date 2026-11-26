@@ -1,6 +1,9 @@
-import type { DesktopBridge, PullReport } from "@workspace/core/contracts";
+import type {
+  DesktopBridge,
+  PullReport,
+  ReviewedPullDetails,
+} from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
-import type { PullDetails } from "@workspace/core/pull-details";
 import type { PullPage } from "@workspace/core/repositories";
 import { contextBridge, ipcRenderer } from "electron";
 import { channels, type RepositoryReply } from "./channels";
@@ -46,7 +49,10 @@ const bridge: DesktopBridge = {
   listPullRequests: (url, page) =>
     repositoryRequest<PullPage>(channels.listPullRequests, { url, page }),
   getPullDetails: (url, number) =>
-    repositoryRequest<PullDetails>(channels.getPullDetails, { url, number }),
+    repositoryRequest<ReviewedPullDetails>(channels.getPullDetails, {
+      url,
+      number,
+    }),
   getFileChange: (url, number, path, register) =>
     cancellable(register, (id) =>
       repositoryRequest<FileChange>(channels.getFileChange, {

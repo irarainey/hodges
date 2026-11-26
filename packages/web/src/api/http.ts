@@ -4,11 +4,20 @@ import type {
   Credentials,
   GitHubChallenge,
   PullReport,
+  ReviewedPullDetails,
 } from "@workspace/core/contracts";
 import type { FileChange, FileSelection } from "@workspace/core/file-change";
-import type { PullDetails } from "@workspace/core/pull-details";
 import type { PullPage, RepositoryInput } from "@workspace/core/repositories";
 import { readConnectionStream } from "./stream";
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
 
 export class HttpApiClient implements ApiClient {
   constructor(private readonly transport: typeof fetch = fetch) {}
@@ -22,9 +31,13 @@ export class HttpApiClient implements ApiClient {
     if (!response.ok) {
       if (response.headers.get("Content-Type")?.includes("application/json")) {
         const detail = await response.json();
-        if (typeof detail?.error === "string") throw new Error(detail.error);
+        if (typeof detail?.error === "string")
+          throw new HttpError(response.status, detail.error);
       }
-      throw new Error(`Request failed (HTTP ${response.status}).`);
+      throw new HttpError(
+        response.status,
+        `Request failed (HTTP ${response.status}).`,
+      );
     }
     return response;
   }
@@ -50,7 +63,10 @@ export class HttpApiClient implements ApiClient {
     ).json();
   }
 
-  async getPullDetails(url: string, number: number): Promise<PullDetails> {
+  async getPullDetails(
+    url: string,
+    number: number,
+  ): Promise<ReviewedPullDetails> {
     return (
       await this.request(
         `repositories?${new URLSearchParams({ url, pull: String(number) })}`,
@@ -81,12 +97,27 @@ export class HttpApiClient implements ApiClient {
     signal: AbortSignal,
     file?: FileSelection,
   ): Promise<PullReport> {
-    return (
-      await this.request(
-        `repositories/summary?${new URLSearchParams({ url, pull: String(number), ...(file && { file: file.path, fingerprint: file.fingerprint }) })}`,
-        { method: "POST", signal },
-      )
-    ).json();
+    const path = `repositories/summary?${new URLSearchParams({ url, pull: String(number), ...(file && { file: file.path, fingerprint: file.fingerprint }) })}`;
+    // Fetch can abort before the host finishes releasing the previous model.
+    // Only retry 409: the host declined the request before starting a model call.
+    for (let attempt = 0; ; attempt++) {
+      signal.throwIfAborted();
+      try {
+        return await (
+          await this.request(path, { method: "POST", signal })
+        ).json();
+      } catch (error) {
+        if (
+          !(error instanceof HttpError) ||
+          error.status !== 409 ||
+          attempt >= 4
+        )
+          throw error;
+        await new Promise<void>((resolve) =>
+          setTimeout(resolve, 250 * 2 ** attempt),
+        );
+      }
+    }
   }
   async checkGitHubSignIn(): Promise<boolean> {
     return (await this.request("auth/github/check", { method: "POST" })).json();

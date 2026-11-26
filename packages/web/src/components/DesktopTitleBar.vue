@@ -4,10 +4,12 @@ import { ref } from "vue";
 import { RouterLink } from "vue-router";
 
 const props = defineProps<{
-  controlWindow: DesktopBridge["controlWindow"];
+  controlWindow: (
+    ...args: Parameters<DesktopBridge["controlWindow"]>
+  ) => Promise<void>;
   theme: "light" | "dark";
 }>();
-const emit = defineEmits<{ toggleTheme: [] }>();
+const emit = defineEmits<{ toggleTheme: []; preferences: [] }>();
 const fileMenu = ref<HTMLElement>();
 const viewMenu = ref<HTMLElement>();
 const notice = ref("");
@@ -42,29 +44,76 @@ function toggleTheme() {
 
 <template>
   <header class="titlebar">
-    <img src="/favicon-96x96.png" alt="" width="16" height="16" draggable="false">
+    <img
+      src="/favicon-96x96.png"
+      alt=""
+      width="16"
+      height="16"
+      draggable="false"
+    >
     <nav aria-label="Application">
-      <button type="button" popovertarget="titlebar-file" @pointerenter="switchOpenMenu">File</button>
+      <button
+        type="button"
+        popovertarget="titlebar-file"
+        @pointerenter="switchOpenMenu"
+      >
+        File
+      </button>
       <div ref="fileMenu" id="titlebar-file" popover>
-        <RouterLink to="/" @click="fileMenu?.hidePopover()">Workspace</RouterLink>
-        <RouterLink to="/connection" @click="fileMenu?.hidePopover()">Connection Settings</RouterLink>
+        <RouterLink to="/" @click="fileMenu?.hidePopover()"
+          >Workspace</RouterLink
+        >
+        <RouterLink to="/connection" @click="fileMenu?.hidePopover()"
+          >Connection settings</RouterLink
+        >
+        <button type="button" @click="fileMenu?.hidePopover(); emit('preferences')">
+          Application preferences…
+        </button>
         <button type="button" @click="act('close')">Close Window</button>
       </div>
-      <button type="button" popovertarget="titlebar-view" @pointerenter="switchOpenMenu">View</button>
+      <button
+        type="button"
+        popovertarget="titlebar-view"
+        @pointerenter="switchOpenMenu"
+      >
+        View
+      </button>
       <div ref="viewMenu" id="titlebar-view" popover>
-        <button type="button" @click="toggleTheme">Switch to {{ theme === "dark" ? "Light" : "Dark" }} Theme</button>
+        <button type="button" @click="toggleTheme">
+          Switch to {{ theme === "dark" ? "Light" : "Dark" }} Theme
+        </button>
       </div>
     </nav>
     <span class="caption">{{ displayName }}</span>
     <div class="controls">
-      <button type="button" aria-label="Minimise" title="Minimise" @click="act('minimize')">
+      <button
+        type="button"
+        aria-label="Minimise"
+        title="Minimise"
+        @click="act('minimize')"
+      >
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h12" /></svg>
       </button>
-      <button type="button" aria-label="Maximise or restore" title="Maximise / Restore" @click="act('toggle-maximize')">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="0.75" /></svg>
+      <button
+        type="button"
+        aria-label="Maximise or restore"
+        title="Maximise / Restore"
+        @click="act('toggle-maximize')"
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <rect x="3" y="3" width="10" height="10" rx="0.75" />
+        </svg>
       </button>
-      <button type="button" class="close" aria-label="Close" title="Close" @click="act('close')">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 3 10 10m0-10L3 13" /></svg>
+      <button
+        type="button"
+        class="close"
+        aria-label="Close"
+        title="Close"
+        @click="act('close')"
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="m3 3 10 10m0-10L3 13" />
+        </svg>
       </button>
     </div>
   </header>
@@ -73,15 +122,19 @@ function toggleTheme() {
 
 <style scoped>
 .titlebar {
+  flex: none;
+  border-bottom: 1px solid var(--border);
   position: sticky;
   inset-block-start: 0;
   z-index: 1;
   display: flex;
   align-items: center;
   height: 36px;
-  color: var(--text);
+  color: var(--foreground);
   background: var(--panel);
-  font: 12px system-ui, sans-serif;
+  font:
+    12px system-ui,
+    sans-serif;
   user-select: none;
   -webkit-app-region: drag;
 }
@@ -100,7 +153,7 @@ nav,
 }
 .controls {
   margin-inline-start: auto;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 button,
 a {
@@ -116,7 +169,7 @@ button:hover,
 a:hover,
 button:focus-visible,
 a:focus-visible {
-  background: var(--hover);
+  background: var(--accent);
 }
 button:focus-visible,
 a:focus-visible {
@@ -135,7 +188,7 @@ a:focus-visible {
   place-items: center;
 }
 .controls .close:hover {
-  background: var(--close-hover);
+  background: #b91c1c;
   color: white;
 }
 svg {
@@ -164,7 +217,8 @@ svg {
   margin: 0;
   padding: 4px 0;
   min-width: 12rem;
-  border: 1px solid var(--edge);
+  border: 1px solid var(--border);
+  border-radius: 6px;
   background: var(--panel);
   color: inherit;
   box-shadow: 0 4px 12px #0004;

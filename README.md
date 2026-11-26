@@ -22,14 +22,12 @@ During the wartime blackout, an air raid warden had a patch of streets to look a
 | **Doing your rounds** | Working through the PRs waiting on you, in an order that reflects their risk             |
 | **A light showing**   | A specific hazard: an auth tweak, a schema migration, a leaked secret or a vanished test |
 | **The report**        | What changed, what it reaches and why it matters                                         |
-| **All clear**         | Low risk. Routine, contained, fine to review at a brisk walk                             |
-| **Take cover**        | Risky. Give this your full attention before it goes anywhere                             |
 | **Having a word**     | A review comment drafted with Hodges and sent by you                                     |
 | **The warden's call** | Yours. Hodges flags, explains and drafts; you decide                                     |
 
 ## How it works
 
-Setup, the per-repository PR queue, file diffs and on-demand PR and file summaries are available today. The full review workflow is planned as follows:
+Setup, the per-repository PR queue, file diffs and configurable PR and file summaries are available today. The full review workflow is planned as follows:
 
 1. **Connect.** Sign in with GitHub or bring your own model API key. Linking your GitHub or Azure DevOps PR sources is a separate step, with read-only access by default.
 2. **Walk the patch.** See the PRs waiting for you and which ones most need your attention.
@@ -81,16 +79,20 @@ Use one of the two run commands. To stop both the web and API dev servers, press
 
 On first launch, choose **Setup** beneath the Hodges logo. Connect your model account, then enter an HTTPS repository URL and verify read access. Add another repository or select **Open Workspace**. Subsequent launches open the workspace directly: choose a repository on the left, then select a PR to see its description, commits and changed files alongside its author, branches and provider link.
 
-Choose **Summarise PR** under **Hodges says…** to send a bounded selection of the title, description, commit messages and file names to your configured model. Selecting a PR alone makes no model call. The result explains the preliminary **All clear** or **Take cover** rating, or says **Not rated** when the evidence is insufficient. This uses your model allowance and does not analyse source code or diffs.
+Opening a PR automatically summarises its title, description, commit messages and file names under **Hodges says…**. PR and file summaries use Markdown to explain what changed and why the rating is **Low risk**, **Risky**, or **Not rated** when there is too little evidence. Turn off **Automatically summarise PRs and files** in **Application preferences** (the toolbar in the browser, or the **File** menu on desktop) to use **Summarise PR** and **Summarise file** manually instead.
 
-Under **Files changed**, expand a path for a read-only Monaco comparison: **Before** on the left, **After** on the right. Use **Change block** to jump between excerpts or **Unified** to read the entire available patch. Viewing a diff uses no model allowance. Choose **Summarise file** to send that file's preview (all displayed blocks, not just the selected one) and path information to your configured model. Partial previews are labelled; if no text diff is available, Hodges explains why and doesn't offer a model summary.
+When automatic summaries are on, opening a PR also starts reviewing each listed file with a text diff, one at a time. Each file assessment uses only that file's bounded preview. Ratings appear on the rows in **Files** as they arrive; expand a row to see the assessment above the diff. Leaving the PR stops outstanding work. In manual mode, expanding a file reads its diff without calling the model.
+
+Reopening a PR checks its current revision and restores completed reviews from the host session without calling the model again. A new source commit invalidates both the PR summary and all file reviews; automatic mode generates replacements, while manual mode waits for you. Use **Regenerate PR review** beside a summary to replace just the PR assessment. Recent reviews stay in host memory, not in the browser profile, and are cleared when you sign out or the host session ends.
+
+Use **Overview**, **Files** and **Commits** to navigate a PR. Overview formats Markdown descriptions and preserves plain text. Drag the divider to resize the queue; its width is remembered. Narrow windows show one pane at a time and default to the unified diff. The status bar shows the review model and Copilot account. The desktop app restores its window position, size and maximized or full-screen state.
 
 | Source                | Repository address                                           | Read access                                                                                                                                                             |
 | --------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | GitHub                | `https://github.com/owner/repository`                        | Use your signed-in GitHub account if it can read that repository's PRs, or supply a fine-grained token restricted to that repository with **Pull requests: Read-only**. |
 | Azure DevOps Services | `https://dev.azure.com/organisation/project/_git/repository` | Supply an Azure DevOps personal access token with **Code: Read**. Use the repository's web URL without embedded credentials.                                            |
 
-Only repository addresses are remembered in the browser profile, not tokens or PR contents. Desktop stores repository grants with the model credentials using OS-backed encryption. Hosted grants expire with the session: sign in again and reconnect each saved repository in Setup. Neither host requests write access.
+The browser profile remembers repository addresses and application preferences, not tokens or PR contents. Desktop stores repository grants with the model credentials using OS-backed encryption. Hosted grants expire with the session: sign in again and reconnect each saved repository in Setup. Neither host requests write access.
 
 ## Signing in and keys
 

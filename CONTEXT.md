@@ -1,6 +1,6 @@
 # Hodges
 
-Hodges helps a person understand agent-written changes. Setup connects a model account and verifies read access to GitHub or Azure DevOps repositories. A user can view individual file diffs and explicitly request a Copilot summary and preliminary risk rating from either the selected PR's metadata or one file's displayed changes. The separate connection test uses a fixed demonstration diff. Posting comments is not implemented.
+Hodges helps a person understand agent-written changes. Setup connects a model account and verifies read access to GitHub or Azure DevOps repositories. Opening a PR restores completed reviews for its current revision from the host session, then requests any missing PR and file summaries. New commits invalidate both; reviewers can also regenerate the PR summary manually. Application preferences can switch all generation to manual requests. The separate connection test uses a fixed demonstration diff. Posting comments is not implemented.
 
 ## Constraints
 

@@ -10,15 +10,23 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@lucide/vue": "^1.81.0",
+    "@vueuse/core": "^15.1.0",
     "@workspace/core": "workspace:*",
+    "class-variance-authority": "^0.7.1",
+    "cn": "^0.5.2",
+    "markdown-it": "^15.0.3",
     "monaco-editor": "^0.58.0",
     "pinia": "^3.0.0",
+    "reka-ui": "^2.11.0",
     "vue": "^3.5.0",
     "vue-router": "^4.6.0"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^24.0.0",
     "@vitejs/plugin-vue": "^6.0.0",
+    "tailwindcss": "^4.3.5",
     "typescript": "~5.9.3",
     "vite": "^7.0.0",
     "vitest": "^4.0.0",
