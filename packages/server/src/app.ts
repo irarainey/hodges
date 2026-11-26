@@ -4,16 +4,22 @@ import {
   validateCredentials,
 } from "@workspace/core/contracts";
 import {
+  readFileChange,
+  summariseSelection,
+} from "@workspace/core/file-change";
+import {
   authStatus,
   GitHubLogin,
   GitHubLoginError,
 } from "@workspace/core/github-login";
+import { readPullDetails } from "@workspace/core/pull-details";
 import {
   parseRepository,
   RepositoryError,
   readPullPage,
   validateGrant,
   validatePage,
+  validatePullNumber,
 } from "@workspace/core/repositories";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -22,7 +28,10 @@ import { streamSSE } from "hono/streaming";
 import { Sessions } from "./sessions";
 
 export function createApp(
-  engine: Pick<AnalysisEngine, "testConnection">,
+  engine: Pick<
+    AnalysisEngine,
+    "testConnection" | "summarisePull" | "summariseFile"
+  >,
   options: { origin?: string; byokUrls: string[] },
   sessions = new Sessions(),
 ) {
@@ -89,16 +98,35 @@ export function createApp(
         return c.json(grant.url);
       }
       const { url } = parseRepository(c.req.query("url"));
-      const page = validatePage(Number(c.req.query("page")));
       const grant = session.repositories.get(url);
       if (!grant)
         return c.json({ error: "Reconnect this repository in Setup." }, 403);
-      const result = await readPullPage(
-        grant,
-        credentials,
-        page,
+      const number = c.req.query("pull");
+      const signal = AbortSignal.any([
         session.lifetime.signal,
-      );
+        c.req.raw.signal,
+      ]);
+      const path = c.req.query("file");
+      if (path !== undefined) {
+        const change = await readFileChange(
+          grant,
+          credentials,
+          Number(number),
+          path,
+          signal,
+        );
+        signal.throwIfAborted();
+        return c.json(change);
+      }
+      const result =
+        number === undefined
+          ? await readPullPage(
+              grant,
+              credentials,
+              validatePage(Number(c.req.query("page"))),
+              signal,
+            )
+          : await readPullDetails(grant, credentials, Number(number), signal);
       session.lifetime.signal.throwIfAborted();
       return c.json(result);
     } catch (error) {
@@ -107,6 +135,60 @@ export function createApp(
       if (error instanceof RepositoryError)
         return c.json({ error: error.message }, 400);
       throw error;
+    }
+  });
+  app.post("/api/repositories/summary", async (c) => {
+    const session = sessions.get(getCookie(c, cookie));
+    const credentials = await session?.read();
+    if (!session || !credentials)
+      return c.json({ error: "Sign in to summarise a pull request." }, 401);
+    if (session.busy)
+      return c.json(
+        {
+          error:
+            "Another model request is running. Try again when it finishes.",
+        },
+        409,
+      );
+    session.busy = true;
+    try {
+      const { url } = parseRepository(c.req.query("url"));
+      const number = validatePullNumber(Number(c.req.query("pull")));
+      const grant = session.repositories.get(url);
+      if (!grant)
+        return c.json({ error: "Reconnect this repository in Setup." }, 403);
+      const signal = AbortSignal.any([
+        session.lifetime.signal,
+        c.req.raw.signal,
+        AbortSignal.timeout(90_000),
+      ]);
+      const path = c.req.query("file");
+      const report = await summariseSelection(
+        engine,
+        grant,
+        credentials,
+        number,
+        signal,
+        path === undefined
+          ? undefined
+          : { path, fingerprint: c.req.query("fingerprint") },
+      );
+      signal.throwIfAborted();
+      return c.json(report);
+    } catch (error) {
+      if (session.lifetime.signal.aborted)
+        return c.json({ error: "Your session ended. Sign in again." }, 401);
+      if (error instanceof RepositoryError)
+        return c.json({ error: error.message }, 400);
+      return c.json(
+        {
+          error:
+            "Could not generate a summary and rating. Retry or check your model connection.",
+        },
+        502,
+      );
+    } finally {
+      session.busy = false;
     }
   });
   app.get("/api/auth", async (c) => {

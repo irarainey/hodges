@@ -5,7 +5,10 @@ const origin = "https://hodges.test";
 const github = "https://github.com/acme/reviews";
 const azure = "https://dev.azure.com/acme/Project%20One/_git/Changes";
 const app = () =>
-  createApp({ testConnection: vi.fn() }, { origin, byokUrls: [] });
+  createApp(
+    { testConnection: vi.fn(), summarisePull: vi.fn(), summariseFile: vi.fn() },
+    { origin, byokUrls: [] },
+  );
 type App = ReturnType<typeof app>;
 async function login(api: App) {
   const response = await api.request("/api/auth", {
@@ -30,9 +33,415 @@ function queue(api: App, cookie: string, url: string, page = 1) {
     { headers: { Cookie: cookie } },
   );
 }
+function details(api: App, cookie: string, url: string, number = 7) {
+  return api.request(
+    `/api/repositories?${new URLSearchParams({ url, pull: String(number) })}`,
+    { headers: { Cookie: cookie } },
+  );
+}
+function fileRequest(
+  api: App,
+  cookie: string,
+  url: string,
+  file: string,
+  fingerprint?: string,
+) {
+  const summary = fingerprint !== undefined;
+  return api.request(
+    `/api/repositories${summary ? "/summary" : ""}?${new URLSearchParams({
+      url,
+      file,
+      pull: "7",
+      ...(summary && { fingerprint }),
+    })}`,
+    { method: summary ? "POST" : "GET", headers: { Cookie: cookie } },
+  );
+}
 afterEach(() => {
   vi.restoreAllMocks();
 });
+
+it("summarises only granted PRs on an explicit POST and does not expose model failures", async () => {
+  const report = {
+    summary: "Renames the guide.",
+    level: "low",
+    rationale: "Only documentation changed.",
+  } as const;
+  const model = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("private SDK response"))
+    .mockResolvedValue(report);
+  const api = createApp(
+    { testConnection: vi.fn(), summarisePull: model, summariseFile: vi.fn() },
+    { origin, byokUrls: [] },
+  );
+  const cookie = await login(api);
+  const request = (Cookie: string, method = "POST") =>
+    api.request(
+      `/api/repositories/summary?${new URLSearchParams({ url: github, pull: "7" })}`,
+      { method, headers: { Cookie } },
+    );
+  expect((await request("")).status).toBe(401);
+  expect((await request(cookie)).status).toBe(403);
+  const fetcher = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (input) => {
+      const path = new URL(String(input)).pathname;
+      return Response.json(
+        path.endsWith("/pulls/7")
+          ? { number: 7, title: "Rename guide", body: "Selected PR" }
+          : [],
+      );
+    });
+  expect((await connect(api, cookie, { url: github, auth: "github" })).ok).toBe(
+    true,
+  );
+  expect((await details(api, cookie, github)).ok).toBe(true);
+  expect((await request(cookie, "GET")).ok).toBe(false);
+  expect(model).not.toHaveBeenCalled();
+  const failed = await request(cookie);
+  expect(failed.status).toBe(502);
+  expect(await failed.text()).not.toContain("private SDK response");
+  expect(await (await request(cookie)).json()).toEqual(report);
+  expect(model).toHaveBeenLastCalledWith(
+    expect.objectContaining({ mode: "github" }),
+    expect.objectContaining({
+      title: "Rename guide",
+      description: "Selected PR",
+    }),
+    expect.any(AbortSignal),
+  );
+  expect(fetcher.mock.calls.every(([, init]) => init?.method === "GET")).toBe(
+    true,
+  );
+});
+
+it("reads only the selected GitHub PR through its saved grant, follows pages and omits raw patches", async () => {
+  const api = app(),
+    cookie = await login(api);
+  const provider = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (address, init) => {
+      const url = new URL(String(address));
+      expect(init).toMatchObject({
+        method: "GET",
+        redirect: "error",
+        headers: { Authorization: "Bearer device-test-token" },
+      });
+      expect(url.origin).toBe("https://api.github.com");
+      switch (url.pathname) {
+        case "/repos/acme/reviews/pulls":
+          return Response.json([]);
+        case "/repos/acme/reviews/pulls/7":
+          return Response.json({
+            number: 7,
+            title: "Rename files",
+            body: "First line\n\nSecond line",
+            commits: 1,
+            changed_files: 3,
+          });
+        case "/repos/acme/reviews/pulls/7/commits":
+          return Response.json([
+            { sha: "abcd1234", commit: { message: "Retire old name" } },
+          ]);
+        case "/repos/acme/reviews/pulls/7/files":
+          return url.searchParams.get("page") === "1"
+            ? Response.json(
+                [
+                  {
+                    filename: "new.ts",
+                    previous_filename: "old.ts",
+                    status: "renamed",
+                    patch: "not returned",
+                  },
+                ],
+                { headers: { Link: '<https://elsewhere.test/>; rel="next"' } },
+              )
+            : Response.json([{ filename: "docs.md", status: "added" }]);
+        default:
+          throw new Error("Unexpected endpoint");
+      }
+    });
+  expect((await details(api, cookie, github)).status).toBe(403);
+  expect((await connect(api, cookie, { url: github, auth: "github" })).ok).toBe(
+    true,
+  );
+  provider.mockClear();
+  expect((await details(api, await login(api), github)).status).toBe(403);
+  expect((await details(api, cookie, github, -1)).status).toBe(400);
+  expect(provider).not.toHaveBeenCalled();
+  expect(await (await details(api, cookie, github)).json()).toEqual({
+    title: "Rename files",
+    description: "First line\n\nSecond line",
+    commits: {
+      items: [{ id: "abcd1234", message: "Retire old name" }],
+      truncated: false,
+    },
+    files: {
+      items: [
+        { path: "new.ts", previousPath: "old.ts", status: "renamed" },
+        { path: "docs.md", status: "added" },
+      ],
+      truncated: true,
+    },
+  });
+  expect(provider).toHaveBeenCalledTimes(4);
+});
+
+it("loads only the selected file's bounded patch and checks it again before calling the model", async () => {
+  const summariseFile = vi
+    .fn()
+    .mockResolvedValue({ summary: "Only the selected file changed." });
+  const api = createApp(
+    { testConnection: vi.fn(), summarisePull: vi.fn(), summariseFile },
+    { origin, byokUrls: [] },
+  );
+  const cookie = await login(api),
+    other = await login(api);
+  const path = "docs/a & b#1.md";
+  let patch = `@@ -1 +1 @@\n-old\n+new\n${"+context\n".repeat(1500)}`;
+  const provider = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (address) => {
+      const url = new URL(String(address));
+      if (url.pathname.endsWith("/pulls")) return Response.json([]);
+      if (url.pathname.endsWith("/7"))
+        return Response.json({ number: 7, title: "Other metadata" });
+      if (!url.pathname.endsWith("/7/files"))
+        throw new Error("Unexpected endpoint");
+      if (url.searchParams.get("page") === "1")
+        return Response.json(
+          [
+            {
+              filename: "other",
+              status: "added",
+              patch: "+another file's private contents",
+            },
+          ],
+          { headers: { link: '<unused>; rel="next"' } },
+        );
+      return Response.json([
+        { filename: path, status: "modified", patch },
+        { filename: "image.png", status: "added" },
+      ]);
+    });
+  expect((await connect(api, cookie, { url: github, auth: "github" })).ok).toBe(
+    true,
+  );
+  provider.mockClear();
+  expect((await fileRequest(api, other, github, path)).status).toBe(403);
+  expect((await fileRequest(api, cookie, github, "")).status).toBe(400);
+  expect(provider).not.toHaveBeenCalled();
+  expect((await fileRequest(api, cookie, github, "not-listed")).status).toBe(
+    400,
+  );
+  const preview = await (await fileRequest(api, cookie, github, path)).json();
+  expect(preview).toMatchObject({
+    kind: "patch",
+    path,
+    partial: true,
+    patch: expect.stringContaining("-old\n+new"),
+  });
+  expect(preview.patch.length).toBeLessThan(patch.length);
+  expect(
+    await (await fileRequest(api, cookie, github, "image.png")).json(),
+  ).toMatchObject({
+    kind: "unavailable",
+    reason: expect.stringContaining("no text diff"),
+  });
+  expect(
+    (await fileRequest(api, cookie, github, "image.png", preview.fingerprint))
+      .status,
+  ).toBe(400);
+  expect(
+    (await fileRequest(api, other, github, path, preview.fingerprint)).status,
+  ).toBe(403);
+  expect(summariseFile).not.toHaveBeenCalled();
+  expect(
+    (await fileRequest(api, cookie, github, path, preview.fingerprint)).ok,
+  ).toBe(true);
+  expect(summariseFile.mock.calls[0][1]).toEqual(preview);
+  expect(JSON.stringify(preview)).not.toMatch(
+    /private contents|Other metadata/,
+  );
+  patch = "+newer revision";
+  expect(
+    (await fileRequest(api, cookie, github, path, preview.fingerprint)).status,
+  ).toBe(400);
+  expect(summariseFile).toHaveBeenCalledTimes(1);
+});
+
+it.each([true, false])(
+  "reads Azure commits and PR-wide changes (iteration support: %s)",
+  async (supportsIterations) => {
+    const api = app(),
+      cookie = await login(api),
+      id = "00000000-0000-0000-0000-000000000007",
+      before = "a".repeat(40),
+      after = "b".repeat(40);
+    const itemReads: [string | null, string | null][] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (address, init) => {
+      const url = new URL(String(address));
+      expect(init).toMatchObject({
+        method: "GET",
+        headers: { Authorization: `Basic ${btoa(":repo-pat")}` },
+      });
+      expect(url.origin).toBe("https://dev.azure.com");
+      expect(url.searchParams.get("api-version")).toBe("7.1");
+      const path = url.pathname.split("/_apis/git/repositories/")[1];
+      const entries = [
+        { changeType: "edit", item: { isFolder: true, path: "/src" } },
+        {
+          changeType: "rename, edit",
+          originalPath: "/old.ts",
+          item: { path: "/src/test.ts" },
+        },
+        { changeType: "add", item: { path: "/binary" } },
+        { changeType: "add", item: { path: "/large" } },
+      ];
+      switch (path) {
+        case "Changes":
+          return Response.json({ id });
+        case `${id}/pullrequests`:
+          return Response.json({ value: [] });
+        case `${id}/pullrequests/7`:
+          return Response.json({
+            pullRequestId: 7,
+            title: "Update files",
+            repository: { id },
+            supportsIterations,
+            lastMergeTargetCommit: { commitId: "base" },
+            lastMergeSourceCommit: { commitId: after },
+          });
+        case `${id}/pullrequests/7/commits`:
+          return url.searchParams.get("continuationToken") === "more+1"
+            ? Response.json({
+                value: [{ commitId: "second", comment: "Next" }],
+              })
+            : Response.json(
+                { value: [{ commitId: "first", comment: "Start" }] },
+                { headers: { "x-ms-continuationtoken": "more+1" } },
+              );
+        case `${id}/pullrequests/7/iterations`:
+          return Response.json({
+            value: [
+              {
+                id: 3,
+                commonRefCommit: { commitId: before },
+                sourceRefCommit: { commitId: after },
+              },
+              { id: 1 },
+            ],
+          });
+        case `${id}/pullrequests/7/iterations/3/changes`:
+          expect(url.searchParams.get("$compareTo")).toBe("0");
+          return url.searchParams.get("$skip") === "4"
+            ? Response.json({
+                changeEntries: [
+                  { changeType: "delete", item: { path: "/removed.ts" } },
+                ],
+              })
+            : Response.json({
+                changeEntries: entries,
+                nextSkip: 4,
+                nextTop: 100,
+              });
+        case `${id}/diffs/commits`:
+          expect(Object.fromEntries(url.searchParams)).toMatchObject({
+            baseVersion: "base",
+            targetVersion: after,
+            diffCommonCommit: "true",
+          });
+          return Response.json({
+            allChangesIncluded: true,
+            commonCommit: before,
+            changes: [
+              ...entries,
+              { changeType: "delete", item: { path: "/removed.ts" } },
+            ],
+          });
+        case `${id}/items`: {
+          expect(url.searchParams.get("versionDescriptor.versionType")).toBe(
+            "commit",
+          );
+          const file = url.searchParams.get("path");
+          itemReads.push([
+            file,
+            url.searchParams.get("versionDescriptor.version"),
+          ]);
+          if (file === "/binary")
+            return Response.json({ contentMetadata: { isBinary: true } });
+          if (file === "/large")
+            return Response.json({ content: "x".repeat(400_000) });
+          return Response.json({
+            content: file === "/src/test.ts" ? "new line\n" : "old line\n",
+          });
+        }
+        default:
+          throw new Error("Unexpected endpoint");
+      }
+    });
+    expect(
+      (
+        await connect(api, cookie, {
+          url: azure,
+          auth: "token",
+          token: "repo-pat",
+        })
+      ).ok,
+    ).toBe(true);
+    expect(await (await details(api, cookie, azure)).json()).toEqual({
+      description: "",
+      title: "Update files",
+      commits: {
+        items: [
+          { id: "first", message: "Start" },
+          { id: "second", message: "Next" },
+        ],
+        truncated: false,
+      },
+      files: {
+        items: [
+          {
+            path: "/src/test.ts",
+            status: "rename, edit",
+            previousPath: "/old.ts",
+          },
+          { path: "/binary", status: "add" },
+          { path: "/large", status: "add" },
+          { path: "/removed.ts", status: "delete" },
+        ],
+        truncated: false,
+      },
+    });
+    expect((await fileRequest(api, cookie, azure, "/unlisted")).status).toBe(
+      400,
+    );
+    expect(itemReads).toHaveLength(0);
+    expect(
+      await (await fileRequest(api, cookie, azure, "/src/test.ts")).json(),
+    ).toMatchObject({
+      kind: "patch",
+      partial: false,
+      patch: expect.stringContaining("-old line\n+new line"),
+    });
+    expect(
+      await (await fileRequest(api, cookie, azure, "/removed.ts")).json(),
+    ).toMatchObject({ patch: expect.stringContaining("-old line") });
+    for (const path of ["/binary", "/large"]) {
+      expect(
+        await (await fileRequest(api, cookie, azure, path)).json(),
+      ).toMatchObject({ kind: "unavailable" });
+    }
+    expect(itemReads).toEqual([
+      ["/old.ts", before],
+      ["/src/test.ts", after],
+      ["/removed.ts", before],
+      ["/binary", after],
+      ["/large", after],
+    ]);
+  },
+);
 
 it.each([
   { status: 401, auth: "github", hint: "Sign in again" },

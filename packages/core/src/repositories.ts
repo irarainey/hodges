@@ -19,9 +19,14 @@ export interface PullPage {
   more: boolean;
 }
 
-export function pullRequestUrl(repository: string, number: number) {
-  if (!Number.isSafeInteger(number) || number < 1)
+export function validatePullNumber(number: unknown) {
+  if (typeof number !== "number" || !Number.isSafeInteger(number) || number < 1)
     throw new RepositoryError("Invalid pull request number.");
+  return number;
+}
+
+export function pullRequestUrl(repository: string, number: number) {
+  validatePullNumber(number);
   const repo = parseRepository(repository);
   return `${repo.url}/${repo.provider === "github" ? "pull" : "pullrequest"}/${number}`;
 }
@@ -215,13 +220,11 @@ function summary(row: unknown, github: boolean): PullSummary {
   };
 }
 
-export async function readPullPage(
+export function repositoryReader(
   grant: RepositoryGrant,
   credentials: Credentials,
-  page: number,
   lifetime?: AbortSignal,
-): Promise<PullPage> {
-  validatePage(page);
+) {
   const repo = parseRepository(grant.url);
   const github = repo.provider === "github";
   const token =
@@ -247,7 +250,7 @@ export async function readPullPage(
     signal,
     headers,
   } satisfies RequestInit;
-  async function get(endpoint: URL) {
+  async function request(endpoint: URL) {
     let response: Response;
     try {
       response = await fetch(endpoint, init);
@@ -256,6 +259,14 @@ export async function readPullPage(
         "Could not reach the repository provider. Check the connection and try again.",
       );
     }
+    if (
+      github &&
+      response.status === 404 &&
+      endpoint.pathname !== `${new URL(repo.endpoint).pathname}/pulls`
+    )
+      throw new RepositoryError(
+        "GitHub could not find this pull request or its details.",
+      );
     if (github && grant.auth === "github" && response.status === 404)
       throw new RepositoryError(
         await explainGitHub404(
@@ -273,6 +284,10 @@ export async function readPullPage(
       throw new RepositoryError(
         `Repository provider returned HTTP ${response.status}. Try again later.`,
       );
+    return response;
+  }
+  async function get(endpoint: URL) {
+    const response = await request(endpoint);
     let data: unknown;
     try {
       data = await response.json();
@@ -283,15 +298,8 @@ export async function readPullPage(
     }
     return { data, headers: response.headers };
   }
-  const size = 30;
-  let endpoint = new URL(`${repo.endpoint}/pulls`);
-  if (github) {
-    endpoint.search = new URLSearchParams({
-      state: "open",
-      per_page: String(size),
-      page: String(page),
-    }).toString();
-  } else {
+  async function pullsUrl() {
+    if (github) return new URL(`${repo.endpoint}/pulls`);
     // The web URL names the repository; the PR API identifies it by GUID.
     const metadata = new URL(repo.endpoint);
     metadata.searchParams.set("api-version", "7.1");
@@ -306,7 +314,32 @@ export async function readPullPage(
       throw new RepositoryError(
         "Azure DevOps did not return a repository ID. Check the repository URL.",
       );
-    endpoint = new URL(`${data.id}/pullrequests`, metadata);
+    return new URL(`${data.id}/pullrequests`, metadata);
+  }
+  return { github, get, request, pullsUrl };
+}
+
+export async function readPullPage(
+  grant: RepositoryGrant,
+  credentials: Credentials,
+  page: number,
+  lifetime?: AbortSignal,
+): Promise<PullPage> {
+  validatePage(page);
+  const { github, get, pullsUrl } = repositoryReader(
+    grant,
+    credentials,
+    lifetime,
+  );
+  const size = 30;
+  const endpoint = await pullsUrl();
+  if (github) {
+    endpoint.search = new URLSearchParams({
+      state: "open",
+      per_page: String(size),
+      page: String(page),
+    }).toString();
+  } else {
     endpoint.search = new URLSearchParams({
       "api-version": "7.1",
       "searchCriteria.status": "active",

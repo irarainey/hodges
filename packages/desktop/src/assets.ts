@@ -13,6 +13,7 @@ const mime: Record<string, string> = {
   ".jpg": "image/jpeg",
   ".woff": "font/woff",
   ".woff2": "font/woff2",
+  ".ttf": "font/ttf",
 };
 
 // Only filenames discovered in the bundled web tree can become responses.

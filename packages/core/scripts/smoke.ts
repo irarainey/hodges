@@ -10,6 +10,16 @@ import { CopilotService } from "../src/copilot";
 assert(process.versions.bun, "Run this runtime compatibility probe with Bun.");
 const model = "smoke-model";
 const chunks: string[] = [];
+const report = {
+  summary: "Renames the review guide.",
+  level: "low",
+  rationale: "Only a documentation path changed.",
+};
+const fileReport = {
+  summary: "Changes the greeting in the review guide.",
+  level: "low",
+  rationale: "Only the example greeting changes.",
+};
 let calls = 0;
 let providerFailure: unknown;
 
@@ -47,10 +57,16 @@ const provider = createServer(async (request, response) => {
     assert.equal(body.model, model);
     assert.equal(body.stream, true);
     const names = body.tools?.map((tool) => tool.function.name);
-    assert.deepEqual(names, ["get_pr_diff"]);
     calls++;
+    const tool =
+      calls <= 2
+        ? "get_pr_diff"
+        : calls <= 4
+          ? "get_pr_evidence"
+          : "get_file_diff";
+    assert.deepEqual(names, [tool]);
     response.writeHead(200, { "Content-Type": "text/event-stream" });
-    if (calls === 1) {
+    if ([1, 3, 5].includes(calls)) {
       frame(response, {
         role: "assistant",
         tool_calls: [
@@ -58,13 +74,12 @@ const provider = createServer(async (request, response) => {
             index: 0,
             id: "mock-call",
             type: "function",
-            function: { name: "get_pr_diff", arguments: "{}" },
+            function: { name: tool, arguments: "{}" },
           },
         ],
       });
       frame(response, {}, "tool_calls");
-    } else {
-      assert.equal(calls, 2);
+    } else if (calls === 2) {
       assert(
         body.messages.some(
           (m) =>
@@ -76,6 +91,32 @@ const provider = createServer(async (request, response) => {
       frame(response, { role: "assistant", content: "Connection " });
       await delay(120);
       frame(response, { content: "verified." });
+      frame(response, {}, "stop");
+    } else if (calls === 4) {
+      assert(
+        body.messages.some(
+          (m) =>
+            m.role === "tool" &&
+            JSON.stringify(m.content).includes("review-guide.md"),
+        ),
+      );
+      frame(response, { role: "assistant", content: JSON.stringify(report) });
+      frame(response, {}, "stop");
+    } else {
+      assert.equal(calls, 6);
+      const evidence = JSON.stringify(
+        body.messages.filter((m) => m.role === "tool"),
+      );
+      assert.match(evidence, /\+Welcome to the guide/);
+      assert.match(evidence, /review-guide\.md/);
+      assert.doesNotMatch(
+        evidence,
+        /Move the review guide|smoke-only|fingerprint/,
+      );
+      frame(response, {
+        role: "assistant",
+        content: JSON.stringify(fileReport),
+      });
       frame(response, {}, "stop");
     }
     response.end("data: [DONE]\n\n");
@@ -93,22 +134,58 @@ try {
   const address = provider.address();
   assert(address && typeof address !== "string");
   try {
-    await new CopilotService({ stateDirectory }).testConnection(
-      {
-        mode: "byok",
-        provider: "openai",
-        baseUrl: `http://127.0.0.1:${address.port}/v1`,
-        model,
-        apiKey: "smoke-only",
-      },
+    const service = new CopilotService({ stateDirectory });
+    const credentials = {
+      mode: "byok",
+      provider: "openai",
+      baseUrl: `http://127.0.0.1:${address.port}/v1`,
+      model,
+      apiKey: "smoke-only",
+    } as const;
+    await service.testConnection(
+      credentials,
       (text) => chunks.push(text),
       AbortSignal.timeout(60_000),
+    );
+    assert.deepEqual(
+      await service.summarisePull(
+        credentials,
+        {
+          title: "Rename the guide",
+          description: "Move the review guide.",
+          commits: {
+            items: [{ id: "synthetic", message: "Rename the guide" }],
+            truncated: false,
+          },
+          files: {
+            items: [{ path: "review-guide.md", status: "renamed" }],
+            truncated: false,
+          },
+        },
+        AbortSignal.timeout(60_000),
+      ),
+      report,
+    );
+    assert.deepEqual(
+      await service.summariseFile(
+        credentials,
+        {
+          kind: "patch",
+          path: "review-guide.md",
+          status: "modified",
+          fingerprint: "synthetic",
+          partial: false,
+          patch: "@@ -1 +1 @@\n-Hello\n+Welcome to the guide",
+        },
+        AbortSignal.timeout(60_000),
+      ),
+      fileReport,
     );
   } catch (error) {
     throw providerFailure ?? error;
   }
   assert.ifError(providerFailure);
-  assert.equal(calls, 2);
+  assert.equal(calls, 6);
   assert(
     chunks.length >= 2,
     "Expected incremental SDK text deltas, not a final-message fallback.",
@@ -116,7 +193,7 @@ try {
   assert.equal(chunks.join(""), "Connection verified.");
   assert.deepEqual(await readdir(stateDirectory), []);
   console.log(
-    `Bun ${process.versions.bun}: real SDK/CLI, ${calls} local provider turns, mock tool, ${chunks.length} text deltas; isolated state removed.`,
+    `Bun ${process.versions.bun}: real SDK/CLI, ${calls} local provider turns, connection probe and grounded PR and file summaries; isolated state removed.`,
   );
 } finally {
   provider.closeAllConnections();

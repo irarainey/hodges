@@ -3,7 +3,10 @@ import type {
   AuthStatus,
   Credentials,
   GitHubChallenge,
+  PullReport,
 } from "@workspace/core/contracts";
+import type { FileChange, FileSelection } from "@workspace/core/file-change";
+import type { PullDetails } from "@workspace/core/pull-details";
 import type { PullPage, RepositoryInput } from "@workspace/core/repositories";
 import { readConnectionStream } from "./stream";
 
@@ -47,10 +50,44 @@ export class HttpApiClient implements ApiClient {
     ).json();
   }
 
+  async getPullDetails(url: string, number: number): Promise<PullDetails> {
+    return (
+      await this.request(
+        `repositories?${new URLSearchParams({ url, pull: String(number) })}`,
+        { cache: "no-store" },
+      )
+    ).json();
+  }
+
   async startGitHubSignIn(): Promise<GitHubChallenge> {
     return (await this.request("auth/github/start", { method: "POST" })).json();
   }
-
+  async getFileChange(
+    url: string,
+    number: number,
+    path: string,
+    signal: AbortSignal,
+  ): Promise<FileChange> {
+    return (
+      await this.request(
+        `repositories?${new URLSearchParams({ url, pull: String(number), file: path })}`,
+        { cache: "no-store", signal },
+      )
+    ).json();
+  }
+  async summarisePull(
+    url: string,
+    number: number,
+    signal: AbortSignal,
+    file?: FileSelection,
+  ): Promise<PullReport> {
+    return (
+      await this.request(
+        `repositories/summary?${new URLSearchParams({ url, pull: String(number), ...(file && { file: file.path, fingerprint: file.fingerprint }) })}`,
+        { method: "POST", signal },
+      )
+    ).json();
+  }
   async checkGitHubSignIn(): Promise<boolean> {
     return (await this.request("auth/github/check", { method: "POST" })).json();
   }

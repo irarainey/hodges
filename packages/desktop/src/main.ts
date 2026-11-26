@@ -7,11 +7,16 @@ import {
 } from "@workspace/core/contracts";
 import { CopilotService } from "@workspace/core/copilot";
 import {
+  readFileChange,
+  summariseSelection,
+} from "@workspace/core/file-change";
+import {
   authStatus,
   GitHubLogin,
   GitHubLoginError,
   githubInstallationUrl,
 } from "@workspace/core/github-login";
+import { readPullDetails } from "@workspace/core/pull-details";
 import {
   isPullRequestUrl,
   parseRepository,
@@ -19,6 +24,7 @@ import {
   readPullPage,
   validateGrant,
   validatePage,
+  validatePullNumber,
 } from "@workspace/core/repositories";
 import {
   app,
@@ -58,6 +64,7 @@ function trusted(event: IpcMainEvent | IpcMainInvokeEvent) {
 function installApi() {
   let githubLogin: GitHubLogin | undefined;
   let sourceLifetime = new AbortController();
+  let preview: typeof active;
   function resetAccess() {
     sourceLifetime.abort();
     sourceLifetime = new AbortController();
@@ -135,32 +142,127 @@ function installApi() {
       return grant.url;
     },
   );
+  async function savedRepository(input: unknown) {
+    const signal = sourceLifetime.signal;
+    if (!input || typeof input !== "object" || !("url" in input))
+      throw new RepositoryError("Invalid repository request.");
+    const { url } = parseRepository(input.url);
+    const profile = await vault.profile();
+    const grant = profile?.repositories.find((item) => item.url === url);
+    if (!profile || !grant)
+      throw new RepositoryError("Reconnect this repository in Setup.");
+    signal.throwIfAborted();
+    return { grant, credentials: profile.credentials, signal };
+  }
   handleRepository(
     channels.listPullRequests,
     "Unable to load pull requests",
     async (input) => {
-      const signal = sourceLifetime.signal;
+      if (!input || typeof input !== "object" || !("page" in input))
+        throw new RepositoryError("Invalid repository request.");
+      const page = validatePage(input.page);
+      const { grant, credentials, signal } = await savedRepository(input);
+      const result = await readPullPage(grant, credentials, page, signal);
+      signal.throwIfAborted();
+      return result;
+    },
+  );
+  handleRepository(
+    channels.getPullDetails,
+    "Unable to load pull request details",
+    async (input) => {
+      if (!input || typeof input !== "object" || !("number" in input))
+        throw new RepositoryError("Invalid pull request number.");
+      const number = validatePullNumber(input.number);
+      const { grant, credentials, signal } = await savedRepository(input);
+      const result = await readPullDetails(grant, credentials, number, signal);
+      signal.throwIfAborted();
+      return result;
+    },
+  );
+  handleRepository(
+    channels.getFileChange,
+    "Could not load this file diff.",
+    async (input) => {
       if (
         !input ||
         typeof input !== "object" ||
-        !("url" in input) ||
-        !("page" in input)
+        !("path" in input) ||
+        !("number" in input) ||
+        !("id" in input) ||
+        typeof input.id !== "string" ||
+        !/^[a-f0-9-]{36}$/.test(input.id)
       )
-        throw new RepositoryError("Invalid repository request.");
-      const { url } = parseRepository(input.url);
-      const page = validatePage(input.page);
-      const profile = await vault.profile();
-      const grant = profile?.repositories.find((item) => item.url === url);
-      if (!profile || !grant)
-        throw new RepositoryError("Reconnect this repository in Setup.");
-      const result = await readPullPage(
-        grant,
-        profile.credentials,
-        page,
-        signal,
-      );
-      signal.throwIfAborted();
-      return result;
+        throw new RepositoryError("Invalid file diff request.");
+      const number = validatePullNumber(input.number);
+      preview?.controller.abort();
+      const controller = new AbortController();
+      preview = { id: input.id, controller };
+      try {
+        const {
+          grant,
+          credentials,
+          signal: lifetime,
+        } = await savedRepository(input);
+        const signal = AbortSignal.any([lifetime, controller.signal]);
+        const result = await readFileChange(
+          grant,
+          credentials,
+          number,
+          input.path,
+          signal,
+        );
+        signal.throwIfAborted();
+        return result;
+      } finally {
+        if (preview?.controller === controller) preview = undefined;
+      }
+    },
+  );
+  handleRepository(
+    channels.summarisePull,
+    "Could not generate a summary and rating. Retry or check your model connection.",
+    async (input) => {
+      if (
+        !input ||
+        typeof input !== "object" ||
+        !("number" in input) ||
+        !("id" in input) ||
+        typeof input.id !== "string" ||
+        !/^[a-f0-9-]{36}$/.test(input.id)
+      )
+        throw new RepositoryError("Invalid summary request.");
+      if (active)
+        throw new RepositoryError(
+          "Another model request is running. Try again when it finishes.",
+        );
+      const number = validatePullNumber(input.number);
+      const controller = new AbortController();
+      active = { id: input.id, controller };
+      try {
+        const {
+          grant,
+          credentials,
+          signal: lifetime,
+        } = await savedRepository(input);
+        const signal = AbortSignal.any([
+          lifetime,
+          controller.signal,
+          AbortSignal.timeout(90_000),
+        ]);
+        const report = await summariseSelection(
+          service,
+          grant,
+          credentials,
+          number,
+          signal,
+          "file" in input ? input.file : undefined,
+        );
+        signal.throwIfAborted();
+        return report;
+      } finally {
+        active = undefined;
+      }
     },
   );
   handle(channels.startGitHub, "Could not start GitHub sign-in", async () => {
@@ -222,7 +324,9 @@ function installApi() {
     },
   );
   ipcMain.on(channels.cancel, (event, id: unknown) => {
-    if (trusted(event) && active && active.id === id) active.controller.abort();
+    if (!trusted(event)) return;
+    if (active && active.id === id) active.controller.abort();
+    if (preview && preview.id === id) preview.controller.abort();
   });
 }
 

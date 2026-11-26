@@ -3,7 +3,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as constants from "../../core/src/constants";
 import { createApp } from "./app";
 
-const engine: Pick<AnalysisEngine, "testConnection"> = {
+const engine: Pick<
+  AnalysisEngine,
+  "testConnection" | "summarisePull" | "summariseFile"
+> = {
+  summariseFile: vi.fn(),
+  summarisePull: vi.fn(),
   async testConnection(_, emit) {
     emit("first\nsecond");
     emit("!");

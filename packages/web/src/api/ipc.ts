@@ -3,6 +3,7 @@ import type {
   Credentials,
   DesktopBridge,
 } from "@workspace/core/contracts";
+import type { FileSelection } from "@workspace/core/file-change";
 import type { RepositoryInput } from "@workspace/core/repositories";
 
 declare global {
@@ -23,6 +24,29 @@ export class IpcApiClient implements ApiClient {
   listPullRequests(url: string, page: number) {
     return this.bridge.listPullRequests(url, page);
   }
+  getPullDetails(url: string, number: number) {
+    return this.bridge.getPullDetails(url, number);
+  }
+  getFileChange(
+    url: string,
+    number: number,
+    path: string,
+    signal: AbortSignal,
+  ) {
+    return this.cancellable(signal, (register) =>
+      this.bridge.getFileChange(url, number, path, register),
+    );
+  }
+  summarisePull(
+    url: string,
+    number: number,
+    signal: AbortSignal,
+    file?: FileSelection,
+  ) {
+    return this.cancellable(signal, (register) =>
+      this.bridge.summarisePull(url, number, register, file),
+    );
+  }
 
   startGitHubSignIn() {
     return this.bridge.startGitHubSignIn();
@@ -41,20 +65,26 @@ export class IpcApiClient implements ApiClient {
   }
 
   async testConnection(onText: (text: string) => void, signal: AbortSignal) {
+    return this.cancellable(signal, (register) =>
+      this.bridge.testConnection((text) => {
+        if (!signal.aborted) onText(text);
+      }, register),
+    );
+  }
+  private async cancellable<T>(
+    signal: AbortSignal,
+    run: (register: (cancel: () => void) => void) => Promise<T>,
+  ) {
     signal.throwIfAborted();
     let cancel: (() => void) | undefined;
     try {
-      await this.bridge.testConnection(
-        (text) => {
-          if (!signal.aborted) onText(text);
-        },
-        (callback) => {
-          cancel = callback;
-          if (signal.aborted) callback();
-          else signal.addEventListener("abort", callback, { once: true });
-        },
-      );
+      const result = await run((callback) => {
+        cancel = callback;
+        if (signal.aborted) callback();
+        else signal.addEventListener("abort", callback, { once: true });
+      });
       signal.throwIfAborted();
+      return result;
     } finally {
       if (cancel) signal.removeEventListener("abort", cancel);
     }
