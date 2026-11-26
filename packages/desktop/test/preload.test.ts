@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import type { DesktopBridge } from "@workspace/core/contracts";
+import { RepositoryAccessError } from "@workspace/core/repositories";
 import { afterEach, expect, it, vi } from "vitest";
 import { IpcApiClient } from "../../web/src/api/ipc";
 import { channels } from "../src/channels";
@@ -38,6 +39,21 @@ it("delivers the repository access explanation without Electron's invoke-error p
     channels.connectRepository,
     input,
   );
+});
+
+it("preserves the recovery action across the desktop queue bridge", async () => {
+  const api = new IpcApiClient(bridge);
+  mock.invoke
+    .mockResolvedValueOnce({ error: "Access denied", reconnect: true })
+    .mockResolvedValueOnce({ error: "Offline" })
+    .mockResolvedValueOnce({ value: null });
+  await expect(api.listPullRequests("repo", 1)).rejects.toBeInstanceOf(
+    RepositoryAccessError,
+  );
+  await expect(api.getOpenPull("repo", 7)).rejects.not.toBeInstanceOf(
+    RepositoryAccessError,
+  );
+  await expect(api.getOpenPull("repo", 7)).resolves.toBeNull();
 });
 
 it("handles a pre-aborted renderer signal without sending IPC", async () => {

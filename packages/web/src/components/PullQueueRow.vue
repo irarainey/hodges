@@ -12,8 +12,8 @@ import RiskPill from "./RiskPill.vue";
 const props = defineProps<{ pr: PullSummary; selected: boolean; state?: PullReviewState; fileActivity?: FileActivity; change?: string; refreshing: boolean; refreshDisabled: boolean }>();
 const emit = defineEmits<{ open: []; refresh: []; review: []; cancel: [] }>();
 const activity = computed(() => props.fileActivity === "running" ? "files" : props.state?.phase ?? props.fileActivity);
-const action = computed(() => props.state?.phase ? "Cancel review" : props.state?.error ? "Retry review" : props.state?.level ? "Regenerate Review" : "Review PR");
-const actionLabel = computed(() => `${action.value}${action.value === "Review PR" ? "" : " of PR"} #${props.pr.number}`);
+const action = computed(() => props.state?.phase ? "Cancel review" : props.state?.error ? "Retry review" : props.state?.level ? "Review again" : "Review PR");
+const actionLabel = computed(() => `${action.value}${action.value === "Review PR" ? "" : " — PR"} #${props.pr.number}`);
 </script>
 
 <template>
@@ -28,7 +28,7 @@ const actionLabel = computed(() => `${action.value}${action.value === "Review PR
     <div class="queue-footer">
       <div class="queue-review-status" :id="`queue-status-${pr.number}`">
         <Badge v-if="change" variant="secondary">{{ change }}</Badge>
-        <RiskPill v-if="state?.level" :level="state.level" />
+        <RiskPill v-if="state?.level" :level="state.level" :report="state.report" :qualifier="pr.reviewQualifier" />
         <Badge v-else-if="!activity" variant="outline">Not reviewed</Badge>
         <ReviewProgress v-if="activity" :queued="activity === 'queued'" :preparing="activity === 'files'" />
       </div>

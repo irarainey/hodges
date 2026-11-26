@@ -3,6 +3,7 @@ import {
   appName,
   displayName,
   githubDeviceUrl,
+  type RepositoryReply,
   reviewConcurrency,
   validateCredentials,
 } from "@workspace/core/contracts";
@@ -26,6 +27,7 @@ import { ReviewFormatError } from "@workspace/core/pull-report";
 import {
   isPullRequestUrl,
   parseRepository,
+  RepositoryAccessError,
   RepositoryError,
   readPullPage,
   validateGrant,
@@ -52,7 +54,7 @@ import {
   shell,
 } from "electron";
 import { webAssets } from "./assets";
-import { channels, type RepositoryReply } from "./channels";
+import { channels } from "./channels";
 import { Vault } from "./vault";
 import { loadWindowState, saveWindowState } from "./window-state";
 
@@ -131,6 +133,8 @@ function installApi() {
         try {
           return { value: await fn(input, event) };
         } catch (error) {
+          if (error instanceof RepositoryAccessError)
+            return { error: error.message, reconnect: true };
           if (
             error instanceof RepositoryError ||
             error instanceof ReviewFormatError
@@ -233,7 +237,7 @@ function installApi() {
     signal.throwIfAborted();
     if (!profile || !grant) {
       sources.revoke(url);
-      throw new RepositoryError("Reconnect this repository in Setup.");
+      throw new RepositoryAccessError("Reconnect this repository in Setup.");
     }
     return { grant, credentials: profile.credentials, signal };
   }

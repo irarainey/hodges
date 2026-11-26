@@ -25,7 +25,7 @@ const draftLimit = ref(preferences.concurrentReviews);
 const draftLength = ref(preferences.reviewLength);
 function totalWords(scope: "file" | "whole PR") {
   const { summary, rationale } = reviewBudget(scope, draftLength.value);
-  return `${summary.min + rationale.min}–${summary.max + rationale.max}`;
+  return summary.max + rationale.max;
 }
 const draftTheme = ref<Theme>(props.theme);
 const draftModel = ref("");
@@ -113,7 +113,7 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
           <select id="review-length" v-model="draftLength" class="select-control" aria-describedby="review-length-help">
             <option v-for="length in reviewLengths" :key="length" :value="length">{{ length[0].toUpperCase() + length.slice(1) }}</option>
           </select>
-          <p id="review-length-help" class="muted">File reviews use {{ totalWords("file") }} words. Overall PR reviews use {{ totalWords("whole PR") }} words, with more room to explain how the changes fit together.</p>
+          <p id="review-length-help" class="muted">Up to {{ totalWords("file") }} words for a file or {{ totalWords("whole PR") }} for a PR. Simple changes can be shorter. The risk breakdown is separate.</p>
           <p v-if="preferences.lengthError" class="notice" role="alert">{{ preferences.lengthError }}</p>
           <label for="review-limit">Concurrent reviews</label>
           <select id="review-limit" v-model="draftLimit" class="select-control" aria-describedby="review-limit-help">
@@ -125,7 +125,7 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
         <TabsContent as="form" value="model" class="preferences-panel" @submit.prevent="save">
           <h3 class="eyebrow">Review model</h3>
           <ReviewModelPicker v-if="signedIn" id="review-model" v-model="draftModel" :active="showing && tab === 'model'">
-            Reviews are cached separately for each model. With automatic reviews on, saving a new model reviews the open PR with it.
+            If automatic reviews are on, Hodges reuses a matching review or starts one with the selected model.
           </ReviewModelPicker>
           <p v-else class="muted">Sign in to choose a review model.</p>
         </TabsContent>

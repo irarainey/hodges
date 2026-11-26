@@ -1,5 +1,6 @@
 import type { PullReport, ReviewBudget } from "./contracts";
 import type { PullDetails } from "./pull-details";
+import { isRiskScores, overallRisk } from "./risk";
 
 export function reviewMetadata(details: PullDetails) {
   let partial = details.commits.truncated || details.commits.items.length > 20;
@@ -18,7 +19,13 @@ export function reviewMetadata(details: PullDetails) {
   };
 }
 
-export class ReviewFormatError extends Error {}
+export class ReviewFormatError extends Error {
+  constructor(readonly correction: string) {
+    super(
+      "The model returned a review Hodges couldn’t read. Try the review again.",
+    );
+  }
+}
 
 export function parsePullReport(
   content: string,
@@ -41,31 +48,32 @@ export function parsePullReport(
     !("rationale" in data) ||
     typeof data.rationale !== "string" ||
     Object.keys(data).length !== 3 ||
-    !("level" in data) ||
-    (data.level !== "low" && data.level !== "risky" && data.level !== "unrated")
+    !("scores" in data) ||
+    !isRiskScores(data.scores)
   ) {
     throw new ReviewFormatError(
-      "The model did not return the required summary, risk level and rationale.",
+      "Return only summary, scores and rationale. Each area in the template needs a score (1, 2, 3, 4 or null) and a nonempty one-line reason of at most 240 characters. Do not return an overall level.",
     );
   }
   function paragraph(value: string, field: "summary" | "rationale") {
-    const { min, max, chars } = budget[field];
+    const { max, chars } = budget[field];
     const text = value.trim();
     const count = text ? text.split(/\s+/u, max + 1).length : 0;
     if (
-      count < min ||
+      !text ||
       count > max ||
       text.length > chars ||
       /[\r\n]|^(?:#{1,6}\s|[-+*]\s|\d+[.)]\s|>|```|~~~)/u.test(text)
     )
       throw new ReviewFormatError(
-        `The ${budget.length} review's ${field} must be one paragraph of ${min} to ${max} words (at most ${chars} characters).`,
+        `The ${budget.length} review's ${field} must be one nonempty paragraph of at most ${max} words (${chars} characters maximum).`,
       );
     return text;
   }
   return {
     summary: paragraph(data.summary, "summary"),
-    level: data.level,
+    scores: data.scores,
+    level: overallRisk(data.scores),
     rationale: paragraph(data.rationale, "rationale"),
   };
 }

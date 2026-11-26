@@ -49,10 +49,10 @@ describe("offline independent batch candidate", () => {
     expect(batchEvidence(changes)[0]).not.toHaveProperty("fingerprint");
     const reviews = parse(rows.toReversed());
     expect(reviews).toEqual(
-      pair.map(({ change, report }) => ({
+      pair.map(({ change, report, expected }) => ({
         path: change.path,
         fingerprint: change.fingerprint,
-        report: { ...report, model: "test" },
+        report: { ...report, level: expected, model: "test" },
       })),
     );
     expect(score(changes, reviews)).toEqual({
@@ -84,7 +84,7 @@ describe("offline independent batch candidate", () => {
       [a, { ...b, path: "limit.ts" }],
       [a, { ...b, evidence: a.evidence }],
       [a, { ...b, evidence: "@@ -1 +1 @@" }],
-      [a, { ...b, report: { ...b.report, summary: "Too short" } }],
+      [a, { ...b, report: { ...b.report, summary: "" } }],
       [a, { ...b, report: { ...b.report, rationale: "many ".repeat(51) } }],
       [a, { ...b, report: { ...b.report, level: "safe" } }],
       [a, { ...b, fingerprint: "model-chosen" }],
@@ -103,7 +103,11 @@ describe("offline independent batch candidate", () => {
       missing: 2,
       misattributed: 2,
     });
-    reviews[0].report = { ...a.report, summary: a.report.rationale };
+    reviews[0].report = {
+      ...a.report,
+      level: pair[0].expected,
+      summary: a.report.rationale,
+    };
     expect(score(changes, reviews)).toEqual({
       grounded: 0,
       missing: 2,

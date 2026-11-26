@@ -1,10 +1,12 @@
 import { expect, it } from "vitest";
 import type { PullDetails } from "../src/pull-details";
 import { ReviewCache } from "../src/review-cache";
+import { fixtureScores } from "./risk-fixture";
 
 const url = "https://github.com/example/repo";
 const report = {
   level: "low",
+  scores: fixtureScores(1),
   summary: "First review",
   rationale: "No risk",
 } as const;

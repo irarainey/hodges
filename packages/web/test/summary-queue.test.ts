@@ -1,11 +1,13 @@
 import type { PullReport } from "@workspace/core/contracts";
 import { expect, it, vi } from "vitest";
+import { fixtureScores } from "../../core/test/risk-fixture";
 import { queueSummary, setQueueLimit } from "../src/api/summary-queue";
 
 it("shares three slots across reviews, skips cancelled waiters and releases a slot on failure", async () => {
   setQueueLimit(3);
   const report: PullReport = {
     level: "low",
+    scores: fixtureScores(1),
     rationale: "A small change.",
     summary: "Text updated.",
   };
@@ -58,6 +60,7 @@ it("admits queued work when the limit rises and drains existing work when it fal
       });
       return {
         level: "low",
+        scores: fixtureScores(1),
         summary: "Example",
         rationale: "Example",
       } as const;

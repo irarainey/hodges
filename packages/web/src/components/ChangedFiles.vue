@@ -6,11 +6,13 @@ import type { FileSummary } from "@workspace/core/pull-details";
 import { computed, ref, watch } from "vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { createFileReviews } from "../review/file-reviews";
 import { usePreferences } from "../stores/preferences";
 import FileComparison from "./FileComparison.vue";
 import ReportCard from "./ReportCard.vue";
 import ReviewProgress from "./ReviewProgress.vue";
+import RiskBreakdown from "./RiskBreakdown.vue";
 import RiskPill from "./RiskPill.vue";
 
 const props = defineProps<{
@@ -95,7 +97,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
             >Previously {{ file.previousPath }}</small
           ></span
         >
-        <RiskPill v-if="report" :level="report.level" />
+        <RiskPill v-if="report" :level="report.level" :report="report" />
         <small v-if="state?.kind === 'error'" class="muted">Review failed</small>
         <small v-else-if="state?.kind === 'unavailable'" class="muted">Diff unavailable</small>
         <Badge variant="secondary" :data-change="file.status">{{
@@ -113,25 +115,35 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
           >
         </template>
         <ReviewProgress v-else-if="!change" label="Loading file diff…" class="notice" />
-        <p v-else-if="change.kind === 'unavailable'" class="notice">
-          {{ change.reason }}
-        </p>
         <template v-else>
-          <ReportCard file
+          <ReportCard v-if="change.kind === 'patch'" file
             :report="report"
             :error="state?.kind === 'error' ? state.message : undefined"
             :busy="state?.kind === 'queued' || state?.kind === 'running'"
             :waiting="state?.kind === 'queued'"
             :cancel-label="hostState ? 'Cancel PR review' : 'Cancel'"
             @summarise="reviews.review(file.path, change)" @cancel="hostState ? $emit('cancelPr') : reviews.cancel(file.path)" />
-          <p v-if="change.partial" class="notice">
+          <p v-if="change.kind === 'patch' && change.partial" class="notice">
             Partial diff. Open the pull request on the provider for the full
             change.
           </p>
-          <FileComparison
-            :key="change.fingerprint"
-            :change="change"
-          />
+          <Tabs default-value="diff" :unmount-on-hide="false">
+            <TabsList :aria-label="`Views for ${file.path}`" class="mx-3 mt-2">
+              <TabsTrigger value="diff">Diff</TabsTrigger>
+              <TabsTrigger value="scores">Risk by area</TabsTrigger>
+            </TabsList>
+            <TabsContent value="diff">
+              <FileComparison v-if="change.kind === 'patch'" :key="change.fingerprint" :change="change" />
+              <p v-else class="notice">{{ change.reason }}</p>
+            </TabsContent>
+            <TabsContent value="scores" class="px-3 pb-3">
+              <p v-if="change.kind === 'unavailable'" class="muted">This file cannot be scored without a text diff. {{ change.reason }}</p>
+              <RiskBreakdown v-else-if="report" :scores="report.scores" />
+              <p v-else-if="state?.kind === 'queued' || state?.kind === 'running'" class="muted" role="status">Scores will appear when the file review finishes.</p>
+              <p v-else-if="state?.kind === 'error'" class="muted">No scores are available. Select Retry review above to try again.</p>
+              <p v-else class="muted">Select Review file above to see scores and reasons for this change.</p>
+            </TabsContent>
+          </Tabs>
         </template>
       </section>
     </li>

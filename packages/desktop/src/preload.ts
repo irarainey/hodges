@@ -1,14 +1,14 @@
 import type {
   DesktopBridge,
+  RepositoryReply,
   ReviewedPullDetails,
   ReviewModel,
   ReviewProgress,
   ReviewResult,
 } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
-import type { PullPage, PullSummary } from "@workspace/core/repositories";
 import { contextBridge, ipcRenderer } from "electron";
-import { channels, type RepositoryReply } from "./channels";
+import { channels } from "./channels";
 
 async function repositoryRequest<T>(
   channel:
@@ -16,8 +16,6 @@ async function repositoryRequest<T>(
     | typeof channels.reviewConcurrency
     | typeof channels.connectRepository
     | typeof channels.removeRepository
-    | typeof channels.listPullRequests
-    | typeof channels.getOpenPull
     | typeof channels.getPullDetails
     | typeof channels.getFileChange
     | typeof channels.summarisePull,
@@ -59,7 +57,7 @@ const bridge: DesktopBridge = {
   removeRepository: (url) =>
     repositoryRequest<void>(channels.removeRepository, url),
   listPullRequests: (url, page, model, length) =>
-    repositoryRequest<PullPage>(channels.listPullRequests, {
+    ipcRenderer.invoke(channels.listPullRequests, {
       url,
       page,
       model,
@@ -73,7 +71,7 @@ const bridge: DesktopBridge = {
       length,
     }),
   getOpenPull: (url, number, model, length) =>
-    repositoryRequest<PullSummary | null>(channels.getOpenPull, {
+    ipcRenderer.invoke(channels.getOpenPull, {
       url,
       number,
       model,

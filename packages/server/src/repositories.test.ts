@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { fixtureScores } from "../../core/test/risk-fixture";
 import { createApp } from "./app";
 
 const origin = "https://hodges.test";
@@ -120,7 +121,12 @@ it("limits model work to five across sessions and rejects excess requests within
   });
   const summarisePull = vi.fn(async () => {
     await gate;
-    return { summary: "Docs", level: "low" as const, rationale: "Text only" };
+    return {
+      summary: "Docs",
+      level: "low" as const,
+      scores: fixtureScores(1),
+      rationale: "Text only",
+    };
   });
   const api = createApp(
     {
@@ -178,6 +184,7 @@ it("summarises only granted PRs on an explicit POST and does not expose model fa
   const report = {
     summary: "Renames the guide.",
     level: "low",
+    scores: fixtureScores(1),
     rationale: "Only documentation changed.",
   } as const;
   const model = vi
@@ -316,6 +323,10 @@ it("restores reviews for this session and head and reuses only verified files on
   const pull = {
     level: "low",
     summary: "Updated the guide.",
+    scores: {
+      ...fixtureScores(null),
+      complexity: { score: 1, reason: "No runtime change." },
+    },
     rationale: "Docs only.",
   } as const;
   const file = { ...pull, summary: "Added a heading." };
@@ -374,7 +385,10 @@ it("restores reviews for this session and head and reuses only verified files on
       .items[0];
   expect((await listed()).reviewLevel).toBeUndefined();
   expect((await generate()).ok).toBe(true);
-  expect((await listed()).reviewLevel).toBe("low");
+  expect(await listed()).toMatchObject({
+    reviewLevel: "low",
+    reviewQualifier: "1 of 6 areas scored",
+  });
   const { fingerprint } = await (
     await fileRequest(api, cookie, github, "guide.md")
   ).json();
@@ -390,7 +404,11 @@ it("restores reviews for this session and head and reuses only verified files on
           status: "modified",
           patch: "+# Guide",
           partial: false,
-          review: file,
+          review: {
+            summary: file.summary,
+            scores: file.scores,
+            rationale: file.rationale,
+          },
         },
       ],
     }),
@@ -513,6 +531,13 @@ it("does not publish a combined review after a file failure and reuses finished 
   const report = {
     level: "risky",
     summary: "Changed an interface.",
+    scores: {
+      ...fixtureScores(null),
+      architecture: {
+        score: 3,
+        reason: "A caller uses the changed interface.",
+      },
+    },
     rationale: "Check its caller.",
   } as const;
   const summariseFile = vi
@@ -574,13 +599,28 @@ it("does not publish a combined review after a file failure and reuses finished 
     "reader.ts",
     "reader.ts",
   ]);
+  const evidence = {
+    summary: report.summary,
+    scores: report.scores,
+    rationale: report.rationale,
+  };
+  expect(
+    result.fileReviews.find(
+      (file: { path: string }) => file.path === "reader.ts",
+    )?.report.partialDiff,
+  ).toBe(true);
   expect(summarisePull.mock.calls[0][1]).toMatchObject({
     description: "Keep old callers working",
     scope: "whole PR",
     partial: true,
     changes: [
-      { path: "writer.ts", patch: "-name\n+id", review: report },
-      { path: "reader.ts", patch: "+read(id)", partial: true, review: report },
+      { path: "writer.ts", patch: "-name\n+id", review: evidence },
+      {
+        path: "reader.ts",
+        patch: "+read(id)",
+        partial: true,
+        review: evidence,
+      },
       {
         path: "icon.png",
         unavailable: expect.stringContaining("no text diff"),
@@ -663,9 +703,15 @@ it("loads only the selected file's bounded patch and checks it again before call
     (await fileRequest(api, other, github, path, preview.fingerprint)).status,
   ).toBe(403);
   expect(summariseFile).not.toHaveBeenCalled();
-  expect(
-    (await fileRequest(api, cookie, github, path, preview.fingerprint)).ok,
-  ).toBe(true);
+  const reviewed = await fileRequest(
+    api,
+    cookie,
+    github,
+    path,
+    preview.fingerprint,
+  );
+  expect(reviewed.ok).toBe(true);
+  expect(await reviewed.json()).toMatchObject({ partialDiff: true });
   expect(summariseFile.mock.calls[0][1]).toEqual(preview);
   expect(JSON.stringify(preview)).not.toMatch(
     /private contents|Other metadata/,
@@ -888,8 +934,9 @@ it.each([
       ...(auth === "token" && { token: "repo-test-token" }),
     });
     expect(response.ok).toBe(false);
-    const { error } = await response.json();
+    const { error, reconnect } = await response.json();
     expect(error).toContain(`HTTP ${status}`);
+    expect(reconnect).toBe(hint === "Wait before retrying" ? undefined : true);
     expect(error).toContain(hint);
     expect(error).not.toMatch(/private upstream detail|repo-test-token/);
     expect((await queue(api, cookie, github)).status).toBe(403);
@@ -977,7 +1024,12 @@ it.each([
     const grant = { url: github, auth: "github" };
     const denied = await connect(api, cookie, grant);
     expect(denied.ok).toBe(false);
-    const { error } = await denied.json();
+    const { error, reconnect } = await denied.json();
+    expect(reconnect).toBe(
+      ["installation", "permission", "selection"].includes(issue)
+        ? true
+        : undefined,
+    );
     expect(error).toContain(
       "HTTP 404 for pull requests on acme/reviews. Signed in as @example-user.",
     );

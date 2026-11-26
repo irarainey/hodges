@@ -8,7 +8,7 @@ import {
 } from "../src/contracts";
 import { CopilotService } from "../src/copilot";
 import type { FilePatch } from "../src/file-change";
-import { applyReviewBudget } from "../src/prompts";
+import { formatReviewInstructions } from "../src/prompts";
 import { parsePullReport, ReviewFormatError } from "../src/pull-report";
 
 const template = readFileSync(
@@ -119,7 +119,7 @@ export class BatchExperiment extends CopilotService {
         name: "get_file_diffs",
         description: "Read the independent small file patches in this batch.",
         evidence: batchEvidence(changes),
-        instruction: applyReviewBudget(template, budget),
+        instruction: formatReviewInstructions(template, budget),
         prompt: "Read get_file_diffs and return the independent reviews.",
       },
       (content, model) => parseBatch(content, changes, budget, model),

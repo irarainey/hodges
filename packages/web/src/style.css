@@ -152,14 +152,60 @@
 }
 .risk-label {
   color: white;
-  background: #4b5563;
+  background: var(--risk-color, #4b5563);
   font-weight: 650;
 }
-.risk-label[data-level="low"] {
-  background: light-dark(#087548, #0a754e);
+.risk-label[data-level="low"],
+.risk-tile[data-score="1"] {
+  --risk-color: light-dark(#087548, #0a754e);
 }
-.risk-label[data-level="risky"] {
-  background: light-dark(#ab371b, #b13d22);
+.risk-label[data-level="medium"],
+.risk-tile[data-score="2"] {
+  --risk-color: light-dark(#806114, #786019);
+}
+.risk-label[data-level="risky"],
+.risk-tile[data-score="3"] {
+  --risk-color: light-dark(#ab371b, #b13d22);
+}
+.risk-label[data-level="dangerous"],
+.risk-tile[data-score="4"] {
+  --risk-color: light-dark(#9c1630, #a51b39);
+}
+.risk-tile {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--background);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.risk-tile summary {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: inherit;
+}
+.risk-tile summary::-webkit-details-marker {
+  display: none;
+}
+.risk-tile summary:hover {
+  background: var(--secondary);
+}
+.risk-tile summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.risk-segment {
+  height: 0.5rem;
+  border: 1px solid var(--input);
+  border-radius: 0.125rem;
+}
+.risk-segment.filled {
+  background: color-mix(in srgb, var(--risk-color) 75%, var(--foreground));
+  border-color: transparent;
+}
+.risk-tile p {
+  padding: 0 0.75rem 0.5rem;
 }
 [data-change="removed"],
 [data-change="delete"] {

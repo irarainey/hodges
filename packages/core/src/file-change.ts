@@ -229,6 +229,19 @@ export function summariseSelection(
   return measureReview(async () => {
     const concurrency = validatedConcurrency(execution.concurrency);
     const slots = execution.slots ?? hostModelSlots;
+    async function assessFile(change: FilePatch) {
+      recordReviewMetric("fileAssessments");
+      const report = await engine.summariseFile(
+        credentials,
+        change,
+        signal,
+        model,
+        length,
+      );
+      return change.partial
+        ? { ...report, partialDiff: true as const }
+        : report;
+    }
     if (execution.concurrency !== undefined)
       execution.slots?.setLimit(concurrency);
     if (selection === undefined) {
@@ -272,14 +285,7 @@ export function summariseSelection(
           const report = await slots.run(signal, async () => {
             await progress({ kind: "file-start", path: change.path });
             signal.throwIfAborted();
-            recordReviewMetric("fileAssessments");
-            return engine.summariseFile(
-              credentials,
-              change,
-              signal,
-              model,
-              length,
-            );
+            return assessFile(change);
           });
           signal.throwIfAborted();
           file = { path: change.path, fingerprint: change.fingerprint, report };
@@ -389,7 +395,7 @@ export function summariseSelection(
     );
     if (change.kind !== "patch" || change.fingerprint !== selection.fingerprint)
       throw new RepositoryError(
-        "The file diff has changed. Reopen it before requesting an overview.",
+        "The file diff has changed. Reopen the file, then select Review file.",
       );
     signal.throwIfAborted();
     const save = cache?.fileWriter(
@@ -399,10 +405,7 @@ export function summariseSelection(
       model,
       length,
     );
-    const report = await slots.run(signal, () => {
-      recordReviewMetric("fileAssessments");
-      return engine.summariseFile(credentials, change, signal, model, length);
-    });
+    const report = await slots.run(signal, () => assessFile(change));
     signal.throwIfAborted();
     save?.({ path: change.path, fingerprint: change.fingerprint, report });
     firstFileReady();

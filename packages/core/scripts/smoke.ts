@@ -11,17 +11,35 @@ assert(process.versions.bun, "Run this runtime compatibility probe with Bun.");
 const model = "smoke-model";
 const reviewModel = "smoke-review-model";
 const chunks: string[] = [];
+const scores = {
+  architecture: { score: 1, reason: "Only documentation files changed." },
+  security: { score: 1, reason: "No permissions or data access changed." },
+  maintainability: {
+    score: 1,
+    reason: "The updated guide remains easy to find.",
+  },
+  performance: {
+    score: 1,
+    reason: "The text is not part of a running application.",
+  },
+  complexity: { score: 1, reason: "No new code paths were introduced." },
+  correctness: {
+    score: 1,
+    reason:
+      "The edited example changes wording, not what the application does.",
+  },
+} as const;
 const report = {
   summary:
     "The review guide moves to `review-guide.md`, and the README now points readers to that path instead of the old guide. Those edits work together: renaming the guide changes where it can be found, while updating the link preserves the route from the project’s starting page. The PR description mentions the move but not the change inside the guide. Readers who follow the updated link will also see a welcome message in place of the generic hello. The visible changes affect where readers find the instructions and what they read there; neither diff shows a corresponding change to application output.",
-  level: "low",
+  scores,
   rationale:
     "The visible changes affect documentation only. Open the renamed guide and check that its example displays the new greeting. That verifies both the intended move and the wording change in the same place.",
 };
 const fileReport = {
   summary:
     "The example greeting in `review-guide.md` now welcomes readers to the guide instead of giving a generic hello. Someone following the guide sees a message that refers to the document they are reading. The displayed hunk replaces the greeting on one line; it does not introduce another step for the reader to follow or show a corresponding change to an application message.",
-  level: "low",
+  scores,
   rationale:
     "Only the **example greeting** changes in the supplied diff. Read the updated passage in the rendered guide and confirm that its welcome message matches the new text and still makes sense in the surrounding example. If the example is meant to quote output verbatim, compare that line with the output it illustrates; the displayed diff does not establish whether the two are expected to match.",
 } as const;
@@ -100,7 +118,7 @@ const provider = createServer(async (request, response) => {
     } else if (calls === 4) {
       assert.match(
         JSON.stringify(body.messages),
-        /short review, write 90 to 130/,
+        /short review, aim for 90 to 130/,
       );
       const evidence = JSON.stringify(
         body.messages.filter((m) => m.role === "tool"),
@@ -114,7 +132,7 @@ const provider = createServer(async (request, response) => {
     } else if (calls === 6) {
       assert.match(
         JSON.stringify(body.messages),
-        /medium review, write 60 to 90/,
+        /medium review, aim for 60 to 90/,
       );
       const evidence = JSON.stringify(
         body.messages.filter((m) => m.role === "tool"),
@@ -127,14 +145,14 @@ const provider = createServer(async (request, response) => {
       );
       frame(response, {
         role: "assistant",
-        content: JSON.stringify({ ...fileReport, summary: "Too short." }),
+        content: JSON.stringify({ ...fileReport, summary: "" }),
       });
       frame(response, {}, "stop");
     } else {
       assert.equal(calls, 7);
       assert.match(
         JSON.stringify(body.messages.at(-1)?.content),
-        /60 to 90 words/,
+        /at most 90 words/,
       );
       frame(response, {
         role: "assistant",
@@ -209,7 +227,7 @@ try {
         reviewModel,
         "short",
       ),
-      { ...report, model: reviewModel },
+      { ...report, level: "low", model: reviewModel },
     );
     assert.deepEqual(
       await service.summariseFile(
@@ -225,7 +243,7 @@ try {
         AbortSignal.timeout(60_000),
         reviewModel,
       ),
-      { ...fileReport, model: reviewModel },
+      { ...fileReport, level: "low", model: reviewModel },
     );
   } catch (error) {
     throw providerFailure ?? error;

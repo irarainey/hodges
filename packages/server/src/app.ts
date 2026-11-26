@@ -18,6 +18,7 @@ import { readOpenPull } from "@workspace/core/pull-details";
 import { ReviewFormatError } from "@workspace/core/pull-report";
 import {
   parseRepository,
+  RepositoryAccessError,
   RepositoryError,
   readPullPage,
   validateGrant,
@@ -154,7 +155,10 @@ export function createApp(
     const session = sessions.get(getCookie(c, cookie));
     const credentials = await session?.read();
     if (!session || !credentials)
-      return c.json({ error: "Sign in to access repositories." }, 401);
+      return c.json(
+        { error: "Sign in to access repositories.", reconnect: true },
+        401,
+      );
     try {
       if (c.req.method === "POST") {
         if (c.req.header("Content-Type")?.split(";")[0] !== "application/json")
@@ -179,7 +183,10 @@ export function createApp(
       const { url } = parseRepository(c.req.query("url"));
       const grant = session.repositories.get(url);
       if (!grant)
-        return c.json({ error: "Reconnect this repository in Setup." }, 403);
+        return c.json(
+          { error: "Reconnect this repository in Setup.", reconnect: true },
+          403,
+        );
       const number = c.req.query("pull");
       const signal = AbortSignal.any([
         session.sources.signal(url, session.lifetime.signal),
@@ -237,7 +244,12 @@ export function createApp(
       return c.json(result);
     } catch (error) {
       if (session.lifetime.signal.aborted)
-        return c.json({ error: "Your session ended. Sign in again." }, 401);
+        return c.json(
+          { error: "Your session ended. Sign in again.", reconnect: true },
+          401,
+        );
+      if (error instanceof RepositoryAccessError)
+        return c.json({ error: error.message, reconnect: true }, 400);
       if (error instanceof RepositoryError)
         return c.json({ error: error.message }, 400);
       throw error;

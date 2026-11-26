@@ -8,7 +8,7 @@ export async function explainGitHub404(
   label: string,
   init: RequestInit,
   requestId: string | null,
-): Promise<string> {
+): Promise<{ message: string; reconnect?: true }> {
   async function inspect(path: string) {
     try {
       const response = await fetch(`https://api.github.com/${path}`, init);
@@ -31,7 +31,9 @@ export async function explainGitHub404(
       : "Could not verify the signed-in GitHub account.";
   const prefix = `GitHub returned HTTP 404 for pull requests on ${label}. ${identity}`;
   if (repo.data?.has_pull_requests === false)
-    return `${prefix} Pull requests are disabled on this repository. Its owner can enable them in Settings → General → Features.`;
+    return {
+      message: `${prefix} Pull requests are disabled on this repository. Its owner can enable them in Settings → General → Features.`,
+    };
 
   const visibility = repo.data
     ? "This credential can see the repository."
@@ -70,14 +72,24 @@ export async function explainGitHub404(
       item.account.login.toLowerCase() === owner,
   );
   if (install === null)
-    return `${detail} This sign-in sees no installation of this app on ${owner}. In Setup, choose “Manage repository access on GitHub” and select ${owner} and this repository. If the owner must approve the installation, retry after approval.`;
+    return {
+      reconnect: true,
+      message: `${detail} This sign-in sees no installation of this app on ${owner}. In Setup, choose “Manage repository access on GitHub” and select ${owner} and this repository. If the owner must approve the installation, retry after approval.`,
+    };
   if (!install || !record(install.permissions))
-    return `${detail} Could not verify the app installation on ${owner}. Open https://github.com/${label} with the same account and check the owner's installed app settings.`;
+    return {
+      message: `${detail} Could not verify the app installation on ${owner}. Open https://github.com/${label} with the same account and check the owner's installed app settings.`,
+    };
   if (typeof install.suspended_at === "string")
-    return `${detail} The GitHub App installation on ${owner} is suspended. Ask the installation owner to check its status.`;
+    return {
+      message: `${detail} The GitHub App installation on ${owner} is suspended. Ask the installation owner to check its status.`,
+    };
   const permission = install.permissions.pull_requests;
   if (permission !== "read" && permission !== "write")
-    return `${detail} The installation on ${owner} has not granted pull request read access. Check for a pending permission update in that installation's settings.`;
+    return {
+      reconnect: true,
+      message: `${detail} The installation on ${owner} has not granted pull request read access. Check for a pending permission update in that installation's settings.`,
+    };
   const granted = `${detail} The installation on ${owner} grants pull request read access.`;
   const id = install.id;
   const repository =
@@ -91,12 +103,19 @@ export async function explainGitHub404(
         )
       : undefined;
   if (repository === null)
-    return `${granted} GitHub does not list ${label} among the repositories accessible to this sign-in through that installation. Compare the repository URL and the signed-in account's access with the installation's repository selection.`;
+    return {
+      reconnect: true,
+      message: `${granted} GitHub does not list ${label} among the repositories accessible to this sign-in through that installation. Compare the repository URL and the signed-in account's access with the installation's repository selection.`,
+    };
   if (!repository)
-    return `${granted} Could not verify whether this sign-in can access ${label} through the installation. Check its repository selection.`;
+    return {
+      message: `${granted} Could not verify whether this sign-in can access ${label} through the installation. Check its repository selection.`,
+    };
   const reference =
     requestId && /^[a-f\d:]{1,80}$/i.test(requestId)
       ? ` (request ID: ${requestId})`
       : "";
-  return `${granted} GitHub also lists this repository for this sign-in. No broader permission is indicated. If the 404 persists, contact GitHub Support about the pull request endpoint${reference}.`;
+  return {
+    message: `${granted} GitHub also lists this repository for this sign-in. No broader permission is indicated. If the 404 persists, contact GitHub Support about the pull request endpoint${reference}.`,
+  };
 }

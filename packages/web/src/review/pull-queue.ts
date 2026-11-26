@@ -1,5 +1,9 @@
 import type { ApiClient, ReviewLength } from "@workspace/core/contracts";
-import { type PullSummary, validatePage } from "@workspace/core/repositories";
+import {
+  type PullSummary,
+  RepositoryAccessError,
+  validatePage,
+} from "@workspace/core/repositories";
 import { ref, shallowRef } from "vue";
 
 type Change = "New PR" | "New commits" | "Updated";
@@ -35,7 +39,7 @@ export function createPullQueue(
   const badges = shallowRef(new Map<number, Change>());
   const busy = ref<"all" | number>();
   const notice = ref("");
-  const error = ref("");
+  const error = ref<{ message: string; reconnect: boolean; number?: number }>();
   let disposed = false;
   let initialized = false;
 
@@ -43,7 +47,7 @@ export function createPullQueue(
     if (disposed || busy.value !== undefined) return;
     busy.value = number ?? "all";
     notice.value = "";
-    error.value = "";
+    error.value = undefined;
     try {
       const before = new Map(items.value.map((pr) => [pr.number, pr]));
       const next =
@@ -68,7 +72,7 @@ export function createPullQueue(
           if (!data.more) break;
           if (size === next.size)
             throw new Error(
-              "The provider repeated a page. Refresh the repository again.",
+              "The repository service returned the same page twice. The pull request list couldn’t be refreshed.",
             );
         }
       }
@@ -121,10 +125,14 @@ export function createPullQueue(
       if (number === undefined) initialized = true;
     } catch (cause) {
       if (!disposed)
-        error.value =
-          cause instanceof Error
-            ? cause.message
-            : "Could not refresh pull requests.";
+        error.value = {
+          message:
+            cause instanceof Error
+              ? cause.message
+              : "Could not refresh pull requests.",
+          reconnect: cause instanceof RepositoryAccessError,
+          number,
+        };
     } finally {
       if (!disposed) busy.value = undefined;
     }

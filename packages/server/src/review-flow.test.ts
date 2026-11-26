@@ -1,12 +1,22 @@
 import type { AnalysisEngine, ReviewProgress } from "@workspace/core/contracts";
+import { ReviewFormatError } from "@workspace/core/pull-report";
+import { RepositoryAccessError } from "@workspace/core/repositories";
 import { afterEach, expect, it, vi } from "vitest";
+import { fixtureScores } from "../../core/test/risk-fixture";
 import { HttpApiClient } from "../../web/src/api/http";
 import { createApp } from "./app";
 import { Sessions } from "./sessions";
 
 const repo = "https://github.com/example/fixture";
 const report = {
-  level: "low",
+  level: "risky",
+  scores: {
+    ...fixtureScores(1),
+    correctness: {
+      score: 3,
+      reason: "The new path can leave jobs unfinished after a restart.",
+    },
+  },
   summary: "Fixture change.",
   rationale: "Fixture evidence.",
 } as const;
@@ -119,6 +129,13 @@ it("opens and reviews one snapshot, streams progress before completion, and veri
   }
   const result = await start;
   expect(peak).toBe(2);
+  expect(result).toMatchObject(report);
+  expect(events).toContainEqual(
+    expect.objectContaining({
+      kind: "file-done",
+      file: expect.objectContaining({ report }),
+    }),
+  );
   expect(result.coverage?.reviewed).toBe(20);
   expect(events.filter((e) => e.kind === "file-done")).toHaveLength(20);
   expect(events.at(-1)?.kind).toBe("synthesis");
@@ -226,6 +243,38 @@ it("applies a lower limit mid-review and cancels queued work without publishing 
   expect(f.summarisePull).not.toHaveBeenCalled();
   expect((await f.client.getPullDetails(repo, 1)).cached?.pull).toBeUndefined();
   expect(f.summariseFile).toHaveBeenCalledTimes(3);
+});
+
+it("passes missing queue access to the browser as a reconnect action", async () => {
+  const f = fixture(1, 80);
+  await f.client.removeRepository(repo);
+  await expect(f.client.listPullRequests(repo, 1)).rejects.toBeInstanceOf(
+    RepositoryAccessError,
+  );
+});
+
+it("shows reviewers a recovery message instead of model correction instructions", async () => {
+  const f = fixture(1, 80, async () => {
+    throw new ReviewFormatError("Return only summary, scores and rationale.");
+  });
+  const events: ReviewProgress[] = [];
+  const message =
+    "The model returned a review Hodges couldn’t read. Try the review again.";
+  await expect(
+    f.client.summarisePull(
+      repo,
+      1,
+      signal(),
+      undefined,
+      undefined,
+      undefined,
+      {},
+      (e) => events.push(e),
+    ),
+  ).rejects.toThrow(message);
+  expect(events).toContainEqual(
+    expect.objectContaining({ kind: "file-error", message }),
+  );
 });
 
 it("keeps the session's saved limit when the review request omits it", async () => {

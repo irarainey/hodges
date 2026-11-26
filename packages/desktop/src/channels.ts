@@ -20,5 +20,3 @@ export const channels = {
   progress: "desktop:review-progress",
   reviewConcurrency: "desktop:review-concurrency",
 } as const;
-
-export type RepositoryReply<T> = { value: T } | { error: string };

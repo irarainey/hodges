@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     "./contracts": "./src/contracts.ts",
+    "./risk": "./src/risk.ts",
     "./github-login": "./src/github-login.ts",
     "./copilot": "./src/copilot.ts",
     "./pull-requests": "./src/pull-requests.ts",

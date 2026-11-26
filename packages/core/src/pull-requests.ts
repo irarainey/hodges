@@ -1,5 +1,7 @@
+import type { RiskLevel } from "./risk";
+
+export type { RiskLevel } from "./risk";
 export type ChangeType = "addition" | "modification" | "deletion";
-export type RiskLevel = "low" | "risky";
 export interface RiskAssessment {
   level: RiskLevel;
   reasons: string[];

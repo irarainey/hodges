@@ -4,6 +4,7 @@ import type {
   ReviewProgress,
   ReviewResult,
 } from "@workspace/core/contracts";
+import { isRiskScores, overallRisk } from "@workspace/core/risk";
 
 type Outcome = "continue" | "done";
 
@@ -43,9 +44,8 @@ function report(value: unknown): value is PullReport {
     record(value) &&
     typeof value.summary === "string" &&
     typeof value.rationale === "string" &&
-    (value.level === "low" ||
-      value.level === "risky" ||
-      value.level === "unrated")
+    isRiskScores(value.scores) &&
+    value.level === overallRisk(value.scores)
   );
 }
 function fileReport(value: unknown): value is CachedFileReport {
@@ -54,6 +54,15 @@ function fileReport(value: unknown): value is CachedFileReport {
     typeof value.path === "string" &&
     typeof value.fingerprint === "string" &&
     report(value.report)
+  );
+}
+export function isReviewResult(value: unknown): value is ReviewResult {
+  return (
+    record(value) &&
+    report(value) &&
+    (value.revision === undefined || typeof value.revision === "string") &&
+    (value.fileReviews === undefined ||
+      (Array.isArray(value.fileReviews) && value.fileReviews.every(fileReport)))
   );
 }
 function progress(value: unknown): value is ReviewProgress {
@@ -85,15 +94,7 @@ export async function readReviewStream(
         onProgress(value);
         return "continue";
       }
-      if (
-        event === "done" &&
-        record(value) &&
-        report(value) &&
-        (value.revision === undefined || typeof value.revision === "string") &&
-        (value.fileReviews === undefined ||
-          (Array.isArray(value.fileReviews) &&
-            value.fileReviews.every(fileReport)))
-      ) {
+      if (event === "done" && isReviewResult(value)) {
         result = value;
         return "done";
       }

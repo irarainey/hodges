@@ -2,8 +2,8 @@ import type {
   CommentDraft,
   CommentTarget,
   RiskAssessment,
-  RiskLevel,
 } from "./pull-requests";
+import type { RiskLevel, RiskScores } from "./risk";
 
 export { appName, displayName } from "./constants";
 
@@ -45,8 +45,10 @@ export interface AuthProvider {
 export interface PullReport {
   model?: string;
   summary: string;
+  scores: RiskScores;
   level: RiskLevel | "unrated";
   rationale: string;
+  partialDiff?: true;
   coverage?: {
     listed: number;
     reviewed: number;
@@ -201,12 +203,27 @@ export interface ApiClient {
   ): Promise<void>;
 }
 
+// Structured replies preserve recovery information across Electron's context bridge.
+export type RepositoryReply<T> =
+  | { value: T }
+  | { error: string; reconnect?: true };
+
 // Electron can proxy callbacks across contextBridge, but not AbortSignal.
 export interface DesktopBridge
   extends Omit<
     ApiClient,
-    "testConnection" | "summarisePull" | "getFileChange"
+    | "testConnection"
+    | "summarisePull"
+    | "getFileChange"
+    | "listPullRequests"
+    | "getOpenPull"
   > {
+  listPullRequests(
+    ...args: Parameters<ApiClient["listPullRequests"]>
+  ): Promise<RepositoryReply<PullPage>>;
+  getOpenPull(
+    ...args: Parameters<ApiClient["getOpenPull"]>
+  ): Promise<RepositoryReply<PullSummary | null>>;
   getFileChange(
     url: string,
     number: number,

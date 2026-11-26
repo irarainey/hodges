@@ -4,12 +4,18 @@ import type { FileSummary, PullDetails } from "./pull-details";
 import { reviewMetadata } from "./pull-report";
 import { recordReviewMetric } from "./review-metrics";
 
+type Assessment = Pick<PullReport, "summary" | "scores" | "rationale">;
+
+function assessment({ summary, scores, rationale }: Assessment): Assessment {
+  return { summary, scores, rationale };
+}
+
 export type ChangeEvidence = FileSummary &
   (
-    | { patch: string; partial: boolean; review: PullReport }
+    | { patch: string; partial: boolean; review: Assessment }
     | { unavailable: string }
   );
-type Finding = ChangeEvidence | { groupReview: PullReport };
+type Finding = ChangeEvidence | { groupReview: Assessment };
 export interface PullEvidence {
   title: string;
   description: string;
@@ -70,7 +76,13 @@ export async function synthesisePull(
       coverage.reviewed < coverage.listed ||
       coverage.partialDiffs > 0,
   };
-  let groups = batches(changes);
+  let groups = batches(
+    changes.map((change) =>
+      "review" in change
+        ? { ...change, review: assessment(change.review) }
+        : change,
+    ),
+  );
   while (groups.length > 1) {
     const findings: Finding[] = [];
     for (const group of groups) {
@@ -87,12 +99,12 @@ export async function synthesisePull(
       if (hit) {
         recordReviewMetric("groupCacheHits");
         onGroupHit?.();
-        findings.push({ groupReview: hit });
+        findings.push({ groupReview: assessment(hit) });
       } else {
         const report = await assess(evidence);
         signal.throwIfAborted();
         if (key) cache?.set(key, report);
-        findings.push({ groupReview: report });
+        findings.push({ groupReview: assessment(report) });
       }
     }
     groups = batches(findings);

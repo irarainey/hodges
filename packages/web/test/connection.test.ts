@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { fixtureScores } from "../../core/test/risk-fixture";
 import { HttpApiClient } from "../src/api/http";
 
 const encode = (text: string) => new TextEncoder().encode(text);
@@ -27,6 +28,7 @@ it("resumes a hosted summary after the previous model releases its slot", async 
   try {
     const report = {
       level: "low",
+      scores: fixtureScores(1),
       summary: "Text changed.",
       rationale: "No logic changed.",
     };
@@ -76,6 +78,46 @@ it.each([
     ).rejects.toThrow(message);
   },
 );
+
+it("rejects a streamed file or final review whose label contradicts its scores", async () => {
+  const report = {
+    summary: "Fixture",
+    rationale: "Fixture",
+    level: "dangerous",
+    scores: {
+      ...fixtureScores(1),
+      correctness: { score: 3, reason: "Interrupted jobs can remain stuck." },
+    },
+  };
+  for (const [event, payload] of [
+    [
+      "progress",
+      { kind: "file-done", file: { path: "a", fingerprint: "b", report } },
+    ],
+    ["done", report],
+  ]) {
+    const client = new HttpApiClient(
+      async () =>
+        new Response(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`, {
+          headers: { "Content-Type": "text/event-stream" },
+        }),
+    );
+    const progress = vi.fn();
+    await expect(
+      client.summarisePull(
+        "repo",
+        1,
+        new AbortController().signal,
+        undefined,
+        undefined,
+        undefined,
+        {},
+        progress,
+      ),
+    ).rejects.toThrow("Invalid review event");
+    expect(progress).not.toHaveBeenCalled();
+  }
+});
 
 describe("HTTP connection stream", () => {
   it("yields fragmented UTF-8 text before the terminal event and releases the stream on done", async () => {

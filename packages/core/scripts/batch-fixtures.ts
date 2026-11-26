@@ -1,13 +1,28 @@
 import { createHash } from "node:crypto";
 import type { CachedFileReport, PullReport } from "../src/contracts";
 import type { FilePatch } from "../src/file-change";
+import type { RiskLevel } from "../src/risk";
+
+const noContext = {
+  score: null,
+  reason: "The one-line fixture does not show the surrounding code.",
+};
+const unscored = {
+  architecture: noContext,
+  security: noContext,
+  maintainability: noContext,
+  performance: noContext,
+  complexity: noContext,
+  correctness: noContext,
+};
 
 function fixture(
   path: string,
   before: string,
   after: string,
   finding: string[],
-  report: Omit<PullReport, "model" | "coverage">,
+  expected: RiskLevel,
+  report: Pick<PullReport, "summary" | "rationale" | "scores">,
 ) {
   const patch = `@@ -1 +1 @@\n-${before}\n+${after}`;
   const change: FilePatch = {
@@ -20,7 +35,7 @@ function fixture(
       .update(JSON.stringify([path, patch]))
       .digest("hex"),
   };
-  return { change, evidence: `+${after}`, finding, report };
+  return { change, evidence: `+${after}`, finding, expected, report };
 }
 
 // The first pair intentionally shares a basename. Ground truth is a distinct
@@ -28,15 +43,23 @@ function fixture(
 export const fixtures = [
   fixture(
     "storage/limit.ts",
-    "return usedBytes > quotaBytes;",
-    "return usedBytes >= quotaBytes;",
+    'quotaLabel.textContent = usedBytes > quotaBytes ? "Full" : "Space available";',
+    'quotaLabel.textContent = usedBytes >= quotaBytes ? "Full" : "Space available";',
     ["quotaBytes", "exactly at quota"],
+    "low",
     {
-      level: "risky",
+      scores: {
+        ...unscored,
+        correctness: {
+          score: 1,
+          reason:
+            "The label now says Full when no space remains. The changed line sets text, not a limit on saving.",
+        },
+      },
       summary:
-        "The size check now reports a limit when usedBytes is exactly at quota, whereas it previously required a value above quotaBytes. A caller testing equality therefore sees the same result as one that already exceeds the limit.",
+        "When storage is exactly at quota, the label now says Full instead of Space available. The comparison with quotaBytes includes equality, so someone reading the label no longer sees that space is available when none remains.",
       rationale:
-        "Equality with quotaBytes changes the result of this comparison even when there is no overage. Check values just below, equal to, and just above the quota; the latter two should now return true.",
+        "The changed line sets the label text; it does not decide whether a file can be saved. Set usage just below quotaBytes, then equal to it. The label should change from Space available to Full.",
     },
   ),
   fixture(
@@ -44,8 +67,15 @@ export const fixtures = [
     "return attempts < retryLimit;",
     "return attempts <= retryLimit;",
     ["retryLimit", "one more attempt"],
+    "medium",
     {
-      level: "risky",
+      scores: {
+        ...unscored,
+        performance: {
+          score: 2,
+          reason: "The worker may repeat its work once more before stopping.",
+        },
+      },
       summary:
         "The retry predicate now permits one more attempt when the counter equals retryLimit. It used to stop at equality. Work controlled by this predicate can therefore remain eligible at a point that previously ended retries.",
       rationale:
@@ -57,8 +87,15 @@ export const fixtures = [
     'export const archiveLabel = "Delete";',
     'export const archiveLabel = "Archive";',
     ["archiveLabel", "visible wording"],
+    "low",
     {
-      level: "low",
+      scores: {
+        ...unscored,
+        complexity: {
+          score: 1,
+          reason: "The label changes without adding a decision or state.",
+        },
+      },
       summary:
         "The exported archiveLabel now contains Archive in place of Delete. Consumers displaying that string would show different visible wording for the action. The displayed change replaces a label rather than changing how the action itself executes.",
       rationale:
@@ -70,8 +107,16 @@ export const fixtures = [
     "return events.shift();",
     "return events.pop();",
     ["events.pop", "last event"],
+    "medium",
     {
-      level: "risky",
+      scores: {
+        ...unscored,
+        architecture: {
+          score: 2,
+          reason:
+            "With two events waiting, the caller now gets the newest one first. The diff does not show what the caller does with it.",
+        },
+      },
       summary:
         "Calling events.pop removes the last event from the array instead of removing the first one. When the array contains distinct events at its ends, both the returned item and the remaining sequence differ from the previous behavior.",
       rationale:
@@ -98,7 +143,7 @@ export function score(
       f.finding.every((term) => prose.includes(term.toLowerCase())),
     );
     if (matches.some((f) => f !== own)) misattributed++;
-    else if (matches.includes(own) && own.report.level === entry.report.level)
+    else if (matches.includes(own) && own.expected === entry.report.level)
       grounded++;
   }
   return { grounded, missing: changes.length - grounded, misattributed };

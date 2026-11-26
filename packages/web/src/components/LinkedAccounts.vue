@@ -89,16 +89,17 @@ onBeforeUnmount(() => controller?.abort());
           type="button"
           variant="ghost"
           :disabled="running || session.busy"
+          :aria-describedby="`${testHelp}-sign-out`"
           @click="signOut"
           >Sign out</Button
         >
       </div>
+      <p :id="`${testHelp}-sign-out`" class="muted">Signing out clears saved reviews. Your repository list stays, but you’ll need to reconnect each repository.</p>
       <p v-if="result" class="notice" :role="failed ? 'alert' : 'status'">
         {{ result }}
       </p>
       <pre v-if="output" class="probe-output">{{ output }}</pre>
     </template>
-    <p class="muted">Account actions take effect immediately.</p>
   </template>
   <p v-else-if="session.busy" role="status">Checking account…</p>
   <Button v-else type="button" variant="outline" @click="session.refresh()">Retry account check</Button>

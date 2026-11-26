@@ -14,10 +14,10 @@ Open your Hodges website or Windows app and choose **Setup** beneath the logo. T
 2. **Review model.** Keep the connection's default or choose another model for PR and file reviews. With GitHub, choose from your account's Copilot models. With an API key, enter a model or deployment ID to override the default. Select **Continue to repositories**.
 3. **Repositories.** Choose the service, enter the HTTPS repository URL and select **Connect repository**. Hodges checks read access before saving the address. Add another repository or select **Open workspace**.
 
-| Source | Repository URL | Read access |
-| --- | --- | --- |
-| GitHub | `https://github.com/owner/repository` | Use your GitHub sign-in if both your account and the Hodges GitHub App have access. Otherwise, use a fine-grained token restricted to this repository with **Pull requests: Read-only**. |
-| Azure DevOps Services | `https://dev.azure.com/organisation/project/_git/repository` | Use a personal access token with **Code: Read**. Enter the repository's web URL without embedded credentials. |
+| Source                | Repository URL                                               | Read access                                                                                                                                                                              |
+| --------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GitHub                | `https://github.com/owner/repository`                        | Use your GitHub sign-in if both your account and the Hodges GitHub App have access. Otherwise, use a fine-grained token restricted to this repository with **Pull requests: Read-only**. |
+| Azure DevOps Services | `https://dev.azure.com/organisation/project/_git/repository` | Use a personal access token with **Code: Read**. Enter the repository's web URL without embedded credentials.                                                                            |
 
 If you're still connected and have a saved repository, Hodges opens the workspace on your next launch.
 
@@ -37,16 +37,17 @@ Choose a repository to see its open PRs in the order returned by GitHub or Azure
 
 Open a PR to read its description in **Overview**, inspect diffs in **Files** or see its **Commits**. With automatic reviews on, Hodges reviews the changed text files first, even if you stay on Overview. File ratings appear as they're ready. The **Hodges says…** report compares the description and commits with the changes, explains **What changed** and **Why this rating**, and flags partial diffs, unavailable text or an incomplete file list.
 
-| Queue label | What it means |
-| --- | --- |
-| Not reviewed | There's no current review for this model and length. |
-| Not rated | Hodges reviewed the PR but didn't have enough evidence to judge the risk. |
-| Low risk | The evidence shows why the impact is contained. |
-| Risky | The evidence points to a specific change worth checking. |
+File and PR reviews score six areas: **architecture** (how the parts fit together), **security** (who can access what), **maintainability** (how easily the code can be tested and changed), **performance** (time and resources used), **complexity** (paths and states to reason through) and **correctness and reliability** (whether the change gives the right result, including when something fails). The PR review assesses the parts together rather than averaging file ratings.
+
+Expand a file under **Files** and select **Risk by area**. Each meter shows one area's score out of four. Select an area to read the reason, or switch back to **Diff** to check the evidence. Neither action makes a model call. In the PR review, expand **Risk by area** to see the same meters.
+
+The highest area score sets the overall rating: **Low risk**, **Medium risk**, **Risky** or **Dangerous**. When findings tie, the review explains security or correctness and reliability first. The rating reflects what could go wrong in this application: having to refresh a preview is different from losing the only saved copy of a draft. Read **Why this rating** for the finding behind it.
+
+**Not scored** means there isn't enough evidence for that area. A note beside the rating flags missing evidence, such as **1 of 6 areas scored** or **2 diffs unavailable**. A gap does not raise or lower the score. If no area can be scored, the result is **Not rated**. **Not reviewed** means there's no current review for this model and length.
 
 For manual control, turn off **Automatically review PRs and files** in **Preferences → General**. Opening a file then shows its diff without calling the model. Choose **Review file** for that file, or **Review PR** to review any remaining files and the PR as a whole.
 
-Hodges reuses reviews when the relevant evidence, model and length still match. **Regenerate Review** reruns the selected review. Regenerating a file also makes the overall PR review out of date: automatic mode updates it; in manual mode, choose **Review PR** when you're ready.
+Hodges reuses reviews when the relevant evidence, model and length still match. **Review again** reruns a completed review; **Retry review** tries again after a failure. Reviewing a file again also makes the overall PR review out of date: automatic mode updates it; in manual mode, choose **Review PR** when you're ready.
 
 **Refreshing is not reviewing.** The queue loads when you select a repository; it doesn't poll. Use the refresh button beside a PR to check that PR, or **Refresh all pull requests** beside the repository picker to check every page. Refresh flags new or changed PRs, removes closed ones and updates the selected PR's details if needed. It does not start a model review.
 
@@ -54,13 +55,13 @@ Hodges reuses reviews when the relevant evidence, model and length still match. 
 
 In **Preferences → General**, choose the theme, automatic reviews, review length and **Concurrent reviews** (1–5, default 5). PR and file reviews share that limit. Lower it if memory is tight or the provider throttles requests; work already running finishes. Select **Save** to apply changes or **Cancel** to discard them.
 
-| Review length | File review | Overall PR review |
-| --- | --- | --- |
-| Short | 60–100 words | 120–180 words |
-| Medium (default) | 120–180 words | 200–300 words |
-| Long | 200–300 words | 320–500 words |
+| Review length    | File review     | Overall PR review |
+| ---------------- | --------------- | ----------------- |
+| Short            | Up to 100 words | Up to 180 words   |
+| Medium (default) | Up to 180 words | Up to 300 words   |
+| Long             | Up to 300 words | Up to 500 words   |
 
-The totals exclude the rating and coverage notes. The overall PR review has more room to explain how the changes fit together. If the response misses the format or word range, Hodges requests one revision; a second invalid response shows an error and isn't saved.
+These are ceilings, not targets to fill. A simple change can have a short explanation at any length. The totals exclude area scores, their reasons and coverage notes. If the response misses the format or exceeds a limit, Hodges requests one revision; a second invalid response shows an error and isn't saved.
 
 - **Change the review model:** Select **Review model** in the status bar to open **Preferences → Model**. The choice applies across repositories. With automatic reviews on, Hodges reviews the open PR if it has no matching review. Quitting with the dialog open also retains a valid model choice.
 - **Test the connection:** Under **Preferences → Account connection**, **Test connection** sends a sample diff, not your PR. It uses the connection's default model, not the review override, and may use your Copilot allowance or incur API charges.
@@ -77,10 +78,10 @@ Drag the queue divider to resize it; Hodges remembers the width. Narrow windows 
 
 Install Bun 1.4.5 and Node 24 LTS. From the repository root, run `bun install --frozen-lockfile`, then choose one command:
 
-| Command | What it starts |
-| --- | --- |
-| `bun run dev` | Web UI at `http://localhost:5173` and API at `127.0.0.1:3000`. Press **Ctrl+C** to stop both. |
-| `bun run desktop` | Builds the same UI and opens it in Electron. |
+| Command           | What it starts                                                                                |
+| ----------------- | --------------------------------------------------------------------------------------------- |
+| `bun run dev`     | Web UI at `http://localhost:5173` and API at `127.0.0.1:3000`. Press **Ctrl+C** to stop both. |
+| `bun run desktop` | Builds the same UI and opens it in Electron.                                                  |
 
 In VS Code, open the repository root and install dependencies as above. In **Run and Debug**, choose **Desktop** or **Website** and press **F5**. Desktop launches Electron with the main-process debugger. Website starts both dev servers and opens Edge when Vite is ready. Stop the website's terminal launch with **Shift+F5** to stop its servers and browser session.
 
@@ -106,7 +107,7 @@ bun run build
 
 ### Review prompts
 
-Start with the [PR prompt](packages/core/src/prompts/pull-request.md) or [file prompt](packages/core/src/prompts/file-review.md). Both use the [shared review instructions](packages/core/src/prompts/review.md): `{{scope}}` inserts the task and `{{tool}}` names its read-only evidence tool (`get_pr_evidence` or `get_file_diff`). The [connection test](packages/core/src/prompts/connection-test.md) uses `get_pr_diff` on a fixed demonstration diff. None of these tools runs shell commands or posts a review. Restart the hosted server or rebuild the desktop app after editing prompts.
+Start with the [PR prompt](packages/core/src/prompts/pull-request.md) or [file prompt](packages/core/src/prompts/file-review.md). Both use the [shared review instructions](packages/core/src/prompts/review.md) and [risk rubric](packages/core/src/prompts/risk-rubric.md). The [scoring rule](packages/core/src/risk.ts), not the model, converts area scores to a rating. `{{scope}}` inserts the task and `{{tool}}` names its read-only evidence tool (`get_pr_evidence` or `get_file_diff`). The [connection test](packages/core/src/prompts/connection-test.md) uses `get_pr_diff` on a fixed demonstration diff. None of these tools runs shell commands or posts a review. Restart the hosted server or rebuild the desktop app after editing prompts.
 
 ### Copilot runtime
 

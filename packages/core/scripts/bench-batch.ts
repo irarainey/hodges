@@ -11,7 +11,7 @@ import { BatchExperiment, batchLimit } from "./batch-review";
 
 const model = "local-fixture";
 const key = "not-a-real-key";
-type Fault = "none" | "short" | "omit" | "wrong-line" | "swap-prose";
+type Fault = "none" | "empty" | "omit" | "wrong-line" | "swap-prose";
 type Arm = "file" | "batch";
 type Trial = { arm: Arm; fault: Fault; turns: number };
 let trial: Trial | undefined;
@@ -43,7 +43,7 @@ const provider = createServer(async (request, response) => {
     );
     assert.match(
       JSON.stringify(body.messages),
-      /short review, write 30 to 50 words/,
+      /short review, aim for 30 to 50 words/,
     );
     trial.turns++;
     const toolMessage = body.messages.find((m) => m.role === "tool");
@@ -102,8 +102,8 @@ const provider = createServer(async (request, response) => {
           /corrected JSON/,
         );
       const boundaryFile = rows.find((r) => r.path === fixtures[0].change.path);
-      if (fault === "short" && !corrected && boundaryFile)
-        boundaryFile.report.summary = "Too short.";
+      if (fault === "empty" && !corrected && boundaryFile)
+        boundaryFile.report.summary = "";
       if (fault === "omit" && !corrected) rows.pop();
       if (fault === "wrong-line") rows[0].evidence = rows[1].evidence;
       if (fault === "swap-prose")
@@ -204,7 +204,7 @@ try {
     assert.equal(counts.sdkSends, sessions + retries);
     assert.equal(
       retries,
-      Number(["short", "omit", "wrong-line"].includes(fault)),
+      Number(["empty", "omit", "wrong-line"].includes(fault)),
     );
     assert.equal(trial.turns, sessions * 2 + retries);
     return {
@@ -240,8 +240,8 @@ try {
   const rows = Object.values(clean).map(
     (samples) => samples.sort((a, b) => a.wallMs - b.wallMs)[1],
   );
-  rows.push(await run("file", "short", 2));
-  rows.push(await run("batch", "short", 2));
+  rows.push(await run("file", "empty", 2));
+  rows.push(await run("batch", "empty", 2));
   rows.push(await run("batch", "omit", 2));
   rows.push(await run("batch", "wrong-line", 2));
   rows.push(await run("batch", "swap-prose", 2));

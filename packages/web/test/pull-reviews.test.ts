@@ -1,9 +1,11 @@
 import type { ApiClient, PullReport } from "@workspace/core/contracts";
 import { expect, it, vi } from "vitest";
+import { fixtureScores } from "../../core/test/risk-fixture";
 import { createPullReviews } from "../src/review/pull-reviews";
 
 const report: PullReport = {
   level: "unrated",
+  scores: fixtureScores(null),
   summary: "Changed behaviour.",
   rationale: "Missing context.",
 };

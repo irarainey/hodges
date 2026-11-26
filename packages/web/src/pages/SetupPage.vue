@@ -126,7 +126,7 @@ async function connect() {
     <SignInPage v-if="!signedIn" />
     <template v-else>
       <h1>Manage account connection</h1>
-      <p class="page-intro">Sign out to remove this connection, then choose another GitHub account or API key. You’ll need to reconnect any saved repositories.</p>
+      <p class="page-intro">To use a different GitHub account or API key, sign out first.</p>
       <div class="form-card">
         <LinkedAccounts />
         <Button type="button" :disabled="session.busy" @click="chooseStep('model')">Continue to review model <ArrowRight /></Button>
@@ -186,8 +186,8 @@ async function connect() {
               >Manage repository access on GitHub <ExternalLink /></a
             >
             <p v-else role="alert">
-              The installation link is not configured. The host operator must
-              set GITHUB_APP_SLUG to the app’s GitHub slug.
+              The GitHub App setup link isn’t available. Use a separate repository
+              token, or ask your administrator to enable the link.
             </p>
           </aside>
           <label class="choice"

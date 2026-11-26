@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import { reviewBudget } from "../src/contracts";
 import { CopilotService } from "../src/copilot";
 import { reviewPrompt } from "../src/prompts";
-import { parsePullReport, reviewMetadata } from "../src/pull-report";
+import {
+  parsePullReport,
+  ReviewFormatError,
+  reviewMetadata,
+} from "../src/pull-report";
 import {
   AzureDevOpsProvider,
   type CommentTarget,
@@ -11,6 +15,8 @@ import {
   type RiskAssessment,
 } from "../src/pull-requests";
 import { ReviewSession } from "../src/review-session";
+import { overallRisk, riskAreaLabels, riskQualifier } from "../src/risk";
+import { fixtureScores } from "./risk-fixture";
 
 const target: CommentTarget = {
   pullRequestUrl: "https://example.test/project/pull/12",
@@ -81,7 +87,7 @@ describe("drafting and review authority", () => {
       ).toThrow();
     }
     const report = {
-      level: "unrated",
+      scores: fixtureScores(null),
       summary:
         "The PR updates the configuration file without describing what behaviour the change is intended to enable. The visible diff shows the values that changed, but not which deployment reads those values.",
       rationale:
@@ -89,7 +95,109 @@ describe("drafting and review authority", () => {
     };
     expect(
       parsePullReport(JSON.stringify(report), reviewBudget("file", "short")),
-    ).toEqual(report);
+    ).toEqual({ ...report, level: "unrated" });
+  });
+
+  it.each([
+    [1, "low"],
+    [2, "medium"],
+    [3, "risky"],
+    [4, "dangerous"],
+  ] as const)(
+    "uses the same severity for score %i in every area",
+    (score, level) => {
+      const paragraph = Array(30).fill("evidence").join(" ");
+      for (const area of Object.keys(riskAreaLabels)) {
+        const scores = {
+          ...fixtureScores(null),
+          [area]: { score, reason: "Evidence for this finding." },
+        };
+        const report = { summary: paragraph, rationale: paragraph, scores };
+        expect(
+          parsePullReport(
+            JSON.stringify(report),
+            reviewBudget("file", "short"),
+          ),
+        ).toEqual({ ...report, level });
+      }
+    },
+  );
+
+  it("takes the highest supported severity without adding tied findings together", () => {
+    const scores = {
+      ...fixtureScores(1),
+      security: { score: 2, reason: "A permission check moved." },
+      correctness: { score: 2, reason: "A retry changes the result." },
+    } as const;
+    expect(overallRisk(scores)).toBe("medium");
+    expect(
+      overallRisk({
+        ...scores,
+        performance: { score: 4, reason: "Every request can exhaust memory." },
+      }),
+    ).toBe("dangerous");
+  });
+
+  it("labels gaps without changing the severity or adding noise to complete reviews", () => {
+    const report = {
+      scores: fixtureScores(1),
+      level: "low",
+      summary: "Text only.",
+      rationale: "No runtime change.",
+    } as const;
+    expect(riskQualifier(report)).toBeUndefined();
+    const scores = {
+      ...fixtureScores(null),
+      complexity: report.scores.complexity,
+    };
+    expect(overallRisk(scores)).toBe("low");
+    expect(riskQualifier({ ...report, scores })).toBe("1 of 6 areas scored");
+    expect(riskQualifier({ ...report, scores, partialDiff: true })).toBe(
+      "Partial diff",
+    );
+    const coverage = {
+      reviewed: 1,
+      listed: 3,
+      partialDiffs: 0,
+      listTruncated: false,
+    };
+    expect(riskQualifier({ ...report, scores, coverage })).toBe(
+      "2 diffs unavailable",
+    );
+    expect(
+      riskQualifier({
+        ...report,
+        coverage: { ...coverage, reviewed: 3, listTruncated: true },
+      }),
+    ).toBe("Incomplete file list");
+  });
+
+  it("rejects an incomplete or invalid scorecard and a model-selected level", () => {
+    const paragraph = Array(30).fill("evidence").join(" ");
+    const report = {
+      summary: paragraph,
+      rationale: paragraph,
+      scores: fixtureScores(1),
+    };
+    const { correctness, ...missingArea } = report.scores;
+    const invalid = [
+      missingArea,
+      { ...report.scores, other: correctness },
+      ...[0, 5, 1.5, "4", undefined].map((score) => ({
+        ...report.scores,
+        correctness: { ...correctness, score },
+      })),
+      { ...report.scores, correctness: { score: null, reason: " " } },
+      { ...report.scores, correctness: { score: 2, reason: "x".repeat(241) } },
+    ];
+    for (const payload of [
+      ...invalid.map((scores) => ({ ...report, scores })),
+      { ...report, level: "dangerous" },
+    ]) {
+      expect(() =>
+        parsePullReport(JSON.stringify(payload), reviewBudget("file", "short")),
+      ).toThrow(ReviewFormatError);
+    }
   });
 
   it.each([
@@ -107,25 +215,30 @@ describe("drafting and review authority", () => {
         const summaryMax = scope === "whole PR" ? overallMax : max;
         const { instruction } = reviewPrompt(tool, budget);
         expect(instruction).toContain(
-          `write ${summaryMin} to ${summaryMax} words`,
+          `aim for ${summaryMin} to ${summaryMax} words`,
         );
         expect(instruction).toContain(`in summary and ${min} to ${max} words`);
         const report = {
-          summary: words(summaryMin),
-          level: "low",
-          rationale: words(max),
+          summary: "Corrects a typo in the label.",
+          scores: fixtureScores(1),
+          rationale: "Only the text changes; the button still saves.",
         };
-        expect(parsePullReport(JSON.stringify(report), budget)).toEqual(report);
+        expect(parsePullReport(JSON.stringify(report), budget)).toEqual({
+          ...report,
+          level: "low",
+        });
         const longest = {
           ...report,
           summary: words(summaryMax),
           rationale: words(min),
         };
-        expect(parsePullReport(JSON.stringify(longest), budget)).toEqual(
-          longest,
-        );
+        expect(parsePullReport(JSON.stringify(longest), budget)).toEqual({
+          ...longest,
+          level: "low",
+        });
         for (const patch of [
-          { summary: words(summaryMin - 1) },
+          { summary: " " },
+          { rationale: "" },
           { summary: words(summaryMax + 1) },
           { rationale: words(max + 1) },
           { summary: `# ${words(summaryMin)}` },

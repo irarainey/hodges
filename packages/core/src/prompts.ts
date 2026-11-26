@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { ReviewBudget } from "./contracts";
+import { riskAreaLabels } from "./risk";
 
 function readPrompt(name: string) {
   return readFileSync(new URL(`./prompts/${name}.md`, import.meta.url), "utf8")
@@ -8,6 +9,15 @@ function readPrompt(name: string) {
 }
 
 const review = readPrompt("review");
+const riskRubric = readPrompt("risk-rubric");
+const scoreTemplate = JSON.stringify(
+  Object.fromEntries(
+    Object.keys(riskAreaLabels).map((area) => [
+      area,
+      { score: null, reason: "..." },
+    ]),
+  ),
+);
 const request = readPrompt("review-request");
 const correction = readPrompt("review-correction");
 const scopes = {
@@ -20,11 +30,13 @@ export function reviewCorrection(problem: string) {
   return correction.replace("{{problem}}", () => problem);
 }
 
-export function applyReviewBudget(
+export function formatReviewInstructions(
   template: string,
   { length, summary, rationale }: ReviewBudget,
 ) {
   return template
+    .replaceAll("{{riskRubric}}", () => riskRubric)
+    .replaceAll("{{scores}}", scoreTemplate)
     .replaceAll("{{length}}", length)
     .replaceAll(
       "{{summaryBudget}}",
@@ -38,7 +50,7 @@ export function applyReviewBudget(
 
 export function reviewPrompt(tool: ReviewTool, budget: ReviewBudget) {
   return {
-    instruction: applyReviewBudget(review, budget)
+    instruction: formatReviewInstructions(review, budget)
       .replaceAll("{{tool}}", tool)
       .replaceAll("{{scope}}", () => scopes[tool]),
     prompt: request.replaceAll("{{tool}}", tool),

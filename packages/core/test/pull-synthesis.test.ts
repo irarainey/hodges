@@ -6,10 +6,15 @@ import {
   synthesisePull,
 } from "../src/pull-synthesis";
 import { ReviewCache } from "../src/review-cache";
+import { fixtureScores } from "./risk-fixture";
 
 const review = {
   summary: "The writer now returns an ID.",
   level: "risky",
+  scores: {
+    ...fixtureScores(null),
+    architecture: { score: 3, reason: "The return type changed." },
+  },
   rationale: "Check the reader.",
 } as const;
 const details: PullDetails = {
@@ -57,7 +62,20 @@ it("synthesises every group, including a late file, and distinguishes unavailabl
     rounds
       .filter((round) => round.scope === "group")
       .flatMap((round) => round.changes),
-  ).toEqual(changes);
+  ).toEqual(
+    changes.map((change) =>
+      "review" in change
+        ? {
+            ...change,
+            review: {
+              summary: review.summary,
+              rationale: review.rationale,
+              scores: review.scores,
+            },
+          }
+        : change,
+    ),
+  );
   expect(rounds.at(-1)).toMatchObject({
     scope: "whole PR",
     partial: true,
@@ -74,6 +92,10 @@ it("synthesises every group, including a late file, and distinguishes unavailabl
     partialDiffs: 1,
     listTruncated: true,
   });
+  for (const finding of rounds.at(-1)?.changes ?? []) {
+    expect(finding).toHaveProperty("groupReview.scores", review.scores);
+    expect(finding).not.toHaveProperty("groupReview.level");
+  }
 });
 
 it("reuses exact warm group evidence across heads, never the final assessment", async () => {
@@ -108,6 +130,9 @@ it("reuses exact warm group evidence across heads, never the final assessment", 
   const cold = ["group", "group", "whole PR"];
   expect(await run("old")).toEqual(cold);
   expect(await run("new")).toEqual(["whole PR"]);
+  expect(assess.mock.calls[0][0].changes[0]).not.toHaveProperty(
+    "groupReview.level",
+  );
   expect(hits).toHaveBeenCalledTimes(2);
   changes[1].patch = "y".repeat(24_000);
   expect(await run("new")).toEqual(["group", "whole PR"]);

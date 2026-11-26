@@ -288,10 +288,11 @@ watch([details, () => preferences.autoSummarise, refreshSynthesis], ([data, enab
           </p>
           <p v-else-if="pullQueue?.notice.value" class="notice" role="status">{{ pullQueue.notice.value }}</p>
           <div v-if="queueError" class="notice" role="alert">
-            {{ queueError }}
-            <RouterLink :to="{ path: '/setup', query: { repository } }"
+            {{ queueError.message }}
+            <RouterLink v-if="queueError.reconnect" :to="{ path: '/setup', query: { repository } }"
               >Reconnect repository</RouterLink
             >
+            <Button v-else size="sm" variant="outline" @click="pullQueue?.refresh(queueError.number)">Try refresh again</Button>
           </div>
           <template v-if="pullQueue">
             <p v-if="!pageItems.length && !queueError && refreshing === undefined" class="notice">

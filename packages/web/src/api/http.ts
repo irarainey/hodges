@@ -11,12 +11,17 @@ import type {
   ReviewResult,
 } from "@workspace/core/contracts";
 import type { FileChange, FileSelection } from "@workspace/core/file-change";
-import type {
-  PullPage,
-  PullSummary,
-  RepositoryInput,
+import {
+  type PullPage,
+  type PullSummary,
+  RepositoryAccessError,
+  type RepositoryInput,
 } from "@workspace/core/repositories";
-import { readConnectionStream, readReviewStream } from "./stream";
+import {
+  isReviewResult,
+  readConnectionStream,
+  readReviewStream,
+} from "./stream";
 
 class HttpError extends Error {
   constructor(
@@ -39,8 +44,11 @@ export class HttpApiClient implements ApiClient {
     if (!response.ok) {
       if (response.headers.get("Content-Type")?.includes("application/json")) {
         const detail = await response.json();
-        if (typeof detail?.error === "string")
+        if (typeof detail?.error === "string") {
+          if (detail.reconnect === true)
+            throw new RepositoryAccessError(detail.error);
           throw new HttpError(response.status, detail.error);
+        }
       }
       throw new HttpError(
         response.status,
@@ -153,7 +161,12 @@ export class HttpApiClient implements ApiClient {
           signal,
           ...(onProgress && { headers: { Accept: "text/event-stream" } }),
         });
-        if (!onProgress) return await response.json();
+        if (!onProgress) {
+          const result: unknown = await response.json();
+          if (!isReviewResult(result))
+            throw new Error("Invalid review result.");
+          return result;
+        }
         if (
           !response.body ||
           !response.headers.get("Content-Type")?.includes("text/event-stream")

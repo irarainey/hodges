@@ -402,7 +402,7 @@ export class CopilotService implements AnalysisEngine {
             } catch (error) {
               if (attempt || !(error instanceof ReviewFormatError)) throw error;
               recordReviewMetric("formatRetries");
-              prompt = reviewCorrection(error.message);
+              prompt = reviewCorrection(error.correction);
             }
           }
         } finally {

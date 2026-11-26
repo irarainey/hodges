@@ -117,7 +117,7 @@ export class ReviewCache {
     }
     pull.stamp = stamp;
     const result = pull.profiles.get(profileKey(model, length))?.pull;
-    return result?.stamp === stamp ? result.report.level : undefined;
+    return result?.stamp === stamp ? result.report : undefined;
   }
 
   private entry(

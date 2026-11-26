@@ -1,10 +1,12 @@
 import type { ApiClient, PullReport } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
 import { expect, it, vi } from "vitest";
+import { fixtureScores } from "../../core/test/risk-fixture";
 import { createFileReviews } from "../src/review/file-reviews";
 
 const report: PullReport = {
   level: "low",
+  scores: fixtureScores(1),
   rationale: "Text only.",
   summary: "Updated text.",
 };
@@ -165,7 +167,11 @@ it("refreshes only the requested file and keeps its previous review until a repl
   });
   expect(reviews.completed.get("first")).toEqual(cached[0]);
 
-  const updated = { ...report, level: "risky" } as const;
+  const updated = {
+    ...report,
+    level: "medium",
+    scores: fixtureScores(2),
+  } as const;
   client.summarisePull.mockResolvedValueOnce(updated);
   await reviews.review("first", displayed);
   expect(client.getFileChange).toHaveBeenCalledOnce();

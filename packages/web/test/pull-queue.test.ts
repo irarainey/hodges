@@ -1,5 +1,8 @@
 import type { ApiClient } from "@workspace/core/contracts";
-import type { PullSummary } from "@workspace/core/repositories";
+import {
+  type PullSummary,
+  RepositoryAccessError,
+} from "@workspace/core/repositories";
 import { expect, it, vi } from "vitest";
 import { createPullQueue } from "../src/review/pull-queue";
 
@@ -76,7 +79,10 @@ it("retains the last complete result on failure and drops a late response after 
     .mockRejectedValueOnce(new Error("Offline"));
   await queue.refresh();
   await queue.refresh();
-  expect(queue.error.value).toBe("Offline");
+  expect(queue.error.value).toMatchObject({
+    message: "Offline",
+    reconnect: false,
+  });
   expect(queue.items.value).toEqual([pr(1)]);
   let finish!: (value: PullSummary) => void;
   api.getOpenPull.mockImplementation(
@@ -92,4 +98,28 @@ it("retains the last complete result on failure and drops a late response after 
   finish(pr(1, "other"));
   await pending;
   expect(changed).not.toHaveBeenCalled();
+});
+
+it("offers reconnection only for access errors and retains the failed refresh target", async () => {
+  const { api, queue } = setup();
+  api.getOpenPull
+    .mockRejectedValueOnce(new Error("Timed out"))
+    .mockResolvedValueOnce(pr(7));
+  await queue.refresh(7);
+  expect(queue.error.value).toEqual({
+    message: "Timed out",
+    number: 7,
+    reconnect: false,
+  });
+  await queue.refresh(queue.error.value?.number);
+  expect(queue.error.value).toBeUndefined();
+  expect(api.listPullRequests).not.toHaveBeenCalled();
+  api.listPullRequests.mockRejectedValueOnce(
+    new RepositoryAccessError("Grant expired"),
+  );
+  await queue.refresh();
+  expect(queue.error.value).toMatchObject({
+    message: "Grant expired",
+    reconnect: true,
+  });
 });

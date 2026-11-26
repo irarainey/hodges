@@ -6,8 +6,10 @@ import {
   reviewLengths,
 } from "./contracts";
 import { explainGitHub404 } from "./github-access";
+import { riskQualifier } from "./risk";
 
 export class RepositoryError extends Error {}
+export class RepositoryAccessError extends RepositoryError {}
 
 export function validateReviewLength(value: unknown): ReviewLength {
   if (value === undefined) return defaultReviewLength;
@@ -42,6 +44,7 @@ export interface PullSummary {
   headCommit?: string;
   version?: string;
   reviewLevel?: PullReport["level"];
+  reviewQualifier?: string;
 }
 export const pullPageSize = 30;
 export interface PullPage {
@@ -193,7 +196,7 @@ function checkGitHubAccess(response: Response, auth: RepositoryGrant["auth"]) {
     );
   }
   if (status === 401) {
-    throw new RepositoryError(
+    throw new RepositoryAccessError(
       auth === "github"
         ? "GitHub no longer accepts this sign-in (HTTP 401). Sign in again in Preferences → Account connection, or use a separate repository token."
         : "GitHub rejected the repository token (HTTP 401). Check whether it was copied correctly, expired or revoked.",
@@ -208,7 +211,7 @@ function checkGitHubAccess(response: Response, auth: RepositoryGrant["auth"]) {
       auth === "github"
         ? "Check that the Hodges GitHub App is installed on the repository owner's account, includes this repository, and has Pull requests: Read-only. Then retry, or use a separate repository token."
         : "Check the token's resource owner, selected repository and Pull requests: Read-only permission. An organisation may also require approval.";
-    throw new RepositoryError(`${reason} ${remedy}`);
+    throw new RepositoryAccessError(`${reason} ${remedy}`);
   }
 }
 
@@ -236,7 +239,7 @@ export function queueStamp(row: unknown, github: boolean): string | undefined {
 export type QueueRating = (
   number: number,
   stamp?: string,
-) => PullReport["level"] | undefined;
+) => PullReport | undefined;
 
 export async function queueItem(
   row: unknown,
@@ -273,7 +276,7 @@ export async function queueItem(
     github ? "sha" : "commitId",
   );
   const stamp = queueStamp(row, github);
-  const reviewLevel = rating?.(number, stamp);
+  const report = rating?.(number, stamp);
   // The stamp contains PR text. Send a compact comparison key, not the description.
   const version =
     stamp &&
@@ -295,7 +298,10 @@ export async function queueItem(
     target: target.replace(/^refs\/heads\//, ""),
     ...(typeof head === "string" && head && { headCommit: head }),
     ...(version && { version }),
-    ...(reviewLevel && { reviewLevel }),
+    ...(report && {
+      reviewLevel: report.level,
+      reviewQualifier: riskQualifier(report),
+    }),
   };
 }
 
@@ -314,7 +320,7 @@ export function repositoryReader(
         ? credentials.token
         : null;
   if (!token)
-    throw new RepositoryError(
+    throw new RepositoryAccessError(
       "Reconnect this repository using a read-only token.",
     );
   const headers = {
@@ -347,17 +353,19 @@ export function repositoryReader(
       throw new RepositoryError(
         "GitHub could not find this pull request or its details.",
       );
-    if (github && grant.auth === "github" && response.status === 404)
-      throw new RepositoryError(
-        await explainGitHub404(
-          repo.label,
-          init,
-          response.headers.get("x-github-request-id"),
-        ),
+    if (github && grant.auth === "github" && response.status === 404) {
+      const diagnostic = await explainGitHub404(
+        repo.label,
+        init,
+        response.headers.get("x-github-request-id"),
       );
+      if (diagnostic.reconnect)
+        throw new RepositoryAccessError(diagnostic.message);
+      throw new RepositoryError(diagnostic.message);
+    }
     if (github) checkGitHubAccess(response, grant.auth);
     else if ([401, 403, 404, 203].includes(response.status))
-      throw new RepositoryError(
+      throw new RepositoryAccessError(
         "Cannot read this repository. Check its URL and read permission, or reconnect with a read-only token.",
       );
     if (!response.ok)

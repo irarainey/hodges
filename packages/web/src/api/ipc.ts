@@ -2,12 +2,16 @@ import type {
   ApiClient,
   Credentials,
   DesktopBridge,
+  RepositoryReply,
   ReviewLength,
   ReviewOptions,
   ReviewProgress,
 } from "@workspace/core/contracts";
 import type { FileSelection } from "@workspace/core/file-change";
-import type { RepositoryInput } from "@workspace/core/repositories";
+import {
+  RepositoryAccessError,
+  type RepositoryInput,
+} from "@workspace/core/repositories";
 
 declare global {
   interface Window {
@@ -27,13 +31,21 @@ export class IpcApiClient implements ApiClient {
   removeRepository(url: string) {
     return this.bridge.removeRepository(url);
   }
+  private async queueResult<T>(request: Promise<RepositoryReply<T>>) {
+    const reply = await request;
+    if ("value" in reply) return reply.value;
+    if (reply.reconnect) throw new RepositoryAccessError(reply.error);
+    throw new Error(reply.error);
+  }
   listPullRequests(
     url: string,
     page: number,
     model?: string,
     length?: ReviewLength,
   ) {
-    return this.bridge.listPullRequests(url, page, model, length);
+    return this.queueResult(
+      this.bridge.listPullRequests(url, page, model, length),
+    );
   }
   listReviewModels() {
     return this.bridge.listReviewModels();
@@ -44,7 +56,9 @@ export class IpcApiClient implements ApiClient {
     model?: string,
     length?: ReviewLength,
   ) {
-    return this.bridge.getOpenPull(url, number, model, length);
+    return this.queueResult(
+      this.bridge.getOpenPull(url, number, model, length),
+    );
   }
   setReviewConcurrency(value: number) {
     return this.bridge.setReviewConcurrency(value);
