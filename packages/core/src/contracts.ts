@@ -91,6 +91,7 @@ export interface AnalysisEngine {
 export interface ApiClient {
   listReviewModels(): Promise<ReviewModel[]>;
   connectRepository(input: RepositoryInput): Promise<string>;
+  removeRepository(url: string): Promise<void>;
   listPullRequests(
     url: string,
     page: number,

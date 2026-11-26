@@ -184,6 +184,11 @@ function installApi() {
       return grant.url;
     },
   );
+  handleRepository(
+    channels.removeRepository,
+    "Unable to remove saved repository access",
+    async (input) => vault.removeRepository(parseRepository(input).url),
+  );
   async function savedRepository(input: unknown) {
     const signal = sourceLifetime.signal;
     if (!input || typeof input !== "object" || !("url" in input))
@@ -416,7 +421,7 @@ async function openWindow() {
     resizable: true,
     movable: true,
     title: displayName,
-    icon: join(app.getAppPath(), "web", "web-app-manifest-512x512.png"),
+    icon: join(app.getAppPath(), "web", "android-chrome-512x512.png"),
     frame: false,
     webPreferences: {
       preload: join(app.getAppPath(), "preload.cjs"),

@@ -24,14 +24,17 @@ for (const [entry, format, out] of [
     process.execPath,
     [
       "build",
-      entry,
+      resolve(entry),
       "--target=node",
       `--format=${format}`,
-      `--outfile=${out}`,
+      `--outfile=${resolve(out)}`,
+      ...(process.env.HODGES_DEBUG_SOURCEMAPS === "1"
+        ? ["--sourcemap=inline"]
+        : []),
       "--external=electron",
       "--external=@github/copilot-sdk",
     ],
-    { stdio: "inherit" },
+    { cwd: dirname(resolve(out)), stdio: "inherit" },
   );
 }
 await cp(web, "dist/app/web", { recursive: true });

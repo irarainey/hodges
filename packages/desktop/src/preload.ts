@@ -13,6 +13,7 @@ async function repositoryRequest<T>(
   channel:
     | typeof channels.listReviewModels
     | typeof channels.connectRepository
+    | typeof channels.removeRepository
     | typeof channels.listPullRequests
     | typeof channels.getPullDetails
     | typeof channels.getFileChange
@@ -50,6 +51,8 @@ const bridge: DesktopBridge = {
     repositoryRequest<ReviewModel[]>(channels.listReviewModels, undefined),
   connectRepository: (input) =>
     repositoryRequest<string>(channels.connectRepository, input),
+  removeRepository: (url) =>
+    repositoryRequest<void>(channels.removeRepository, url),
   listPullRequests: (url, page, model) =>
     repositoryRequest<PullPage>(channels.listPullRequests, {
       url,

@@ -6,6 +6,8 @@ import { RouterLink, useRoute } from "vue-router";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useApiClient } from "../api/injection";
+import RemoveRepositoryButton from "../components/RemoveRepositoryButton.vue";
+import RepositoryLabel from "../components/RepositoryLabel.vue";
 import { useSession } from "../stores/session";
 import { useWorkspace } from "../stores/workspace";
 import SignInPage from "./SignInPage.vue";
@@ -191,7 +193,8 @@ async function connect() {
       <h2 class="subheading">Saved repositories</h2>
       <ul class="saved-list">
         <li v-for="repo in workspace.repositories" :key="repo">
-          <FolderGit2 />{{ parseRepository(repo).label }}
+          <RepositoryLabel :url="repo" show-provider />
+          <RemoveRepositoryButton :url="repo" :disabled="pending" @removed="notice = `Removed ${$event} from the workspace.`" />
         </li>
       </ul>
       <Button as-child

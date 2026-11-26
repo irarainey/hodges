@@ -39,6 +39,11 @@ it("opens a legacy login, retains multiple repository grants across restarts and
       repositories: [a, b],
     });
     expect(await readFile(file, "utf8")).not.toContain(b.token);
+    await restarted.removeRepository(b.url);
+    expect(await new Vault(file).profile()).toEqual({
+      credentials,
+      repositories: [a],
+    });
     await restarted.write(null);
     expect(await vault.profile()).toBeNull();
   } finally {

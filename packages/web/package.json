@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@lucide/vue": "^1.81.0",
+    "@vscode/codicons": "0.0.45",
     "@vueuse/core": "^15.1.0",
     "@workspace/core": "workspace:*",
     "class-variance-authority": "^0.7.1",

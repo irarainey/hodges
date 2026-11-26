@@ -16,7 +16,7 @@ const refreshLabel = computed(() => props.file ? "Regenerate file review" : "Reg
 <template>
   <section class="hodges-report" :class="{ 'file-report': file }" :aria-label="file ? 'Hodges file overview' : 'Hodges PR assessment'">
     <div class="report-bar">
-      <strong class="warden-label"><img src="/favicon-96x96.png" width="22" height="22" alt=""> Hodges says…</strong>
+      <strong class="warden-label"><img src="/favicon-32x32.png" width="22" height="22" alt=""> Hodges says…</strong>
       <template v-if="report">
         <RiskPill :level="report.level" />
         <Button variant="ghost" size="sm" :aria-expanded="expanded" @click="expanded = !expanded">

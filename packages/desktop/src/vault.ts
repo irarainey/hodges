@@ -78,6 +78,16 @@ export class Vault implements AuthProvider {
       };
     });
   }
+  removeRepository(url: string) {
+    return this.update(async () => {
+      const profile = await this.load();
+      if (!profile) return null;
+      return {
+        ...profile,
+        repositories: profile.repositories.filter((item) => item.url !== url),
+      };
+    });
+  }
   private update(next: () => Promise<Profile | null>) {
     const operation = this.pending.then(async () => {
       const value = await next();

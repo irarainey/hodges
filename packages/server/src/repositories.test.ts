@@ -80,6 +80,35 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("forgets only the selected grant in the current session, without contacting the provider", async () => {
+  const api = app();
+  const a = await login(api);
+  const b = await login(api);
+  const other = "https://github.com/acme/other";
+  const provider = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () => Response.json([]));
+  for (const [cookie, url] of [
+    [a, github],
+    [a, other],
+    [b, github],
+  ])
+    expect((await connect(api, cookie, { url, auth: "github" })).ok).toBe(true);
+  provider.mockClear();
+  const remove = (cookie: string) =>
+    api.request(`/api/repositories?${new URLSearchParams({ url: github })}`, {
+      method: "DELETE",
+      headers: { Cookie: cookie },
+    });
+  expect((await remove(a)).status).toBe(204);
+  expect((await remove(a)).status).toBe(204);
+  expect((await remove("")).status).toBe(204);
+  expect((await queue(api, a, github)).status).toBe(403);
+  expect(provider).not.toHaveBeenCalled();
+  expect((await queue(api, a, other)).ok).toBe(true);
+  expect((await queue(api, b, github)).ok).toBe(true);
+});
+
 it("allows three reviews per session without letting a fourth or a connection test overlap", async () => {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {

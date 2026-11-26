@@ -35,18 +35,24 @@ import { useApiClient } from "../api/injection";
 import ChangedFiles from "../components/ChangedFiles.vue";
 import MarkdownText from "../components/MarkdownText";
 import PullQueueRow from "../components/PullQueueRow.vue";
+import RemoveRepositoryButton from "../components/RemoveRepositoryButton.vue";
 import ReportCard from "../components/ReportCard.vue";
+import RepositoryPicker from "../components/RepositoryPicker.vue";
 import { createFileReviews } from "../review/file-reviews";
 import { createPullReviews } from "../review/pull-reviews";
 import { usePreferences } from "../stores/preferences";
 import { useSession } from "../stores/session";
-import { useWorkspace } from "../stores/workspace";
+import { queueWidth, useWorkspace } from "../stores/workspace";
 
 const api = useApiClient();
 const workspace = useWorkspace();
+const initialQueueWidth = workspace.readQueueWidth();
 const session = useSession();
 const preferences = usePreferences();
 const repository = ref(workspace.repositories[0]);
+watch(() => workspace.repositories, (urls) => {
+  if (urls.length && !urls.includes(repository.value)) repository.value = urls[0];
+});
 const page = ref(1);
 const refresh = ref(0);
 const result = ref<PullPage>();
@@ -218,7 +224,6 @@ watch([details, () => preferences.autoSummarise], ([data, enabled], _, onCleanup
 <template>
   <ResizablePanelGroup
     direction="horizontal"
-    auto-save-id="hodges.review-workspace"
     class="workspace"
     :data-queue="showQueue ? 'open' : 'closed'"
   >
@@ -226,28 +231,17 @@ watch([details, () => preferences.autoSummarise], ([data, enabled], _, onCleanup
       ref="queuePanel"
       id="review-queue"
       class="queue-panel"
-      :default-size="28"
-      :min-size="21"
-      :max-size="43"
+      :default-size="initialQueueWidth"
+      :min-size="queueWidth.min"
+      :max-size="queueWidth.max"
+      @resize="(width, previous) => previous !== undefined && workspace.saveQueueWidth(width)"
     >
       <aside ref="queue" class="queue" aria-label="Pull request queue">
         <header class="queue-head">
           <p class="eyebrow">Workspace</p>
           <h1>Pull requests</h1>
           <div class="repo-tools">
-            <select
-              v-model="repository"
-              aria-label="Repository"
-              class="select-control"
-            >
-              <option
-                v-for="url in workspace.repositories"
-                :key="url"
-                :value="url"
-              >
-                {{ parseRepository(url).label }}
-              </option>
-            </select>
+            <RepositoryPicker v-model="repository" :repositories="workspace.repositories" />
             <Button as-child size="icon-sm" variant="ghost"
               ><RouterLink
                 to="/setup"
@@ -256,6 +250,7 @@ watch([details, () => preferences.autoSummarise], ([data, enabled], _, onCleanup
                 ><Plus /></RouterLink
               ></Button
             >
+            <RemoveRepositoryButton :url="repository" />
             <Button
               size="icon-sm"
               variant="ghost"
@@ -267,6 +262,7 @@ watch([details, () => preferences.autoSummarise], ([data, enabled], _, onCleanup
             >
           </div>
         </header>
+        <p v-if="workspace.layoutNotice" class="notice" role="status">{{ workspace.layoutNotice }}</p>
         <p v-if="session.status?.mode === 'signed-out'" class="notice">
           Sign in again to read your saved repositories.
           <RouterLink :to="{ path: '/setup', query: { repository } }"
@@ -325,7 +321,7 @@ watch([details, () => preferences.autoSummarise], ([data, enabled], _, onCleanup
       @pointermove="moveResize"
       @lostpointercapture="drag = undefined"
     />
-    <ResizablePanel id="review-detail" class="detail-panel" :default-size="72">
+    <ResizablePanel id="review-detail" class="detail-panel" :default-size="100 - initialQueueWidth">
       <section
         ref="detailPane"
         tabindex="-1"

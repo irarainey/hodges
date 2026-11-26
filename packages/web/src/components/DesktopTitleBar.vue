@@ -38,7 +38,7 @@ async function act(action: Parameters<DesktopBridge["controlWindow"]>[0]) {
 <template>
   <header class="titlebar">
     <img
-      src="/favicon-96x96.png"
+      src="/favicon-32x32.png"
       alt=""
       width="16"
       height="16"
