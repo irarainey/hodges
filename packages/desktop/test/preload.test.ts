@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { DesktopBridge } from "@workspace/core/contracts";
 import { afterEach, expect, it, vi } from "vitest";
+import { IpcApiClient } from "../../web/src/api/ipc";
 import { channels } from "../src/channels";
 
 const mock = vi.hoisted(() => ({
@@ -46,6 +47,46 @@ it("handles a pre-aborted renderer signal without sending IPC", async () => {
   expect(mock.invoke).not.toHaveBeenCalled();
   expect(mock.send).not.toHaveBeenCalled();
   expect(events.listenerCount(channels.text)).toBe(0);
+});
+
+it("cancels the old file preview and overview without delivering a late result to the new selection", async () => {
+  const api = new IpcApiClient(bridge);
+  const url = "https://github.com/example/project";
+  const old = new AbortController();
+  const replies: ((reply: unknown) => void)[] = [];
+  mock.invoke.mockImplementation(
+    () => new Promise((resolve) => replies.push(resolve)),
+  );
+  const preview = api.getFileChange(url, 7, "old.ts", old.signal);
+  const file = { path: "old.ts", fingerprint: "f".repeat(64) };
+  const overview = api.summarisePull(url, 7, old.signal, file);
+  old.abort();
+  expect(mock.send.mock.calls).toEqual(
+    mock.invoke.mock.calls.map(([, input]) => [channels.cancel, input.id]),
+  );
+  expect(mock.invoke.mock.calls[1]).toEqual([
+    channels.summarisePull,
+    { url, number: 7, file, id: expect.any(String) },
+  ]);
+  const next = api.getFileChange(
+    url,
+    7,
+    "new.ts",
+    new AbortController().signal,
+  );
+  replies[2]({
+    value: {
+      kind: "unavailable",
+      path: "new.ts",
+      reason: "Binary",
+      status: "added",
+    },
+  });
+  await expect(next).resolves.toMatchObject({ path: "new.ts" });
+  replies[0]({ value: "stale diff" });
+  replies[1]({ value: "stale assessment" });
+  await expect(preview).rejects.toMatchObject({ name: "AbortError" });
+  await expect(overview).rejects.toMatchObject({ name: "AbortError" });
 });
 
 it("forwards only this request's text, drops events after cancel, and removes its listener", async () => {

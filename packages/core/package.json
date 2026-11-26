@@ -7,6 +7,9 @@
     "./github-login": "./src/github-login.ts",
     "./copilot": "./src/copilot.ts",
     "./pull-requests": "./src/pull-requests.ts",
+    "./pull-details": "./src/pull-details.ts",
+    "./file-change": "./src/file-change.ts",
+    "./pull-report": "./src/pull-report.ts",
     "./repositories": "./src/repositories.ts",
     "./review-session": "./src/review-session.ts"
   },
@@ -14,6 +17,7 @@
     "smoke": "bun run ./scripts/smoke.ts"
   },
   "dependencies": {
-    "@github/copilot-sdk": "1.0.34"
+    "@github/copilot-sdk": "1.0.34",
+    "diff": "^9.0.0"
   }
 }

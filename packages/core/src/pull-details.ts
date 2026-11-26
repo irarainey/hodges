@@ -1,0 +1,311 @@
+import type { Credentials } from "./contracts";
+import {
+  RepositoryError,
+  type RepositoryGrant,
+  repositoryReader,
+  validatePullNumber,
+} from "./repositories";
+
+interface CommitSummary {
+  id: string;
+  message: string;
+}
+export interface FileSummary {
+  path: string;
+  status: string;
+  previousPath?: string;
+}
+interface DetailList<T> {
+  items: T[];
+  truncated: boolean;
+}
+export interface PullDetails {
+  title: string;
+  description: string;
+  commits: DetailList<CommitSummary>;
+  files: DetailList<FileSummary>;
+}
+
+function invalid(): never {
+  throw new RepositoryError(
+    "The provider returned unexpected pull request details.",
+  );
+}
+function object(value: unknown): Record<string, unknown> {
+  return isRecord(value) ? value : invalid();
+}
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function list(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : invalid();
+}
+function text(value: unknown): string {
+  return typeof value === "string" ? value : invalid();
+}
+
+// Follow page numbers or opaque cursors, never provider-supplied URLs.
+async function collect<T>(
+  load: (cursor: string) => Promise<{ items: T[]; next: string | null }>,
+  match?: (item: T) => boolean,
+): Promise<DetailList<T>> {
+  const items: T[] = [];
+  const visited = new Set<string>();
+  let cursor: string | null = "";
+  while (cursor !== null && visited.size < 30) {
+    if (visited.has(cursor)) return invalid();
+    visited.add(cursor);
+    const page = await load(cursor);
+    if (match) {
+      const found = page.items.find(match);
+      if (found) return { items: [found], truncated: false };
+    } else items.push(...page.items);
+    cursor = page.next;
+  }
+  return { items, truncated: cursor !== null };
+}
+
+async function pullContext(
+  grant: RepositoryGrant,
+  credentials: Credentials,
+  number: number,
+  lifetime?: AbortSignal,
+) {
+  validatePullNumber(number);
+  const { github, get, request, pullsUrl } = repositoryReader(
+    grant,
+    credentials,
+    lifetime,
+  );
+  const root = await pullsUrl();
+  const base = `${root.href}/${number}`;
+  function read(path: string, params: Record<string, string> = {}) {
+    const url = new URL(base + path);
+    if (!github) url.searchParams.set("api-version", "7.1");
+    for (const [key, value] of Object.entries(params))
+      url.searchParams.set(key, value);
+    return get(url);
+  }
+  const pr = object((await read("")).data);
+  if ((github ? pr.number : pr.pullRequestId) !== number) return invalid();
+  if (
+    !github &&
+    text(object(pr.repository).id).toLowerCase() !==
+      root.pathname.split("/").at(-2)?.toLowerCase()
+  )
+    return invalid();
+  return { github, pr, root, read, get, request };
+}
+type PullContext = Awaited<ReturnType<typeof pullContext>>;
+
+function pages<T>(
+  { read }: PullContext,
+  path: string,
+  project: (row: Record<string, unknown>) => T,
+  match?: (item: T) => boolean,
+) {
+  return collect(async (cursor) => {
+    const page = cursor || "1";
+    const { data, headers } = await read(path, { per_page: "100", page });
+    return {
+      items: list(data).map((row) => project(object(row))),
+      next: headers.get("link")?.includes('rel="next"')
+        ? String(Number(page) + 1)
+        : null,
+    };
+  }, match);
+}
+interface ProviderFile {
+  file: FileSummary;
+  row: Record<string, unknown>;
+  before?: unknown;
+  after?: unknown;
+}
+
+async function changedFiles(ctx: PullContext, selected?: string) {
+  const { github, pr, root, read, get } = ctx;
+  const match =
+    selected === undefined
+      ? undefined
+      : (entry: ProviderFile) => entry.file.path === selected;
+  if (github) {
+    return pages<ProviderFile>(
+      ctx,
+      "/files",
+      (row) => ({
+        row: selected === undefined ? {} : row,
+        file: {
+          path: text(row.filename),
+          status: text(row.status),
+          previousPath:
+            typeof row.previous_filename === "string"
+              ? row.previous_filename
+              : undefined,
+        },
+      }),
+      match,
+    );
+  }
+  function fileEntries(rows: unknown[], before: unknown, after: unknown) {
+    const items: ProviderFile[] = [];
+    for (const row of rows) {
+      const change = object(row),
+        item = object(change.item);
+      if (item.isFolder === true || item.gitObjectType === "tree") continue;
+      items.push({
+        row: {},
+        before,
+        after,
+        file: {
+          path: text(item.path),
+          status: text(change.changeType),
+          previousPath:
+            typeof change.originalPath === "string"
+              ? change.originalPath
+              : undefined,
+        },
+      });
+    }
+    return items;
+  }
+  if (pr.supportsIterations === false) {
+    // Older PRs have no iteration history. Compare their source tip to the merge base.
+    const baseVersion = text(object(pr.lastMergeTargetCommit).commitId);
+    const targetVersion = text(object(pr.lastMergeSourceCommit).commitId);
+    return collect(async (cursor) => {
+      const url = new URL("diffs/commits", root);
+      const skip = Number(cursor);
+      url.search = new URLSearchParams({
+        "api-version": "7.1",
+        diffCommonCommit: "true",
+        baseVersionType: "commit",
+        targetVersionType: "commit",
+        baseVersion,
+        targetVersion,
+        $skip: String(skip),
+        $top: "100",
+      }).toString();
+      const data = object((await get(url)).data),
+        changes = list(data.changes);
+      return {
+        items: fileEntries(changes, data.commonCommit, targetVersion),
+        next:
+          data.allChangesIncluded === true ||
+          !changes.length ||
+          (data.allChangesIncluded !== false && changes.length < 100)
+            ? null
+            : String(skip + changes.length),
+      };
+    }, match);
+  }
+  const iterations = list(object((await read("/iterations")).data).value);
+  let latest = 0;
+  let before: unknown, after: unknown;
+  for (const row of iterations) {
+    const iteration = object(row);
+    const id = iteration.id;
+    if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1)
+      return invalid();
+    if (id > latest) {
+      latest = id;
+      before = isRecord(iteration.commonRefCommit)
+        ? iteration.commonRefCommit.commitId
+        : undefined;
+      after = isRecord(iteration.sourceRefCommit)
+        ? iteration.sourceRefCommit.commitId
+        : undefined;
+    }
+  }
+  if (!latest)
+    throw new RepositoryError(
+      "Azure DevOps did not return an iteration for this pull request.",
+    );
+  return collect(async (cursor) => {
+    const data = object(
+      (
+        await read(`/iterations/${latest}/changes`, {
+          $compareTo: "0",
+          $top: "100",
+          $skip: cursor || "0",
+        })
+      ).data,
+    );
+    const items = fileEntries(list(data.changeEntries), before, after);
+    const skip = data.nextSkip;
+    if (
+      skip != null &&
+      (typeof skip !== "number" || !Number.isSafeInteger(skip) || skip < 0)
+    )
+      return invalid();
+    return { items, next: skip ? String(skip) : null };
+  }, match);
+}
+
+export async function selectedFile(
+  grant: RepositoryGrant,
+  credentials: Credentials,
+  number: number,
+  path: unknown,
+  signal: AbortSignal,
+) {
+  if (
+    typeof path !== "string" ||
+    !path.length ||
+    path.length > 4096 ||
+    path.includes("\0")
+  )
+    throw new RepositoryError("Invalid changed file path.");
+  const ctx = await pullContext(grant, credentials, number, signal);
+  const [entry] = (await changedFiles(ctx, path)).items;
+  if (!entry)
+    throw new RepositoryError(
+      "This file is not listed in the selected pull request. Refresh its details.",
+    );
+  return { ctx, entry };
+}
+
+export async function readPullDetails(
+  grant: RepositoryGrant,
+  credentials: Credentials,
+  number: number,
+  lifetime?: AbortSignal,
+): Promise<PullDetails> {
+  const ctx = await pullContext(grant, credentials, number, lifetime);
+  const { github, pr, read } = ctx;
+  const body = github ? pr.body : pr.description;
+  const title = text(pr.title);
+  const description = body == null ? "" : text(body);
+  const [commits, entries] = await Promise.all([
+    github
+      ? pages(ctx, "/commits", (row) => ({
+          id: text(row.sha),
+          message: text(object(row.commit).message),
+        }))
+      : collect(async (cursor) => {
+          const { data, headers } = await read("/commits", {
+            $top: "100",
+            ...(cursor && { continuationToken: cursor }),
+          });
+          const items = list(object(data).value).map((value) => {
+            const row = object(value);
+            return { id: text(row.commitId), message: text(row.comment) };
+          });
+          return { items, next: headers.get("x-ms-continuationtoken") || null };
+        }),
+    changedFiles(ctx),
+  ]);
+  const files = {
+    items: entries.items.map(({ file }) => file),
+    truncated: entries.truncated,
+  };
+  if (github) {
+    if (typeof pr.commits === "number" && pr.commits > commits.items.length)
+      commits.truncated = true;
+    if (
+      typeof pr.changed_files === "number" &&
+      pr.changed_files > files.items.length
+    )
+      files.truncated = true;
+  }
+  return { title, description, commits, files };
+}

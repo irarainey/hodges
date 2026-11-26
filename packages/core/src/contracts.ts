@@ -2,10 +2,13 @@ import type {
   CommentDraft,
   CommentTarget,
   RiskAssessment,
+  RiskLevel,
 } from "./pull-requests";
 
 export { appName, displayName } from "./constants";
 
+import type { FileChange, FilePatch, FileSelection } from "./file-change";
+import type { PullDetails } from "./pull-details";
 import type { PullPage, RepositoryInput } from "./repositories";
 
 export type Credentials =
@@ -31,7 +34,23 @@ export interface AuthProvider {
   write(credentials: Credentials | null): Promise<void>;
 }
 
+export interface PullReport {
+  summary: string;
+  level: RiskLevel | "unrated";
+  rationale: string;
+}
+
 export interface AnalysisEngine {
+  summariseFile(
+    credentials: Credentials,
+    change: FilePatch,
+    signal: AbortSignal,
+  ): Promise<PullReport>;
+  summarisePull(
+    credentials: Credentials,
+    details: PullDetails,
+    signal: AbortSignal,
+  ): Promise<PullReport>;
   draftComment(
     target: CommentTarget,
     assessment: RiskAssessment,
@@ -46,6 +65,19 @@ export interface AnalysisEngine {
 export interface ApiClient {
   connectRepository(input: RepositoryInput): Promise<string>;
   listPullRequests(url: string, page: number): Promise<PullPage>;
+  getPullDetails(url: string, number: number): Promise<PullDetails>;
+  getFileChange(
+    url: string,
+    number: number,
+    path: string,
+    signal: AbortSignal,
+  ): Promise<FileChange>;
+  summarisePull(
+    url: string,
+    number: number,
+    signal: AbortSignal,
+    file?: FileSelection,
+  ): Promise<PullReport>;
   status(): Promise<AuthStatus>;
   startGitHubSignIn(): Promise<GitHubChallenge>;
   checkGitHubSignIn(): Promise<boolean>;
@@ -58,7 +90,23 @@ export interface ApiClient {
 }
 
 // Electron can proxy callbacks across contextBridge, but not AbortSignal.
-export interface DesktopBridge extends Omit<ApiClient, "testConnection"> {
+export interface DesktopBridge
+  extends Omit<
+    ApiClient,
+    "testConnection" | "summarisePull" | "getFileChange"
+  > {
+  getFileChange(
+    url: string,
+    number: number,
+    path: string,
+    registerCancel: (cancel: () => void) => void,
+  ): Promise<FileChange>;
+  summarisePull(
+    url: string,
+    number: number,
+    registerCancel: (cancel: () => void) => void,
+    file?: FileSelection,
+  ): Promise<PullReport>;
   controlWindow(
     action: "minimize" | "toggle-maximize" | "close",
   ): Promise<void>;
