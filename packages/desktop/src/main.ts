@@ -20,6 +20,7 @@ import {
 import {
   PreparedPulls,
   RepositoryLifetimes,
+  readOpenPull,
 } from "@workspace/core/pull-details";
 import { ReviewFormatError } from "@workspace/core/pull-report";
 import {
@@ -41,6 +42,7 @@ import {
 import {
   app,
   BrowserWindow,
+  clipboard,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
   ipcMain,
@@ -262,6 +264,32 @@ function installApi() {
     },
   );
   handleRepository(
+    channels.getOpenPull,
+    "Unable to refresh pull request",
+    async (input) => {
+      if (!input || typeof input !== "object" || !("number" in input))
+        throw new RepositoryError("Invalid pull request number.");
+      const number = validatePullNumber(input.number);
+      const model = validateReviewModel(
+        "model" in input ? input.model : undefined,
+      );
+      const length = validateReviewLength(
+        "length" in input ? input.length : undefined,
+      );
+      const { grant, credentials, signal } = await savedRepository(input);
+      const result = await readOpenPull(
+        grant,
+        credentials,
+        number,
+        signal,
+        (number, stamp) =>
+          reviews.rating(grant.url, number, stamp, model, length),
+      );
+      signal.throwIfAborted();
+      return result;
+    },
+  );
+  handleRepository(
     channels.getPullDetails,
     "Unable to load pull request details",
     async (input) => {
@@ -329,7 +357,7 @@ function installApi() {
   );
   handleRepository(
     channels.summarisePull,
-    "Could not generate a summary and rating. Retry or check your model connection.",
+    "Could not generate a summary and rating. Retry or check your account connection.",
     async (input, event) => {
       if (
         !input ||
@@ -407,6 +435,15 @@ function installApi() {
     githubLogin = await GitHubLogin.start();
     return githubLogin.challenge;
   });
+  handle(
+    channels.copyGitHubUserCode,
+    "Could not copy the sign-in code",
+    async (_, displayedCode) => {
+      if (!githubLogin)
+        throw new GitHubLoginError("No GitHub sign-in in progress.");
+      clipboard.writeText(githubLogin.userCodeForCopy(displayedCode));
+    },
+  );
   handle(channels.checkGitHub, "Could not finish GitHub sign-in", async () => {
     const login = githubLogin;
     if (!login) throw new GitHubLoginError("No GitHub sign-in in progress.");

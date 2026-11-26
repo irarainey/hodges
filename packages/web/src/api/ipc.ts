@@ -38,6 +38,14 @@ export class IpcApiClient implements ApiClient {
   listReviewModels() {
     return this.bridge.listReviewModels();
   }
+  getOpenPull(
+    url: string,
+    number: number,
+    model?: string,
+    length?: ReviewLength,
+  ) {
+    return this.bridge.getOpenPull(url, number, model, length);
+  }
   setReviewConcurrency(value: number) {
     return this.bridge.setReviewConcurrency(value);
   }

@@ -2,6 +2,7 @@ import {
   appName,
   defaultReviewLength,
   type ReviewLength,
+  type ReviewModel,
   reviewConcurrency,
 } from "@workspace/core/contracts";
 import {
@@ -86,6 +87,45 @@ export const usePreferences = defineStore("preferences", () => {
   }
   const error = ref("");
   const session = useSession();
+  const githubConnection = computed(() =>
+    session.status?.mode === "github"
+      ? `github:${session.status.login ?? ""}`
+      : undefined,
+  );
+  const models = ref<ReviewModel[]>([]);
+  const modelsLoading = ref(false);
+  const modelsError = ref("");
+  let catalog: Promise<ReviewModel[]> | undefined;
+  watch(
+    githubConnection,
+    () => {
+      catalog = undefined;
+      models.value = [];
+      modelsLoading.value = false;
+      modelsError.value = "";
+    },
+    { flush: "sync" },
+  );
+  async function loadModels(retry = false) {
+    if (!githubConnection.value || (catalog && !(retry && modelsError.value)))
+      return;
+    const request = api.listReviewModels();
+    catalog = request;
+    modelsLoading.value = true;
+    modelsError.value = "";
+    try {
+      const options = await request;
+      if (catalog === request) models.value = options;
+    } catch (cause) {
+      if (catalog === request)
+        modelsError.value =
+          cause instanceof Error
+            ? cause.message
+            : "Could not load review models.";
+    } finally {
+      if (catalog === request) modelsLoading.value = false;
+    }
+  }
   const modelKey = computed(() => {
     const status = session.status;
     if (status && status.mode !== "signed-out")
@@ -159,6 +199,11 @@ export const usePreferences = defineStore("preferences", () => {
   }
 
   return {
+    githubConnection,
+    models,
+    modelsLoading,
+    modelsError,
+    loadModels,
     autoSummarise,
     setAutoSummarise,
     reviewLength,

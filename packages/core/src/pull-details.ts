@@ -1,5 +1,7 @@
 import type { Credentials } from "./contracts";
 import {
+  type QueueRating,
+  queueItem,
   queueStamp,
   RepositoryError,
   type RepositoryGrant,
@@ -103,6 +105,24 @@ async function pullContext(
   return { github, pr, root, read, get, request };
 }
 type PullContext = Awaited<ReturnType<typeof pullContext>>;
+
+export async function readOpenPull(
+  grant: RepositoryGrant,
+  credentials: Credentials,
+  number: number,
+  signal: AbortSignal,
+  rating: QueueRating,
+) {
+  const { pr, github } = await pullContext(grant, credentials, number, signal);
+  signal.throwIfAborted();
+  const state = github ? pr.state : pr.status;
+  if (
+    github ? state === "closed" : state === "completed" || state === "abandoned"
+  )
+    return null;
+  if (state !== (github ? "open" : "active")) return invalid();
+  return queueItem(pr, github, rating);
+}
 
 function pages<T>(
   { read }: PullContext,

@@ -6,7 +6,7 @@ import type {
   ReviewResult,
 } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
-import type { PullPage } from "@workspace/core/repositories";
+import type { PullPage, PullSummary } from "@workspace/core/repositories";
 import { contextBridge, ipcRenderer } from "electron";
 import { channels, type RepositoryReply } from "./channels";
 
@@ -17,6 +17,7 @@ async function repositoryRequest<T>(
     | typeof channels.connectRepository
     | typeof channels.removeRepository
     | typeof channels.listPullRequests
+    | typeof channels.getOpenPull
     | typeof channels.getPullDetails
     | typeof channels.getFileChange
     | typeof channels.summarisePull,
@@ -71,6 +72,13 @@ const bridge: DesktopBridge = {
       model,
       length,
     }),
+  getOpenPull: (url, number, model, length) =>
+    repositoryRequest<PullSummary | null>(channels.getOpenPull, {
+      url,
+      number,
+      model,
+      length,
+    }),
   getFileChange: (url, number, path, register) =>
     cancellable(register, (id) =>
       repositoryRequest<FileChange>(channels.getFileChange, {
@@ -115,6 +123,8 @@ const bridge: DesktopBridge = {
   status: () => ipcRenderer.invoke(channels.status),
   signIn: (credentials) => ipcRenderer.invoke(channels.signIn, credentials),
   startGitHubSignIn: () => ipcRenderer.invoke(channels.startGitHub),
+  copyGitHubUserCode: (displayedCode) =>
+    ipcRenderer.invoke(channels.copyGitHubUserCode, displayedCode),
   checkGitHubSignIn: () => ipcRenderer.invoke(channels.checkGitHub),
   signOut: () => ipcRenderer.invoke(channels.signOut),
   async testConnection(onText, registerCancel) {

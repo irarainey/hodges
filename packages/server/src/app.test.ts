@@ -91,7 +91,9 @@ describe("GitHub device sign-in", () => {
       expect(await start.json()).toEqual({
         userCode: "TEST-CODE",
         intervalSeconds: 5,
+        expiresInSeconds: 900,
       });
+      expect(start.headers.get("Cache-Control")).toBe("no-store");
       expect(github.mock.calls[0]?.[1]?.body?.toString()).toBe(
         `client_id=${expected}`,
       );

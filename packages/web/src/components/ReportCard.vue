@@ -1,16 +1,15 @@
 <script setup lang="ts">
-import { ChevronDown, RefreshCw } from "@lucide/vue";
+import { ChevronDown } from "@lucide/vue";
 import type { PullReport } from "@workspace/core/contracts";
-import { computed, ref } from "vue";
+import { ref } from "vue";
 import { Button } from "@/components/ui/button";
 import MarkdownText from "./MarkdownText";
 import ReviewProgress from "./ReviewProgress.vue";
 import RiskPill from "./RiskPill.vue";
 
-const props = defineProps<{ file?: boolean; report?: PullReport; busy?: boolean; waiting?: boolean; preparing?: boolean; error?: string; cancelLabel?: string }>();
+defineProps<{ file?: boolean; report?: PullReport; busy?: boolean; waiting?: boolean; preparing?: boolean; error?: string; cancelLabel?: string }>();
 defineEmits<{ summarise: []; cancel: [] }>();
 const expanded = ref(true);
-const refreshLabel = computed(() => props.file ? "Regenerate file review" : "Regenerate PR review");
 </script>
 
 <template>
@@ -27,8 +26,8 @@ const refreshLabel = computed(() => props.file ? "Regenerate file review" : "Reg
         <ReviewProgress :queued="waiting" :preparing="preparing" />
         <Button size="sm" variant="ghost" @click="$emit('cancel')">{{ cancelLabel ?? "Cancel" }}</Button>
       </template>
-      <Button v-else-if="report" size="icon-sm" variant="ghost" class="summary-action" :aria-label="refreshLabel" :title="refreshLabel" @click="$emit('summarise')">
-        <RefreshCw />
+      <Button v-else-if="report" size="sm" variant="outline" class="summary-action" @click="$emit('summarise')">
+        Regenerate Review
       </Button>
       <Button v-else size="sm" variant="outline" class="summary-action" @click="$emit('summarise')">
         {{ error ? "Retry summary" : file ? "Summarise file" : "Summarise PR" }}

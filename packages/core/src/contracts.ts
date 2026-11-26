@@ -10,7 +10,7 @@ export { appName, displayName } from "./constants";
 import type { FileChange, FilePatch, FileSelection } from "./file-change";
 import type { PullDetails } from "./pull-details";
 import type { PullEvidence } from "./pull-synthesis";
-import type { PullPage, RepositoryInput } from "./repositories";
+import type { PullPage, PullSummary, RepositoryInput } from "./repositories";
 
 export type Credentials =
   | { mode: "github"; token: string }
@@ -31,7 +31,11 @@ export type AuthStatus = {
 };
 
 export const githubDeviceUrl = "https://github.com/login/device";
-export type GitHubChallenge = { userCode: string; intervalSeconds: number };
+export type GitHubChallenge = {
+  userCode: string;
+  intervalSeconds: number;
+  expiresInSeconds: number;
+};
 
 export interface AuthProvider {
   read(): Promise<Credentials | null>;
@@ -158,6 +162,12 @@ export interface ApiClient {
     model?: string,
     length?: ReviewLength,
   ): Promise<PullPage>;
+  getOpenPull(
+    url: string,
+    number: number,
+    model?: string,
+    length?: ReviewLength,
+  ): Promise<PullSummary | null>;
   getPullDetails(
     url: string,
     number: number,
@@ -216,6 +226,7 @@ export interface DesktopBridge
   controlWindow(
     action: "minimize" | "toggle-maximize" | "close" | "quit",
   ): Promise<void>;
+  copyGitHubUserCode(displayedCode: string): Promise<void>;
   testConnection(
     onText: (text: string) => void,
     registerCancel: (cancel: () => void) => void,

@@ -16,9 +16,9 @@ import {
 import { useMediaQuery } from "@vueuse/core";
 import type { ReviewedPullDetails } from "@workspace/core/contracts";
 import {
-  type PullPage,
   type PullSummary,
   parseRepository,
+  pullPageSize,
   pullRequestUrl,
 } from "@workspace/core/repositories";
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, toRef, watch } from "vue";
@@ -40,6 +40,7 @@ import ReportCard from "../components/ReportCard.vue";
 import RepositoryPicker from "../components/RepositoryPicker.vue";
 import ReviewProgress from "../components/ReviewProgress.vue";
 import { createFileReviews } from "../review/file-reviews";
+import { createPullQueue } from "../review/pull-queue";
 import { createPullReviews } from "../review/pull-reviews";
 import { usePreferences } from "../stores/preferences";
 import { useSession } from "../stores/session";
@@ -55,8 +56,12 @@ watch(() => workspace.repositories, (urls) => {
   if (urls.length && !urls.includes(repository.value)) repository.value = urls[0];
 });
 const page = ref(1);
-const refresh = ref(0);
-const result = ref<PullPage>();
+const pullQueue = shallowRef<ReturnType<typeof createPullQueue>>();
+const items = computed(() => pullQueue.value?.items.value ?? []);
+const pageCount = computed(() => Math.max(1, Math.ceil(items.value.length / pullPageSize)));
+const pageItems = computed(() => items.value.slice((page.value - 1) * pullPageSize, page.value * pullPageSize));
+const refreshing = computed(() => pullQueue.value?.busy.value);
+const queueError = computed(() => pullQueue.value?.error.value);
 const selected = toRef(workspace, "selectedPull");
 onBeforeUnmount(() => { selected.value = undefined; });
 const detailPane = ref<HTMLElement>();
@@ -88,14 +93,20 @@ async function returnToQueue() {
   row?.focus();
 }
 function openPull(pr: PullSummary) {
+  refreshedPull = undefined;
   if (selected.value?.number === pr.number) retryDetails.value++;
   selected.value = pr;
   showQueue.value = false;
   if (narrow.value) requestAnimationFrame(() => detailPane.value?.focus());
 }
-const loading = ref(false);
-const error = ref("");
-const details = ref<ReviewedPullDetails>();
+function goToPage(index: number) {
+  page.value = index;
+  selected.value = undefined;
+  showQueue.value = true;
+}
+let refreshedPull: PullSummary | undefined;
+let skipAutoOnce: ReviewedPullDetails | undefined;
+const details = shallowRef<ReviewedPullDetails>();
 const fileReviews = shallowRef<ReturnType<typeof createFileReviews>>();
 const selectedFile = ref<string>();
 const refreshSynthesis = ref(0);
@@ -155,51 +166,27 @@ watch([repository, () => preferences.reviewModel, () => preferences.reviewLength
 const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
 const fileActivity = computed(() => fileReviews.value?.activity.value);
 const awaitingFileResults = computed(() => selectedReview.value?.phase === "files");
-watch(
-  repository,
-  () => {
-    page.value = 1;
-  },
-  { flush: "sync" },
-);
-watch(
-  [repository, page, refresh, account, pullReviews],
-  async ([url, index, reload, identity, reviews], [oldUrl, oldPage, oldReload, oldIdentity], onCleanup) => {
-    let current = true;
-    onCleanup(() => {
-      current = false;
-    });
-    result.value = undefined;
-    if (url !== oldUrl || index !== oldPage || reload !== oldReload || identity !== oldIdentity) {
-      selected.value = undefined;
-      showQueue.value = true;
-    }
-    reviews?.loadPage();
-    error.value = "";
-    loading.value = session.status?.mode !== "signed-out";
-    if (!loading.value || !reviews) return;
-    try {
-      const data = await api.listPullRequests(url, index, preferences.reviewModel, preferences.reviewLength);
-      if (current) {
-        for (const pr of data.items) {
-          if (!reviews.states.has(pr.number)) reviews.update(pr.number, { level: pr.reviewLevel });
-        }
-        result.value = data;
-      }
-    } catch (cause) {
-      if (current)
-        error.value =
-          cause instanceof Error
-            ? cause.message
-            : "Could not load pull requests.";
-    } finally {
-      if (current) loading.value = false;
-    }
-  },
-  { immediate: true },
-);
+watch([repository, account, pullReviews], ([url, identity, reviews], [oldUrl, oldIdentity], onCleanup) => {
+  if (url !== oldUrl || identity !== oldIdentity) goToPage(1);
+  pullQueue.value = undefined;
+  if (!reviews || !session.status || session.status.mode === "signed-out") return;
+  const list = createPullQueue(api, url, preferences.reviewModel, preferences.reviewLength, (number, pr) => {
+    reviews.cancel(number);
+    reviews.states.delete(number);
+    if (selected.value?.number !== number) return;
+    selected.value = pr;
+    refreshedPull = selected.value;
+    if (!pr) showQueue.value = true;
+  });
+  pullQueue.value = list;
+  onCleanup(list.dispose);
+  void list.refresh();
+}, { immediate: true });
+watch(pageCount, count => { if (page.value > count) page.value = count; });
 watch([repository, selected, retryDetails, pullReviews], async ([url, pr, retry, reviews], [oldUrl, oldPr, oldRetry], onCleanup) => {
-  if (url !== oldUrl || pr !== oldPr || retry !== oldRetry) {
+  const metadataOnly = !!pr && pr === refreshedPull;
+  refreshedPull = undefined;
+  if (url !== oldUrl || pr?.number !== oldPr?.number || retry !== oldRetry) {
     tab.value = "overview";
     detailPane.value?.scrollTo(0, 0);
   }
@@ -215,6 +202,7 @@ watch([repository, selected, retryDetails, pullReviews], async ([url, pr, retry,
     const data = await api.getPullDetails(url, pr.number, preferences.reviewModel, preferences.reviewLength);
     if (current) {
       details.value = data;
+      skipAutoOnce = metadataOnly ? data : undefined;
       if (reviews.states.get(pr.number)?.report === previous) {
         const report = data.cached?.pull;
         reviews.update(pr.number, { report, level: report?.level });
@@ -231,6 +219,10 @@ watch([repository, selected, retryDetails, pullReviews], async ([url, pr, retry,
   }
 });
 watch([details, () => preferences.autoSummarise, refreshSynthesis], ([data, enabled], _, onCleanup) => {
+  if (data && data === skipAutoOnce) {
+    skipAutoOnce = undefined;
+    return;
+  }
   const number = selected.value?.number;
   const reviews = pullReviews.value;
   if (!data || !enabled || number === undefined || !reviews) return;
@@ -275,11 +267,11 @@ watch([details, () => preferences.autoSummarise, refreshSynthesis], ([data, enab
             <Button
               size="icon-sm"
               variant="ghost"
-              aria-label="Refresh pull requests"
-              title="Refresh pull requests"
-              :disabled="loading || session.status?.mode === 'signed-out'"
-              @click="refresh++"
-              ><RefreshCw :class="{ 'animate-spin': loading }" /></Button
+              aria-label="Refresh all pull requests"
+              title="Check all open PRs for changes"
+              :disabled="!pullQueue || refreshing !== undefined"
+              @click="pullQueue?.refresh()"
+              ><RefreshCw :class="{ 'motion-safe:animate-spin': refreshing === 'all' }" /></Button
             >
           </div>
         </header>
@@ -291,32 +283,34 @@ watch([details, () => preferences.autoSummarise, refreshSynthesis], ([data, enab
           >
         </p>
         <template v-else>
-          <p v-if="loading" class="notice" role="status">
-            Loading open pull requests…
+          <p v-if="refreshing === 'all'" class="notice" role="status">
+            Checking open pull requests…
           </p>
-          <div v-else-if="error" class="notice" role="alert">
-            {{ error }}
+          <p v-else-if="pullQueue?.notice.value" class="notice" role="status">{{ pullQueue.notice.value }}</p>
+          <div v-if="queueError" class="notice" role="alert">
+            {{ queueError }}
             <RouterLink :to="{ path: '/setup', query: { repository } }"
               >Reconnect repository</RouterLink
             >
           </div>
-          <template v-else-if="result">
-            <p v-if="!result.items.length" class="notice">
-              No open pull requests on this page.
+          <template v-if="pullQueue">
+            <p v-if="!pageItems.length && !queueError && refreshing === undefined" class="notice">
+              No open pull requests.
             </p>
-            <ul v-else class="pull-list">
-              <PullQueueRow v-for="pr in result.items" :key="pr.number" :pr="pr"
-                :selected="selected?.number === pr.number" :state="pullReviews?.states.get(pr.number)"
+            <ul v-if="pageItems.length" class="pull-list">
+              <PullQueueRow v-for="pr in pageItems" :key="pr.number" :pr="pr"
+                :selected="selected?.number === pr.number" :state="pullReviews?.states.get(pr.number) ?? { level: pr.reviewLevel }"
+                :change="pullQueue.badges.value.get(pr.number)" :refreshing="refreshing === pr.number" :refresh-disabled="refreshing !== undefined"
                 :file-activity="selected?.number === pr.number ? fileActivity : undefined"
-                @open="openPull(pr)" @review="pullReviews?.review(pr.number)" @cancel="pullReviews?.cancel(pr.number)" />
+                @open="openPull(pr)" @refresh="pullQueue.refresh(pr.number)" @review="pullReviews?.review(pr.number)" @cancel="pullReviews?.cancel(pr.number)" />
             </ul>
-            <div v-if="result.more || page > 1" class="pagination">
+            <div v-if="pageCount > 1" class="pagination">
               <Button
                 variant="ghost"
                 size="icon-sm"
                 aria-label="Previous page"
                 :disabled="page === 1"
-                @click="page--"
+                @click="goToPage(page - 1)"
                 ><ChevronLeft /></Button
               >
               <span>Page {{ page }}</span>
@@ -324,8 +318,8 @@ watch([details, () => preferences.autoSummarise, refreshSynthesis], ([data, enab
                 variant="ghost"
                 size="icon-sm"
                 aria-label="Next page"
-                :disabled="!result.more"
-                @click="page++"
+                :disabled="page >= pageCount"
+                @click="goToPage(page + 1)"
                 ><ChevronRight /></Button
               >
             </div>

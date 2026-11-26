@@ -11,7 +11,11 @@ import type {
   ReviewResult,
 } from "@workspace/core/contracts";
 import type { FileChange, FileSelection } from "@workspace/core/file-change";
-import type { PullPage, RepositoryInput } from "@workspace/core/repositories";
+import type {
+  PullPage,
+  PullSummary,
+  RepositoryInput,
+} from "@workspace/core/repositories";
 import { readConnectionStream, readReviewStream } from "./stream";
 
 class HttpError extends Error {
@@ -86,6 +90,20 @@ export class HttpApiClient implements ApiClient {
     return (
       await this.request(
         `repositories?${new URLSearchParams({ url, pull: String(number), ...(model && { model }), ...(length && { length }) })}`,
+        { cache: "no-store" },
+      )
+    ).json();
+  }
+
+  async getOpenPull(
+    url: string,
+    number: number,
+    model?: string,
+    length?: ReviewLength,
+  ): Promise<PullSummary | null> {
+    return (
+      await this.request(
+        `repositories?${new URLSearchParams({ url, pull: String(number), view: "status", ...(model && { model }), ...(length && { length }) })}`,
         { cache: "no-store" },
       )
     ).json();

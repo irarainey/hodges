@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { useEventListener } from "@vueuse/core";
-import { type ReviewModel, reviewBudget, reviewConcurrency, reviewLengths } from "@workspace/core/contracts";
+import { reviewBudget, reviewConcurrency, reviewLengths } from "@workspace/core/contracts";
 import { computed, nextTick, ref, watch } from "vue";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useApiClient } from "../api/injection";
 import { usePreferences } from "../stores/preferences";
 import { useSession } from "../stores/session";
 import LinkedAccounts from "./LinkedAccounts.vue";
+import ReviewModelPicker from "./ReviewModelPicker.vue";
 
 type Theme = "light" | "dark";
 const props = defineProps<{
@@ -19,7 +18,6 @@ const props = defineProps<{
 const dialog = ref<HTMLDialogElement>();
 const preferences = usePreferences();
 const session = useSession();
-const api = useApiClient();
 const showing = ref(false);
 const tab = ref("general");
 const draftAuto = ref(false);
@@ -37,41 +35,9 @@ const autoChanged = computed(() => draftAuto.value !== preferences.autoSummarise
 const limitChanged = computed(() => draftLimit.value !== preferences.concurrentReviews);
 const lengthChanged = computed(() => draftLength.value !== preferences.reviewLength || !!preferences.lengthError);
 const hasChanges = computed(() => modelChanged.value || autoChanged.value || limitChanged.value || lengthChanged.value || draftTheme.value !== props.theme);
-const models = ref<ReviewModel[]>([]);
-const loading = ref(false);
-const loadError = ref("");
-const retry = ref(0);
-const connection = computed(() => {
-  const status = session.status;
-  return status?.mode === "github" ? `github:${status.login ?? ""}` : status?.provider ?? status?.mode;
-});
-let catalog: Promise<ReviewModel[]> | undefined;
-watch(connection, () => {
-  catalog = undefined;
-  models.value = [];
+watch([() => preferences.githubConnection, () => session.status?.provider, () => session.status?.mode], () => {
   draftModel.value = preferences.reviewModel ?? "";
 });
-watch([showing, tab, connection, retry], async ([open, section], _, onCleanup) => {
-  let current = true;
-  onCleanup(() => { current = false; });
-  loadError.value = "";
-  loading.value = false;
-  if (!open || section !== "model" || session.status?.mode !== "github") return;
-  loading.value = true;
-  try {
-    catalog ??= api.listReviewModels();
-    const options = await catalog;
-    if (current) models.value = options;
-  } catch (cause) {
-    if (current) loadError.value = cause instanceof Error ? cause.message : "Could not load review models.";
-  } finally {
-    if (current) loading.value = false;
-  }
-});
-function retryModels() {
-  catalog = undefined;
-  retry.value++;
-}
 async function open(section: "general" | "model" | "accounts" = "general") {
   draftAuto.value = preferences.autoSummarise;
   draftLimit.value = preferences.concurrentReviews;
@@ -114,7 +80,7 @@ async function save() {
 useEventListener(window, "pagehide", () => {
   if (dialog.value?.open && modelChanged.value) preferences.setReviewModel(draftModel.value);
 });
-defineExpose({ open });
+defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.value?.open });
 </script>
 
 <template>
@@ -158,23 +124,9 @@ defineExpose({ open });
         </TabsContent>
         <TabsContent as="form" value="model" class="preferences-panel" @submit.prevent="save">
           <h3 class="eyebrow">Review model</h3>
-          <template v-if="session.status && signedIn">
-            <label for="review-model">{{ session.status.mode === "github" ? "Copilot model" : "Model or deployment ID" }}</label>
-            <select v-if="session.status.mode === 'github'" id="review-model" v-model="draftModel" class="select-control" aria-describedby="review-model-help">
-              <option value="">Copilot default</option>
-              <option v-if="draftModel && !models.some(model => model.id === draftModel)" :value="draftModel">{{ draftModel }} ({{ loading || loadError ? "saved" : "not in the current model list" }})</option>
-              <option v-for="model in models" :key="model.id" :value="model.id">{{ model.name }}</option>
-            </select>
-            <Input v-else id="review-model" v-model="draftModel" maxlength="200" autocomplete="off" :placeholder="session.status.model" aria-describedby="review-model-help" />
-            <p id="review-model-help" class="muted">
-              <template v-if="session.status.mode === 'byok'">Leave blank to use {{ session.status.model }} from Setup. </template>
-              Reviews are cached separately for each model. With automatic summaries on, saving a new model reviews the open PR with it.
-            </p>
-            <p v-if="loading" role="status" class="muted">Loading available models…</p>
-            <p v-else-if="loadError" role="alert" class="notice">{{ loadError }} <Button type="button" size="sm" variant="ghost" @click="retryModels">Retry</Button></p>
-            <p v-else-if="session.status.mode === 'github' && !models.length" class="muted">No additional models are available for this account.</p>
-            <p v-if="preferences.modelError" role="alert" class="notice">{{ preferences.modelError }}</p>
-          </template>
+          <ReviewModelPicker v-if="signedIn" id="review-model" v-model="draftModel" :active="showing && tab === 'model'">
+            Reviews are cached separately for each model. With automatic summaries on, saving a new model reviews the open PR with it.
+          </ReviewModelPicker>
           <p v-else class="muted">Sign in to choose a review model.</p>
         </TabsContent>
         <TabsContent value="accounts" class="preferences-panel">

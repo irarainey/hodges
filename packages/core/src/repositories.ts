@@ -39,8 +39,11 @@ export interface PullSummary {
   author: string;
   source: string;
   target: string;
+  headCommit?: string;
+  version?: string;
   reviewLevel?: PullReport["level"];
 }
+export const pullPageSize = 30;
 export interface PullPage {
   items: PullSummary[];
   more: boolean;
@@ -230,7 +233,16 @@ export function queueStamp(row: unknown, github: boolean): string | undefined {
   ]);
 }
 
-function summary(row: unknown, github: boolean): PullSummary {
+export type QueueRating = (
+  number: number,
+  stamp?: string,
+) => PullReport["level"] | undefined;
+
+export async function queueItem(
+  row: unknown,
+  github: boolean,
+  rating?: QueueRating,
+): Promise<PullSummary> {
   const malformed = () =>
     new RepositoryError(
       "The provider returned an unexpected pull request response.",
@@ -256,12 +268,34 @@ function summary(row: unknown, github: boolean): PullSummary {
     typeof target !== "string"
   )
     throw malformed();
+  const head = field(
+    field(row, github ? "head" : "lastMergeSourceCommit"),
+    github ? "sha" : "commitId",
+  );
+  const stamp = queueStamp(row, github);
+  const reviewLevel = rating?.(number, stamp);
+  // The stamp contains PR text. Send a compact comparison key, not the description.
+  const version =
+    stamp &&
+    btoa(
+      String.fromCharCode(
+        ...new Uint8Array(
+          await crypto.subtle.digest(
+            "SHA-256",
+            new TextEncoder().encode(stamp),
+          ),
+        ),
+      ),
+    );
   return {
     number,
     title,
     author: typeof author === "string" ? author : "Unknown author",
     source: source.replace(/^refs\/heads\//, ""),
     target: target.replace(/^refs\/heads\//, ""),
+    ...(typeof head === "string" && head && { headCommit: head }),
+    ...(version && { version }),
+    ...(reviewLevel && { reviewLevel }),
   };
 }
 
@@ -370,7 +404,7 @@ export async function readPullPage(
   credentials: Credentials,
   page: number,
   lifetime?: AbortSignal,
-  rating?: (number: number, stamp?: string) => PullReport["level"] | undefined,
+  rating?: QueueRating,
 ): Promise<PullPage> {
   validatePage(page);
   const { github, get, pullsUrl } = repositoryReader(
@@ -378,7 +412,7 @@ export async function readPullPage(
     credentials,
     lifetime,
   );
-  const size = 30;
+  const size = pullPageSize;
   const endpoint = await pullsUrl();
   if (github) {
     endpoint.search = new URLSearchParams({
@@ -405,12 +439,9 @@ export async function readPullPage(
       "The provider did not return a pull request list.",
     );
   return {
-    items: rows.slice(0, size).map((row) => {
-      const item = summary(row, github);
-      const level = rating?.(item.number, queueStamp(row, github));
-      if (level) item.reviewLevel = level;
-      return item;
-    }),
+    items: await Promise.all(
+      rows.slice(0, size).map((row) => queueItem(row, github, rating)),
+    ),
     more: github
       ? (responseHeaders.get("link") ?? "").includes('rel="next"')
       : rows.length > size,

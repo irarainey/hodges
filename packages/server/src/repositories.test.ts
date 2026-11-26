@@ -998,6 +998,65 @@ it.each([
   },
 );
 
+it.each([github, azure])(
+  "refreshes one granted PR using only provider metadata: %s",
+  async (url) => {
+    const api = app(),
+      cookie = await login(api);
+    const id = "00000000-0000-0000-0000-000000000001";
+    let head = "old",
+      closed = false;
+    const provider = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (address) => {
+        const path = new URL(String(address)).pathname;
+        if (path.endsWith("/Changes")) return Response.json({ id });
+        const row =
+          url === github
+            ? {
+                number: 7,
+                title: "Fixture",
+                head: { ref: "topic", sha: head },
+                base: { ref: "main", sha: "base" },
+                state: closed ? "closed" : "open",
+              }
+            : {
+                pullRequestId: 7,
+                title: "Fixture",
+                sourceRefName: "refs/heads/topic",
+                targetRefName: "refs/heads/main",
+                lastMergeSourceCommit: { commitId: head },
+                repository: { id },
+                status: closed ? "completed" : "active",
+              };
+        if (path.endsWith("/7")) return Response.json(row);
+        if (!/\/(pulls|pullrequests)$/.test(path))
+          throw Error("Unexpected source read");
+        return Response.json(url === github ? [row] : { value: [row] });
+      });
+    const check = () =>
+      api.request(
+        `/api/repositories?${new URLSearchParams({ url, pull: "7", view: "status" })}`,
+        { headers: { Cookie: cookie } },
+      );
+    expect((await check()).status).toBe(403);
+    expect(provider).not.toHaveBeenCalled();
+    expect(
+      (await connect(api, cookie, { url, auth: "token", token: "fixture" })).ok,
+    ).toBe(true);
+    const listed = (await (await queue(api, cookie, url)).json()).items[0];
+    provider.mockClear();
+    expect(await (await check()).json()).toEqual(listed);
+    expect(provider).toHaveBeenCalledTimes(url === github ? 1 : 2);
+    head = "new";
+    const fresh = await (await check()).json();
+    expect(fresh.headCommit).toBe("new");
+    expect(fresh.version).not.toBe(listed.version);
+    closed = true;
+    expect(await (await check()).json()).toBeNull();
+  },
+);
+
 it("verifies a GitHub connection with the session's token and returns only open PR summaries", async () => {
   const api = app(),
     cookie = await login(api);

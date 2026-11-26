@@ -14,6 +14,7 @@ import {
   GitHubLogin,
   GitHubLoginError,
 } from "@workspace/core/github-login";
+import { readOpenPull } from "@workspace/core/pull-details";
 import { ReviewFormatError } from "@workspace/core/pull-report";
 import {
   parseRepository,
@@ -198,6 +199,19 @@ export function createApp(
       }
       const model = validateReviewModel(c.req.query("model"));
       const length = validateReviewLength(c.req.query("length"));
+      const rating = (number: number, stamp?: string) =>
+        session.reviews.rating(url, number, stamp, model, length);
+      if (c.req.query("view") === "status") {
+        const result = await readOpenPull(
+          grant,
+          credentials,
+          Number(number),
+          signal,
+          rating,
+        );
+        signal.throwIfAborted();
+        return c.json(result);
+      }
       if (number !== undefined) {
         const pull = Number(number);
         const { details, snapshot } = await session.prepared.open(
@@ -217,8 +231,7 @@ export function createApp(
         credentials,
         validatePage(Number(c.req.query("page"))),
         signal,
-        (number, stamp) =>
-          session.reviews.rating(url, number, stamp, model, length),
+        rating,
       );
       signal.throwIfAborted();
       return c.json(result);
@@ -258,7 +271,7 @@ export function createApp(
         message:
           error instanceof ReviewFormatError
             ? error.message
-            : "Could not generate a summary and rating. Retry or check your model connection.",
+            : "Could not generate a summary and rating. Retry or check your account connection.",
         status: 502 as const,
       };
     }
@@ -353,6 +366,7 @@ export function createApp(
     try {
       const login = await GitHubLogin.start();
       replaceSession(c, null, login);
+      c.header("Cache-Control", "no-store");
       return c.json(login.challenge);
     } catch (error) {
       return loginError(c, error);

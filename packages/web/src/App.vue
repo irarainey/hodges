@@ -22,16 +22,24 @@ const caption = computed(() => workspace.selectedPull?.title ? `${displayName} â
 watchEffect(() => { document.title = caption.value; });
 const route = useRoute();
 const router = useRouter();
+watch(() => session.status?.mode, (mode, previous) => {
+  if (mode === "signed-out" && (previous === "github" || previous === "byok")) {
+    if (route.path === "/setup" && !preferences.value?.isOpen()) return;
+    preferences.value?.close();
+    void router.replace("/");
+  }
+});
 watch([preferences, () => route.query.preferences], ([dialog, section]) => {
   if (!dialog || section !== "accounts") return;
   void dialog.open("accounts");
   void router.replace({ path: route.path, query: { ...route.query, preferences: undefined } });
 });
 const homeLayout = computed(() => {
-  if (route.path !== "/") return;
-  if (workspace.repositories.length) return "workspace-shell";
+  if (route.path !== "/" || !session.status || workspace.error) return;
   if (session.status?.mode === "signed-out") return "welcome-shell";
+  if (workspace.repositories.length) return "workspace-shell";
 });
+const inWorkspace = computed(() => homeLayout.value === "workspace-shell");
 const themeKey = `${appName}.theme`;
 const theme = ref<"light" | "dark">("dark");
 const themeNotice = ref("");
@@ -72,6 +80,7 @@ onMounted(() => {
   <DesktopTitleBar
     v-if="desktop"
     :caption="caption"
+    :show-menus="inWorkspace"
     :control-window="desktop.controlWindow"
     @preferences="preferences?.open()"
     @about="about?.showModal()"
@@ -86,7 +95,7 @@ onMounted(() => {
       }}</RouterLink
     >
     <span class="shell-context">Code review</span>
-    <nav class="bar-tools" aria-label="Application">
+    <nav v-if="inWorkspace" class="bar-tools" aria-label="Application">
       <Button
         type="button"
         size="icon-sm"

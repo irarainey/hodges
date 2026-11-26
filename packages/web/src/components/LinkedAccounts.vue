@@ -52,7 +52,7 @@ onBeforeUnmount(() => controller?.abort());
 </script>
 
 <template>
-  <h3 class="eyebrow">Model connection</h3>
+  <h3 class="eyebrow">Account connection</h3>
   <template v-if="session.status">
     <div class="settings-heading">
       <strong>{{ session.status.mode === "github" ? "GitHub Copilot" : session.status.provider ?? "Copilot or API key" }}</strong>
