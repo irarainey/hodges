@@ -269,6 +269,7 @@ export function repositoryReader(
   grant: RepositoryGrant,
   credentials: Credentials,
   lifetime?: AbortSignal,
+  onRequest?: () => void,
 ) {
   const repo = parseRepository(grant.url);
   const github = repo.provider === "github";
@@ -288,6 +289,7 @@ export function repositoryReader(
     "User-Agent": "Hodges",
   };
   async function request(endpoint: URL) {
+    onRequest?.();
     const timeout = AbortSignal.timeout(15000);
     const init = {
       method: "GET",

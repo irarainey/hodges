@@ -119,7 +119,11 @@ watch(details, (data, _, onCleanup) => {
     },
     preferences.reviewModel,
     preferences.reviewLength,
+    () => ({ concurrency: preferences.concurrentReviews }),
   );
+  for (const event of pullReviews.value?.states.get(selected.value.number)?.files?.values() ?? []) {
+    if (event.kind === "file-done" && event.revision === data.revision) reviews.completed.set(event.file.path, event.file);
+  }
   fileReviews.value = reviews;
   onCleanup(reviews.dispose);
 });
@@ -132,29 +136,25 @@ watch([repository, () => preferences.reviewModel, () => preferences.reviewLength
     session.reviewModel = result.model;
     if (selected.value?.number !== number || details.value?.revision !== result.revision) return;
     for (const file of result.fileReviews ?? []) fileReviews.value?.completed.set(file.path, file);
-  }, async (number, signal) => {
-    const data = details.value;
-    const files = fileReviews.value;
-    if (selected.value?.number !== number || !data?.revision || !files) return;
-    const paths = data.files.items.map(file => file.path);
-    await files.scan(paths, signal, () => selectedFile.value);
-    signal.throwIfAborted();
-    if (fileReviews.value === files) {
-      const missing = paths.find(path => !files.completed.has(path) && files.states.get(path)?.kind !== "unavailable");
-      if (missing) throw new Error(`No completed review for ${missing}. Retry the file or PR review.`);
-    }
-  }, length);
+  }, length, number => ({
+    concurrency: preferences.concurrentReviews,
+    snapshot: selected.value?.number === number ? details.value?.snapshot : undefined,
+  }), (number, event) => {
+    if (selected.value?.number !== number || details.value?.revision !== event.revision) return;
+    if (event.kind === "file-done") {
+      fileReviews.value?.completed.set(event.file.path, event.file);
+      fileReviews.value?.states.delete(event.file.path);
+    } else if (event.kind === "file-error")
+      fileReviews.value?.states.set(event.path, {kind:"error", message:event.message});
+    else if (event.kind === "file-unavailable")
+      fileReviews.value?.states.set(event.path, {kind:"unavailable"});
+  });
   pullReviews.value = reviews;
   onCleanup(reviews.dispose);
 }, { immediate: true });
 const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
 const fileActivity = computed(() => fileReviews.value?.activity.value);
-// A review started from the queue can return file results together, without per-file events.
-const awaitingFileResults = computed(() => {
-  const files = fileReviews.value;
-  return selectedReview.value?.phase === "running" && files &&
-    details.value?.files.items.some(({ path }) => !files.completed.has(path) && files.states.get(path)?.kind !== "unavailable");
-});
+const awaitingFileResults = computed(() => selectedReview.value?.phase === "files");
 watch(
   repository,
   () => {
@@ -443,12 +443,15 @@ watch([details, () => preferences.autoSummarise, refreshSynthesis], ([data, enab
               </p>
             </TabsContent>
             <TabsContent value="files" class="section-body">
-              <p v-if="awaitingFileResults" class="notice" role="status">Waiting for file assessments from the PR review…</p>
               <ChangedFiles
                 v-if="fileReviews"
                 v-model:selected="selectedFile"
                 :reviews="fileReviews"
                 :files="details.files.items"
+                :host-files="selectedReview?.files"
+                :preparing="awaitingFileResults"
+                :revision="details.revision"
+                @cancel-pr="pullReviews?.cancel(selected.number)"
               />
               <p v-else-if="!details.files.truncated">No changed files.</p>
               <p v-if="details.files.truncated" class="notice">

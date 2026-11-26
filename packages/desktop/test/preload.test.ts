@@ -126,3 +126,41 @@ it("forwards only this request's text, drops events after cancel, and removes it
   expect(mock.send.mock.calls).toEqual([[channels.cancel, id]]);
   expect(events.listenerCount(channels.text)).toBe(0);
 });
+
+it("delivers only matching review progress and removes the listener on cancellation", async () => {
+  const api = new IpcApiClient(bridge);
+  let finish!: (reply: unknown) => void;
+  mock.invoke.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const controller = new AbortController();
+  const onProgress = vi.fn();
+  const done = api.summarisePull(
+    "repo",
+    1,
+    controller.signal,
+    undefined,
+    undefined,
+    "long",
+    { concurrency: 2, snapshot: "fixture" },
+    onProgress,
+  );
+  const input = mock.invoke.mock.calls[0][1];
+  expect(input).toMatchObject({
+    stream: true,
+    concurrency: 2,
+    snapshot: "fixture",
+  });
+  const event = { kind: "file-start", path: "a.ts" };
+  events.emit(channels.progress, {}, "other", event);
+  events.emit(channels.progress, {}, input.id, event);
+  controller.abort();
+  events.emit(channels.progress, {}, input.id, event);
+  finish({ value: {} });
+  await expect(done).rejects.toMatchObject({ name: "AbortError" });
+  expect(onProgress.mock.calls).toEqual([[event]]);
+  expect(events.listenerCount(channels.progress)).toBe(0);
+});

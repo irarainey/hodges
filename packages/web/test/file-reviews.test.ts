@@ -29,14 +29,11 @@ function api() {
   };
 }
 
-it("rates collapsed files, skips unavailable diffs and continues after a file fails", async () => {
+it("reviews requested files but does not send unavailable or unreadable diffs to the model", async () => {
   const client = api();
   const reviews = createFileReviews(client, "repo", 1, [], vi.fn());
-  await reviews.scan(
-    ["first", "binary", "broken", "second"],
-    new AbortController().signal,
-    () => undefined,
-  );
+  for (const path of ["first", "binary", "broken", "second"])
+    await reviews.review(path);
   expect(client.summarisePull.mock.calls.map((call) => call[3]?.path)).toEqual([
     "first",
     "second",
@@ -59,11 +56,7 @@ it("shares an in-flight preview and does not publish or start further work after
   );
   const reviewed = vi.fn();
   const reviews = createFileReviews(client, "repo", 1, [], reviewed);
-  const scan = reviews.scan(
-    ["a", "b"],
-    new AbortController().signal,
-    () => undefined,
-  );
+  const scan = reviews.review("a");
   const openFile = reviews.preview("a");
   await Promise.resolve();
   reviews.dispose();
@@ -83,7 +76,7 @@ it("shares an in-flight preview and does not publish or start further work after
   expect(reviewed).not.toHaveBeenCalled();
 });
 
-it("reviews five collapsed files concurrently and cancels the whole pass before starting another", async () => {
+it("cancels pending standalone file requests when the open PR is disposed", async () => {
   const client = api();
   let finish!: (value: PullReport) => void;
   const pending = new Promise<PullReport>((resolve) => {
@@ -92,18 +85,14 @@ it("reviews five collapsed files concurrently and cancels the whole pass before 
   client.summarisePull.mockImplementation(() => pending);
   const reviewed = vi.fn();
   const reviews = createFileReviews(client, "repo", 1, [], reviewed);
-  const pass = new AbortController();
-  const scan = reviews.scan(
-    ["a", "b", "c", "d", "e", "f"],
-    pass.signal,
-    () => undefined,
+  const scan = Promise.all(
+    ["a", "b", "c", "d", "e", "f"].map((path) => reviews.review(path)),
   );
   try {
     await vi.waitFor(() =>
       expect(client.summarisePull).toHaveBeenCalledTimes(5),
     );
-    expect(reviews.states.has("f")).toBe(false);
-    pass.abort();
+    reviews.dispose();
     expect(
       client.summarisePull.mock.calls.every((call) => call[2].aborted),
     ).toBe(true);
@@ -137,7 +126,7 @@ it("tracks file activity for the tab and PR until the last running review settle
   expect(reviews.activity.value).toBeUndefined();
 });
 
-it("restores cached ratings even in manual mode and only queues missing files", async () => {
+it("restores cached ratings without starting any requests", () => {
   const client = api();
   const reviews = createFileReviews(
     client,
@@ -148,17 +137,7 @@ it("restores cached ratings even in manual mode and only queues missing files", 
   );
   expect(reviews.completed.get("first")?.report).toEqual(report);
   expect(client.getFileChange).not.toHaveBeenCalled();
-  await reviews.scan(
-    ["first", "second"],
-    new AbortController().signal,
-    () => undefined,
-  );
-  expect(client.getFileChange.mock.calls.map((call) => call[2])).toEqual([
-    "second",
-  ]);
-  expect(client.summarisePull.mock.calls.map((call) => call[3]?.path)).toEqual([
-    "second",
-  ]);
+  expect(client.summarisePull).not.toHaveBeenCalled();
 });
 
 it("refreshes only the requested file and keeps its previous review until a replacement succeeds", async () => {

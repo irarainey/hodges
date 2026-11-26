@@ -3,6 +3,8 @@ import type {
   Credentials,
   DesktopBridge,
   ReviewLength,
+  ReviewOptions,
+  ReviewProgress,
 } from "@workspace/core/contracts";
 import type { FileSelection } from "@workspace/core/file-change";
 import type { RepositoryInput } from "@workspace/core/repositories";
@@ -36,6 +38,9 @@ export class IpcApiClient implements ApiClient {
   listReviewModels() {
     return this.bridge.listReviewModels();
   }
+  setReviewConcurrency(value: number) {
+    return this.bridge.setReviewConcurrency(value);
+  }
   getPullDetails(
     url: string,
     number: number,
@@ -61,9 +66,23 @@ export class IpcApiClient implements ApiClient {
     file?: FileSelection,
     model?: string,
     length?: ReviewLength,
+    options?: ReviewOptions,
+    onProgress?: (event: ReviewProgress) => void,
   ) {
     return this.cancellable(signal, (register) =>
-      this.bridge.summarisePull(url, number, register, file, model, length),
+      this.bridge.summarisePull(
+        url,
+        number,
+        register,
+        file,
+        model,
+        length,
+        options,
+        onProgress &&
+          ((event) => {
+            if (!signal.aborted) onProgress(event);
+          }),
+      ),
     );
   }
 

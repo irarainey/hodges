@@ -12,10 +12,12 @@
     "./pull-report": "./src/pull-report.ts",
     "./repositories": "./src/repositories.ts",
     "./review-session": "./src/review-session.ts",
+    "./review-scheduler": "./src/review-scheduler.ts",
     "./review-cache": "./src/review-cache.ts"
   },
   "scripts": {
-    "smoke": "bun run ./scripts/smoke.ts"
+    "smoke": "bun run ./scripts/smoke.ts",
+    "bench:batch": "bun run ./scripts/bench-batch.ts"
   },
   "dependencies": {
     "@github/copilot-sdk": "1.0.34",

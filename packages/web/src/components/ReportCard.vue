@@ -7,7 +7,7 @@ import MarkdownText from "./MarkdownText";
 import ReviewProgress from "./ReviewProgress.vue";
 import RiskPill from "./RiskPill.vue";
 
-const props = defineProps<{ file?: boolean; report?: PullReport; busy?: boolean; waiting?: boolean; preparing?: boolean; error?: string }>();
+const props = defineProps<{ file?: boolean; report?: PullReport; busy?: boolean; waiting?: boolean; preparing?: boolean; error?: string; cancelLabel?: string }>();
 defineEmits<{ summarise: []; cancel: [] }>();
 const expanded = ref(true);
 const refreshLabel = computed(() => props.file ? "Regenerate file review" : "Regenerate PR review");
@@ -25,7 +25,7 @@ const refreshLabel = computed(() => props.file ? "Regenerate file review" : "Reg
       </template>
       <template v-if="busy">
         <ReviewProgress :queued="waiting" :preparing="preparing" />
-        <Button size="sm" variant="ghost" @click="$emit('cancel')">Cancel</Button>
+        <Button size="sm" variant="ghost" @click="$emit('cancel')">{{ cancelLabel ?? "Cancel" }}</Button>
       </template>
       <Button v-else-if="report" size="icon-sm" variant="ghost" class="summary-action" :aria-label="refreshLabel" :title="refreshLabel" @click="$emit('summarise')">
         <RefreshCw />

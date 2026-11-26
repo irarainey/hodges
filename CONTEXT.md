@@ -1,6 +1,6 @@
 # Hodges
 
-Hodges helps a person understand agent-written changes. Setup connects a model account and verifies read access to GitHub or Azure DevOps repositories. A PR review compares the description and commits against changed code and the individual file assessments. Missing file reviews run first; completed reviews are reused for the current revision, model and review length. The report discloses unavailable and partial evidence. Application preferences select short, medium (default) or long reviews with the same two-paragraph template, switch generation to manual requests and limit concurrent reviews to 1–5. The separate connection test uses a fixed demonstration diff. Posting comments is not implemented.
+Hodges helps a person understand agent-written changes. Setup connects a model account and verifies read access to GitHub or Azure DevOps repositories. A host-scheduled PR review compares the description and commits against changed code and the individual file assessments. The host reuses matching file evidence across revisions and matching group evidence across syntheses, scoped to the authorized repository, PR and review profile. It checks the PR revision before publishing and discloses unavailable and partial evidence. Application preferences select short, medium (default) or long reviews with the same two-paragraph template, switch generation to manual requests and limit concurrent reviews to 1–5. The separate connection test uses a fixed demonstration diff. Posting comments is not implemented.
 
 ## Constraints
 

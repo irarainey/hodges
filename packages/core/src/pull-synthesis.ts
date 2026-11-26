@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import type { PullReport } from "./contracts";
 import type { FileSummary, PullDetails } from "./pull-details";
 import { reviewMetadata } from "./pull-report";
+import { recordReviewMetric } from "./review-metrics";
 
 export type ChangeEvidence = FileSummary &
   (
@@ -16,6 +18,11 @@ export interface PullEvidence {
   scope: "group" | "whole PR";
   changes: Finding[];
   coverage: NonNullable<PullReport["coverage"]>;
+}
+
+export interface GroupReportCache {
+  get(key: string): PullReport | undefined;
+  set(key: string, report: PullReport): void;
 }
 
 // Reduce large reviews in bounded groups rather than discarding the tail of the PR.
@@ -39,6 +46,8 @@ export async function synthesisePull(
   changes: ChangeEvidence[],
   assess: (evidence: PullEvidence) => Promise<PullReport>,
   signal: AbortSignal,
+  cache?: GroupReportCache,
+  onGroupHit?: () => void,
 ): Promise<PullReport> {
   const metadata = reviewMetadata(details);
   const coverage = {
@@ -66,13 +75,25 @@ export async function synthesisePull(
     const findings: Finding[] = [];
     for (const group of groups) {
       signal.throwIfAborted();
-      findings.push({
-        groupReview: await assess({
-          ...common,
-          scope: "group",
-          changes: group,
-        }),
-      });
+      const evidence: PullEvidence = {
+        ...common,
+        scope: "group",
+        changes: group,
+      };
+      const key =
+        cache &&
+        createHash("sha256").update(JSON.stringify(evidence)).digest("hex");
+      const hit = key && cache?.get(key);
+      if (hit) {
+        recordReviewMetric("groupCacheHits");
+        onGroupHit?.();
+        findings.push({ groupReview: hit });
+      } else {
+        const report = await assess(evidence);
+        signal.throwIfAborted();
+        if (key) cache?.set(key, report);
+        findings.push({ groupReview: report });
+      }
     }
     groups = batches(findings);
   }

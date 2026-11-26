@@ -96,7 +96,7 @@ async function save() {
     tab.value = "general";
     return;
   }
-  if (limitChanged.value && !preferences.setConcurrentReviews(draftLimit.value)) {
+  if (limitChanged.value && !(await preferences.setConcurrentReviews(draftLimit.value))) {
     tab.value = "general";
     return;
   }

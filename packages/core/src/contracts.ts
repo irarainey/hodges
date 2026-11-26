@@ -95,12 +95,25 @@ export interface CachedFileReport {
   report: PullReport;
 }
 
+export type ReviewProgress = { revision?: string } & (
+  | { kind: "file-start" | "file-unavailable"; path: string }
+  | { kind: "file-error"; path: string; message: string }
+  | { kind: "file-done"; file: CachedFileReport }
+  | { kind: "synthesis" }
+);
+
+export interface ReviewOptions {
+  concurrency?: number;
+  snapshot?: string;
+}
+
 export interface ReviewResult extends PullReport {
   fileReviews?: CachedFileReport[];
   revision?: string;
 }
 
 export interface ReviewedPullDetails extends PullDetails {
+  snapshot?: string;
   cached?: { pull?: PullReport; files: CachedFileReport[] };
 }
 
@@ -135,6 +148,7 @@ export interface AnalysisEngine {
 }
 
 export interface ApiClient {
+  setReviewConcurrency(value: number): Promise<void>;
   listReviewModels(): Promise<ReviewModel[]>;
   connectRepository(input: RepositoryInput): Promise<string>;
   removeRepository(url: string): Promise<void>;
@@ -163,6 +177,8 @@ export interface ApiClient {
     file?: FileSelection,
     model?: string,
     length?: ReviewLength,
+    options?: ReviewOptions,
+    onProgress?: (event: ReviewProgress) => void,
   ): Promise<ReviewResult>;
   status(): Promise<AuthStatus>;
   startGitHubSignIn(): Promise<GitHubChallenge>;
@@ -194,6 +210,8 @@ export interface DesktopBridge
     file?: FileSelection,
     model?: string,
     length?: ReviewLength,
+    options?: ReviewOptions,
+    onProgress?: (event: ReviewProgress) => void,
   ): Promise<ReviewResult>;
   controlWindow(
     action: "minimize" | "toggle-maximize" | "close" | "quit",

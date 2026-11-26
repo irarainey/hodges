@@ -49,6 +49,34 @@ it("resumes a hosted summary after the previous model releases its slot", async 
   }
 });
 
+it.each([
+  ['event: progress\ndata: {"kind":"synthesis"}\n\n', "before completion"],
+  ["event: done\ndata: null\n\n", "Invalid review event"],
+  ['event: error\ndata: "Review failed"\n\n', "Review failed"],
+])(
+  "never treats a partial or failed review stream as a completed assessment",
+  async (body, message) => {
+    const client = new HttpApiClient(
+      async () =>
+        new Response(body, {
+          headers: { "Content-Type": "text/event-stream" },
+        }),
+    );
+    await expect(
+      client.summarisePull(
+        "repo",
+        1,
+        new AbortController().signal,
+        undefined,
+        undefined,
+        undefined,
+        {},
+        vi.fn(),
+      ),
+    ).rejects.toThrow(message);
+  },
+);
+
 describe("HTTP connection stream", () => {
   it("yields fragmented UTF-8 text before the terminal event and releases the stream on done", async () => {
     let stream!: ReadableStreamDefaultController<Uint8Array>;
@@ -59,6 +87,7 @@ describe("HTTP connection stream", () => {
       },
       cancel: canceled,
     });
+
     const transport = vi.fn(async () => new Response(body));
     const signal = new AbortController().signal;
     let onText!: (text: string) => void;

@@ -10,10 +10,12 @@ import {
 } from "@workspace/core/repositories";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
+import { useApiClient } from "../api/injection";
 import { setQueueLimit, validReviewLimit } from "../api/summary-queue";
 import { useSession } from "./session";
 
 export const usePreferences = defineStore("preferences", () => {
+  const api = useApiClient();
   const key = `${appName}.autoSummarise`;
   const autoSummarise = ref(false);
   const lengthKey = `${appName}.reviewLength`;
@@ -56,10 +58,19 @@ export const usePreferences = defineStore("preferences", () => {
       "Couldn't read the concurrent review setting. Using one review at a time.";
   }
   setQueueLimit(concurrentReviews.value);
-  function setConcurrentReviews(value: number) {
+  async function setConcurrentReviews(value: number) {
     if (!validReviewLimit(value)) {
       limitError.value = `Choose between 1 and ${reviewConcurrency} concurrent reviews.`;
       return false;
+    }
+    if (session.status && session.status.mode !== "signed-out") {
+      try {
+        await api.setReviewConcurrency(value);
+      } catch {
+        limitError.value =
+          "Couldn't apply the concurrent review limit to the host. Try again.";
+        return false;
+      }
     }
     try {
       localStorage.setItem(limitKey, String(value));

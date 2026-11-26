@@ -113,7 +113,7 @@ it("forgets only the selected grant in the current session, without contacting t
   expect((await queue(api, b, github)).ok).toBe(true);
 });
 
-it("allows five reviews per session without letting a sixth or a connection test overlap", async () => {
+it("limits model work to five across sessions and rejects excess requests within a session", async () => {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -156,7 +156,7 @@ it("allows five reviews per session without letting a sixth or a connection test
     request(b),
   ];
   try {
-    await vi.waitFor(() => expect(summarisePull).toHaveBeenCalledTimes(6));
+    await vi.waitFor(() => expect(summarisePull).toHaveBeenCalledTimes(5));
     expect((await request(a)).status).toBe(409);
     expect(
       (
@@ -170,6 +170,7 @@ it("allows five reviews per session without letting a sixth or a connection test
     release();
   }
   expect((await Promise.all(pending)).every((r) => r.ok)).toBe(true);
+  expect(summarisePull).toHaveBeenCalledTimes(6);
   expect((await request(a)).ok).toBe(true);
 });
 
@@ -310,7 +311,7 @@ it("reads only the selected GitHub PR through its saved grant, follows pages and
   expect(provider).toHaveBeenCalledTimes(4);
 });
 
-it("restores reviews for this session and head, refreshes on request, and discards all reviews on a new commit", async () => {
+it("restores reviews for this session and head and reuses only verified files on a new commit", async () => {
   let head = "a".repeat(40);
   const pull = {
     level: "low",
@@ -498,6 +499,11 @@ it("restores reviews for this session and head, refreshes on request, and discar
   expect(stale.status).toBe(400);
   expect(await stale.text()).toContain("PR changed");
   expect((await open()).cached).toBeUndefined();
+  const fileCalls = summariseFile.mock.calls.length;
+  summarisePull.mockResolvedValueOnce(pull);
+  expect((await generate()).ok).toBe(true);
+  expect(summariseFile).toHaveBeenCalledTimes(fileCalls);
+  expect((await open()).cached).toEqual({ pull: { ...pull, coverage }, files });
   head = "a".repeat(40);
   expect((await open()).cached).toBeUndefined();
   expect((await forModel()).cached).toBeUndefined();
@@ -791,6 +797,7 @@ it.each([true, false])(
       ).ok,
     ).toBe(true);
     expect(await (await details(api, cookie, azure)).json()).toEqual({
+      snapshot: expect.any(String),
       revision: JSON.stringify([after, supportsIterations ? before : "base"]),
       description: "",
       title: "Update files",

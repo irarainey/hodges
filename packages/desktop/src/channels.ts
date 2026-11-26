@@ -15,6 +15,8 @@ export const channels = {
   test: "desktop:test",
   cancel: "desktop:cancel",
   text: "desktop:text",
+  progress: "desktop:review-progress",
+  reviewConcurrency: "desktop:review-concurrency",
 } as const;
 
 export type RepositoryReply<T> = { value: T } | { error: string };

@@ -23,13 +23,12 @@ it("shares one in-flight PR assessment between the queue and details", async () 
     "repo",
     "review-model",
     vi.fn(),
-    undefined,
     "short",
   );
   const pending = reviews.review(7);
   reviews.loadPage();
   await reviews.review(7);
-  expect(reviews.states.get(7)?.phase).toBe("running");
+  expect(reviews.states.get(7)?.phase).toBe("files");
   expect(api.summarisePull).toHaveBeenCalledExactlyOnceWith(
     "repo",
     7,
@@ -37,6 +36,8 @@ it("shares one in-flight PR assessment between the queue and details", async () 
     undefined,
     "review-model",
     "short",
+    undefined,
+    expect.any(Function),
   );
   finish(report);
   await pending;
@@ -47,29 +48,37 @@ it("shares one in-flight PR assessment between the queue and details", async () 
   });
 });
 
-it("waits for file reviews without taking a synthesis slot, and never publishes after cancellation", async () => {
-  let finish!: () => void;
-  const prepare = vi.fn(
-    () =>
-      new Promise<void>((resolve) => {
-        finish = resolve;
-      }),
-  );
-  const api = { summarisePull: vi.fn(async () => report) };
+it("tracks host file progress and ignores events arriving after cancellation", async () => {
+  let finish!: (value: PullReport) => void;
+  const api = {
+    summarisePull: vi.fn<ApiClient["summarisePull"]>(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    ),
+  };
   const generated = vi.fn();
-  const reviews = createPullReviews(api, "repo", undefined, generated, prepare);
+  const reviews = createPullReviews(api, "repo", undefined, generated);
   const pending = reviews.review(7);
   expect(reviews.states.get(7)?.phase).toBe("files");
-  expect(api.summarisePull).not.toHaveBeenCalled();
+  const progress = api.summarisePull.mock.calls[0][7];
+  if (!progress) throw new Error("Expected a progress listener");
+  progress({ kind: "file-start", path: "a.ts" });
+  expect(reviews.states.get(7)?.files?.has("a.ts")).toBe(true);
+  progress({ kind: "synthesis" });
+  expect(reviews.states.get(7)?.phase).toBe("running");
   reviews.cancel(7);
-  finish();
+  progress({ kind: "file-start", path: "late.ts" });
+  expect(reviews.states.get(7)?.files).toBeUndefined();
+  finish(report);
   await pending;
-  expect(api.summarisePull).not.toHaveBeenCalled();
+  expect(api.summarisePull).toHaveBeenCalledOnce();
   expect(generated).not.toHaveBeenCalled();
   const retry = reviews.review(7);
-  finish();
+  finish(report);
   await retry;
-  expect(api.summarisePull).toHaveBeenCalledOnce();
+  expect(api.summarisePull).toHaveBeenCalledTimes(2);
   expect(generated).toHaveBeenCalledWith(report, 7);
 });
 

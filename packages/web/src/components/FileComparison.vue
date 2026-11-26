@@ -3,6 +3,7 @@ import { useMediaQuery } from "@vueuse/core";
 import type { FilePatch } from "@workspace/core/file-change";
 import { computed, ref, watch } from "vue";
 import { splitHunks } from "../diff/hunks";
+import ReviewProgress from "./ReviewProgress.vue";
 
 const props = defineProps<{
   change: FilePatch;
@@ -107,7 +108,7 @@ watch(
         >
         <span><strong>After</strong> · {{ change.path }}</span>
       </div>
-      <p v-if="loading" role="status">Loading code comparison…</p>
+      <ReviewProgress v-if="loading" label="Loading code comparison…" />
       <div ref="host" class="monaco-comparison" />
     </template>
     <pre v-else class="file-diff"><code><span

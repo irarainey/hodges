@@ -6,11 +6,13 @@ import type {
   ReviewedPullDetails,
   ReviewLength,
   ReviewModel,
+  ReviewOptions,
+  ReviewProgress,
   ReviewResult,
 } from "@workspace/core/contracts";
 import type { FileChange, FileSelection } from "@workspace/core/file-change";
 import type { PullPage, RepositoryInput } from "@workspace/core/repositories";
-import { readConnectionStream } from "./stream";
+import { readConnectionStream, readReviewStream } from "./stream";
 
 class HttpError extends Error {
   constructor(
@@ -92,6 +94,9 @@ export class HttpApiClient implements ApiClient {
   async listReviewModels(): Promise<ReviewModel[]> {
     return (await this.request("review-models", { cache: "no-store" })).json();
   }
+  async setReviewConcurrency(value: number) {
+    await this.request(`review-concurrency?limit=${value}`, { method: "PUT" });
+  }
 
   async startGitHubSignIn(): Promise<GitHubChallenge> {
     return (await this.request("auth/github/start", { method: "POST" })).json();
@@ -116,16 +121,29 @@ export class HttpApiClient implements ApiClient {
     file?: FileSelection,
     model?: string,
     length?: ReviewLength,
+    options?: ReviewOptions,
+    onProgress?: (event: ReviewProgress) => void,
   ): Promise<ReviewResult> {
-    const path = `repositories/summary?${new URLSearchParams({ url, pull: String(number), ...(model && { model }), ...(length && { length }), ...(file && { file: file.path, fingerprint: file.fingerprint }) })}`;
+    const path = `repositories/summary?${new URLSearchParams({ url, pull: String(number), ...(model && { model }), ...(length && { length }), ...(options?.concurrency !== undefined && { concurrency: String(options.concurrency) }), ...(options?.snapshot && { snapshot: options.snapshot }), ...(file && { file: file.path, fingerprint: file.fingerprint }) })}`;
     // Fetch can abort before the host finishes releasing the previous model.
     // Only retry 409: the host declined the request before starting a model call.
     for (let attempt = 0; ; attempt++) {
       signal.throwIfAborted();
       try {
-        return await (
-          await this.request(path, { method: "POST", signal })
-        ).json();
+        const response = await this.request(path, {
+          method: "POST",
+          signal,
+          ...(onProgress && { headers: { Accept: "text/event-stream" } }),
+        });
+        if (!onProgress) return await response.json();
+        if (
+          !response.body ||
+          !response.headers.get("Content-Type")?.includes("text/event-stream")
+        )
+          throw new Error("Review progress stream missing.");
+        return await readReviewStream(response.body, (event) => {
+          if (!signal.aborted) onProgress(event);
+        });
       } catch (error) {
         if (
           !(error instanceof HttpError) ||

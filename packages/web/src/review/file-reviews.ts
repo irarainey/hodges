@@ -1,9 +1,9 @@
-import {
-  type ApiClient,
-  type CachedFileReport,
-  type PullReport,
-  type ReviewLength,
-  reviewConcurrency,
+import type {
+  ApiClient,
+  CachedFileReport,
+  PullReport,
+  ReviewLength,
+  ReviewOptions,
 } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
 import { computed, shallowReactive } from "vue";
@@ -15,8 +15,7 @@ type State =
 
 export type FileActivity = "queued" | "running";
 
-// One instance per open PR. Both the background pass and the diff viewer share
-// reads: Electron supports one preview at a time, independently of model calls.
+// Manual file reviews and the diff viewer share one preview per path.
 export function createFileReviews(
   api: Pick<ApiClient, "getFileChange" | "summarisePull">,
   repository: string,
@@ -25,6 +24,7 @@ export function createFileReviews(
   onReport: (report: PullReport) => void,
   model?: string,
   length?: ReviewLength,
+  options?: () => ReviewOptions,
 ) {
   const states = shallowReactive(new Map<string, State>());
   const activity = computed(() => {
@@ -125,6 +125,7 @@ export function createFileReviews(
           },
           model,
           length,
+          options?.(),
         );
       });
       job.signal.throwIfAborted();
@@ -145,45 +146,6 @@ export function createFileReviews(
     }
   }
 
-  async function scan(
-    paths: string[],
-    signal: AbortSignal,
-    selected: () => string | undefined,
-  ) {
-    const remaining = new Set(paths);
-    async function worker() {
-      while (remaining.size && !signal.aborted && !lifetime.signal.aborted) {
-        const preferred = selected();
-        const path =
-          preferred && remaining.has(preferred)
-            ? preferred
-            : remaining.values().next().value;
-        if (path === undefined) break;
-        remaining.delete(path);
-        const pending = jobs.get(path);
-        if (pending) {
-          await pending.done;
-          continue;
-        }
-        if (completed.has(path) || states.get(path)?.kind === "unavailable")
-          continue;
-        const stop = () => cancel(path);
-        signal.addEventListener("abort", stop, { once: true });
-        try {
-          await review(path);
-        } finally {
-          signal.removeEventListener("abort", stop);
-        }
-      }
-    }
-    await Promise.all(
-      Array.from(
-        { length: Math.min(reviewConcurrency, remaining.size) },
-        worker,
-      ),
-    );
-  }
-
   function dispose() {
     lifetime.abort();
     for (const job of jobs.values()) job.controller.abort();
@@ -194,7 +156,6 @@ export function createFileReviews(
     completed,
     preview,
     review,
-    scan,
     cancel,
     invalidate,
     dispose,

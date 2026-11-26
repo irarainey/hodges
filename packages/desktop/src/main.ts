@@ -17,7 +17,10 @@ import {
   GitHubLoginError,
   githubInstallationUrl,
 } from "@workspace/core/github-login";
-import { readPullDetails } from "@workspace/core/pull-details";
+import {
+  PreparedPulls,
+  RepositoryLifetimes,
+} from "@workspace/core/pull-details";
 import { ReviewFormatError } from "@workspace/core/pull-report";
 import {
   isPullRequestUrl,
@@ -31,6 +34,10 @@ import {
   validateReviewModel,
 } from "@workspace/core/repositories";
 import { ReviewCache } from "@workspace/core/review-cache";
+import {
+  SessionReviewSlots,
+  validatedConcurrency,
+} from "@workspace/core/review-scheduler";
 import {
   app,
   BrowserWindow,
@@ -81,8 +88,13 @@ function installApi() {
   let preview: RequestHandle | undefined;
   let listingModels = false;
   const reviews = new ReviewCache();
+  const slots = new SessionReviewSlots();
+  const prepared = new PreparedPulls();
+  const sources = new RepositoryLifetimes();
   function resetAccess() {
     reviews.clear();
+    prepared.clear();
+    sources.clear();
     sourceLifetime.abort();
     sourceLifetime = new AbortController();
     abortModelRequests();
@@ -108,14 +120,14 @@ function installApi() {
   function handleRepository<T>(
     channel: string,
     errorMessage: string,
-    fn: (input: unknown) => Promise<T>,
+    fn: (input: unknown, event: IpcMainInvokeEvent) => Promise<T>,
   ) {
     handle(
       channel,
       errorMessage,
-      async (_, input): Promise<RepositoryReply<T>> => {
+      async (event, input): Promise<RepositoryReply<T>> => {
         try {
-          return { value: await fn(input) };
+          return { value: await fn(input, event) };
         } catch (error) {
           if (
             error instanceof RepositoryError ||
@@ -150,6 +162,11 @@ function installApi() {
     channels.status,
     "Cannot read the OS-backed credential store",
     async () => authStatus(await vault.read()),
+  );
+  handleRepository(
+    channels.reviewConcurrency,
+    "Could not update review concurrency.",
+    async (value) => slots.setLimit(validatedConcurrency(value)),
   );
   handleRepository(
     channels.listReviewModels,
@@ -187,24 +204,35 @@ function installApi() {
       await readPullPage(grant, credentials, 1, signal);
       signal.throwIfAborted();
       await vault.saveRepository(grant);
+      sources.revoke(grant.url);
+      reviews.forget(grant.url);
+      prepared.clear();
       return grant.url;
     },
   );
   handleRepository(
     channels.removeRepository,
     "Unable to remove saved repository access",
-    async (input) => vault.removeRepository(parseRepository(input).url),
+    async (input) => {
+      const { url } = parseRepository(input);
+      await vault.removeRepository(url);
+      sources.revoke(url);
+      reviews.forget(url);
+      prepared.clear();
+    },
   );
   async function savedRepository(input: unknown) {
-    const signal = sourceLifetime.signal;
     if (!input || typeof input !== "object" || !("url" in input))
       throw new RepositoryError("Invalid repository request.");
     const { url } = parseRepository(input.url);
+    const signal = sources.signal(url, sourceLifetime.signal);
     const profile = await vault.profile();
     const grant = profile?.repositories.find((item) => item.url === url);
-    if (!profile || !grant)
-      throw new RepositoryError("Reconnect this repository in Setup.");
     signal.throwIfAborted();
+    if (!profile || !grant) {
+      sources.revoke(url);
+      throw new RepositoryError("Reconnect this repository in Setup.");
+    }
     return { grant, credentials: profile.credentials, signal };
   }
   handleRepository(
@@ -247,9 +275,17 @@ function installApi() {
         "model" in input ? input.model : undefined,
       );
       const { grant, credentials, signal } = await savedRepository(input);
-      const result = await readPullDetails(grant, credentials, number, signal);
+      const { details, snapshot } = await prepared.open(
+        grant,
+        credentials,
+        number,
+        signal,
+      );
       signal.throwIfAborted();
-      return reviews.restore(grant.url, number, result, model, length);
+      return {
+        ...reviews.restore(grant.url, number, details, model, length),
+        snapshot,
+      };
     },
   );
   handleRepository(
@@ -294,7 +330,7 @@ function installApi() {
   handleRepository(
     channels.summarisePull,
     "Could not generate a summary and rating. Retry or check your model connection.",
-    async (input) => {
+    async (input, event) => {
       if (
         !input ||
         typeof input !== "object" ||
@@ -336,6 +372,29 @@ function installApi() {
           reviews,
           validateReviewModel("model" in input ? input.model : undefined),
           validateReviewLength("length" in input ? input.length : undefined),
+          {
+            concurrency:
+              "concurrency" in input && input.concurrency !== undefined
+                ? validatedConcurrency(input.concurrency)
+                : undefined,
+            slots,
+            prepared,
+            snapshot:
+              "snapshot" in input && typeof input.snapshot === "string"
+                ? input.snapshot
+                : undefined,
+            progress:
+              "stream" in input && input.stream === true
+                ? (progress) => {
+                    if (!signal.aborted && trusted(event))
+                      event.senderFrame?.send(
+                        channels.progress,
+                        input.id,
+                        progress,
+                      );
+                  }
+                : undefined,
+          },
         );
         signal.throwIfAborted();
         return report;

@@ -5,6 +5,7 @@ import {
   type PullEvidence,
   synthesisePull,
 } from "../src/pull-synthesis";
+import { ReviewCache } from "../src/review-cache";
 
 const review = {
   summary: "The writer now returns an ID.",
@@ -38,6 +39,7 @@ it("synthesises every group, including a late file, and distinguishes unavailabl
     status: "added",
     unavailable: "No text diff",
   });
+
   const assess = vi.fn(async (evidence: PullEvidence) => ({
     ...review,
     summary: evidence.changes
@@ -72,4 +74,91 @@ it("synthesises every group, including a late file, and distinguishes unavailabl
     partialDiffs: 1,
     listTruncated: true,
   });
+});
+
+it("reuses exact warm group evidence across heads, never the final assessment", async () => {
+  const cache = new ReviewCache();
+  const changes: Extract<ChangeEvidence, { review: unknown }>[] = [
+    "reader.ts",
+    "writer.ts",
+  ].map((path) => ({
+    path,
+    status: "modified",
+    patch: "x".repeat(24_000),
+    partial: false,
+    review,
+  }));
+  const assess = vi.fn(async (_: PullEvidence) => review);
+  const hits = vi.fn();
+  const run = async (revision: string, metadata = details, model?: string) => {
+    assess.mockClear();
+    hits.mockClear();
+    const pr = { ...metadata, revision };
+    const { groups } = cache.beginPull("repo", 1, pr, model);
+    await synthesisePull(
+      pr,
+      changes,
+      assess,
+      new AbortController().signal,
+      groups,
+      hits,
+    );
+    return assess.mock.calls.map(([evidence]) => evidence.scope);
+  };
+  const cold = ["group", "group", "whole PR"];
+  expect(await run("old")).toEqual(cold);
+  expect(await run("new")).toEqual(["whole PR"]);
+  expect(hits).toHaveBeenCalledTimes(2);
+  changes[1].patch = "y".repeat(24_000);
+  expect(await run("new")).toEqual(["group", "whole PR"]);
+  changes[0] = {
+    ...changes[0],
+    review: { ...review, summary: "A refreshed review." },
+  };
+  expect(await run("new")).toEqual(["group", "whole PR"]);
+  changes[1].partial = true;
+  expect(await run("new")).toEqual(cold); // Coverage is part of every group's input.
+  expect(await run("new", { ...details, title: "Different intent" })).toEqual(
+    cold,
+  );
+  expect(await run("new", details, "different-model")).toEqual(cold);
+});
+
+it("does not cache a group whose assessment was cancelled", async () => {
+  const cache = new ReviewCache();
+  const pr = { ...details, revision: "tip" };
+  const { groups } = cache.beginPull("repo", 1, pr);
+  const controller = new AbortController();
+  const changes = ["a", "b"].map((path) => ({
+    path,
+    status: "added",
+    patch: "x".repeat(24_000),
+    partial: false,
+    review,
+  }));
+  await expect(
+    synthesisePull(
+      pr,
+      changes,
+      async () => {
+        controller.abort();
+        return review;
+      },
+      controller.signal,
+      groups,
+    ),
+  ).rejects.toThrow();
+  const assess = vi.fn(async (_: PullEvidence) => review);
+  await synthesisePull(
+    pr,
+    changes,
+    assess,
+    new AbortController().signal,
+    groups,
+  );
+  expect(assess.mock.calls.map(([evidence]) => evidence.scope)).toEqual([
+    "group",
+    "group",
+    "whole PR",
+  ]);
 });

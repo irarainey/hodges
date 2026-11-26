@@ -1,3 +1,10 @@
+import type {
+  CachedFileReport,
+  PullReport,
+  ReviewProgress,
+  ReviewResult,
+} from "@workspace/core/contracts";
+
 type Outcome = "continue" | "done";
 
 function dispatch(
@@ -17,9 +24,91 @@ function dispatch(
   return "continue";
 }
 
-export async function readConnectionStream(
+export function readConnectionStream(
   body: ReadableStream<Uint8Array>,
   onText: (text: string) => void,
+): Promise<void> {
+  return readEvents(
+    body,
+    (event, data) => dispatch(event, data, onText),
+    "Connection",
+  );
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object";
+}
+function report(value: unknown): value is PullReport {
+  return (
+    record(value) &&
+    typeof value.summary === "string" &&
+    typeof value.rationale === "string" &&
+    (value.level === "low" ||
+      value.level === "risky" ||
+      value.level === "unrated")
+  );
+}
+function fileReport(value: unknown): value is CachedFileReport {
+  return (
+    record(value) &&
+    typeof value.path === "string" &&
+    typeof value.fingerprint === "string" &&
+    report(value.report)
+  );
+}
+function progress(value: unknown): value is ReviewProgress {
+  return (
+    record(value) &&
+    (value.revision === undefined || typeof value.revision === "string") &&
+    (value.kind === "synthesis" ||
+      (value.kind === "file-done" && fileReport(value.file)) ||
+      (value.kind === "file-error" &&
+        typeof value.path === "string" &&
+        typeof value.message === "string") ||
+      ((value.kind === "file-start" || value.kind === "file-unavailable") &&
+        typeof value.path === "string"))
+  );
+}
+export async function readReviewStream(
+  body: ReadableStream<Uint8Array>,
+  onProgress: (event: ReviewProgress) => void,
+): Promise<ReviewResult> {
+  let result: ReviewResult | undefined;
+  await readEvents(
+    body,
+    (event, data) => {
+      if (!data.length) return "continue";
+      const value: unknown = JSON.parse(data.join("\n"));
+      if (event === "error" && typeof value === "string")
+        throw new Error(value);
+      if (event === "progress" && progress(value)) {
+        onProgress(value);
+        return "continue";
+      }
+      if (
+        event === "done" &&
+        record(value) &&
+        report(value) &&
+        (value.revision === undefined || typeof value.revision === "string") &&
+        (value.fileReviews === undefined ||
+          (Array.isArray(value.fileReviews) &&
+            value.fileReviews.every(fileReport)))
+      ) {
+        result = value;
+        return "done";
+      }
+      throw new Error("Invalid review event.");
+    },
+    "Review",
+  );
+  if (!result) throw new Error("Missing review result.");
+  return result;
+}
+
+async function readEvents(
+  body: ReadableStream<Uint8Array>,
+  receive: (event: string, data: string[]) => Outcome,
+  label: string,
 ): Promise<void> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
@@ -48,7 +137,7 @@ export async function readConnectionStream(
         offset = i + 1;
         skipLF = char === "\r";
         if (!line) {
-          if (dispatch(event, data, onText) === "done") return;
+          if (receive(event, data) === "done") return;
           event = "";
           data = [];
           continue;
@@ -62,7 +151,7 @@ export async function readConnectionStream(
       }
       pending += decoded.slice(offset);
       if (chunk.done)
-        throw new Error("Connection stream ended before completion.");
+        throw new Error(`${label} stream ended before completion.`);
     }
   } finally {
     await reader.cancel().catch(() => {});

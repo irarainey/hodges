@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ChevronRight, FileCode } from "@lucide/vue";
+import type { ReviewProgress as HostProgress } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
 import type { FileSummary } from "@workspace/core/pull-details";
 import { computed, ref, watch } from "vue";
@@ -15,15 +16,35 @@ import RiskPill from "./RiskPill.vue";
 const props = defineProps<{
   files: FileSummary[];
   reviews: ReturnType<typeof createFileReviews>;
+  hostFiles?: Map<string, HostProgress>;
+  preparing?: boolean;
+  revision?: string;
 }>();
+defineEmits<{ cancelPr: [] }>();
 const prefs = usePreferences();
 const selected = defineModel<string>("selected");
 const retry = ref(0);
 const change = ref<FileChange>();
 const error = ref("");
-const rows = computed(() => props.files.map(file => ({
-  file, state: props.reviews.states.get(file.path), report: props.reviews.completed.get(file.path)?.report,
-})));
+const batchSize = 50;
+const visibleCount = ref(batchSize);
+watch(() => props.files, (files, _, onCleanup) => {
+  visibleCount.value = batchSize;
+  if (files.length <= batchSize) return;
+  let frame = requestAnimationFrame(renderMore);
+  function renderMore() {
+    visibleCount.value += batchSize;
+    if (visibleCount.value < files.length) frame = requestAnimationFrame(renderMore);
+  }
+  onCleanup(() => cancelAnimationFrame(frame));
+}, { immediate: true });
+const rows = computed(() => props.files.slice(0, visibleCount.value).map(file => {
+  const progress = props.hostFiles?.get(file.path);
+  const kind = progress?.revision === props.revision ? progress?.kind : undefined;
+  const report = props.reviews.completed.get(file.path)?.report;
+  const hostState = kind === "file-start" ? "running" : kind === "file-unavailable" ? "unavailable" : props.preparing && !report && !kind ? "queued" : undefined;
+  return { file, report, hostState, state: props.reviews.states.get(file.path) ?? (hostState && {kind: hostState}) };
+}));
 
 watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCleanup) => {
   change.value = undefined;
@@ -52,8 +73,10 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
 </script>
 
 <template>
+  <ReviewProgress v-if="visibleCount < files.length" label="Loading changed files…" class="notice" />
+  <ReviewProgress v-else-if="preparing" preparing class="notice" />
   <ul class="file-list">
-    <li v-for="{ file, state, report } in rows" :key="file.path">
+    <li v-for="{ file, state, report, hostState } in rows" :key="file.path">
       <button
         type="button"
         class="file-toggle"
@@ -89,9 +112,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
             >Retry diff</Button
           >
         </template>
-        <p v-else-if="!change" role="status" class="notice">
-          Loading file diff…
-        </p>
+        <ReviewProgress v-else-if="!change" label="Loading file diff…" class="notice" />
         <p v-else-if="change.kind === 'unavailable'" class="notice">
           {{ change.reason }}
         </p>
@@ -101,7 +122,8 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
             :error="state?.kind === 'error' ? state.message : undefined"
             :busy="state?.kind === 'queued' || state?.kind === 'running'"
             :waiting="state?.kind === 'queued'"
-            @summarise="reviews.review(file.path, change)" @cancel="reviews.cancel(file.path)" />
+            :cancel-label="hostState ? 'Cancel PR review' : 'Cancel'"
+            @summarise="reviews.review(file.path, change)" @cancel="hostState ? $emit('cancelPr') : reviews.cancel(file.path)" />
           <p v-if="change.partial" class="notice">
             Partial diff. Open the pull request on the provider for the full
             change.

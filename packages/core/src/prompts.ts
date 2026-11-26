@@ -20,22 +20,26 @@ export function reviewCorrection(problem: string) {
   return correction.replace("{{problem}}", () => problem);
 }
 
-export function reviewPrompt(
-  tool: ReviewTool,
+export function applyReviewBudget(
+  template: string,
   { length, summary, rationale }: ReviewBudget,
 ) {
+  return template
+    .replaceAll("{{length}}", length)
+    .replaceAll(
+      "{{summaryBudget}}",
+      `${summary.min} to ${summary.max} words (max ${summary.chars} characters)`,
+    )
+    .replaceAll(
+      "{{rationaleBudget}}",
+      `${rationale.min} to ${rationale.max} words (max ${rationale.chars} characters)`,
+    );
+}
+
+export function reviewPrompt(tool: ReviewTool, budget: ReviewBudget) {
   return {
-    instruction: review
+    instruction: applyReviewBudget(review, budget)
       .replaceAll("{{tool}}", tool)
-      .replaceAll("{{length}}", length)
-      .replaceAll(
-        "{{summaryBudget}}",
-        `${summary.min} to ${summary.max} words (max ${summary.chars} characters)`,
-      )
-      .replaceAll(
-        "{{rationaleBudget}}",
-        `${rationale.min} to ${rationale.max} words (max ${rationale.chars} characters)`,
-      )
       .replaceAll("{{scope}}", () => scopes[tool]),
     prompt: request.replaceAll("{{tool}}", tool),
   };

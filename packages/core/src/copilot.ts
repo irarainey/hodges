@@ -31,6 +31,7 @@ import type {
   RiskAssessment,
 } from "./pull-requests";
 import type { PullEvidence } from "./pull-synthesis";
+import { recordReviewMetric } from "./review-metrics";
 
 const mockDiff = defineTool("get_pr_diff", {
   description: "Return a fixed demonstration diff, not a real repository.",
@@ -39,7 +40,7 @@ const mockDiff = defineTool("get_pr_diff", {
   handler: () => "@@ -1 +1 @@\n-Hello\n+Hello, reviewer!",
 });
 
-function runtimeEnv(home: string): Record<string, string> {
+function runtimeEnv(home: string, localProxy?: string): Record<string, string> {
   // Replace (do not extend) the inherited environment. Never inherit tokens,
   // CLI connection settings, plugin paths, or a user's GitHub CLI configuration.
   const env: Record<string, string> = {
@@ -51,6 +52,14 @@ function runtimeEnv(home: string): Record<string, string> {
     TEMP: home,
     TMP: home,
     DO_NOT_TRACK: "1",
+    ...(localProxy && {
+      HTTP_PROXY: localProxy,
+      HTTPS_PROXY: localProxy,
+      NO_PROXY: "127.0.0.1",
+      http_proxy: localProxy,
+      https_proxy: localProxy,
+      no_proxy: "127.0.0.1",
+    }),
   };
   for (const key of ["PATH", "SystemRoot", "ComSpec", "PATHEXT", "LANG"]) {
     const value = process.env[key];
@@ -64,6 +73,7 @@ export class CopilotService implements AnalysisEngine {
     private readonly options: {
       cliPath?: string;
       stateDirectory?: string;
+      loopbackOnly?: boolean;
     } = {},
   ) {}
 
@@ -149,6 +159,27 @@ export class CopilotService implements AnalysisEngine {
       evidence: object;
     },
   ): Promise<PullReport> {
+    return this.assessEvidence(
+      input,
+      signal,
+      { ...task, ...reviewPrompt(task.name, task.budget) },
+      (content, model) => ({ ...parsePullReport(content, task.budget), model }),
+    );
+  }
+
+  protected async assessEvidence<T>(
+    input: Credentials,
+    signal: AbortSignal,
+    task: {
+      model?: string;
+      name: string;
+      description: string;
+      evidence: object;
+      instruction: string;
+      prompt: string;
+    },
+    parse: (content: string, model?: string) => T,
+  ): Promise<T> {
     let consulted = false;
     const tool = defineTool(task.name, {
       description: task.description,
@@ -166,10 +197,11 @@ export class CopilotService implements AnalysisEngine {
     return this.runAgent(input, signal, {
       model: task.model,
       tool,
-      ...reviewPrompt(task.name, task.budget),
+      instruction: task.instruction,
+      prompt: task.prompt,
       result: (content, model) => {
         if (!consulted) throw new Error("No review evidence was consulted.");
-        return { ...parsePullReport(content, task.budget), model };
+        return parse(content, model);
       },
     });
   }
@@ -197,6 +229,18 @@ export class CopilotService implements AnalysisEngine {
     ) => Promise<T>,
   ): Promise<T> {
     const credentials = validateCredentials(input);
+    let localProxy: string | undefined;
+    if (this.options.loopbackOnly) {
+      const url =
+        credentials.mode === "byok" ? new URL(credentials.baseUrl) : null;
+      if (url?.protocol !== "http:" || url.hostname !== "127.0.0.1")
+        throw new Error(
+          "The offline probe requires an IPv4 loopback provider.",
+        );
+      // Before the SDK installs its network callback, any proxied request
+      // terminates at the local mock, which never forwards traffic.
+      localProxy = url.origin;
+    }
     const lifetime = AbortSignal.any([signal, AbortSignal.timeout(90_000)]);
     lifetime.throwIfAborted();
     const root = resolve(
@@ -213,7 +257,15 @@ export class CopilotService implements AnalysisEngine {
       client = new CopilotClient({
         connection: RuntimeConnection.forStdio({
           path: this.options.cliPath,
-          env: runtimeEnv(home),
+          env: runtimeEnv(home, localProxy),
+        }),
+        ...(localProxy && {
+          network: {
+            scope: "runtime" as const,
+            resolveProxy: async () => {
+              throw new Error("Non-loopback network access disabled.");
+            },
+          },
         }),
         mode: "empty",
         baseDirectory: home,
@@ -225,17 +277,26 @@ export class CopilotService implements AnalysisEngine {
         logLevel: "none",
       });
       lifetime.addEventListener("abort", cancel, { once: true });
-      await client.start();
+      const started = performance.now();
+      recordReviewMetric("runtimeStarts");
+      try {
+        await client.start();
+      } finally {
+        recordReviewMetric("runtimeStartMs", performance.now() - started);
+      }
       lifetime.throwIfAborted();
       const result = await run(client, credentials, lifetime, home);
       lifetime.throwIfAborted();
       return result;
     } finally {
       lifetime.removeEventListener("abort", cancel);
+      const stopping = performance.now();
       try {
         if (lifetime.aborted) await client?.forceStop();
         else await client?.stop();
       } finally {
+        if (client)
+          recordReviewMetric("runtimeStopMs", performance.now() - stopping);
         await rm(home, {
           recursive: true,
           force: true,
@@ -265,37 +326,43 @@ export class CopilotService implements AnalysisEngine {
         const model =
           task.model ??
           (credentials.mode === "byok" ? credentials.model : undefined);
-        const session = await client.createSession({
-          model,
-          ...(credentials.mode === "byok" && {
-            provider: {
-              type: credentials.provider,
-              baseUrl: credentials.baseUrl,
-              apiKey: credentials.apiKey,
-              ...(credentials.provider === "openai" && {
-                wireApi: "completions" as const,
-              }),
+        const creating = performance.now();
+        recordReviewMetric("sdkSessions");
+        const session = await client
+          .createSession({
+            model,
+            ...(credentials.mode === "byok" && {
+              provider: {
+                type: credentials.provider,
+                baseUrl: credentials.baseUrl,
+                apiKey: credentials.apiKey,
+                ...(credentials.provider === "openai" && {
+                  wireApi: "completions" as const,
+                }),
+              },
+            }),
+            availableTools: [`custom:${task.tool.name}`],
+            excludedTools: ["builtin:*", "mcp:*"],
+            tools: [task.tool],
+            toolSearch: { enabled: false },
+            onPermissionRequest: () => ({
+              kind: "denied-no-approval-rule-and-could-not-request-from-user",
+            }),
+            streaming: true,
+            enableConfigDiscovery: false,
+            enableFileHooks: false,
+            enableSkills: false,
+            enableSessionTelemetry: false,
+            workingDirectory: home,
+            infiniteSessions: { enabled: false },
+            systemMessage: {
+              mode: "replace",
+              content: task.instruction,
             },
-          }),
-          availableTools: [`custom:${task.tool.name}`],
-          excludedTools: ["builtin:*", "mcp:*"],
-          tools: [task.tool],
-          toolSearch: { enabled: false },
-          onPermissionRequest: () => ({
-            kind: "denied-no-approval-rule-and-could-not-request-from-user",
-          }),
-          streaming: true,
-          enableConfigDiscovery: false,
-          enableFileHooks: false,
-          enableSkills: false,
-          enableSessionTelemetry: false,
-          workingDirectory: home,
-          infiniteSessions: { enabled: false },
-          systemMessage: {
-            mode: "replace",
-            content: task.instruction,
-          },
-        });
+          })
+          .finally(() =>
+            recordReviewMetric("sessionCreateMs", performance.now() - creating),
+          );
         lifetime.throwIfAborted();
         let streamed = false;
         const off = session.on("assistant.message_delta", ({ data }) => {
@@ -304,9 +371,20 @@ export class CopilotService implements AnalysisEngine {
             task.onText(data.deltaContent);
           }
         });
+        let dispatches = 0;
+        let turns = 0;
+        const offTurn = session.on("assistant.turn_start", () => {
+          turns++;
+        });
+        // SDK logical dispatches may include internal reconnects/fallbacks;
+        // only the provider itself can count actual HTTP requests.
+        const offDispatch = session.on("model.call_finished", () => {
+          dispatches++;
+        });
         try {
           let prompt = task.prompt;
           for (let attempt = 0; ; attempt++) {
+            recordReviewMetric("sdkSends");
             const result = await session.sendAndWait(prompt, 60_000);
             lifetime.throwIfAborted();
             if (task.onText && !streamed) {
@@ -323,10 +401,15 @@ export class CopilotService implements AnalysisEngine {
               );
             } catch (error) {
               if (attempt || !(error instanceof ReviewFormatError)) throw error;
+              recordReviewMetric("formatRetries");
               prompt = reviewCorrection(error.message);
             }
           }
         } finally {
+          offTurn();
+          if (turns) recordReviewMetric("agentTurns", turns);
+          offDispatch();
+          if (dispatches) recordReviewMetric("modelDispatches", dispatches);
           off();
         }
       },

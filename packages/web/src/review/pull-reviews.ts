@@ -2,6 +2,8 @@ import type {
   ApiClient,
   PullReport,
   ReviewLength,
+  ReviewOptions,
+  ReviewProgress,
   ReviewResult,
 } from "@workspace/core/contracts";
 import { shallowReactive } from "vue";
@@ -11,6 +13,7 @@ export interface PullReviewState {
   level?: PullReport["level"];
   report?: PullReport;
   phase?: "files" | "queued" | "running";
+  files?: Map<string, ReviewProgress>;
   error?: string;
 }
 
@@ -20,8 +23,9 @@ export function createPullReviews(
   repository: string,
   model: string | undefined,
   generated: (result: ReviewResult, number: number) => void,
-  prepare?: (number: number, signal: AbortSignal) => Promise<void>,
   length?: ReviewLength,
+  options?: (number: number) => ReviewOptions,
+  progressed?: (number: number, event: ReviewProgress) => void,
 ) {
   const states = shallowReactive(new Map<number, PullReviewState>());
   const jobs = new Map<number, AbortController>();
@@ -38,21 +42,16 @@ export function createPullReviews(
     if (!request || jobs.get(number) !== request) return;
     request.abort();
     jobs.delete(number);
-    update(number, { phase: undefined });
+    update(number, { phase: undefined, files: undefined });
   }
   async function review(number: number, request = new AbortController()) {
     if (jobs.has(number)) return;
     jobs.set(number, request);
-    update(number, { phase: "queued", error: undefined });
+    const files = shallowReactive(new Map<string, ReviewProgress>());
+    update(number, { phase: "queued", files, error: undefined });
     try {
-      if (prepare) {
-        update(number, { phase: "files" });
-        await prepare(number, request.signal);
-        request.signal.throwIfAborted();
-        update(number, { phase: "queued" });
-      }
       const result = await queueSummary(request.signal, () => {
-        update(number, { phase: "running" });
+        update(number, { phase: "files" });
         return api.summarisePull(
           repository,
           number,
@@ -60,6 +59,18 @@ export function createPullReviews(
           undefined,
           model,
           length,
+          options?.(number),
+          (event) => {
+            if (request.signal.aborted) return;
+            if (event.kind === "synthesis")
+              update(number, { phase: "running" });
+            else
+              files.set(
+                event.kind === "file-done" ? event.file.path : event.path,
+                event,
+              );
+            progressed?.(number, event);
+          },
         );
       });
       request.signal.throwIfAborted();
@@ -77,7 +88,7 @@ export function createPullReviews(
     } finally {
       if (jobs.get(number) === request) {
         jobs.delete(number);
-        update(number, { phase: undefined });
+        update(number, { phase: undefined, files: undefined });
       }
     }
   }

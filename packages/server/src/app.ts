@@ -1,6 +1,7 @@
 import {
   type AnalysisEngine,
   type Credentials,
+  type ReviewProgress,
   reviewConcurrency,
   validateCredentials,
 } from "@workspace/core/contracts";
@@ -13,7 +14,6 @@ import {
   GitHubLogin,
   GitHubLoginError,
 } from "@workspace/core/github-login";
-import { readPullDetails } from "@workspace/core/pull-details";
 import { ReviewFormatError } from "@workspace/core/pull-report";
 import {
   parseRepository,
@@ -25,6 +25,10 @@ import {
   validateReviewLength,
   validateReviewModel,
 } from "@workspace/core/repositories";
+import {
+  hostModelSlots,
+  validatedConcurrency,
+} from "@workspace/core/review-scheduler";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -41,6 +45,7 @@ export function createApp(
 ) {
   const app = new Hono();
   const cookie = "session";
+  let outstandingReviews = 0;
   function replaceSession(
     c: Context,
     credentials: Credentials | null,
@@ -80,6 +85,21 @@ export function createApp(
   });
   app.use("/api/auth", bodyLimit({ maxSize: 32000 }));
   app.use("/api/repositories", bodyLimit({ maxSize: 16000 }));
+  app.put("/api/review-concurrency", (c) => {
+    const session = sessions.get(getCookie(c, cookie));
+    if (!session)
+      return c.json({ error: "Sign in to change active review limits." }, 401);
+    try {
+      session.slots.setLimit(
+        validatedConcurrency(Number(c.req.query("limit"))),
+      );
+    } catch (error) {
+      if (error instanceof RepositoryError)
+        return c.json({ error: error.message }, 400);
+      throw error;
+    }
+    return c.body(null, 204);
+  });
   app.get("/api/review-models", async (c) => {
     const session = sessions.get(getCookie(c, cookie));
     const credentials = await session?.read();
@@ -97,7 +117,9 @@ export function createApp(
         c.req.raw.signal,
         AbortSignal.timeout(30_000),
       ]);
-      const models = await engine.listReviewModels(credentials, signal);
+      const models = await hostModelSlots.run(signal, () =>
+        engine.listReviewModels(credentials, signal),
+      );
       signal.throwIfAborted();
       return c.json(models);
     } catch {
@@ -115,7 +137,11 @@ export function createApp(
   app.delete("/api/repositories", (c) => {
     try {
       const { url } = parseRepository(c.req.query("url"));
-      sessions.get(getCookie(c, cookie))?.repositories.delete(url);
+      const session = sessions.get(getCookie(c, cookie));
+      session?.repositories.delete(url);
+      session?.sources.revoke(url);
+      session?.prepared.clear();
+      session?.reviews.forget(url);
       return c.body(null, 204);
     } catch (error) {
       if (error instanceof RepositoryError)
@@ -141,7 +167,12 @@ export function createApp(
         const grant = validateGrant(input);
         await readPullPage(grant, credentials, 1, session.lifetime.signal);
         session.lifetime.signal.throwIfAborted();
+        if (session.repositories.has(grant.url)) {
+          session.sources.revoke(grant.url);
+          session.reviews.forget(grant.url);
+        }
         session.repositories.set(grant.url, grant);
+        session.prepared.clear();
         return c.json(grant.url);
       }
       const { url } = parseRepository(c.req.query("url"));
@@ -150,7 +181,7 @@ export function createApp(
         return c.json({ error: "Reconnect this repository in Setup." }, 403);
       const number = c.req.query("pull");
       const signal = AbortSignal.any([
-        session.lifetime.signal,
+        session.sources.signal(url, session.lifetime.signal),
         c.req.raw.signal,
       ]);
       const path = c.req.query("file");
@@ -169,11 +200,17 @@ export function createApp(
       const length = validateReviewLength(c.req.query("length"));
       if (number !== undefined) {
         const pull = Number(number);
-        const details = await readPullDetails(grant, credentials, pull, signal);
-        signal.throwIfAborted();
-        return c.json(
-          session.reviews.restore(url, pull, details, model, length),
+        const { details, snapshot } = await session.prepared.open(
+          grant,
+          credentials,
+          pull,
+          signal,
         );
+        signal.throwIfAborted();
+        return c.json({
+          ...session.reviews.restore(url, pull, details, model, length),
+          snapshot,
+        });
       }
       const result = await readPullPage(
         grant,
@@ -183,7 +220,7 @@ export function createApp(
         (number, stamp) =>
           session.reviews.rating(url, number, stamp, model, length),
       );
-      session.lifetime.signal.throwIfAborted();
+      signal.throwIfAborted();
       return c.json(result);
     } catch (error) {
       if (session.lifetime.signal.aborted)
@@ -198,14 +235,33 @@ export function createApp(
     const credentials = await session?.read();
     if (!session || !credentials)
       return c.json({ error: "Sign in to summarise a pull request." }, 401);
-    if (session.testingConnection || session.activeReviews >= reviewConcurrency)
+    if (
+      session.testingConnection ||
+      session.activeReviews >= reviewConcurrency ||
+      outstandingReviews >= 2 * reviewConcurrency
+    )
       return c.json(
         {
           error: "All review slots are busy. Try again shortly.",
         },
         409,
       );
-    session.activeReviews++;
+    function failure(error: unknown) {
+      if (session?.lifetime.signal.aborted)
+        return {
+          message: "Your session ended. Sign in again.",
+          status: 401 as const,
+        };
+      if (error instanceof RepositoryError)
+        return { message: error.message, status: 400 as const };
+      return {
+        message:
+          error instanceof ReviewFormatError
+            ? error.message
+            : "Could not generate a summary and rating. Retry or check your model connection.",
+        status: 502 as const,
+      };
+    }
     try {
       const { url } = parseRepository(c.req.query("url"));
       const number = validatePullNumber(Number(c.req.query("pull")));
@@ -213,42 +269,80 @@ export function createApp(
       if (!grant)
         return c.json({ error: "Reconnect this repository in Setup." }, 403);
       const path = c.req.query("file");
+      const rawLimit = c.req.query("concurrency");
+      const concurrency =
+        rawLimit === undefined
+          ? undefined
+          : validatedConcurrency(Number(rawLimit));
+      const model = validateReviewModel(c.req.query("model"));
+      const length = validateReviewLength(c.req.query("length"));
+      const snapshot = c.req.query("snapshot");
+      const disconnect = new AbortController();
       const signal = AbortSignal.any([
-        session.lifetime.signal,
+        session.sources.signal(url, session.lifetime.signal),
         c.req.raw.signal,
+        disconnect.signal,
         AbortSignal.timeout(path === undefined ? 30 * 60_000 : 90_000),
       ]);
-      const report = await summariseSelection(
-        engine,
-        grant,
-        credentials,
-        number,
-        signal,
-        path === undefined
-          ? undefined
-          : { path, fingerprint: c.req.query("fingerprint") },
-        session.reviews,
-        validateReviewModel(c.req.query("model")),
-        validateReviewLength(c.req.query("length")),
-      );
-      signal.throwIfAborted();
-      return c.json(report);
+      const run = async (
+        progress?: (event: ReviewProgress) => Promise<void>,
+      ) => {
+        session.activeReviews++;
+        outstandingReviews++;
+        try {
+          const report = await summariseSelection(
+            engine,
+            grant,
+            credentials,
+            number,
+            signal,
+            path === undefined
+              ? undefined
+              : { path, fingerprint: c.req.query("fingerprint") },
+            session.reviews,
+            model,
+            length,
+            {
+              progress,
+              prepared: session.prepared,
+              snapshot,
+              concurrency,
+              slots: session.slots,
+            },
+          );
+          signal.throwIfAborted();
+          return report;
+        } finally {
+          session.activeReviews--;
+          outstandingReviews--;
+        }
+      };
+      if (c.req.header("Accept") === "text/event-stream")
+        return streamSSE(c, async (stream) => {
+          stream.onAbort(() => disconnect.abort());
+          try {
+            const result = await run((event) =>
+              stream.writeSSE({
+                event: "progress",
+                data: JSON.stringify(event),
+              }),
+            );
+            await stream.writeSSE({
+              event: "done",
+              data: JSON.stringify(result),
+            });
+          } catch (error) {
+            if (!stream.aborted)
+              await stream.writeSSE({
+                event: "error",
+                data: JSON.stringify(failure(error).message),
+              });
+          }
+        });
+      return c.json(await run());
     } catch (error) {
-      if (session.lifetime.signal.aborted)
-        return c.json({ error: "Your session ended. Sign in again." }, 401);
-      if (error instanceof RepositoryError)
-        return c.json({ error: error.message }, 400);
-      if (error instanceof ReviewFormatError)
-        return c.json({ error: error.message }, 502);
-      return c.json(
-        {
-          error:
-            "Could not generate a summary and rating. Retry or check your model connection.",
-        },
-        502,
-      );
-    } finally {
-      session.activeReviews--;
+      const { message, status } = failure(error);
+      return c.json({ error: message }, status);
     }
   });
   app.get("/api/auth", async (c) => {
@@ -321,14 +415,16 @@ export function createApp(
       ]);
       let pending = Promise.resolve();
       try {
-        await engine.testConnection(
-          credentials,
-          (text) => {
-            pending = pending.then(() =>
-              stream.writeSSE({ event: "text", data: JSON.stringify(text) }),
-            );
-          },
-          signal,
+        await hostModelSlots.run(signal, () =>
+          engine.testConnection(
+            credentials,
+            (text) => {
+              pending = pending.then(() =>
+                stream.writeSSE({ event: "text", data: JSON.stringify(text) }),
+              );
+            },
+            signal,
+          ),
         );
         await pending;
         await stream.writeSSE({ event: "done", data: "null" });

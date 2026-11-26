@@ -18,7 +18,8 @@
     "test": "vitest run",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "sdk:smoke": "bun run --cwd packages/core smoke"
+    "sdk:smoke": "bun run --cwd packages/core smoke",
+    "bench:batch": "bun run --cwd packages/core bench:batch"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",

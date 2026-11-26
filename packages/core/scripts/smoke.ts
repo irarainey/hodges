@@ -157,7 +157,7 @@ try {
   const address = provider.address();
   assert(address && typeof address !== "string");
   try {
-    const service = new CopilotService({ stateDirectory });
+    const service = new CopilotService({ stateDirectory, loopbackOnly: true });
     const credentials = {
       mode: "byok",
       provider: "openai",

@@ -5,12 +5,17 @@ import type {
   CachedFileReport,
   Credentials,
   ReviewLength,
+  ReviewOptions,
+  ReviewProgress,
 } from "./contracts";
 import {
   type FileSummary,
+  type PreparedPulls,
   readPullSnapshot,
+  reviewPatchChars,
   selectedFile,
 } from "./pull-details";
+import { ReviewFormatError } from "./pull-report";
 import { type ChangeEvidence, synthesisePull } from "./pull-synthesis";
 import {
   queueStamp,
@@ -18,6 +23,16 @@ import {
   type RepositoryGrant,
 } from "./repositories";
 import type { ReviewCache } from "./review-cache";
+import {
+  firstFileReady,
+  measureReview,
+  recordReviewMetric,
+} from "./review-metrics";
+import {
+  hostModelSlots,
+  type SessionReviewSlots,
+  validatedConcurrency,
+} from "./review-scheduler";
 
 export interface FileSelection {
   path: string;
@@ -34,7 +49,7 @@ export type FileChange = (
   | (FileSummary & { kind: "unavailable"; reason: string })
 ) & { revision?: string };
 
-const maxChars = 24_000;
+const maxChars = reviewPatchChars;
 const maxLines = 800;
 const maxItemBytes = 256 * 1024;
 
@@ -192,7 +207,14 @@ async function snapshotChange(
   return boundedPatch(file, patch);
 }
 
-export async function summariseSelection(
+interface ReviewExecution extends ReviewOptions {
+  slots?: SessionReviewSlots;
+  prepared?: PreparedPulls;
+  progress?: (event: ReviewProgress) => void | Promise<void>;
+  metrics?: (counts: Readonly<Record<string, number>>) => void;
+}
+
+export function summariseSelection(
   engine: Pick<AnalysisEngine, "summarisePull" | "summariseFile">,
   grant: RepositoryGrant,
   credentials: Credentials,
@@ -202,111 +224,188 @@ export async function summariseSelection(
   cache?: ReviewCache,
   model?: string,
   length?: ReviewLength,
+  execution: ReviewExecution = {},
 ) {
-  if (selection === undefined) {
-    const { details, ctx, entries } = await readPullSnapshot(
+  return measureReview(async () => {
+    const concurrency = validatedConcurrency(execution.concurrency);
+    const slots = execution.slots ?? hostModelSlots;
+    if (execution.concurrency !== undefined)
+      execution.slots?.setLimit(concurrency);
+    if (selection === undefined) {
+      const { details, ctx, entries } = await readPullSnapshot(
+        grant,
+        credentials,
+        number,
+        signal,
+        maxChars,
+        execution.prepared?.take(grant.url, number, execution.snapshot),
+      );
+      signal.throwIfAborted();
+      const snapshot = cache?.beginPull(
+        grant.url,
+        number,
+        details,
+        model,
+        length,
+      );
+      const changes: ChangeEvidence[] = [];
+      const fileResults: (CachedFileReport | undefined)[] = [];
+      let next = 0;
+      let stopped = false;
+      const progress = async (event: ReviewProgress) => {
+        signal.throwIfAborted();
+        await execution.progress?.({ ...event, revision: details.revision });
+      };
+      async function processEntry(index: number) {
+        const entry = entries[index];
+        const change = await snapshotChange(
+          { ctx, entry, revision: details.revision },
+          signal,
+        );
+        if (change.kind === "unavailable") {
+          changes[index] = { ...entry.file, unavailable: change.reason };
+          await progress({ kind: "file-unavailable", path: change.path });
+          return;
+        }
+        let file = snapshot?.reuseFile(change.path, change.fingerprint);
+        if (!file) {
+          const report = await slots.run(signal, async () => {
+            await progress({ kind: "file-start", path: change.path });
+            signal.throwIfAborted();
+            recordReviewMetric("fileAssessments");
+            return engine.summariseFile(
+              credentials,
+              change,
+              signal,
+              model,
+              length,
+            );
+          });
+          signal.throwIfAborted();
+          file = { path: change.path, fingerprint: change.fingerprint, report };
+          snapshot?.saveFile(file);
+        } else recordReviewMetric("fileCacheHits");
+        fileResults[index] = file;
+        firstFileReady();
+        await progress({ kind: "file-done", file });
+        changes[index] = {
+          ...entry.file,
+          patch: change.patch,
+          partial: change.partial,
+          review: file.report,
+        };
+      }
+      async function worker() {
+        while (!stopped && next < entries.length) {
+          signal.throwIfAborted();
+          const index = next++;
+          try {
+            await processEntry(index);
+          } catch (error) {
+            stopped = true;
+            if (!signal.aborted)
+              await progress({
+                kind: "file-error",
+                path: entries[index].file.path,
+                message:
+                  error instanceof RepositoryError ||
+                  error instanceof ReviewFormatError
+                    ? error.message
+                    : "Could not review this file.",
+              });
+            throw error;
+          }
+        }
+      }
+      const workers = await Promise.allSettled(
+        Array.from({ length: Math.min(concurrency, entries.length) }, worker),
+      );
+      for (const job of workers)
+        if (job.status === "rejected") throw job.reason;
+      await progress({ kind: "synthesis" });
+      const report = await synthesisePull(
+        details,
+        changes,
+        (evidence) =>
+          slots.run(signal, () => {
+            recordReviewMetric(
+              evidence.scope === "group"
+                ? "groupAssessments"
+                : "finalAssessments",
+            );
+            return engine.summarisePull(
+              credentials,
+              evidence,
+              signal,
+              model,
+              length,
+            );
+          }),
+        signal,
+        snapshot?.groups,
+      );
+      signal.throwIfAborted();
+      if (details.queueStamp) {
+        const { data } = await ctx.read("");
+        const bodyKey = ctx.github ? "body" : "description";
+        if (
+          queueStamp(data, ctx.github) !== details.queueStamp ||
+          !data ||
+          typeof data !== "object" ||
+          (Reflect.get(data, bodyKey) ?? "") !== details.description
+        )
+          throw new RepositoryError(
+            "The PR changed while it was being reviewed. Refresh and review the new revision.",
+          );
+      }
+      signal.throwIfAborted();
+      snapshot?.savePull(report);
+      // Streaming callers already received every file report.
+      return {
+        ...report,
+        revision: details.revision,
+        ...(!execution.progress && {
+          fileReviews: fileResults.filter(
+            (file): file is CachedFileReport => !!file,
+          ),
+        }),
+      };
+    }
+    if (
+      !selection ||
+      typeof selection !== "object" ||
+      !("path" in selection) ||
+      !("fingerprint" in selection) ||
+      typeof selection.fingerprint !== "string" ||
+      !/^[0-9a-f]{64}$/.test(selection.fingerprint)
+    )
+      throw new RepositoryError("Invalid file summary request.");
+    const change = await readFileChange(
       grant,
       credentials,
       number,
+      selection.path,
       signal,
-      maxChars,
     );
+    if (change.kind !== "patch" || change.fingerprint !== selection.fingerprint)
+      throw new RepositoryError(
+        "The file diff has changed. Reopen it before requesting an overview.",
+      );
     signal.throwIfAborted();
-    const snapshot = cache?.beginPull(
+    const save = cache?.fileWriter(
       grant.url,
       number,
-      details,
+      change.revision,
       model,
       length,
     );
-    const changes: ChangeEvidence[] = [];
-    const fileReviews: CachedFileReport[] = [];
-    for (const entry of entries) {
-      signal.throwIfAborted();
-      const change = await snapshotChange(
-        { ctx, entry, revision: details.revision },
-        signal,
-      );
-      if (change.kind === "unavailable") {
-        changes.push({ ...entry.file, unavailable: change.reason });
-        continue;
-      }
-      let file = snapshot?.files.get(change.path);
-      if (!file || file.fingerprint !== change.fingerprint) {
-        const report = await engine.summariseFile(
-          credentials,
-          change,
-          signal,
-          model,
-          length,
-        );
-        signal.throwIfAborted();
-        file = { path: change.path, fingerprint: change.fingerprint, report };
-        snapshot?.saveFile(file);
-      }
-      fileReviews.push(file);
-      changes.push({
-        ...entry.file,
-        patch: change.patch,
-        partial: change.partial,
-        review: file.report,
-      });
-    }
-    const report = await synthesisePull(
-      details,
-      changes,
-      (evidence) =>
-        engine.summarisePull(credentials, evidence, signal, model, length),
-      signal,
-    );
+    const report = await slots.run(signal, () => {
+      recordReviewMetric("fileAssessments");
+      return engine.summariseFile(credentials, change, signal, model, length);
+    });
     signal.throwIfAborted();
-    if (
-      details.queueStamp &&
-      queueStamp((await ctx.read("")).data, ctx.github) !== details.queueStamp
-    )
-      throw new RepositoryError(
-        "The PR changed while it was being reviewed. Refresh and review the new revision.",
-      );
-    signal.throwIfAborted();
-    snapshot?.savePull(report);
-    return { ...report, revision: details.revision, fileReviews };
-  }
-  if (
-    !selection ||
-    typeof selection !== "object" ||
-    !("path" in selection) ||
-    !("fingerprint" in selection) ||
-    typeof selection.fingerprint !== "string" ||
-    !/^[0-9a-f]{64}$/.test(selection.fingerprint)
-  )
-    throw new RepositoryError("Invalid file summary request.");
-  const change = await readFileChange(
-    grant,
-    credentials,
-    number,
-    selection.path,
-    signal,
-  );
-  if (change.kind !== "patch" || change.fingerprint !== selection.fingerprint)
-    throw new RepositoryError(
-      "The file diff has changed. Reopen it before requesting an overview.",
-    );
-  signal.throwIfAborted();
-  const save = cache?.fileWriter(
-    grant.url,
-    number,
-    change.revision,
-    model,
-    length,
-  );
-  const report = await engine.summariseFile(
-    credentials,
-    change,
-    signal,
-    model,
-    length,
-  );
-  signal.throwIfAborted();
-  save?.({ path: change.path, fingerprint: change.fingerprint, report });
-  return report;
+    save?.({ path: change.path, fingerprint: change.fingerprint, report });
+    firstFileReady();
+    return report;
+  }, execution.metrics);
 }

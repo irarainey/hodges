@@ -6,6 +6,7 @@ import {
   repositoryReader,
   validatePullNumber,
 } from "./repositories";
+import { recordReviewMetric } from "./review-metrics";
 
 interface CommitSummary {
   id: string;
@@ -73,12 +74,14 @@ async function pullContext(
   credentials: Credentials,
   number: number,
   lifetime?: AbortSignal,
+  onRead = () => recordReviewMetric("sourceReads"),
 ) {
   validatePullNumber(number);
   const { github, get, request, pullsUrl } = repositoryReader(
     grant,
     credentials,
     lifetime,
+    onRead,
   );
   const root = await pullsUrl();
   const base = `${root.href}/${number}`;
@@ -304,18 +307,138 @@ export async function selectedFile(
   return { ctx, entry, revision: files.revision };
 }
 
+export const reviewPatchChars = 24_000;
+
+// Grant replacement must also cancel readers that have not reached the cache yet.
+export class RepositoryLifetimes {
+  private grants = new Map<string, AbortController>();
+  signal(url: string, lifetime: AbortSignal) {
+    let grant = this.grants.get(url);
+    if (!grant) {
+      grant = new AbortController();
+      this.grants.set(url, grant);
+    }
+    return AbortSignal.any([lifetime, grant.signal]);
+  }
+  revoke(url: string) {
+    this.grants.get(url)?.abort();
+    this.grants.delete(url);
+  }
+  clear() {
+    for (const grant of this.grants.values()) grant.abort();
+    this.grants.clear();
+  }
+}
+type PreparedSnapshot = {
+  details: PullDetails;
+  entries: ProviderFile[];
+  root: string;
+  reads: number;
+};
+
+// A one-use handoff between details and review, never a long-lived diff cache.
+export class PreparedPulls {
+  private pending?: {
+    id: string;
+    url: string;
+    number: number;
+    expires: number;
+    data: PreparedSnapshot;
+  };
+  private expiry?: ReturnType<typeof setTimeout>;
+  clear() {
+    clearTimeout(this.expiry);
+    this.expiry = undefined;
+    this.pending = undefined;
+  }
+  async open(
+    grant: RepositoryGrant,
+    credentials: Credentials,
+    number: number,
+    signal: AbortSignal,
+  ) {
+    let reads = 0;
+    const { details, entries, ctx } = await readPullSnapshot(
+      grant,
+      credentials,
+      number,
+      signal,
+      reviewPatchChars,
+      undefined,
+      () => {
+        reads++;
+      },
+    );
+    signal.throwIfAborted();
+    const chars = entries.reduce(
+      (sum, e) =>
+        sum +
+        e.file.path.length +
+        (typeof e.row.patch === "string" ? e.row.patch.length : 0),
+      details.description.length +
+        details.commits.items.reduce((sum, c) => sum + c.message.length, 0),
+    );
+    const base = ctx.github ? ctx.pr.base : ctx.pr.lastMergeTargetCommit;
+    if (
+      !details.queueStamp ||
+      !isRecord(base) ||
+      typeof base[ctx.github ? "sha" : "commitId"] !== "string" ||
+      chars > 2_000_000
+    )
+      return { details };
+    this.clear();
+    const id = crypto.randomUUID();
+    this.pending = {
+      id,
+      url: grant.url,
+      number,
+      expires: Date.now() + 30_000,
+      data: { details, entries, root: ctx.root.href, reads },
+    };
+    this.expiry = setTimeout(() => this.clear(), 30_000);
+    this.expiry.unref();
+    return { details, snapshot: id };
+  }
+  take(url: string, number: number, id: unknown) {
+    const entry = this.pending;
+    if (
+      !entry ||
+      entry.id !== id ||
+      entry.url !== url ||
+      entry.number !== number
+    )
+      return;
+    this.clear();
+    if (entry.expires > Date.now()) return entry.data;
+  }
+}
+
 export async function readPullSnapshot(
   grant: RepositoryGrant,
   credentials: Credentials,
   number: number,
   lifetime?: AbortSignal,
   patchChars?: number,
+  prepared?: PreparedSnapshot,
+  onRead?: () => void,
 ) {
-  const ctx = await pullContext(grant, credentials, number, lifetime);
+  const ctx = await pullContext(grant, credentials, number, lifetime, onRead);
   const { github, pr, read } = ctx;
   const body = github ? pr.body : pr.description;
   const title = text(pr.title);
   const description = body == null ? "" : text(body);
+  const stamp = queueStamp(pr, github);
+  if (
+    prepared &&
+    stamp &&
+    prepared.root === ctx.root.href &&
+    prepared.details.queueStamp === stamp &&
+    description === prepared.details.description
+  ) {
+    recordReviewMetric("snapshotHits");
+    recordReviewMetric("sourceReads", prepared.reads);
+    return { ctx, details: prepared.details, entries: prepared.entries };
+  }
   const [commits, entries] = await Promise.all([
     github
       ? pages(ctx, "/commits", (row) => ({
@@ -354,7 +477,7 @@ export async function readPullSnapshot(
     commits,
     files,
     revision: entries.revision,
-    queueStamp: queueStamp(pr, github),
+    queueStamp: stamp,
   };
   return { details, ctx, entries: entries.items };
 }
