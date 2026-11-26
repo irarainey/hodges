@@ -47,6 +47,7 @@ onBeforeUnmount(() => controller?.abort());
 
 <template>
   <h1>Connection</h1>
+  <p><RouterLink to="/">Back to Workspace</RouterLink></p>
   <template v-if="session.status?.mode === 'signed-out'">
     <p>Signed out. Connect a GitHub account or use your own API key.</p>
     <RouterLink class="button" to="/sign-in">Sign In</RouterLink>

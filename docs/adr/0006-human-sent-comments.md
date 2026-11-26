@@ -6,4 +6,4 @@
 
 **Permission boundary.** The [review session](../../packages/core/src/review-session.ts) requests a reader when opening a PR. Only Send may request a comment-capable provider. Reuse the grant within that user's PR session, never the confirmation. Denial must not fall back to broader credentials. Copilot device sign-in is separate from source-control authorization.
 
-**Integration limit.** Both provider adapters still throw `not implemented`. There is no live PR screen, source-control credential exchange or posting endpoint. A future host must validate the session, target, edited body and one-time send at its HTTP/IPC boundary; a TypeScript brand on incoming JSON is not proof of consent.
+**Integration limit.** The [live PR queue](../../packages/core/src/repositories.ts) reads repository metadata and open PRs. It does not fetch diffs or post comments. A future posting endpoint must validate the session, target, edited body and one-time send at its HTTP/IPC boundary; a TypeScript brand on incoming JSON is not proof of consent.

@@ -6,6 +6,8 @@ import type {
 
 export { appName, displayName } from "./constants";
 
+import type { PullPage, RepositoryInput } from "./repositories";
+
 export type Credentials =
   | { mode: "github"; token: string }
   | {
@@ -16,7 +18,10 @@ export type Credentials =
       model: string;
     };
 
-export type AuthStatus = { mode: "signed-out" | Credentials["mode"] };
+export type AuthStatus = {
+  mode: "signed-out" | Credentials["mode"];
+  githubInstallationUrl?: string;
+};
 
 export const githubDeviceUrl = "https://github.com/login/device";
 export type GitHubChallenge = { userCode: string; intervalSeconds: number };
@@ -39,6 +44,8 @@ export interface AnalysisEngine {
 }
 
 export interface ApiClient {
+  connectRepository(input: RepositoryInput): Promise<string>;
+  listPullRequests(url: string, page: number): Promise<PullPage>;
   status(): Promise<AuthStatus>;
   startGitHubSignIn(): Promise<GitHubChallenge>;
   checkGitHubSignIn(): Promise<boolean>;

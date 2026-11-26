@@ -3,6 +3,7 @@ import type {
   Credentials,
   DesktopBridge,
 } from "@workspace/core/contracts";
+import type { RepositoryInput } from "@workspace/core/repositories";
 
 declare global {
   interface Window {
@@ -15,6 +16,12 @@ export class IpcApiClient implements ApiClient {
 
   status() {
     return this.bridge.status();
+  }
+  connectRepository(input: RepositoryInput) {
+    return this.bridge.connectRepository(input);
+  }
+  listPullRequests(url: string, page: number) {
+    return this.bridge.listPullRequests(url, page);
   }
 
   startGitHubSignIn() {

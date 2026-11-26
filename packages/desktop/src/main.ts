@@ -6,7 +6,20 @@ import {
   validateCredentials,
 } from "@workspace/core/contracts";
 import { CopilotService } from "@workspace/core/copilot";
-import { GitHubLogin, GitHubLoginError } from "@workspace/core/github-login";
+import {
+  authStatus,
+  GitHubLogin,
+  GitHubLoginError,
+  githubInstallationUrl,
+} from "@workspace/core/github-login";
+import {
+  isPullRequestUrl,
+  parseRepository,
+  RepositoryError,
+  readPullPage,
+  validateGrant,
+  validatePage,
+} from "@workspace/core/repositories";
 import {
   app,
   BrowserWindow,
@@ -18,7 +31,7 @@ import {
   shell,
 } from "electron";
 import { webAssets } from "./assets";
-import { channels } from "./channels";
+import { channels, type RepositoryReply } from "./channels";
 import { Vault } from "./vault";
 
 app.setName(appName);
@@ -44,6 +57,12 @@ function trusted(event: IpcMainEvent | IpcMainInvokeEvent) {
 
 function installApi() {
   let githubLogin: GitHubLogin | undefined;
+  let sourceLifetime = new AbortController();
+  function resetAccess() {
+    sourceLifetime.abort();
+    sourceLifetime = new AbortController();
+    active?.controller.abort();
+  }
   const vault = new Vault(join(app.getPath("userData"), "credentials.bin"));
   const service = new CopilotService({
     stateDirectory: join(app.getPath("userData"), "runtime"),
@@ -60,6 +79,25 @@ function installApi() {
         throw new Error(errorMessage);
       }
     });
+  }
+  // Return expected access denials as UI feedback, not IPC failures.
+  function handleRepository<T>(
+    channel: string,
+    errorMessage: string,
+    fn: (input: unknown) => Promise<T>,
+  ) {
+    handle(
+      channel,
+      errorMessage,
+      async (_, input): Promise<RepositoryReply<T>> => {
+        try {
+          return { value: await fn(input) };
+        } catch (error) {
+          if (error instanceof RepositoryError) return { error: error.message };
+          throw error;
+        }
+      },
+    );
   }
   handle(
     channels.windowControl,
@@ -81,9 +119,49 @@ function installApi() {
   handle(
     channels.status,
     "Cannot read the OS-backed credential store",
-    async () => ({
-      mode: (await vault.read())?.mode ?? "signed-out",
-    }),
+    async () => authStatus(await vault.read()),
+  );
+  handleRepository(
+    channels.connectRepository,
+    "Unable to save repository access",
+    async (input) => {
+      const signal = sourceLifetime.signal;
+      const grant = validateGrant(input);
+      const credentials = await vault.read();
+      if (!credentials) throw new RepositoryError("Sign in first.");
+      await readPullPage(grant, credentials, 1, signal);
+      signal.throwIfAborted();
+      await vault.saveRepository(grant);
+      return grant.url;
+    },
+  );
+  handleRepository(
+    channels.listPullRequests,
+    "Unable to load pull requests",
+    async (input) => {
+      const signal = sourceLifetime.signal;
+      if (
+        !input ||
+        typeof input !== "object" ||
+        !("url" in input) ||
+        !("page" in input)
+      )
+        throw new RepositoryError("Invalid repository request.");
+      const { url } = parseRepository(input.url);
+      const page = validatePage(input.page);
+      const profile = await vault.profile();
+      const grant = profile?.repositories.find((item) => item.url === url);
+      if (!profile || !grant)
+        throw new RepositoryError("Reconnect this repository in Setup.");
+      const result = await readPullPage(
+        grant,
+        profile.credentials,
+        page,
+        signal,
+      );
+      signal.throwIfAborted();
+      return result;
+    },
   );
   handle(channels.startGitHub, "Could not start GitHub sign-in", async () => {
     githubLogin = await GitHubLogin.start();
@@ -97,7 +175,7 @@ function installApi() {
     if (login !== githubLogin)
       throw new GitHubLoginError("GitHub sign-in was canceled.");
     githubLogin = undefined;
-    active?.controller.abort();
+    resetAccess();
     await vault.write(credentials);
     return true;
   });
@@ -107,13 +185,13 @@ function installApi() {
     async (_event, input) => {
       const credentials = validateCredentials(input);
       githubLogin = undefined;
-      active?.controller.abort();
+      resetAccess();
       await vault.write(credentials);
     },
   );
   handle(channels.signOut, "Cannot remove credentials", async () => {
     githubLogin = undefined;
-    active?.controller.abort();
+    resetAccess();
     await vault.write(null);
   });
   handle(
@@ -167,9 +245,13 @@ async function openWindow() {
   window = view;
   if (process.platform !== "darwin") view.removeMenu();
   view.webContents.setWindowOpenHandler(({ url }) => {
-    if (url === githubDeviceUrl)
-      void shell.openExternal(githubDeviceUrl).catch(() => {
-        console.error("Could not open the GitHub device verification page");
+    if (
+      url === githubDeviceUrl ||
+      url === githubInstallationUrl() ||
+      isPullRequestUrl(url)
+    )
+      void shell.openExternal(url).catch(() => {
+        console.error("Could not open the provider page");
       });
     return { action: "deny" };
   });

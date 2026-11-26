@@ -5,7 +5,16 @@ import {
   type Credentials,
   validateCredentials,
 } from "@workspace/core/contracts";
+import {
+  type RepositoryGrant,
+  validateGrant,
+} from "@workspace/core/repositories";
 import { safeStorage } from "electron";
+
+interface Profile {
+  credentials: Credentials;
+  repositories: RepositoryGrant[];
+}
 
 function requireEncryption() {
   if (
@@ -23,8 +32,7 @@ export class Vault implements AuthProvider {
   private pending = Promise.resolve();
   constructor(private readonly file: string) {}
 
-  async read(): Promise<Credentials | null> {
-    await this.pending;
+  private async load(): Promise<Profile | null> {
     let bytes: Buffer;
     try {
       bytes = await readFile(this.file);
@@ -33,11 +41,46 @@ export class Vault implements AuthProvider {
       throw error;
     }
     requireEncryption();
-    return validateCredentials(JSON.parse(safeStorage.decryptString(bytes)));
+    const data = JSON.parse(safeStorage.decryptString(bytes));
+    // Existing installations stored the model credentials directly.
+    if (data?.mode)
+      return { credentials: validateCredentials(data), repositories: [] };
+    if (!Array.isArray(data?.repositories))
+      throw new Error("Invalid saved configuration");
+    return {
+      credentials: validateCredentials(data.credentials),
+      repositories: data.repositories.map(validateGrant),
+    };
   }
 
-  write(value: Credentials | null) {
+  async profile() {
+    await this.pending;
+    return this.load();
+  }
+  async read() {
+    return (await this.profile())?.credentials ?? null;
+  }
+  write(credentials: Credentials | null) {
+    return this.update(async () =>
+      credentials ? { credentials, repositories: [] } : null,
+    );
+  }
+  saveRepository(grant: RepositoryGrant) {
+    return this.update(async () => {
+      const profile = await this.load();
+      if (!profile) throw new Error("Sign in first");
+      return {
+        ...profile,
+        repositories: [
+          ...profile.repositories.filter((item) => item.url !== grant.url),
+          grant,
+        ],
+      };
+    });
+  }
+  private update(next: () => Promise<Profile | null>) {
     const operation = this.pending.then(async () => {
+      const value = await next();
       if (!value) {
         await rm(this.file, { force: true });
         return;

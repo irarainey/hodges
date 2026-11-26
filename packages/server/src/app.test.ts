@@ -34,6 +34,10 @@ describe("GitHub device sign-in", () => {
         "bundled-client",
       );
       vi.stubEnv("GITHUB_CLIENT_ID", override);
+      vi.stubEnv("GITHUB_APP_SLUG", override ? "self-hosted-app" : undefined);
+      vi.spyOn(constants, "githubAppSlug", "get").mockReturnValue(
+        "bundled-app",
+      );
       const github = vi
         .spyOn(globalThis, "fetch")
         .mockResolvedValueOnce(
@@ -77,7 +81,24 @@ describe("GitHub device sign-in", () => {
       expect(await status()).toEqual({ mode: "signed-out" });
       vi.advanceTimersByTime(5_000);
       expect(await (await check()).json()).toBe(true);
-      expect(await status()).toEqual({ mode: "github" });
+      expect(await status()).toEqual({
+        mode: "github",
+        githubInstallationUrl: `https://github.com/apps/${override ? "self-hosted-app" : "bundled-app"}/installations/new`,
+      });
+    },
+  );
+
+  it.each([undefined, "wrong/app", "other.test?return=away"])(
+    "does not offer an unrelated install link for a custom client and invalid or absent slug %s",
+    async (slug) => {
+      vi.stubEnv("GITHUB_CLIENT_ID", "other-registration");
+      vi.stubEnv("GITHUB_APP_SLUG", slug);
+      const api = app();
+      const signedIn = await api.request("/api/auth", login);
+      const Cookie = signedIn.headers.get("Set-Cookie")?.split(";")[0] ?? "";
+      expect(
+        await (await api.request("/api/auth", { headers: { Cookie } })).json(),
+      ).toEqual({ mode: "github" });
     },
   );
 
@@ -101,7 +122,9 @@ describe("session boundaries", () => {
     expect(result.status).toBe(204);
     expect(result.headers.get("Set-Cookie")).toMatch(/HttpOnly/i);
     const headers = { Cookie: cookie };
-    expect(await (await api.request("/api/auth", { headers })).json()).toEqual({
+    expect(
+      await (await api.request("/api/auth", { headers })).json(),
+    ).toMatchObject({
       mode: "github",
     });
     expect(

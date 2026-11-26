@@ -1,7 +1,26 @@
-import { githubClientId } from "./constants";
-import type { Credentials, GitHubChallenge } from "./contracts";
+import { githubAppSlug, githubClientId } from "./constants";
+import type { AuthStatus, Credentials, GitHubChallenge } from "./contracts";
 
 export class GitHubLoginError extends Error {}
+
+function configuredClientId() {
+  return process.env.GITHUB_CLIENT_ID?.trim() || githubClientId.trim();
+}
+
+export function githubInstallationUrl() {
+  // Never send a different device-flow client's users to the bundled app.
+  const slug =
+    process.env.GITHUB_APP_SLUG?.trim() ||
+    (configuredClientId() === githubClientId.trim() ? githubAppSlug : "");
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return undefined;
+  return `https://github.com/apps/${slug}/installations/new`;
+}
+
+export function authStatus(credentials?: Credentials | null): AuthStatus {
+  return credentials?.mode === "github"
+    ? { mode: "github", githubInstallationUrl: githubInstallationUrl() }
+    : { mode: credentials?.mode ?? "signed-out" };
+}
 
 async function post(path: string, fields: Record<string, string>) {
   const response = await fetch(`https://github.com/login/${path}`, {
@@ -29,9 +48,7 @@ export class GitHubLogin {
     this.nextPoll = Date.now() + challenge.intervalSeconds * 1000;
   }
 
-  static async start(
-    clientId = process.env.GITHUB_CLIENT_ID?.trim() || githubClientId.trim(),
-  ) {
+  static async start(clientId = configuredClientId()) {
     if (!clientId)
       throw new GitHubLoginError(
         "GitHub sign-in is not configured. Set githubClientId in app.config.json before building, or set GITHUB_CLIENT_ID on the host and restart Hodges.",

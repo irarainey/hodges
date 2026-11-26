@@ -1,12 +1,20 @@
 <script setup lang="ts">
 import { appName, displayName } from "@workspace/core/contracts";
-import { onMounted, ref, watchEffect } from "vue";
-import { RouterLink, RouterView } from "vue-router";
+import { computed, onMounted, ref, watchEffect } from "vue";
+import { RouterLink, RouterView, useRoute } from "vue-router";
 import DesktopTitleBar from "./components/DesktopTitleBar.vue";
 import { useSession } from "./stores/session";
+import { useWorkspace } from "./stores/workspace";
 
 const desktop = window.desktopApi;
 const session = useSession();
+const workspace = useWorkspace();
+const route = useRoute();
+const homeLayout = computed(() => {
+  if (route.path !== "/") return;
+  if (workspace.repositories.length) return "workspace-shell";
+  if (session.status?.mode === "signed-out") return "welcome-shell";
+});
 const themeKey = `${appName}.theme`;
 const theme = ref<"light" | "dark">("dark");
 const themeNotice = ref("");
@@ -48,17 +56,18 @@ onMounted(() => {
     :theme="theme"
     @toggle-theme="toggleTheme"
   />
-  <main>
-    <header v-if="!desktop">
+  <main :class="homeLayout">
+    <header v-if="!desktop && session.status && homeLayout !== 'welcome-shell'">
       <RouterLink to="/" class="brand">{{ displayName }}</RouterLink>
       <div class="actions">
-        <span>Connection settings</span>
+        <RouterLink to="/connection">Connection Settings</RouterLink>
         <button type="button" class="secondary" @click="toggleTheme">Switch to {{ theme === "dark" ? "Light" : "Dark" }} Theme</button>
       </div>
     </header>
     <p v-if="themeNotice" role="status">{{ themeNotice }}</p>
     <p v-if="session.error" role="alert">{{ session.error }}</p>
-    <RouterView v-if="session.status" />
+    <div v-if="workspace.error"><p role="alert">{{ workspace.error }}</p><button type="button" @click="workspace.load()">Retry Storage</button></div>
+    <RouterView v-else-if="session.status" />
     <p v-else-if="session.busy" role="status">Checking sign-in status…</p>
     <button v-else type="button" @click="session.refresh()">Retry Status Check</button>
   </main>

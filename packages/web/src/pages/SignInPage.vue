@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { type Credentials, githubDeviceUrl } from "@workspace/core/contracts";
 import { onBeforeUnmount, ref, watch } from "vue";
-import { RouterLink, useRouter } from "vue-router";
+import { RouterLink } from "vue-router";
 import { useApiClient } from "../api/injection";
 import { useSession } from "../stores/session";
 
-const router = useRouter();
 const api = useApiClient();
 const session = useSession();
 const mode = ref<Credentials["mode"]>("github");
@@ -65,7 +64,7 @@ async function githubSignIn() {
           return;
         }
         stopGitHubSignIn();
-        if (await session.refresh()) await router.replace("/");
+        await session.refresh();
       } catch (error) {
         fail(error);
       }
@@ -83,13 +82,13 @@ async function submit() {
     apiKey: apiKey.value, model: model.value,
   })) {
     apiKey.value = "";
-    await router.replace("/");
   }
 }
 </script>
 
 <template>
-  <h1>Sign In</h1>
+  <h1>Configure GitHub Copilot</h1>
+  <p>Sign in to use your Copilot access, or connect your own model provider.</p>
   <form v-if="session.status?.mode === 'signed-out'" @submit.prevent="submit">
     <fieldset :disabled="session.busy || githubBusy">
       <legend>Sign-in method</legend>
@@ -118,5 +117,5 @@ async function submit() {
     </template>
   </form>
   <p v-else>Already signed in.</p>
-  <RouterLink to="/">Back to connection</RouterLink>
+  <RouterLink to="/">Back</RouterLink>
 </template>

@@ -1,8 +1,22 @@
 import type { DesktopBridge } from "@workspace/core/contracts";
+import type { PullPage } from "@workspace/core/repositories";
 import { contextBridge, ipcRenderer } from "electron";
-import { channels } from "./channels";
+import { channels, type RepositoryReply } from "./channels";
+
+async function repositoryRequest<T>(
+  channel: typeof channels.connectRepository | typeof channels.listPullRequests,
+  input: unknown,
+): Promise<T> {
+  const reply: RepositoryReply<T> = await ipcRenderer.invoke(channel, input);
+  if ("error" in reply) throw new Error(reply.error);
+  return reply.value;
+}
 
 const bridge: DesktopBridge = {
+  connectRepository: (input) =>
+    repositoryRequest<string>(channels.connectRepository, input),
+  listPullRequests: (url, page) =>
+    repositoryRequest<PullPage>(channels.listPullRequests, { url, page }),
   controlWindow: (action) => ipcRenderer.invoke(channels.windowControl, action),
   status: () => ipcRenderer.invoke(channels.status),
   signIn: (credentials) => ipcRenderer.invoke(channels.signIn, credentials),

@@ -29,7 +29,7 @@ During the wartime blackout, an air raid warden had a patch of streets to look a
 
 ## How it works
 
-The planned review goes like this:
+Setup and the per-repository PR queue are available today. The full review workflow is planned as follows:
 
 1. **Connect.** Sign in with GitHub or bring your own model API key. Linking your GitHub or Azure DevOps PR sources is a separate step, with read-only access by default.
 2. **Walk the patch.** See the PRs waiting for you and which ones most need your attention.
@@ -77,18 +77,35 @@ bun run dev          # web: http://localhost:5173 ; API: 127.0.0.1:3000
 bun run desktop      # build the same UI and open Electron
 ```
 
-Use one of the two run commands. To stop both the web and API dev servers, press **Ctrl+C** in the terminal running `bun run dev`. In either app, sign in and select **Test connection** to try the scaffold.
+Use one of the two run commands. To stop both the web and API dev servers, press **Ctrl+C** in the terminal running `bun run dev`.
+
+On first launch, choose **Setup** beneath the Hodges logo. Connect your model account, then enter an HTTPS repository URL and verify read access. Add another repository or select **Open Workspace**. Subsequent launches open the workspace directly: choose a repository on the left, then a PR to see its author, branches and link. Diff analysis and risk ratings are not yet available.
+
+| Source                | Repository address                                           | Read access                                                                                                                                                             |
+| --------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GitHub                | `https://github.com/owner/repository`                        | Use your signed-in GitHub account if it can read that repository's PRs, or supply a fine-grained token restricted to that repository with **Pull requests: Read-only**. |
+| Azure DevOps Services | `https://dev.azure.com/organisation/project/_git/repository` | Supply an Azure DevOps personal access token with **Code: Read**. Use the repository's web URL without embedded credentials.                                            |
+
+Only repository addresses are remembered in the browser profile, not tokens or PR contents. Desktop stores repository grants with the model credentials using OS-backed encryption. Hosted grants expire with the session: sign in again and reconnect each saved repository in Setup. Neither host requests write access.
 
 ## Signing in and keys
 
-- **Sign in with GitHub** to use your own Copilot access. Open the GitHub link and enter the one-time code **on GitHub**. Hodges never asks you to paste a GitHub token. Model calls use your plan's allowance; see [GitHub's Copilot billing guide](https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/billing).
+- **Sign in with GitHub** to use your own Copilot access. Open the GitHub link and enter the one-time code **on GitHub**. Model sign-in does not require a pasted token. Model calls use your plan's allowance; see [GitHub's Copilot billing guide](https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/billing).
 - **Bring your own key** to use OpenAI, Anthropic or Azure. Supply the provider, model or deployment, endpoint and key. The connection test makes a model call, so your provider may charge for it.
 
 Credentials stay on the host, never in browser storage or application logs. Desktop uses OS-backed encryption; hosted credentials live in server memory for the session. See [hosted deployment](#hosted-deployment) for expiry and endpoint restrictions.
 
-**GitHub sign-in setup (publisher):** Register a GitHub App, enable **Device Flow**, and put its public **Client ID** (not its numeric App ID) in `githubClientId` in the root `app.config.json`. Set it before building the Windows app or Docker image so users can sign in without configuring anything. For local development or a self-hosted instance, `GITHUB_CLIENT_ID` overrides this default. No client secret belongs in the config or either build. BYOK does not require this setup.
+**GitHub sign-in setup (publisher):** Register a GitHub App and enable **Device Flow**. In `app.config.json`, set `githubClientId` to its public Client ID (not its numeric App ID) and `githubAppSlug` to the part after `/apps/` on the registration's **Public page**. Set both before building the Windows app or Docker image. For a different self-hosted registration, override both `GITHUB_CLIENT_ID` and `GITHUB_APP_SLUG` on the host. No client secret belongs in the config or either build. BYOK does not require this setup.
 
 Do not enable repository write permissions on the Copilot sign-in registration. In the planned review flow, the separate source-control grant starts read-only. Hodges won't ask for approval, merge or vote authority.
+
+**If Copilot sign-in works but connecting a GitHub repository fails:** authorising your account and installing the app for a repository are separate steps.
+
+Private repositories use the same GitHub sign-in as public ones; no separate token is required when both your account and the installed app have access. GitHub can return **404** rather than reveal a private repository. Hodges checks which account signed in, whether it can see the repository, and which access the installation actually grants. For an organisation using SAML SSO, [start an active SSO session before reauthorising the app](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-with-a-github-app-on-behalf-of-a-user).
+
+1. **App publisher:** Go to **Settings → Developer settings → GitHub Apps → Edit → Permissions & events**. Under **Repository permissions**, set **Pull requests** to **Read-only** and save. No write permission is needed.
+2. **Repository owner:** After signing in, choose **Install or Configure GitHub App** in Hodges Setup. On GitHub, choose the account or organisation that owns the repository, select the repository, and approve the installation or request owner approval. For an existing installation, update the repository selection or accept any pending permission update. Your signed-in user must also have access to the repository.
+3. In Hodges, retry **Connect Repository**. If the owner cannot install the app, choose **Use a separate repository token** and enter a fine-grained token for that resource owner and repository with **Pull requests: Read-only**. This does not change your Copilot sign-in.
 
 ## Project layout
 

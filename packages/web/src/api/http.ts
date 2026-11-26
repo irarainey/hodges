@@ -4,6 +4,7 @@ import type {
   Credentials,
   GitHubChallenge,
 } from "@workspace/core/contracts";
+import type { PullPage, RepositoryInput } from "@workspace/core/repositories";
 import { readConnectionStream } from "./stream";
 
 export class HttpApiClient implements ApiClient {
@@ -27,6 +28,23 @@ export class HttpApiClient implements ApiClient {
 
   async status(): Promise<AuthStatus> {
     return (await this.request("auth", { cache: "no-store" })).json();
+  }
+  async connectRepository(input: RepositoryInput): Promise<string> {
+    return (
+      await this.request("repositories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      })
+    ).json();
+  }
+  async listPullRequests(url: string, page: number): Promise<PullPage> {
+    return (
+      await this.request(
+        `repositories?${new URLSearchParams({ url, page: String(page) })}`,
+        { cache: "no-store" },
+      )
+    ).json();
   }
 
   async startGitHubSignIn(): Promise<GitHubChallenge> {

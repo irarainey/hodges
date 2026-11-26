@@ -1,6 +1,6 @@
 # Hodges
 
-Hodges helps a person understand agent-written changes. Today it supports GitHub device sign-in or a user-supplied provider key and streams a Copilot connection test against a fixed demonstration diff. The GitHub and Azure DevOps PR providers are stubs. Live PR retrieval, diff explanation, classification and risk scoring are not implemented.
+Hodges helps a person understand agent-written changes. Setup connects a model account and verifies read access to GitHub or Azure DevOps repositories. The workspace lists open PRs; the separate Copilot connection test still uses a fixed demonstration diff. Live diff analysis, risk scoring and posting comments are not implemented.
 
 ## Constraints
 
@@ -17,4 +17,4 @@ Hodges helps a person understand agent-written changes. Today it supports GitHub
 
 - `IMPORTANT` — Changing responsibilities or a cross-host operation: [architecture and component map](ARCHITECTURE.md).
 - `IMPORTANT` — Reconsidering a constraint: [decision index](DECISIONS.md). Open only the relevant record.
-- `REFERENCE` — Setup, deployment and checks: [README](README.md). Shared API shapes: [contracts](packages/core/src/contracts.ts). PR capability: [provider interface and stubs](packages/core/src/pull-requests.ts).
+- `REFERENCE` — Setup, deployment and checks: [README](README.md). Shared API shapes: [contracts](packages/core/src/contracts.ts). Live [repository queues](packages/core/src/repositories.ts) are separate from the [diff and comment contracts](packages/core/src/pull-requests.ts).

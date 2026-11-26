@@ -3,7 +3,18 @@ import {
   type Credentials,
   validateCredentials,
 } from "@workspace/core/contracts";
-import { GitHubLogin, GitHubLoginError } from "@workspace/core/github-login";
+import {
+  authStatus,
+  GitHubLogin,
+  GitHubLoginError,
+} from "@workspace/core/github-login";
+import {
+  parseRepository,
+  RepositoryError,
+  readPullPage,
+  validateGrant,
+  validatePage,
+} from "@workspace/core/repositories";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -55,9 +66,52 @@ export function createApp(
     await next();
   });
   app.use("/api/auth", bodyLimit({ maxSize: 32000 }));
+  app.use("/api/repositories", bodyLimit({ maxSize: 16000 }));
+  app.on(["POST", "GET"], "/api/repositories", async (c) => {
+    const session = sessions.get(getCookie(c, cookie));
+    const credentials = await session?.read();
+    if (!session || !credentials)
+      return c.json({ error: "Sign in to access repositories." }, 401);
+    try {
+      if (c.req.method === "POST") {
+        if (c.req.header("Content-Type")?.split(";")[0] !== "application/json")
+          return c.text("Expected JSON", 415);
+        let input: unknown;
+        try {
+          input = await c.req.json();
+        } catch {
+          return c.json({ error: "Invalid repository settings." }, 400);
+        }
+        const grant = validateGrant(input);
+        await readPullPage(grant, credentials, 1, session.lifetime.signal);
+        session.lifetime.signal.throwIfAborted();
+        session.repositories.set(grant.url, grant);
+        return c.json(grant.url);
+      }
+      const { url } = parseRepository(c.req.query("url"));
+      const page = validatePage(Number(c.req.query("page")));
+      const grant = session.repositories.get(url);
+      if (!grant)
+        return c.json({ error: "Reconnect this repository in Setup." }, 403);
+      const result = await readPullPage(
+        grant,
+        credentials,
+        page,
+        session.lifetime.signal,
+      );
+      session.lifetime.signal.throwIfAborted();
+      return c.json(result);
+    } catch (error) {
+      if (session.lifetime.signal.aborted)
+        return c.json({ error: "Your session ended. Sign in again." }, 401);
+      if (error instanceof RepositoryError)
+        return c.json({ error: error.message }, 400);
+      throw error;
+    }
+  });
   app.get("/api/auth", async (c) => {
     const credentials = await sessions.get(getCookie(c, cookie))?.read();
-    return c.json({ mode: credentials?.mode ?? "signed-out" });
+    return c.json(authStatus(credentials));
   });
   app.post("/api/auth/github/start", async (c) => {
     try {

@@ -7,14 +7,17 @@ import { HttpApiClient } from "./api/http";
 import { apiKey } from "./api/injection";
 import { IpcApiClient } from "./api/ipc";
 import ConnectionPage from "./pages/ConnectionPage.vue";
-import SignInPage from "./pages/SignInPage.vue";
+import HomePage from "./pages/HomePage.vue";
+import SetupPage from "./pages/SetupPage.vue";
 import "./style.css";
 
 const router = createRouter({
   history: createWebHashHistory(),
   routes: [
-    { path: "/", component: ConnectionPage },
-    { path: "/sign-in", component: SignInPage },
+    { path: "/", component: HomePage },
+    { path: "/setup", component: SetupPage },
+    { path: "/sign-in", redirect: "/setup" },
+    { path: "/connection", component: ConnectionPage },
     { path: "/:pathMatch(.*)*", redirect: "/" },
   ],
 });

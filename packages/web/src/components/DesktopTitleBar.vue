@@ -46,7 +46,8 @@ function toggleTheme() {
     <nav aria-label="Application">
       <button type="button" popovertarget="titlebar-file" @pointerenter="switchOpenMenu">File</button>
       <div ref="fileMenu" id="titlebar-file" popover>
-        <RouterLink to="/" @click="fileMenu?.hidePopover()">Connection Settings</RouterLink>
+        <RouterLink to="/" @click="fileMenu?.hidePopover()">Workspace</RouterLink>
+        <RouterLink to="/connection" @click="fileMenu?.hidePopover()">Connection Settings</RouterLink>
         <button type="button" @click="act('close')">Close Window</button>
       </div>
       <button type="button" popovertarget="titlebar-view" @pointerenter="switchOpenMenu">View</button>

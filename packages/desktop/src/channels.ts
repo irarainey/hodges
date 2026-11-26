@@ -1,4 +1,6 @@
 export const channels = {
+  connectRepository: "desktop:connect-repository",
+  listPullRequests: "desktop:list-pull-requests",
   windowControl: "desktop:window-control",
   status: "desktop:status",
   signIn: "desktop:sign-in",
@@ -9,3 +11,5 @@ export const channels = {
   cancel: "desktop:cancel",
   text: "desktop:text",
 } as const;
+
+export type RepositoryReply<T> = { value: T } | { error: string };

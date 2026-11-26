@@ -7,6 +7,7 @@
     "./github-login": "./src/github-login.ts",
     "./copilot": "./src/copilot.ts",
     "./pull-requests": "./src/pull-requests.ts",
+    "./repositories": "./src/repositories.ts",
     "./review-session": "./src/review-session.ts"
   },
   "scripts": {

@@ -151,3 +151,62 @@ pre {
   overflow-wrap: anywhere;
   background: var(--panel);
 }
+.welcome-shell {
+  max-width: none;
+  padding: 0;
+}
+.welcome {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 1.5rem;
+  min-height: 100dvh;
+}
+.titlebar ~ .welcome-shell .welcome {
+  min-height: calc(100dvh - 36px);
+}
+.welcome img {
+  width: min(18rem, 65vw);
+  height: auto;
+}
+.workspace-shell {
+  max-width: none;
+  padding: 0;
+}
+.workspace-shell > header {
+  padding: 0.75rem 1.25rem;
+}
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(15rem, 22rem) minmax(0, 1fr);
+  min-height: calc(100dvh - 4rem);
+}
+.workspace aside,
+.workspace section {
+  padding: 1rem;
+  overflow-wrap: anywhere;
+}
+.workspace aside {
+  background: var(--panel);
+  border-inline-end: 1px solid var(--edge);
+}
+.pull-list {
+  display: grid;
+  gap: 0.25rem;
+  list-style: none;
+  padding: 0;
+}
+.pull-list button {
+  width: 100%;
+  text-align: start;
+}
+.pull-list button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+@media (max-width: 40rem) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+  }
+}
