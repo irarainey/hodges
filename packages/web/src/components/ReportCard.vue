@@ -35,7 +35,10 @@ const refreshLabel = computed(() => props.file ? "Regenerate file review" : "Reg
       </Button>
     </div>
     <div v-if="report && expanded" class="report-body">
-      <MarkdownText :text="report.summary" reflow />
+      <div>
+        <strong>What changed</strong>
+        <MarkdownText :text="report.summary" reflow />
+      </div>
       <div>
         <strong>Why this rating</strong>
         <MarkdownText :text="report.rationale" reflow />

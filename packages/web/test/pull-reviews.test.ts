@@ -18,7 +18,14 @@ it("shares one in-flight PR assessment between the queue and details", async () 
         }),
     ),
   };
-  const reviews = createPullReviews(api, "repo", "review-model", vi.fn());
+  const reviews = createPullReviews(
+    api,
+    "repo",
+    "review-model",
+    vi.fn(),
+    undefined,
+    "short",
+  );
   const pending = reviews.review(7);
   reviews.loadPage();
   await reviews.review(7);
@@ -29,6 +36,7 @@ it("shares one in-flight PR assessment between the queue and details", async () 
     expect.any(AbortSignal),
     undefined,
     "review-model",
+    "short",
   );
   finish(report);
   await pending;

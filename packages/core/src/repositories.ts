@@ -1,7 +1,21 @@
-import type { Credentials, PullReport } from "./contracts";
+import {
+  type Credentials,
+  defaultReviewLength,
+  type PullReport,
+  type ReviewLength,
+  reviewLengths,
+} from "./contracts";
 import { explainGitHub404 } from "./github-access";
 
 export class RepositoryError extends Error {}
+
+export function validateReviewLength(value: unknown): ReviewLength {
+  if (value === undefined) return defaultReviewLength;
+  const length = reviewLengths.find((option) => option === value);
+  if (!length)
+    throw new RepositoryError("Choose a short, medium or long review.");
+  return length;
+}
 
 export function validateReviewModel(model: unknown): string | undefined {
   if (model === undefined) return undefined;

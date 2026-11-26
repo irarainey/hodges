@@ -14,6 +14,7 @@ import {
   GitHubLoginError,
 } from "@workspace/core/github-login";
 import { readPullDetails } from "@workspace/core/pull-details";
+import { ReviewFormatError } from "@workspace/core/pull-report";
 import {
   parseRepository,
   RepositoryError,
@@ -21,6 +22,7 @@ import {
   validateGrant,
   validatePage,
   validatePullNumber,
+  validateReviewLength,
   validateReviewModel,
 } from "@workspace/core/repositories";
 import { type Context, Hono } from "hono";
@@ -163,20 +165,23 @@ export function createApp(
         signal.throwIfAborted();
         return c.json(change);
       }
+      const model = validateReviewModel(c.req.query("model"));
+      const length = validateReviewLength(c.req.query("length"));
       if (number !== undefined) {
         const pull = Number(number);
-        const model = validateReviewModel(c.req.query("model"));
         const details = await readPullDetails(grant, credentials, pull, signal);
         signal.throwIfAborted();
-        return c.json(session.reviews.restore(url, pull, details, model));
+        return c.json(
+          session.reviews.restore(url, pull, details, model, length),
+        );
       }
-      const model = validateReviewModel(c.req.query("model"));
       const result = await readPullPage(
         grant,
         credentials,
         validatePage(Number(c.req.query("page"))),
         signal,
-        (number, stamp) => session.reviews.rating(url, number, stamp, model),
+        (number, stamp) =>
+          session.reviews.rating(url, number, stamp, model, length),
       );
       session.lifetime.signal.throwIfAborted();
       return c.json(result);
@@ -224,6 +229,7 @@ export function createApp(
           : { path, fingerprint: c.req.query("fingerprint") },
         session.reviews,
         validateReviewModel(c.req.query("model")),
+        validateReviewLength(c.req.query("length")),
       );
       signal.throwIfAborted();
       return c.json(report);
@@ -232,6 +238,8 @@ export function createApp(
         return c.json({ error: "Your session ended. Sign in again." }, 401);
       if (error instanceof RepositoryError)
         return c.json({ error: error.message }, 400);
+      if (error instanceof ReviewFormatError)
+        return c.json({ error: error.message }, 502);
       return c.json(
         {
           error:

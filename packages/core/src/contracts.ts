@@ -57,6 +57,37 @@ export interface ReviewModel {
   name: string;
 }
 export const reviewConcurrency = 5;
+export const reviewLengths = ["short", "medium", "long"] as const;
+export type ReviewLength = (typeof reviewLengths)[number];
+export const defaultReviewLength: ReviewLength = "medium";
+const paragraphWords = {
+  short: [30, 50],
+  medium: [60, 90],
+  long: [100, 150],
+} as const satisfies Record<ReviewLength, readonly [number, number]>;
+
+const overallSummaryWords = {
+  short: [90, 130],
+  medium: [140, 210],
+  long: [220, 350],
+} as const satisfies Record<ReviewLength, readonly [number, number]>;
+
+export function reviewBudget(
+  scope: "file" | PullEvidence["scope"],
+  length: ReviewLength = defaultReviewLength,
+) {
+  const [min, max] = paragraphWords[length];
+  const overall = scope === "whole PR";
+  const [summaryMin, summaryMax] = overall
+    ? overallSummaryWords[length]
+    : paragraphWords[length];
+  return {
+    length,
+    summary: { min: summaryMin, max: summaryMax, chars: overall ? 4000 : 2000 },
+    rationale: { min, max, chars: 1600 },
+  };
+}
+export type ReviewBudget = ReturnType<typeof reviewBudget>;
 
 export interface CachedFileReport {
   path: string;
@@ -83,12 +114,14 @@ export interface AnalysisEngine {
     change: FilePatch,
     signal: AbortSignal,
     model?: string,
+    length?: ReviewLength,
   ): Promise<PullReport>;
   summarisePull(
     credentials: Credentials,
     evidence: PullEvidence,
     signal: AbortSignal,
     model?: string,
+    length?: ReviewLength,
   ): Promise<PullReport>;
   draftComment(
     target: CommentTarget,
@@ -109,11 +142,13 @@ export interface ApiClient {
     url: string,
     page: number,
     model?: string,
+    length?: ReviewLength,
   ): Promise<PullPage>;
   getPullDetails(
     url: string,
     number: number,
     model?: string,
+    length?: ReviewLength,
   ): Promise<ReviewedPullDetails>;
   getFileChange(
     url: string,
@@ -127,6 +162,7 @@ export interface ApiClient {
     signal: AbortSignal,
     file?: FileSelection,
     model?: string,
+    length?: ReviewLength,
   ): Promise<ReviewResult>;
   status(): Promise<AuthStatus>;
   startGitHubSignIn(): Promise<GitHubChallenge>;
@@ -157,6 +193,7 @@ export interface DesktopBridge
     registerCancel: (cancel: () => void) => void,
     file?: FileSelection,
     model?: string,
+    length?: ReviewLength,
   ): Promise<ReviewResult>;
   controlWindow(
     action: "minimize" | "toggle-maximize" | "close" | "quit",

@@ -175,6 +175,7 @@ it("refreshes only the requested file and keeps its previous review until a repl
     cached,
     vi.fn(),
     "chosen-model",
+    "long",
   );
   const displayed = await reviews.preview("first");
   client.summarisePull.mockRejectedValueOnce(new Error("Model unavailable"));
@@ -190,9 +191,13 @@ it("refreshes only the requested file and keeps its previous review until a repl
   await reviews.review("first", displayed);
   expect(client.getFileChange).toHaveBeenCalledOnce();
   expect(
-    client.summarisePull.mock.calls.map((call) => [call[3], call[4]]),
+    client.summarisePull.mock.calls.map((call) => [call[3], call[4], call[5]]),
   ).toEqual(
-    Array(2).fill([{ path: "first", fingerprint: "first" }, "chosen-model"]),
+    Array(2).fill([
+      { path: "first", fingerprint: "first" },
+      "chosen-model",
+      "long",
+    ]),
   );
   expect(reviews.states.has("first")).toBe(false);
   expect(reviews.completed.get("first")?.report).toEqual(updated);

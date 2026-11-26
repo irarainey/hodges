@@ -93,11 +93,21 @@ Opening a PR reviews its changed text files first. **Hodges says…** then compa
 
 Automatic reviews run even while you stay on **Overview**. File ratings appear in **Files** as they arrive. To run reviews manually, turn off **Automatically summarise PRs and files**. Expanding a file then reads its diff without calling the model; selecting **Summarise PR** runs any missing file assessments before the combined review.
 
-Reopening a PR restores reviews for its current revision and model. **Regenerate PR review** reuses matching file assessments. Regenerating a file assessment invalidates the combined review; automatic mode updates it, while manual mode waits for you. A new source commit invalidates both PR and file reviews. Recent reviews stay in host memory and are cleared when you sign out or the host session ends.
+Reopening a PR restores reviews for its current revision, model and review length. **Regenerate PR review** reuses matching file assessments. Regenerating a file assessment invalidates the combined review for that length and model; automatic mode updates it, while manual mode waits for you. A new source commit invalidates both PR and file reviews. Recent reviews stay in host memory and are cleared when you sign out or the host session ends.
 
-The PR queue shows the rating for the current review model. **Not reviewed** means there is no current assessment; **Not rated** means Hodges reviewed the PR but had too little evidence to rate it. The play or refresh button runs the same combined review without opening the PR.
+The PR queue shows the rating for the current model and review length. **Not reviewed** means there is no current assessment; **Not rated** means Hodges reviewed the PR but had too little evidence to rate it. The play or refresh button runs the same combined review without opening the PR.
 
 In **Preferences → General**, choose the theme, automatic reviews and **Concurrent reviews** (1–5, default 5). PR and file assessments share this limit. Lower it if you encounter memory pressure or provider throttling; lowering it lets active work finish before queued reviews start. Select **Save** to apply and remember changes, or **Cancel** to discard them. **Linked Accounts** manages sign-in, connection testing and sign-out.
+
+**Review length** in the same tab applies to both PR and file reviews. The overall PR gets more room in **What changed** to explain how the changes fit together and whether they deliver the stated intent. **Why this rating** stays focused on the evidence and a concrete check.
+
+| Review length    | File review   | Overall PR review |
+| ---------------- | ------------- | ----------------- |
+| Short            | 60–100 words  | 120–180 words     |
+| Medium (default) | 120–180 words | 200–300 words     |
+| Long             | 200–300 words | 320–500 words     |
+
+These totals exclude the rating and coverage notes. If the response misses the template or word range, Hodges asks the model to revise it once rather than cutting off a finding. A second invalid response shows an error instead of being saved.
 
 **Model** chooses the model for PR and file reviews across repositories. Clicking **Review model** in the status bar opens this tab directly. GitHub sign-in offers your account's Copilot models and **Copilot default**. With an API key, enter a model or deployment ID, or leave it blank to use the model from Setup. Quitting the application with the dialog open still remembers a valid model choice for the next launch. Switching models restores that model's cached reviews or, if automatic summaries are on, generates missing ones. The connection test still uses the model from Setup.
 

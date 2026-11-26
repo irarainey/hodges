@@ -4,6 +4,7 @@ import type {
   AnalysisEngine,
   CachedFileReport,
   Credentials,
+  ReviewLength,
 } from "./contracts";
 import {
   type FileSummary,
@@ -200,6 +201,7 @@ export async function summariseSelection(
   selection?: unknown,
   cache?: ReviewCache,
   model?: string,
+  length?: ReviewLength,
 ) {
   if (selection === undefined) {
     const { details, ctx, entries } = await readPullSnapshot(
@@ -210,7 +212,13 @@ export async function summariseSelection(
       maxChars,
     );
     signal.throwIfAborted();
-    const snapshot = cache?.beginPull(grant.url, number, details, model);
+    const snapshot = cache?.beginPull(
+      grant.url,
+      number,
+      details,
+      model,
+      length,
+    );
     const changes: ChangeEvidence[] = [];
     const fileReviews: CachedFileReport[] = [];
     for (const entry of entries) {
@@ -230,6 +238,7 @@ export async function summariseSelection(
           change,
           signal,
           model,
+          length,
         );
         signal.throwIfAborted();
         file = { path: change.path, fingerprint: change.fingerprint, report };
@@ -246,7 +255,8 @@ export async function summariseSelection(
     const report = await synthesisePull(
       details,
       changes,
-      (evidence) => engine.summarisePull(credentials, evidence, signal, model),
+      (evidence) =>
+        engine.summarisePull(credentials, evidence, signal, model, length),
       signal,
     );
     signal.throwIfAborted();
@@ -282,8 +292,20 @@ export async function summariseSelection(
       "The file diff has changed. Reopen it before requesting an overview.",
     );
   signal.throwIfAborted();
-  const save = cache?.fileWriter(grant.url, number, change.revision, model);
-  const report = await engine.summariseFile(credentials, change, signal, model);
+  const save = cache?.fileWriter(
+    grant.url,
+    number,
+    change.revision,
+    model,
+    length,
+  );
+  const report = await engine.summariseFile(
+    credentials,
+    change,
+    signal,
+    model,
+    length,
+  );
   signal.throwIfAborted();
   save?.({ path: change.path, fingerprint: change.fingerprint, report });
   return report;

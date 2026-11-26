@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { reviewBudget } from "../src/contracts";
 import { CopilotService } from "../src/copilot";
+import { reviewPrompt } from "../src/prompts";
 import { parsePullReport, reviewMetadata } from "../src/pull-report";
 import {
   AzureDevOpsProvider,
@@ -74,15 +76,69 @@ describe("drafting and review authority", () => {
       { level: "low", summary: "Change", rationale: " " },
       { level: "approved", summary: "Looks good", rationale: "Routine" },
     ]) {
-      expect(() => parsePullReport(JSON.stringify(value))).toThrow();
+      expect(() =>
+        parsePullReport(JSON.stringify(value), reviewBudget("file")),
+      ).toThrow();
     }
     const report = {
       level: "unrated",
-      summary: "The PR changes configuration.",
-      rationale: "No description or change intent was supplied.",
+      summary:
+        "The PR updates the configuration file without describing what behaviour the change is intended to enable. The visible diff shows the values that changed, but not which deployment reads those values.",
+      rationale:
+        "Compare the changed values with the deployment settings to identify which services would receive them. That mapping would show whether the change affects a single test instance or a service handling live traffic.",
     };
-    expect(parsePullReport(JSON.stringify(report))).toEqual(report);
+    expect(
+      parsePullReport(JSON.stringify(report), reviewBudget("file", "short")),
+    ).toEqual(report);
   });
+
+  it.each([
+    ["short", 30, 50, 90, 130],
+    ["medium", 60, 90, 140, 210],
+    ["long", 100, 150, 220, 350],
+  ] as const)(
+    "expands only the final PR summary for the %s template",
+    (length, min, max, overallMin, overallMax) => {
+      const words = (n: number) => Array(n).fill("changed").join(" ");
+      for (const scope of ["file", "group", "whole PR"] as const) {
+        const budget = reviewBudget(scope, length);
+        const tool = scope === "file" ? "get_file_diff" : "get_pr_evidence";
+        const summaryMin = scope === "whole PR" ? overallMin : min;
+        const summaryMax = scope === "whole PR" ? overallMax : max;
+        const { instruction } = reviewPrompt(tool, budget);
+        expect(instruction).toContain(
+          `write ${summaryMin} to ${summaryMax} words`,
+        );
+        expect(instruction).toContain(`in summary and ${min} to ${max} words`);
+        const report = {
+          summary: words(summaryMin),
+          level: "low",
+          rationale: words(max),
+        };
+        expect(parsePullReport(JSON.stringify(report), budget)).toEqual(report);
+        const longest = {
+          ...report,
+          summary: words(summaryMax),
+          rationale: words(min),
+        };
+        expect(parsePullReport(JSON.stringify(longest), budget)).toEqual(
+          longest,
+        );
+        for (const patch of [
+          { summary: words(summaryMin - 1) },
+          { summary: words(summaryMax + 1) },
+          { rationale: words(max + 1) },
+          { summary: `# ${words(summaryMin)}` },
+          { rationale: words(max).replace(" ", "\n") },
+          { extra: "Additional findings" },
+        ]) {
+          expect(() =>
+            parsePullReport(JSON.stringify({ ...report, ...patch }), budget),
+          ).toThrow();
+        }
+      }
+    },
+  );
   it("produces at most one grounded draft and none by default for low risk", async () => {
     const engine = new CopilotService();
     expect(

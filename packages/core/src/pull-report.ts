@@ -1,4 +1,4 @@
-import type { PullReport } from "./contracts";
+import type { PullReport, ReviewBudget } from "./contracts";
 import type { PullDetails } from "./pull-details";
 
 export function reviewMetadata(details: PullDetails) {
@@ -18,29 +18,54 @@ export function reviewMetadata(details: PullDetails) {
   };
 }
 
-export function parsePullReport(content: string): PullReport {
-  const data: unknown = JSON.parse(
-    content.trim().replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/i, "$1"),
-  );
+export class ReviewFormatError extends Error {}
+
+export function parsePullReport(
+  content: string,
+  budget: ReviewBudget,
+): PullReport {
+  let data: unknown;
+  try {
+    data = JSON.parse(
+      content.trim().replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/i, "$1"),
+    );
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    throw new ReviewFormatError("The model did not return a JSON review.");
+  }
   if (
     !data ||
     typeof data !== "object" ||
     !("summary" in data) ||
     typeof data.summary !== "string" ||
-    !data.summary.trim() ||
-    data.summary.length > 2000 ||
     !("rationale" in data) ||
     typeof data.rationale !== "string" ||
-    !data.rationale.trim() ||
-    data.rationale.length > 1600 ||
+    Object.keys(data).length !== 3 ||
     !("level" in data) ||
     (data.level !== "low" && data.level !== "risky" && data.level !== "unrated")
   ) {
-    throw new Error("Invalid model assessment.");
+    throw new ReviewFormatError(
+      "The model did not return the required summary, risk level and rationale.",
+    );
+  }
+  function paragraph(value: string, field: "summary" | "rationale") {
+    const { min, max, chars } = budget[field];
+    const text = value.trim();
+    const count = text ? text.split(/\s+/u, max + 1).length : 0;
+    if (
+      count < min ||
+      count > max ||
+      text.length > chars ||
+      /[\r\n]|^(?:#{1,6}\s|[-+*]\s|\d+[.)]\s|>|```|~~~)/u.test(text)
+    )
+      throw new ReviewFormatError(
+        `The ${budget.length} review's ${field} must be one paragraph of ${min} to ${max} words (at most ${chars} characters).`,
+      );
+    return text;
   }
   return {
-    summary: data.summary.trim(),
+    summary: paragraph(data.summary, "summary"),
     level: data.level,
-    rationale: data.rationale.trim(),
+    rationale: paragraph(data.rationale, "rationale"),
   };
 }

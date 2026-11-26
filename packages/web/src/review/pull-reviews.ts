@@ -1,6 +1,7 @@
 import type {
   ApiClient,
   PullReport,
+  ReviewLength,
   ReviewResult,
 } from "@workspace/core/contracts";
 import { shallowReactive } from "vue";
@@ -13,13 +14,14 @@ export interface PullReviewState {
   error?: string;
 }
 
-// The queue and detail pane share requests for this repository, account and model.
+// The queue and detail pane share requests for this repository and review profile.
 export function createPullReviews(
   api: Pick<ApiClient, "summarisePull">,
   repository: string,
   model: string | undefined,
   generated: (result: ReviewResult, number: number) => void,
   prepare?: (number: number, signal: AbortSignal) => Promise<void>,
+  length?: ReviewLength,
 ) {
   const states = shallowReactive(new Map<number, PullReviewState>());
   const jobs = new Map<number, AbortController>();
@@ -57,6 +59,7 @@ export function createPullReviews(
           request.signal,
           undefined,
           model,
+          length,
         );
       });
       request.signal.throwIfAborted();

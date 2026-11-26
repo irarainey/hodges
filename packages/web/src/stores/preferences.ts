@@ -1,5 +1,13 @@
-import { appName, reviewConcurrency } from "@workspace/core/contracts";
-import { validateReviewModel } from "@workspace/core/repositories";
+import {
+  appName,
+  defaultReviewLength,
+  type ReviewLength,
+  reviewConcurrency,
+} from "@workspace/core/contracts";
+import {
+  validateReviewLength,
+  validateReviewModel,
+} from "@workspace/core/repositories";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import { setQueueLimit, validReviewLimit } from "../api/summary-queue";
@@ -8,6 +16,29 @@ import { useSession } from "./session";
 export const usePreferences = defineStore("preferences", () => {
   const key = `${appName}.autoSummarise`;
   const autoSummarise = ref(false);
+  const lengthKey = `${appName}.reviewLength`;
+  const reviewLength = ref<ReviewLength>(defaultReviewLength);
+  const lengthError = ref("");
+  try {
+    reviewLength.value = validateReviewLength(
+      localStorage.getItem(lengthKey) ?? undefined,
+    );
+  } catch {
+    lengthError.value = "Couldn't read the saved review length. Using Medium.";
+  }
+  function setReviewLength(value: ReviewLength) {
+    try {
+      const length = validateReviewLength(value);
+      localStorage.setItem(lengthKey, length);
+      reviewLength.value = length;
+      lengthError.value = "";
+      return true;
+    } catch {
+      lengthError.value =
+        "Couldn't save the review length. Check storage settings and try again.";
+      return false;
+    }
+  }
   const limitKey = `${appName}.concurrentReviews`;
   const concurrentReviews = ref<number>(reviewConcurrency);
   const limitError = ref("");
@@ -119,6 +150,9 @@ export const usePreferences = defineStore("preferences", () => {
   return {
     autoSummarise,
     setAutoSummarise,
+    reviewLength,
+    setReviewLength,
+    lengthError,
     concurrentReviews,
     setConcurrentReviews,
     limitError,

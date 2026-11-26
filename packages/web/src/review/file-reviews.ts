@@ -2,6 +2,7 @@ import {
   type ApiClient,
   type CachedFileReport,
   type PullReport,
+  type ReviewLength,
   reviewConcurrency,
 } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
@@ -23,6 +24,7 @@ export function createFileReviews(
   reports: CachedFileReport[],
   onReport: (report: PullReport) => void,
   model?: string,
+  length?: ReviewLength,
 ) {
   const states = shallowReactive(new Map<string, State>());
   const activity = computed(() => {
@@ -122,6 +124,7 @@ export function createFileReviews(
             fingerprint,
           },
           model,
+          length,
         );
       });
       job.signal.throwIfAborted();

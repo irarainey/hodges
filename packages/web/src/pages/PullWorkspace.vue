@@ -118,6 +118,7 @@ watch(details, (data, _, onCleanup) => {
       }
     },
     preferences.reviewModel,
+    preferences.reviewLength,
   );
   fileReviews.value = reviews;
   onCleanup(reviews.dispose);
@@ -126,7 +127,7 @@ const detailError = ref("");
 const retryDetails = ref(0);
 const account = computed(() => JSON.stringify([session.status?.mode, session.status?.login, session.status?.provider, session.status?.model]));
 const pullReviews = shallowRef<ReturnType<typeof createPullReviews>>();
-watch([repository, () => preferences.reviewModel, account], ([url, model], _, onCleanup) => {
+watch([repository, () => preferences.reviewModel, () => preferences.reviewLength, account], ([url, model, length], _, onCleanup) => {
   const reviews = createPullReviews(api, url, model, (result, number) => {
     session.reviewModel = result.model;
     if (selected.value?.number !== number || details.value?.revision !== result.revision) return;
@@ -142,7 +143,7 @@ watch([repository, () => preferences.reviewModel, account], ([url, model], _, on
       const missing = paths.find(path => !files.completed.has(path) && files.states.get(path)?.kind !== "unavailable");
       if (missing) throw new Error(`No completed review for ${missing}. Retry the file or PR review.`);
     }
-  });
+  }, length);
   pullReviews.value = reviews;
   onCleanup(reviews.dispose);
 }, { immediate: true });
@@ -178,7 +179,7 @@ watch(
     loading.value = session.status?.mode !== "signed-out";
     if (!loading.value || !reviews) return;
     try {
-      const data = await api.listPullRequests(url, index, preferences.reviewModel);
+      const data = await api.listPullRequests(url, index, preferences.reviewModel, preferences.reviewLength);
       if (current) {
         for (const pr of data.items) {
           if (!reviews.states.has(pr.number)) reviews.update(pr.number, { level: pr.reviewLevel });
@@ -211,7 +212,7 @@ watch([repository, selected, retryDetails, pullReviews], async ([url, pr, retry,
   if (!pr || !reviews) return;
   const previous = reviews.states.get(pr.number)?.report;
   try {
-    const data = await api.getPullDetails(url, pr.number, preferences.reviewModel);
+    const data = await api.getPullDetails(url, pr.number, preferences.reviewModel, preferences.reviewLength);
     if (current) {
       details.value = data;
       if (reviews.states.get(pr.number)?.report === previous) {

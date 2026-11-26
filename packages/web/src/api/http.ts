@@ -4,6 +4,7 @@ import type {
   Credentials,
   GitHubChallenge,
   ReviewedPullDetails,
+  ReviewLength,
   ReviewModel,
   ReviewResult,
 } from "@workspace/core/contracts";
@@ -64,10 +65,11 @@ export class HttpApiClient implements ApiClient {
     url: string,
     page: number,
     model?: string,
+    length?: ReviewLength,
   ): Promise<PullPage> {
     return (
       await this.request(
-        `repositories?${new URLSearchParams({ url, page: String(page), ...(model && { model }) })}`,
+        `repositories?${new URLSearchParams({ url, page: String(page), ...(model && { model }), ...(length && { length }) })}`,
         { cache: "no-store" },
       )
     ).json();
@@ -77,10 +79,11 @@ export class HttpApiClient implements ApiClient {
     url: string,
     number: number,
     model?: string,
+    length?: ReviewLength,
   ): Promise<ReviewedPullDetails> {
     return (
       await this.request(
-        `repositories?${new URLSearchParams({ url, pull: String(number), ...(model && { model }) })}`,
+        `repositories?${new URLSearchParams({ url, pull: String(number), ...(model && { model }), ...(length && { length }) })}`,
         { cache: "no-store" },
       )
     ).json();
@@ -112,8 +115,9 @@ export class HttpApiClient implements ApiClient {
     signal: AbortSignal,
     file?: FileSelection,
     model?: string,
+    length?: ReviewLength,
   ): Promise<ReviewResult> {
-    const path = `repositories/summary?${new URLSearchParams({ url, pull: String(number), ...(model && { model }), ...(file && { file: file.path, fingerprint: file.fingerprint }) })}`;
+    const path = `repositories/summary?${new URLSearchParams({ url, pull: String(number), ...(model && { model }), ...(length && { length }), ...(file && { file: file.path, fingerprint: file.fingerprint }) })}`;
     // Fetch can abort before the host finishes releasing the previous model.
     // Only retry 409: the host declined the request before starting a model call.
     for (let attempt = 0; ; attempt++) {

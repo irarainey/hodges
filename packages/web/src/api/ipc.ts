@@ -2,6 +2,7 @@ import type {
   ApiClient,
   Credentials,
   DesktopBridge,
+  ReviewLength,
 } from "@workspace/core/contracts";
 import type { FileSelection } from "@workspace/core/file-change";
 import type { RepositoryInput } from "@workspace/core/repositories";
@@ -24,14 +25,24 @@ export class IpcApiClient implements ApiClient {
   removeRepository(url: string) {
     return this.bridge.removeRepository(url);
   }
-  listPullRequests(url: string, page: number, model?: string) {
-    return this.bridge.listPullRequests(url, page, model);
+  listPullRequests(
+    url: string,
+    page: number,
+    model?: string,
+    length?: ReviewLength,
+  ) {
+    return this.bridge.listPullRequests(url, page, model, length);
   }
   listReviewModels() {
     return this.bridge.listReviewModels();
   }
-  getPullDetails(url: string, number: number, model?: string) {
-    return this.bridge.getPullDetails(url, number, model);
+  getPullDetails(
+    url: string,
+    number: number,
+    model?: string,
+    length?: ReviewLength,
+  ) {
+    return this.bridge.getPullDetails(url, number, model, length);
   }
   getFileChange(
     url: string,
@@ -49,9 +60,10 @@ export class IpcApiClient implements ApiClient {
     signal: AbortSignal,
     file?: FileSelection,
     model?: string,
+    length?: ReviewLength,
   ) {
     return this.cancellable(signal, (register) =>
-      this.bridge.summarisePull(url, number, register, file, model),
+      this.bridge.summarisePull(url, number, register, file, model, length),
     );
   }
 
