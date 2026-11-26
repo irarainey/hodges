@@ -5,7 +5,8 @@ import type {
   ReviewedPullDetails,
 } from "./contracts";
 import type { PullDetails } from "./pull-details";
-import { reviewEvidence } from "./pull-report";
+import { reviewMetadata } from "./pull-report";
+import { RepositoryError } from "./repositories";
 
 interface Entry {
   pull?: { evidence: string; stamp?: string; report: PullReport };
@@ -14,7 +15,7 @@ interface Entry {
 
 function evidenceKey(details: PullDetails) {
   return createHash("sha256")
-    .update(JSON.stringify(reviewEvidence(details)))
+    .update(JSON.stringify([reviewMetadata(details), details.files]))
     .digest("hex");
 }
 
@@ -82,21 +83,38 @@ export class ReviewCache {
     return { ...details, cached: { pull, files: [...entry.files.values()] } };
   }
 
-  pullWriter(
-    url: string,
-    number: number,
-    details: PullDetails,
-    model?: string,
-  ) {
+  beginPull(url: string, number: number, details: PullDetails, model?: string) {
     const entry = this.entry(url, number, details.revision, model);
     const evidence = evidenceKey(details);
-    return (report: PullReport) => {
-      if (entry) entry.pull = { evidence, stamp: details.queueStamp, report };
+    const files = new Map(entry?.files);
+    return {
+      files,
+      saveFile(file: CachedFileReport) {
+        files.set(file.path, file);
+        if (entry) {
+          entry.pull = undefined;
+          entry.files.set(file.path, file);
+        }
+      },
+      savePull(report: PullReport) {
+        if (!entry) return;
+        for (const [path, file] of entry.files) {
+          if (files.get(path) !== file)
+            throw new RepositoryError(
+              "A file review changed during synthesis. Regenerate the PR review.",
+            );
+        }
+        entry.pull = { evidence, stamp: details.queueStamp, report };
+      },
     };
   }
 
   fileWriter(url: string, number: number, revision?: string, model?: string) {
     const entry = this.entry(url, number, revision, model);
-    return (file: CachedFileReport) => entry?.files.set(file.path, file);
+    return (file: CachedFileReport) => {
+      if (!entry) return;
+      entry.pull = undefined;
+      entry.files.set(file.path, file);
+    };
   }
 }

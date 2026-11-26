@@ -1,12 +1,21 @@
 import { createHash } from "node:crypto";
 import { createTwoFilesPatch, OMIT_HEADERS } from "diff";
-import type { AnalysisEngine, Credentials } from "./contracts";
+import type {
+  AnalysisEngine,
+  CachedFileReport,
+  Credentials,
+} from "./contracts";
 import {
   type FileSummary,
-  readPullDetails,
+  readPullSnapshot,
   selectedFile,
 } from "./pull-details";
-import { RepositoryError, type RepositoryGrant } from "./repositories";
+import { type ChangeEvidence, synthesisePull } from "./pull-synthesis";
+import {
+  queueStamp,
+  RepositoryError,
+  type RepositoryGrant,
+} from "./repositories";
 import type { ReviewCache } from "./review-cache";
 
 export interface FileSelection {
@@ -99,13 +108,14 @@ export async function readFileChange(
   path: unknown,
   signal: AbortSignal,
 ): Promise<FileChange> {
-  const { ctx, entry, revision } = await selectedFile(
-    grant,
-    credentials,
-    number,
-    path,
-    signal,
-  );
+  const selected = await selectedFile(grant, credentials, number, path, signal);
+  return snapshotChange(selected, signal);
+}
+
+async function snapshotChange(
+  { ctx, entry, revision }: Awaited<ReturnType<typeof selectedFile>>,
+  signal: AbortSignal,
+): Promise<FileChange> {
   const { row } = entry;
   const file = { ...entry.file, revision };
   const unavailable = (reason: string): FileChange => ({
@@ -192,18 +202,64 @@ export async function summariseSelection(
   model?: string,
 ) {
   if (selection === undefined) {
-    const details = await readPullDetails(grant, credentials, number, signal);
-    signal.throwIfAborted();
-    const save = cache?.pullWriter(grant.url, number, details, model);
-    const report = await engine.summarisePull(
+    const { details, ctx, entries } = await readPullSnapshot(
+      grant,
       credentials,
-      details,
+      number,
       signal,
-      model,
+      maxChars,
     );
     signal.throwIfAborted();
-    save?.(report);
-    return report;
+    const snapshot = cache?.beginPull(grant.url, number, details, model);
+    const changes: ChangeEvidence[] = [];
+    const fileReviews: CachedFileReport[] = [];
+    for (const entry of entries) {
+      signal.throwIfAborted();
+      const change = await snapshotChange(
+        { ctx, entry, revision: details.revision },
+        signal,
+      );
+      if (change.kind === "unavailable") {
+        changes.push({ ...entry.file, unavailable: change.reason });
+        continue;
+      }
+      let file = snapshot?.files.get(change.path);
+      if (!file || file.fingerprint !== change.fingerprint) {
+        const report = await engine.summariseFile(
+          credentials,
+          change,
+          signal,
+          model,
+        );
+        signal.throwIfAborted();
+        file = { path: change.path, fingerprint: change.fingerprint, report };
+        snapshot?.saveFile(file);
+      }
+      fileReviews.push(file);
+      changes.push({
+        ...entry.file,
+        patch: change.patch,
+        partial: change.partial,
+        review: file.report,
+      });
+    }
+    const report = await synthesisePull(
+      details,
+      changes,
+      (evidence) => engine.summarisePull(credentials, evidence, signal, model),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (
+      details.queueStamp &&
+      queueStamp((await ctx.read("")).data, ctx.github) !== details.queueStamp
+    )
+      throw new RepositoryError(
+        "The PR changed while it was being reviewed. Refresh and review the new revision.",
+      );
+    signal.throwIfAborted();
+    snapshot?.savePull(report);
+    return { ...report, revision: details.revision, fileReviews };
   }
   if (
     !selection ||

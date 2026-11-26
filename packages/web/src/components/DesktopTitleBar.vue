@@ -3,6 +3,7 @@ import { type DesktopBridge, displayName } from "@workspace/core/contracts";
 import { ref } from "vue";
 
 const props = defineProps<{
+  caption: string;
   controlWindow: (
     ...args: Parameters<DesktopBridge["controlWindow"]>
   ) => Promise<void>;
@@ -70,7 +71,7 @@ async function act(action: Parameters<DesktopBridge["controlWindow"]>[0]) {
         <button type="button" @click="helpMenu?.hidePopover(); emit('about')">About {{ displayName }}…</button>
       </div>
     </nav>
-    <span class="caption">{{ displayName }}</span>
+    <span class="caption" :title="caption">{{ caption }}</span>
     <div class="controls">
       <button
         type="button"
@@ -135,10 +136,10 @@ img {
 nav,
 .controls {
   display: flex;
+  flex-shrink: 0;
   height: 100%;
 }
 .controls {
-  margin-inline-start: auto;
   color: var(--muted-foreground);
 }
 button {
@@ -158,11 +159,14 @@ button:focus-visible {
   outline-offset: -2px;
 }
 .caption {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
+  flex: 1;
+  min-width: 0;
+  margin-inline: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
   font-weight: 500;
-  pointer-events: none;
 }
 .controls button {
   width: 44px;
@@ -216,10 +220,5 @@ svg {
 [popover] hr {
   margin: 4px 0;
   border-color: var(--border);
-}
-@media (max-width: 400px) {
-  .caption {
-    display: none;
-  }
 }
 </style>

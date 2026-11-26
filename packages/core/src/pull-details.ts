@@ -133,7 +133,11 @@ function revision(head: unknown, base: unknown) {
     : undefined;
 }
 
-async function changedFiles(ctx: PullContext, selected?: string) {
+async function changedFiles(
+  ctx: PullContext,
+  selected?: string,
+  patchChars?: number,
+) {
   const { github, pr, root, read, get } = ctx;
   const match =
     selected === undefined
@@ -144,7 +148,19 @@ async function changedFiles(ctx: PullContext, selected?: string) {
       ctx,
       "/files",
       (row) => ({
-        row: selected === undefined ? {} : row,
+        row:
+          selected !== undefined
+            ? row
+            : patchChars !== undefined
+              ? {
+                  patch:
+                    typeof row.patch === "string"
+                      ? row.patch.slice(0, patchChars + 1)
+                      : undefined,
+                  additions: row.additions,
+                  deletions: row.deletions,
+                }
+              : {},
         file: {
           path: text(row.filename),
           status: text(row.status),
@@ -288,12 +304,13 @@ export async function selectedFile(
   return { ctx, entry, revision: files.revision };
 }
 
-export async function readPullDetails(
+export async function readPullSnapshot(
   grant: RepositoryGrant,
   credentials: Credentials,
   number: number,
   lifetime?: AbortSignal,
-): Promise<PullDetails> {
+  patchChars?: number,
+) {
   const ctx = await pullContext(grant, credentials, number, lifetime);
   const { github, pr, read } = ctx;
   const body = github ? pr.body : pr.description;
@@ -316,7 +333,7 @@ export async function readPullDetails(
           });
           return { items, next: headers.get("x-ms-continuationtoken") || null };
         }),
-    changedFiles(ctx),
+    changedFiles(ctx, undefined, patchChars),
   ]);
   const files = {
     items: entries.items.map(({ file }) => file),
@@ -331,7 +348,7 @@ export async function readPullDetails(
     )
       files.truncated = true;
   }
-  return {
+  const details: PullDetails = {
     title,
     description,
     commits,
@@ -339,4 +356,14 @@ export async function readPullDetails(
     revision: entries.revision,
     queueStamp: queueStamp(pr, github),
   };
+  return { details, ctx, entries: entries.items };
+}
+
+export async function readPullDetails(
+  grant: RepositoryGrant,
+  credentials: Credentials,
+  number: number,
+  lifetime?: AbortSignal,
+): Promise<PullDetails> {
+  return (await readPullSnapshot(grant, credentials, number, lifetime)).details;
 }

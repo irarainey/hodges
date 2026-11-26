@@ -1,12 +1,8 @@
 import type { PullReport } from "./contracts";
 import type { PullDetails } from "./pull-details";
 
-export function reviewEvidence(details: PullDetails) {
-  let partial =
-    details.files.truncated ||
-    details.commits.truncated ||
-    details.files.items.length > 60 ||
-    details.commits.items.length > 20;
+export function reviewMetadata(details: PullDetails) {
+  let partial = details.commits.truncated || details.commits.items.length > 20;
   function clip(text: string, limit: number) {
     if (text.length <= limit) return text;
     partial = true;
@@ -18,11 +14,6 @@ export function reviewEvidence(details: PullDetails) {
     commits: details.commits.items
       .slice(0, 20)
       .map((row) => clip(row.message, 240)),
-    files: details.files.items.slice(0, 60).map((row) => ({
-      path: clip(row.path, 200),
-      status: clip(row.status, 40),
-      previousPath: row.previousPath && clip(row.previousPath, 200),
-    })),
     partial,
   };
 }

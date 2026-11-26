@@ -552,11 +552,13 @@
 .review-progress {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   gap: 0.35rem;
   color: var(--muted-foreground);
   font-size: 0.78rem;
 }
 .review-progress svg {
+  color: var(--primary);
   width: 1rem;
   height: 1rem;
 }

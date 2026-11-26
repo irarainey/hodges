@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { CopilotService } from "../src/copilot";
-import { parsePullReport, reviewEvidence } from "../src/pull-report";
+import { parsePullReport, reviewMetadata } from "../src/pull-report";
 import {
   AzureDevOpsProvider,
   type CommentTarget,
@@ -56,7 +56,7 @@ function setup() {
 
 describe("drafting and review authority", () => {
   it("bounds evidence, discloses omissions and never defaults an invalid response to low risk", () => {
-    const evidence = reviewEvidence({
+    const evidence = reviewMetadata({
       title: "Change",
       description: "x".repeat(10_000),
       commits: { items: [], truncated: false },
@@ -69,7 +69,6 @@ describe("drafting and review authority", () => {
       },
     });
     expect(evidence.partial).toBe(true);
-    expect(evidence.files).toHaveLength(60);
     expect(evidence.description.length).toBeLessThan(3500);
     for (const value of [
       { level: "low", summary: "Change", rationale: " " },

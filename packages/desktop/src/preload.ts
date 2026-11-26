@@ -1,8 +1,8 @@
 import type {
   DesktopBridge,
-  PullReport,
   ReviewedPullDetails,
   ReviewModel,
+  ReviewResult,
 } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
 import type { PullPage } from "@workspace/core/repositories";
@@ -76,7 +76,7 @@ const bridge: DesktopBridge = {
     ),
   summarisePull: (url, number, register, file, model) =>
     cancellable(register, (id) =>
-      repositoryRequest<PullReport>(channels.summarisePull, {
+      repositoryRequest<ReviewResult>(channels.summarisePull, {
         url,
         number,
         id,

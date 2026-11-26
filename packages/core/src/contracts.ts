@@ -9,6 +9,7 @@ export { appName, displayName } from "./constants";
 
 import type { FileChange, FilePatch, FileSelection } from "./file-change";
 import type { PullDetails } from "./pull-details";
+import type { PullEvidence } from "./pull-synthesis";
 import type { PullPage, RepositoryInput } from "./repositories";
 
 export type Credentials =
@@ -42,18 +43,30 @@ export interface PullReport {
   summary: string;
   level: RiskLevel | "unrated";
   rationale: string;
+  coverage?: {
+    listed: number;
+    reviewed: number;
+    partialDiffs: number;
+    listTruncated: boolean;
+    metadataPartial?: boolean;
+  };
 }
 
 export interface ReviewModel {
   id: string;
   name: string;
 }
-export const reviewConcurrency = 3;
+export const reviewConcurrency = 5;
 
 export interface CachedFileReport {
   path: string;
   fingerprint: string;
   report: PullReport;
+}
+
+export interface ReviewResult extends PullReport {
+  fileReviews?: CachedFileReport[];
+  revision?: string;
 }
 
 export interface ReviewedPullDetails extends PullDetails {
@@ -73,7 +86,7 @@ export interface AnalysisEngine {
   ): Promise<PullReport>;
   summarisePull(
     credentials: Credentials,
-    details: PullDetails,
+    evidence: PullEvidence,
     signal: AbortSignal,
     model?: string,
   ): Promise<PullReport>;
@@ -114,7 +127,7 @@ export interface ApiClient {
     signal: AbortSignal,
     file?: FileSelection,
     model?: string,
-  ): Promise<PullReport>;
+  ): Promise<ReviewResult>;
   status(): Promise<AuthStatus>;
   startGitHubSignIn(): Promise<GitHubChallenge>;
   checkGitHubSignIn(): Promise<boolean>;
@@ -144,7 +157,7 @@ export interface DesktopBridge
     registerCancel: (cancel: () => void) => void,
     file?: FileSelection,
     model?: string,
-  ): Promise<PullReport>;
+  ): Promise<ReviewResult>;
   controlWindow(
     action: "minimize" | "toggle-maximize" | "close" | "quit",
   ): Promise<void>;

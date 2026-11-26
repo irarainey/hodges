@@ -16,13 +16,13 @@ import {
 } from "./contracts";
 import type { FilePatch } from "./file-change";
 import { connectionPrompt, type ReviewTool, reviewPrompt } from "./prompts";
-import type { PullDetails } from "./pull-details";
-import { parsePullReport, reviewEvidence } from "./pull-report";
+import { parsePullReport } from "./pull-report";
 import type {
   CommentDraft,
   CommentTarget,
   RiskAssessment,
 } from "./pull-requests";
+import type { PullEvidence } from "./pull-synthesis";
 
 const mockDiff = defineTool("get_pr_diff", {
   description: "Return a fixed demonstration diff, not a real repository.",
@@ -91,7 +91,7 @@ export class CopilotService implements AnalysisEngine {
 
   async summarisePull(
     input: Credentials,
-    details: PullDetails,
+    evidence: PullEvidence,
     signal: AbortSignal,
     model?: string,
   ): Promise<PullReport> {
@@ -99,8 +99,8 @@ export class CopilotService implements AnalysisEngine {
       model,
       name: "get_pr_evidence",
       description:
-        "Read the selected pull request's title, description, commit messages and changed file names. No diff or source code.",
-      evidence: reviewEvidence(details),
+        "Read the selected PR's stated intent, changed code and file assessments, or grounded assessments of groups of changes for larger PRs.",
+      evidence,
     });
   }
 

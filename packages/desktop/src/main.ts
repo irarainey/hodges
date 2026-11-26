@@ -311,7 +311,7 @@ function installApi() {
         const signal = AbortSignal.any([
           lifetime,
           controller.signal,
-          AbortSignal.timeout(90_000),
+          AbortSignal.timeout("file" in input ? 90_000 : 30 * 60_000),
         ]);
         const report = await summariseSelection(
           service,

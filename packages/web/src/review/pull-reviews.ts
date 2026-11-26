@@ -1,11 +1,15 @@
-import type { ApiClient, PullReport } from "@workspace/core/contracts";
+import type {
+  ApiClient,
+  PullReport,
+  ReviewResult,
+} from "@workspace/core/contracts";
 import { shallowReactive } from "vue";
 import { queueSummary } from "../api/summary-queue";
 
 export interface PullReviewState {
   level?: PullReport["level"];
   report?: PullReport;
-  phase?: "queued" | "running";
+  phase?: "files" | "queued" | "running";
   error?: string;
 }
 
@@ -14,7 +18,8 @@ export function createPullReviews(
   api: Pick<ApiClient, "summarisePull">,
   repository: string,
   model: string | undefined,
-  generated: (report: PullReport) => void,
+  generated: (result: ReviewResult, number: number) => void,
+  prepare?: (number: number, signal: AbortSignal) => Promise<void>,
 ) {
   const states = shallowReactive(new Map<number, PullReviewState>());
   const jobs = new Map<number, AbortController>();
@@ -38,7 +43,13 @@ export function createPullReviews(
     jobs.set(number, request);
     update(number, { phase: "queued", error: undefined });
     try {
-      const report = await queueSummary(request.signal, () => {
+      if (prepare) {
+        update(number, { phase: "files" });
+        await prepare(number, request.signal);
+        request.signal.throwIfAborted();
+        update(number, { phase: "queued" });
+      }
+      const result = await queueSummary(request.signal, () => {
         update(number, { phase: "running" });
         return api.summarisePull(
           repository,
@@ -49,8 +60,9 @@ export function createPullReviews(
         );
       });
       request.signal.throwIfAborted();
+      const { fileReviews, revision, ...report } = result;
       update(number, { report, level: report.level });
-      generated(report);
+      generated(result, number);
     } catch (cause) {
       if (!request.signal.aborted)
         update(number, {

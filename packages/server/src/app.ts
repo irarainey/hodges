@@ -207,12 +207,12 @@ export function createApp(
       const grant = session.repositories.get(url);
       if (!grant)
         return c.json({ error: "Reconnect this repository in Setup." }, 403);
+      const path = c.req.query("file");
       const signal = AbortSignal.any([
         session.lifetime.signal,
         c.req.raw.signal,
-        AbortSignal.timeout(90_000),
+        AbortSignal.timeout(path === undefined ? 30 * 60_000 : 90_000),
       ]);
-      const path = c.req.query("file");
       const report = await summariseSelection(
         engine,
         grant,

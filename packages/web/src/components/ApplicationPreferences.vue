@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useEventListener } from "@vueuse/core";
-import type { ReviewModel } from "@workspace/core/contracts";
+import { type ReviewModel, reviewConcurrency } from "@workspace/core/contracts";
 import { computed, nextTick, ref, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,12 +23,14 @@ const api = useApiClient();
 const showing = ref(false);
 const tab = ref("general");
 const draftAuto = ref(false);
+const draftLimit = ref(preferences.concurrentReviews);
 const draftTheme = ref<Theme>(props.theme);
 const draftModel = ref("");
 const signedIn = computed(() => !!session.status && session.status.mode !== "signed-out");
 const modelChanged = computed(() => signedIn.value && draftModel.value.trim() !== (preferences.reviewModel ?? ""));
 const autoChanged = computed(() => draftAuto.value !== preferences.autoSummarise);
-const hasChanges = computed(() => modelChanged.value || autoChanged.value || draftTheme.value !== props.theme);
+const limitChanged = computed(() => draftLimit.value !== preferences.concurrentReviews);
+const hasChanges = computed(() => modelChanged.value || autoChanged.value || limitChanged.value || draftTheme.value !== props.theme);
 const models = ref<ReviewModel[]>([]);
 const loading = ref(false);
 const loadError = ref("");
@@ -66,6 +68,7 @@ function retryModels() {
 }
 async function open(section: "general" | "model" | "accounts" = "general") {
   draftAuto.value = preferences.autoSummarise;
+  draftLimit.value = preferences.concurrentReviews;
   draftTheme.value = props.theme;
   draftModel.value = preferences.reviewModel ?? "";
   tab.value = section;
@@ -83,6 +86,10 @@ async function save() {
     return;
   }
   if (autoChanged.value && !preferences.setAutoSummarise(draftAuto.value)) {
+    tab.value = "general";
+    return;
+  }
+  if (limitChanged.value && !preferences.setConcurrentReviews(draftLimit.value)) {
     tab.value = "general";
     return;
   }
@@ -125,6 +132,12 @@ defineExpose({ open });
           </label>
           <p id="summary-preference-help" class="muted">Review the PR and its changed files when you open it. Turn this off to request each summary manually.</p>
           <p v-if="preferences.error" class="notice" role="alert">{{ preferences.error }}</p>
+          <label for="review-limit">Concurrent reviews</label>
+          <select id="review-limit" v-model="draftLimit" class="select-control" aria-describedby="review-limit-help">
+            <option v-for="n in reviewConcurrency" :key="n" :value="n">{{ n }}</option>
+          </select>
+          <p id="review-limit-help" class="muted">Shared by PR and file reviews. Choose a lower limit if memory is tight or your provider throttles requests. Reviews already running will finish.</p>
+          <p v-if="preferences.limitError" class="notice" role="alert">{{ preferences.limitError }}</p>
         </TabsContent>
         <TabsContent as="form" value="model" class="preferences-panel" @submit.prevent="save">
           <h3 class="eyebrow">Review model</h3>

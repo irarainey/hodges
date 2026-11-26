@@ -60,7 +60,9 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
         :aria-expanded="selected === file.path"
         @click="selected = selected === file.path ? undefined : file.path"
       >
-        <ChevronRight class="disclosure-chevron" aria-hidden="true" /><FileCode
+        <ChevronRight class="disclosure-chevron" aria-hidden="true" />
+        <ReviewProgress v-if="state?.kind === 'running' || state?.kind === 'queued'" compact :queued="state.kind === 'queued'" />
+        <FileCode v-else
           class="file-icon"
           aria-hidden="true"
         />
@@ -73,7 +75,6 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
         <RiskPill v-if="report" :level="report.level" />
         <small v-if="state?.kind === 'error'" class="muted">Review failed</small>
         <small v-else-if="state?.kind === 'unavailable'" class="muted">No text diff</small>
-        <ReviewProgress v-else-if="state?.kind === 'running' || state?.kind === 'queued'" :queued="state.kind === 'queued'" />
         <Badge variant="secondary" :data-change="file.status">{{
           file.status
         }}</Badge>

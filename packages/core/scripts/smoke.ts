@@ -20,7 +20,7 @@ const fileReport = {
   summary: "Changes the greeting in the review guide.",
   level: "low",
   rationale: "Only the **example greeting** changes.",
-};
+} as const;
 let calls = 0;
 let providerFailure: unknown;
 
@@ -94,13 +94,12 @@ const provider = createServer(async (request, response) => {
       frame(response, { content: "verified." });
       frame(response, {}, "stop");
     } else if (calls === 4) {
-      assert(
-        body.messages.some(
-          (m) =>
-            m.role === "tool" &&
-            JSON.stringify(m.content).includes("review-guide.md"),
-        ),
+      const evidence = JSON.stringify(
+        body.messages.filter((m) => m.role === "tool"),
       );
+      assert.match(evidence, /Move the review guide/);
+      assert.match(evidence, /\+Welcome to the guide/);
+      assert.match(evidence, /example greeting/);
       frame(response, { role: "assistant", content: JSON.stringify(report) });
       frame(response, {}, "stop");
     } else {
@@ -154,13 +153,23 @@ try {
         {
           title: "Rename the guide",
           description: "Move the review guide.",
-          commits: {
-            items: [{ id: "synthetic", message: "Rename the guide" }],
-            truncated: false,
-          },
-          files: {
-            items: [{ path: "review-guide.md", status: "renamed" }],
-            truncated: false,
+          commits: ["Rename the guide"],
+          changes: [
+            {
+              path: "review-guide.md",
+              status: "renamed",
+              patch: "-Hello\n+Welcome to the guide",
+              partial: false,
+              review: fileReport,
+            },
+          ],
+          scope: "whole PR",
+          partial: false,
+          coverage: {
+            listed: 1,
+            reviewed: 1,
+            partialDiffs: 0,
+            listTruncated: false,
           },
         },
         AbortSignal.timeout(60_000),

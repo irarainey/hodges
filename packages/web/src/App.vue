@@ -18,6 +18,8 @@ const session = useSession();
 const settings = usePreferences();
 const modelLabel = computed(() => settings.reviewModel ?? session.status?.model ?? (session.status?.mode === "github" ? session.reviewModel ?? "Copilot default" : "None"));
 const workspace = useWorkspace();
+const caption = computed(() => workspace.selectedPull?.title ? `${displayName} — ${workspace.selectedPull.title}` : displayName);
+watchEffect(() => { document.title = caption.value; });
 const route = useRoute();
 const router = useRouter();
 watch([preferences, () => route.query.preferences], ([dialog, section]) => {
@@ -69,6 +71,7 @@ onMounted(() => {
 <template>
   <DesktopTitleBar
     v-if="desktop"
+    :caption="caption"
     :control-window="desktop.controlWindow"
     @preferences="preferences?.open()"
     @about="about?.showModal()"

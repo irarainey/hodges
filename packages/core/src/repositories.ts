@@ -268,20 +268,19 @@ export function repositoryReader(
     throw new RepositoryError(
       "Reconnect this repository using a read-only token.",
     );
-  const timeout = AbortSignal.timeout(15000);
-  const signal = lifetime ? AbortSignal.any([lifetime, timeout]) : timeout;
   const headers = {
     Accept: "application/json",
     Authorization: github ? `Bearer ${token}` : `Basic ${btoa(`:${token}`)}`,
     "User-Agent": "Hodges",
   };
-  const init = {
-    method: "GET",
-    redirect: "error",
-    signal,
-    headers,
-  } satisfies RequestInit;
   async function request(endpoint: URL) {
+    const timeout = AbortSignal.timeout(15000);
+    const init = {
+      method: "GET",
+      redirect: "error",
+      headers,
+      signal: lifetime ? AbortSignal.any([lifetime, timeout]) : timeout,
+    } satisfies RequestInit;
     let response: Response;
     try {
       response = await fetch(endpoint, init);

@@ -8,7 +8,7 @@ const report: PullReport = {
   rationale: "Missing context.",
 };
 
-it("shares an in-flight PR review across the queue and details without starting any file reviews", async () => {
+it("shares one in-flight PR assessment between the queue and details", async () => {
   let finish!: (value: PullReport) => void;
   const api = {
     summarisePull: vi.fn<ApiClient["summarisePull"]>(
@@ -37,6 +37,32 @@ it("shares an in-flight PR review across the queue and details without starting 
     report,
     phase: undefined,
   });
+});
+
+it("waits for file reviews without taking a synthesis slot, and never publishes after cancellation", async () => {
+  let finish!: () => void;
+  const prepare = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const api = { summarisePull: vi.fn(async () => report) };
+  const generated = vi.fn();
+  const reviews = createPullReviews(api, "repo", undefined, generated, prepare);
+  const pending = reviews.review(7);
+  expect(reviews.states.get(7)?.phase).toBe("files");
+  expect(api.summarisePull).not.toHaveBeenCalled();
+  reviews.cancel(7);
+  finish();
+  await pending;
+  expect(api.summarisePull).not.toHaveBeenCalled();
+  expect(generated).not.toHaveBeenCalled();
+  const retry = reviews.review(7);
+  finish();
+  await retry;
+  expect(api.summarisePull).toHaveBeenCalledOnce();
+  expect(generated).toHaveBeenCalledWith(report, 7);
 });
 
 it("keeps the last rating on failure or cancellation and ignores a cancelled result", async () => {

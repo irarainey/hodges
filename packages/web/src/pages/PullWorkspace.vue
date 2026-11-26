@@ -21,7 +21,7 @@ import {
   parseRepository,
   pullRequestUrl,
 } from "@workspace/core/repositories";
-import { computed, nextTick, ref, shallowRef, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, toRef, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -38,6 +38,7 @@ import PullQueueRow from "../components/PullQueueRow.vue";
 import RemoveRepositoryButton from "../components/RemoveRepositoryButton.vue";
 import ReportCard from "../components/ReportCard.vue";
 import RepositoryPicker from "../components/RepositoryPicker.vue";
+import ReviewProgress from "../components/ReviewProgress.vue";
 import { createFileReviews } from "../review/file-reviews";
 import { createPullReviews } from "../review/pull-reviews";
 import { usePreferences } from "../stores/preferences";
@@ -56,7 +57,8 @@ watch(() => workspace.repositories, (urls) => {
 const page = ref(1);
 const refresh = ref(0);
 const result = ref<PullPage>();
-const selected = ref<PullSummary>();
+const selected = toRef(workspace, "selectedPull");
+onBeforeUnmount(() => { selected.value = undefined; });
 const detailPane = ref<HTMLElement>();
 const narrow = useMediaQuery("(max-width: 760px)");
 const showQueue = ref(true);
@@ -96,6 +98,7 @@ const error = ref("");
 const details = ref<ReviewedPullDetails>();
 const fileReviews = shallowRef<ReturnType<typeof createFileReviews>>();
 const selectedFile = ref<string>();
+const refreshSynthesis = ref(0);
 watch(details, (data, _, onCleanup) => {
   fileReviews.value = undefined;
   selectedFile.value = undefined;
@@ -105,35 +108,52 @@ watch(details, (data, _, onCleanup) => {
     repository.value,
     selected.value.number,
     data.cached?.files ?? [],
-    report => { session.reviewModel = report.model; },
+    report => {
+      session.reviewModel = report.model;
+      const number = selected.value?.number;
+      const state = number !== undefined && pullReviews.value?.states.get(number);
+      if (number !== undefined && state && (state.report || state.level)) {
+        pullReviews.value?.update(number, { report: undefined, level: undefined });
+        if (!state.phase) refreshSynthesis.value++;
+      }
+    },
     preferences.reviewModel,
   );
   fileReviews.value = reviews;
-  const stop = watch(() => preferences.autoSummarise, (enabled, _, stopScan) => {
-    if (!enabled) return;
-    const pass = new AbortController();
-    stopScan(() => pass.abort());
-    void reviews.scan(
-      data.files.items.map(file => file.path),
-      pass.signal,
-      () => selectedFile.value,
-    );
-  }, { immediate: true });
-  onCleanup(() => {
-    stop();
-    reviews.dispose();
-  });
+  onCleanup(reviews.dispose);
 });
 const detailError = ref("");
 const retryDetails = ref(0);
 const account = computed(() => JSON.stringify([session.status?.mode, session.status?.login, session.status?.provider, session.status?.model]));
 const pullReviews = shallowRef<ReturnType<typeof createPullReviews>>();
 watch([repository, () => preferences.reviewModel, account], ([url, model], _, onCleanup) => {
-  const reviews = createPullReviews(api, url, model, report => { session.reviewModel = report.model; });
+  const reviews = createPullReviews(api, url, model, (result, number) => {
+    session.reviewModel = result.model;
+    if (selected.value?.number !== number || details.value?.revision !== result.revision) return;
+    for (const file of result.fileReviews ?? []) fileReviews.value?.completed.set(file.path, file);
+  }, async (number, signal) => {
+    const data = details.value;
+    const files = fileReviews.value;
+    if (selected.value?.number !== number || !data?.revision || !files) return;
+    const paths = data.files.items.map(file => file.path);
+    await files.scan(paths, signal, () => selectedFile.value);
+    signal.throwIfAborted();
+    if (fileReviews.value === files) {
+      const missing = paths.find(path => !files.completed.has(path) && files.states.get(path)?.kind !== "unavailable");
+      if (missing) throw new Error(`No completed review for ${missing}. Retry the file or PR review.`);
+    }
+  });
   pullReviews.value = reviews;
   onCleanup(reviews.dispose);
 }, { immediate: true });
 const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
+const fileActivity = computed(() => fileReviews.value?.activity.value);
+// A review started from the queue can return file results together, without per-file events.
+const awaitingFileResults = computed(() => {
+  const files = fileReviews.value;
+  return selectedReview.value?.phase === "running" && files &&
+    details.value?.files.items.some(({ path }) => !files.completed.has(path) && files.states.get(path)?.kind !== "unavailable");
+});
 watch(
   repository,
   () => {
@@ -209,7 +229,7 @@ watch([repository, selected, retryDetails, pullReviews], async ([url, pr, retry,
           : "Could not load pull request details.";
   }
 });
-watch([details, () => preferences.autoSummarise], ([data, enabled], _, onCleanup) => {
+watch([details, () => preferences.autoSummarise, refreshSynthesis], ([data, enabled], _, onCleanup) => {
   const number = selected.value?.number;
   const reviews = pullReviews.value;
   if (!data || !enabled || number === undefined || !reviews) return;
@@ -286,6 +306,7 @@ watch([details, () => preferences.autoSummarise], ([data, enabled], _, onCleanup
             <ul v-else class="pull-list">
               <PullQueueRow v-for="pr in result.items" :key="pr.number" :pr="pr"
                 :selected="selected?.number === pr.number" :state="pullReviews?.states.get(pr.number)"
+                :file-activity="selected?.number === pr.number ? fileActivity : undefined"
                 @open="openPull(pr)" @review="pullReviews?.review(pr.number)" @cancel="pullReviews?.cancel(pr.number)" />
             </ul>
             <div v-if="result.more || page > 1" class="pagination">
@@ -366,7 +387,7 @@ watch([details, () => preferences.autoSummarise], ([data, enabled], _, onCleanup
           <ReportCard
             v-if="details"
             :report="selectedReview?.report" :busy="!!selectedReview?.phase"
-            :waiting="selectedReview?.phase === 'queued'" :error="selectedReview?.error"
+            :waiting="selectedReview?.phase === 'queued'" :preparing="selectedReview?.phase === 'files'" :error="selectedReview?.error"
             @summarise="pullReviews?.review(selected.number)" @cancel="pullReviews?.cancel(selected.number)"
           />
           <div v-if="detailError" class="notice">
@@ -382,7 +403,7 @@ watch([details, () => preferences.autoSummarise], ([data, enabled], _, onCleanup
             <TabsList aria-label="Pull request sections">
               <TabsTrigger value="overview"><Layers /> Overview</TabsTrigger>
               <TabsTrigger value="files"
-                ><FileDiff /> Files
+                ><ReviewProgress v-if="fileActivity || awaitingFileResults" compact :preparing="!!fileActivity" :queued="fileActivity === 'queued' && !awaitingFileResults" /><FileDiff v-else /> Files
                 <Badge variant="secondary"
                   >{{ details.files.items.length }}{{
                     details.files.truncated ? "+" : ""
@@ -421,6 +442,7 @@ watch([details, () => preferences.autoSummarise], ([data, enabled], _, onCleanup
               </p>
             </TabsContent>
             <TabsContent value="files" class="section-body">
+              <p v-if="awaitingFileResults" class="notice" role="status">Waiting for file assessments from the PR review…</p>
               <ChangedFiles
                 v-if="fileReviews"
                 v-model:selected="selectedFile"

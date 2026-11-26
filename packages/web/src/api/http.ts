@@ -3,9 +3,9 @@ import type {
   AuthStatus,
   Credentials,
   GitHubChallenge,
-  PullReport,
   ReviewedPullDetails,
   ReviewModel,
+  ReviewResult,
 } from "@workspace/core/contracts";
 import type { FileChange, FileSelection } from "@workspace/core/file-change";
 import type { PullPage, RepositoryInput } from "@workspace/core/repositories";
@@ -112,7 +112,7 @@ export class HttpApiClient implements ApiClient {
     signal: AbortSignal,
     file?: FileSelection,
     model?: string,
-  ): Promise<PullReport> {
+  ): Promise<ReviewResult> {
     const path = `repositories/summary?${new URLSearchParams({ url, pull: String(number), ...(model && { model }), ...(file && { file: file.path, fingerprint: file.fingerprint }) })}`;
     // Fetch can abort before the host finishes releasing the previous model.
     // Only retry 409: the host declined the request before starting a model call.
