@@ -1,11 +1,11 @@
 # Hodges
 
-Hodges helps a person understand agent-written changes. Setup connects a model account and verifies read access to GitHub or Azure DevOps repositories. A host-scheduled PR review compares the description and commits against changed code and the individual file assessments. The host reuses matching file evidence across revisions and matching group evidence across syntheses, scoped to the authorized repository, PR and review profile. It checks the PR revision before publishing and discloses unavailable and partial evidence. Application preferences select short, medium (default) or long reviews with the same two-paragraph template, switch generation to manual requests and limit concurrent reviews to 1–5. The separate connection test uses a fixed demonstration diff. Posting comments is not implemented.
+Hodges helps people understand changes in GitHub and Azure DevOps pull requests. It compares the PR description and commits with the changed code, explains the risk at file and PR level, and identifies missing evidence. The workspace reads repositories; it does not draft or post comments.
 
 ## Constraints
 
-- `CRITICAL` — Never approve, merge or vote on a PR. Never post autonomously. The only PR write is a review comment a person has read, edited and explicitly sent. Never reply to bot or agent comments. [Reason](docs/adr/0006-human-sent-comments.md)
-- `CRITICAL` — Request read-only source-control access by default. Request comment access only on the first explicit Send; a grant never authorizes a later send on its own. [Permission boundary](packages/core/src/review-session.ts)
+- `CRITICAL` — Never approve, merge or vote on a PR. Never post autonomously or reply to bot or agent comments. For the planned comment feature, the only permitted PR write is a review comment a person has read, edited and explicitly sent. [Reason](docs/adr/0006-human-sent-comments.md)
+- `CRITICAL` — Use read-only source-control access. In the planned comment flow, request comment access only on the first explicit Send; a grant never authorizes a later send on its own. [Permission boundary](packages/core/src/review-session.ts)
 - `CRITICAL` — Keep one browser-safe UI contract for web and desktop. Preserve completion, failure and cancellation across HTTP and IPC; an interrupted stream is not success. [Reason](docs/adr/0002-one-ui-contract.md)
 - `CRITICAL` — Credentials belong to the host. Do not persist them in the renderer, log them, or return exchanged tokens to it. Desktop persistence requires OS-backed encryption; there is no plaintext fallback. [Reason](docs/adr/0003-host-trust.md)
 - `CRITICAL` — Isolate hosted credentials and work by session. Preserve cookie, origin, input and expiry checks; allow hosted bring-your-own-key requests only to operator-approved endpoints. [Reason](docs/adr/0003-host-trust.md)

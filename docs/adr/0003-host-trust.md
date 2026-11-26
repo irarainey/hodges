@@ -6,4 +6,4 @@
 
 **Desktop consequence.** [Main](../../packages/desktop/src/main.ts) checks who sent an IPC request; [preload](../../packages/desktop/src/preload.ts) exposes named operations. The [vault](../../packages/desktop/src/vault.ts) refuses to persist credentials without OS-backed encryption. Plaintext is explicitly not a fallback.
 
-**Deferred.** [Hosted deployment](../../README.md#hosted-deployment) calls for encrypted, expiring storage before durable or multi-replica sessions. It does not select a backend or explain the current expiry interval.
+**Deferred.** Durable sessions or sessions shared across replicas would require encrypted storage with expiry. No backend has been selected. See [hosted deployment](../hosted-deployment.md#sessions-and-provider-endpoints) for the current session lifetime.

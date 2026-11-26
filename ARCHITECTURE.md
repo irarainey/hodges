@@ -1,13 +1,13 @@
 # Architecture
 
-The Vue application runs in a browser or an Electron renderer. At startup it selects one `ApiClient`. Both hosts call the same core analysis service; neither transport is the domain model.
+The Vue application runs in a browser or an Electron renderer. At startup it selects one `ApiClient` for account and review requests. Both hosts call the same core analysis service. Platform-specific UI actions can use the browser API or a named preload method; [copying a device code](packages/web/src/pages/SignInPage.vue) is one example.
 
 | Component     | Owns                                                                                  | Read when changing it                                                                                                                                                    |
 | ------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Web           | Pages, UI state and client selection                                                  | [Bootstrap](packages/web/src/main.ts), [session store](packages/web/src/stores/session.ts), [transport adapters](packages/web/src/api/)                                  |
 | Core          | Browser-safe contracts, PR provider interface, device login and host-side SDK adapter | [Contracts](packages/core/src/contracts.ts), [providers](packages/core/src/pull-requests.ts), [runtime notes](README.md#copilot-runtime)                                 |
-| Hosted server | Hono routes, session lifetime, provider endpoint policy and SSE                       | [Entry point](packages/server/src/main.ts), [routes](packages/server/src/app.ts), [sessions](packages/server/src/sessions.ts), [deployment](README.md#hosted-deployment) |
-| Desktop       | Window and sender trust, privileged operations, credential vault and preload bridge   | [Main](packages/desktop/src/main.ts), [preload](packages/desktop/src/preload.ts), [vault](packages/desktop/src/vault.ts), [packaging](README.md#windows-store-package)   |
+| Hosted server | Hono routes, session lifetime, provider endpoint policy and SSE                       | [Entry point](packages/server/src/main.ts), [routes](packages/server/src/app.ts), [sessions](packages/server/src/sessions.ts), [deployment](docs/hosted-deployment.md) |
+| Desktop       | Window and sender trust, privileged operations, credential vault and preload bridge   | [Main](packages/desktop/src/main.ts), [preload](packages/desktop/src/preload.ts), [vault](packages/desktop/src/vault.ts), [packaging](docs/windows-packaging.md) |
 
 ## Follow one connection test
 
@@ -20,4 +20,6 @@ For a contract change, follow the affected operation through both paths. For a h
 
 ## Follow one PR review
 
-Both review buttons request one host job. Opening details may return a one-use, session-local snapshot ticket. For a recent, bounded snapshot the host checks the PR stamp and reuses its evidence; otherwise it reads fresh evidence. The renderer never supplies a trusted diff. The host verifies file fingerprints, schedules missing assessments within the session and process limits, reuses exact group evidence, and checks the PR stamp again before publishing. File progress travels over SSE on web and request-scoped IPC on desktop. A terminal result is required for success; cancellation never publishes a partial PR assessment.
+1. Starting a PR review from the queue or the detail pane requests one host job. Opening PR details may return a one-use [snapshot ticket](packages/core/src/pull-details.ts) for that session. The host checks the PR revision before reusing a recent snapshot; otherwise it fetches fresh evidence. It never trusts a diff supplied by the renderer.
+2. The host checks file fingerprints and [schedules](packages/core/src/review-scheduler.ts) missing assessments under both the session's limit and the process-wide ceiling of five model jobs. The [review cache](packages/core/src/review-cache.ts) is scoped to the authorised repository, PR and review profile. A file assessment can survive a new commit if its evidence still matches. Large PRs can also reuse a group's assessment when its full input matches. These bounded caches live in host memory and are cleared on sign-out or at session end.
+3. As file assessments finish, the host sends progress over SSE on the web and request-scoped IPC on desktop. It checks the PR revision again before publishing the combined review. The client needs a terminal result for success; cancellation doesn't publish a partial PR assessment.
