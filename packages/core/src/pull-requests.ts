@@ -52,19 +52,3 @@ export interface PullRequestProvider {
   getPullRequest(url: string): Promise<PullRequest>;
   postReviewComment(comment: HumanConfirmedComment): Promise<void>;
 }
-export class GitHubProvider implements PullRequestProvider {
-  async getPullRequest(_url: string): Promise<PullRequest> {
-    throw new Error("not implemented");
-  }
-  async postReviewComment(_comment: HumanConfirmedComment): Promise<void> {
-    throw new Error("not implemented");
-  }
-}
-export class AzureDevOpsProvider implements PullRequestProvider {
-  async getPullRequest(_url: string): Promise<PullRequest> {
-    throw new Error("not implemented");
-  }
-  async postReviewComment(_comment: HumanConfirmedComment): Promise<void> {
-    throw new Error("not implemented");
-  }
-}

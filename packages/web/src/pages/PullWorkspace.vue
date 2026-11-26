@@ -15,14 +15,13 @@ import {
   X,
 } from "@lucide/vue";
 import { useMediaQuery } from "@vueuse/core";
-import type { ReviewedPullDetails } from "@workspace/core/contracts";
 import {
   type PullSummary,
   parseRepository,
   pullPageSize,
   pullRequestUrl,
 } from "@workspace/core/repositories";
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, toRef, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -32,7 +31,6 @@ import {
   ResizablePanelGroup,
 } from "@/components/ui/resizable";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useApiClient } from "../api/injection";
 import ChangedFiles from "../components/ChangedFiles.vue";
 import MarkdownText from "../components/MarkdownText";
 import PullQueueRow from "../components/PullQueueRow.vue";
@@ -40,35 +38,29 @@ import RemoveRepositoryButton from "../components/RemoveRepositoryButton.vue";
 import ReportCard from "../components/ReportCard.vue";
 import RepositoryPicker from "../components/RepositoryPicker.vue";
 import ReviewProgress from "../components/ReviewProgress.vue";
-import { createFileReviews } from "../review/file-reviews";
-import { createPullQueue } from "../review/pull-queue";
-import { createPullReviews } from "../review/pull-reviews";
-import { usePreferences } from "../stores/preferences";
+import { usePullWorkspace } from "../review/pull-workspace";
 import { useSession } from "../stores/session";
 import { queueWidth, useWorkspace } from "../stores/workspace";
 
-const api = useApiClient();
 const workspace = useWorkspace();
 const initialQueueWidth = workspace.readQueueWidth();
 const session = useSession();
-const preferences = usePreferences();
-const repository = ref(workspace.repositories[0]);
-watch(() => workspace.repositories, (urls) => {
-  if (urls.length && !urls.includes(repository.value)) repository.value = urls[0];
-});
+const { repository, selected, details, detailError, pullQueue, pullReviews, fileReviews, open, close } = usePullWorkspace();
+const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
+const fileActivity = computed(() => fileReviews.value?.activity.value);
+const awaitingFileResults = computed(() => selectedReview.value?.phase === "files");
 const page = ref(1);
-const pullQueue = shallowRef<ReturnType<typeof createPullQueue>>();
 const items = computed(() => pullQueue.value?.items.value ?? []);
 const pageCount = computed(() => Math.max(1, Math.ceil(items.value.length / pullPageSize)));
 const pageItems = computed(() => items.value.slice((page.value - 1) * pullPageSize, page.value * pullPageSize));
+watch(pageCount, count => { if (page.value > count) page.value = count; });
 const refreshing = computed(() => pullQueue.value?.busy.value);
 const queueError = computed(() => pullQueue.value?.error.value);
-const selected = toRef(workspace, "selectedPull");
-onBeforeUnmount(() => { selected.value = undefined; });
 const detailPane = ref<HTMLElement>();
 const narrow = useMediaQuery("(max-width: 760px)");
-const showQueue = ref(true);
 const tab = ref("overview");
+const selectedFile = ref<string>();
+watch(details, () => { selectedFile.value = undefined; });
 const queue = ref<HTMLElement>();
 const queuePanel = ref<{ resize(size: number): void; getSize(): number }>();
 let drag: { id: number; origin: number; size: number; width: number } | undefined;
@@ -88,158 +80,30 @@ function moveResize(event: PointerEvent) {
 }
 async function returnToQueue() {
   const row = queue.value?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
-  selected.value = undefined;
-  showQueue.value = true;
+  close();
   await nextTick();
   row?.focus();
 }
+function openDetails(pr: PullSummary) {
+  tab.value = "overview";
+  detailPane.value?.scrollTo(0, 0);
+  void open(pr);
+}
 function openPull(pr: PullSummary) {
-  refreshedPull = undefined;
-  if (selected.value?.number === pr.number) retryDetails.value++;
-  selected.value = pr;
-  showQueue.value = false;
+  openDetails(pr);
   if (narrow.value) requestAnimationFrame(() => detailPane.value?.focus());
 }
 function goToPage(index: number) {
   page.value = index;
-  selected.value = undefined;
-  showQueue.value = true;
+  close();
 }
-let refreshedPull: PullSummary | undefined;
-let skipAutoOnce: ReviewedPullDetails | undefined;
-const details = shallowRef<ReviewedPullDetails>();
-const fileReviews = shallowRef<ReturnType<typeof createFileReviews>>();
-const selectedFile = ref<string>();
-const refreshSynthesis = ref(0);
-watch(details, (data, _, onCleanup) => {
-  fileReviews.value = undefined;
-  selectedFile.value = undefined;
-  if (!data?.files.items.length || !selected.value) return;
-  const reviews = createFileReviews(
-    api,
-    repository.value,
-    selected.value.number,
-    data.cached?.files ?? [],
-    report => {
-      session.reviewModel = report.model;
-      const number = selected.value?.number;
-      const state = number !== undefined && pullReviews.value?.states.get(number);
-      if (number !== undefined && state && (state.report || state.level)) {
-        pullReviews.value?.update(number, { report: undefined, level: undefined });
-        if (!state.phase) refreshSynthesis.value++;
-      }
-    },
-    preferences.reviewModel,
-    preferences.reviewLength,
-    () => ({ concurrency: preferences.concurrentReviews }),
-  );
-  for (const event of pullReviews.value?.states.get(selected.value.number)?.files?.values() ?? []) {
-    if (event.kind === "file-done" && event.revision === data.revision) reviews.completed.set(event.file.path, event.file);
-  }
-  fileReviews.value = reviews;
-  onCleanup(reviews.dispose);
-});
-const detailError = ref("");
-const retryDetails = ref(0);
-const account = computed(() => JSON.stringify([session.status?.mode, session.status?.login, session.status?.provider, session.status?.model]));
-const pullReviews = shallowRef<ReturnType<typeof createPullReviews>>();
-watch([repository, () => preferences.reviewModel, () => preferences.reviewLength, account], ([url, model, length], _, onCleanup) => {
-  const reviews = createPullReviews(api, url, model, (result, number) => {
-    session.reviewModel = result.model;
-    if (selected.value?.number !== number || details.value?.revision !== result.revision) return;
-    for (const file of result.fileReviews ?? []) fileReviews.value?.completed.set(file.path, file);
-  }, length, number => ({
-    concurrency: preferences.concurrentReviews,
-    snapshot: selected.value?.number === number ? details.value?.snapshot : undefined,
-  }), (number, event) => {
-    if (selected.value?.number !== number || details.value?.revision !== event.revision) return;
-    if (event.kind === "file-done") {
-      fileReviews.value?.completed.set(event.file.path, event.file);
-      fileReviews.value?.states.delete(event.file.path);
-    } else if (event.kind === "file-error")
-      fileReviews.value?.states.set(event.path, {kind:"error", message:event.message});
-    else if (event.kind === "file-unavailable")
-      fileReviews.value?.states.set(event.path, {kind:"unavailable"});
-  });
-  pullReviews.value = reviews;
-  onCleanup(reviews.dispose);
-}, { immediate: true });
-const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
-const fileActivity = computed(() => fileReviews.value?.activity.value);
-const awaitingFileResults = computed(() => selectedReview.value?.phase === "files");
-watch([repository, account, pullReviews], ([url, identity, reviews], [oldUrl, oldIdentity], onCleanup) => {
-  if (url !== oldUrl || identity !== oldIdentity) goToPage(1);
-  pullQueue.value = undefined;
-  if (!reviews || !session.status || session.status.mode === "signed-out") return;
-  const list = createPullQueue(api, url, preferences.reviewModel, preferences.reviewLength, (number, pr) => {
-    reviews.cancel(number);
-    reviews.states.delete(number);
-    if (selected.value?.number !== number) return;
-    selected.value = pr;
-    refreshedPull = selected.value;
-    if (!pr) showQueue.value = true;
-  });
-  pullQueue.value = list;
-  onCleanup(list.dispose);
-  void list.refresh();
-}, { immediate: true });
-watch(pageCount, count => { if (page.value > count) page.value = count; });
-watch([repository, selected, retryDetails, pullReviews], async ([url, pr, retry, reviews], [oldUrl, oldPr, oldRetry], onCleanup) => {
-  const metadataOnly = !!pr && pr === refreshedPull;
-  refreshedPull = undefined;
-  if (url !== oldUrl || pr?.number !== oldPr?.number || retry !== oldRetry) {
-    tab.value = "overview";
-    detailPane.value?.scrollTo(0, 0);
-  }
-  let current = true;
-  onCleanup(() => {
-    current = false;
-  });
-  details.value = undefined;
-  detailError.value = "";
-  if (!pr || !reviews) return;
-  const previous = reviews.states.get(pr.number)?.report;
-  try {
-    const data = await api.getPullDetails(url, pr.number, preferences.reviewModel, preferences.reviewLength);
-    if (current) {
-      details.value = data;
-      skipAutoOnce = metadataOnly ? data : undefined;
-      if (reviews.states.get(pr.number)?.report === previous) {
-        const report = data.cached?.pull;
-        reviews.update(pr.number, { report, level: report?.level });
-      }
-      const cachedModel = data.cached?.pull?.model ?? data.cached?.files[0]?.report.model;
-      if (cachedModel) session.reviewModel = cachedModel;
-    }
-  } catch (cause) {
-    if (current)
-      detailError.value =
-        cause instanceof Error
-          ? cause.message
-          : "Could not load pull request details.";
-  }
-});
-watch([details, () => preferences.autoSummarise, refreshSynthesis], ([data, enabled], _, onCleanup) => {
-  if (data && data === skipAutoOnce) {
-    skipAutoOnce = undefined;
-    return;
-  }
-  const number = selected.value?.number;
-  const reviews = pullReviews.value;
-  if (!data || !enabled || number === undefined || !reviews) return;
-  const state = reviews.states.get(number);
-  if (state?.report || state?.phase) return;
-  const request = new AbortController();
-  onCleanup(() => reviews.cancel(number, request));
-  void reviews.review(number, request);
-});
 </script>
 
 <template>
   <ResizablePanelGroup
     direction="horizontal"
     class="workspace"
-    :data-queue="showQueue ? 'open' : 'closed'"
+    :data-queue="selected ? 'closed' : 'open'"
   >
     <ResizablePanel
       ref="queuePanel"
@@ -350,7 +214,7 @@ watch([details, () => preferences.autoSummarise, refreshSynthesis], ([data, enab
         class="detail-pane"
         aria-label="Pull request details"
       >
-        <template v-if="selected && (!narrow || !showQueue)">
+        <template v-if="selected">
           <Button v-if="narrow" size="sm" variant="ghost" @click="returnToQueue"
             ><ArrowLeft /> Pull requests</Button
           >
@@ -393,7 +257,7 @@ watch([details, () => preferences.autoSummarise, refreshSynthesis], ([data, enab
           />
           <div v-if="detailError" class="notice">
             <p role="alert">{{ detailError }}</p>
-            <Button size="sm" variant="outline" @click="retryDetails++"
+            <Button size="sm" variant="outline" @click="openDetails(selected)"
               >Retry details</Button
             >
           </div>

@@ -7,12 +7,10 @@ import {
   ReviewFormatError,
   reviewMetadata,
 } from "../src/pull-report";
-import {
-  AzureDevOpsProvider,
-  type CommentTarget,
-  GitHubProvider,
-  type HumanConfirmedComment,
-  type RiskAssessment,
+import type {
+  CommentTarget,
+  HumanConfirmedComment,
+  RiskAssessment,
 } from "../src/pull-requests";
 import { ReviewSession } from "../src/review-session";
 import { overallRisk, riskAreaLabels, riskQualifier } from "../src/risk";
@@ -317,13 +315,4 @@ describe("drafting and review authority", () => {
     ]);
     expect(writer.postReviewComment.mock.calls).toEqual([[first], [second]]);
   });
-
-  it.each([new GitHubProvider(), new AzureDevOpsProvider()])(
-    "leaves the provider write unimplemented even for a confirmed edit",
-    async (provider) => {
-      await expect(provider.postReviewComment(sent("Edited"))).rejects.toThrow(
-        /^not implemented$/,
-      );
-    },
-  );
 });

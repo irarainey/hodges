@@ -5,10 +5,7 @@ import {
   reviewConcurrency,
   validateCredentials,
 } from "@workspace/core/contracts";
-import {
-  readFileChange,
-  summariseSelection,
-} from "@workspace/core/file-change";
+import { readFileChange } from "@workspace/core/file-change";
 import {
   authStatus,
   GitHubLogin,
@@ -31,6 +28,7 @@ import {
   hostModelSlots,
   validatedConcurrency,
 } from "@workspace/core/review-scheduler";
+import { summariseSelection } from "@workspace/core/review-selection";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -315,26 +313,26 @@ export function createApp(
         session.activeReviews++;
         outstandingReviews++;
         try {
-          const report = await summariseSelection(
-            engine,
+          const report = await summariseSelection(engine, {
             grant,
             credentials,
             number,
             signal,
-            path === undefined
-              ? undefined
-              : { path, fingerprint: c.req.query("fingerprint") },
-            session.reviews,
+            selection:
+              path === undefined
+                ? undefined
+                : { path, fingerprint: c.req.query("fingerprint") },
+            cache: session.reviews,
             model,
             length,
-            {
+            execution: {
               progress,
               prepared: session.prepared,
               snapshot,
               concurrency,
               slots: session.slots,
             },
-          );
+          });
           signal.throwIfAborted();
           return report;
         } finally {

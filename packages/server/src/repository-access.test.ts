@@ -1,0 +1,230 @@
+import { afterEach, expect, it, vi } from "vitest";
+import {
+  app,
+  azure,
+  connect,
+  github,
+  login,
+  queue,
+} from "./repository-test-fixture";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+it("forgets only the selected grant in the current session, without contacting the provider", async () => {
+  const api = app();
+  const a = await login(api);
+  const b = await login(api);
+  const other = "https://github.com/acme/other";
+  const provider = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () => Response.json([]));
+  for (const [cookie, url] of [
+    [a, github],
+    [a, other],
+    [b, github],
+  ])
+    expect((await connect(api, cookie, { url, auth: "github" })).ok).toBe(true);
+  provider.mockClear();
+  const remove = (cookie: string) =>
+    api.request(`/api/repositories?${new URLSearchParams({ url: github })}`, {
+      method: "DELETE",
+      headers: { Cookie: cookie },
+    });
+  expect((await remove(a)).status).toBe(204);
+  expect((await remove(a)).status).toBe(204);
+  expect((await remove("")).status).toBe(204);
+  expect((await queue(api, a, github)).status).toBe(403);
+  expect(provider).not.toHaveBeenCalled();
+  expect((await queue(api, a, other)).ok).toBe(true);
+  expect((await queue(api, b, github)).ok).toBe(true);
+});
+
+it.each([
+  { status: 401, auth: "github", hint: "Sign in again" },
+  { status: 401, auth: "token", hint: "expired or revoked" },
+  {
+    status: 403,
+    auth: "github",
+    hint: "installed on the repository owner's account",
+  },
+  { status: 403, auth: "token", hint: "token's resource owner" },
+  {
+    status: 404,
+    auth: "token",
+    hint: "Check the repository URL",
+  },
+  {
+    status: 403,
+    headers: { "x-ratelimit-remaining": "0" },
+    auth: "github",
+    hint: "Wait before retrying",
+  },
+  { status: 429, auth: "token", hint: "Wait before retrying" },
+] as const)(
+  "explains GitHub HTTP $status for $auth access ($hint) without granting access",
+  async ({ status, headers, auth, hint }) => {
+    const api = app(),
+      cookie = await login(api);
+    const request = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response("private upstream detail", { status, headers }),
+      );
+    const response = await connect(api, cookie, {
+      url: github,
+      auth,
+      ...(auth === "token" && { token: "repo-test-token" }),
+    });
+    expect(response.ok).toBe(false);
+    const { error, reconnect } = await response.json();
+    expect(error).toContain(`HTTP ${status}`);
+    expect(reconnect).toBe(hint === "Wait before retrying" ? undefined : true);
+    expect(error).toContain(hint);
+    expect(error).not.toMatch(/private upstream detail|repo-test-token/);
+    expect((await queue(api, cookie, github)).status).toBe(403);
+    expect(request).toHaveBeenCalledOnce();
+  },
+);
+
+it.each([
+  { issue: "installation", hint: "no installation of this app on acme" },
+  { issue: "permission", hint: "has not granted pull request read access" },
+  { issue: "selection", hint: "does not list acme/reviews" },
+  { issue: "inconclusive", hint: "Could not verify the app installation" },
+  { issue: "listed", hint: "request ID: ABCD:1234" },
+])(
+  "diagnoses a private repo 404 ($issue) and retries with the same GitHub sign-in",
+  async ({ issue, hint }) => {
+    const api = app();
+    const cookie = await login(api);
+    let canReadPulls = false;
+    const fetcher = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (url, init) => {
+        expect(init).toMatchObject({
+          method: "GET",
+          redirect: "error",
+          headers: { Authorization: "Bearer device-test-token" },
+        });
+        const endpoint = new URL(String(url));
+        expect(endpoint.origin).toBe("https://api.github.com");
+        const notFound = () =>
+          new Response("private upstream detail", {
+            status: 404,
+            headers: { "x-github-request-id": "ABCD:1234" },
+          });
+        switch (endpoint.pathname) {
+          case "/repos/acme/reviews/pulls":
+            return canReadPulls ? Response.json([]) : notFound();
+          case "/repos/acme/reviews":
+            return issue === "listed"
+              ? Response.json({ private: true })
+              : notFound();
+          case "/user":
+            return Response.json({
+              login: "example-user",
+              email: "not-for-ui@example.test",
+            });
+          case "/user/installations":
+            if (issue === "inconclusive")
+              return new Response(null, { status: 403 });
+            return Response.json(
+              issue === "installation"
+                ? { total_count: 0, installations: [] }
+                : {
+                    total_count: 1,
+                    installations: [
+                      {
+                        id: 123,
+                        account: { login: "Acme" },
+                        permissions:
+                          issue === "permission"
+                            ? {}
+                            : { pull_requests: "read" },
+                      },
+                    ],
+                  },
+            );
+          case "/user/installations/123/repositories":
+            return Response.json(
+              issue === "listed"
+                ? {
+                    total_count: 1,
+                    repositories: [
+                      { full_name: "Acme/Reviews", private: true },
+                    ],
+                  }
+                : {
+                    total_count: 1,
+                    repositories: [{ full_name: "Acme/not-for-ui" }],
+                  },
+            );
+          default:
+            throw new Error("Unexpected GitHub endpoint");
+        }
+      });
+    const grant = { url: github, auth: "github" };
+    const denied = await connect(api, cookie, grant);
+    expect(denied.ok).toBe(false);
+    const { error, reconnect } = await denied.json();
+    expect(reconnect).toBe(
+      ["installation", "permission", "selection"].includes(issue)
+        ? true
+        : undefined,
+    );
+    expect(error).toContain(
+      "HTTP 404 for pull requests on acme/reviews. Signed in as @example-user.",
+    );
+    expect(error).toContain(hint);
+    expect(error).not.toMatch(
+      /device-test-token|private upstream detail|not-for-ui/,
+    );
+    expect((await queue(api, cookie, github)).status).toBe(403);
+
+    canReadPulls = true;
+    fetcher.mockClear();
+    expect(await (await connect(api, cookie, grant)).json()).toBe(github);
+    expect(await (await queue(api, cookie, github)).json()).toEqual({
+      items: [],
+      more: false,
+    });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  },
+);
+
+it("does not register denied access, forward tokens to arbitrary hosts, or use Copilot credentials for Azure", async () => {
+  const api = app(),
+    cookie = await login(api);
+  const fetcher = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValue(new Response("private failure", { status: 403 }));
+  for (const url of [
+    "https://github.com.example.test/acme/reviews",
+    "https://user:pass@github.com/acme/reviews",
+    `${github}?token=secret`,
+  ]) {
+    expect(
+      (await connect(api, cookie, { url, auth: "token", token: "test" }))
+        .status,
+    ).toBe(400);
+  }
+  expect(
+    (await connect(api, cookie, { url: azure, auth: "github" })).status,
+  ).toBe(400);
+  expect(fetcher).not.toHaveBeenCalled();
+  const denied = await connect(api, cookie, {
+    url: github,
+    auth: "token",
+    token: "separate-test-token",
+  });
+  expect(denied.status).toBe(400);
+  expect(await denied.text()).not.toMatch(
+    /private failure|separate-test-token/,
+  );
+  expect(fetcher.mock.calls[0][1]?.headers).toMatchObject({
+    Authorization: "Bearer separate-test-token",
+  });
+  expect((await queue(api, cookie, github)).status).toBe(403);
+});
