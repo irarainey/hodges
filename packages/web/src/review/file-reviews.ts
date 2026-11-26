@@ -1,7 +1,8 @@
-import type {
-  ApiClient,
-  CachedFileReport,
-  PullReport,
+import {
+  type ApiClient,
+  type CachedFileReport,
+  type PullReport,
+  reviewConcurrency,
 } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
 import { shallowReactive } from "vue";
@@ -13,13 +14,14 @@ type State =
   | { kind: "error"; message: string };
 
 // One instance per open PR. Both the background pass and the diff viewer share
-// reads: Electron supports one preview at a time, independently of its model slot.
+// reads: Electron supports one preview at a time, independently of model calls.
 export function createFileReviews(
   api: Pick<ApiClient, "getFileChange" | "summarisePull">,
   repository: string,
   number: number,
   reports: CachedFileReport[],
   onReport: (report: PullReport) => void,
+  model?: string,
 ) {
   const states = shallowReactive(new Map<string, State>());
   for (const { path, report, fingerprint } of reports)
@@ -81,10 +83,16 @@ export function createFileReviews(
       const { fingerprint } = change;
       const report = await queueSummary(job.signal, () => {
         states.set(path, { kind: "running" });
-        return api.summarisePull(repository, number, job.signal, {
-          path,
-          fingerprint,
-        });
+        return api.summarisePull(
+          repository,
+          number,
+          job.signal,
+          {
+            path,
+            fingerprint,
+          },
+          model,
+        );
       });
       job.signal.throwIfAborted();
       states.set(path, { kind: "done", report, fingerprint });
@@ -111,23 +119,31 @@ export function createFileReviews(
     selected: () => string | undefined,
   ) {
     const remaining = new Set(paths);
-    while (remaining.size && !signal.aborted && !lifetime.signal.aborted) {
-      const preferred = selected();
-      const path =
-        preferred && remaining.has(preferred)
-          ? preferred
-          : remaining.values().next().value;
-      if (path === undefined) break;
-      remaining.delete(path);
-      if (states.has(path)) continue;
-      const stop = () => cancel(path);
-      signal.addEventListener("abort", stop, { once: true });
-      try {
-        await review(path);
-      } finally {
-        signal.removeEventListener("abort", stop);
+    async function worker() {
+      while (remaining.size && !signal.aborted && !lifetime.signal.aborted) {
+        const preferred = selected();
+        const path =
+          preferred && remaining.has(preferred)
+            ? preferred
+            : remaining.values().next().value;
+        if (path === undefined) break;
+        remaining.delete(path);
+        if (states.has(path)) continue;
+        const stop = () => cancel(path);
+        signal.addEventListener("abort", stop, { once: true });
+        try {
+          await review(path);
+        } finally {
+          signal.removeEventListener("abort", stop);
+        }
       }
     }
+    await Promise.all(
+      Array.from(
+        { length: Math.min(reviewConcurrency, remaining.size) },
+        worker,
+      ),
+    );
   }
 
   function dispose() {

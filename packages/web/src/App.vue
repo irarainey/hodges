@@ -1,19 +1,30 @@
 <script setup lang="ts">
-import { Moon, Settings2, SlidersHorizontal, Sun } from "@lucide/vue";
+import { Info, SlidersHorizontal } from "@lucide/vue";
 import { appName, displayName } from "@workspace/core/contracts";
-import { computed, onMounted, ref, watchEffect } from "vue";
-import { RouterLink, RouterView, useRoute } from "vue-router";
+import { computed, onMounted, ref, watch, watchEffect } from "vue";
+import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 import { Button } from "@/components/ui/button";
+import { version } from "../../desktop/package.json";
 import ApplicationPreferences from "./components/ApplicationPreferences.vue";
 import DesktopTitleBar from "./components/DesktopTitleBar.vue";
+import { usePreferences } from "./stores/preferences";
 import { useSession } from "./stores/session";
 import { useWorkspace } from "./stores/workspace";
 
 const desktop = window.desktopApi;
 const preferences = ref<InstanceType<typeof ApplicationPreferences>>();
+const about = ref<HTMLDialogElement>();
 const session = useSession();
+const settings = usePreferences();
+const modelLabel = computed(() => settings.reviewModel ?? session.status?.model ?? (session.status?.mode === "github" ? session.reviewModel ?? "Copilot default" : "None"));
 const workspace = useWorkspace();
 const route = useRoute();
+const router = useRouter();
+watch([preferences, () => route.query.preferences], ([dialog, section]) => {
+  if (!dialog || section !== "accounts") return;
+  void dialog.open("accounts");
+  void router.replace({ path: route.path, query: { ...route.query, preferences: undefined } });
+});
 const homeLayout = computed(() => {
   if (route.path !== "/") return;
   if (workspace.repositories.length) return "workspace-shell";
@@ -38,13 +49,15 @@ watchEffect(() => {
   document.documentElement.dataset.theme = theme.value;
 });
 
-function toggleTheme() {
-  theme.value = theme.value === "dark" ? "light" : "dark";
+function setTheme(value: "dark" | "light") {
   try {
-    localStorage.setItem(themeKey, theme.value);
+    localStorage.setItem(themeKey, value);
+    theme.value = value;
     themeNotice.value = "";
+    return true;
   } catch (error) {
     storageUnavailable(error);
+    return false;
   }
 }
 
@@ -57,12 +70,11 @@ onMounted(() => {
   <DesktopTitleBar
     v-if="desktop"
     :control-window="desktop.controlWindow"
-    :theme="theme"
-    @toggle-theme="toggleTheme"
     @preferences="preferences?.open()"
+    @about="about?.showModal()"
   />
   <header
-    v-if="!desktop && session.status && homeLayout !== 'welcome-shell'"
+    v-if="!desktop"
     class="app-bar"
   >
     <RouterLink to="/" class="brand"
@@ -72,11 +84,6 @@ onMounted(() => {
     >
     <span class="shell-context">Code review</span>
     <nav class="bar-tools" aria-label="Application">
-      <Button as-child size="sm" variant="ghost"
-        ><RouterLink to="/connection"
-          ><Settings2 />Connection settings</RouterLink
-        ></Button
-      >
       <Button
         type="button"
         size="icon-sm"
@@ -89,10 +96,10 @@ onMounted(() => {
         type="button"
         size="icon-sm"
         variant="ghost"
-        :aria-label="`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`"
-        :title="`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`"
-        @click="toggleTheme"
-        ><Sun v-if="theme === 'dark'" /><Moon v-else /></Button
+        :aria-label="`About ${displayName}`"
+        :title="`About ${displayName}`"
+        @click="about?.showModal()"
+        ><Info /></Button
       >
     </nav>
   </header>
@@ -113,9 +120,19 @@ onMounted(() => {
       >Retry status check</Button
     >
   </main>
-  <footer class="status-bar" role="status" aria-label="Review connection">
-    <span>Review model: <strong>{{ session.status?.model ?? (session.status?.mode === "github" ? session.reviewModel ?? "Copilot default" : "None") }}</strong></span>
+  <footer class="status-bar">
+    <span>Review model: <button type="button" class="status-model" aria-haspopup="dialog" :aria-label="`Change review model: ${modelLabel}`" title="Change review model" @click="preferences?.open('model')">{{ modelLabel }}</button></span>
     <span>Copilot account: <strong>{{ session.status?.mode === "github" ? (session.status.login ? `@${session.status.login}` : "Account unavailable") : session.status?.mode === "byok" ? "Not used (API key)" : "Not signed in" }}</strong></span>
   </footer>
-  <ApplicationPreferences ref="preferences" />
+  <ApplicationPreferences ref="preferences" :theme="theme" :set-theme="setTheme" :theme-notice="themeNotice" />
+  <dialog ref="about" class="about-dialog" aria-labelledby="about-title">
+    <header class="preferences-header"><h2 id="about-title">About {{ displayName }}</h2></header>
+    <div class="about-details">
+      <img src="/favicon-96x96.png" alt="" width="48" height="48">
+      <div><strong>{{ displayName }}</strong><p>Version {{ version }}</p></div>
+    </div>
+    <form method="dialog" class="preferences-footer">
+      <Button type="submit" size="sm">OK</Button>
+    </form>
+  </dialog>
 </template>

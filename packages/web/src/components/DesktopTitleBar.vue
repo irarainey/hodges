@@ -1,17 +1,15 @@
 <script setup lang="ts">
 import { type DesktopBridge, displayName } from "@workspace/core/contracts";
 import { ref } from "vue";
-import { RouterLink } from "vue-router";
 
 const props = defineProps<{
   controlWindow: (
     ...args: Parameters<DesktopBridge["controlWindow"]>
   ) => Promise<void>;
-  theme: "light" | "dark";
 }>();
-const emit = defineEmits<{ toggleTheme: []; preferences: [] }>();
+const emit = defineEmits<{ preferences: []; about: [] }>();
 const fileMenu = ref<HTMLElement>();
-const viewMenu = ref<HTMLElement>();
+const helpMenu = ref<HTMLElement>();
 const notice = ref("");
 
 function switchOpenMenu(event: PointerEvent) {
@@ -35,11 +33,6 @@ async function act(action: Parameters<DesktopBridge["controlWindow"]>[0]) {
     notice.value = "The window command could not be completed.";
   }
 }
-
-function toggleTheme() {
-  viewMenu.value?.hidePopover();
-  emit("toggleTheme");
-}
 </script>
 
 <template>
@@ -60,28 +53,21 @@ function toggleTheme() {
         File
       </button>
       <div ref="fileMenu" id="titlebar-file" popover>
-        <RouterLink to="/" @click="fileMenu?.hidePopover()"
-          >Workspace</RouterLink
-        >
-        <RouterLink to="/connection" @click="fileMenu?.hidePopover()"
-          >Connection settings</RouterLink
-        >
         <button type="button" @click="fileMenu?.hidePopover(); emit('preferences')">
-          Application preferences…
+          Preferences…
         </button>
-        <button type="button" @click="act('close')">Close Window</button>
+        <hr>
+        <button type="button" @click="act('quit')">Exit</button>
       </div>
       <button
         type="button"
-        popovertarget="titlebar-view"
+        popovertarget="titlebar-help"
         @pointerenter="switchOpenMenu"
       >
-        View
+        Help
       </button>
-      <div ref="viewMenu" id="titlebar-view" popover>
-        <button type="button" @click="toggleTheme">
-          Switch to {{ theme === "dark" ? "Light" : "Dark" }} Theme
-        </button>
+      <div ref="helpMenu" id="titlebar-help" popover>
+        <button type="button" @click="helpMenu?.hidePopover(); emit('about')">About {{ displayName }}…</button>
       </div>
     </nav>
     <span class="caption">{{ displayName }}</span>
@@ -155,8 +141,7 @@ nav,
   margin-inline-start: auto;
   color: var(--muted-foreground);
 }
-button,
-a {
+button {
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -166,13 +151,10 @@ a {
   cursor: default;
 }
 button:hover,
-a:hover,
-button:focus-visible,
-a:focus-visible {
+button:focus-visible {
   background: var(--accent);
 }
-button:focus-visible,
-a:focus-visible {
+button:focus-visible {
   outline-offset: -2px;
 }
 .caption {
@@ -204,11 +186,11 @@ svg {
 #titlebar-file {
   position-anchor: --file-trigger;
 }
-[popovertarget="titlebar-view"] {
-  anchor-name: --view-trigger;
+[popovertarget="titlebar-help"] {
+  anchor-name: --help-trigger;
 }
-#titlebar-view {
-  position-anchor: --view-trigger;
+#titlebar-help {
+  position-anchor: --help-trigger;
 }
 [popover] {
   inset: auto;
@@ -223,13 +205,17 @@ svg {
   color: inherit;
   box-shadow: 0 4px 12px #0004;
 }
-[popover] > * {
+[popover] > button {
   display: block;
   box-sizing: border-box;
   width: 100%;
   padding: 6px 12px;
   text-align: start;
   text-decoration: none;
+}
+[popover] hr {
+  margin: 4px 0;
+  border-color: var(--border);
 }
 @media (max-width: 400px) {
   .caption {

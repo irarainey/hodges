@@ -24,8 +24,11 @@ export class IpcApiClient implements ApiClient {
   listPullRequests(url: string, page: number) {
     return this.bridge.listPullRequests(url, page);
   }
-  getPullDetails(url: string, number: number) {
-    return this.bridge.getPullDetails(url, number);
+  listReviewModels() {
+    return this.bridge.listReviewModels();
+  }
+  getPullDetails(url: string, number: number, model?: string) {
+    return this.bridge.getPullDetails(url, number, model);
   }
   getFileChange(
     url: string,
@@ -42,9 +45,10 @@ export class IpcApiClient implements ApiClient {
     number: number,
     signal: AbortSignal,
     file?: FileSelection,
+    model?: string,
   ) {
     return this.cancellable(signal, (register) =>
-      this.bridge.summarisePull(url, number, register, file),
+      this.bridge.summarisePull(url, number, register, file, model),
     );
   }
 

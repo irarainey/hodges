@@ -1,13 +1,11 @@
 <script setup lang="ts">
 import { ChevronRight, FileCode } from "@lucide/vue";
-import type { PullReport as Assessment, CachedFileReport } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
 import type { FileSummary } from "@workspace/core/pull-details";
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useApiClient } from "../api/injection";
-import { createFileReviews } from "../review/file-reviews";
+import type { createFileReviews } from "../review/file-reviews";
 import { usePreferences } from "../stores/preferences";
 import FileComparison from "./FileComparison.vue";
 import ReportCard from "./ReportCard.vue";
@@ -15,30 +13,18 @@ import ReviewProgress from "./ReviewProgress.vue";
 import RiskPill from "./RiskPill.vue";
 
 const props = defineProps<{
-  repository: string;
-  number: number;
   files: FileSummary[];
-  reports: CachedFileReport[];
+  reviews: ReturnType<typeof createFileReviews>;
 }>();
-const api = useApiClient();
-const emit = defineEmits<{ reviewed: [report: Assessment] }>();
-const reviews = createFileReviews(api, props.repository, props.number, props.reports, report => emit("reviewed", report));
 const prefs = usePreferences();
-const selected = ref<string>();
+const selected = defineModel<string>("selected");
 const retry = ref(0);
 const change = ref<FileChange>();
 const error = ref("");
-const rows = computed(() => props.files.map(file => ({ file, state: reviews.states.get(file.path) })));
-const active = computed(() => selected.value ? reviews.states.get(selected.value) : undefined);
-watch(() => prefs.autoSummarise, (enabled, _, onCleanup) => {
-  if (!enabled) return;
-  const pass = new AbortController();
-  onCleanup(() => pass.abort());
-  void reviews.scan(props.files.map(file => file.path), pass.signal, () => selected.value);
-}, { immediate: true });
-onBeforeUnmount(reviews.dispose);
+const rows = computed(() => props.files.map(file => ({ file, state: props.reviews.states.get(file.path) })));
+const active = computed(() => selected.value ? props.reviews.states.get(selected.value) : undefined);
 
-watch([selected, retry], async ([path], _, onCleanup) => {
+watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCleanup) => {
   change.value = undefined;
   error.value = "";
   if (path === undefined) return;
@@ -61,7 +47,7 @@ watch([selected, retry], async ([path], _, onCleanup) => {
           ? cause.message
           : "Could not load the file diff.";
   }
-});
+}, { immediate: true });
 </script>
 
 <template>

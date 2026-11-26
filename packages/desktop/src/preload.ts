@@ -2,6 +2,7 @@ import type {
   DesktopBridge,
   PullReport,
   ReviewedPullDetails,
+  ReviewModel,
 } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
 import type { PullPage } from "@workspace/core/repositories";
@@ -10,6 +11,7 @@ import { channels, type RepositoryReply } from "./channels";
 
 async function repositoryRequest<T>(
   channel:
+    | typeof channels.listReviewModels
     | typeof channels.connectRepository
     | typeof channels.listPullRequests
     | typeof channels.getPullDetails
@@ -44,14 +46,17 @@ async function cancellable<T>(
 }
 
 const bridge: DesktopBridge = {
+  listReviewModels: () =>
+    repositoryRequest<ReviewModel[]>(channels.listReviewModels, undefined),
   connectRepository: (input) =>
     repositoryRequest<string>(channels.connectRepository, input),
   listPullRequests: (url, page) =>
     repositoryRequest<PullPage>(channels.listPullRequests, { url, page }),
-  getPullDetails: (url, number) =>
+  getPullDetails: (url, number, model) =>
     repositoryRequest<ReviewedPullDetails>(channels.getPullDetails, {
       url,
       number,
+      model,
     }),
   getFileChange: (url, number, path, register) =>
     cancellable(register, (id) =>
@@ -62,13 +67,14 @@ const bridge: DesktopBridge = {
         id,
       }),
     ),
-  summarisePull: (url, number, register, file) =>
+  summarisePull: (url, number, register, file, model) =>
     cancellable(register, (id) =>
       repositoryRequest<PullReport>(channels.summarisePull, {
         url,
         number,
         id,
         ...(file && { file }),
+        ...(model !== undefined && { model }),
       }),
     ),
   controlWindow: (action) => ipcRenderer.invoke(channels.windowControl, action),

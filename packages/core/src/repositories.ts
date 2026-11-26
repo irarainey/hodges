@@ -3,6 +3,18 @@ import { explainGitHub404 } from "./github-access";
 
 export class RepositoryError extends Error {}
 
+export function validateReviewModel(model: unknown): string | undefined {
+  if (model === undefined) return undefined;
+  if (
+    typeof model !== "string" ||
+    !/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,199}$/.test(model)
+  )
+    throw new RepositoryError(
+      "Enter a valid model or deployment ID (up to 200 characters, without spaces).",
+    );
+  return model;
+}
+
 export type RepositoryInput =
   | { url: string; auth: "github" }
   | { url: string; auth: "token"; token: string };
@@ -165,7 +177,7 @@ function checkGitHubAccess(response: Response, auth: RepositoryGrant["auth"]) {
   if (status === 401) {
     throw new RepositoryError(
       auth === "github"
-        ? "GitHub no longer accepts this sign-in (HTTP 401). Sign in again in Model Connection Settings, or use a separate repository token."
+        ? "GitHub no longer accepts this sign-in (HTTP 401). Sign in again in Preferences → Linked Accounts, or use a separate repository token."
         : "GitHub rejected the repository token (HTTP 401). Check whether it was copied correctly, expired or revoked.",
     );
   }

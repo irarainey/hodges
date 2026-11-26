@@ -10,6 +10,7 @@ const props = defineProps<{
   repository: string;
   number: number;
   previous?: PullReport;
+  model?: string;
 }>();
 const emit = defineEmits<{ generated: [report: PullReport] }>();
 const api = useApiClient();
@@ -37,7 +38,7 @@ async function summarise(request = new AbortController()) {
   try {
     const result = await queueSummary(request.signal, () => {
       waiting.value = false;
-      return api.summarisePull(props.repository, props.number, request.signal);
+      return api.summarisePull(props.repository, props.number, request.signal, undefined, props.model);
     });
     if (!request.signal.aborted) {
       report.value = result;

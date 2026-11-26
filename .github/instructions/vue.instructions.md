@@ -5,4 +5,4 @@ applyTo: "packages/web/src/**/*.vue,packages/web/src/**/*.ts,packages/web/src/**
 
 For sign-in changes, follow [the sign-in page](../../packages/web/src/pages/SignInPage.vue) and [session store](../../packages/web/src/stores/session.ts). Only fields for the selected method should participate in submission. Do not turn a pending device approval into signed-in state.
 
-For long-running page actions, check navigation and cancellation against [the connection page](../../packages/web/src/pages/ConnectionPage.vue). For theme changes, [App.vue](../../packages/web/src/App.vue) owns restoration and the dark default; check both a fresh launch and a saved choice.
+For long-running page actions, check navigation and cancellation against [Linked Accounts](../../packages/web/src/components/LinkedAccounts.vue). For theme changes, [App.vue](../../packages/web/src/App.vue) owns restoration and the dark default; check both a fresh launch and a saved choice.

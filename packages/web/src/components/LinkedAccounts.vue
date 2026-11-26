@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { ArrowLeft, Plug, Radio } from "@lucide/vue";
+import { Radio } from "@lucide/vue";
 import { onBeforeUnmount, ref } from "vue";
-import { RouterLink } from "vue-router";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useApiClient } from "../api/injection";
+import SignInPage from "../pages/SignInPage.vue";
 import { useSession } from "../stores/session";
 
 const api = useApiClient();
@@ -52,18 +52,10 @@ onBeforeUnmount(() => controller?.abort());
 </script>
 
 <template>
-  <Button as-child size="sm" variant="ghost"
-    ><RouterLink to="/"><ArrowLeft />Workspace</RouterLink></Button
-  >
-  <p class="eyebrow">Settings</p>
-  <h1>Connection settings</h1>
-  <p class="page-intro">
-    Manage the model connection Hodges uses for review summaries.
-  </p>
-  <section class="form-card" aria-label="Model connection">
+  <h3 class="eyebrow">Model connection</h3>
+  <template v-if="session.status">
     <div class="settings-heading">
-      <Plug aria-hidden="true" />
-      <h2>Model connection</h2>
+      <strong>{{ session.status.mode === "github" ? "GitHub Copilot" : session.status.provider ?? "Copilot or API key" }}</strong>
       <Badge
         variant="secondary"
         :class="{ positive: session.status?.mode !== 'signed-out' }"
@@ -73,16 +65,12 @@ onBeforeUnmount(() => controller?.abort());
       >
     </div>
     <template v-if="session.status?.mode === 'signed-out'">
-      <p class="muted">Connect a GitHub account or use your own API key.</p>
-      <Button as-child><RouterLink to="/sign-in">Sign in</RouterLink></Button>
+      <SignInPage embedded />
     </template>
     <template v-else>
       <p>
-        Signed in with
-        <strong>{{
-          session.status?.mode === "github" ? "GitHub" : "your API key"
-        }}</strong
-        >.
+        <template v-if="session.status.mode === 'github'">Signed in {{ session.status.login ? `as @${session.status.login}` : "with GitHub" }}.</template>
+        <template v-else>Connected with your API key<span v-if="session.status.model"> ({{ session.status.model }})</span>.</template>
       </p>
       <div class="action-row">
         <Button type="button" :disabled="running || session.busy" @click="test"
@@ -93,7 +81,7 @@ onBeforeUnmount(() => controller?.abort());
           type="button"
           variant="outline"
           @click="controller?.abort()"
-          >Cancel</Button
+          >Cancel test</Button
         >
         <Button
           type="button"
@@ -108,5 +96,9 @@ onBeforeUnmount(() => controller?.abort());
       </p>
       <pre v-if="output" class="probe-output">{{ output }}</pre>
     </template>
-  </section>
+    <p class="muted">Account actions take effect immediately.</p>
+  </template>
+  <p v-else-if="session.busy" role="status">Checking account…</p>
+  <Button v-else type="button" variant="outline" @click="session.refresh()">Retry account check</Button>
+  <p v-if="session.error" role="alert" class="notice">{{ session.error }}</p>
 </template>

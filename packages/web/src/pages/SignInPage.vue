@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { ArrowRight, Copy, ExternalLink } from "@lucide/vue";
 import { type Credentials, githubDeviceUrl } from "@workspace/core/contracts";
-import { onBeforeUnmount, ref, watch } from "vue";
+import { onBeforeUnmount, ref, useId, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useApiClient } from "../api/injection";
 import { useSession } from "../stores/session";
 
+defineProps<{ embedded?: boolean }>();
+const id = useId();
 const api = useApiClient();
 const session = useSession();
 const mode = ref<Credentials["mode"]>("github");
@@ -106,7 +108,7 @@ async function submit() {
 </script>
 
 <template>
-  <h1>Configure GitHub Copilot</h1>
+  <h1 v-if="!embedded">Configure GitHub Copilot</h1>
   <p class="page-intro">
     Sign in to use your Copilot access, or connect your own model provider.
   </p>
@@ -132,23 +134,23 @@ async function submit() {
             <option value="azure">Azure</option>
           </select>
         </label>
-        <label for="model-url"
+        <label :for="`${id}-url`"
           >Base URL
           <Input
-            id="model-url"
+            :id="`${id}-url`"
             v-model.trim="baseUrl"
             type="url"
             required
             placeholder="https://api.example.com/v1"
           /></label
         >
-        <label for="model-name"
-          >Model <Input id="model-name" v-model.trim="model" required /></label
+        <label :for="`${id}-model`"
+          >Model <Input :id="`${id}-model`" v-model.trim="model" required /></label
         >
-        <label for="model-key"
+        <label :for="`${id}-key`"
           >API key
           <Input
-            id="model-key"
+            :id="`${id}-key`"
             v-model.trim="apiKey"
             type="password"
             autocomplete="off"
@@ -188,5 +190,5 @@ async function submit() {
     </div>
   </form>
   <p v-else>Already signed in.</p>
-  <p class="page-footer"><RouterLink to="/">Back</RouterLink></p>
+  <p v-if="!embedded" class="page-footer"><RouterLink to="/">Back</RouterLink></p>
 </template>

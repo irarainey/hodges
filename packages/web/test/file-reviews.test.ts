@@ -83,6 +83,34 @@ it("shares an in-flight preview and does not publish or start further work after
   expect(reviewed).not.toHaveBeenCalled();
 });
 
+it("reviews three collapsed files concurrently and cancels the whole pass before starting another", async () => {
+  const client = api();
+  let finish!: (value: PullReport) => void;
+  const pending = new Promise<PullReport>((resolve) => {
+    finish = resolve;
+  });
+  client.summarisePull.mockImplementation(() => pending);
+  const reviewed = vi.fn();
+  const reviews = createFileReviews(client, "repo", 1, [], reviewed);
+  const pass = new AbortController();
+  const scan = reviews.scan(["a", "b", "c", "d"], pass.signal, () => undefined);
+  try {
+    await vi.waitFor(() =>
+      expect(client.summarisePull).toHaveBeenCalledTimes(3),
+    );
+    expect(reviews.states.has("d")).toBe(false);
+    pass.abort();
+    expect(
+      client.summarisePull.mock.calls.every((call) => call[2].aborted),
+    ).toBe(true);
+  } finally {
+    finish(report);
+    await scan;
+  }
+  expect(client.summarisePull).toHaveBeenCalledTimes(3);
+  expect(reviewed).not.toHaveBeenCalled();
+});
+
 it("restores cached ratings even in manual mode and only queues missing files", async () => {
   const client = api();
   const reviews = createFileReviews(

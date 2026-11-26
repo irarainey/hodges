@@ -189,12 +189,18 @@ export async function summariseSelection(
   signal: AbortSignal,
   selection?: unknown,
   cache?: ReviewCache,
+  model?: string,
 ) {
   if (selection === undefined) {
     const details = await readPullDetails(grant, credentials, number, signal);
     signal.throwIfAborted();
-    const save = cache?.pullWriter(grant.url, number, details);
-    const report = await engine.summarisePull(credentials, details, signal);
+    const save = cache?.pullWriter(grant.url, number, details, model);
+    const report = await engine.summarisePull(
+      credentials,
+      details,
+      signal,
+      model,
+    );
     signal.throwIfAborted();
     save?.(report);
     return report;
@@ -220,8 +226,8 @@ export async function summariseSelection(
       "The file diff has changed. Reopen it before requesting an overview.",
     );
   signal.throwIfAborted();
-  const save = cache?.fileWriter(grant.url, number, change.revision);
-  const report = await engine.summariseFile(credentials, change, signal);
+  const save = cache?.fileWriter(grant.url, number, change.revision, model);
+  const report = await engine.summariseFile(credentials, change, signal, model);
   signal.throwIfAborted();
   save?.({ path: change.path, fingerprint: change.fingerprint, report });
   return report;

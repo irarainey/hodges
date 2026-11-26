@@ -21,7 +21,11 @@ export async function authStatus(
 ): Promise<AuthStatus> {
   if (!credentials) return { mode: "signed-out" };
   if (credentials.mode === "byok")
-    return { mode: "byok", model: credentials.model };
+    return {
+      mode: "byok",
+      model: credentials.model,
+      provider: credentials.provider,
+    };
   const status: AuthStatus = {
     mode: "github",
     githubInstallationUrl: githubInstallationUrl(),

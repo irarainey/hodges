@@ -198,8 +198,5 @@ async function connect() {
         ><RouterLink to="/">Open workspace <ArrowRight /></RouterLink></Button
       >
     </template>
-    <p class="page-footer">
-      <RouterLink to="/connection">Connection settings</RouterLink>
-    </p>
   </template>
 </template>

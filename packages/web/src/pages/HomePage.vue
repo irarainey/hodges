@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { displayName } from "@workspace/core/contracts";
-import { onMounted } from "vue";
+import { watchEffect } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import { Button } from "@/components/ui/button";
 import logo from "../../../../images/logo-small.png";
@@ -11,7 +11,7 @@ import PullWorkspace from "./PullWorkspace.vue";
 const workspace = useWorkspace();
 const session = useSession();
 const router = useRouter();
-onMounted(() => {
+watchEffect(() => {
   if (!workspace.repositories.length && session.status?.mode !== "signed-out")
     void router.replace("/setup");
 });

@@ -8,7 +8,6 @@ import type { PullDetails } from "./pull-details";
 import { reviewEvidence } from "./pull-report";
 
 interface Entry {
-  revision: string;
   pull?: { evidence: string; report: PullReport };
   files: Map<string, CachedFileReport>;
 }
@@ -22,26 +21,39 @@ function evidenceKey(details: PullDetails) {
 // Owned by one authenticated host session. Replacing an entry also detaches
 // in-flight writers for the old revision; only completed assessments are kept.
 export class ReviewCache {
-  private entries = new Map<string, Entry>();
+  private entries = new Map<
+    string,
+    { revision: string; models: Map<string | undefined, Entry> }
+  >();
 
   clear() {
     this.entries.clear();
   }
 
-  private entry(url: string, number: number, revision?: string) {
+  private entry(
+    url: string,
+    number: number,
+    revision?: string,
+    model?: string,
+  ) {
     const key = JSON.stringify([url, number]);
     const previous = this.entries.get(key);
     this.entries.delete(key);
     if (!revision) return;
-    const entry: Entry =
+    const pull =
       previous?.revision === revision
         ? previous
-        : { revision, files: new Map() };
-    this.entries.set(key, entry);
+        : { revision, models: new Map<string | undefined, Entry>() };
+    this.entries.set(key, pull);
     if (this.entries.size > 24) {
       const oldest = this.entries.keys().next().value;
       if (oldest !== undefined) this.entries.delete(oldest);
     }
+    const entry: Entry = pull.models.get(model) ?? { files: new Map() };
+    pull.models.delete(model);
+    pull.models.set(model, entry);
+    if (pull.models.size > 4)
+      pull.models.delete(pull.models.keys().next().value);
     return entry;
   }
 
@@ -49,8 +61,9 @@ export class ReviewCache {
     url: string,
     number: number,
     details: PullDetails,
+    model?: string,
   ): ReviewedPullDetails {
-    const entry = this.entry(url, number, details.revision);
+    const entry = this.entry(url, number, details.revision, model);
     if (!entry) return details;
     const pull =
       entry.pull?.evidence === evidenceKey(details)
@@ -60,16 +73,21 @@ export class ReviewCache {
     return { ...details, cached: { pull, files: [...entry.files.values()] } };
   }
 
-  pullWriter(url: string, number: number, details: PullDetails) {
-    const entry = this.entry(url, number, details.revision);
+  pullWriter(
+    url: string,
+    number: number,
+    details: PullDetails,
+    model?: string,
+  ) {
+    const entry = this.entry(url, number, details.revision, model);
     const evidence = evidenceKey(details);
     return (report: PullReport) => {
       if (entry) entry.pull = { evidence, report };
     };
   }
 
-  fileWriter(url: string, number: number, revision?: string) {
-    const entry = this.entry(url, number, revision);
+  fileWriter(url: string, number: number, revision?: string, model?: string) {
+    const entry = this.entry(url, number, revision, model);
     return (file: CachedFileReport) => entry?.files.set(file.path, file);
   }
 }

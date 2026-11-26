@@ -5,6 +5,7 @@ import type {
   GitHubChallenge,
   PullReport,
   ReviewedPullDetails,
+  ReviewModel,
 } from "@workspace/core/contracts";
 import type { FileChange, FileSelection } from "@workspace/core/file-change";
 import type { PullPage, RepositoryInput } from "@workspace/core/repositories";
@@ -66,13 +67,18 @@ export class HttpApiClient implements ApiClient {
   async getPullDetails(
     url: string,
     number: number,
+    model?: string,
   ): Promise<ReviewedPullDetails> {
     return (
       await this.request(
-        `repositories?${new URLSearchParams({ url, pull: String(number) })}`,
+        `repositories?${new URLSearchParams({ url, pull: String(number), ...(model && { model }) })}`,
         { cache: "no-store" },
       )
     ).json();
+  }
+
+  async listReviewModels(): Promise<ReviewModel[]> {
+    return (await this.request("review-models", { cache: "no-store" })).json();
   }
 
   async startGitHubSignIn(): Promise<GitHubChallenge> {
@@ -96,8 +102,9 @@ export class HttpApiClient implements ApiClient {
     number: number,
     signal: AbortSignal,
     file?: FileSelection,
+    model?: string,
   ): Promise<PullReport> {
-    const path = `repositories/summary?${new URLSearchParams({ url, pull: String(number), ...(file && { file: file.path, fingerprint: file.fingerprint }) })}`;
+    const path = `repositories/summary?${new URLSearchParams({ url, pull: String(number), ...(model && { model }), ...(file && { file: file.path, fingerprint: file.fingerprint }) })}`;
     // Fetch can abort before the host finishes releasing the previous model.
     // Only retry 409: the host declined the request before starting a model call.
     for (let attempt = 0; ; attempt++) {

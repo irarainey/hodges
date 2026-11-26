@@ -1,6 +1,7 @@
 import {
   type AnalysisEngine,
   type Credentials,
+  reviewConcurrency,
   validateCredentials,
 } from "@workspace/core/contracts";
 import {
@@ -20,6 +21,7 @@ import {
   validateGrant,
   validatePage,
   validatePullNumber,
+  validateReviewModel,
 } from "@workspace/core/repositories";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -30,7 +32,7 @@ import { Sessions } from "./sessions";
 export function createApp(
   engine: Pick<
     AnalysisEngine,
-    "testConnection" | "summarisePull" | "summariseFile"
+    "testConnection" | "summarisePull" | "summariseFile" | "listReviewModels"
   >,
   options: { origin?: string; byokUrls: string[] },
   sessions = new Sessions(),
@@ -76,6 +78,38 @@ export function createApp(
   });
   app.use("/api/auth", bodyLimit({ maxSize: 32000 }));
   app.use("/api/repositories", bodyLimit({ maxSize: 16000 }));
+  app.get("/api/review-models", async (c) => {
+    const session = sessions.get(getCookie(c, cookie));
+    const credentials = await session?.read();
+    if (!session || !credentials)
+      return c.json({ error: "Sign in to list review models." }, 401);
+    if (session.listingModels)
+      return c.json(
+        { error: "Already loading review models. Try again shortly." },
+        409,
+      );
+    session.listingModels = true;
+    try {
+      const signal = AbortSignal.any([
+        session.lifetime.signal,
+        c.req.raw.signal,
+        AbortSignal.timeout(30_000),
+      ]);
+      const models = await engine.listReviewModels(credentials, signal);
+      signal.throwIfAborted();
+      return c.json(models);
+    } catch {
+      return c.json(
+        {
+          error:
+            "Could not load review models. Check your connection and try again.",
+        },
+        502,
+      );
+    } finally {
+      session.listingModels = false;
+    }
+  });
   app.on(["POST", "GET"], "/api/repositories", async (c) => {
     const session = sessions.get(getCookie(c, cookie));
     const credentials = await session?.read();
@@ -120,9 +154,10 @@ export function createApp(
       }
       if (number !== undefined) {
         const pull = Number(number);
+        const model = validateReviewModel(c.req.query("model"));
         const details = await readPullDetails(grant, credentials, pull, signal);
         signal.throwIfAborted();
-        return c.json(session.reviews.restore(url, pull, details));
+        return c.json(session.reviews.restore(url, pull, details, model));
       }
       const result = await readPullPage(
         grant,
@@ -145,15 +180,14 @@ export function createApp(
     const credentials = await session?.read();
     if (!session || !credentials)
       return c.json({ error: "Sign in to summarise a pull request." }, 401);
-    if (session.busy)
+    if (session.testingConnection || session.activeReviews >= reviewConcurrency)
       return c.json(
         {
-          error:
-            "Another model request is running. Try again when it finishes.",
+          error: "All review slots are busy. Try again shortly.",
         },
         409,
       );
-    session.busy = true;
+    session.activeReviews++;
     try {
       const { url } = parseRepository(c.req.query("url"));
       const number = validatePullNumber(Number(c.req.query("pull")));
@@ -176,6 +210,7 @@ export function createApp(
           ? undefined
           : { path, fingerprint: c.req.query("fingerprint") },
         session.reviews,
+        validateReviewModel(c.req.query("model")),
       );
       signal.throwIfAborted();
       return c.json(report);
@@ -192,7 +227,7 @@ export function createApp(
         502,
       );
     } finally {
-      session.busy = false;
+      session.activeReviews--;
     }
   });
   app.get("/api/auth", async (c) => {
@@ -252,8 +287,9 @@ export function createApp(
     const session = sessions.get(getCookie(c, cookie));
     const credentials = await session?.read();
     if (!session || !credentials) return c.text("Sign in first", 401);
-    if (session.busy) return c.text("Connection test already running", 409);
-    session.busy = true;
+    if (session.testingConnection || session.activeReviews)
+      return c.text("A model request is already running", 409);
+    session.testingConnection = true;
     return streamSSE(c, async (stream) => {
       const disconnect = new AbortController();
       stream.onAbort(() => disconnect.abort());
@@ -284,7 +320,7 @@ export function createApp(
             ),
           });
       } finally {
-        session.busy = false;
+        session.testingConnection = false;
       }
     });
   });

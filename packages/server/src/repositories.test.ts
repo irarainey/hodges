@@ -6,7 +6,12 @@ const github = "https://github.com/acme/reviews";
 const azure = "https://dev.azure.com/acme/Project%20One/_git/Changes";
 const app = () =>
   createApp(
-    { testConnection: vi.fn(), summarisePull: vi.fn(), summariseFile: vi.fn() },
+    {
+      listReviewModels: vi.fn(),
+      testConnection: vi.fn(),
+      summarisePull: vi.fn(),
+      summariseFile: vi.fn(),
+    },
     { origin, byokUrls: [] },
   );
 type App = ReturnType<typeof app>;
@@ -33,9 +38,15 @@ function queue(api: App, cookie: string, url: string, page = 1) {
     { headers: { Cookie: cookie } },
   );
 }
-function details(api: App, cookie: string, url: string, number = 7) {
+function details(
+  api: App,
+  cookie: string,
+  url: string,
+  number = 7,
+  model?: string,
+) {
   return api.request(
-    `/api/repositories?${new URLSearchParams({ url, pull: String(number) })}`,
+    `/api/repositories?${new URLSearchParams({ url, pull: String(number), ...(model && { model }) })}`,
     { headers: { Cookie: cookie } },
   );
 }
@@ -45,6 +56,7 @@ function fileRequest(
   url: string,
   file: string,
   fingerprint?: string,
+  model?: string,
 ) {
   const summary = fingerprint !== undefined;
   return api.request(
@@ -53,12 +65,66 @@ function fileRequest(
       file,
       pull: "7",
       ...(summary && { fingerprint }),
+      ...(model && { model }),
     })}`,
     { method: summary ? "POST" : "GET", headers: { Cookie: cookie } },
   );
 }
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+it("allows three reviews per session without letting a fourth or a connection test overlap", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const summarisePull = vi.fn(async () => {
+    await gate;
+    return { summary: "Docs", level: "low" as const, rationale: "Text only" };
+  });
+  const api = createApp(
+    {
+      listReviewModels: vi.fn(),
+      testConnection: vi.fn(),
+      summariseFile: vi.fn(),
+      summarisePull,
+    },
+    { origin, byokUrls: [] },
+  );
+  const a = await login(api),
+    b = await login(api);
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+    Response.json(
+      new URL(String(input)).pathname.endsWith("/7")
+        ? { number: 7, title: "Guide" }
+        : [],
+    ),
+  );
+  for (const cookie of [a, b])
+    await connect(api, cookie, { url: github, auth: "github" });
+  const request = (Cookie: string) =>
+    api.request(
+      `/api/repositories/summary?${new URLSearchParams({ url: github, pull: "7" })}`,
+      { method: "POST", headers: { Cookie } },
+    );
+  const pending = [request(a), request(a), request(a), request(b)];
+  try {
+    await vi.waitFor(() => expect(summarisePull).toHaveBeenCalledTimes(4));
+    expect((await request(a)).status).toBe(409);
+    expect(
+      (
+        await api.request("/api/connection", {
+          method: "POST",
+          headers: { Cookie: a },
+        })
+      ).status,
+    ).toBe(409);
+  } finally {
+    release();
+  }
+  expect((await Promise.all(pending)).every((r) => r.ok)).toBe(true);
+  expect((await request(a)).ok).toBe(true);
 });
 
 it("summarises only granted PRs on an explicit POST and does not expose model failures", async () => {
@@ -72,7 +138,12 @@ it("summarises only granted PRs on an explicit POST and does not expose model fa
     .mockRejectedValueOnce(new Error("private SDK response"))
     .mockResolvedValue(report);
   const api = createApp(
-    { testConnection: vi.fn(), summarisePull: model, summariseFile: vi.fn() },
+    {
+      listReviewModels: vi.fn(),
+      testConnection: vi.fn(),
+      summarisePull: model,
+      summariseFile: vi.fn(),
+    },
     { origin, byokUrls: [] },
   );
   const cookie = await login(api);
@@ -110,6 +181,7 @@ it("summarises only granted PRs on an explicit POST and does not expose model fa
       description: "Selected PR",
     }),
     expect.any(AbortSignal),
+    undefined,
   );
   expect(fetcher.mock.calls.every(([, init]) => init?.method === "GET")).toBe(
     true,
@@ -204,7 +276,12 @@ it("restores reviews for this session and head, refreshes on request, and discar
     .mockRejectedValueOnce(new Error("offline"));
   const summariseFile = vi.fn().mockResolvedValue(file);
   const api = createApp(
-    { testConnection: vi.fn(), summarisePull, summariseFile },
+    {
+      listReviewModels: vi.fn(),
+      testConnection: vi.fn(),
+      summarisePull,
+      summariseFile,
+    },
     { origin, byokUrls: [] },
   );
   const cookie = await login(api);
@@ -220,9 +297,9 @@ it("restores reviews for this session and head, refreshes on request, and discar
   });
   const open = async (session = cookie) =>
     (await details(api, session, github)).json();
-  const generate = () =>
+  const generate = (model?: string) =>
     api.request(
-      `/api/repositories/summary?${new URLSearchParams({ url: github, pull: "7" })}`,
+      `/api/repositories/summary?${new URLSearchParams({ url: github, pull: "7", ...(model && { model }) })}`,
       { method: "POST", headers: { Cookie: cookie } },
     );
   expect((await connect(api, cookie, { url: github, auth: "github" })).ok).toBe(
@@ -250,6 +327,22 @@ it("restores reviews for this session and head, refreshes on request, and discar
   );
   expect((await open(other)).cached).toBeUndefined();
 
+  const chosen = "other-model";
+  const forModel = async () =>
+    (await details(api, cookie, github, 7, chosen)).json();
+  expect((await forModel()).cached).toBeUndefined();
+  expect((await generate("invalid model")).status).toBe(400);
+  summarisePull.mockResolvedValueOnce(pull);
+  expect((await generate(chosen)).ok).toBe(true);
+  expect(
+    (await fileRequest(api, cookie, github, "guide.md", fingerprint, chosen))
+      .ok,
+  ).toBe(true);
+  expect(summarisePull.mock.lastCall?.[3]).toBe(chosen);
+  expect(summariseFile.mock.lastCall?.[3]).toBe(chosen);
+  expect((await forModel()).cached).toEqual({ pull, files });
+  expect((await open()).cached).toEqual({ pull: updated, files });
+
   // A late result for the old head must not repopulate the invalidated cache.
   let finish!: (value: typeof pull) => void;
   let started!: () => void;
@@ -272,6 +365,7 @@ it("restores reviews for this session and head, refreshes on request, and discar
   expect((await open()).cached).toBeUndefined();
   head = "a".repeat(40);
   expect((await open()).cached).toBeUndefined();
+  expect((await forModel()).cached).toBeUndefined();
 });
 
 it("loads only the selected file's bounded patch and checks it again before calling the model", async () => {
@@ -279,7 +373,12 @@ it("loads only the selected file's bounded patch and checks it again before call
     .fn()
     .mockResolvedValue({ summary: "Only the selected file changed." });
   const api = createApp(
-    { testConnection: vi.fn(), summarisePull: vi.fn(), summariseFile },
+    {
+      listReviewModels: vi.fn(),
+      testConnection: vi.fn(),
+      summarisePull: vi.fn(),
+      summariseFile,
+    },
     { origin, byokUrls: [] },
   );
   const cookie = await login(api),

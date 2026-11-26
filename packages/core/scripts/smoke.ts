@@ -9,6 +9,7 @@ import { CopilotService } from "../src/copilot";
 
 assert(process.versions.bun, "Run this runtime compatibility probe with Bun.");
 const model = "smoke-model";
+const reviewModel = "smoke-review-model";
 const chunks: string[] = [];
 const report = {
   summary: "**Documentation:**\n- Renames `review-guide.md`.",
@@ -33,7 +34,7 @@ function frame(
       id: `chatcmpl-smoke-${calls}`,
       object: "chat.completion.chunk",
       created: 1,
-      model,
+      model: calls <= 2 ? model : reviewModel,
       choices: [{ index: 0, delta, finish_reason: finish }],
     })}\n\n`,
   );
@@ -54,7 +55,7 @@ const provider = createServer(async (request, response) => {
       tools?: { function: { name: string } }[];
       messages: { role: string; content: unknown }[];
     };
-    assert.equal(body.model, model);
+    assert.equal(body.model, calls < 2 ? model : reviewModel);
     assert.equal(body.stream, true);
     const names = body.tools?.map((tool) => tool.function.name);
     calls++;
@@ -163,8 +164,9 @@ try {
           },
         },
         AbortSignal.timeout(60_000),
+        reviewModel,
       ),
-      { ...report, model },
+      { ...report, model: reviewModel },
     );
     assert.deepEqual(
       await service.summariseFile(
@@ -178,8 +180,9 @@ try {
           patch: "@@ -1 +1 @@\n-Hello\n+Welcome to the guide",
         },
         AbortSignal.timeout(60_000),
+        reviewModel,
       ),
-      { ...fileReport, model },
+      { ...fileReport, model: reviewModel },
     );
   } catch (error) {
     throw providerFailure ?? error;

@@ -21,7 +21,7 @@ import {
   parseRepository,
   pullRequestUrl,
 } from "@workspace/core/repositories";
-import { nextTick, ref, watch } from "vue";
+import { nextTick, ref, shallowRef, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -35,12 +35,15 @@ import { useApiClient } from "../api/injection";
 import ChangedFiles from "../components/ChangedFiles.vue";
 import MarkdownText from "../components/MarkdownText";
 import PullReport from "../components/PullReport.vue";
+import { createFileReviews } from "../review/file-reviews";
+import { usePreferences } from "../stores/preferences";
 import { useSession } from "../stores/session";
 import { useWorkspace } from "../stores/workspace";
 
 const api = useApiClient();
 const workspace = useWorkspace();
 const session = useSession();
+const preferences = usePreferences();
 const repository = ref(workspace.repositories[0]);
 const page = ref(1);
 const refresh = ref(0);
@@ -68,11 +71,11 @@ function moveResize(event: PointerEvent) {
     queuePanel.value?.resize(drag.size + (event.clientX - drag.origin) * 100 / drag.width);
 }
 async function returnToQueue() {
+  const row = queue.value?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
+  selected.value = undefined;
   showQueue.value = true;
   await nextTick();
-  queue.value
-    ?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')
-    ?.focus();
+  row?.focus();
 }
 function openPull(pr: PullSummary) {
   if (selected.value?.number === pr.number) retryDetails.value++;
@@ -83,6 +86,36 @@ function openPull(pr: PullSummary) {
 const loading = ref(false);
 const error = ref("");
 const details = ref<ReviewedPullDetails>();
+const fileReviews = shallowRef<ReturnType<typeof createFileReviews>>();
+const selectedFile = ref<string>();
+watch(details, (data, _, onCleanup) => {
+  fileReviews.value = undefined;
+  selectedFile.value = undefined;
+  if (!data?.files.items.length || !selected.value) return;
+  const reviews = createFileReviews(
+    api,
+    repository.value,
+    selected.value.number,
+    data.cached?.files ?? [],
+    report => { session.reviewModel = report.model; },
+    preferences.reviewModel,
+  );
+  fileReviews.value = reviews;
+  const stop = watch(() => preferences.autoSummarise, (enabled, _, stopScan) => {
+    if (!enabled) return;
+    const pass = new AbortController();
+    stopScan(() => pass.abort());
+    void reviews.scan(
+      data.files.items.map(file => file.path),
+      pass.signal,
+      () => selectedFile.value,
+    );
+  }, { immediate: true });
+  onCleanup(() => {
+    stop();
+    reviews.dispose();
+  });
+});
 const detailError = ref("");
 const retryDetails = ref(0);
 watch(
@@ -120,9 +153,11 @@ watch(
   },
   { immediate: true },
 );
-watch([repository, selected, retryDetails], async ([url, pr], _, onCleanup) => {
-  tab.value = "overview";
-  detailPane.value?.scrollTo(0, 0);
+watch([repository, selected, retryDetails, () => preferences.reviewModel], async ([url, pr, retry, model], [oldUrl, oldPr, oldRetry], onCleanup) => {
+  if (url !== oldUrl || pr !== oldPr || retry !== oldRetry) {
+    tab.value = "overview";
+    detailPane.value?.scrollTo(0, 0);
+  }
   let current = true;
   onCleanup(() => {
     current = false;
@@ -131,7 +166,7 @@ watch([repository, selected, retryDetails], async ([url, pr], _, onCleanup) => {
   detailError.value = "";
   if (!pr) return;
   try {
-    const data = await api.getPullDetails(url, pr.number);
+    const data = await api.getPullDetails(url, pr.number, model);
     if (current) {
       details.value = data;
       const cachedModel = data.cached?.pull?.model ?? data.cached?.files[0]?.report.model;
@@ -315,6 +350,7 @@ watch([repository, selected, retryDetails], async ([url, pr], _, onCleanup) => {
             :repository="repository"
             :number="selected.number"
             :previous="details.cached?.pull"
+            :model="preferences.reviewModel"
             @generated="session.reviewModel = $event.model"
           />
           <div v-if="detailError" class="notice">
@@ -368,15 +404,12 @@ watch([repository, selected, retryDetails], async ([url, pr], _, onCleanup) => {
                 the provider for the full list.
               </p>
             </TabsContent>
-            <TabsContent value="files" force-mount v-show="tab === 'files'" class="section-body">
+            <TabsContent value="files" class="section-body">
               <ChangedFiles
-                v-if="details.files.items.length"
-                :key="JSON.stringify([repository, selected.number])"
-                :repository="repository"
-                :number="selected.number"
+                v-if="fileReviews"
+                v-model:selected="selectedFile"
+                :reviews="fileReviews"
                 :files="details.files.items"
-                :reports="details.cached?.files ?? []"
-                @reviewed="session.reviewModel = $event.model"
               />
               <p v-else-if="!details.files.truncated">No changed files.</p>
               <p v-if="details.files.truncated" class="notice">

@@ -7,7 +7,9 @@ import { ReviewCache } from "@workspace/core/review-cache";
 class Session implements AuthProvider {
   readonly expires = Date.now() + 60 * 60 * 1000;
   readonly lifetime = new AbortController();
-  busy = false;
+  testingConnection = false;
+  activeReviews = 0;
+  listingModels = false;
   githubLogin?: GitHubLogin;
   readonly repositories = new Map<string, RepositoryGrant>();
   readonly reviews = new ReviewCache();
