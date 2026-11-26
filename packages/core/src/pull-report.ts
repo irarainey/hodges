@@ -52,7 +52,7 @@ export function parsePullReport(
     !isRiskScores(data.scores)
   ) {
     throw new ReviewFormatError(
-      "Return only summary, scores and rationale. Each area in the template needs a score (1, 2, 3, 4 or null) and a nonempty one-line reason of at most 240 characters. Do not return an overall level.",
+      "Return only summary, scores and rationale. Each area in the template needs a score (0, 1, 2, 3, 4 or null) and a nonempty one-line reason of at most 240 characters. Use 0 for no added risk and null for insufficient evidence. Do not return an overall level.",
     );
   }
   function paragraph(value: string, field: "summary" | "rationale") {

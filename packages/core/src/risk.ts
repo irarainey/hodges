@@ -11,7 +11,13 @@ export const riskAreaLabels = {
 export type RiskArea = keyof typeof riskAreaLabels;
 const riskAreas = Object.keys(riskAreaLabels) as RiskArea[];
 
-const levels = { 1: "low", 2: "medium", 3: "risky", 4: "dangerous" } as const;
+const levels = {
+  0: "ok",
+  1: "low",
+  2: "medium",
+  3: "risky",
+  4: "dangerous",
+} as const;
 export type RiskScore = keyof typeof levels;
 export type RiskLevel = (typeof levels)[RiskScore];
 export type RiskScores = Record<
@@ -28,10 +34,7 @@ export function isRiskScores(value: unknown): value is RiskScores {
     const { score, reason } = item;
     return (
       (score === null ||
-        score === 1 ||
-        score === 2 ||
-        score === 3 ||
-        score === 4) &&
+        (typeof score === "number" && Object.hasOwn(levels, score))) &&
       typeof reason === "string" &&
       !!reason.trim() &&
       reason.length <= 240 &&

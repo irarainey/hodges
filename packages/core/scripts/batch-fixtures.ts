@@ -46,12 +46,12 @@ export const fixtures = [
     'quotaLabel.textContent = usedBytes > quotaBytes ? "Full" : "Space available";',
     'quotaLabel.textContent = usedBytes >= quotaBytes ? "Full" : "Space available";',
     ["quotaBytes", "exactly at quota"],
-    "low",
+    "ok",
     {
       scores: {
         ...unscored,
         correctness: {
-          score: 1,
+          score: 0,
           reason:
             "The label now says Full when no space remains. The changed line sets text, not a limit on saving.",
         },
@@ -67,12 +67,12 @@ export const fixtures = [
     "return attempts < retryLimit;",
     "return attempts <= retryLimit;",
     ["retryLimit", "one more attempt"],
-    "medium",
+    "low",
     {
       scores: {
         ...unscored,
         performance: {
-          score: 2,
+          score: 1,
           reason: "The worker may repeat its work once more before stopping.",
         },
       },
@@ -87,12 +87,12 @@ export const fixtures = [
     'export const archiveLabel = "Delete";',
     'export const archiveLabel = "Archive";',
     ["archiveLabel", "visible wording"],
-    "low",
+    "ok",
     {
       scores: {
         ...unscored,
         complexity: {
-          score: 1,
+          score: 0,
           reason: "The label changes without adding a decision or state.",
         },
       },

@@ -321,11 +321,11 @@ it("reads only the selected GitHub PR through its saved grant, follows pages and
 it("restores reviews for this session and head and reuses only verified files on a new commit", async () => {
   let head = "a".repeat(40);
   const pull = {
-    level: "low",
+    level: "ok",
     summary: "Updated the guide.",
     scores: {
       ...fixtureScores(null),
-      complexity: { score: 1, reason: "No runtime change." },
+      complexity: { score: 0, reason: "No runtime change." },
     },
     rationale: "Docs only.",
   } as const;
@@ -386,7 +386,7 @@ it("restores reviews for this session and head and reuses only verified files on
   expect((await listed()).reviewLevel).toBeUndefined();
   expect((await generate()).ok).toBe(true);
   expect(await listed()).toMatchObject({
-    reviewLevel: "low",
+    reviewLevel: "ok",
     reviewQualifier: "1 of 6 areas scored",
   });
   const { fingerprint } = await (
@@ -470,7 +470,7 @@ it("restores reviews for this session and head and reuses only verified files on
     pull: shortPull,
     files: [{ report: shortFile }],
   });
-  expect((await listed(cookie, undefined, "short")).reviewLevel).toBe("low");
+  expect((await listed(cookie, undefined, "short")).reviewLevel).toBe("ok");
   expect(
     (await (await details(api, cookie, github, 7, undefined, "medium")).json())
       .cached,
@@ -482,7 +482,7 @@ it("restores reviews for this session and head and reuses only verified files on
   expect((await generate("invalid model")).status).toBe(400);
   summarisePull.mockResolvedValueOnce(pull);
   expect((await generate(chosen)).ok).toBe(true);
-  expect((await listed(cookie, chosen)).reviewLevel).toBe("low");
+  expect((await listed(cookie, chosen)).reviewLevel).toBe("ok");
   expect(summarisePull.mock.lastCall?.[3]).toBe(chosen);
   expect(summariseFile.mock.lastCall?.[3]).toBe(chosen);
   expect((await forModel()).cached).toEqual({

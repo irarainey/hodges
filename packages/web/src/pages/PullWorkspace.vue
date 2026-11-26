@@ -12,6 +12,7 @@ import {
   Layers,
   Plus,
   RefreshCw,
+  X,
 } from "@lucide/vue";
 import { useMediaQuery } from "@vueuse/core";
 import type { ReviewedPullDetails } from "@workspace/core/contracts";
@@ -286,7 +287,11 @@ watch([details, () => preferences.autoSummarise, refreshSynthesis], ([data, enab
           <p v-if="refreshing === 'all'" class="notice" role="status">
             Checking open pull requests…
           </p>
-          <p v-else-if="pullQueue?.notice.value" class="notice" role="status">{{ pullQueue.notice.value }}</p>
+          <div v-else-if="pullQueue?.notice.value" class="notice flex items-center justify-between gap-2">
+            <p role="status">{{ pullQueue.notice.value }}</p>
+            <Button type="button" size="icon-xs" variant="ghost" aria-label="Dismiss refresh result"
+              title="Dismiss refresh result" @click="pullQueue.dismissNotice()"><X aria-hidden="true" /></Button>
+          </div>
           <div v-if="queueError" class="notice" role="alert">
             {{ queueError.message }}
             <RouterLink v-if="queueError.reconnect" :to="{ path: '/setup', query: { repository } }"

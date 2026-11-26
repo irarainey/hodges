@@ -135,7 +135,11 @@ async function connect() {
   </template>
   <template v-else-if="step === 'model'">
     <h1>Choose a review model</h1>
-    <p class="page-intro">Choose the model Hodges will use to review pull requests and files.</p>
+    <p class="page-intro">
+      Reviews send changed code and PR details to your model provider.
+      <template v-if="preferences.autoSummarise">Automatic reviews are on. To browse without sending code, turn them off in Preferences → General before opening a PR.</template>
+      <template v-else>Automatic reviews are off. Opening a PR won't start a review.</template>
+    </p>
     <form class="form-card" @submit.prevent="chooseStep('repositories')">
       <ReviewModelPicker id="setup-review-model" v-model="draftModel" active>
         You can change this later in Preferences.

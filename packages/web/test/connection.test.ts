@@ -27,8 +27,8 @@ it("resumes a hosted summary after the previous model releases its slot", async 
   vi.useFakeTimers();
   try {
     const report = {
-      level: "low",
-      scores: fixtureScores(1),
+      level: "ok",
+      scores: fixtureScores(0),
       summary: "Text changed.",
       rationale: "No logic changed.",
     };

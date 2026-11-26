@@ -14,6 +14,8 @@ Open your Hodges website or Windows app and choose **Setup** beneath the logo. T
 2. **Review model.** Keep the connection's default or choose another model for PR and file reviews. With GitHub, choose from your account's Copilot models. With an API key, enter a model or deployment ID to override the default. Select **Continue to repositories**.
 3. **Repositories.** Choose the service, enter the HTTPS repository URL and select **Connect repository**. Hodges checks read access before saving the address. Add another repository or select **Open workspace**.
 
+Using an Azure model on a hosted Hodges website? Its administrator must [allow your Azure base URL](docs/hosted-deployment.md#sessions-and-provider-endpoints) before you can connect.
+
 | Source                | Repository URL                                               | Read access                                                                                                                                                                              |
 | --------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | GitHub                | `https://github.com/owner/repository`                        | Use your GitHub sign-in if both your account and the Hodges GitHub App have access. Otherwise, use a fine-grained token restricted to this repository with **Pull requests: Read-only**. |
@@ -35,21 +37,33 @@ Users do not need to register a GitHub App. If you publish a build or host an in
 
 Choose a repository to see its open PRs in the order returned by GitHub or Azure DevOps. The queue isn't filtered by assigned reviewer or sorted by risk. It shows each PR's rating for the selected model and review length.
 
-Open a PR to read its description in **Overview**, inspect diffs in **Files** or see its **Commits**. With automatic reviews on, Hodges reviews the changed text files first, even if you stay on Overview. File ratings appear as they're ready. The **Hodges says…** report compares the description and commits with the changes, explains **What changed** and **Why this rating**, and flags partial diffs, unavailable text or an incomplete file list.
+**Before opening your first PR:** Automatic reviews are on by default. When a review is needed, opening a PR sends changed code, file paths, the PR title and description, and commit messages to your model provider. To browse without sending that material, turn off **Automatically review PRs and files** in **Preferences → General** first. In manual mode, **Review file** sends just that file's diff and path information; **Review PR** reviews the PR as a whole.
+
+Open a PR to read its description in **Overview**, inspect diffs in **Files** or see its **Commits**. A PR review starts with the changed text files, even if you stay on Overview. File ratings appear as they're ready. The **Hodges says…** report compares the description and commits with the changes, explains **What changed** and **Why this rating**, and flags partial diffs, unavailable text or an incomplete file list.
 
 File and PR reviews score six areas: **architecture** (how the parts fit together), **security** (who can access what), **maintainability** (how easily the code can be tested and changed), **performance** (time and resources used), **complexity** (paths and states to reason through) and **correctness and reliability** (whether the change gives the right result, including when something fails). The PR review assesses the parts together rather than averaging file ratings.
 
 Expand a file under **Files** and select **Risk by area**. Each meter shows one area's score out of four. Select an area to read the reason, or switch back to **Diff** to check the evidence. Neither action makes a model call. In the PR review, expand **Risk by area** to see the same meters.
 
-The highest area score sets the overall rating: **Low risk**, **Medium risk**, **Risky** or **Dangerous**. When findings tie, the review explains security or correctness and reliability first. The rating reflects what could go wrong in this application: having to refresh a preview is different from losing the only saved copy of a draft. Read **Why this rating** for the finding behind it.
+The highest area score sets the overall rating:
+
+| Score | Rating    | What it means                                                                                  |
+| ----- | --------- | ---------------------------------------------------------------------------------------------- |
+| 0     | OK        | No added risk was found. Correcting a typo can be OK.                                          |
+| 1     | Low       | A minor inconvenience is easy to recover from, such as needing to refresh a preview once.      |
+| 2     | Medium    | A task can be disrupted, but there's a practical workaround.                                   |
+| 3     | Risky     | An important task can fail with no practical workaround, or recovery takes substantial effort. |
+| 4     | Dangerous | The change creates a credible risk of severe harm, such as permanent data loss.                |
+
+When findings tie, the review explains security or correctness and reliability first. Read **Why this rating** for the evidence. OK is not a recommendation to merge.
 
 **Not scored** means there isn't enough evidence for that area. A note beside the rating flags missing evidence, such as **1 of 6 areas scored** or **2 diffs unavailable**. A gap does not raise or lower the score. If no area can be scored, the result is **Not rated**. **Not reviewed** means there's no current review for this model and length.
 
-For manual control, turn off **Automatically review PRs and files** in **Preferences → General**. Opening a file then shows its diff without calling the model. Choose **Review file** for that file, or **Review PR** to review any remaining files and the PR as a whole.
+**Review again** on a PR generates a new overall report. It can reuse file reviews when the evidence, model and review length still match. On a file, **Review again** reviews that file afresh and makes the overall report out of date. Automatic reviews update it; in manual mode, choose **Review PR** when you're ready. **Retry review** tries again after a failure.
 
-Hodges reuses reviews when the relevant evidence, model and length still match. **Review again** reruns a completed review; **Retry review** tries again after a failure. Reviewing a file again also makes the overall PR review out of date: automatic mode updates it; in manual mode, choose **Review PR** when you're ready.
+Reviews are kept in memory, not saved as a history. Restarting the desktop app or hosted server clears them. Your repository list and preferences stay on your device.
 
-**Refreshing is not reviewing.** The queue loads when you select a repository; it doesn't poll. Use the refresh button beside a PR to check that PR, or **Refresh all pull requests** beside the repository picker to check every page. Refresh flags new or changed PRs, removes closed ones and updates the selected PR's details if needed. It does not start a model review.
+**Refreshing is not reviewing.** The queue loads when you select a repository; it doesn't poll. Use **Refresh PR** beside a PR, or **Refresh all pull requests** beside the repository picker. Refresh marks new or changed PRs, removes closed ones and updates the selected PR's details without starting a model review. The result closes after five seconds, or you can close it with the **X**. Closing it doesn't clear change badges. Refresh errors stay visible so you can act on them.
 
 ### Preferences and workspace
 
@@ -65,7 +79,7 @@ These are ceilings, not targets to fill. A simple change can have a short explan
 
 - **Change the review model:** Select **Review model** in the status bar to open **Preferences → Model**. The choice applies across repositories. With automatic reviews on, Hodges reviews the open PR if it has no matching review. Quitting with the dialog open also retains a valid model choice.
 - **Test the connection:** Under **Preferences → Account connection**, **Test connection** sends a sample diff, not your PR. It uses the connection's default model, not the review override, and may use your Copilot allowance or incur API charges.
-- **Sign out:** Under **Account connection**, **Sign out** returns you to the welcome screen. Hodges keeps your preferences and repository addresses, but clears credentials and cached reviews. After sign-out or hosted session expiry, sign in again and reconnect each saved repository.
+- **Sign out:** Under **Account connection**, **Sign out** clears your credentials and reviews. After signing out or when a hosted session expires, sign in again and reconnect the repositories you want to use.
 - **Remove a repository:** Use the trash button beside the repository picker or under **Setup → Saved repositories**. This removes its address and access from Hodges, not the remote repository. Removing the last one returns you to Setup, where you can revisit **Account connection** or **Review model**.
 
 Drag the queue divider to resize it; Hodges remembers the width. Narrow windows show one pane at a time and default to the unified diff. Menus appear only in the workspace: use **File → Exit** or **Help → About Hodges** on desktop, or **About Hodges** in the browser toolbar. Desktop also remembers the window's size and position.
@@ -93,7 +107,9 @@ In VS Code, open the repository root and install dependencies as above. In **Run
 
 ## Development
 
-See the [architecture map](ARCHITECTURE.md) for the web, desktop, server and core packages, and the [decision index](DECISIONS.md) for design constraints. Both hosts use the same client contract for review and account requests. Platform-specific UI actions, such as copying a device code, use a browser API or a narrow desktop bridge. To change the app's display name without changing `@workspace/*` imports, edit `name` in [`app.config.json`](app.config.json).
+See the [architecture map](ARCHITECTURE.md) for how the web and desktop apps work, and the [decision index](DECISIONS.md) for design constraints.
+
+Changing `name` in [`app.config.json`](app.config.json) renames the application, not just its display label. It also changes the desktop app identity and the keys used to look up saved settings and repository addresses. Plan how to carry those over for existing users. The `@workspace/*` imports do not change.
 
 See the [shared contracts](packages/core/src/contracts.ts) for the request and result types. `GET /api/auth` returns connection status and display details, never tokens or API keys. `PUT /api/auth` replaces credentials; `DELETE /api/auth` signs out. `POST /api/connection` tests the model connection rather than reviewing a PR.
 

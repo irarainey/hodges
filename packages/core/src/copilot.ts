@@ -81,7 +81,7 @@ export class CopilotService implements AnalysisEngine {
     target: CommentTarget,
     assessment: RiskAssessment,
   ): Promise<CommentDraft | null> {
-    if (assessment.level === "low") return null;
+    if (assessment.level === "ok" || assessment.level === "low") return null;
     const rationale = assessment.reasons
       .find((reason) => reason.trim())
       ?.trim();

@@ -83,6 +83,7 @@ it("retains the last complete result on failure and drops a late response after 
     message: "Offline",
     reconnect: false,
   });
+
   expect(queue.items.value).toEqual([pr(1)]);
   let finish!: (value: PullSummary) => void;
   api.getOpenPull.mockImplementation(
@@ -122,4 +123,48 @@ it("offers reconnection only for access errors and retains the failed refresh ta
     message: "Grant expired",
     reconnect: true,
   });
+});
+
+it("gives each refresh result five seconds without clearing change badges", async ({
+  onTestFinished,
+}) => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { api, queue } = setup();
+  api.listPullRequests.mockResolvedValue({ items: [pr(1)], more: false });
+  api.getOpenPull
+    .mockResolvedValueOnce(pr(1))
+    .mockResolvedValueOnce(pr(1, "pushed"));
+  await queue.refresh();
+  await queue.refresh(1);
+  vi.advanceTimersByTime(4_000);
+  expect(queue.notice.value).toContain("No changes");
+  await queue.refresh(1);
+  vi.advanceTimersByTime(4_999);
+  expect(queue.notice.value).toContain("New commits");
+  vi.advanceTimersByTime(1);
+  expect(queue.notice.value).toBe("");
+  expect(queue.badges.value.get(1)).toBe("New commits");
+});
+
+it("cancels the timer when a notice is dismissed or the queue is disposed", async ({
+  onTestFinished,
+}) => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { api, queue } = setup();
+  api.listPullRequests.mockResolvedValue({ items: [], more: false });
+  await queue.refresh();
+  await queue.refresh();
+  expect(queue.notice.value).toContain("Refreshed all open PRs");
+  queue.dismissNotice();
+  expect(queue.notice.value).toBe("");
+  expect(vi.getTimerCount()).toBe(0);
+  await queue.refresh();
+  queue.dispose();
+  expect(vi.getTimerCount()).toBe(0);
 });

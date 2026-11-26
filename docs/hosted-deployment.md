@@ -11,13 +11,13 @@ Open `http://localhost:3000`. Without Docker, install the [local prerequisites a
 
 ## Reverse proxy
 
-For remote access, terminate HTTPS at a trusted reverse proxy. Set `PUBLIC_ORIGIN` on the host to the exact external origin, for example `https://changes.example.com` with no trailing slash. Don't log request bodies, cookies or authorization headers.
+For remote access, serve HTTPS through a trusted reverse proxy. Set `PUBLIC_ORIGIN` for the Hodges server to the address users visit, for example `https://changes.example.com` (no path or trailing slash). Don't log request bodies, cookies or authorization headers.
 
 Disable proxy buffering for **both** server-sent event streams. Otherwise the operation may run while the browser shows no progress until it finishes.
 
-| Endpoint | What the browser receives |
-| --- | --- |
-| `POST /api/connection` | Sample connection-test text, then `done` or `error`. |
+| Endpoint                         | What the browser receives                                        |
+| -------------------------------- | ---------------------------------------------------------------- |
+| `POST /api/connection`           | Sample connection-test text, then `done` or `error`.             |
 | `POST /api/repositories/summary` | File review progress, then the final review (`done`) or `error`. |
 
 ## Sessions and provider endpoints
@@ -25,5 +25,13 @@ Disable proxy buffering for **both** server-sent event streams. Otherwise the op
 An opaque HttpOnly, SameSite cookie identifies the session and is marked Secure for HTTPS. Model credentials and repository grants stay in server memory, separate for each session. Sessions expire one hour after creation; sign-out or a server restart also clears them. Durable sessions and sharing sessions across replicas are not supported; they would require encrypted storage with expiry.
 
 The host allows API-key connections to `https://api.openai.com/v1` and `https://api.anthropic.com` by default. To allow another trusted endpoint, such as an Azure deployment, add its exact base URL to `BYOK_BASE_URLS` (comma-separated). Do not allow arbitrary user-supplied destinations.
+
+With Docker, setting variables in your shell is not enough. After setting `PUBLIC_ORIGIN` and, if needed, `BYOK_BASE_URLS` in your shell environment, pass them into the container instead of using the local-only example above:
+
+```sh
+docker run --rm -p 127.0.0.1:3000:3000 --env PUBLIC_ORIGIN --env BYOK_BASE_URLS hodges
+```
+
+If you change these values, recreate the container. Without Docker, restart the server with the new environment.
 
 If this instance needs its own GitHub sign-in registration, see the [publisher guide](github-app.md).

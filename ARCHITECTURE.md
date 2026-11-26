@@ -2,12 +2,14 @@
 
 The Vue application runs in a browser or an Electron renderer. At startup it selects one `ApiClient` for account and review requests. Both hosts call the same core analysis service. Platform-specific UI actions can use the browser API or a named preload method; [copying a device code](packages/web/src/pages/SignInPage.vue) is one example.
 
-| Component     | Owns                                                                                  | Read when changing it                                                                                                                                                    |
-| ------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Web           | Pages, UI state and client selection                                                  | [Bootstrap](packages/web/src/main.ts), [session store](packages/web/src/stores/session.ts), [transport adapters](packages/web/src/api/)                                  |
-| Core          | Browser-safe contracts, PR provider interface, device login and host-side SDK adapter | [Contracts](packages/core/src/contracts.ts), [providers](packages/core/src/pull-requests.ts), [runtime notes](README.md#copilot-runtime)                                 |
-| Hosted server | Hono routes, session lifetime, provider endpoint policy and SSE                       | [Entry point](packages/server/src/main.ts), [routes](packages/server/src/app.ts), [sessions](packages/server/src/sessions.ts), [deployment](docs/hosted-deployment.md) |
-| Desktop       | Window and sender trust, privileged operations, credential vault and preload bridge   | [Main](packages/desktop/src/main.ts), [preload](packages/desktop/src/preload.ts), [vault](packages/desktop/src/vault.ts), [packaging](docs/windows-packaging.md) |
+| Component     | Owns                                                                                | Read when changing it                                                                                                                                                  |
+| ------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Web           | Pages, UI state and client selection                                                | [Bootstrap](packages/web/src/main.ts), [session store](packages/web/src/stores/session.ts), [transport adapters](packages/web/src/api/)                                |
+| Core          | Shared contracts, repository reads, device login and model reviews                  | [Live PR queue](packages/core/src/repositories.ts), [PR details and changed files](packages/core/src/pull-details.ts), [file diffs](packages/core/src/file-change.ts)  |
+| Hosted server | Hono routes, session lifetime, provider endpoint policy and SSE                     | [Entry point](packages/server/src/main.ts), [routes](packages/server/src/app.ts), [sessions](packages/server/src/sessions.ts), [deployment](docs/hosted-deployment.md) |
+| Desktop       | Window and sender trust, privileged operations, credential vault and preload bridge | [Main](packages/desktop/src/main.ts), [preload](packages/desktop/src/preload.ts), [vault](packages/desktop/src/vault.ts), [packaging](docs/windows-packaging.md)       |
+
+The [shared API contract](packages/core/src/contracts.ts) serves both hosts. The separate [planned comment contract](packages/core/src/pull-requests.ts) is not used to read live PRs.
 
 ## Follow one connection test
 

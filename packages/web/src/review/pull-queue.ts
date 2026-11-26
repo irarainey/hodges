@@ -42,11 +42,18 @@ export function createPullQueue(
   const error = ref<{ message: string; reconnect: boolean; number?: number }>();
   let disposed = false;
   let initialized = false;
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function dismissNotice() {
+    clearTimeout(noticeTimer);
+    noticeTimer = undefined;
+    notice.value = "";
+  }
 
   async function refresh(number?: number) {
     if (disposed || busy.value !== undefined) return;
     busy.value = number ?? "all";
-    notice.value = "";
+    dismissNotice();
     error.value = undefined;
     try {
       const before = new Map(items.value.map((pr) => [pr.number, pr]));
@@ -120,6 +127,7 @@ export function createPullQueue(
                 : "Source commit unavailable"));
           notice.value = `PR #${number}: ${status}.`;
         }
+        noticeTimer = setTimeout(dismissNotice, 5_000);
       }
       items.value = [...next.values()];
       if (number === undefined) initialized = true;
@@ -144,8 +152,10 @@ export function createPullQueue(
     notice,
     error,
     refresh,
+    dismissNotice,
     dispose: () => {
       disposed = true;
+      dismissNotice();
     },
   };
 }

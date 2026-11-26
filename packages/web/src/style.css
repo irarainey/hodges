@@ -151,25 +151,32 @@
   color: var(--success);
 }
 .risk-label {
-  color: white;
+  color: var(--risk-ink, white);
   background: var(--risk-color, #4b5563);
   font-weight: 650;
 }
+.risk-label[data-level="ok"],
+.risk-tile[data-score="0"] {
+  --risk-color: #15803d;
+}
 .risk-label[data-level="low"],
 .risk-tile[data-score="1"] {
-  --risk-color: light-dark(#087548, #0a754e);
+  --risk-color: #84cc16;
+  --risk-ink: #111827;
 }
 .risk-label[data-level="medium"],
 .risk-tile[data-score="2"] {
-  --risk-color: light-dark(#806114, #786019);
+  --risk-color: #facc15;
+  --risk-ink: #111827;
 }
 .risk-label[data-level="risky"],
 .risk-tile[data-score="3"] {
-  --risk-color: light-dark(#ab371b, #b13d22);
+  --risk-color: #f97316;
+  --risk-ink: #111827;
 }
 .risk-label[data-level="dangerous"],
 .risk-tile[data-score="4"] {
-  --risk-color: light-dark(#9c1630, #a51b39);
+  --risk-color: #dc2626;
 }
 .risk-tile {
   min-width: 0;
@@ -188,8 +195,13 @@
 .risk-tile summary::-webkit-details-marker {
   display: none;
 }
-.risk-tile summary:hover {
+.risk-tile:hover {
   background: var(--secondary);
+}
+.risk-tile[open] {
+  --tile-accent: var(--risk-color, var(--muted-foreground));
+  background: color-mix(in srgb, var(--tile-accent) 20%, var(--background));
+  border-color: color-mix(in srgb, var(--tile-accent) 65%, var(--border));
 }
 .risk-tile summary:focus-visible {
   outline: 2px solid var(--ring);
@@ -201,8 +213,8 @@
   border-radius: 0.125rem;
 }
 .risk-segment.filled {
-  background: color-mix(in srgb, var(--risk-color) 75%, var(--foreground));
-  border-color: transparent;
+  background: var(--risk-color);
+  border-color: color-mix(in srgb, var(--risk-color) 65%, #111827);
 }
 .risk-tile p {
   padding: 0 0.75rem 0.5rem;

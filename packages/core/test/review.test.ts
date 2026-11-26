@@ -99,6 +99,7 @@ describe("drafting and review authority", () => {
   });
 
   it.each([
+    [0, "ok"],
     [1, "low"],
     [2, "medium"],
     [3, "risky"],
@@ -140,8 +141,8 @@ describe("drafting and review authority", () => {
 
   it("labels gaps without changing the severity or adding noise to complete reviews", () => {
     const report = {
-      scores: fixtureScores(1),
-      level: "low",
+      scores: fixtureScores(0),
+      level: "ok",
       summary: "Text only.",
       rationale: "No runtime change.",
     } as const;
@@ -150,7 +151,7 @@ describe("drafting and review authority", () => {
       ...fixtureScores(null),
       complexity: report.scores.complexity,
     };
-    expect(overallRisk(scores)).toBe("low");
+    expect(overallRisk(scores)).toBe("ok");
     expect(riskQualifier({ ...report, scores })).toBe("1 of 6 areas scored");
     expect(riskQualifier({ ...report, scores, partialDiff: true })).toBe(
       "Partial diff",
@@ -183,7 +184,7 @@ describe("drafting and review authority", () => {
     const invalid = [
       missingArea,
       { ...report.scores, other: correctness },
-      ...[0, 5, 1.5, "4", undefined].map((score) => ({
+      ...[-1, 5, 1.5, "0", "4", undefined].map((score) => ({
         ...report.scores,
         correctness: { ...correctness, score },
       })),
@@ -220,12 +221,12 @@ describe("drafting and review authority", () => {
         expect(instruction).toContain(`in summary and ${min} to ${max} words`);
         const report = {
           summary: "Corrects a typo in the label.",
-          scores: fixtureScores(1),
+          scores: fixtureScores(0),
           rationale: "Only the text changes; the button still saves.",
         };
         expect(parsePullReport(JSON.stringify(report), budget)).toEqual({
           ...report,
-          level: "low",
+          level: "ok",
         });
         const longest = {
           ...report,
@@ -234,7 +235,7 @@ describe("drafting and review authority", () => {
         };
         expect(parsePullReport(JSON.stringify(longest), budget)).toEqual({
           ...longest,
-          level: "low",
+          level: "ok",
         });
         for (const patch of [
           { summary: " " },
@@ -252,11 +253,12 @@ describe("drafting and review authority", () => {
       }
     },
   );
-  it("produces at most one grounded draft and none by default for low risk", async () => {
+  it("produces at most one grounded draft and none for OK or low risk", async () => {
     const engine = new CopilotService();
-    expect(
-      await engine.draftComment(target, { ...assessment, level: "low" }),
-    ).toBeNull();
+    for (const level of ["ok", "low"] as const)
+      expect(
+        await engine.draftComment(target, { ...assessment, level }),
+      ).toBeNull();
     expect(
       await engine.draftComment(target, { ...assessment, reasons: [] }),
     ).toBeNull();

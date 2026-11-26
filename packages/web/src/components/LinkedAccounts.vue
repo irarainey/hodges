@@ -73,7 +73,7 @@ onBeforeUnmount(() => controller?.abort());
         <template v-if="session.status.mode === 'github'">Signed in {{ session.status.login ? `as @${session.status.login}` : "with GitHub" }}.</template>
         <template v-else>Connected with your API key<span v-if="session.status.model"> ({{ session.status.model }})</span>.</template>
       </p>
-      <p :id="testHelp" class="muted">Testing sends a sample request using your connection’s default model. It may use your Copilot allowance or incur API charges.</p>
+      <p :id="testHelp" class="muted">Testing sends a sample diff, not your code, to your connection’s default model. It may use your Copilot allowance or incur API charges.</p>
       <div class="action-row">
         <Button type="button" :aria-describedby="testHelp" :disabled="running || session.busy" @click="test"
           ><Radio />Test connection</Button
@@ -94,7 +94,7 @@ onBeforeUnmount(() => controller?.abort());
           >Sign out</Button
         >
       </div>
-      <p :id="`${testHelp}-sign-out`" class="muted">Signing out clears saved reviews. Your repository list stays, but you’ll need to reconnect each repository.</p>
+      <p :id="`${testHelp}-sign-out`" class="muted">Signing out clears your credentials and this session’s reviews. Your repository list stays, but you’ll need to reconnect each repository.</p>
       <p v-if="result" class="notice" :role="failed ? 'alert' : 'status'">
         {{ result }}
       </p>

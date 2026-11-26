@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ArrowRight, Copy, ExternalLink } from "@lucide/vue";
 import { type Credentials, githubDeviceUrl } from "@workspace/core/contracts";
-import { ref, useId, watch } from "vue";
+import { computed, ref, useId, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,6 +40,7 @@ function openGitHub(event: MouseEvent) {
 }
 const provider =
   ref<Extract<Credentials, { mode: "byok" }>["provider"]>("openai");
+const showAzureUrlHelp = computed(() => provider.value === "azure" && !window.desktopApi);
 const defaultUrls = {
   openai: "https://api.openai.com/v1",
   anthropic: "https://api.anthropic.com",
@@ -97,12 +98,14 @@ async function submit() {
           >Base URL
           <Input
             :id="`${id}-url`"
+            :aria-describedby="showAzureUrlHelp ? `${id}-url-help` : undefined"
             v-model.trim="baseUrl"
             type="url"
             required
             placeholder="https://api.example.com/v1"
           /></label
         >
+        <p v-if="showAzureUrlHelp" :id="`${id}-url-help`" class="muted">Your Hodges administrator must allow this Azure base URL before you can connect.</p>
         <label :for="`${id}-model`"
           >Default model or deployment ID <Input :id="`${id}-model`" v-model.trim="model" required /></label
         >

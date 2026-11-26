@@ -12,19 +12,19 @@ const model = "smoke-model";
 const reviewModel = "smoke-review-model";
 const chunks: string[] = [];
 const scores = {
-  architecture: { score: 1, reason: "Only documentation files changed." },
-  security: { score: 1, reason: "No permissions or data access changed." },
+  architecture: { score: 0, reason: "Only documentation files changed." },
+  security: { score: 0, reason: "No permissions or data access changed." },
   maintainability: {
-    score: 1,
+    score: 0,
     reason: "The updated guide remains easy to find.",
   },
   performance: {
-    score: 1,
+    score: 0,
     reason: "The text is not part of a running application.",
   },
-  complexity: { score: 1, reason: "No new code paths were introduced." },
+  complexity: { score: 0, reason: "No new code paths were introduced." },
   correctness: {
-    score: 1,
+    score: 0,
     reason:
       "The edited example changes wording, not what the application does.",
   },
@@ -227,7 +227,7 @@ try {
         reviewModel,
         "short",
       ),
-      { ...report, level: "low", model: reviewModel },
+      { ...report, level: "ok", model: reviewModel },
     );
     assert.deepEqual(
       await service.summariseFile(
@@ -243,7 +243,7 @@ try {
         AbortSignal.timeout(60_000),
         reviewModel,
       ),
-      { ...fileReport, level: "low", model: reviewModel },
+      { ...fileReport, level: "ok", model: reviewModel },
     );
   } catch (error) {
     throw providerFailure ?? error;

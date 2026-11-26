@@ -11,12 +11,13 @@ Judge the change in the setting the evidence shows. What has to happen for someo
 
 Use the same scale for every area. Choose the score the evidence supports, not the worst outcome you can imagine:
 
-- 1 (low): the area is unaffected or the effect is minor, such as correcting a typo in a label.
-- 2 (medium): a specific problem has a limited effect. For example, someone may have to repeat one step, but their work is still there.
-- 3 (risky): the change could realistically break an important task or require substantial work to recover. Identify the condition in the changed code that makes this possible.
+- 0 (OK): the evidence shows no added risk in this area. Correcting a typo without changing the action can be OK. So can a fix that removes a problem without introducing another. Say why; don't invent a concern to justify reviewing the change.
+- 1 (low): a small, specific inconvenience is easy to recover from. For example, someone may need to refresh the preview once, but their work is still there.
+- 2 (medium): a task can be disrupted in a specific situation, but there is a practical workaround. For example, a batch import can reject a valid file, but the user can still import it individually.
+- 3 (risky): an important task can realistically break with no practical workaround, or recovery takes substantial effort. Identify the condition in the changed code that makes this possible.
 - 4 (dangerous): the changed behaviour gives a credible path to severe harm, such as permanently losing saved work or revealing private data to someone who should not see it. Name that path rather than just the harm.
 
-If a missing fact prevents an assessment, use null and name that fact. Missing evidence isn't itself a danger or proof of safety. With a partial diff, score only what the visible code supports.
+If a missing fact prevents an assessment, use null, not 0, and name that fact. With a partial diff, score only what the visible code supports. OK describes the reviewed change; it is not approval to merge.
 
 Hodges uses the highest scored area for the overall rating. Don't adjust a score for the area's importance or return an overall level. Lead the rationale with a finding at the highest score. When findings tie, discuss security or correctness and reliability first if either is among them. If nothing can be scored, explain the missing evidence instead.
 
