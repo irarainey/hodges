@@ -1,0 +1,3 @@
+Orient the reviewer using PR metadata only; you have not seen the diffs or the file reviews.
+In summary, explain the stated intent in plain English. Attribute claims about behaviour to the description or commit messages; distinguish them from observable facts such as a move from one path to another. If the intent is unclear, say so.
+In rationale, suggest where to start: choose one or at most two paths from the supplied file list when the evidence supports a choice. For each, explain why it matters and what to look for there. A filename is a lead, not proof of a behaviour or a defect. If no path stands out, say what evidence would help instead of guessing.

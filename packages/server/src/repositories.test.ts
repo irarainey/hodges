@@ -32,9 +32,15 @@ function connect(api: App, cookie: string, input: unknown) {
     body: JSON.stringify(input),
   });
 }
-function queue(api: App, cookie: string, url: string, page = 1) {
+function queue(
+  api: App,
+  cookie: string,
+  url: string,
+  page = 1,
+  model?: string,
+) {
   return api.request(
-    `/api/repositories?${new URLSearchParams({ url, page: String(page) })}`,
+    `/api/repositories?${new URLSearchParams({ url, page: String(page), ...(model && { model }) })}`,
     { headers: { Cookie: cookie } },
   );
 }
@@ -287,8 +293,14 @@ it("restores reviews for this session and head, refreshes on request, and discar
   const cookie = await login(api);
   vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
     const path = new URL(String(address)).pathname;
-    if (path.endsWith("/pulls/7"))
-      return Response.json({ number: 7, title: "Guide", head: { sha: head } });
+    const row = {
+      number: 7,
+      title: "Guide",
+      head: { sha: head, ref: "docs" },
+      base: { ref: "main" },
+    };
+    if (path.endsWith("/pulls")) return Response.json([row]);
+    if (path.endsWith("/pulls/7")) return Response.json(row);
     if (path.endsWith("/files"))
       return Response.json([
         { filename: "guide.md", status: "modified", patch: "+# Guide" },
@@ -306,7 +318,11 @@ it("restores reviews for this session and head, refreshes on request, and discar
     true,
   );
   expect((await open()).cached).toBeUndefined();
+  const listed = async (session = cookie, model?: string) =>
+    (await (await queue(api, session, github, 1, model)).json()).items[0];
+  expect((await listed()).reviewLevel).toBeUndefined();
   expect((await generate()).ok).toBe(true);
+  expect((await listed()).reviewLevel).toBe("low");
   const { fingerprint } = await (
     await fileRequest(api, cookie, github, "guide.md")
   ).json();
@@ -326,14 +342,17 @@ it("restores reviews for this session and head, refreshes on request, and discar
     true,
   );
   expect((await open(other)).cached).toBeUndefined();
+  expect((await listed(other)).reviewLevel).toBeUndefined();
 
   const chosen = "other-model";
+  expect((await listed(cookie, chosen)).reviewLevel).toBeUndefined();
   const forModel = async () =>
     (await details(api, cookie, github, 7, chosen)).json();
   expect((await forModel()).cached).toBeUndefined();
   expect((await generate("invalid model")).status).toBe(400);
   summarisePull.mockResolvedValueOnce(pull);
   expect((await generate(chosen)).ok).toBe(true);
+  expect((await listed(cookie, chosen)).reviewLevel).toBe("low");
   expect(
     (await fileRequest(api, cookie, github, "guide.md", fingerprint, chosen))
       .ok,
@@ -359,6 +378,7 @@ it("restores reviews for this session and head, refreshes on request, and discar
   await running;
   // Same metadata, returned commit list and file patch; only the provider tip changes.
   head = "b".repeat(40);
+  expect((await listed()).reviewLevel).toBeUndefined();
   expect((await open()).cached).toBeUndefined();
   finish(pull);
   expect((await oldReview).ok).toBe(true);

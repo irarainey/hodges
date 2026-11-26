@@ -8,7 +8,7 @@ import type { PullDetails } from "./pull-details";
 import { reviewEvidence } from "./pull-report";
 
 interface Entry {
-  pull?: { evidence: string; report: PullReport };
+  pull?: { evidence: string; stamp?: string; report: PullReport };
   files: Map<string, CachedFileReport>;
 }
 
@@ -28,6 +28,14 @@ export class ReviewCache {
 
   clear() {
     this.entries.clear();
+  }
+
+  rating(url: string, number: number, stamp?: string, model?: string) {
+    if (!stamp) return;
+    const pull = this.entries
+      .get(JSON.stringify([url, number]))
+      ?.models.get(model)?.pull;
+    return pull?.stamp === stamp ? pull.report.level : undefined;
   }
 
   private entry(
@@ -60,7 +68,7 @@ export class ReviewCache {
   restore(
     url: string,
     number: number,
-    details: PullDetails,
+    { queueStamp: _stamp, ...details }: PullDetails,
     model?: string,
   ): ReviewedPullDetails {
     const entry = this.entry(url, number, details.revision, model);
@@ -69,6 +77,7 @@ export class ReviewCache {
       entry.pull?.evidence === evidenceKey(details)
         ? entry.pull.report
         : undefined;
+    if (!pull) entry.pull = undefined;
     if (!pull && !entry.files.size) return details;
     return { ...details, cached: { pull, files: [...entry.files.values()] } };
   }
@@ -82,7 +91,7 @@ export class ReviewCache {
     const entry = this.entry(url, number, details.revision, model);
     const evidence = evidenceKey(details);
     return (report: PullReport) => {
-      if (entry) entry.pull = { evidence, report };
+      if (entry) entry.pull = { evidence, stamp: details.queueStamp, report };
     };
   }
 

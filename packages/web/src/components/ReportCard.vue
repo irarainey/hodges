@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { ChevronDown, RefreshCw } from "@lucide/vue";
 import type { PullReport } from "@workspace/core/contracts";
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { Button } from "@/components/ui/button";
 import MarkdownText from "./MarkdownText";
 import ReviewProgress from "./ReviewProgress.vue";
 import RiskPill from "./RiskPill.vue";
 
-defineProps<{ file?: boolean; report?: PullReport; busy?: boolean; waiting?: boolean; error?: string }>();
+const props = defineProps<{ file?: boolean; report?: PullReport; busy?: boolean; waiting?: boolean; error?: string }>();
 defineEmits<{ summarise: []; cancel: [] }>();
 const expanded = ref(true);
+const refreshLabel = computed(() => props.file ? "Regenerate file review" : "Regenerate PR review");
 </script>
 
 <template>
@@ -26,18 +27,18 @@ const expanded = ref(true);
         <ReviewProgress :queued="waiting" />
         <Button size="sm" variant="ghost" @click="$emit('cancel')">Cancel</Button>
       </template>
-      <Button v-else-if="report && !file" size="icon-sm" variant="ghost" class="summary-action" aria-label="Regenerate PR review" title="Regenerate PR review" @click="$emit('summarise')">
+      <Button v-else-if="report" size="icon-sm" variant="ghost" class="summary-action" :aria-label="refreshLabel" :title="refreshLabel" @click="$emit('summarise')">
         <RefreshCw />
       </Button>
-      <Button v-else-if="!report" size="sm" variant="outline" class="summary-action" @click="$emit('summarise')">
+      <Button v-else size="sm" variant="outline" class="summary-action" @click="$emit('summarise')">
         {{ error ? "Retry summary" : file ? "Summarise file" : "Summarise PR" }}
       </Button>
     </div>
     <div v-if="report && expanded" class="report-body">
-      <MarkdownText :text="report.summary" />
+      <MarkdownText :text="report.summary" reflow />
       <div>
         <strong>Why this rating</strong>
-        <MarkdownText :text="report.rationale" />
+        <MarkdownText :text="report.rationale" reflow />
       </div>
       <small>{{ file ? "Based only on this file’s preview." : "Preliminary assessment of PR metadata, not the code diff." }}</small>
     </div>

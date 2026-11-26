@@ -203,8 +203,17 @@ function installApi() {
       if (!input || typeof input !== "object" || !("page" in input))
         throw new RepositoryError("Invalid repository request.");
       const page = validatePage(input.page);
+      const model = validateReviewModel(
+        "model" in input ? input.model : undefined,
+      );
       const { grant, credentials, signal } = await savedRepository(input);
-      const result = await readPullPage(grant, credentials, page, signal);
+      const result = await readPullPage(
+        grant,
+        credentials,
+        page,
+        signal,
+        (number, stamp) => reviews.rating(grant.url, number, stamp, model),
+      );
       signal.throwIfAborted();
       return result;
     },

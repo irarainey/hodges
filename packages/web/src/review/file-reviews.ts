@@ -10,7 +10,6 @@ import { queueSummary } from "../api/summary-queue";
 
 type State =
   | { kind: "queued" | "running" | "unavailable" }
-  | { kind: "done"; report: PullReport; fingerprint: string }
   | { kind: "error"; message: string };
 
 // One instance per open PR. Both the background pass and the diff viewer share
@@ -24,8 +23,7 @@ export function createFileReviews(
   model?: string,
 ) {
   const states = shallowReactive(new Map<string, State>());
-  for (const { path, report, fingerprint } of reports)
-    states.set(path, { kind: "done", report, fingerprint });
+  const completed = shallowReactive(new Map(reports.map((r) => [r.path, r])));
   const lifetime = new AbortController();
   const previews = new Map<string, FileChange>();
   const reading = new Map<string, Promise<FileChange>>();
@@ -68,15 +66,21 @@ export function createFileReviews(
     states.delete(path);
   }
 
-  async function review(path: string) {
+  function invalidate(path: string) {
+    cancel(path);
+    completed.delete(path);
+  }
+
+  async function review(path: string, displayed?: FileChange) {
     if (jobs.has(path) || lifetime.signal.aborted) return;
     const job = new AbortController();
     jobs.set(path, job);
     states.set(path, { kind: "queued" });
     try {
-      const change = await preview(path);
+      const change = displayed ?? (await preview(path));
       job.signal.throwIfAborted();
       if (change.kind === "unavailable") {
+        completed.delete(path);
         states.set(path, { kind: "unavailable" });
         return;
       }
@@ -95,7 +99,8 @@ export function createFileReviews(
         );
       });
       job.signal.throwIfAborted();
-      states.set(path, { kind: "done", report, fingerprint });
+      completed.set(path, { path, report, fingerprint });
+      states.delete(path);
       onReport(report);
     } catch (error) {
       if (!job.signal.aborted) {
@@ -128,7 +133,7 @@ export function createFileReviews(
             : remaining.values().next().value;
         if (path === undefined) break;
         remaining.delete(path);
-        if (states.has(path)) continue;
+        if (completed.has(path) || states.has(path)) continue;
         const stop = () => cancel(path);
         signal.addEventListener("abort", stop, { once: true });
         try {
@@ -150,5 +155,14 @@ export function createFileReviews(
     lifetime.abort();
     for (const job of jobs.values()) job.abort();
   }
-  return { states, preview, review, scan, cancel, dispose };
+  return {
+    states,
+    completed,
+    preview,
+    review,
+    scan,
+    cancel,
+    invalidate,
+    dispose,
+  };
 }

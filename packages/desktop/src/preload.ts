@@ -50,8 +50,12 @@ const bridge: DesktopBridge = {
     repositoryRequest<ReviewModel[]>(channels.listReviewModels, undefined),
   connectRepository: (input) =>
     repositoryRequest<string>(channels.connectRepository, input),
-  listPullRequests: (url, page) =>
-    repositoryRequest<PullPage>(channels.listPullRequests, { url, page }),
+  listPullRequests: (url, page, model) =>
+    repositoryRequest<PullPage>(channels.listPullRequests, {
+      url,
+      page,
+      model,
+    }),
   getPullDetails: (url, number, model) =>
     repositoryRequest<ReviewedPullDetails>(channels.getPullDetails, {
       url,

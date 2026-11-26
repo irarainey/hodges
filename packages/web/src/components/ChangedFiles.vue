@@ -21,8 +21,9 @@ const selected = defineModel<string>("selected");
 const retry = ref(0);
 const change = ref<FileChange>();
 const error = ref("");
-const rows = computed(() => props.files.map(file => ({ file, state: props.reviews.states.get(file.path) })));
-const active = computed(() => selected.value ? props.reviews.states.get(selected.value) : undefined);
+const rows = computed(() => props.files.map(file => ({
+  file, state: props.reviews.states.get(file.path), report: props.reviews.completed.get(file.path)?.report,
+})));
 
 watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCleanup) => {
   change.value = undefined;
@@ -34,9 +35,9 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
     const result = await reviews.preview(path);
     if (!controller.signal.aborted) {
       change.value = result;
-      const state = reviews.states.get(path);
-      if (state?.kind === "done" && (result.kind !== "patch" || state.fingerprint !== result.fingerprint)) {
-        reviews.cancel(path);
+      const previous = reviews.completed.get(path);
+      if (previous && (result.kind !== "patch" || previous.fingerprint !== result.fingerprint)) {
+        reviews.invalidate(path);
         if (prefs.autoSummarise) void reviews.review(path);
       }
     }
@@ -52,7 +53,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
 
 <template>
   <ul class="file-list">
-    <li v-for="{ file, state } in rows" :key="file.path">
+    <li v-for="{ file, state, report } in rows" :key="file.path">
       <button
         type="button"
         class="file-toggle"
@@ -69,8 +70,8 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
             >Previously {{ file.previousPath }}</small
           ></span
         >
-        <RiskPill v-if="state?.kind === 'done'" :level="state.report.level" />
-        <small v-else-if="state?.kind === 'error'" class="muted">Review failed</small>
+        <RiskPill v-if="report" :level="report.level" />
+        <small v-if="state?.kind === 'error'" class="muted">Review failed</small>
         <small v-else-if="state?.kind === 'unavailable'" class="muted">No text diff</small>
         <ReviewProgress v-else-if="state?.kind === 'running' || state?.kind === 'queued'" :queued="state.kind === 'queued'" />
         <Badge variant="secondary" :data-change="file.status">{{
@@ -95,11 +96,11 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
         </p>
         <template v-else>
           <ReportCard file
-            :report="active?.kind === 'done' ? active.report : undefined"
-            :error="active?.kind === 'error' ? active.message : undefined"
-            :busy="active?.kind === 'queued' || active?.kind === 'running'"
-            :waiting="active?.kind === 'queued'"
-            @summarise="reviews.review(file.path)" @cancel="reviews.cancel(file.path)" />
+            :report="report"
+            :error="state?.kind === 'error' ? state.message : undefined"
+            :busy="state?.kind === 'queued' || state?.kind === 'running'"
+            :waiting="state?.kind === 'queued'"
+            @summarise="reviews.review(file.path, change)" @cancel="reviews.cancel(file.path)" />
           <p v-if="change.partial" class="notice">
             Partial diff. Open the pull request on the provider for the full
             change.

@@ -159,11 +159,13 @@ export function createApp(
         signal.throwIfAborted();
         return c.json(session.reviews.restore(url, pull, details, model));
       }
+      const model = validateReviewModel(c.req.query("model"));
       const result = await readPullPage(
         grant,
         credentials,
         validatePage(Number(c.req.query("page"))),
         signal,
+        (number, stamp) => session.reviews.rating(url, number, stamp, model),
       );
       session.lifetime.signal.throwIfAborted();
       return c.json(result);

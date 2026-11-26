@@ -1,5 +1,6 @@
 import type { Credentials } from "./contracts";
 import {
+  queueStamp,
   RepositoryError,
   type RepositoryGrant,
   repositoryReader,
@@ -20,6 +21,7 @@ interface DetailList<T> {
   truncated: boolean;
 }
 export interface PullDetails {
+  queueStamp?: string;
   revision?: string;
   title: string;
   description: string;
@@ -329,5 +331,12 @@ export async function readPullDetails(
     )
       files.truncated = true;
   }
-  return { title, description, commits, files, revision: entries.revision };
+  return {
+    title,
+    description,
+    commits,
+    files,
+    revision: entries.revision,
+    queueStamp: queueStamp(pr, github),
+  };
 }

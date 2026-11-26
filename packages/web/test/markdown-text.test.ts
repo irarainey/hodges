@@ -3,13 +3,27 @@ import { h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import MarkdownText from "../src/components/MarkdownText";
 
-function render(text: string) {
-  return renderToString(h(MarkdownText, { text }));
+function render(text: string, reflow = false) {
+  return renderToString(h(MarkdownText, { text, reflow }));
 }
 
 it("preserves plain descriptions, including spacing and line breaks", async () => {
   expect(await render("One  line.\nAnother line.")).toBe(
     '<p class="markdown-text">One  line.\nAnother line.</p>',
+  );
+});
+
+it("reflows review prose while preserving paragraphs and intentional Markdown breaks", async () => {
+  expect(await render("Plain\nreview.\n\nNext paragraph.", true)).toContain(
+    "<p>Plain review.</p><p>Next paragraph.</p>",
+  );
+  const html = await render(
+    "One sentence\nacross two lines.\n\n**Check** the\nnew path.  \nThen retry.",
+    true,
+  );
+  expect(html).toContain("<p>One sentence across two lines.</p>");
+  expect(html).toContain(
+    "<p><strong>Check</strong> the new path.<br>Then retry.</p>",
   );
 });
 

@@ -21,7 +21,7 @@ import {
   parseRepository,
   pullRequestUrl,
 } from "@workspace/core/repositories";
-import { nextTick, ref, shallowRef, watch } from "vue";
+import { computed, nextTick, ref, shallowRef, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,8 +34,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useApiClient } from "../api/injection";
 import ChangedFiles from "../components/ChangedFiles.vue";
 import MarkdownText from "../components/MarkdownText";
-import PullReport from "../components/PullReport.vue";
+import PullQueueRow from "../components/PullQueueRow.vue";
+import ReportCard from "../components/ReportCard.vue";
 import { createFileReviews } from "../review/file-reviews";
+import { createPullReviews } from "../review/pull-reviews";
 import { usePreferences } from "../stores/preferences";
 import { useSession } from "../stores/session";
 import { useWorkspace } from "../stores/workspace";
@@ -118,6 +120,14 @@ watch(details, (data, _, onCleanup) => {
 });
 const detailError = ref("");
 const retryDetails = ref(0);
+const account = computed(() => JSON.stringify([session.status?.mode, session.status?.login, session.status?.provider, session.status?.model]));
+const pullReviews = shallowRef<ReturnType<typeof createPullReviews>>();
+watch([repository, () => preferences.reviewModel, account], ([url, model], _, onCleanup) => {
+  const reviews = createPullReviews(api, url, model, report => { session.reviewModel = report.model; });
+  pullReviews.value = reviews;
+  onCleanup(reviews.dispose);
+}, { immediate: true });
+const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
 watch(
   repository,
   () => {
@@ -126,21 +136,29 @@ watch(
   { flush: "sync" },
 );
 watch(
-  [repository, page, refresh, () => session.status?.mode],
-  async ([url, index], _, onCleanup) => {
+  [repository, page, refresh, account, pullReviews],
+  async ([url, index, reload, identity, reviews], [oldUrl, oldPage, oldReload, oldIdentity], onCleanup) => {
     let current = true;
     onCleanup(() => {
       current = false;
     });
     result.value = undefined;
-    selected.value = undefined;
-    showQueue.value = true;
+    if (url !== oldUrl || index !== oldPage || reload !== oldReload || identity !== oldIdentity) {
+      selected.value = undefined;
+      showQueue.value = true;
+    }
+    reviews?.loadPage();
     error.value = "";
     loading.value = session.status?.mode !== "signed-out";
-    if (!loading.value) return;
+    if (!loading.value || !reviews) return;
     try {
-      const data = await api.listPullRequests(url, index);
-      if (current) result.value = data;
+      const data = await api.listPullRequests(url, index, preferences.reviewModel);
+      if (current) {
+        for (const pr of data.items) {
+          if (!reviews.states.has(pr.number)) reviews.update(pr.number, { level: pr.reviewLevel });
+        }
+        result.value = data;
+      }
     } catch (cause) {
       if (current)
         error.value =
@@ -153,7 +171,7 @@ watch(
   },
   { immediate: true },
 );
-watch([repository, selected, retryDetails, () => preferences.reviewModel], async ([url, pr, retry, model], [oldUrl, oldPr, oldRetry], onCleanup) => {
+watch([repository, selected, retryDetails, pullReviews], async ([url, pr, retry, reviews], [oldUrl, oldPr, oldRetry], onCleanup) => {
   if (url !== oldUrl || pr !== oldPr || retry !== oldRetry) {
     tab.value = "overview";
     detailPane.value?.scrollTo(0, 0);
@@ -164,11 +182,16 @@ watch([repository, selected, retryDetails, () => preferences.reviewModel], async
   });
   details.value = undefined;
   detailError.value = "";
-  if (!pr) return;
+  if (!pr || !reviews) return;
+  const previous = reviews.states.get(pr.number)?.report;
   try {
-    const data = await api.getPullDetails(url, pr.number, model);
+    const data = await api.getPullDetails(url, pr.number, preferences.reviewModel);
     if (current) {
       details.value = data;
+      if (reviews.states.get(pr.number)?.report === previous) {
+        const report = data.cached?.pull;
+        reviews.update(pr.number, { report, level: report?.level });
+      }
       const cachedModel = data.cached?.pull?.model ?? data.cached?.files[0]?.report.model;
       if (cachedModel) session.reviewModel = cachedModel;
     }
@@ -179,6 +202,16 @@ watch([repository, selected, retryDetails, () => preferences.reviewModel], async
           ? cause.message
           : "Could not load pull request details.";
   }
+});
+watch([details, () => preferences.autoSummarise], ([data, enabled], _, onCleanup) => {
+  const number = selected.value?.number;
+  const reviews = pullReviews.value;
+  if (!data || !enabled || number === undefined || !reviews) return;
+  const state = reviews.states.get(number);
+  if (state?.report || state?.phase) return;
+  const request = new AbortController();
+  onCleanup(() => reviews.cancel(number, request));
+  void reviews.review(number, request);
 });
 </script>
 
@@ -255,20 +288,9 @@ watch([repository, selected, retryDetails, () => preferences.reviewModel], async
               No open pull requests on this page.
             </p>
             <ul v-else class="pull-list">
-              <li v-for="pr in result.items" :key="pr.number">
-                <button
-                  type="button"
-                  class="pull-row"
-                  :aria-pressed="selected?.number === pr.number"
-                  @click="openPull(pr)"
-                >
-                  <GitPullRequest aria-hidden="true" />
-                  <span
-                    ><strong>{{ pr.title }}</strong
-                    ><small>#{{ pr.number }} · {{ pr.author }}</small></span
-                  >
-                </button>
-              </li>
+              <PullQueueRow v-for="pr in result.items" :key="pr.number" :pr="pr"
+                :selected="selected?.number === pr.number" :state="pullReviews?.states.get(pr.number)"
+                @open="openPull(pr)" @review="pullReviews?.review(pr.number)" @cancel="pullReviews?.cancel(pr.number)" />
             </ul>
             <div v-if="result.more || page > 1" class="pagination">
               <Button
@@ -345,13 +367,11 @@ watch([repository, selected, retryDetails, () => preferences.reviewModel], async
               >
             </div>
           </header>
-          <PullReport
+          <ReportCard
             v-if="details"
-            :repository="repository"
-            :number="selected.number"
-            :previous="details.cached?.pull"
-            :model="preferences.reviewModel"
-            @generated="session.reviewModel = $event.model"
+            :report="selectedReview?.report" :busy="!!selectedReview?.phase"
+            :waiting="selectedReview?.phase === 'queued'" :error="selectedReview?.error"
+            @summarise="pullReviews?.review(selected.number)" @cancel="pullReviews?.cancel(selected.number)"
           />
           <div v-if="detailError" class="notice">
             <p role="alert">{{ detailError }}</p>

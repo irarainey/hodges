@@ -1,4 +1,4 @@
-import type { Credentials } from "./contracts";
+import type { Credentials, PullReport } from "./contracts";
 import { explainGitHub404 } from "./github-access";
 
 export class RepositoryError extends Error {}
@@ -25,6 +25,7 @@ export interface PullSummary {
   author: string;
   source: string;
   target: string;
+  reviewLevel?: PullReport["level"];
 }
 export interface PullPage {
   items: PullSummary[];
@@ -194,15 +195,33 @@ function checkGitHubAccess(response: Response, auth: RepositoryGrant["auth"]) {
   }
 }
 
+function field(obj: unknown, key: string): unknown {
+  return obj && typeof obj === "object" ? Reflect.get(obj, key) : undefined;
+}
+
+// Use metadata available on both list and detail responses. Azure truncates
+// descriptions in the list; opening the PR still checks the full review evidence.
+export function queueStamp(row: unknown, github: boolean): string | undefined {
+  const commit = (key: string) =>
+    field(field(row, key), github ? "sha" : "commitId");
+  const head = commit(github ? "head" : "lastMergeSourceCommit");
+  if (typeof head !== "string" || !head) return;
+  const body = field(row, github ? "body" : "description");
+  return JSON.stringify([
+    head,
+    commit(github ? "base" : "lastMergeTargetCommit"),
+    github ? field(field(row, "base"), "ref") : field(row, "targetRefName"),
+    field(row, "title"),
+    typeof body === "string" ? body.slice(0, github ? 3200 : 400) : "",
+  ]);
+}
+
 function summary(row: unknown, github: boolean): PullSummary {
   const malformed = () =>
     new RepositoryError(
       "The provider returned an unexpected pull request response.",
     );
   if (!row || typeof row !== "object") throw malformed();
-  function field(obj: unknown, key: string): unknown {
-    return obj && typeof obj === "object" ? Reflect.get(obj, key) : undefined;
-  }
   const number = field(row, github ? "number" : "pullRequestId");
   const title = field(row, "title");
   const author = github
@@ -336,6 +355,7 @@ export async function readPullPage(
   credentials: Credentials,
   page: number,
   lifetime?: AbortSignal,
+  rating?: (number: number, stamp?: string) => PullReport["level"] | undefined,
 ): Promise<PullPage> {
   validatePage(page);
   const { github, get, pullsUrl } = repositoryReader(
@@ -370,7 +390,12 @@ export async function readPullPage(
       "The provider did not return a pull request list.",
     );
   return {
-    items: rows.slice(0, size).map((row) => summary(row, github)),
+    items: rows.slice(0, size).map((row) => {
+      const item = summary(row, github);
+      const level = rating?.(item.number, queueStamp(row, github));
+      if (level) item.reviewLevel = level;
+      return item;
+    }),
     more: github
       ? (responseHeaders.get("link") ?? "").includes('rel="next"')
       : rows.length > size,

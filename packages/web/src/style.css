@@ -592,6 +592,21 @@
   overscroll-behavior: contain;
   padding: 0.5rem;
 }
+.queue-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.queue-item > .notice {
+  grid-column: 1 / -1;
+}
+.queue-review-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
+}
 .pull-row {
   display: flex;
   align-items: flex-start;
@@ -655,6 +670,9 @@
   display: grid;
   gap: 0.55rem;
   margin-bottom: 1.15rem;
+}
+.pr-heading h2 {
+  font-size: clamp(1.125rem, 1.6vw, 1.375rem);
 }
 .crumb,
 .metadata {
@@ -800,6 +818,11 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 0.45rem;
   padding-top: 0.65rem;
+}
+.report-body .markdown-text {
+  max-width: none;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
 }
 .file-list {
   border: 1px solid var(--border);

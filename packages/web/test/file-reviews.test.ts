@@ -41,7 +41,7 @@ it("rates collapsed files, skips unavailable diffs and continues after a file fa
     "first",
     "second",
   ]);
-  expect(reviews.states.get("first")).toMatchObject({ kind: "done", report });
+  expect(reviews.completed.get("first")?.report).toEqual(report);
   expect(reviews.states.get("binary")?.kind).toBe("unavailable");
   expect(reviews.states.get("broken")?.kind).toBe("error");
   await reviews.preview("second");
@@ -120,7 +120,7 @@ it("restores cached ratings even in manual mode and only queues missing files", 
     [{ path: "first", fingerprint: "first", report }],
     vi.fn(),
   );
-  expect(reviews.states.get("first")).toMatchObject({ kind: "done", report });
+  expect(reviews.completed.get("first")?.report).toEqual(report);
   expect(client.getFileChange).not.toHaveBeenCalled();
   await reviews.scan(
     ["first", "second"],
@@ -133,4 +133,42 @@ it("restores cached ratings even in manual mode and only queues missing files", 
   expect(client.summarisePull.mock.calls.map((call) => call[3]?.path)).toEqual([
     "second",
   ]);
+});
+
+it("refreshes only the requested file and keeps its previous review until a replacement succeeds", async () => {
+  const client = api();
+  const cached = ["first", "second"].map((path) => ({
+    path,
+    fingerprint: path,
+    report,
+  }));
+  const reviews = createFileReviews(
+    client,
+    "repo",
+    1,
+    cached,
+    vi.fn(),
+    "chosen-model",
+  );
+  const displayed = await reviews.preview("first");
+  client.summarisePull.mockRejectedValueOnce(new Error("Model unavailable"));
+  await reviews.review("first", displayed);
+  expect(reviews.states.get("first")).toEqual({
+    kind: "error",
+    message: "Model unavailable",
+  });
+  expect(reviews.completed.get("first")).toEqual(cached[0]);
+
+  const updated = { ...report, level: "risky" } as const;
+  client.summarisePull.mockResolvedValueOnce(updated);
+  await reviews.review("first", displayed);
+  expect(client.getFileChange).toHaveBeenCalledOnce();
+  expect(
+    client.summarisePull.mock.calls.map((call) => [call[3], call[4]]),
+  ).toEqual(
+    Array(2).fill([{ path: "first", fingerprint: "first" }, "chosen-model"]),
+  );
+  expect(reviews.states.has("first")).toBe(false);
+  expect(reviews.completed.get("first")?.report).toEqual(updated);
+  expect(reviews.completed.get("second")).toEqual(cached[1]);
 });

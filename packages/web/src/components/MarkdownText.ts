@@ -35,7 +35,11 @@ function isFormatted(token: Token): boolean {
 }
 
 // Only create known elements; provider text never becomes HTML or a resource URL.
-function nodes(tokens: Token[], desktop: boolean): VNodeChild[] {
+function nodes(
+  tokens: Token[],
+  desktop: boolean,
+  reflow: boolean,
+): VNodeChild[] {
   const root: VNodeChild[] = [];
   const stack = [root];
   for (const token of tokens) {
@@ -69,13 +73,15 @@ function nodes(tokens: Token[], desktop: boolean): VNodeChild[] {
       }
       stack.push(children);
     } else if (token.type === "inline") {
-      for (const child of nodes(token.children ?? [], desktop))
+      for (const child of nodes(token.children ?? [], desktop, reflow))
         parent.push(child);
     } else if (token.type === "fence" || token.type === "code_block") {
       parent.push(h("pre", [h("code", token.content)]));
     } else if (token.type === "code_inline") {
       parent.push(h("code", token.content));
-    } else if (token.type === "softbreak" || token.type === "hardbreak") {
+    } else if (token.type === "softbreak") {
+      parent.push(reflow ? " " : h("br"));
+    } else if (token.type === "hardbreak") {
       parent.push(h("br"));
     } else if (token.type === "hr") {
       parent.push(h("hr"));
@@ -88,15 +94,15 @@ function nodes(tokens: Token[], desktop: boolean): VNodeChild[] {
 
 export default defineComponent({
   name: "MarkdownText",
-  props: { text: { type: String, required: true } },
+  props: { text: { type: String, required: true }, reflow: Boolean },
   setup(props) {
     return () => {
       const tokens = markdown.parse(props.text, {});
-      return tokens.some(isFormatted)
+      return props.reflow || tokens.some(isFormatted)
         ? h(
             "div",
             { class: "markdown-text markdown" },
-            nodes(tokens, Boolean(globalThis.window?.desktopApi)),
+            nodes(tokens, Boolean(globalThis.window?.desktopApi), props.reflow),
           )
         : h("p", { class: "markdown-text" }, props.text);
     };

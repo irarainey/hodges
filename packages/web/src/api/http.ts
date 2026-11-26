@@ -55,10 +55,14 @@ export class HttpApiClient implements ApiClient {
       })
     ).json();
   }
-  async listPullRequests(url: string, page: number): Promise<PullPage> {
+  async listPullRequests(
+    url: string,
+    page: number,
+    model?: string,
+  ): Promise<PullPage> {
     return (
       await this.request(
-        `repositories?${new URLSearchParams({ url, page: String(page) })}`,
+        `repositories?${new URLSearchParams({ url, page: String(page), ...(model && { model }) })}`,
         { cache: "no-store" },
       )
     ).json();
