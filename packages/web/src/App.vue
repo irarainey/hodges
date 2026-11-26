@@ -125,7 +125,7 @@ onMounted(() => {
     <span>Copilot account: <strong>{{ session.status?.mode === "github" ? (session.status.login ? `@${session.status.login}` : "Account unavailable") : session.status?.mode === "byok" ? "Not used (API key)" : "Not signed in" }}</strong></span>
   </footer>
   <ApplicationPreferences ref="preferences" :theme="theme" :set-theme="setTheme" :theme-notice="themeNotice" />
-  <dialog ref="about" class="about-dialog" aria-labelledby="about-title">
+  <dialog ref="about" class="compact-dialog" aria-labelledby="about-title">
     <header class="preferences-header"><h2 id="about-title">About {{ displayName }}</h2></header>
     <div class="about-details">
       <img src="/android-chrome-192x192.png" alt="" width="48" height="48">

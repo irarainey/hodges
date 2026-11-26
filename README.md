@@ -1,6 +1,8 @@
-# Hodges
+<p align="center">
+  <img src="images/logo-200.png" alt="Hodges, the code review warden">
+</p>
 
-![Hodges, the code review warden](images/logo-200.png)
+# Hodges
 
 Hodges is your code review warden, always on duty to help you understand a change before you wave it through.
 
@@ -84,6 +86,8 @@ Use one of the two run commands. To stop both the web and API dev servers, press
 **VS Code:** Open the repository root and install dependencies as above. In **Run and Debug**, select **Hodges: Desktop** or **Hodges: Website**, then press **F5**. Desktop builds the app and launches Electron with the main-process debugger. Website starts both dev servers and opens the Vue app in an Edge debugging session once Vite is ready. Stop the website's terminal launch with **Shift+F5** to stop its servers as well as the browser session.
 
 On first launch, choose **Setup** beneath the Hodges logo. Connect your model account, then enter an HTTPS repository URL and verify read access. Add another repository or select **Open Workspace**. Subsequent launches open the workspace directly: choose a repository on the left, then select a PR to see its description, commits and changed files alongside its author, branches and provider link.
+
+The repository picker shows the GitHub or Azure DevOps icon beside each repository. Use the trash button beside the picker, or beside an entry in **Setup → Saved repositories**, to remove its address and saved access from Hodges. This does not delete the remote repository. The provider icons are from Microsoft's [Codicons](https://github.com/microsoft/vscode-codicons), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 Opening a PR automatically summarises its title, description, commit messages and changed paths under **Hodges says…**. The PR overview explains the stated intent and suggests where to start reading; it does not inspect the code. Each file review uses the displayed diff to explain what changed and suggest a concrete check. **Low risk** means the evidence points to a contained change; **Risky** highlights a consequential change worth checking, not necessarily a bug. **Not rated** means Hodges needs more evidence and should say what is missing. Turn off **Automatically summarise PRs and files** in **Application preferences** (the toolbar in the browser, or the **File** menu on desktop) to use **Summarise PR** and **Summarise file** manually instead.
 

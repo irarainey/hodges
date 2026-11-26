@@ -21,6 +21,9 @@ export class IpcApiClient implements ApiClient {
   connectRepository(input: RepositoryInput) {
     return this.bridge.connectRepository(input);
   }
+  removeRepository(url: string) {
+    return this.bridge.removeRepository(url);
+  }
   listPullRequests(url: string, page: number, model?: string) {
     return this.bridge.listPullRequests(url, page, model);
   }

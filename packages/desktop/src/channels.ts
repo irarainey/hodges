@@ -1,6 +1,7 @@
 export const channels = {
   listReviewModels: "desktop:list-review-models",
   connectRepository: "desktop:connect-repository",
+  removeRepository: "desktop:remove-repository",
   listPullRequests: "desktop:list-pull-requests",
   getPullDetails: "desktop:get-pull-details",
   getFileChange: "desktop:get-file-change",

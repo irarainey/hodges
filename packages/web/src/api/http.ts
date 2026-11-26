@@ -55,6 +55,11 @@ export class HttpApiClient implements ApiClient {
       })
     ).json();
   }
+  async removeRepository(url: string): Promise<void> {
+    await this.request(`repositories?${new URLSearchParams({ url })}`, {
+      method: "DELETE",
+    });
+  }
   async listPullRequests(
     url: string,
     page: number,

@@ -110,6 +110,17 @@ export function createApp(
       session.listingModels = false;
     }
   });
+  app.delete("/api/repositories", (c) => {
+    try {
+      const { url } = parseRepository(c.req.query("url"));
+      sessions.get(getCookie(c, cookie))?.repositories.delete(url);
+      return c.body(null, 204);
+    } catch (error) {
+      if (error instanceof RepositoryError)
+        return c.json({ error: error.message }, 400);
+      throw error;
+    }
+  });
   app.on(["POST", "GET"], "/api/repositories", async (c) => {
     const session = sessions.get(getCookie(c, cookie));
     const credentials = await session?.read();
