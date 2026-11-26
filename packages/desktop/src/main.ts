@@ -416,7 +416,7 @@ async function openWindow() {
     resizable: true,
     movable: true,
     title: displayName,
-    icon: join(app.getAppPath(), "web", "web-app-manifest-512x512.png"),
+    icon: join(app.getAppPath(), "web", "android-chrome-512x512.png"),
     frame: false,
     webPreferences: {
       preload: join(app.getAppPath(), "preload.cjs"),

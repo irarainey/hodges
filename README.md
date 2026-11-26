@@ -1,5 +1,7 @@
 # Hodges
 
+![Hodges, the code review warden](images/logo-200.png)
+
 Hodges is your code review warden, always on duty to help you understand a change before you wave it through.
 
 **Know your patch.** The aim is to take a pull request (PR) from GitHub or Azure DevOps and explain, in plain English, what changed, what it touches and how risky it looks. When you have something worth saying, Hodges helps you say it. The decision stays with you.

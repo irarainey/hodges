@@ -29,7 +29,7 @@ function pack(win: Configuration["win"], appx: Configuration["appx"]) {
       },
       files: ["**/*", "!**/node_modules{,/**/*}"],
       npmRebuild: false,
-      win: { icon: "web/web-app-manifest-512x512.png", ...win },
+      win: { icon: "web/android-chrome-512x512.png", ...win },
       appx: { applicationId: displayName, displayName, ...appx },
       // Native SDK libraries and sidecars must stay on real filesystem paths.
       afterPack: ({ appOutDir }) =>

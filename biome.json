@@ -9,7 +9,6 @@
       "!**/release",
       "!**/out",
       "!**/node_modules",
-      "!packages/web/public/favicon.svg",
       "!bun.lock"
     ]
   },

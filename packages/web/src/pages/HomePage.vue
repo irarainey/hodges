@@ -3,7 +3,7 @@ import { displayName } from "@workspace/core/contracts";
 import { watchEffect } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import { Button } from "@/components/ui/button";
-import logo from "../../../../images/logo-small.png";
+import logo from "../../../../images/logo-512.png";
 import { useSession } from "../stores/session";
 import { useWorkspace } from "../stores/workspace";
 import PullWorkspace from "./PullWorkspace.vue";

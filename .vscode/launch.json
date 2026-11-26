@@ -2,7 +2,7 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Hodges: Desktop",
+      "name": "Desktop",
       "type": "node",
       "request": "launch",
       "preLaunchTask": "Hodges: Build desktop",
@@ -17,7 +17,7 @@
       "outFiles": ["${workspaceFolder}/packages/desktop/dist/runtime/main.mjs"]
     },
     {
-      "name": "Hodges: Website",
+      "name": "Website",
       "type": "node-terminal",
       "request": "launch",
       "cwd": "${workspaceFolder}",
