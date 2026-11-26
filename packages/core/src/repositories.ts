@@ -195,7 +195,7 @@ function checkGitHubAccess(response: Response, auth: RepositoryGrant["auth"]) {
   if (status === 401) {
     throw new RepositoryError(
       auth === "github"
-        ? "GitHub no longer accepts this sign-in (HTTP 401). Sign in again in Preferences → Linked Accounts, or use a separate repository token."
+        ? "GitHub no longer accepts this sign-in (HTTP 401). Sign in again in Preferences → Account connection, or use a separate repository token."
         : "GitHub rejected the repository token (HTTP 401). Check whether it was copied correctly, expired or revoked.",
     );
   }

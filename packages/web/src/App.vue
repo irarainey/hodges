@@ -8,7 +8,7 @@ import { version } from "../../desktop/package.json";
 import ApplicationPreferences from "./components/ApplicationPreferences.vue";
 import DesktopTitleBar from "./components/DesktopTitleBar.vue";
 import { usePreferences } from "./stores/preferences";
-import { useSession } from "./stores/session";
+import { providerNames, useSession } from "./stores/session";
 import { useWorkspace } from "./stores/workspace";
 
 const desktop = window.desktopApi;
@@ -17,6 +17,13 @@ const about = ref<HTMLDialogElement>();
 const session = useSession();
 const settings = usePreferences();
 const modelLabel = computed(() => settings.reviewModel ?? session.status?.model ?? (session.status?.mode === "github" ? session.reviewModel ?? "Copilot default" : "None"));
+const connectionLabel = computed(() => {
+  const status = session.status;
+  if (!status) return session.busy ? "Checking connection…" : "Connection unavailable";
+  if (status.mode === "github") return `GitHub: ${status.login ? `@${status.login}` : "username unavailable"}`;
+  if (status.mode === "byok") return `${status.provider ? providerNames[status.provider] : "Model provider"}: API key`;
+  return "Not connected";
+});
 const workspace = useWorkspace();
 const caption = computed(() => workspace.selectedPull?.title ? `${displayName} — ${workspace.selectedPull.title}` : displayName);
 watchEffect(() => { document.title = caption.value; });
@@ -134,7 +141,7 @@ onMounted(() => {
   </main>
   <footer class="status-bar">
     <span>Review model: <button type="button" class="status-model" aria-haspopup="dialog" :aria-label="`Change review model: ${modelLabel}`" title="Change review model" @click="preferences?.open('model')">{{ modelLabel }}</button></span>
-    <span>Copilot account: <strong>{{ session.status?.mode === "github" ? (session.status.login ? `@${session.status.login}` : "Account unavailable") : session.status?.mode === "byok" ? "Not used (API key)" : "Not signed in" }}</strong></span>
+    <span><span class="sr-only">Account connection: </span><strong>{{ connectionLabel }}</strong></span>
   </footer>
   <ApplicationPreferences ref="preferences" :theme="theme" :set-theme="setTheme" :theme-notice="themeNotice" />
   <dialog ref="about" class="compact-dialog" aria-labelledby="about-title">

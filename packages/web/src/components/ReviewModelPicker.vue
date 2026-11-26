@@ -23,7 +23,7 @@ watch([() => props.active, () => preferences.githubConnection], ([active, github
   </select>
   <Input v-else :id="id" v-model="model" maxlength="200" autocomplete="off" :placeholder="session.status?.model" :aria-describedby="`${id}-help`" />
   <p :id="`${id}-help`" class="muted">
-    <template v-if="session.status?.mode === 'byok'">Leave blank to use {{ session.status.model }} from your connection. </template>
+    <template v-if="session.status?.mode === 'byok'">Keep your connection’s default model or choose a different one for reviews. Leave blank to use {{ session.status.model }}. </template>
     <slot />
   </p>
   <p v-if="preferences.modelsLoading" role="status" class="muted">Loading available models…</p>

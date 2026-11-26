@@ -247,7 +247,7 @@ export function createApp(
     const session = sessions.get(getCookie(c, cookie));
     const credentials = await session?.read();
     if (!session || !credentials)
-      return c.json({ error: "Sign in to summarise a pull request." }, 401);
+      return c.json({ error: "Sign in to review a pull request." }, 401);
     if (
       session.testingConnection ||
       session.activeReviews >= reviewConcurrency ||
@@ -271,7 +271,7 @@ export function createApp(
         message:
           error instanceof ReviewFormatError
             ? error.message
-            : "Could not generate a summary and rating. Retry or check your account connection.",
+            : "Could not generate the review. Retry or check your account connection.",
         status: 502 as const,
       };
     }
@@ -403,7 +403,13 @@ export function createApp(
       credentials.mode === "byok" &&
       !options.byokUrls.includes(credentials.baseUrl)
     )
-      return c.text("Provider URL not enabled on this server", 400);
+      return c.json(
+        {
+          error:
+            "This server doesn’t allow that provider URL. Use an approved URL or ask your administrator to enable it.",
+        },
+        400,
+      );
     replaceSession(c, credentials);
     return c.body(null, 204);
   });

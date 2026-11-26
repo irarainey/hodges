@@ -97,7 +97,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
         >
         <RiskPill v-if="report" :level="report.level" />
         <small v-if="state?.kind === 'error'" class="muted">Review failed</small>
-        <small v-else-if="state?.kind === 'unavailable'" class="muted">No text diff</small>
+        <small v-else-if="state?.kind === 'unavailable'" class="muted">Diff unavailable</small>
         <Badge variant="secondary" :data-change="file.status">{{
           file.status
         }}</Badge>

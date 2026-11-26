@@ -70,7 +70,7 @@ export async function explainGitHub404(
       item.account.login.toLowerCase() === owner,
   );
   if (install === null)
-    return `${detail} This sign-in sees no installation of this app on ${owner}. In Setup, choose Install or Configure GitHub App and select ${owner} and this repository. If the owner must approve the installation, retry after approval.`;
+    return `${detail} This sign-in sees no installation of this app on ${owner}. In Setup, choose “Manage repository access on GitHub” and select ${owner} and this repository. If the owner must approve the installation, retry after approval.`;
   if (!install || !record(install.permissions))
     return `${detail} Could not verify the app installation on ${owner}. Open https://github.com/${label} with the same account and check the owner's installed app settings.`;
   if (typeof install.suspended_at === "string")

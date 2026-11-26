@@ -379,7 +379,7 @@ export function summariseSelection(
       typeof selection.fingerprint !== "string" ||
       !/^[0-9a-f]{64}$/.test(selection.fingerprint)
     )
-      throw new RepositoryError("Invalid file summary request.");
+      throw new RepositoryError("Invalid file review request.");
     const change = await readFileChange(
       grant,
       credentials,

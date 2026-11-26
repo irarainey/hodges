@@ -1,6 +1,7 @@
 import type { AnalysisEngine } from "@workspace/core/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as constants from "../../core/src/constants";
+import { HttpApiClient } from "../../web/src/api/http";
 import { createApp } from "./app";
 
 const engine: Pick<
@@ -195,19 +196,20 @@ describe("session boundaries", () => {
         })
       ).status,
     ).toBe(403);
-    expect(
-      (
-        await api.request("/api/auth", {
-          ...login,
-          body: JSON.stringify({
-            mode: "byok",
-            provider: "openai",
-            baseUrl: "http://localhost:1234",
-            model: "test",
-            apiKey: "fake",
-          }),
-        })
-      ).status,
-    ).toBe(400);
+    const client = new HttpApiClient(async (path, init) =>
+      api.request(String(path), init),
+    );
+    await expect(
+      client.signIn({
+        mode: "byok",
+        provider: "openai",
+        baseUrl: "http://localhost:1234",
+        model: "test",
+        apiKey: "fake",
+      }),
+    ).rejects.toMatchObject({
+      status: 400,
+      message: expect.stringContaining("ask your administrator to enable it"),
+    });
   });
 });

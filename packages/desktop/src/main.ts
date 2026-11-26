@@ -357,7 +357,7 @@ function installApi() {
   );
   handleRepository(
     channels.summarisePull,
-    "Could not generate a summary and rating. Retry or check your account connection.",
+    "Could not generate the review. Retry or check your account connection.",
     async (input, event) => {
       if (
         !input ||
@@ -367,7 +367,7 @@ function installApi() {
         typeof input.id !== "string" ||
         !/^[a-f0-9-]{36}$/.test(input.id)
       )
-        throw new RepositoryError("Invalid summary request.");
+        throw new RepositoryError("Invalid review request.");
       if (
         connectionTest ||
         activeReviews.size >= reviewConcurrency ||

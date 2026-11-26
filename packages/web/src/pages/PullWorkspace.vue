@@ -460,7 +460,7 @@ watch([details, () => preferences.autoSummarise, refreshSynthesis], ([data, enab
           <p class="eyebrow">Review workspace</p>
           <h2>Select a pull request</h2>
           <p>
-            Choose a review from the queue to explore its description, commits
+            Choose a pull request from the queue to explore its description, commits
             and changed files.
           </p>
         </div>

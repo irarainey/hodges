@@ -3,6 +3,12 @@ import { defineStore } from "pinia";
 import { onScopeDispose, ref } from "vue";
 import { useApiClient } from "../api/injection";
 
+export const providerNames = {
+  openai: "OpenAI",
+  anthropic: "Anthropic",
+  azure: "Azure",
+} satisfies Record<NonNullable<AuthStatus["provider"]>, string>;
+
 export const useSession = defineStore("session", () => {
   const api = useApiClient();
   const status = ref<AuthStatus | null>(null);

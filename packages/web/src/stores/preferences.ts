@@ -180,9 +180,9 @@ export const usePreferences = defineStore("preferences", () => {
     autoSummarise.value = value === null || value === "true";
     if (value !== null && value !== "true" && value !== "false")
       error.value =
-        "The saved summary preference is invalid. Choose a new setting.";
+        "The saved automatic review setting is invalid. Choose a new setting.";
   } catch {
-    error.value = "Couldn't read preferences. Automatic summaries are off.";
+    error.value = "Couldn't read preferences. Automatic reviews are off.";
   }
 
   function setAutoSummarise(enabled: boolean) {

@@ -5,7 +5,7 @@ import { ref, useId, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useSession } from "../stores/session";
+import { providerNames, useSession } from "../stores/session";
 
 defineProps<{ embedded?: boolean }>();
 const id = useId();
@@ -76,24 +76,21 @@ async function submit() {
   </p>
   <form v-if="session.status?.mode === 'signed-out'" @submit.prevent="submit">
     <fieldset v-if="!session.githubPending" class="form-card" :disabled="session.busy">
-      <legend class="sr-only">Sign-in method</legend>
+      <legend class="sr-only">Connection method</legend>
       <div class="choice-group">
         <label class="choice choice-panel"
           ><input v-model="mode" type="radio" name="mode" value="github"> Sign
-          In with GitHub</label
+          in with GitHub</label
         >
         <label class="choice choice-panel"
-          ><input v-model="mode" type="radio" name="mode" value="byok"> Bring
-          Your Own Key</label
+          ><input v-model="mode" type="radio" name="mode" value="byok"> Use an API key</label
         >
       </div>
       <template v-if="mode === 'byok'">
         <label
           >Provider
           <select class="select-control" v-model="provider">
-            <option value="openai">OpenAI</option>
-            <option value="anthropic">Anthropic</option>
-            <option value="azure">Azure</option>
+            <option v-for="(name, value) in providerNames" :key="value" :value="value">{{ name }}</option>
           </select>
         </label>
         <label :for="`${id}-url`"
@@ -107,7 +104,7 @@ async function submit() {
           /></label
         >
         <label :for="`${id}-model`"
-          >Model <Input :id="`${id}-model`" v-model.trim="model" required /></label
+          >Default model or deployment ID <Input :id="`${id}-model`" v-model.trim="model" required /></label
         >
         <label :for="`${id}-key`"
           >API key
@@ -120,7 +117,7 @@ async function submit() {
           /></label
         >
       </template>
-      <Button type="submit">Sign in <ArrowRight /></Button>
+      <Button type="submit">{{ mode === "byok" ? "Connect provider" : "Sign in" }} <ArrowRight /></Button>
     </fieldset>
     <div v-if="session.githubPending" class="form-card">
       <template v-if="session.githubCode">

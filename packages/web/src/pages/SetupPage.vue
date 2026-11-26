@@ -174,8 +174,8 @@ async function connect() {
           <aside v-if="!separateToken" class="guide">
             <strong>Using your GitHub sign-in</strong>
             <p>
-              Already installed Hodges? Enter the repository URL below.
-              Otherwise, select the owner and repositories on GitHub, then
+              Does the Hodges GitHub App already have access to this repository?
+              If so, enter its URL below. Otherwise, grant access on GitHub, then
               return here. An organisation owner may need to approve access.
             </p>
             <a
@@ -183,7 +183,7 @@ async function connect() {
               :href="session.status.githubInstallationUrl"
               target="_blank"
               rel="noopener noreferrer"
-              >Install or configure GitHub App <ExternalLink /></a
+              >Manage repository access on GitHub <ExternalLink /></a
             >
             <p v-else role="alert">
               The installation link is not configured. The host operator must

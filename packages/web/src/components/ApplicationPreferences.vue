@@ -91,7 +91,7 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
         <TabsList class="preferences-tabs" aria-label="Preferences sections">
           <TabsTrigger value="general">General</TabsTrigger>
           <TabsTrigger value="model">Model</TabsTrigger>
-          <TabsTrigger value="accounts">Linked Accounts</TabsTrigger>
+          <TabsTrigger value="accounts">Account connection</TabsTrigger>
         </TabsList>
         <TabsContent value="general" class="preferences-panel">
           <fieldset>
@@ -105,9 +105,9 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
           <h3 class="eyebrow">Automatic reviews</h3>
           <label class="choice">
             <input v-model="draftAuto" type="checkbox" aria-describedby="summary-preference-help">
-            Automatically summarise PRs and files
+            Automatically review PRs and files
           </label>
-          <p id="summary-preference-help" class="muted">Review the PR and its changed files when you open it. Turn this off to request each summary manually.</p>
+          <p id="summary-preference-help" class="muted">Review the PR and its changed files when you open it. Turn this off to start reviews manually.</p>
           <p v-if="preferences.error" class="notice" role="alert">{{ preferences.error }}</p>
           <label for="review-length">Review length</label>
           <select id="review-length" v-model="draftLength" class="select-control" aria-describedby="review-length-help">
@@ -125,7 +125,7 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
         <TabsContent as="form" value="model" class="preferences-panel" @submit.prevent="save">
           <h3 class="eyebrow">Review model</h3>
           <ReviewModelPicker v-if="signedIn" id="review-model" v-model="draftModel" :active="showing && tab === 'model'">
-            Reviews are cached separately for each model. With automatic summaries on, saving a new model reviews the open PR with it.
+            Reviews are cached separately for each model. With automatic reviews on, saving a new model reviews the open PR with it.
           </ReviewModelPicker>
           <p v-else class="muted">Sign in to choose a review model.</p>
         </TabsContent>

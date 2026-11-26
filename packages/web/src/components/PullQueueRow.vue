@@ -12,8 +12,8 @@ import RiskPill from "./RiskPill.vue";
 const props = defineProps<{ pr: PullSummary; selected: boolean; state?: PullReviewState; fileActivity?: FileActivity; change?: string; refreshing: boolean; refreshDisabled: boolean }>();
 const emit = defineEmits<{ open: []; refresh: []; review: []; cancel: [] }>();
 const activity = computed(() => props.fileActivity === "running" ? "files" : props.state?.phase ?? props.fileActivity);
-const action = computed(() => props.state?.phase ? "Cancel review" : props.state?.level ? "Regenerate Review" : "Review");
-const actionLabel = computed(() => `${action.value}${action.value === "Review" ? "" : " of"} PR #${props.pr.number}`);
+const action = computed(() => props.state?.phase ? "Cancel review" : props.state?.error ? "Retry review" : props.state?.level ? "Regenerate Review" : "Review PR");
+const actionLabel = computed(() => `${action.value}${action.value === "Review PR" ? "" : " of PR"} #${props.pr.number}`);
 </script>
 
 <template>
