@@ -1,0 +1,17 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
+  "html": { "experimentalFullSupportEnabled": true },
+  "files": {
+    "includes": [
+      "**",
+      "!**/dist",
+      "!**/release",
+      "!**/out",
+      "!**/node_modules",
+      "!packages/web/public/favicon.svg",
+      "!bun.lock"
+    ]
+  },
+  "formatter": { "enabled": true, "indentStyle": "space" },
+  "linter": { "enabled": true }
+}

@@ -1,0 +1,71 @@
+type Outcome = "continue" | "done";
+
+function dispatch(
+  event: string,
+  data: string[],
+  onText: (text: string) => void,
+): Outcome {
+  if (!data.length || !["text", "done", "error"].includes(event))
+    return "continue";
+  const payload: unknown = JSON.parse(data.join("\n"));
+  if (event === "done" && payload === null) return "done";
+  if (typeof payload !== "string" || event === "done") {
+    throw new Error("Invalid connection event.");
+  }
+  if (event === "error") throw new Error(payload);
+  onText(payload);
+  return "continue";
+}
+
+export async function readConnectionStream(
+  body: ReadableStream<Uint8Array>,
+  onText: (text: string) => void,
+): Promise<void> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let pending = "";
+  let skipLF = false;
+  let event = "";
+  let data: string[] = [];
+
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      const decoded = decoder.decode(chunk.value, { stream: !chunk.done });
+      let offset = 0;
+      for (let i = 0; i < decoded.length; i++) {
+        const char = decoded[i];
+        if (skipLF) {
+          skipLF = false;
+          if (char === "\n") {
+            offset = i + 1;
+            continue;
+          }
+        }
+        if (char !== "\n" && char !== "\r") continue;
+        const line = pending + decoded.slice(offset, i);
+        pending = "";
+        offset = i + 1;
+        skipLF = char === "\r";
+        if (!line) {
+          if (dispatch(event, data, onText) === "done") return;
+          event = "";
+          data = [];
+          continue;
+        }
+        const split = line.indexOf(":");
+        const field = split === -1 ? line : line.slice(0, split);
+        const value =
+          split === -1 ? "" : line.slice(split + 1).replace(/^ /, "");
+        if (field === "event") event = value;
+        if (field === "data") data.push(value);
+      }
+      pending += decoded.slice(offset);
+      if (chunk.done)
+        throw new Error("Connection stream ended before completion.");
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}

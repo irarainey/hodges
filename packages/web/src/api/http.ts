@@ -1,0 +1,64 @@
+import type {
+  ApiClient,
+  AuthStatus,
+  Credentials,
+  GitHubChallenge,
+} from "@workspace/core/contracts";
+import { readConnectionStream } from "./stream";
+
+export class HttpApiClient implements ApiClient {
+  constructor(private readonly transport: typeof fetch = fetch) {}
+
+  private async request(path: string, init?: RequestInit): Promise<Response> {
+    const response = await this.transport.call(
+      globalThis,
+      `/api/${path}`,
+      init,
+    );
+    if (!response.ok) {
+      if (response.headers.get("Content-Type")?.includes("application/json")) {
+        const detail = await response.json();
+        if (typeof detail?.error === "string") throw new Error(detail.error);
+      }
+      throw new Error(`Request failed (HTTP ${response.status}).`);
+    }
+    return response;
+  }
+
+  async status(): Promise<AuthStatus> {
+    return (await this.request("auth", { cache: "no-store" })).json();
+  }
+
+  async startGitHubSignIn(): Promise<GitHubChallenge> {
+    return (await this.request("auth/github/start", { method: "POST" })).json();
+  }
+
+  async checkGitHubSignIn(): Promise<boolean> {
+    return (await this.request("auth/github/check", { method: "POST" })).json();
+  }
+
+  async signIn(credentials: Credentials): Promise<void> {
+    await this.request("auth", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(credentials),
+    });
+  }
+
+  async signOut(): Promise<void> {
+    await this.request("auth", { method: "DELETE" });
+  }
+
+  async testConnection(
+    onText: (text: string) => void,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const response = await this.request("connection", {
+      method: "POST",
+      headers: { Accept: "text/event-stream" },
+      signal,
+    });
+    if (!response.body) throw new Error("Connection stream missing.");
+    await readConnectionStream(response.body, onText);
+  }
+}

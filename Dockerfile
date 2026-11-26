@@ -1,0 +1,21 @@
+FROM oven/bun:1.4.5 AS bun
+FROM node:24-bookworm-slim AS base
+COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
+WORKDIR /app
+
+FROM base AS web
+COPY . .
+RUN bun install --frozen-lockfile --filter @workspace/web && bun run --cwd packages/web build
+
+FROM base AS hosted
+COPY package.json bun.lock app.config.json ./
+COPY packages/core packages/core
+COPY packages/server packages/server
+COPY packages/web/package.json packages/web/package.json
+COPY packages/desktop/package.json packages/desktop/package.json
+RUN bun install --frozen-lockfile --production --filter @workspace/server
+COPY --from=web /app/packages/web/dist packages/web/dist
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000
+USER node
+EXPOSE 3000
+CMD ["bun", "run", "start"]
