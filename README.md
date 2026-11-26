@@ -1,8 +1,8 @@
 # Hodges
 
-**Know your patch.**
+Hodges is your code review warden, always on duty to help you understand a change before you wave it through.
 
-Hodges is for understanding code changes before you wave them through. The aim is to take a pull request (PR) from GitHub or Azure DevOps and explain, in plain English, what changed, what it touches and how risky it looks. When you have something worth saying, Hodges helps you say it. The decision stays with you.
+**Know your patch.** The aim is to take a pull request (PR) from GitHub or Azure DevOps and explain, in plain English, what changed, what it touches and how risky it looks. When you have something worth saying, Hodges helps you say it. The decision stays with you.
 
 > **Status: early scaffold.** You can sign in and stream a Copilot connection test against a demonstration diff. The GitHub and Azure DevOps PR providers are stubs. Live PR queues, diff explanations, risk ratings and posting comments are the plan, not features you can use today.
 
