@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import {
   createCipheriv,
   createDecipheriv,
@@ -5,13 +6,16 @@ import {
   randomBytes,
 } from "node:crypto";
 import {
+  closeSync,
   existsSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readFileSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { Credentials } from "@workspace/core/contracts";
 import type { DeviceCredentials } from "@workspace/core/github-login";
 import type { RepositoryGrant } from "@workspace/core/repositories";
@@ -27,15 +31,48 @@ export interface SavedSession {
   expires: number;
 }
 
+// Read the raw DACL: an absent DACL grants everyone access, and inherited
+// or inherit-only grants can expose a newly created key even on first start.
+const inspectWindowsAcl = `
+$ErrorActionPreference = 'Stop'
+$trusted = @([Security.Principal.WindowsIdentity]::GetCurrent().User.Value, 'S-1-5-18', 'S-1-5-32-544')
+$path = $env:HODGES_ACL_PATH
+$acl = if ([IO.Directory]::Exists($path)) { [IO.Directory]::GetAccessControl($path) } else { [IO.File]::GetAccessControl($path) }
+$raw = [Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(), 0)
+if ($raw.Owner.Value -notin $trusted -or $null -eq $raw.DiscretionaryAcl) { exit 1 }
+foreach ($ace in $raw.DiscretionaryAcl) {
+  if ($ace.AceType -eq 'AccessDenied') { continue }
+  if ($ace.AceType -ne 'AccessAllowed' -or $ace.SecurityIdentifier.Value -notin $trusted) { exit 1 }
+}
+[Console]::Write('private')
+`;
+
+function privateWindowsAcl(path: string) {
+  const root = process.env.SystemRoot;
+  if (!root) return false;
+  const result = spawnSync(
+    join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+    ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", inspectWindowsAcl],
+    {
+      env: { ...process.env, HODGES_ACL_PATH: resolve(path) },
+      encoding: "utf8",
+      timeout: 10_000,
+      windowsHide: true,
+    },
+  );
+  return result.status === 0 && result.stdout === "private";
+}
+
 function checkPrivate(path: string, directory: boolean) {
   const stat = lstatSync(path);
   if (
     !(directory ? stat.isDirectory() : stat.isFile()) ||
-    (process.platform !== "win32" &&
-      ((stat.mode & 0o077) !== 0 || stat.uid !== process.getuid?.()))
+    (process.platform === "win32"
+      ? !privateWindowsAcl(path)
+      : (stat.mode & 0o077) !== 0 || stat.uid !== process.getuid?.())
   )
     throw new Error(
-      "Hosted session storage must be private to the server account.",
+      `Cannot verify private hosted storage permissions for ${path}. Restrict access to the server account${process.platform === "win32" ? ", SYSTEM and local Administrators" : ""}.`,
     );
 }
 
@@ -50,9 +87,19 @@ export class SessionStorage {
     if (!existsSync(keyfile)) {
       if (existsSync(database))
         throw new Error("Restore the hosted session key before starting.");
-      writeFileSync(keyfile, randomBytes(32), { mode: 0o600, flag: "wx" });
-    }
-    checkPrivate(keyfile, false);
+      const fd = openSync(keyfile, "wx", 0o600);
+      try {
+        try {
+          checkPrivate(keyfile, false);
+          writeFileSync(fd, randomBytes(32));
+        } finally {
+          closeSync(fd);
+        }
+      } catch (error) {
+        unlinkSync(keyfile);
+        throw error;
+      }
+    } else checkPrivate(keyfile, false);
     this.key = readFileSync(keyfile);
     if (this.key.length !== 32)
       throw new Error("Invalid hosted session encryption key.");

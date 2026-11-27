@@ -1,5 +1,13 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
@@ -64,6 +72,33 @@ function expectNoPrivateRows(path: string) {
     db.close();
   }
 }
+
+it.runIf(process.platform === "win32").each(["directory", "key"] as const)(
+  "refuses to open hosted storage with a public Windows %s ACL",
+  (location) => {
+    const root = mkdtempSync(join(process.cwd(), ".hodges-server-test-"));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const directory = join(root, "hosted [test]");
+    const key = join(directory, "session.key");
+    const windows = process.env.SystemRoot;
+    if (!windows) throw new Error("Missing Windows system directory.");
+    const icacls = join(windows, "System32", "icacls.exe");
+    if (location === "directory") {
+      // The storage directory will inherit this grant from its parent.
+      execFileSync(icacls, [root, "/grant", "*S-1-1-0:(OI)(CI)(R)"]);
+    } else {
+      mkdirSync(directory);
+      writeFileSync(key, Buffer.alloc(32));
+      execFileSync(icacls, [key, "/grant", "*S-1-1-0:(R)"]);
+    }
+    expect(() => Sessions.open(directory)).toThrow(
+      `Cannot verify private hosted storage permissions for ${location === "key" ? key : directory}.`,
+    );
+    expect(existsSync(join(directory, "hodges.sqlite"))).toBe(false);
+    if (location === "directory") expect(existsSync(key)).toBe(false);
+    else expect(readFileSync(key)).toEqual(Buffer.alloc(32));
+  },
+);
 
 it("restores browser-scoped preferences across restart and sign-out without restoring repository authority", async () => {
   const f = fixture();
