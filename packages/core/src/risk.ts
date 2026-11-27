@@ -56,18 +56,19 @@ export function fileReviewProfile(path: string): FileReviewProfile {
       name,
     ) ||
     /(?:^|\/)(?:requirements|constraints)\/[^/]+\.txt$/u.test(normalized) ||
+    /^\.[\w.-]*ignore$/u.test(name) ||
+    name.endsWith(".dockerignore") ||
+    /\.config\.(?:js|ts)$/u.test(name) ||
     /\.(?:json[5c]?|ya?ml|toml|ini|cfg|conf|config|properties|xml|plist|lock|hcl|tf|tfvars|env|csproj|fsproj|vbproj)$/u.test(
       name,
     ) ||
-    /^(?:\.env(?:\..+)?|\.editorconfig|\.gitattributes|\.gitmodules|\.gitconfig|\.npmrc|\.yarnrc|\.nvmrc|\.tool-versions|\.babelrc|\.eslintrc|\.prettierrc|go\.mod|go\.sum)$/u.test(
+    /^(?:\.env(?:\..+)?|\.editorconfig|\.gitattributes|\.gitmodules|\.gitconfig|\.npmrc|\.yarnrc|\.nvmrc|\.python-version|\.tool-versions|\.babelrc|\.eslintrc|\.prettierrc|go\.mod|go\.sum)$/u.test(
       name,
     )
   )
     return "configuration";
   if (
     /\.(?:md|markdown|mdown|mkd|rst|adoc|asciidoc|txt|text)$/u.test(name) ||
-    /^\.[\w.-]*ignore$/u.test(name) ||
-    name.endsWith(".dockerignore") ||
     /^(?:readme|changelog|changes|contributing|license|licence|copying|notice|authors|news|install|security|code_of_conduct)$/u.test(
       name,
     )

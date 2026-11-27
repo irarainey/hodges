@@ -371,8 +371,8 @@ it("selects the profile before sampling, including unavailable files and an inco
 it.each(["commit", "whole PR"] as const)(
   "uses the configuration rubric for a settings-only %s, and the combined rubric when guidance accompanies it",
   async (scope) => {
-    const settings = { ...missing, path: "deploy.yml" };
-    const guide = { ...missing, path: ".dockerignore" };
+    const settings = { ...missing, path: ".dockerignore" };
+    const guide = { ...missing, path: "deploy.md" };
     for (const [changes, expected] of [
       [[settings], "configuration"],
       [[settings, guide], "mixed"],

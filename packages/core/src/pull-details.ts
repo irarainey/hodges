@@ -611,23 +611,49 @@ export class PreparedPulls {
   }
 }
 
-function pullCommits(ctx: PullContext) {
-  if (ctx.github)
-    return pages(ctx, "/commits", (row) => ({
-      id: text(row.sha),
-      message: text(object(row.commit).message),
-    }));
-  return collect(async (cursor) => {
-    const { data, headers } = await ctx.read("/commits", {
-      $top: "100",
-      ...(cursor && { continuationToken: cursor }),
-    });
-    const items = list(object(data).value).map((value) => {
-      const row = object(value);
-      return { id: text(row.commitId), message: text(row.comment) };
-    });
-    return { items, next: headers.get("x-ms-continuationtoken") || null };
-  });
+async function pullCommits(
+  ctx: PullContext,
+): Promise<DetailList<CommitSummary>> {
+  function summary(
+    id: unknown,
+    message: unknown,
+    commit: Record<string, unknown>,
+  ) {
+    let time = -Infinity;
+    for (const actor of [commit.committer, commit.author]) {
+      if (!isRecord(actor) || typeof actor.date !== "string") continue;
+      const parsed = Date.parse(actor.date);
+      if (Number.isFinite(parsed)) {
+        time = parsed;
+        break;
+      }
+    }
+    return { id: text(id), message: text(message), time };
+  }
+  const { items, truncated } = ctx.github
+    ? await pages(ctx, "/commits", (row) => {
+        const commit = object(row.commit);
+        return summary(row.sha, commit.message, commit);
+      })
+    : await collect(async (cursor) => {
+        const { data, headers } = await ctx.read("/commits", {
+          $top: "100",
+          ...(cursor && { continuationToken: cursor }),
+        });
+        const items = list(object(data).value).map((value) => {
+          const row = object(value);
+          return summary(row.commitId, row.comment, row);
+        });
+        return { items, next: headers.get("x-ms-continuationtoken") || null };
+      });
+  // GitHub lists PR commits oldest first. Break ties (including missing
+  // dates) in newest-first provider order, after collecting every page.
+  if (ctx.github) items.reverse();
+  items.sort((a, b) => (a.time === b.time ? 0 : b.time - a.time));
+  return {
+    items: items.map(({ id, message }) => ({ id, message })),
+    truncated,
+  };
 }
 
 export async function readCommitSnapshot(
@@ -790,7 +816,7 @@ async function loadSnapshot(
   // witness for their mutable PR commits endpoint.
   const binding =
     cache && (github || source.iteration) && sourceStamp(ctx, source);
-  const cacheKind = "pr-details-v2";
+  const cacheKind = "pr-details-v3";
   const key = String(number);
   if (binding) {
     const hit = cache?.get<{ binding: string; details: PullDetails }>(

@@ -184,14 +184,14 @@ it("groups by review profile in reading order without losing files or showing em
   ].map((path) => ({ path, status: "modified" }));
   expect(groupChangedFiles(files)).toEqual([
     { label: "Code", files: [files[2], files[5]] },
-    { label: "Configuration", files: [files[1], files[4]] },
-    { label: "Documentation", files: [files[0], files[3]] },
+    { label: "Configuration", files: [files[0], files[1], files[4]] },
+    { label: "Documentation", files: [files[3]] },
     { label: "Images", files: [files[6]] },
     { label: "Data", files: [files[7]] },
     { label: "PDFs", files: [files[8]] },
   ]);
   expect(groupChangedFiles([files[0]])).toEqual([
-    { label: "Documentation", files: [files[0]] },
+    { label: "Configuration", files: [files[0]] },
   ]);
 });
 
