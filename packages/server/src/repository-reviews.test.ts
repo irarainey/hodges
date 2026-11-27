@@ -151,7 +151,6 @@ it("restores reviews for this session and head and reuses only verified files on
     level: "ok",
     summary: "Updated the guide.\n\nThe heading now names the action.",
     scores: {
-      accuracy: unknown,
       safety: unknown,
       completeness: unknown,
       clarity: { score: 0, reason: "The heading is readable." },

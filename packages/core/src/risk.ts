@@ -8,10 +8,9 @@ export const scorecards = {
     performance: { label: "Performance and resources", weight: 15 },
   },
   document: {
-    accuracy: { label: "Accuracy", weight: 35 },
-    safety: { label: "Safety of guidance", weight: 30 },
-    completeness: { label: "Completeness", weight: 25 },
-    clarity: { label: "Clarity", weight: 10 },
+    safety: { label: "Safety of guidance", weight: 40 },
+    completeness: { label: "Completeness and consistency", weight: 35 },
+    clarity: { label: "Clarity", weight: 25 },
   },
   configuration: {
     validity: { label: "Validity and effective settings", weight: 30 },
@@ -81,7 +80,7 @@ export type RiskScores = ScoresByProfile[ReviewProfile];
 
 function profileFromKeys(card: Record<string, unknown>): ReviewProfile {
   if ("correctness" in card) return "code";
-  if ("accuracy" in card) return "document";
+  if ("clarity" in card) return "document";
   if ("validity" in card) return "configuration";
   return "mixed";
 }

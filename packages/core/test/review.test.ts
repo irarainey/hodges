@@ -344,6 +344,7 @@ describe("drafting and review authority", () => {
     const budget = reviewBudget("file");
     const { instruction } = reviewPrompt("file", budget, "document");
     expect(instruction).toContain("Safety of guidance");
+    expect(instruction).not.toContain('"accuracy"');
     expect(instruction).not.toContain('"performance"');
     const scores = Object.fromEntries(
       Object.keys(scorecards.document).map((key) => [
@@ -370,25 +371,26 @@ describe("drafting and review authority", () => {
     const patch = "@@ -1 +0,0 @@\n-Back up the data first.";
     const result = parseFileReport(json, budget, patch, "document");
     expect(result.level).toBe("risky");
-    expect(riskQualifier(result)).toBe("1 of 4 areas scored");
+    expect(riskQualifier(result)).toBe("1 of 3 areas scored");
     expect(scorecardAreas(result.scores).map((area) => area.label)).toEqual(
       Object.values(scorecards.document).map(({ label }) => label),
     );
     expect(() => parseFileReport(json, budget, patch, "code")).toThrow(
       ReviewFormatError,
     );
-    expect(() =>
-      parseFileReport(
-        JSON.stringify({
-          summary: "Edit.\n\nOnly the guide changes.",
-          findings: [],
-          scores: fixtureScores(0),
-        }),
-        budget,
-        patch,
-        "document",
-      ),
-    ).toThrow(ReviewFormatError);
+    for (const wrongScores of [fixtureScores(0), { ...scores, accuracy: 0 }])
+      expect(() =>
+        parseFileReport(
+          JSON.stringify({
+            summary: "Edit.\n\nOnly the guide changes.",
+            findings: [],
+            scores: wrongScores,
+          }),
+          budget,
+          patch,
+          "document",
+        ),
+      ).toThrow(ReviewFormatError);
   });
   it("reviews configuration against its consumer and anchors serious findings to settings", () => {
     const budget = reviewBudget("file");
@@ -446,13 +448,12 @@ describe("drafting and review authority", () => {
       overallRisk({ ...settings, exposure: low, operations: medium }),
     ).toBe("low");
     const guide = {
-      accuracy: medium,
       safety: unknown,
-      completeness: unknown,
+      completeness: medium,
       clarity: low,
     };
     expect(overallRisk(guide)).toBe("medium");
-    expect(overallRisk({ ...guide, accuracy: low, clarity: medium })).toBe(
+    expect(overallRisk({ ...guide, completeness: low, clarity: medium })).toBe(
       "low",
     );
   });

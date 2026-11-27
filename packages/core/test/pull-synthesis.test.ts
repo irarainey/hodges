@@ -300,11 +300,10 @@ it("selects the profile before sampling, including unavailable files and an inco
     review: {
       ...writer.review,
       scores: {
-        accuracy: {
+        completeness: {
           score: 3 as const,
-          reason: "The guide names a retired command.",
+          reason: "The guide sends readers to a setup step it removes.",
         },
-        completeness: { score: null, reason: "No setup steps shown." },
         clarity: { score: 0 as const, reason: "Clear instructions." },
         safety: { score: 0 as const, reason: "Read-only command." },
       },
@@ -315,7 +314,7 @@ it("selects the profile before sampling, including unavailable files and an inco
   expect(evidence.profile).toBe("document");
   expect(evidence.changes[0]).toMatchObject({
     severity: "risky",
-    findings: [{ area: "accuracy", score: 3 }],
+    findings: [{ area: "completeness", score: 3 }],
   });
   const missingDocs = Array.from({ length: 1000 }, (_, i) => ({
     ...missing,

@@ -13,7 +13,6 @@ const model = "smoke-model";
 const reviewModel = "smoke-review-model";
 const chunks: string[] = [];
 const scores = {
-  accuracy: { score: 0, reason: "The revised greeting matches the example." },
   clarity: { score: 0, reason: "The greeting now identifies the guide." },
   completeness: { score: 0, reason: "No steps are removed." },
   safety: { score: 0, reason: "The greeting asks for no action." },

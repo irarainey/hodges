@@ -239,7 +239,7 @@ describe("review stream payloads", () => {
     [
       "finding outside the scorecard",
       "done",
-      { ...file, findings: [{ ...finding, area: "accuracy" }] },
+      { ...file, findings: [{ ...finding, area: "clarity" }] },
       true,
     ],
     [
