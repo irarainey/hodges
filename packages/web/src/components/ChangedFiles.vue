@@ -24,7 +24,7 @@ const props = defineProps<{
   preparing?: boolean;
   revision?: string;
 }>();
-defineEmits<{ cancelPr: [] }>();
+defineEmits<{ cancelPr: []; chat: [id: string] }>();
 const prefs = usePreferences();
 const selected = defineModel<string>("selected");
 const retry = ref(0);
@@ -174,6 +174,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
             :busy="state?.kind === 'queued' || state?.kind === 'running'"
             :waiting="state?.kind === 'queued'"
             :cancel-label="hostState ? 'Cancel PR review' : 'Cancel'"
+            @chat="$emit('chat', $event)"
             @summarise="reviews.review(file.path, change)" @cancel="hostState ? $emit('cancelPr') : reviews.cancel(file.path)" />
           <details v-if="report?.findings.length && (change || error) && !displayedReport" class="px-3 pb-3">
             <summary>Notes from the previous diff</summary>

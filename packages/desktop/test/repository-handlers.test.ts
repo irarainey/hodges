@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setImmediate } from "node:timers/promises";
-import { reviewConcurrency } from "@workspace/core/contracts";
+import {
+  type ReviewedPullDetails,
+  reviewConcurrency,
+} from "@workspace/core/contracts";
 import { SessionReviewSlots } from "@workspace/core/review-scheduler";
 import { SqliteStore } from "@workspace/core/sqlite-store";
 import { expect, it, onTestFinished, vi } from "vitest";
@@ -15,7 +17,7 @@ import {
 } from "../src/repository-handlers";
 
 it("restores desktop reviews across restarts and identifies previous results after the head changes", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "hodges-desktop-"));
+  const directory = mkdtempSync(join(process.cwd(), ".hodges-desktop-test-"));
   const path = join(directory, "hodges.sqlite");
   let db = new SqliteStore(path);
   const url = "https://github.com/example/repo";
@@ -65,7 +67,8 @@ it("restores desktop reviews across restarts and identifies previous results aft
     db.close();
     rmSync(directory, { recursive: true, force: true });
   });
-  function host() {
+  const answerReview = vi.fn(async () => "Only its name changed.");
+  function host(withChat = false) {
     const handlers = new Map<
       string,
       Parameters<RegisterRepositoryHandler>[2]
@@ -78,12 +81,12 @@ it("restores desktop reviews across restarts and identifies previous results aft
         removeRepository: vi.fn(),
         saveRepository: vi.fn(),
       },
-      engine,
+      withChat ? { ...engine, answerReview } : engine,
       { activeReviews: new Map() },
       db.scope("desktop"),
       db.scope("desktop-preferences"),
     );
-    return (channel: string, input: object) => {
+    return (channel: string, input: unknown) => {
       const handler = handlers.get(channel);
       expect.assert(handler);
       return handler(input, vi.fn());
@@ -157,6 +160,33 @@ it("restores desktop reviews across restarts and identifies previous results aft
   expect(updated).not.toHaveProperty("cached.commits");
   expect(engine.summariseFile).toHaveBeenCalledTimes(1);
   expect(engine.summarisePull).toHaveBeenCalledTimes(3);
+
+  const upgraded = host(true);
+  const restored = (await upgraded(
+    channels.getPullDetails,
+    pr,
+  )) as ReviewedPullDetails;
+  const id = restored.cached?.pull?.chatId;
+  expect.assert(id);
+  const question = "Which callers changed?";
+  await upgraded(channels.reviewChat, {
+    ...pr,
+    request: { action: "ask", id, question, expectedTurns: 0 },
+  });
+  db.close();
+  db = new SqliteStore(path);
+  const restarted = host(true);
+  const read = { ...pr, request: { action: "read", id } };
+  await expect(restarted(channels.reviewChat, read)).resolves.toMatchObject({
+    thread: { id, turns: [{ question, answer: "Only its name changed." }] },
+  });
+  revoked = true;
+  await expect(restarted(channels.reviewChat, read)).rejects.toThrow(/401/);
+  revoked = false;
+  await restarted(channels.removeRepository, url);
+  await expect(restarted(channels.reviewChat, read)).rejects.toThrow(
+    /no longer available/,
+  );
 });
 
 it("waits for a host model slot before the desktop handler lists GitHub models", async () => {

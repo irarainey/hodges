@@ -77,3 +77,9 @@ export const connectionPrompt = {
   instruction: readPrompt("connection-test"),
   prompt: readPrompt("connection-request"),
 };
+
+export const chatPrompt = {
+  instruction: readPrompt("review-chat"),
+  prompt:
+    "Answer the last question in the context of this review. A short follow-up can refer to an earlier turn. Here is the data:",
+};

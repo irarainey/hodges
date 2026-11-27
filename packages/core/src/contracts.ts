@@ -72,6 +72,7 @@ export function isReviewNarrative(value: unknown): value is string {
 }
 
 interface ReviewSummary {
+  chatId?: string;
   previous?: true;
   model?: string;
   summary: string;
@@ -106,6 +107,39 @@ export interface PullReport extends ReviewSummary {
   };
 }
 export type ReviewReport = FileReport | PullReport;
+
+export interface ReviewChatTurn {
+  question: string;
+  answer: string;
+}
+export function isReviewChatId(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    /^(?:[a-f0-9]{64}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.test(value)
+  );
+}
+export interface ReviewChatSummary {
+  id: string;
+  label: string;
+  updatedAt: number;
+}
+export type ReviewChatRequest =
+  | { action: "list" }
+  | { action: "read"; id: string }
+  | { action: "ask"; id: string; question: string; expectedTurns: number };
+export interface ReviewChatResult {
+  threads?: ReviewChatSummary[];
+  thread?: ReviewChatSummary & {
+    turns: ReviewChatTurn[];
+    reviewSummary: string;
+    head?: string;
+  };
+}
+export interface ReviewChatInput {
+  evidence: object;
+  recentTurns: ReviewChatTurn[];
+  question: string;
+}
 
 export interface ReviewModel {
   id: string;
@@ -205,6 +239,12 @@ export type PullAssessments = Pick<
 > & { prepareRuntime?(): Promise<void> };
 
 export interface AnalysisEngine {
+  answerReview(
+    credentials: Credentials,
+    input: ReviewChatInput,
+    signal: AbortSignal,
+    model?: string,
+  ): Promise<string>;
   withPullReview?<T>(
     credentials: Credentials,
     signal: AbortSignal,
@@ -240,6 +280,11 @@ export interface AnalysisEngine {
 }
 
 export interface ApiClient {
+  reviewChat(
+    url: string,
+    number: number,
+    request: ReviewChatRequest,
+  ): Promise<ReviewChatResult>;
   getPreferences(): Promise<WorkspacePreferences | null>;
   updatePreferences(input: PreferenceUpdate): Promise<WorkspacePreferences>;
   setReviewConcurrency(value: number): Promise<void>;

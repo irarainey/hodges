@@ -10,6 +10,7 @@ import {
   GitCommitHorizontal,
   GitPullRequest,
   Layers,
+  MessagesSquare,
   Plus,
   RefreshCw,
   X,
@@ -22,7 +23,7 @@ import {
   pullRequestUrl,
 } from "@workspace/core/repositories";
 import { highestReviewLevel } from "@workspace/core/risk";
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,7 @@ import PullQueueRow from "../components/PullQueueRow.vue";
 import RemoveRepositoryButton from "../components/RemoveRepositoryButton.vue";
 import ReportCard from "../components/ReportCard.vue";
 import RepositoryPicker from "../components/RepositoryPicker.vue";
+import ReviewChatDialog from "../components/ReviewChatDialog.vue";
 import ReviewProgress from "../components/ReviewProgress.vue";
 import RiskPill from "../components/RiskPill.vue";
 import { usePullWorkspace } from "../review/pull-workspace";
@@ -64,6 +66,7 @@ watch(pageCount, count => { if (page.value > count) page.value = count; });
 const refreshing = computed(() => pullQueue.value?.busy.value);
 const queueError = computed(() => pullQueue.value?.error.value);
 const detailPane = ref<HTMLElement>();
+const chat = useTemplateRef("chat");
 const narrow = useMediaQuery("(max-width: 760px)");
 const tab = ref("overview");
 const selectedFile = ref<string>();
@@ -259,8 +262,12 @@ function goToPage(index: number) {
                 }}
                 <ExternalLink aria-hidden="true" /></a
               >
+              <Button type="button" size="sm" variant="outline" aria-haspopup="dialog" @click="chat?.open()">
+                <MessagesSquare aria-hidden="true" /> Review conversations
+              </Button>
             </div>
           </header>
+          <ReviewChatDialog ref="chat" :key="`${repository}:${selected.number}`" :repository="repository" :pull-number="selected.number" />
           <div v-if="detailError" class="notice">
             <p role="alert">{{ detailError }}</p>
             <Button size="sm" variant="outline" @click="openDetails(selected)"
@@ -301,7 +308,7 @@ function goToPage(index: number) {
                 :cancel-label="commitReviews?.remaining ? 'Cancel commit reviews' : undefined"
                 :count="selectedReview?.phase ? selectedReview.fileCount : commitReviews?.count" :unit="selectedReview?.phase ? 'Files' : 'Commits'"
                 :waiting="selectedReview?.phase === 'queued'" :preparing="awaitingFileResults && !selectedReview?.fileCount" :error="selectedReview?.error"
-                @summarise="pullReviews?.review(selected.number)" @cancel="cancelReview(selected.number)"
+                @chat="chat?.open($event)" @summarise="pullReviews?.review(selected.number)" @cancel="cancelReview(selected.number)"
               />
               <h3>Description</h3>
               <MarkdownText v-if="details.description.trim()" :text="details.description" />
@@ -309,7 +316,7 @@ function goToPage(index: number) {
             </TabsContent>
             <TabsContent value="commits" class="section-body">
               <CommitList v-if="commitReviews" v-model:selected="selectedCommit"
-                :commits="details.commits.items" :reviews="commitReviews" :reviewing-pr="!!selectedReview?.phase" />
+                :commits="details.commits.items" :reviews="commitReviews" :reviewing-pr="!!selectedReview?.phase" @chat="chat?.open($event)" />
               <p v-else-if="!details.commits.truncated">No commits.</p>
               <p v-if="details.commits.truncated" class="notice">
                 Only part of the commit list is shown. Open the pull request on
@@ -325,6 +332,7 @@ function goToPage(index: number) {
                 :host-files="selectedReview?.files"
                 :preparing="awaitingFileResults"
                 :revision="details.revision"
+                @chat="chat?.open($event)"
                 @cancel-pr="pullReviews?.cancel(selected.number)"
               />
               <p v-else-if="!details.files.truncated">No changed files.</p>

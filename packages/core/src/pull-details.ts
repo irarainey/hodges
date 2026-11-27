@@ -79,7 +79,7 @@ async function collect<T>(
   return { items, truncated: cursor !== null };
 }
 
-async function pullContext(
+export async function pullContext(
   grant: RepositoryGrant,
   credentials: Credentials,
   number: number,

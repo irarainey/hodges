@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown } from "@lucide/vue";
+import { ChevronDown, MessageCircle } from "@lucide/vue";
 import type { ReviewReport } from "@workspace/core/contracts";
 import { ref } from "vue";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import RiskBreakdown from "./RiskBreakdown.vue";
 import RiskPill from "./RiskPill.vue";
 
 defineProps<{ file?: boolean; commit?: boolean; report?: ReviewReport; outdatedHead?: string; headCommit?: string; readOnly?: boolean; canReview?: boolean; busy?: boolean; waiting?: boolean; preparing?: boolean; reviewingPr?: boolean; count?: ReviewCount; unit?: "Files" | "Commits"; error?: string; cancelLabel?: string }>();
-defineEmits<{ summarise: []; cancel: [] }>();
+defineEmits<{ summarise: []; cancel: []; chat: [id: string] }>();
 const expanded = ref(true);
 </script>
 
@@ -23,6 +23,9 @@ const expanded = ref(true);
         {{ expanded ? "Hide" : "Show" }} review details <ChevronDown />
       </Button>
       <CopyButton v-if="report" :text="report.summary" label="Copy review body" />
+      <Button v-if="report?.chatId" type="button" size="sm" variant="outline" aria-haspopup="dialog" @click="$emit('chat', report.chatId)">
+        <MessageCircle aria-hidden="true" /> Ask a follow-up
+      </Button>
       <template v-if="busy">
         <ReviewProgress :compact="!count && !reviewingPr" :reviewing-pr="reviewingPr" :queued="waiting" :preparing="preparing" :count="count" :unit="unit" />
         <Button size="sm" variant="outline" @click="$emit('cancel')">{{ cancelLabel ?? "Cancel" }}</Button>

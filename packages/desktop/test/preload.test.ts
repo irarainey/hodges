@@ -57,6 +57,37 @@ it("preserves the recovery action across the desktop queue bridge", async () => 
   await expect(api.getOpenPull("repo", 7)).resolves.toBeNull();
 });
 
+it("sends a chat question through the named bridge and unwraps safe host errors", async () => {
+  const api = new IpcApiClient(bridge);
+  const request = {
+    action: "ask",
+    id: crypto.randomUUID(),
+    question: "Why?",
+    expectedTurns: 0,
+  } as const;
+  const result = {
+    thread: {
+      id: request.id,
+      label: "PR review",
+      updatedAt: 1,
+      reviewSummary: "Changed a label.",
+      turns: [{ question: "Why?", answer: "For clarity." }],
+    },
+  };
+  mock.invoke
+    .mockResolvedValueOnce({ value: result })
+    .mockResolvedValueOnce({ error: "Review chat is unavailable." });
+  await expect(api.reviewChat("repo", 7, request)).resolves.toEqual(result);
+  expect(mock.invoke).toHaveBeenCalledWith(channels.reviewChat, {
+    url: "repo",
+    number: 7,
+    request,
+  });
+  await expect(api.reviewChat("repo", 7, request)).rejects.toThrow(
+    "Review chat is unavailable.",
+  );
+});
+
 it("handles a pre-aborted renderer signal without sending IPC", async () => {
   await expect(
     bridge.testConnection(vi.fn(), (abort) => abort()),

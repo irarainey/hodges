@@ -1,6 +1,7 @@
 import type {
   DesktopBridge,
   RepositoryReply,
+  ReviewChatResult,
   ReviewedPullDetails,
   ReviewModel,
   ReviewProgress,
@@ -21,6 +22,7 @@ async function repositoryRequest<T>(
     | typeof channels.removeRepository
     | typeof channels.getPullDetails
     | typeof channels.getFileChange
+    | typeof channels.reviewChat
     | typeof channels.summarisePull,
   input: unknown,
 ): Promise<T> {
@@ -96,6 +98,12 @@ const bridge: DesktopBridge = {
         id,
       }),
     ),
+  reviewChat: (url, number, request) =>
+    repositoryRequest<ReviewChatResult>(channels.reviewChat, {
+      url,
+      number,
+      request,
+    }),
   summarisePull: (
     url,
     number,

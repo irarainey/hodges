@@ -5,6 +5,7 @@ import {
   type FileReport,
   type PullAssessments,
   type PullReport,
+  type ReviewChatInput,
   type ReviewLength,
   type ReviewModel,
   reviewBudget,
@@ -16,7 +17,12 @@ import {
   withCopilotRuntime,
 } from "./copilot-runtime";
 import { type ReviewPatch, reviewContext } from "./file-change";
-import { connectionPrompt, reviewCorrection, reviewPrompt } from "./prompts";
+import {
+  chatPrompt,
+  connectionPrompt,
+  reviewCorrection,
+  reviewPrompt,
+} from "./prompts";
 import {
   parseFileReport,
   parsePullReport,
@@ -119,6 +125,47 @@ export class CopilotService implements AnalysisEngine {
           evidence.highestFileScore,
           evidence.reviewedTip?.score,
         ),
+    );
+  }
+
+  async answerReview(
+    credentials: Credentials,
+    input: ReviewChatInput,
+    signal: AbortSignal,
+    model?: string,
+  ) {
+    return this.assessEvidence(
+      credentials,
+      signal,
+      {
+        model,
+        evidence: input,
+        maxOutputTokens: 650,
+        ...chatPrompt,
+      },
+      (content) => {
+        let value: unknown;
+        try {
+          value = JSON.parse(
+            content.trim().replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/i, "$1"),
+          );
+        } catch {
+          throw new Error("The model returned an invalid chat response.");
+        }
+        if (value && typeof value === "object" && "inScope" in value) {
+          if (value.inScope === false)
+            return "I can only help explain this PR, its changes, and the risks in this review.";
+          if (
+            value.inScope === true &&
+            "answer" in value &&
+            typeof value.answer === "string" &&
+            value.answer.trim() &&
+            value.answer.length <= 4000
+          )
+            return value.answer.trim();
+        }
+        throw new Error("The model returned an invalid chat response.");
+      },
     );
   }
 

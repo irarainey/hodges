@@ -3,6 +3,8 @@ import type {
   AuthStatus,
   Credentials,
   GitHubChallenge,
+  ReviewChatRequest,
+  ReviewChatResult,
   ReviewedPullDetails,
   ReviewLength,
   ReviewModel,
@@ -138,6 +140,22 @@ export class HttpApiClient implements ApiClient {
 
   async listReviewModels(): Promise<ReviewModel[]> {
     return (await this.request("review-models", { cache: "no-store" })).json();
+  }
+  async reviewChat(
+    url: string,
+    number: number,
+    request: ReviewChatRequest,
+  ): Promise<ReviewChatResult> {
+    return (
+      await this.request(
+        `repositories/chat?${new URLSearchParams({ url, pull: String(number) })}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(request),
+        },
+      )
+    ).json();
   }
   async setReviewConcurrency(value: number) {
     await this.request(`review-concurrency?limit=${value}`, { method: "PUT" });

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   type AnalysisEngine,
   type ReviewProgress,
@@ -21,6 +22,7 @@ import {
   validateReviewModel,
 } from "@workspace/core/repositories";
 import { ReviewCache } from "@workspace/core/review-cache";
+import { ReviewChats } from "@workspace/core/review-chat";
 import {
   hostModelSlots,
   SessionReviewSlots,
@@ -30,7 +32,7 @@ import {
   openReviewedPull,
   summariseSelection,
 } from "@workspace/core/review-selection";
-import type { CacheScope } from "@workspace/core/sqlite-store";
+import { type CacheScope, SqliteStore } from "@workspace/core/sqlite-store";
 import { workspacePreferences } from "@workspace/core/workspace-preferences";
 import { channels } from "./channels";
 import type { Vault } from "./vault";
@@ -39,6 +41,7 @@ type RequestHandle = { id: string; controller: AbortController };
 export interface DesktopRequests {
   connectionTest?: RequestHandle;
   activeReviews: Map<string, AbortController>;
+  chatReads?: AbortController;
   preview?: RequestHandle;
 }
 
@@ -60,7 +63,8 @@ export function registerRepositoryHandlers(
   engine: Pick<
     AnalysisEngine,
     "listReviewModels" | "summariseFile" | "summarisePull"
-  >,
+  > &
+    Partial<Pick<AnalysisEngine, "answerReview">>,
   requests: DesktopRequests,
   store?: CacheScope,
   preferenceScope?: CacheScope,
@@ -71,6 +75,27 @@ export function registerRepositoryHandlers(
   const slots = new SessionReviewSlots();
   const prepared = new PreparedPulls(store);
   const sources = new RepositoryLifetimes();
+  let chats: ReviewChats | undefined;
+  let transientChats: SqliteStore | undefined;
+  function reviewChats() {
+    if (!chats) {
+      let scope = store;
+      if (!scope) {
+        transientChats = new SqliteStore(":memory:");
+        scope = transientChats.scope("desktop");
+      }
+      chats = new ReviewChats(scope);
+    }
+    return chats;
+  }
+  function forgetRepository(url: string) {
+    sources.revoke(url);
+    reviews.forget(url);
+    transientChats?.scope("desktop").forget(url);
+    prepared.clear();
+  }
+  const reviewBusy = () =>
+    requests.connectionTest || requests.activeReviews.size >= reviewConcurrency;
 
   if (preferenceScope) {
     const preferences = workspacePreferences(preferenceScope);
@@ -136,9 +161,7 @@ export function registerRepositoryHandlers(
       await readPullPage(grant, credentials, 1, { signal, compare: false });
       signal.throwIfAborted();
       await vault.saveRepository(grant);
-      sources.revoke(grant.url);
-      reviews.forget(grant.url);
-      prepared.clear();
+      forgetRepository(grant.url);
       return grant.url;
     },
   );
@@ -148,9 +171,7 @@ export function registerRepositoryHandlers(
     async (input) => {
       const { url } = parseRepository(input);
       await vault.removeRepository(url);
-      sources.revoke(url);
-      reviews.forget(url);
-      prepared.clear();
+      forgetRepository(url);
     },
   );
   async function savedRepository(input: unknown) {
@@ -238,6 +259,7 @@ export function registerRepositoryHandlers(
         signal,
         model,
         length,
+        chats: engine.answerReview ? reviewChats() : undefined,
       });
     },
   );
@@ -283,6 +305,59 @@ export function registerRepositoryHandlers(
     },
   );
   handleRepository(
+    channels.reviewChat,
+    "Could not load review chat. Check your connection and try again.",
+    async (input) => {
+      if (
+        !input ||
+        typeof input !== "object" ||
+        !("number" in input) ||
+        !("request" in input)
+      )
+        throw new RepositoryError("Invalid review chat request.");
+      const number = validatePullNumber(input.number);
+      const request = input.request;
+      const ask =
+        request &&
+        typeof request === "object" &&
+        "action" in request &&
+        request.action === "ask";
+      if (ask && reviewBusy())
+        throw new RepositoryError(
+          "The review cannot start while the model is busy. Try again shortly.",
+        );
+      const id = ask ? randomUUID() : undefined;
+      requests.chatReads ??= new AbortController();
+      const controller = id ? new AbortController() : requests.chatReads;
+      const timeout = AbortSignal.timeout(90_000);
+      if (id) requests.activeReviews.set(id, controller);
+      try {
+        const {
+          grant,
+          credentials,
+          signal: lifetime,
+        } = await savedRepository(input);
+        const signal = AbortSignal.any([lifetime, controller.signal, timeout]);
+        signal.throwIfAborted();
+        const result = await reviewChats().request(
+          engine,
+          {
+            grant,
+            credentials,
+            number,
+            signal,
+            slots,
+          },
+          request,
+        );
+        signal.throwIfAborted();
+        return result;
+      } finally {
+        if (id) requests.activeReviews.delete(id);
+      }
+    },
+  );
+  handleRepository(
     channels.summarisePull,
     "Could not generate the review. Retry or check your account connection.",
     async (input, sendProgress) => {
@@ -296,11 +371,7 @@ export function registerRepositoryHandlers(
       )
         throw new RepositoryError("Invalid review request.");
       const id = input.id;
-      if (
-        requests.connectionTest ||
-        requests.activeReviews.size >= reviewConcurrency ||
-        requests.activeReviews.has(id)
-      )
+      if (reviewBusy() || requests.activeReviews.has(id))
         throw new RepositoryError(
           "The review cannot start while the model is busy. Try again shortly.",
         );
@@ -326,6 +397,7 @@ export function registerRepositoryHandlers(
           selection: "file" in input ? input.file : undefined,
           commit: "commit" in input ? input.commit : undefined,
           cache: reviews,
+          chats: engine.answerReview ? reviewChats() : undefined,
           model: validateReviewModel(
             "model" in input ? input.model : undefined,
           ),
@@ -361,10 +433,13 @@ export function registerRepositoryHandlers(
   );
 
   return function resetRepositoryAccess() {
+    sourceLifetime.abort();
+    sources.clear();
     reviews.clear();
     prepared.clear();
-    sources.clear();
-    sourceLifetime.abort();
+    transientChats?.close();
+    transientChats = undefined;
+    chats = undefined;
     sourceLifetime = new AbortController();
   };
 }

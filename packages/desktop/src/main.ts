@@ -52,6 +52,8 @@ let window: BrowserWindow | null = null;
 const requests: DesktopRequests = { activeReviews: new Map() };
 
 function abortModelRequests() {
+  requests.chatReads?.abort();
+  requests.chatReads = undefined;
   requests.connectionTest?.controller.abort();
   for (const controller of requests.activeReviews.values()) controller.abort();
 }
