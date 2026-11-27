@@ -970,8 +970,13 @@
 .file-list > li + li {
   border-top: 1px solid var(--border);
 }
+.file-list > .file-open {
+  position: relative;
+  z-index: 1;
+  background: var(--background);
+}
 @media (prefers-reduced-motion: no-preference) {
-  .file-rank-move {
+  .file-rank-move:not(:has(> section)) {
     transition: transform 220ms ease-out;
   }
 }

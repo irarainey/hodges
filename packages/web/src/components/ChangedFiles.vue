@@ -3,7 +3,7 @@ import { ChevronRight, FileCode } from "@lucide/vue";
 import type { ReviewProgress as HostProgress } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
 import type { FileSummary } from "@workspace/core/pull-details";
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUpdate, onUpdated, ref, useTemplateRef, watch } from "vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -40,7 +40,41 @@ watch(() => props.files, (files, _, onCleanup) => {
   }
   onCleanup(() => cancelAnimationFrame(frame));
 }, { immediate: true });
-const rankedFiles = computed(() => props.reviews.rankFiles(props.files));
+const rankedFiles = computed<ReturnType<typeof props.reviews.rankFiles>>((previous) => {
+  const ranked = props.reviews.rankFiles(props.files);
+  const path = selected.value;
+  if (!path || !previous) return ranked;
+  const slot = previous.findIndex(({ file }) => file.path === path);
+  const index = ranked.findIndex(({ file }) => file.path === path);
+  if (slot >= 0 && index >= 0 && slot !== index)
+    ranked.splice(slot, 0, ...ranked.splice(index, 1));
+  return ranked;
+});
+const expanded = useTemplateRef<HTMLElement[]>("expanded");
+let readingPosition: { pane: HTMLElement; anchor: HTMLElement; top: number } | undefined;
+onBeforeUpdate(() => {
+  readingPosition = undefined;
+  const row = expanded.value?.[0]?.parentElement;
+  const pane = row?.closest<HTMLElement>(".detail-pane");
+  if (!row || !pane) return;
+  const bounds = row.getBoundingClientRect();
+  const viewport = pane.getBoundingClientRect();
+  if (bounds.bottom <= viewport.top || bounds.top >= viewport.bottom) return;
+  // Anchor the visible content, not just the row index: rows can wrap, and a
+  // completed file summary can also change height above the diff being read.
+  const hit = document.elementFromPoint(
+    (bounds.left + bounds.right) / 2, Math.max(bounds.top, viewport.top) + 1,
+  );
+  const anchor = hit instanceof HTMLElement && row.contains(hit) ? hit : row;
+  readingPosition = { pane, anchor, top: anchor.getBoundingClientRect().top };
+});
+onUpdated(() => {
+  if (!readingPosition) return;
+  const { pane, anchor, top } = readingPosition;
+  readingPosition = undefined;
+  if (anchor.isConnected && expanded.value?.[0]?.parentElement?.contains(anchor))
+    pane.scrollTop += anchor.getBoundingClientRect().top - top;
+});
 watch(rankedFiles, async () => {
   const focused = document.activeElement;
   if (!(focused instanceof HTMLElement) || !focused.closest(".file-list")) return;
@@ -93,7 +127,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
 
 <template>
   <TransitionGroup tag="ul" name="file-rank" class="file-list">
-    <li v-for="{ file, state, report, hostState } in rows" :key="file.path">
+    <li v-for="{ file, state, report, hostState } in rows" :key="file.path" :class="{ 'file-open': selected === file.path }">
       <button
         type="button"
         class="file-toggle"
@@ -121,6 +155,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
       </button>
       <section
         v-if="selected === file.path"
+        ref="expanded"
         :aria-label="`Changes to ${file.path}`"
       >
         <template v-if="error">
