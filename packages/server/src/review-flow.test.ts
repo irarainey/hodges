@@ -40,7 +40,7 @@ function fixture(
   const cookie = sessions.create({ mode: "github", token: "fixture" });
   const session = sessions.get(cookie);
   if (!session) throw new Error("Expected fixture session");
-  session.repositories.set(repo, { url: repo, auth: "github" });
+  session.setGrant({ url: repo, auth: "github" });
   let version = 0;
   let changedFile = 0;
   let description = "";

@@ -17,9 +17,11 @@ import {
 import { ReviewFormatError } from "./pull-report";
 import { type ChangeEvidence, synthesisePull } from "./pull-synthesis";
 import {
+  parseRepository,
   queueStamp,
   RepositoryError,
   type RepositoryGrant,
+  repositoryReader,
 } from "./repositories";
 import type { ReviewCache } from "./review-cache";
 import {
@@ -28,7 +30,7 @@ import {
   recordReviewMetric,
 } from "./review-metrics";
 import { SessionReviewSlots } from "./review-scheduler";
-import { overallRisk } from "./risk";
+import { excludedFileCategory, overallRisk } from "./risk";
 
 interface ReviewExecution extends ReviewOptions {
   slots?: SessionReviewSlots;
@@ -48,6 +50,55 @@ interface ReviewRequest {
   model?: string;
   length?: ReviewLength;
   execution?: ReviewExecution;
+}
+
+export async function openReviewedPull(
+  prepared: PreparedPulls,
+  reviews: ReviewCache,
+  { grant, credentials, number, signal, model, length }: ReviewRequest,
+) {
+  const { details, snapshot } = await prepared.open(
+    grant,
+    credentials,
+    number,
+    signal,
+  );
+  signal.throwIfAborted();
+  const restored = reviews.restore(grant.url, number, details, model, length);
+  const commits = restored.cached?.commits;
+  const repo = parseRepository(grant.url);
+  if (restored.cached && commits?.length && repo.provider === "github") {
+    // A live PR read establishes Pull requests permission, not Contents permission,
+    // which was needed to read the parent-relative diffs behind these reports.
+    const { get } = repositoryReader(grant, credentials, signal);
+    try {
+      const { data } = await get(
+        new URL(`${repo.endpoint}/git/commits/${commits[0].id}`),
+      );
+      if (
+        !data ||
+        typeof data !== "object" ||
+        !("sha" in data) ||
+        data.sha !== commits[0].id
+      )
+        throw new RepositoryError(
+          "GitHub did not confirm access to the reviewed commit.",
+        );
+    } catch (error) {
+      if (
+        !(error instanceof RepositoryError) ||
+        (error.status !== 403 && error.status !== 404)
+      )
+        throw error;
+      restored.cached.commits = commits.map(({ id }) => ({
+        id,
+        error:
+          "Cannot restore this commit review. Check Contents: Read-only access on GitHub.",
+      }));
+    }
+    signal.throwIfAborted();
+  }
+  return { ...restored, snapshot };
 }
 
 export function summariseSelection(
@@ -97,22 +148,27 @@ export function summariseSelection(
         : undefined;
       // An explicit review can start its private CLI while the host rechecks a
       // recent ticket. Never queue a warmup or open a model session for it.
-      const [{ details, ctx, entries, resolveEntry }] = await Promise.all([
-        sha
-          ? readCommitSnapshot(grant, credentials, number, sha, signal)
-          : readPullSnapshot(
-              grant,
-              credentials,
-              number,
-              signal,
-              reviewPatchChars,
-              prepared,
-            ),
-        prepared && engine.prepareRuntime
-          ? slots.runIfAvailable(signal, engine.prepareRuntime)
-          : undefined,
-      ]);
+      const [{ details, ctx, entries: listed, resolveEntry }] =
+        await Promise.all([
+          sha
+            ? readCommitSnapshot(grant, credentials, number, sha, signal)
+            : readPullSnapshot(
+                grant,
+                credentials,
+                number,
+                signal,
+                reviewPatchChars,
+                prepared,
+              ),
+          engine.prepareRuntime &&
+          prepared?.entries.some(({ file }) => !excludedFileCategory(file.path))
+            ? slots.runIfAvailable(signal, engine.prepareRuntime)
+            : undefined,
+        ]);
       signal.throwIfAborted();
+      const entries = listed.filter(
+        ({ file }) => !excludedFileCategory(file.path),
+      );
       // Commit patches are parent-relative and must never seed PR or file ratings.
       const snapshot = sha
         ? undefined
@@ -217,7 +273,8 @@ export function summariseSelection(
         )
       )
         throw formatFailure;
-      await progress({ kind: "synthesis" });
+      if (entries.length || !listed.length)
+        await progress({ kind: "synthesis" });
       const report = await synthesisePull(
         details,
         changes,
@@ -234,6 +291,7 @@ export function summariseSelection(
           }),
         signal,
         sha ? "commit" : "whole PR",
+        listed.length - entries.length,
       );
       signal.throwIfAborted();
       if (details.queueStamp) {
@@ -250,15 +308,20 @@ export function summariseSelection(
           );
       }
       signal.throwIfAborted();
+      if (sha) cache?.saveCommit(grant.url, number, sha, report, model, length);
       snapshot?.savePull(report);
+      const commitIds = details.commits.items.map(({ id }) => id);
+      const cachedCommitIds =
+        !sha &&
+        commitIds.length &&
+        cache?.cachedCommitIds(grant.url, number, commitIds, model, length);
       // Streaming callers already received every file report.
       return {
         ...report,
         revision: details.revision,
-        ...(!sha &&
-          details.commits.items.length > 0 && {
-            commitIds: details.commits.items.map(({ id }) => id),
-          }),
+        ...(!sha && commitIds.length > 0 && { commitIds }),
+        ...(cachedCommitIds &&
+          cachedCommitIds.length > 0 && { cachedCommitIds }),
         ...(!sha &&
           !execution.progress && {
             fileReviews: fileResults.filter(
@@ -276,6 +339,11 @@ export function summariseSelection(
       !/^[0-9a-f]{64}$/.test(selection.fingerprint)
     )
       throw new RepositoryError("Invalid file review request.");
+    if (
+      typeof selection.path === "string" &&
+      excludedFileCategory(selection.path)
+    )
+      throw new RepositoryError("This file type is excluded from review.");
     const change = await readFileChange(
       grant,
       credentials,

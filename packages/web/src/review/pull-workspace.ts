@@ -132,6 +132,14 @@ export function usePullWorkspace() {
           number,
           data.commits.items.map(({ id }) => id),
         );
+        for (const { id, report, error } of data.cached?.commits ?? []) {
+          const current = commitReviews.value.states.get(id);
+          if (error) {
+            commitReviews.value.cancel(id);
+            commitReviews.value.states.set(id, { error });
+          } else if (!current?.phase && !current?.report)
+            commitReviews.value.states.set(id, { report });
+        }
       }
       if (data.files.items.length) {
         const files = createFileReviews(
@@ -178,7 +186,9 @@ export function usePullWorkspace() {
     }
     // The completed snapshot also supplies the commits for a review started in the queue.
     if (preferences.autoReviewCommits && result.commitIds?.length)
-      commitsFor(number, result.commitIds).reviewMissing();
+      commitsFor(number, result.commitIds).reviewMissing(
+        result.cachedCommitIds,
+      );
   }
 
   function progressed(number: number, event: ReviewProgress) {

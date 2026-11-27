@@ -347,6 +347,8 @@ describe("drafting and review authority", () => {
       "notes.txt",
       "tools/.gitignore",
       ".dockerignore",
+      "Dockerfile.dev.dockerignore",
+      "Dockerfile.md",
       "build.Dockerfile.dockerignore",
       ".npmignore",
     ])
@@ -362,6 +364,26 @@ describe("drafting and review authority", () => {
       "Card.vue",
       "App.tsx",
       "Makefile",
+      "DockerfileParser.ts",
+      "docs/Dockerfile.html",
+      "styles/site.min.CSS",
+      "styles/_theme.sass",
+      "views/index.blade.php",
+      "scripts/build.sh",
+      "scripts/.env.setup.PS1",
+      "tools/Dockerfile.bat",
+      "src/Dockerfile.java",
+      "build/Dockerfile.class",
+      "src/Main.kt",
+      "Models/Containerfile.CS",
+      "Forms/Main.Designer.vb",
+      "scripts/setup.vbs",
+      "cmd/build/main.go",
+      "src/lib.rs",
+      "lib/tasks.rb",
+      "Sources/App.swift",
+      "migrations/001_create_tables.sql",
+      "fixtures/Dockerfile.SQL",
     ])
       expect(fileReviewProfile(path)).toBe("code");
     for (const path of [
@@ -376,6 +398,12 @@ describe("drafting and review authority", () => {
       ".env.example",
       ".editorconfig",
       "Cargo.lock",
+      "Dockerfile",
+      "deploy\\DOCKERFILE.prod",
+      "build/worker.Dockerfile",
+      "Containerfile",
+      "compose.yaml",
+      "deploy/docker-compose.override.yml",
     ])
       expect(fileReviewProfile(path)).toBe("configuration");
   });

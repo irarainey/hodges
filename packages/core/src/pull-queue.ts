@@ -1,17 +1,115 @@
 import type { Credentials } from "./contracts";
 import {
+  isEntityTag,
   type PullPage,
   type PullSummary,
   pullPageSize,
   type QueueRating,
   queueItem,
+  queueStamp,
   RepositoryError,
   type RepositoryGrant,
   repositoryReader,
   validatePage,
 } from "./repositories";
+import { queueRiskQualifier } from "./risk";
+import type { CacheScope } from "./sqlite-store";
 
-type Reader = Pick<ReturnType<typeof repositoryReader>, "github" | "get">;
+type Reader = Pick<
+  ReturnType<typeof repositoryReader>,
+  "github" | "get" | "request"
+>;
+interface CacheEntry {
+  scope: CacheScope;
+  repository: string;
+  kind: string;
+  key: string;
+}
+
+// Validate the exact resource, including its permission (e.g. GitHub
+// Contents vs Pull requests). Never substitute a cached result on an error.
+async function validatedRead<T>(
+  reader: Reader,
+  url: URL,
+  project: (data: unknown) => T | Promise<T>,
+  signal?: AbortSignal,
+  cache?: CacheEntry,
+) {
+  signal?.throwIfAborted();
+  const hasMore = (headers: Headers) =>
+    (headers.get("link") ?? "").includes('rel="next"');
+  if (!cache) {
+    const { data, headers } = await reader.get(url);
+    return { value: await project(data), more: hasMore(headers) };
+  }
+  const { scope, repository, kind, key } = cache;
+  const saved = scope.get<{
+    url: string;
+    etag: string;
+    more: boolean;
+    value: T;
+  }>(repository, kind, key);
+  const hit =
+    saved?.url === url.href &&
+    isEntityTag(saved.etag) &&
+    typeof saved.more === "boolean" &&
+    saved.value !== undefined
+      ? saved
+      : undefined;
+  let response = await reader.request(url, hit?.etag);
+  signal?.throwIfAborted();
+  if (response.status === 304) {
+    const tag = response.headers.get("etag");
+    if (
+      hit &&
+      (tag === null ||
+        tag.replace(/^W\//u, "") === hit.etag.replace(/^W\//u, ""))
+    ) {
+      const more = response.headers.has("link")
+        ? hasMore(response.headers)
+        : hit.more;
+      if (more !== hit.more) scope.set(repository, kind, key, { ...hit, more });
+      return { value: hit.value, more };
+    }
+    // A contradictory validator cannot certify this representation. Retry
+    // without the condition; repositoryReader rejects an unsolicited 304.
+    response = await reader.request(url);
+  }
+  const data: unknown = await response.json().catch(() => {
+    signal?.throwIfAborted();
+    throw new RepositoryError(
+      "Expected repository data. Check the token and repository address.",
+    );
+  });
+  const value = await project(data);
+  signal?.throwIfAborted();
+  const more = hasMore(response.headers);
+  const etag = response.headers.get("etag");
+  if (
+    value !== undefined &&
+    isEntityTag(etag) &&
+    JSON.stringify(value).length <= 512_000
+  )
+    scope.set(repository, kind, key, { url: url.href, etag, value, more });
+  else if (hit) scope.delete(repository, kind, key);
+  return { value, more };
+}
+
+async function describeRow(row: unknown, github: boolean) {
+  const item = await queueItem(row, github);
+  const base = row && typeof row === "object" && Reflect.get(row, "base")?.sha;
+  const commits = row && typeof row === "object" && Reflect.get(row, "commits");
+  return {
+    item,
+    stamp: queueStamp(row, github),
+    base: typeof base === "string" ? base : undefined,
+    commits: isCount(commits) ? commits : undefined,
+    useSourceBranch:
+      !github &&
+      !(row && typeof row === "object" && Reflect.get(row, "forkSource")),
+  };
+}
+type QueueRow = Awaited<ReturnType<typeof describeRow>>;
 
 // Read page numbers only. Never make requests to URLs supplied in Link headers.
 export function githubLastPage(links: string) {
@@ -23,7 +121,7 @@ export function githubLastPage(links: string) {
 async function compareUsingPullCommits(
   get: Reader["get"],
   root: URL,
-  row: unknown,
+  row: QueueRow,
   number: number,
 ): Promise<NonNullable<PullSummary["comparison"]>> {
   const unavailable =
@@ -32,8 +130,6 @@ async function compareUsingPullCommits(
     new URL(`${root.href}/${number}/commits?per_page=1`),
   );
   if (
-    !row ||
-    typeof row !== "object" ||
     !Array.isArray(data) ||
     data.length > 1 ||
     (data.length === 1 && typeof data[0]?.sha !== "string")
@@ -48,11 +144,8 @@ async function compareUsingPullCommits(
       : undefined;
   // GitHub caps the PR commits endpoint at 250. The detail response, unlike
   // the list response, includes the full commit count even above that cap.
-  const total = "commits" in row ? row.commits : undefined;
-  const ahead = isCount(total) ? total : count;
-  const base = "base" in row ? row.base : undefined;
-  const sha =
-    base && typeof base === "object" && "sha" in base ? base.sha : undefined;
+  const ahead = row.commits ?? count;
+  const sha = row.base;
   const parents: unknown = data[0]?.parents;
   // A parent at the target tip proves the PR includes the whole target.
   // A different parent does not tell us how far the target has advanced.
@@ -71,17 +164,44 @@ async function compareUsingPullCommits(
 export async function readQueueItem(
   row: unknown,
   root: URL,
-  { github, get }: Reader,
+  reader: Reader,
   signal?: AbortSignal,
   rating?: QueueRating,
 ): Promise<PullSummary> {
+  return compareRow(
+    await describeRow(row, reader.github),
+    root,
+    reader,
+    signal,
+    rating,
+  );
+}
+
+function rated(row: QueueRow, rating?: QueueRating) {
+  const report = rating?.(row.item.number, row.stamp);
+  return report
+    ? {
+        ...row.item,
+        reviewLevel: report.level,
+        reviewQualifier: queueRiskQualifier(report),
+      }
+    : row.item;
+}
+
+async function compareRow(
+  row: QueueRow,
+  root: URL,
+  reader: Reader,
+  signal?: AbortSignal,
+  rating?: QueueRating,
+  cache?: CacheEntry,
+): Promise<PullSummary> {
   signal?.throwIfAborted();
-  const item = await queueItem(row, github, rating);
+  const { github, get } = reader;
+  const item = rated(row, rating);
   // Azure's lastMergeSourceCommit can lag the live branch. For a fork, a
   // same-named branch in the target repository is not the PR source.
-  const useSourceBranch =
-    !github &&
-    !(row && typeof row === "object" && Reflect.get(row, "forkSource"));
+  const { useSourceBranch } = row;
   const head = useSourceBranch ? item.source : item.headCommit;
   if (
     !head ||
@@ -112,20 +232,26 @@ export async function readQueueItem(
         },
   ).toString();
   try {
-    const { data } = await get(url);
+    const { value } = await validatedRead(
+      reader,
+      url,
+      (data) => {
+        if (!data || typeof data !== "object") return;
+        const ahead: unknown = Reflect.get(
+          data,
+          github ? "ahead_by" : "aheadCount",
+        );
+        const behind: unknown = Reflect.get(
+          data,
+          github ? "behind_by" : "behindCount",
+        );
+        if (isCount(ahead) && isCount(behind)) return { ahead, behind };
+      },
+      signal,
+      cache,
+    );
     signal?.throwIfAborted();
-    if (data && typeof data === "object") {
-      const ahead: unknown = Reflect.get(
-        data,
-        github ? "ahead_by" : "aheadCount",
-      );
-      const behind: unknown = Reflect.get(
-        data,
-        github ? "behind_by" : "behindCount",
-      );
-      if (isCount(ahead) && isCount(behind))
-        return { ...item, comparison: { ahead, behind } };
-    }
+    if (value) return { ...item, comparison: value };
     return {
       ...item,
       comparison: {
@@ -172,11 +298,18 @@ export async function readPullPage(
     signal,
     rating,
     compare = true,
-  }: { signal?: AbortSignal; rating?: QueueRating; compare?: boolean } = {},
+    cache,
+  }: {
+    signal?: AbortSignal;
+    rating?: QueueRating;
+    compare?: boolean;
+    cache?: CacheScope;
+  } = {},
 ): Promise<PullPage> {
   validatePage(page);
+  signal?.throwIfAborted();
   const reader = repositoryReader(grant, credentials, signal);
-  const { github, get, pullsUrl } = reader;
+  const { github, pullsUrl } = reader;
   const size = pullPageSize;
   const root = await pullsUrl();
   const endpoint = new URL(root);
@@ -190,34 +323,57 @@ export async function readPullPage(
           $top: String(size + 1),
         },
   ).toString();
-  const { data, headers } = await get(endpoint);
-  const rows = github
-    ? data
-    : data && typeof data === "object" && "value" in data
-      ? data.value
-      : null;
-  if (!Array.isArray(rows))
-    throw new RepositoryError(
-      "The provider did not return a pull request list.",
-    );
-  const pageRows = rows.slice(0, size);
+  const entry = (kind: string, key: number) =>
+    cache && { scope: cache, repository: grant.url, kind, key: String(key) };
+  const {
+    value: { pageRows, extra },
+    more,
+  } = await validatedRead(
+    reader,
+    endpoint,
+    async (data) => {
+      const rows = github
+        ? data
+        : data && typeof data === "object" && "value" in data
+          ? data.value
+          : null;
+      if (!Array.isArray(rows))
+        throw new RepositoryError(
+          "The provider did not return a pull request list.",
+        );
+      return {
+        pageRows: await Promise.all(
+          rows.slice(0, size).map((row) => describeRow(row, github)),
+        ),
+        extra: rows.length > size,
+      };
+    },
+    signal,
+    compare ? entry("queue-page-v1", page) : undefined,
+  );
   const items: PullSummary[] = [];
   let next = 0;
   async function worker() {
     while (next < pageRows.length) {
       const i = next++;
       items[i] = compare
-        ? await readQueueItem(pageRows[i], root, reader, signal, rating)
-        : await queueItem(pageRows[i], github, rating);
+        ? await compareRow(
+            pageRows[i],
+            root,
+            reader,
+            signal,
+            rating,
+            entry("queue-comparison-v1", pageRows[i].item.number),
+          )
+        : rated(pageRows[i], rating);
     }
   }
   await Promise.all(
     Array.from({ length: Math.min(4, pageRows.length) }, worker),
   );
+  signal?.throwIfAborted();
   return {
     items,
-    more: github
-      ? (headers.get("link") ?? "").includes('rel="next"')
-      : rows.length > size,
+    more: github ? more : extra,
   };
 }

@@ -122,7 +122,7 @@ it("switches from raw patches to a digest at the exact size of the serialized UT
 it("sizes the overall narrative from reviewed changes before digest sampling, not from unavailable files", async () => {
   const unavailable = Array.from({ length: 600 }, (_, i) => ({
     ...missing,
-    path: `image-${i}.png`,
+    path: `artifact-${i}.bin`,
   }));
   const tiny = await synthesise([writer, ...unavailable]);
   const expanded = await synthesise([

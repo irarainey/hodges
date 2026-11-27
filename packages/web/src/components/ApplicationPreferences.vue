@@ -34,7 +34,7 @@ const modelChanged = computed(() => signedIn.value && draftModel.value.trim() !=
 const autoChanged = computed(() => draftAuto.value !== preferences.autoSummarise);
 const commitsChanged = computed(() => draftCommits.value !== preferences.autoReviewCommits);
 const limitChanged = computed(() => draftLimit.value !== preferences.concurrentReviews);
-const lengthChanged = computed(() => draftLength.value !== preferences.reviewLength || !!preferences.lengthError);
+const lengthChanged = computed(() => draftLength.value !== preferences.reviewLength);
 const hasChanges = computed(() => modelChanged.value || autoChanged.value || commitsChanged.value || limitChanged.value || lengthChanged.value || draftTheme.value !== props.theme);
 watch([() => preferences.githubConnection, () => session.status?.provider, () => session.status?.mode], () => {
   draftModel.value = preferences.reviewModel ?? "";
@@ -53,28 +53,23 @@ async function open(section: "general" | "model" | "accounts" = "general") {
   const target = section === "model" && signedIn.value ? "#review-model" : '[role="tab"][aria-selected="true"]';
   dialog.value?.querySelector<HTMLElement>(target)?.focus();
 }
+const saving = ref(false);
 async function save() {
-  if (modelChanged.value && !preferences.setReviewModel(draftModel.value)) {
-    tab.value = "model";
-    await nextTick();
-    dialog.value?.querySelector<HTMLElement>("#review-model")?.focus();
-    return;
-  }
-  if (autoChanged.value && !preferences.setAutoSummarise(draftAuto.value)) {
-    tab.value = "general";
-    return;
-  }
-  if (commitsChanged.value && !preferences.setAutoReviewCommits(draftCommits.value)) {
-    tab.value = "general";
-    return;
-  }
-  if (limitChanged.value && !(await preferences.setConcurrentReviews(draftLimit.value))) {
-    tab.value = "general";
-    return;
-  }
-  if (lengthChanged.value && !preferences.setReviewLength(draftLength.value)) {
-    tab.value = "general";
-    return;
+  if (saving.value) return;
+  const changes = {
+    ...(autoChanged.value && { autoSummarise: draftAuto.value }),
+    ...(commitsChanged.value && { autoReviewCommits: draftCommits.value }),
+    ...(limitChanged.value && { concurrentReviews: draftLimit.value }),
+    ...(lengthChanged.value && { reviewLength: draftLength.value }),
+  };
+  if (Object.keys(changes).length || modelChanged.value) {
+    saving.value = true;
+    const saved = await preferences.savePreferences(changes, modelChanged.value ? draftModel.value : undefined);
+    saving.value = false;
+    if (!saved) {
+      tab.value = preferences.modelError ? "model" : "general";
+      return;
+    }
   }
   if (draftTheme.value !== props.theme && !props.setTheme(draftTheme.value)) {
     tab.value = "general";
@@ -84,13 +79,13 @@ async function save() {
 }
 // A normal app quit retains the selected model; Cancel and Escape close the dialog first.
 useEventListener(window, "pagehide", () => {
-  if (dialog.value?.open && modelChanged.value) preferences.setReviewModel(draftModel.value);
+  if (dialog.value?.open && modelChanged.value && !saving.value) void preferences.savePreferences({}, draftModel.value);
 });
 defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.value?.open });
 </script>
 
 <template>
-  <dialog ref="dialog" class="preferences-dialog" aria-labelledby="preferences-title" @close="showing = !!dialog?.open">
+  <dialog ref="dialog" class="preferences-dialog" aria-labelledby="preferences-title" @cancel="saving && $event.preventDefault()" @close="showing = !!dialog?.open">
     <div class="preferences-form">
       <header class="preferences-header"><h2 id="preferences-title">Preferences</h2></header>
       <Tabs v-model="tab" orientation="vertical" class="preferences-body">
@@ -120,19 +115,16 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
             Review commits after a PR review
           </label>
           <p id="commit-preference-help" class="muted">Review the changed files first, then the PR as a whole, then its commits. This also applies when you start a PR review manually.</p>
-          <p v-if="preferences.commitError" class="notice" role="alert">{{ preferences.commitError }}</p>
           <label for="review-length">Review length</label>
           <select id="review-length" v-model="draftLength" class="select-control" aria-describedby="review-length-help">
             <option v-for="length in reviewLengths" :key="length" :value="length">{{ length[0].toUpperCase() + length.slice(1) }}</option>
           </select>
           <p id="review-length-help" class="muted">Up to {{ totalWords("file") }} words for a file review or {{ totalWords("whole PR") }} for a commit or small PR. Larger PRs allow up to twice the small-PR limit, depending on reviewed files and changed lines. Scorecards and line notes are separate.</p>
-          <p v-if="preferences.lengthError" class="notice" role="alert">{{ preferences.lengthError }}</p>
           <label for="review-limit">Concurrent reviews</label>
           <select id="review-limit" v-model="draftLimit" class="select-control" aria-describedby="review-limit-help">
             <option v-for="n in reviewConcurrency" :key="n" :value="n">{{ n }}</option>
           </select>
           <p id="review-limit-help" class="muted">Shared by PR, file and commit reviews. Choose a lower limit if memory is tight or your provider throttles requests. Reviews already running will finish.</p>
-          <p v-if="preferences.limitError" class="notice" role="alert">{{ preferences.limitError }}</p>
         </TabsContent>
         <TabsContent as="form" value="model" class="preferences-panel" @submit.prevent="save">
           <h3 class="eyebrow">Review model</h3>
@@ -146,8 +138,8 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
         </TabsContent>
       </Tabs>
       <footer class="preferences-footer">
-        <Button type="button" size="sm" variant="outline" @click="dialog?.close()">Cancel</Button>
-        <Button type="button" size="sm" :disabled="!hasChanges" @click="save">Save</Button>
+        <Button type="button" size="sm" variant="outline" :disabled="saving" @click="dialog?.close()">Cancel</Button>
+        <Button type="button" size="sm" :disabled="!hasChanges || saving" @click="save">Save</Button>
       </footer>
     </div>
   </dialog>

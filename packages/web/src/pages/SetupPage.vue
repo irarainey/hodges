@@ -43,9 +43,17 @@ function showStep(next: Step) {
 watch(signedIn, (connected) => {
   if (connected) void showStep("model");
 });
-function chooseStep(next: Step) {
+async function chooseStep(next: Step) {
   if (!signedIn.value || pending.value || session.busy || next === step.value) return;
-  if (next === "repositories" && (step.value !== "model" || !preferences.setReviewModel(draftModel.value))) return;
+  if (next === "repositories") {
+    if (step.value !== "model") return;
+    pending.value = true;
+    try {
+      if (draftModel.value.trim() !== (preferences.reviewModel ?? "") && !(await preferences.savePreferences({}, draftModel.value))) return;
+    } finally {
+      pending.value = false;
+    }
+  }
   void showStep(next);
 }
 onMounted(() => {
@@ -97,7 +105,7 @@ async function connect() {
         ? { url: repo.url, auth: "token", token: token.value }
         : { url: repo.url, auth: "github" },
     );
-    workspace.remember(saved);
+    await workspace.remember(saved);
     token.value = "";
     url.value = "";
     notice.value = `Connected ${repo.label}. Add another repository or open your workspace.`;
@@ -145,7 +153,7 @@ async function connect() {
       <ReviewModelPicker id="setup-review-model" v-model="draftModel" active>
         You can change this later in Preferences.
       </ReviewModelPicker>
-      <Button type="submit" :disabled="session.busy">Continue to repositories <ArrowRight /></Button>
+      <Button type="submit" :disabled="pending || session.busy">Continue to repositories <ArrowRight /></Button>
     </form>
   </template>
   <template v-else>

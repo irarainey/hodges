@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Credentials } from "./contracts";
 import { githubLastPage, readQueueItem } from "./pull-queue";
 import {
@@ -14,6 +15,7 @@ import {
   type ProviderFile,
   retainPatches,
 } from "./snapshot-patches";
+import type { CacheScope } from "./sqlite-store";
 
 interface CommitSummary {
   id: string;
@@ -84,6 +86,7 @@ async function pullContext(
   onRead = () => recordReviewMetric("sourceReads"),
 ) {
   validatePullNumber(number);
+  lifetime?.throwIfAborted();
   const { github, get, request, pullsUrl } = repositoryReader(
     grant,
     credentials,
@@ -100,6 +103,7 @@ async function pullContext(
     return get(url);
   }
   const pr = object((await read("")).data);
+  lifetime?.throwIfAborted();
   if ((github ? pr.number : pr.pullRequestId) !== number) return invalid();
   if (
     !github &&
@@ -272,43 +276,26 @@ function azureComparison(
   }, match);
 }
 
-async function changedFiles(
-  ctx: PullContext,
-  selected?: string,
-  patchChars?: number,
-) {
-  const { github, pr, read } = ctx;
-  const match =
-    selected === undefined
-      ? undefined
-      : (entry: ProviderFile) => entry.file.path === selected;
-  if (github) {
-    const files = await pages(
-      ctx,
-      "/files",
-      (row, page) => githubFile(row, page, patchChars),
-      match,
-    );
-    return {
-      ...files,
-      revision: revision(
-        isRecord(pr.head) && pr.head.sha,
-        isRecord(pr.base) && pr.base.sha,
-      ),
-    };
-  }
-  if (pr.supportsIterations === false) {
-    // Older PRs have no iteration history. Compare their source tip to the merge base.
-    const baseVersion = text(object(pr.lastMergeTargetCommit).commitId);
-    const targetVersion = text(object(pr.lastMergeSourceCommit).commitId);
-    const files = await azureComparison(
-      ctx,
-      baseVersion,
-      targetVersion,
-      true,
-      match,
-    );
-    return { ...files, revision: revision(targetVersion, baseVersion) };
+interface FileSource {
+  before?: unknown;
+  after?: unknown;
+  iteration?: number;
+  revision?: string;
+}
+
+async function fileSource({
+  github,
+  pr,
+  read,
+}: PullContext): Promise<FileSource> {
+  if (github || pr.supportsIterations === false) {
+    const before = github
+      ? isRecord(pr.base) && pr.base.sha
+      : text(object(pr.lastMergeTargetCommit).commitId);
+    const after = github
+      ? isRecord(pr.head) && pr.head.sha
+      : text(object(pr.lastMergeSourceCommit).commitId);
+    return { before, after, revision: revision(after, before) };
   }
   const iterations = list(object((await read("/iterations")).data).value);
   let latest = 0;
@@ -332,10 +319,100 @@ async function changedFiles(
     throw new RepositoryError(
       "Azure DevOps did not return an iteration for this pull request.",
     );
+  return {
+    before,
+    after,
+    iteration: latest,
+    revision: revision(after, before) ?? JSON.stringify(["iteration", latest]),
+  };
+}
+
+// Do not bind durable data to a branch name, an incomplete revision, or an
+// Azure PR's possibly lagging lastMergeSourceCommit alone.
+function sourceStamp(ctx: PullContext, source: FileSource) {
+  const { pr, github } = ctx;
+  if (
+    ![source.before, source.after].every(
+      (v) => typeof v === "string" && /^[a-f0-9]{40}$/iu.test(v),
+    )
+  )
+    return;
+  if (
+    !github &&
+    source.iteration &&
+    (!isRecord(pr.lastMergeSourceCommit) ||
+      pr.lastMergeSourceCommit.commitId !== source.after)
+  )
+    return;
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        ctx.root.href,
+        github ? pr.number : pr.pullRequestId,
+        github && isRecord(pr.base) && isRecord(pr.base.repo)
+          ? pr.base.repo.id
+          : undefined,
+        source.revision,
+        source.iteration,
+        queueStamp(pr, github),
+        github ? pr.body : pr.description,
+        github ? pr.updated_at : pr.status,
+        pr.commits,
+        pr.changed_files,
+      ]),
+    )
+    .digest("hex");
+}
+
+async function verifySource(
+  ctx: PullContext,
+  stamp: string,
+  signal: AbortSignal,
+) {
+  const current = { ...ctx, pr: object((await ctx.read("")).data) };
+  if (sourceStamp(current, await fileSource(current)) !== stamp)
+    throw new RepositoryError(
+      "The PR changed during this read. Refresh and try again.",
+    );
+  signal.throwIfAborted();
+}
+
+async function changedFiles(
+  ctx: PullContext,
+  selected?: string,
+  patchChars?: number,
+  source?: FileSource,
+) {
+  const { github, read } = ctx;
+  const { before, after, iteration, revision } =
+    source ?? (await fileSource(ctx));
+  const match =
+    selected === undefined
+      ? undefined
+      : (entry: ProviderFile) => entry.file.path === selected;
+  if (github) {
+    const files = await pages(
+      ctx,
+      "/files",
+      (row, page) => githubFile(row, page, patchChars),
+      match,
+    );
+    return { ...files, revision };
+  }
+  if (!iteration) {
+    const files = await azureComparison(
+      ctx,
+      text(before),
+      text(after),
+      true,
+      match,
+    );
+    return { ...files, revision };
+  }
   const files = await collect(async (cursor) => {
     const data = object(
       (
-        await read(`/iterations/${latest}/changes`, {
+        await read(`/iterations/${iteration}/changes`, {
           $compareTo: "0",
           $top: "100",
           $skip: cursor || "0",
@@ -351,9 +428,42 @@ async function changedFiles(
       return invalid();
     return { items, next: skip ? String(skip) : null };
   }, match);
+  return { ...files, revision };
+}
+
+export async function fileLookup(
+  grant: RepositoryGrant,
+  credentials: Credentials,
+  number: number,
+  path: unknown,
+  signal: AbortSignal,
+  bind: boolean,
+) {
+  if (
+    typeof path !== "string" ||
+    !path.length ||
+    path.length > 4096 ||
+    path.includes("\0")
+  )
+    throw new RepositoryError("Invalid changed file path.");
+  const ctx = await pullContext(grant, credentials, number, signal);
+  const source = await fileSource(ctx);
+  signal.throwIfAborted();
+  const stamp = bind ? sourceStamp(ctx, source) : undefined;
   return {
-    ...files,
-    revision: revision(after, before) ?? JSON.stringify(["iteration", latest]),
+    ctx,
+    revision: source.revision,
+    stamp,
+    verify: () => (stamp ? verifySource(ctx, stamp, signal) : undefined),
+    async locate() {
+      const files = await changedFiles(ctx, path, reviewPatchChars, source);
+      const [entry] = files.items;
+      if (!entry)
+        throw new RepositoryError(
+          "This file is not listed in the selected pull request. Refresh its details.",
+        );
+      return entry;
+    },
   };
 }
 
@@ -364,21 +474,19 @@ export async function selectedFile(
   path: unknown,
   signal: AbortSignal,
 ) {
-  if (
-    typeof path !== "string" ||
-    !path.length ||
-    path.length > 4096 ||
-    path.includes("\0")
-  )
-    throw new RepositoryError("Invalid changed file path.");
-  const ctx = await pullContext(grant, credentials, number, signal);
-  const files = await changedFiles(ctx, path, reviewPatchChars);
-  const [entry] = files.items;
-  if (!entry)
-    throw new RepositoryError(
-      "This file is not listed in the selected pull request. Refresh its details.",
-    );
-  return { ctx, entry, revision: files.revision };
+  const lookup = await fileLookup(
+    grant,
+    credentials,
+    number,
+    path,
+    signal,
+    false,
+  );
+  return {
+    ctx: lookup.ctx,
+    entry: await lookup.locate(),
+    revision: lookup.revision,
+  };
 }
 
 export const reviewPatchChars = 24_000;
@@ -410,9 +518,25 @@ type PreparedSnapshot = {
   root: string;
   reads: number;
 };
+const maxSnapshotChars = 2_000_000;
+
+function metadataChars(details: PullDetails) {
+  return details.files.items.reduce(
+    (sum, f) =>
+      sum + f.path.length + f.status.length + (f.previousPath?.length ?? 0),
+    details.description.length +
+      details.title.length +
+      details.commits.items.reduce(
+        (sum, c) => sum + c.message.length + c.id.length,
+        0,
+      ),
+  );
+}
 
 // A one-use handoff between details and review, never a long-lived diff cache.
 export class PreparedPulls {
+  constructor(private readonly cache?: CacheScope) {}
+  private generation = 0;
   private pending?: {
     id: string;
     url: string;
@@ -422,6 +546,7 @@ export class PreparedPulls {
   };
   private expiry?: ReturnType<typeof setTimeout>;
   clear() {
+    this.generation++;
     clearTimeout(this.expiry);
     this.expiry = undefined;
     this.pending = undefined;
@@ -432,8 +557,10 @@ export class PreparedPulls {
     number: number,
     signal: AbortSignal,
   ) {
+    this.clear();
+    const generation = this.generation;
     let reads = 0;
-    const { details, entries, ctx } = await readPullSnapshot(
+    const { details, entries, ctx, displayOnly } = await loadSnapshot(
       grant,
       credentials,
       number,
@@ -443,31 +570,20 @@ export class PreparedPulls {
       () => {
         reads++;
       },
+      this.cache,
     );
     signal.throwIfAborted();
-    const metadataChars = entries.reduce(
-      (sum, { file }) =>
-        sum +
-        file.path.length +
-        file.status.length +
-        (file.previousPath?.length ?? 0),
-      details.description.length +
-        details.title.length +
-        details.commits.items.reduce(
-          (sum, c) => sum + c.message.length + c.id.length,
-          0,
-        ),
-    );
+    if (displayOnly || generation !== this.generation) return { details };
+    const remaining = maxSnapshotChars - metadataChars(details);
     const base = ctx.github ? ctx.pr.base : ctx.pr.lastMergeTargetCommit;
     if (
       !details.queueStamp ||
       !isRecord(base) ||
       typeof base[ctx.github ? "sha" : "commitId"] !== "string" ||
-      metadataChars > 2_000_000
+      remaining < 0
     )
       return { details };
-    const deferred = retainPatches(entries, 2_000_000 - metadataChars);
-    this.clear();
+    const deferred = retainPatches(entries, remaining);
     const id = crypto.randomUUID();
     this.pending = {
       id,
@@ -610,7 +726,7 @@ export async function readCommitSnapshot(
   return { details, entries: entries.items, ctx, resolveEntry: undefined };
 }
 
-export async function readPullSnapshot(
+async function loadSnapshot(
   grant: RepositoryGrant,
   credentials: Credentials,
   number: number,
@@ -618,6 +734,7 @@ export async function readPullSnapshot(
   patchChars?: number,
   prepared?: PreparedSnapshot,
   onRead?: () => void,
+  cache?: CacheScope,
 ) {
   const stopReads = new AbortController();
   const readSignal = lifetime
@@ -629,12 +746,16 @@ export async function readPullSnapshot(
   const description = body == null ? "" : text(body);
   const title = text(pr.title);
   const stamp = queueStamp(pr, github);
+  const source =
+    cache || (prepared && !github) ? await fileSource(ctx) : undefined;
+  readSignal.throwIfAborted();
   if (
     prepared &&
     stamp &&
     prepared.root === ctx.root.href &&
     prepared.details.queueStamp === stamp &&
-    description === prepared.details.description
+    description === prepared.details.description &&
+    (github || prepared.details.revision === source?.revision)
   ) {
     recordReviewMetric("snapshotHits");
     recordReviewMetric("sourceReads", prepared.reads);
@@ -653,9 +774,24 @@ export async function readPullSnapshot(
       }),
     };
   }
+  // Legacy Azure PRs expose last-merge tips but no independent iteration
+  // witness for their mutable PR commits endpoint.
+  const binding =
+    cache && source && (github || source.iteration) && sourceStamp(ctx, source);
+  const cacheKind = "pr-details-v1";
+  const key = String(number);
+  if (binding) {
+    const hit = cache?.get<{ binding: string; details: PullDetails }>(
+      grant.url,
+      cacheKind,
+      key,
+    );
+    if (hit?.binding === binding)
+      return { details: hit.details, ctx, entries: [], displayOnly: true };
+  }
   const [commits, entries] = await Promise.all([
     pullCommits(ctx),
-    changedFiles(ctx, undefined, patchChars),
+    changedFiles(ctx, undefined, patchChars, source),
   ]).catch((error: unknown) => {
     stopReads.abort();
     throw error;
@@ -681,7 +817,40 @@ export async function readPullSnapshot(
     revision: entries.revision,
     queueStamp: stamp,
   };
+  if (
+    binding &&
+    metadataChars(details) <= maxSnapshotChars &&
+    Buffer.byteLength(JSON.stringify(details)) <= maxSnapshotChars
+  ) {
+    // GitHub's paginated files/commits endpoints are mutable PR views. Never
+    // label their output with a tip that moved while pages were in flight.
+    await verifySource(ctx, binding, readSignal);
+    readSignal.throwIfAborted();
+    cache?.set(grant.url, cacheKind, key, { binding, details });
+  }
   return { details, ctx, entries: entries.items };
+}
+
+// Review callers may use a verified in-memory handoff, never a display-only
+// cache entry with no patch evidence.
+export function readPullSnapshot(
+  grant: RepositoryGrant,
+  credentials: Credentials,
+  number: number,
+  lifetime?: AbortSignal,
+  patchChars?: number,
+  prepared?: PreparedSnapshot,
+  onRead?: () => void,
+) {
+  return loadSnapshot(
+    grant,
+    credentials,
+    number,
+    lifetime,
+    patchChars,
+    prepared,
+    onRead,
+  );
 }
 
 export async function readPullDetails(

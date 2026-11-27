@@ -1,12 +1,145 @@
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { reviewConcurrency } from "@workspace/core/contracts";
 import { SessionReviewSlots } from "@workspace/core/review-scheduler";
-import { expect, it, vi } from "vitest";
+import { SqliteStore } from "@workspace/core/sqlite-store";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { fixtureScores } from "../../core/test/risk-fixture";
 import { channels } from "../src/channels";
 import {
   type RegisterRepositoryHandler,
   registerRepositoryHandlers,
 } from "../src/repository-handlers";
+
+it("restores a desktop review across host restarts only for an accessible, unchanged PR", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "hodges-desktop-"));
+  const path = join(directory, "hodges.sqlite");
+  let db = new SqliteStore(path);
+  const url = "https://github.com/example/repo";
+  const grant = { url, auth: "github" } as const;
+  const credentials = { mode: "github", token: "fixture" } as const;
+  const report = {
+    level: "low",
+    scores: fixtureScores(1),
+    summary: "Renames a function.\n\nThe callers use the new name.",
+  } as const;
+  const engine = {
+    listReviewModels: vi.fn(),
+    summariseFile: vi.fn(async () => ({ ...report, findings: [] })),
+    summarisePull: vi.fn(async () => report),
+  };
+  let revoked = false;
+  let contents = true;
+  let sha = "a".repeat(40);
+  const files = [{ filename: "a.ts", status: "modified", patch: "+newName()" }];
+  const provider = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (input) => {
+      const { pathname } = new URL(String(input));
+      if (revoked) return new Response(null, { status: 401 });
+      if (pathname.endsWith("/commits"))
+        return Response.json([{ sha, commit: { message: "Rename" } }]);
+      if (pathname.endsWith(`/git/commits/${sha}`))
+        return contents
+          ? Response.json({ sha })
+          : new Response(null, { status: 403 });
+      if (pathname.endsWith(`/commits/${sha}`))
+        return Response.json({ sha, files });
+      if (pathname.endsWith("/files")) return Response.json(files);
+      if (pathname.endsWith("/pulls/1"))
+        return Response.json({
+          number: 1,
+          state: "open",
+          title: "Rename",
+          body: "",
+          base: { sha: "c".repeat(40) },
+          head: { sha },
+        });
+      throw new Error("Unexpected provider read");
+    });
+  onTestFinished(() => {
+    provider.mockRestore();
+    db.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  function host() {
+    const handlers = new Map<
+      string,
+      Parameters<RegisterRepositoryHandler>[2]
+    >();
+    registerRepositoryHandlers(
+      (channel, _, fn) => handlers.set(channel, fn),
+      {
+        read: async () => credentials,
+        profile: async () => ({ credentials, repositories: [grant] }),
+        removeRepository: vi.fn(),
+        saveRepository: vi.fn(),
+      },
+      engine,
+      { activeReviews: new Map() },
+      db.scope("desktop"),
+      db.scope("desktop-preferences"),
+    );
+    return (channel: string, input: object) => {
+      const handler = handlers.get(channel);
+      expect.assert(handler);
+      return handler(input, vi.fn());
+    };
+  }
+  const pr = { url, number: 1 };
+  const first = host();
+  const preference = {
+    changes: {
+      repository: { action: "add", url },
+      autoSummarise: false,
+      models: { github: "desktop-model" },
+    },
+  };
+  await first(channels.updatePreferences, preference);
+  await first(channels.summarisePull, { ...pr, id: randomUUID() });
+  await first(channels.summarisePull, { ...pr, id: randomUUID(), commit: sha });
+  db.close();
+  db = new SqliteStore(path);
+  const reopened = host();
+  await expect(reopened(channels.getPreferences, {})).resolves.toMatchObject({
+    repositories: [url],
+    autoSummarise: false,
+    models: { github: "desktop-model" },
+  });
+  await expect(reopened(channels.getPullDetails, pr)).resolves.toMatchObject({
+    cached: {
+      pull: report,
+      files: [{ path: "a.ts" }],
+      commits: [{ id: sha, report }],
+    },
+  });
+  contents = false;
+  const limited = await reopened(channels.getPullDetails, pr);
+  expect(limited).toMatchObject({
+    cached: {
+      pull: report,
+      commits: [{ id: sha, error: expect.stringContaining("Contents") }],
+    },
+  });
+  expect(limited).not.toHaveProperty("cached.commits.0.report");
+  await expect(
+    reopened(channels.summarisePull, { ...pr, id: randomUUID() }),
+  ).resolves.toMatchObject({
+    commitIds: [sha],
+    cachedCommitIds: [sha],
+  });
+  revoked = true;
+  await expect(reopened(channels.getPullDetails, pr)).rejects.toThrow(/401/);
+  revoked = false;
+  sha = "b".repeat(40);
+  const updated = await reopened(channels.getPullDetails, pr);
+  expect(updated).not.toHaveProperty("cached");
+  expect(engine.summariseFile).toHaveBeenCalledTimes(2);
+  expect(engine.summarisePull).toHaveBeenCalledTimes(3);
+});
 
 it("waits for a host model slot before the desktop handler lists GitHub models", async () => {
   const credentials = { mode: "github", token: "test-only" } as const;

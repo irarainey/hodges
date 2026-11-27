@@ -15,6 +15,7 @@ import { usePullWorkspace } from "../src/review/pull-workspace";
 import { usePreferences } from "../src/stores/preferences";
 import { useSession } from "../src/stores/session";
 import { useWorkspace } from "../src/stores/workspace";
+import { useWorkspaceProfile } from "../src/stores/workspace-profile";
 
 const repo = "https://github.com/example/first";
 const pr: PullSummary = {
@@ -285,6 +286,31 @@ it("starts commits only after successful PR synthesis and skips finished SHAs on
   ]);
 });
 
+it("restores host-persisted reviews into a fresh workspace and only requests missing commits", async () => {
+  const { controller, getDetails, summarise } = launch();
+  const first = "a".repeat(40);
+  const second = "b".repeat(40);
+  getDetails.mockResolvedValue({
+    ...data("tip"),
+    commits: {
+      items: [first, second].map((id) => ({ id, message: id })),
+      truncated: false,
+    },
+    cached: { pull: report, files: [], commits: [{ id: first, report }] },
+  });
+  summarise.mockResolvedValueOnce({ ...report, revision: second });
+  await controller.open(pr);
+  expect(controller.commitReviews.value?.states.get(first)?.report).toEqual(
+    report,
+  );
+  expect(controller.pullReviews.value?.states.get(pr.number)?.report).toEqual(
+    report,
+  );
+  expect(summarise.mock.calls.map((call) => call[3])).toEqual([
+    { commit: second },
+  ]);
+});
+
 it("follows a manual queue review without opening the PR, and cancels its pending commits on opt-out", async () => {
   const { controller, prefs, summarise } = launch();
   prefs.autoSummarise = false;
@@ -293,14 +319,22 @@ it("follows a manual queue review without opening the PR, and cancels its pendin
   );
   const pending = deferred<PullReviewResult>();
   summarise
-    .mockResolvedValueOnce({ ...report, revision: "tip", commitIds: commits })
+    .mockResolvedValueOnce({
+      ...report,
+      revision: "tip",
+      commitIds: commits,
+      cachedCommitIds: [commits[0]],
+    })
     .mockReturnValue(pending.promise);
   await controller.pullReviews.value?.review(pr.number);
   const group = controller.commitsByPull.get(pr.number);
-  expect(group?.remaining).toBe(commits.length);
-  expect(group?.count).toEqual({ checked: 0, total: commits.length });
+  expect(group?.remaining).toBe(commits.length - 1);
+  expect(group?.count).toEqual({ checked: 1, total: commits.length });
   expect(summarise).toHaveBeenCalledTimes(1 + prefs.concurrentReviews);
   const requests = summarise.mock.calls.slice(1);
+  expect(requests.map((call) => call[3])).not.toContainEqual({
+    commit: commits[0],
+  });
   prefs.autoReviewCommits = false;
   expect(group?.remaining).toBe(0);
   expect(group?.count).toBeUndefined();
@@ -385,13 +419,13 @@ it("keeps refresh metadata-only and never starts commits after a failed or cance
 });
 
 it("reloads the selection for a model change but drops pending details when switching repository", async () => {
-  const { controller, prefs, session, getDetails, summarise } = launch();
+  const { controller, session, getDetails, summarise } = launch();
   const active = deferred<PullReport>();
   summarise.mockReturnValueOnce(active.promise);
   await controller.open(pr);
   const late = deferred<ReviewedPullDetails>();
   getDetails.mockReturnValueOnce(late.promise);
-  prefs.reviewModel = "another-model";
+  useWorkspaceProfile().settings.models.github = "another-model";
   await nextTick();
   expect(getDetails).toHaveBeenLastCalledWith(
     repo,

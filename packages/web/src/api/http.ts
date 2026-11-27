@@ -18,6 +18,10 @@ import {
   RepositoryAccessError,
   type RepositoryInput,
 } from "@workspace/core/repositories";
+import type {
+  PreferenceUpdate,
+  WorkspacePreferences,
+} from "@workspace/core/workspace-preferences";
 import { checkCachedReviews, isReviewResult } from "./review-payload";
 import { readConnectionStream, readReviewStream } from "./stream";
 
@@ -58,6 +62,21 @@ export class HttpApiClient implements ApiClient {
 
   async status(): Promise<AuthStatus> {
     return (await this.request("auth", { cache: "no-store" })).json();
+  }
+  async getPreferences(): Promise<WorkspacePreferences | null> {
+    return (await this.request("preferences", { cache: "no-store" })).json();
+  }
+  async updatePreferences(
+    input: PreferenceUpdate,
+  ): Promise<WorkspacePreferences> {
+    return (
+      await this.request("preferences", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+        keepalive: !("import" in input),
+      })
+    ).json();
   }
   async connectRepository(input: RepositoryInput): Promise<string> {
     return (

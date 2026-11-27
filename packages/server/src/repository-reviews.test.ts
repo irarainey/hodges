@@ -407,7 +407,7 @@ it("does not publish a combined review after a file failure and reuses finished 
           patch: "+read(id)",
           additions: 2,
         },
-        { filename: "icon.png", status: "added" },
+        { filename: "icon.svg", status: "added", patch: "+<svg/>" },
       ]);
     return Response.json([]);
   });
@@ -421,7 +421,8 @@ it("does not publish a combined review after a file failure and reuses finished 
   expect(summarisePull).not.toHaveBeenCalled();
   const result = await (await generate()).json();
   expect(result.coverage).toEqual({
-    listed: 3,
+    listed: 2,
+    excludedFiles: 1,
     reviewed: 2,
     partialDiffs: 1,
     listTruncated: true,
@@ -452,10 +453,6 @@ it("does not publish a combined review after a file failure and reuses finished 
         patch: "+read(id)",
         partial: true,
         review: evidence,
-      },
-      {
-        path: "icon.png",
-        unavailable: expect.stringContaining("no text diff"),
       },
     ],
   });

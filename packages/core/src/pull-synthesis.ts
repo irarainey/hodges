@@ -227,11 +227,13 @@ function pullEvidence(
   details: PullDetails,
   changes: ChangeEvidence[],
   scope: PullEvidence["scope"],
+  excludedFiles: number,
 ) {
   const metadata = reviewMetadata(details);
   const failed = changes.filter((change) => "reviewFailed" in change).length;
   const coverage: Coverage = {
     listed: changes.length,
+    ...(excludedFiles && { excludedFiles }),
     reviewed: changes.filter((change) => "review" in change).length,
     ...(failed && { failedReviews: failed }),
     partialDiffs: changes.filter(
@@ -293,9 +295,34 @@ export async function synthesisePull(
   assess: (evidence: PullEvidence) => Promise<PullReport>,
   signal: AbortSignal,
   scope: PullEvidence["scope"] = "whole PR",
+  excludedFiles = 0,
 ): Promise<PullReport> {
   signal.throwIfAborted();
-  const evidence = pullEvidence(details, changes, scope);
+  if (excludedFiles && !changes.length) {
+    const unscored = {
+      score: null,
+      reason: "No listed file was eligible for review.",
+    };
+    return {
+      level: "unrated",
+      summary:
+        "None of the listed files are eligible for review. Hodges skips images, data files and PDFs.\n\nNo model review was run or risk score assigned.",
+      scores: {
+        outcome: unscored,
+        alignment: unscored,
+        protection: unscored,
+        recovery: unscored,
+      },
+      coverage: {
+        listed: 0,
+        reviewed: 0,
+        excludedFiles,
+        partialDiffs: 0,
+        listTruncated: details.files.truncated,
+      },
+    };
+  }
+  const evidence = pullEvidence(details, changes, scope, excludedFiles);
   const report = await assess(evidence);
   signal.throwIfAborted();
   const { coverage } = evidence;

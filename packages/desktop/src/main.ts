@@ -19,6 +19,7 @@ import {
   RepositoryAccessError,
   RepositoryError,
 } from "@workspace/core/repositories";
+import { SqliteStore } from "@workspace/core/sqlite-store";
 import {
   app,
   BrowserWindow,
@@ -70,6 +71,10 @@ function trusted(event: IpcMainEvent | IpcMainInvokeEvent) {
 function installApi() {
   let githubLogin: Promise<GitHubLogin> | undefined;
   const vault = new Vault(join(app.getPath("userData"), "credentials.bin"));
+  const database = new SqliteStore(
+    join(app.getPath("userData"), "hodges.sqlite"),
+  );
+  app.once("will-quit", () => database.close());
   const service = new CopilotService({
     stateDirectory: join(app.getPath("userData"), "runtime"),
   });
@@ -121,6 +126,8 @@ function installApi() {
     vault,
     service,
     requests,
+    database.scope("desktop"),
+    database.scope("desktop-preferences"),
   );
   function resetAccess() {
     resetRepositoryAccess();

@@ -5,6 +5,10 @@ import type {
   RiskAssessment,
 } from "./pull-requests";
 import type { RiskLevel, RiskScores } from "./risk";
+import type {
+  PreferenceUpdate,
+  WorkspacePreferences,
+} from "./workspace-preferences";
 
 export { appName, displayName } from "./constants";
 export {
@@ -83,6 +87,7 @@ export interface PullReport extends ReviewSummary {
   coverage?: {
     listed: number;
     reviewed: number;
+    excludedFiles?: number;
     failedReviews?: number;
     partialDiffs: number;
     listTruncated: boolean;
@@ -167,6 +172,7 @@ export type ReviewSelection = FileSelection | { commit: string; path?: never };
 
 export interface PullReviewResult extends PullReport {
   commitIds?: string[];
+  cachedCommitIds?: string[];
   fileReviews?: CachedFileReport[];
   revision?: string;
 }
@@ -174,7 +180,14 @@ export type ReviewResult = FileReport | PullReviewResult;
 
 export interface ReviewedPullDetails extends PullDetails {
   snapshot?: string;
-  cached?: { pull?: PullReport; files: CachedFileReport[] };
+  cached?: {
+    pull?: PullReport;
+    files: CachedFileReport[];
+    commits?: (
+      | { id: string; report: PullReport; error?: never }
+      | { id: string; error: string; report?: never }
+    )[];
+  };
 }
 
 export type PullAssessments = Pick<
@@ -218,6 +231,8 @@ export interface AnalysisEngine {
 }
 
 export interface ApiClient {
+  getPreferences(): Promise<WorkspacePreferences | null>;
+  updatePreferences(input: PreferenceUpdate): Promise<WorkspacePreferences>;
   setReviewConcurrency(value: number): Promise<void>;
   listReviewModels(): Promise<ReviewModel[]>;
   connectRepository(input: RepositoryInput): Promise<string>;

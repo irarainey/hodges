@@ -6,3 +6,5 @@ Review the effective settings, not the style of the file. Explain who or what re
 - Rollout and recovery: what happens at startup, during deployment or on rollback? Consider resource limits, persistent effects and fallbacks only where the evidence supports them.
 
 A reordering with no change in effective values can be OK. A workflow command runs when its configured trigger fires; an example command in a string doesn't necessarily run. If a JSON or YAML file contains fixture data, translations or metadata rather than settings, follow the changed value to its visible consumer. Don't invent a deployment, secret or service outage.
+
+For a Dockerfile or Containerfile, distinguish what happens while building the image from what happens when a container starts. For example, `RUN` executes during the build; `CMD` sets a runtime default. In a Compose file, a service's `command` can override that default. Explain the effective change without assuming an override file is used if the diff doesn't show it.

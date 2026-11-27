@@ -1,0 +1,168 @@
+import {
+  defaultReviewConcurrency,
+  defaultReviewLength,
+  type ReviewLength,
+} from "./contracts";
+import {
+  parseRepository,
+  RepositoryError,
+  validateReviewLength,
+  validateReviewModel,
+} from "./repositories";
+import { validatedConcurrency } from "./review-scheduler";
+import type { CacheScope } from "./sqlite-store";
+
+export const modelProviders = [
+  "github",
+  "openai",
+  "anthropic",
+  "azure",
+] as const;
+type ModelProvider = (typeof modelProviders)[number];
+export interface WorkspacePreferences {
+  repositories: string[];
+  models: Partial<Record<ModelProvider, string>>;
+  reviewLength: ReviewLength;
+  concurrentReviews: number;
+  autoSummarise: boolean;
+  autoReviewCommits: boolean;
+}
+export type PreferenceChanges = Partial<
+  Omit<WorkspacePreferences, "models" | "repositories">
+> & {
+  models?: Partial<Record<ModelProvider, string | null>>;
+  repository?: { action: "add" | "remove"; url: string };
+};
+export type PreferenceUpdate =
+  | { changes: PreferenceChanges }
+  | { import: WorkspacePreferences };
+
+export function defaultPreferences(): WorkspacePreferences {
+  return {
+    repositories: [],
+    models: {},
+    reviewLength: defaultReviewLength,
+    concurrentReviews: defaultReviewConcurrency,
+    autoSummarise: true,
+    autoReviewCommits: true,
+  };
+}
+
+function invalid(): never {
+  throw new RepositoryError("Invalid workspace preferences.");
+}
+function record(
+  input: unknown,
+  keys: readonly string[],
+): input is Record<string, unknown> {
+  return (
+    !!input &&
+    typeof input === "object" &&
+    !Array.isArray(input) &&
+    Object.keys(input).every((key) => keys.includes(key))
+  );
+}
+function apply(
+  current: WorkspacePreferences,
+  input: unknown,
+  importing: boolean,
+) {
+  if (
+    !record(input, [
+      "models",
+      "reviewLength",
+      "concurrentReviews",
+      "autoSummarise",
+      "autoReviewCommits",
+      importing ? "repositories" : "repository",
+    ])
+  )
+    return invalid();
+  if (
+    importing &&
+    !Object.keys(current).every((key) => Object.hasOwn(input, key))
+  )
+    return invalid();
+  const next = { ...current, models: { ...current.models } };
+  if ("repositories" in input) {
+    if (!Array.isArray(input.repositories) || input.repositories.length > 512)
+      return invalid();
+    next.repositories = [
+      ...new Set(input.repositories.map((url) => parseRepository(url).url)),
+    ];
+  }
+  if ("repository" in input) {
+    const change = input.repository;
+    if (!record(change, ["action", "url"])) return invalid();
+    const url = parseRepository(change.url).url;
+    if (change.action === "add")
+      next.repositories = [...new Set([...current.repositories, url])];
+    else if (change.action === "remove")
+      next.repositories = current.repositories.filter((item) => item !== url);
+    else return invalid();
+    if (next.repositories.length > 512)
+      throw new RepositoryError("The workspace repository list is full.");
+  }
+  if ("models" in input) {
+    if (!record(input.models, modelProviders)) return invalid();
+    for (const provider of modelProviders) {
+      if (!Object.hasOwn(input.models, provider)) continue;
+      const model = input.models[provider];
+      if (model === null) delete next.models[provider];
+      else if (typeof model === "string")
+        next.models[provider] = validateReviewModel(model);
+      else return invalid();
+    }
+  }
+  if ("reviewLength" in input)
+    next.reviewLength = validateReviewLength(input.reviewLength);
+  if ("concurrentReviews" in input) {
+    next.concurrentReviews = validatedConcurrency(input.concurrentReviews);
+  }
+  for (const key of ["autoSummarise", "autoReviewCommits"] as const) {
+    if (!(key in input)) continue;
+    if (typeof input[key] !== "boolean") return invalid();
+    next[key] = input[key];
+  }
+  return next;
+}
+
+export function validateWorkspacePreferences(value: unknown) {
+  return apply(defaultPreferences(), value, true);
+}
+
+// This dedicated scope contains one bounded record and is never cleared with grants or reviews.
+export function workspacePreferences(
+  scope: CacheScope,
+  expiresAt = Number.MAX_SAFE_INTEGER,
+) {
+  const write = (value: WorkspacePreferences) =>
+    scope.set("workspace", "preferences", "v1", value, expiresAt);
+  const read = (renew = false) => {
+    const raw = scope.get<unknown>("workspace", "preferences", "v1");
+    const saved = raw === undefined ? null : validateWorkspacePreferences(raw);
+    if (saved && renew) write(saved);
+    return saved;
+  };
+  return {
+    read,
+    update(input: unknown) {
+      return scope.transaction(() => {
+        const current = read();
+        if (
+          !record(input, ["import", "changes"]) ||
+          Object.keys(input).length !== 1
+        )
+          return invalid();
+        if ("import" in input && current) return current;
+        const next = apply(
+          current ?? defaultPreferences(),
+          "import" in input ? input.import : input.changes,
+          "import" in input,
+        );
+        write(next);
+        return next;
+      });
+    },
+  };
+}

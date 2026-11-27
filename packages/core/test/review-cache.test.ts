@@ -1,6 +1,10 @@
-import { expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it, onTestFinished } from "vitest";
 import type { PullDetails } from "../src/pull-details";
 import { ReviewCache } from "../src/review-cache";
+import { SqliteStore } from "../src/sqlite-store";
 import { fixtureScores } from "./risk-fixture";
 
 const url = "https://github.com/example/repo";
@@ -125,4 +129,73 @@ it("bounds restored files and historical fingerprints independently of input siz
   const next = cache.beginPull(url, 1, { ...details, revision: "next" });
   expect(next.reuseFile("0", "0")).toBeUndefined();
   expect(next.reuseFile("299", "299")?.report).toBe(file.report);
+});
+
+it("reopens completed assessments beyond the memory window without trusting changed PRs or crossing scopes", () => {
+  const dir = mkdtempSync(join(tmpdir(), "hodges-review-cache-"));
+  const path = join(dir, "cache.sqlite");
+  let db = new SqliteStore(path);
+  onTestFinished(() => {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const restart = () => {
+    db.close();
+    db = new SqliteStore(path);
+    return new ReviewCache(db.scope("one"));
+  };
+  const sha = "1".repeat(40);
+  const listed = {
+    ...details,
+    queueStamp: "stamp",
+    commits: { items: [{ id: sha, message: "Change" }], truncated: false },
+    files: {
+      items: Array.from({ length: 160 }, (_, i) => ({
+        path: `${i}.ts`,
+        status: "modified",
+      })),
+      truncated: false,
+    },
+  };
+  let cache = new ReviewCache(db.scope("one"));
+  const writer = cache.beginPull(url, 1, listed);
+  for (const { path } of listed.files.items)
+    writer.saveFile({ ...file, path, fingerprint: `hash:${path}` });
+  writer.savePull(report);
+  cache.saveCommit(url, 1, sha, report);
+  cache = restart();
+  const restored = cache.restore(url, 1, listed).cached;
+  expect(restored?.files).toHaveLength(160);
+  expect(restored?.pull).toEqual(report);
+  expect(restored?.commits).toEqual([{ id: sha, report }]);
+  expect(cache.rating(url, 1, "stamp")).toEqual(report);
+  expect(
+    cache.restore(url, 1, listed, "different-model").cached,
+  ).toBeUndefined();
+  expect(
+    new ReviewCache(db.scope("two")).restore(url, 1, listed).cached,
+  ).toBeUndefined();
+  expect(cache.rating(url, 1, "new-stamp")).toBeUndefined();
+  cache = restart();
+  const changed = {
+    ...listed,
+    revision: "new",
+    queueStamp: "new-stamp",
+    commits: { items: [], truncated: false },
+  };
+  expect(cache.restore(url, 1, changed).cached).toBeUndefined();
+  const next = cache.beginPull(url, 1, changed);
+  expect(next.reuseFile("0.ts", "other-hash")).toBeUndefined();
+  expect(next.reuseFile("0.ts", "hash:0.ts")?.report).toEqual(file.report);
+  next.savePull(report);
+  const retry = cache.beginPull(url, 1, changed);
+  expect(retry.reuseFile("0.ts", "replaced")).toBeUndefined();
+  cache = restart();
+  expect(cache.restore(url, 1, changed).cached).toBeUndefined();
+  cache.forget(url);
+  cache = restart();
+  expect(cache.restore(url, 1, listed).cached).toBeUndefined();
+  expect(
+    cache.beginPull(url, 1, listed).reuseFile("0.ts", "hash:0.ts"),
+  ).toBeUndefined();
 });

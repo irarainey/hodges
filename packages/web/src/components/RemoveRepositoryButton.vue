@@ -27,7 +27,7 @@ async function remove() {
   error.value = "";
   try {
     await api.removeRepository(url);
-    workspace.forget(url);
+    await workspace.forget(url);
     dialog.value?.close();
     emit("removed", repo.value.label);
   } catch (cause) {

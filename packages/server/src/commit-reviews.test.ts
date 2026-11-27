@@ -14,9 +14,7 @@ afterEach(() => vi.restoreAllMocks());
 function fixture(url: string) {
   const sessions = new Sessions();
   const cookie = sessions.create({ mode: "github", token: "fixture-token" });
-  sessions
-    .get(cookie)
-    ?.repositories.set(url, { url, auth: "token", token: "fixture-read" });
+  sessions.get(cookie)?.setGrant({ url, auth: "token", token: "fixture-read" });
   const fields = {
     summary: "Changed a label.\n\nOnly the wording changes.",
     scores: fixtureScores(0),
@@ -42,14 +40,11 @@ function fixture(url: string) {
     { origin, byokUrls: [] },
     sessions,
   );
-  const client = new HttpApiClient((path, init) =>
-    Promise.resolve(
-      app.request(String(path), {
-        ...init,
-        headers: { Cookie: `session=${cookie}` },
-      }),
-    ),
-  );
+  const client = new HttpApiClient(async (path, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set("Cookie", `session=${cookie}`);
+    return app.request(String(path), { ...init, headers });
+  });
   return { client, summariseFile, summarisePull };
 }
 
@@ -112,7 +107,7 @@ it("reviews only the selected GitHub commit, including later pages, without repl
   expect(result).toMatchObject({
     revision: sha,
     summary: "commit\n\nOnly the wording changes.",
-    coverage: { reviewed: 1, listed: 2 },
+    coverage: { reviewed: 1, listed: 1, excludedFiles: 1 },
   });
   expect(summariseFile.mock.lastCall?.[1].patch).toBe("+selected commit");
   expect(summarisePull.mock.lastCall?.slice(1)).toEqual([
@@ -155,7 +150,10 @@ it.each([false, true])(
         });
         return Response.json({
           allChangesIncluded: true,
-          changes: [{ changeType: "edit", item: { path: "/a.ts" } }],
+          changes: [
+            { changeType: "edit", item: { path: "/a.ts" } },
+            { changeType: "edit", item: { path: "/data.csv" } },
+          ],
         });
       }
       if (root && pathname.endsWith(`/commits/${sha}/changes`))
@@ -163,6 +161,7 @@ it.each([false, true])(
           changes: [{ changeType: "add", item: { path: "/a.ts" } }],
         });
       if (pathname.endsWith("/items")) {
+        expect(searchParams.get("path")).toBe("/a.ts");
         const version = searchParams.get("versionDescriptor.version");
         reads.push(version);
         return Response.json({
@@ -178,3 +177,76 @@ it.each([false, true])(
       expect(summariseFile.mock.lastCall?.[1].patch).toContain("-before");
   },
 );
+
+it("skips excluded-only PRs and commits without a model call, even for files with text patches", async () => {
+  const { client, summariseFile, summarisePull } = fixture(github);
+  const files = [
+    "icon.JPG",
+    "icon.jpeg",
+    "icon.png",
+    "icon.gif",
+    "icon.webp",
+    "icon.SVG",
+    "rows.csv",
+    "rows.avro",
+    "rows.parquet",
+    "guide.pdf",
+  ].map((filename) => ({
+    filename,
+    status: "added",
+    patch: "+private fixture content",
+  }));
+  const provider = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (address) => {
+      const { pathname } = new URL(String(address));
+      if (pathname.endsWith("/pulls/7"))
+        return Response.json({
+          number: 7,
+          title: "Assets",
+          head: { sha },
+          base: { sha: parent },
+        });
+      if (pathname.endsWith("/pulls/7/commits"))
+        return Response.json([{ sha, commit: { message: "Assets" } }]);
+      if (pathname.endsWith("/pulls/7/files")) return Response.json(files);
+      if (pathname.endsWith(`/commits/${sha}`))
+        return Response.json({ sha, files });
+      throw new Error(`Unexpected fixture read: ${pathname}`);
+    });
+  const details = await client.getPullDetails(github, 7);
+  expect(details.files.items.map((f) => f.path)).toEqual(
+    files.map((f) => f.filename),
+  );
+  for (const selection of [undefined, { commit: sha }]) {
+    const progress = vi.fn();
+    const result = await client.summarisePull(
+      github,
+      7,
+      signal(),
+      selection,
+      undefined,
+      undefined,
+      { snapshot: details.snapshot },
+      progress,
+    );
+    expect(result).toMatchObject({
+      level: "unrated",
+      coverage: { listed: 0, reviewed: 0, excludedFiles: files.length },
+    });
+    expect(progress.mock.calls.map(([event]) => event.kind)).toEqual([
+      "files-listed",
+    ]);
+  }
+  provider.mockClear();
+  for (const { filename: path } of files)
+    await expect(
+      client.summarisePull(github, 7, signal(), {
+        path,
+        fingerprint: "f".repeat(64),
+      }),
+    ).rejects.toThrow("excluded from review");
+  expect(provider).not.toHaveBeenCalled();
+  expect(summariseFile).not.toHaveBeenCalled();
+  expect(summarisePull).not.toHaveBeenCalled();
+});

@@ -8,6 +8,7 @@ import type {
 import type { FileChange } from "@workspace/core/file-change";
 import type { FileSummary } from "@workspace/core/pull-details";
 import {
+  excludedFileCategory,
   type FileReviewProfile,
   fileReviewProfile,
   riskLevelsAscending,
@@ -26,15 +27,20 @@ export interface FileActivity {
 
 export function groupChangedFiles(files: readonly FileSummary[]) {
   const groups: Record<
-    FileReviewProfile,
+    FileReviewProfile | NonNullable<ReturnType<typeof excludedFileCategory>>,
     { label: string; files: FileSummary[] }
   > = {
     code: { label: "Code", files: [] },
     configuration: { label: "Configuration", files: [] },
     document: { label: "Documentation", files: [] },
+    image: { label: "Images", files: [] },
+    data: { label: "Data", files: [] },
+    pdf: { label: "PDFs", files: [] },
   };
   for (const file of files)
-    groups[fileReviewProfile(file.path)].files.push(file);
+    groups[
+      excludedFileCategory(file.path) ?? fileReviewProfile(file.path)
+    ].files.push(file);
   return Object.values(groups).filter((group) => group.files.length > 0);
 }
 
@@ -148,7 +154,8 @@ export function createFileReviews(
   function review(path: string, displayed?: FileChange) {
     const existing = jobs.get(path);
     if (existing) return existing.done;
-    if (lifetime.signal.aborted) return Promise.resolve();
+    if (lifetime.signal.aborted || excludedFileCategory(path))
+      return Promise.resolve();
     const job = new AbortController();
     const done = run(path, job, displayed).finally(() => {
       if (jobs.get(path)?.controller === job) jobs.delete(path);

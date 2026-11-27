@@ -26,7 +26,12 @@ import {
   SessionReviewSlots,
   validatedConcurrency,
 } from "@workspace/core/review-scheduler";
-import { summariseSelection } from "@workspace/core/review-selection";
+import {
+  openReviewedPull,
+  summariseSelection,
+} from "@workspace/core/review-selection";
+import type { CacheScope } from "@workspace/core/sqlite-store";
+import { workspacePreferences } from "@workspace/core/workspace-preferences";
 import { channels } from "./channels";
 import type { Vault } from "./vault";
 
@@ -57,14 +62,37 @@ export function registerRepositoryHandlers(
     "listReviewModels" | "summariseFile" | "summarisePull"
   >,
   requests: DesktopRequests,
+  store?: CacheScope,
+  preferenceScope?: CacheScope,
 ) {
   let sourceLifetime = new AbortController();
   let listingModels = false;
-  const reviews = new ReviewCache();
+  const reviews = new ReviewCache(store);
   const slots = new SessionReviewSlots();
-  const prepared = new PreparedPulls();
+  const prepared = new PreparedPulls(store);
   const sources = new RepositoryLifetimes();
 
+  if (preferenceScope) {
+    const preferences = workspacePreferences(preferenceScope);
+    handleRepository(
+      channels.getPreferences,
+      "Cannot read workspace preferences.",
+      async () => {
+        const saved = preferences.read();
+        if (saved) slots.setLimit(saved.concurrentReviews);
+        return saved;
+      },
+    );
+    handleRepository(
+      channels.updatePreferences,
+      "Cannot save workspace preferences.",
+      async (input) => {
+        const saved = preferences.update(input);
+        slots.setLimit(saved.concurrentReviews);
+        return saved;
+      },
+    );
+  }
   handleRepository(
     channels.reviewConcurrency,
     "Could not update review concurrency.",
@@ -155,6 +183,7 @@ export function registerRepositoryHandlers(
       const { grant, credentials, signal } = await savedRepository(input);
       const result = await readPullPage(grant, credentials, page, {
         signal,
+        cache: store,
         rating: (number, stamp) =>
           reviews.rating(grant.url, number, stamp, model, length),
       });
@@ -202,17 +231,14 @@ export function registerRepositoryHandlers(
         "model" in input ? input.model : undefined,
       );
       const { grant, credentials, signal } = await savedRepository(input);
-      const { details, snapshot } = await prepared.open(
+      return openReviewedPull(prepared, reviews, {
         grant,
         credentials,
         number,
         signal,
-      );
-      signal.throwIfAborted();
-      return {
-        ...reviews.restore(grant.url, number, details, model, length),
-        snapshot,
-      };
+        model,
+        length,
+      });
     },
   );
   handleRepository(
@@ -246,6 +272,7 @@ export function registerRepositoryHandlers(
           number,
           input.path,
           signal,
+          store,
         );
         signal.throwIfAborted();
         return result;

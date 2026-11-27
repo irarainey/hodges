@@ -32,15 +32,18 @@ const expanded = ref(true);
     </div>
     <div v-if="report && expanded" class="report-body">
       <MarkdownText :text="report.summary" reflow />
-      <details v-if="!report.findings">
+      <details v-if="!report.findings && !(report.coverage?.excludedFiles && !report.coverage.listed)">
         <summary class="font-bold">Risk by area</summary>
         <RiskBreakdown :scores="report.scores" />
       </details>
       <small v-if="report.findings">Based only on this file’s preview.</small>
       <small v-else-if="report.coverage">
-        Individually reviewed {{ report.coverage.reviewed }} of {{ report.coverage.listed }} listed {{ report.coverage.listed === 1 ? "file" : "files" }}.
-        <template v-if="report.coverage.digest">The overall review used {{ commit ? "the commit message" : "PR metadata" }} and selected file summaries and findings, not raw diffs. File entries omitted from the digest: {{ report.coverage.digest.omittedFileDetails }}.</template>
-        <template v-else>The overall review used {{ commit ? "the commit message" : "PR metadata" }} and the diffs for completed file assessments.</template>
+        <template v-if="report.coverage.listed || !report.coverage.excludedFiles">
+          Individually reviewed {{ report.coverage.reviewed }} of {{ report.coverage.listed }} eligible {{ report.coverage.listed === 1 ? "file" : "files" }}.
+          <template v-if="report.coverage.digest">The overall review used {{ commit ? "the commit message" : "PR metadata" }} and selected file summaries and findings, not raw diffs. File entries omitted from the digest: {{ report.coverage.digest.omittedFileDetails }}.</template>
+          <template v-else>The overall review used {{ commit ? "the commit message" : "PR metadata" }} and the diffs for completed file assessments.</template>
+        </template>
+        <template v-if="report.coverage.excludedFiles">Excluded from review: {{ report.coverage.excludedFiles }} {{ report.coverage.excludedFiles === 1 ? "file" : "files" }}.</template>
         <template v-if="report.coverage.failedReviews">File reviews that failed: {{ report.coverage.failedReviews }}. Review again to retry.</template>
         <template v-if="report.coverage.listed > report.coverage.reviewed + (report.coverage.failedReviews ?? 0)">Diffs unavailable: {{ report.coverage.listed - report.coverage.reviewed - (report.coverage.failedReviews ?? 0) }}.</template>
         <template v-if="report.coverage.partialDiffs">Partial diffs: {{ report.coverage.partialDiffs }}.</template>

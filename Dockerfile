@@ -15,7 +15,8 @@ COPY packages/web/package.json packages/web/package.json
 COPY packages/desktop/package.json packages/desktop/package.json
 RUN bun install --frozen-lockfile --production --filter @workspace/server
 COPY --from=web /app/packages/web/dist packages/web/dist
-ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000
+RUN install -d -m 0700 -o node -g node /var/lib/hodges
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 HODGES_DATA_DIR=/var/lib/hodges
 USER node
 EXPOSE 3000
 CMD ["bun", "run", "start"]

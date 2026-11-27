@@ -12,6 +12,7 @@ import {
   RepositoryAccessError,
   type RepositoryInput,
 } from "@workspace/core/repositories";
+import type { PreferenceUpdate } from "@workspace/core/workspace-preferences";
 import {
   checkCachedReviews,
   isReviewProgress,
@@ -29,6 +30,12 @@ export class IpcApiClient implements ApiClient {
 
   status() {
     return this.bridge.status();
+  }
+  getPreferences() {
+    return this.bridge.getPreferences();
+  }
+  updatePreferences(input: PreferenceUpdate) {
+    return this.bridge.updatePreferences(input);
   }
   connectRepository(input: RepositoryInput) {
     return this.bridge.connectRepository(input);

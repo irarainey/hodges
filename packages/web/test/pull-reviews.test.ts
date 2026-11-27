@@ -74,7 +74,7 @@ it("tracks host file progress and ignores events arriving after cancellation", a
   expect(reviews.states.get(7)?.files?.has("a.ts")).toBe(true);
   const count = () => reviews.states.get(7)?.fileCount;
   expect(count()).toEqual({ checked: 0, total: 4 });
-  progress({ kind: "file-unavailable", path: "binary.png" });
+  progress({ kind: "file-unavailable", path: "binary.bin" });
   const file: FileReport = {
     level: report.level,
     scores: report.scores,

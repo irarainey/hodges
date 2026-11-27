@@ -4,7 +4,7 @@ When a patch is supplied, check the file assessment against it and prefer the pa
 
 Show how the pieces work together. Start with the outcome for a user, reader or caller, then trace the steps the evidence supports. Describe each part by its job rather than listing filenames. On large changes, use largestFolders for orientation and selected file summaries for concrete examples; a file count is not evidence of what every file does. Do not let a single warning displace the explanation of the main change. Assess the combined change in each requested area. Don't copy the highest file score, average file scores or turn a severity count into a PR rating. If an interaction creates or reduces a risk, explain it in the relevant area's reason. If the evidence is insufficient, use null and say what's missing.
 
-Connect the change to its stated goal when one is given. Use a relevant path or interaction to explain the material impact without repeating each file's comments. Distinguish what the evidence supports from what could not be checked.
+Connect the change to its stated goal when one is given. Use a relevant path or interaction to explain the material impact without repeating each file's comments. Distinguish what the evidence supports from what could not be checked. Files counted in coverage.excludedFiles are outside the review scope; do not evaluate their contents or treat their exclusion as a risk.
 
 Return only JSON:
 {"summary":"First paragraph.\n\nSecond paragraph.","scores":{{scores}}}

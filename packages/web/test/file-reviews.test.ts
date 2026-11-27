@@ -41,7 +41,15 @@ function api() {
 it("reviews requested files but does not send unavailable or unreadable diffs to the model", async () => {
   const client = api();
   const reviews = createFileReviews(client, "repo", 1, [], vi.fn());
-  for (const path of ["first", "binary", "broken", "second"])
+  for (const path of [
+    "first",
+    "binary",
+    "broken",
+    "map.SVG",
+    "rows.csv",
+    "guide.PDF",
+    "second",
+  ])
     await reviews.review(path);
   expect(client.summarisePull.mock.calls.map((call) => call[3]?.path)).toEqual([
     "first",
@@ -170,11 +178,17 @@ it("groups by review profile in reading order without losing files or showing em
     "README.md",
     "requirements-dev.txt",
     "Main.vue",
+    "assets/ICON.SvG",
+    "data/values.parquet",
+    "print/guide.PDF",
   ].map((path) => ({ path, status: "modified" }));
   expect(groupChangedFiles(files)).toEqual([
     { label: "Code", files: [files[2], files[5]] },
     { label: "Configuration", files: [files[1], files[4]] },
     { label: "Documentation", files: [files[0], files[3]] },
+    { label: "Images", files: [files[6]] },
+    { label: "Data", files: [files[7]] },
+    { label: "PDFs", files: [files[8]] },
   ]);
   expect(groupChangedFiles([files[0]])).toEqual([
     { label: "Documentation", files: [files[0]] },

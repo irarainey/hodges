@@ -32,10 +32,25 @@ export type FileRiskArea = {
   [P in FileReviewProfile]: keyof Cards[P];
 }[FileReviewProfile];
 
+export function excludedFileCategory(path: string) {
+  if (/\.(?:jpe?g|png|gif|webp|svgz?|avif|bmp|ico|tiff?)$/iu.test(path))
+    return "image";
+  if (/\.(?:csv|tsv|avro|parquet)$/iu.test(path)) return "data";
+  if (/\.pdf$/iu.test(path)) return "pdf";
+}
+
 export function fileReviewProfile(path: string): FileReviewProfile {
+  if (excludedFileCategory(path))
+    throw new Error("This file type is excluded from review.");
   const normalized = path.toLowerCase().replaceAll("\\", "/");
   const name = normalized.split("/").at(-1) ?? normalized;
-  if (name === "cmakelists.txt") return "code";
+  if (
+    name === "cmakelists.txt" ||
+    /\.(?:html|css|sass|php|sh|ps1|bat|java|class|kt|cs|vb|vbs|go|rs|rb|swift|sql)$/u.test(
+      name,
+    )
+  )
+    return "code";
   if (
     /^(?:requirements(?:[-.][\w.-]+)?|constraints(?:[-.][\w.-]+)?|robots)\.txt$/u.test(
       name,
@@ -49,15 +64,19 @@ export function fileReviewProfile(path: string): FileReviewProfile {
     )
   )
     return "configuration";
-  return /\.(?:md|markdown|mdown|mkd|rst|adoc|asciidoc|txt|text)$/u.test(
-    name,
-  ) ||
+  if (
+    /\.(?:md|markdown|mdown|mkd|rst|adoc|asciidoc|txt|text)$/u.test(name) ||
     /^\.[\w.-]*ignore$/u.test(name) ||
     name.endsWith(".dockerignore") ||
     /^(?:readme|changelog|changes|contributing|license|licence|copying|notice|authors|news|install|security|code_of_conduct)$/u.test(
       name,
     )
-    ? "document"
+  )
+    return "document";
+  return /^(?:dockerfile|containerfile)(?:\.|$)|\.(?:dockerfile|containerfile)$/u.test(
+    name,
+  )
+    ? "configuration"
     : "code";
 }
 

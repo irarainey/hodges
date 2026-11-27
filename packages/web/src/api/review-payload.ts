@@ -44,6 +44,7 @@ function fileReport(value: unknown): value is FileReport {
       "coverage" in value ||
       "revision" in value ||
       "commitIds" in value ||
+      "cachedCommitIds" in value ||
       "fileReviews" in value
     ) &&
     Array.isArray(findings) &&
@@ -77,6 +78,7 @@ function coverage(value: unknown) {
   return (
     count(value.listed) &&
     count(value.reviewed) &&
+    (value.excludedFiles === undefined || count(value.excludedFiles)) &&
     count(value.partialDiffs) &&
     (value.failedReviews === undefined || count(value.failedReviews)) &&
     typeof value.listTruncated === "boolean" &&
@@ -105,6 +107,9 @@ export function isReviewResult(
     (value.commitIds === undefined ||
       (Array.isArray(value.commitIds) &&
         value.commitIds.every((id) => typeof id === "string"))) &&
+    (value.cachedCommitIds === undefined ||
+      (Array.isArray(value.cachedCommitIds) &&
+        value.cachedCommitIds.every((id) => typeof id === "string"))) &&
     (value.fileReviews === undefined ||
       (Array.isArray(value.fileReviews) && value.fileReviews.every(cachedFile)))
   );
@@ -117,7 +122,18 @@ export function checkCachedReviews(cached: unknown) {
       record(cached) &&
       (cached.pull === undefined || isReviewResult(cached.pull, "pull")) &&
       Array.isArray(cached.files) &&
-      cached.files.every(cachedFile)
+      cached.files.every(cachedFile) &&
+      (cached.commits === undefined ||
+        (Array.isArray(cached.commits) &&
+          cached.commits.every(
+            (item) =>
+              record(item) &&
+              typeof item.id === "string" &&
+              /^[a-f0-9]{40}$/i.test(item.id) &&
+              (item.error === undefined
+                ? isReviewResult(item.report, "pull")
+                : typeof item.error === "string" && item.report === undefined),
+          )))
     )
   )
     throw new Error("Invalid cached review.");

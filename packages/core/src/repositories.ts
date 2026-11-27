@@ -256,6 +256,16 @@ export type QueueRating = (
   stamp?: string,
 ) => PullReport | undefined;
 
+// Only send individual representation validators, never a wildcard, list,
+// malformed provider header, or an arbitrarily large value from storage.
+export function isEntityTag(tag: unknown): tag is string {
+  return (
+    typeof tag === "string" &&
+    tag.length <= 256 &&
+    /^(?:W\/)?"[\x21\x23-\x7e]*"$/u.test(tag)
+  );
+}
+
 export async function queueItem(
   row: unknown,
   github: boolean,
@@ -343,12 +353,17 @@ export function repositoryReader(
     Authorization: github ? `Bearer ${token}` : `Basic ${btoa(`:${token}`)}`,
     "User-Agent": "Hodges",
   };
-  async function request(endpoint: URL) {
+  async function request(endpoint: URL, ifNoneMatch?: string) {
+    if (ifNoneMatch !== undefined && !isEntityTag(ifNoneMatch))
+      throw new RepositoryError("Invalid provider cache validator.");
     const timeout = AbortSignal.timeout(15000);
     const init = {
       method: "GET",
       redirect: "error",
-      headers: { ...headers },
+      headers: {
+        ...headers,
+        ...(ifNoneMatch && { "If-None-Match": ifNoneMatch }),
+      },
       signal: lifetime ? AbortSignal.any([lifetime, timeout]) : timeout,
     } satisfies RequestInit;
     let response: Response;
@@ -397,6 +412,7 @@ export function repositoryReader(
       throw new RepositoryAccessError(
         "Cannot read this repository. Check its URL and read permission, or reconnect with a read-only token.",
       );
+    if (ifNoneMatch && response.status === 304) return response;
     if (!response.ok)
       throw new RepositoryError(
         `Repository provider returned HTTP ${response.status}. Try again later.`,

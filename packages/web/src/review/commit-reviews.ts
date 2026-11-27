@@ -23,13 +23,15 @@ export function createCommitReviews(
 ) {
   const states = shallowReactive(new Map<string, CommitReviewState>());
   const listed = shallowRef<readonly string[]>([]);
+  const persisted = shallowRef(new Set<string>());
   const count = computed(() => {
     let active = false;
     let checked = 0;
     for (const id of listed.value) {
       const state = states.get(id);
       if (state?.phase) active = true;
-      else if (state?.report || state?.error) checked++;
+      else if (state?.report || state?.error || persisted.value.has(id))
+        checked++;
     }
     return active ? { checked, total: listed.value.length } : undefined;
   });
@@ -88,9 +90,11 @@ export function createCommitReviews(
   function dispose() {
     for (const commit of jobs.keys()) cancel(commit);
   }
-  function reviewMissing() {
+  function reviewMissing(saved?: readonly string[]) {
+    persisted.value = new Set(saved);
     for (const commit of listed.value)
-      if (!states.has(commit)) void review(commit, true);
+      if (!states.has(commit) && !persisted.value.has(commit))
+        void review(commit, true);
   }
   function cancelAutomatic() {
     for (const commit of automatic) cancel(commit);
