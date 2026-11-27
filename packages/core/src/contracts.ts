@@ -104,7 +104,7 @@ export function reviewBudget(
   scope: "file" | PullEvidence["scope"],
   length: ReviewLength = defaultReviewLength,
 ) {
-  const overall = scope === "whole PR";
+  const overall = scope !== "file";
   const [summary, rationale, maxOutputTokens] = (
     overall ? pullBudgets : fileBudgets
   )[length];
@@ -137,6 +137,8 @@ export interface ReviewOptions {
   concurrency?: number;
   snapshot?: string;
 }
+
+export type ReviewSelection = FileSelection | { commit: string; path?: never };
 
 export interface PullReviewResult extends PullReport {
   fileReviews?: CachedFileReport[];
@@ -222,7 +224,7 @@ export interface ApiClient {
     url: string,
     number: number,
     signal: AbortSignal,
-    file?: FileSelection,
+    selection?: ReviewSelection,
     model?: string,
     length?: ReviewLength,
     options?: ReviewOptions,
@@ -271,7 +273,7 @@ export interface DesktopBridge
     url: string,
     number: number,
     registerCancel: (cancel: () => void) => void,
-    file?: FileSelection,
+    selection?: ReviewSelection,
     model?: string,
     length?: ReviewLength,
     options?: ReviewOptions,

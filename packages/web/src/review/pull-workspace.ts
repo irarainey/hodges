@@ -9,6 +9,7 @@ import { useApiClient } from "../api/injection";
 import { usePreferences } from "../stores/preferences";
 import { useSession } from "../stores/session";
 import { useWorkspace } from "../stores/workspace";
+import { createCommitReviews } from "./commit-reviews";
 import { createFileReviews } from "./file-reviews";
 import { createPullQueue } from "./pull-queue";
 import { createPullReviews } from "./pull-reviews";
@@ -25,6 +26,7 @@ export function usePullWorkspace() {
   const pullQueue = shallowRef<ReturnType<typeof createPullQueue>>();
   const pullReviews = shallowRef<ReturnType<typeof createPullReviews>>();
   const fileReviews = shallowRef<ReturnType<typeof createFileReviews>>();
+  const commitReviews = shallowRef<ReturnType<typeof createCommitReviews>>();
   let detailVersion = 0;
   let cancelAuto: (() => void) | undefined;
 
@@ -34,6 +36,8 @@ export function usePullWorkspace() {
     cancelAuto = undefined;
     fileReviews.value?.dispose();
     fileReviews.value = undefined;
+    commitReviews.value?.dispose();
+    commitReviews.value = undefined;
     details.value = undefined;
     detailError.value = "";
   }
@@ -83,6 +87,19 @@ export function usePullWorkspace() {
       const cachedModel =
         data.cached?.pull?.model ?? data.cached?.files[0]?.report.model;
       if (cachedModel) session.reviewModel = cachedModel;
+      if (data.commits.items.length) {
+        commitReviews.value = createCommitReviews(
+          api,
+          url,
+          number,
+          model,
+          length,
+          () => preferences.concurrentReviews,
+          (report) => {
+            session.reviewModel = report.model;
+          },
+        );
+      }
       if (data.files.items.length) {
         const files = createFileReviews(
           api,
@@ -238,6 +255,7 @@ export function usePullWorkspace() {
     pullQueue,
     pullReviews,
     fileReviews,
+    commitReviews,
     open: (pr: PullSummary) => load(pr, "open"),
     close,
   };

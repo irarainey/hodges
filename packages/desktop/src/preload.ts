@@ -90,7 +90,7 @@ const bridge: DesktopBridge = {
     url,
     number,
     register,
-    file,
+    selection,
     model,
     length,
     options,
@@ -106,7 +106,10 @@ const bridge: DesktopBridge = {
           url,
           number,
           id,
-          ...(file && { file }),
+          ...(selection &&
+            ("commit" in selection
+              ? { commit: selection.commit }
+              : { file: selection })),
           ...(model !== undefined && { model }),
           length,
           concurrency: options?.concurrency,

@@ -10,6 +10,7 @@ import type {
 import { type FilePatch, readFileChange, snapshotChange } from "./file-change";
 import {
   type PreparedPulls,
+  readCommitSnapshot,
   readPullSnapshot,
   reviewPatchChars,
 } from "./pull-details";
@@ -42,6 +43,7 @@ interface ReviewRequest {
   number: number;
   signal: AbortSignal;
   selection?: unknown;
+  commit?: unknown;
   cache?: ReviewCache;
   model?: string;
   length?: ReviewLength;
@@ -56,12 +58,21 @@ export function summariseSelection(
     number,
     signal,
     selection,
+    commit,
     cache,
     model,
     length,
     execution = {},
   }: ReviewRequest,
 ) {
+  if (
+    commit !== undefined &&
+    (typeof commit !== "string" ||
+      !/^[a-f0-9]{40}$/i.test(commit) ||
+      selection !== undefined)
+  )
+    throw new RepositoryError("Select a single commit from the pull request.");
+  const sha = commit;
   async function run(engine: PullAssessments) {
     const slots = execution.slots ?? new SessionReviewSlots();
     if (execution.concurrency !== undefined)
@@ -81,34 +92,31 @@ export function summariseSelection(
         : report;
     }
     if (selection === undefined) {
-      const prepared = execution.prepared?.take(
-        grant.url,
-        number,
-        execution.snapshot,
-      );
+      const prepared = !sha
+        ? execution.prepared?.take(grant.url, number, execution.snapshot)
+        : undefined;
       // An explicit review can start its private CLI while the host rechecks a
       // recent ticket. Never queue a warmup or open a model session for it.
       const [{ details, ctx, entries, resolveEntry }] = await Promise.all([
-        readPullSnapshot(
-          grant,
-          credentials,
-          number,
-          signal,
-          reviewPatchChars,
-          prepared,
-        ),
+        sha
+          ? readCommitSnapshot(grant, credentials, number, sha, signal)
+          : readPullSnapshot(
+              grant,
+              credentials,
+              number,
+              signal,
+              reviewPatchChars,
+              prepared,
+            ),
         prepared && engine.prepareRuntime
           ? slots.runIfAvailable(signal, engine.prepareRuntime)
           : undefined,
       ]);
       signal.throwIfAborted();
-      const snapshot = cache?.beginPull(
-        grant.url,
-        number,
-        details,
-        model,
-        length,
-      );
+      // Commit patches are parent-relative and must never seed PR or file ratings.
+      const snapshot = sha
+        ? undefined
+        : cache?.beginPull(grant.url, number, details, model, length);
       const changes: ChangeEvidence[] = [];
       const fileResults: (CachedFileReport | undefined)[] = [];
       let next = 0;
@@ -161,7 +169,7 @@ export function summariseSelection(
           file = { path: change.path, fingerprint: change.fingerprint, report };
           snapshot?.saveFile(file);
         } else recordReviewMetric("fileCacheHits");
-        fileResults[index] = file;
+        if (!sha && !execution.progress) fileResults[index] = file;
         firstFileReady();
         await progress({ kind: "file-done", file });
         changes[index] = {
@@ -225,6 +233,7 @@ export function summariseSelection(
             );
           }),
         signal,
+        sha ? "commit" : "whole PR",
       );
       signal.throwIfAborted();
       if (details.queueStamp) {
@@ -246,11 +255,12 @@ export function summariseSelection(
       return {
         ...report,
         revision: details.revision,
-        ...(!execution.progress && {
-          fileReviews: fileResults.filter(
-            (file): file is CachedFileReport => !!file,
-          ),
-        }),
+        ...(!sha &&
+          !execution.progress && {
+            fileReviews: fileResults.filter(
+              (file): file is CachedFileReport => !!file,
+            ),
+          }),
       };
     }
     if (

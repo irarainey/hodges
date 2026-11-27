@@ -6,8 +6,8 @@ import type {
   ReviewLength,
   ReviewOptions,
   ReviewProgress,
+  ReviewSelection,
 } from "@workspace/core/contracts";
-import type { FileSelection } from "@workspace/core/file-change";
 import {
   RepositoryAccessError,
   type RepositoryInput,
@@ -97,7 +97,7 @@ export class IpcApiClient implements ApiClient {
     url: string,
     number: number,
     signal: AbortSignal,
-    file?: FileSelection,
+    selection?: ReviewSelection,
     model?: string,
     length?: ReviewLength,
     options?: ReviewOptions,
@@ -109,7 +109,7 @@ export class IpcApiClient implements ApiClient {
         url,
         number,
         register,
-        file,
+        selection,
         model,
         length,
         options,
@@ -122,7 +122,12 @@ export class IpcApiClient implements ApiClient {
       ),
     );
     if (invalidProgress) throw new Error("Invalid review event.");
-    if (!isReviewResult(result, file ? "file" : "pull"))
+    if (
+      !isReviewResult(
+        result,
+        selection && !("commit" in selection) ? "file" : "pull",
+      )
+    )
       throw new Error("Invalid review result.");
     return result;
   }

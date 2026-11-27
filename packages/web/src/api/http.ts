@@ -9,8 +9,9 @@ import type {
   ReviewOptions,
   ReviewProgress,
   ReviewResult,
+  ReviewSelection,
 } from "@workspace/core/contracts";
-import type { FileChange, FileSelection } from "@workspace/core/file-change";
+import type { FileChange } from "@workspace/core/file-change";
 import {
   type PullPage,
   type PullSummary,
@@ -146,14 +147,15 @@ export class HttpApiClient implements ApiClient {
     url: string,
     number: number,
     signal: AbortSignal,
-    file?: FileSelection,
+    selection?: ReviewSelection,
     model?: string,
     length?: ReviewLength,
     options?: ReviewOptions,
     onProgress?: (event: ReviewProgress) => void,
   ): Promise<ReviewResult> {
+    const file = selection && !("commit" in selection) ? selection : undefined;
     const scope = file ? "file" : "pull";
-    const path = `repositories/summary?${new URLSearchParams({ url, pull: String(number), ...(model && { model }), ...(length && { length }), ...(options?.concurrency !== undefined && { concurrency: String(options.concurrency) }), ...(options?.snapshot && { snapshot: options.snapshot }), ...(file && { file: file.path, fingerprint: file.fingerprint }) })}`;
+    const path = `repositories/summary?${new URLSearchParams({ url, pull: String(number), ...(model && { model }), ...(length && { length }), ...(options?.concurrency !== undefined && { concurrency: String(options.concurrency) }), ...(options?.snapshot && { snapshot: options.snapshot }), ...(file && { file: file.path, fingerprint: file.fingerprint }), ...(selection && "commit" in selection && { commit: selection.commit }) })}`;
     // Fetch can abort before the host finishes releasing the previous model.
     // Only retry 409: the host declined the request before starting a model call.
     for (let attempt = 0; ; attempt++) {

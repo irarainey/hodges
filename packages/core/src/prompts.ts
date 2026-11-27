@@ -16,6 +16,7 @@ const request = readPrompt("review-request");
 const correction = readPrompt("review-correction");
 const scopes = {
   "whole PR": readPrompt("pull-request"),
+  commit: readPrompt("commit-review"),
   file: readPrompt("file-review"),
 };
 

@@ -175,6 +175,47 @@ it("keeps an in-flight refresh metadata-only if automatic reviews become enabled
   expect(summarise).not.toHaveBeenCalled();
 });
 
+it("keeps commit assessments manual, tied to the selected SHA, and separate from automatic PR reviews", async () => {
+  const { controller, prefs, getDetails, summarise } = launch();
+  const commit = "d".repeat(40);
+  getDetails.mockResolvedValue({
+    ...data("tip"),
+    commits: {
+      items: [{ id: commit, message: "One change" }],
+      truncated: false,
+    },
+  });
+  prefs.autoSummarise = true;
+  await controller.open(pr);
+  await vi.waitFor(() =>
+    expect(controller.pullReviews.value?.states.get(pr.number)?.report).toEqual(
+      report,
+    ),
+  );
+  const reviews = controller.commitReviews.value;
+  assert.isDefined(reviews);
+  expect(reviews.states.size).toBe(0);
+  expect(summarise.mock.calls.map((call) => call[3])).toEqual([undefined]);
+  const result = { ...report, summary: "Commit only", revision: commit };
+  summarise.mockResolvedValueOnce(result);
+  await reviews.review(commit);
+  expect(summarise.mock.lastCall?.[3]).toEqual({ commit });
+  expect(reviews.states.get(commit)?.report).toEqual(result);
+  expect(controller.pullReviews.value?.states.get(pr.number)?.report).toEqual(
+    report,
+  );
+  const late = deferred<typeof result>();
+  summarise.mockReturnValueOnce(late.promise);
+  const running = reviews.review(commit);
+  await reviews.review(commit);
+  expect(summarise).toHaveBeenCalledTimes(3);
+  controller.close();
+  expect(summarise.mock.lastCall?.[2].aborted).toBe(true);
+  late.resolve({ ...result, summary: "Stale" });
+  await running;
+  expect(reviews.states.get(commit)?.report).toEqual(result);
+});
+
 it("reloads the selection for a model change but drops pending details when switching repository", async () => {
   const { controller, prefs, session, getDetails, summarise } = launch();
   const active = deferred<PullReport>();

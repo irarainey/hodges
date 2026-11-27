@@ -51,6 +51,8 @@ The queue isn't filtered by assigned reviewer or sorted by risk. It shows each P
 
 Open a PR to read its description in **Overview**, inspect diffs in **Files** or see its **Commits**. A PR review starts with the changed text files, even if you stay on Overview. File ratings appear as they're ready. The **Hodges says…** report compares the description and commits with the changes, explains **What changed** and **Why this rating**, and flags partial diffs, unavailable text or an incomplete file list.
 
+In **Commits**, select **Review commit** beside a SHA to review just what that commit changed. The report appears under that commit and does not change the PR or file ratings. Commit reviews never run automatically. On private GitHub repositories they require **Contents: Read-only**.
+
 Code and configuration reviews score **architecture, security, maintainability, performance, complexity, and correctness and reliability**. Prose such as Markdown, plain text and READMEs uses four different areas: **accuracy, clarity, completeness, and safety of guidance**. A wrong command in a guide matters because a reader might follow it, not because the document executes it. Machine-read text such as dependency lists and build instructions still gets a code review.
 
 A PR known to contain only documents uses the document scorecard. A mixed or incomplete file list uses the code scorecard for the combined impact, not an average of file ratings. Large PRs still get individual file reviews. The overall review gets a bounded digest that prioritises serious findings, reports coverage and says when individual details were omitted. Use **Files** for the underlying reports, sorted most serious first.
@@ -81,7 +83,7 @@ Reviews are kept in memory, not saved as a history. Restarting the desktop app o
 
 ### Preferences and workspace
 
-In **Preferences → General**, choose the theme, automatic reviews, review length and **Concurrent reviews** (1–12, default 8). PR and file reviews share that limit. A saved limit still applies. Lower it if memory is tight or the provider throttles requests; work already running finishes. Select **Save** to apply changes or **Cancel** to discard them.
+In **Preferences → General**, choose the theme, automatic reviews, review length and **Concurrent reviews** (1–12, default 8). PR, file and commit reviews share that limit. A saved limit still applies. Lower it if memory is tight or the provider throttles requests; work already running finishes. Select **Save** to apply changes or **Cancel** to discard them.
 
 | Review length    | File summary   | Overall PR review |
 | ---------------- | -------------- | ----------------- |

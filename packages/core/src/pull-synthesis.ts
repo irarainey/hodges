@@ -34,7 +34,7 @@ export interface PullEvidence {
   description: string;
   commits: string[];
   partial: boolean;
-  scope: "whole PR";
+  scope: "whole PR" | "commit";
   profile: ReviewProfile;
   changes: (ChangeEvidence | DigestFinding)[];
   coverage: Coverage;
@@ -217,7 +217,11 @@ function digest(evidence: PullEvidence, changes: ChangeEvidence[]) {
   return evidence;
 }
 
-function pullEvidence(details: PullDetails, changes: ChangeEvidence[]) {
+function pullEvidence(
+  details: PullDetails,
+  changes: ChangeEvidence[],
+  scope: PullEvidence["scope"],
+) {
   const metadata = reviewMetadata(details);
   const failed = changes.filter((change) => "reviewFailed" in change).length;
   const coverage: Coverage = {
@@ -237,7 +241,7 @@ function pullEvidence(details: PullDetails, changes: ChangeEvidence[]) {
       coverage.listTruncated ||
       coverage.reviewed < coverage.listed ||
       coverage.partialDiffs > 0,
-    scope: "whole PR",
+    scope,
     profile:
       changes.length &&
       !coverage.listTruncated &&
@@ -274,9 +278,10 @@ export async function synthesisePull(
   changes: ChangeEvidence[],
   assess: (evidence: PullEvidence) => Promise<PullReport>,
   signal: AbortSignal,
+  scope: PullEvidence["scope"] = "whole PR",
 ): Promise<PullReport> {
   signal.throwIfAborted();
-  const evidence = pullEvidence(details, changes);
+  const evidence = pullEvidence(details, changes, scope);
   const report = await assess(evidence);
   signal.throwIfAborted();
   const { coverage } = evidence;
@@ -289,7 +294,7 @@ export async function synthesisePull(
     )
   )
     throw new RepositoryError(
-      "There wasn’t enough file evidence to support an OK rating. No PR review was saved.",
+      `There wasn’t enough file evidence to support an OK rating. No ${scope === "commit" ? "commit" : "PR"} review was saved.`,
     );
   return { ...report, coverage };
 }
