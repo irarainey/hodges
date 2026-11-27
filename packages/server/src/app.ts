@@ -1,6 +1,6 @@
+import { randomUUID } from "node:crypto";
 import {
   type AnalysisEngine,
-  type Credentials,
   type ReviewProgress,
   reviewConcurrency,
   validateCredentials,
@@ -8,7 +8,6 @@ import {
 import { readFileChange } from "@workspace/core/file-change";
 import {
   authStatus,
-  GitHubConnection,
   GitHubLogin,
   GitHubLoginError,
 } from "@workspace/core/github-login";
@@ -30,13 +29,23 @@ import {
   hostModelSlots,
   validatedConcurrency,
 } from "@workspace/core/review-scheduler";
-import { summariseSelection } from "@workspace/core/review-selection";
+import {
+  openReviewedPull,
+  summariseSelection,
+} from "@workspace/core/review-selection";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import {
+  deleteCookie,
+  getCookie,
+  getSignedCookie,
+  setCookie,
+  setSignedCookie,
+} from "hono/cookie";
 import { streamSSE } from "hono/streaming";
 import { compressibleJson } from "./compression";
-import { Sessions } from "./sessions";
+import type { SavedCredentials } from "./session-storage";
+import { preferenceSeconds, Sessions, sessionSeconds } from "./sessions";
 
 export function createApp(
   engine: Pick<
@@ -49,9 +58,19 @@ export function createApp(
   const app = new Hono();
   const cookie = "session";
   let outstandingReviews = 0;
+  function currentSession(c: Context) {
+    const key = getCookie(c, cookie);
+    const session = sessions.get(key);
+    // A deployment may have tightened its provider allowlist since sign-in.
+    if (session?.byokUrl && !options.byokUrls.includes(session.byokUrl)) {
+      sessions.remove(key);
+      return;
+    }
+    return session;
+  }
   function replaceSession(
     c: Context,
-    credentials: Credentials | null,
+    credentials: SavedCredentials | null,
     login?: Promise<GitHubLogin>,
     repositories?: Iterable<RepositoryGrant>,
   ) {
@@ -61,7 +80,7 @@ export function createApp(
       httpOnly: true,
       sameSite: "Strict",
       path: "/api",
-      maxAge: 3600,
+      maxAge: sessionSeconds,
       secure: (options.origin ?? c.req.url).startsWith("https:"),
     });
   }
@@ -90,8 +109,55 @@ export function createApp(
   });
   app.use("/api/auth", bodyLimit({ maxSize: 32000 }));
   app.use("/api/repositories", bodyLimit({ maxSize: 16000 }));
+  app.use("/api/preferences", bodyLimit({ maxSize: 1024 * 1024 }));
+  app.on(["GET", "PUT"], "/api/preferences", async (c) => {
+    // Identifies this browser's non-secret preferences only, never a login.
+    const path = "/api/preferences";
+    const key = await getSignedCookie(
+      c,
+      sessions.preferenceSigningKey,
+      "workspace",
+    );
+    const setKey = (id: string) =>
+      setSignedCookie(c, "workspace", id, sessions.preferenceSigningKey, {
+        httpOnly: true,
+        sameSite: "Strict",
+        path,
+        maxAge: preferenceSeconds,
+        secure: (options.origin ?? c.req.url).startsWith("https:"),
+      });
+    if (c.req.method === "GET") {
+      await setKey(key || randomUUID());
+      const saved = key ? sessions.preferences(key).read(true) : null;
+      if (saved) currentSession(c)?.slots.setLimit(saved.concurrentReviews);
+      return c.json(saved);
+    }
+    if (!key)
+      return c.json(
+        { error: "Enable cookies and reload to save workspace preferences." },
+        400,
+      );
+    if (c.req.header("Content-Type")?.split(";")[0] !== "application/json")
+      return c.text("Expected JSON", 415);
+    let update: unknown;
+    try {
+      update = await c.req.json();
+    } catch {
+      return c.json({ error: "Invalid workspace preferences." }, 400);
+    }
+    try {
+      const saved = sessions.preferences(key).update(update);
+      currentSession(c)?.slots.setLimit(saved.concurrentReviews);
+      await setKey(key);
+      return c.json(saved);
+    } catch (error) {
+      if (error instanceof RepositoryError)
+        return c.json({ error: error.message }, 400);
+      throw error;
+    }
+  });
   app.put("/api/review-concurrency", (c) => {
-    const session = sessions.get(getCookie(c, cookie));
+    const session = currentSession(c);
     if (!session)
       return c.json({ error: "Sign in to change active review limits." }, 401);
     try {
@@ -106,7 +172,7 @@ export function createApp(
     return c.body(null, 204);
   });
   app.get("/api/review-models", async (c) => {
-    const session = sessions.get(getCookie(c, cookie));
+    const session = currentSession(c);
     const credentials = await session?.read();
     if (!session || !credentials)
       return c.json({ error: "Sign in to list review models." }, 401);
@@ -142,11 +208,7 @@ export function createApp(
   app.delete("/api/repositories", (c) => {
     try {
       const { url } = parseRepository(c.req.query("url"));
-      const session = sessions.get(getCookie(c, cookie));
-      session?.repositories.delete(url);
-      session?.sources.revoke(url);
-      session?.prepared.clear();
-      session?.reviews.forget(url);
+      currentSession(c)?.forget(url);
       return c.body(null, 204);
     } catch (error) {
       if (error instanceof RepositoryError)
@@ -155,7 +217,7 @@ export function createApp(
     }
   });
   app.on(["POST", "GET"], "/api/repositories", async (c) => {
-    const session = sessions.get(getCookie(c, cookie));
+    const session = currentSession(c);
     const credentials = await session?.read();
     if (!session || !credentials)
       return c.json(
@@ -173,21 +235,13 @@ export function createApp(
           return c.json({ error: "Invalid repository settings." }, 400);
         }
         const grant = validateGrant(input);
-        await readPullPage(grant, credentials, 1, {
-          signal: session.lifetime.signal,
-          compare: false,
-        });
-        session.lifetime.signal.throwIfAborted();
-        if (session.repositories.has(grant.url)) {
-          session.sources.revoke(grant.url);
-          session.reviews.forget(grant.url);
-        }
-        session.repositories.set(grant.url, grant);
-        session.prepared.clear();
+        await session.connect(grant, (signal) =>
+          readPullPage(grant, credentials, 1, { signal, compare: false }),
+        );
         return c.json(grant.url);
       }
       const { url } = parseRepository(c.req.query("url"));
-      const grant = session.repositories.get(url);
+      const grant = session.grant(url);
       if (!grant)
         return c.json(
           { error: "Reconnect this repository in Setup.", reconnect: true },
@@ -206,6 +260,7 @@ export function createApp(
           Number(number),
           path,
           signal,
+          session.scope,
         );
         signal.throwIfAborted();
         return compressibleJson(c, change);
@@ -213,7 +268,7 @@ export function createApp(
       const model = validateReviewModel(c.req.query("model"));
       const length = validateReviewLength(c.req.query("length"));
       const rating = (number: number, stamp?: string) =>
-        session.reviews.rating(url, number, stamp, model, length);
+        session.reviews.displayRating(url, number, stamp, model, length);
       if (c.req.query("view") === "status") {
         const result = await readOpenPull(
           grant,
@@ -227,23 +282,19 @@ export function createApp(
       }
       if (number !== undefined) {
         const pull = Number(number);
-        const { details, snapshot } = await session.prepared.open(
-          grant,
-          credentials,
-          pull,
-          signal,
+        const details = await openReviewedPull(
+          session.prepared,
+          session.reviews,
+          { grant, credentials, number: pull, signal, model, length },
         );
         signal.throwIfAborted();
-        return compressibleJson(c, {
-          ...session.reviews.restore(url, pull, details, model, length),
-          snapshot,
-        });
+        return compressibleJson(c, details);
       }
       const result = await readPullPage(
         grant,
         credentials,
         validatePage(Number(c.req.query("page"))),
-        { signal, rating },
+        { signal, rating, cache: session.scope },
       );
       signal.throwIfAborted();
       return compressibleJson(c, result);
@@ -261,7 +312,7 @@ export function createApp(
     }
   });
   app.post("/api/repositories/summary", async (c) => {
-    const session = sessions.get(getCookie(c, cookie));
+    const session = currentSession(c);
     const credentials = await session?.read();
     if (!session || !credentials)
       return c.json({ error: "Sign in to review a pull request." }, 401);
@@ -295,7 +346,7 @@ export function createApp(
     try {
       const { url } = parseRepository(c.req.query("url"));
       const number = validatePullNumber(Number(c.req.query("pull")));
-      const grant = session.repositories.get(url);
+      const grant = session.grant(url);
       if (!grant)
         return c.json({ error: "Reconnect this repository in Setup." }, 403);
       const path = c.req.query("file");
@@ -337,6 +388,7 @@ export function createApp(
               progress,
               prepared: session.prepared,
               snapshot,
+              fresh: c.req.query("fresh") === "true",
               concurrency,
               slots: session.slots,
             },
@@ -378,11 +430,11 @@ export function createApp(
     }
   });
   app.get("/api/auth", async (c) => {
-    const credentials = await sessions.get(getCookie(c, cookie))?.read();
+    const credentials = await currentSession(c)?.read();
     return c.json(await authStatus(credentials));
   });
   app.post("/api/auth/github/start", async (c) => {
-    const session = sessions.get(getCookie(c, cookie));
+    const session = currentSession(c);
     const attempt = GitHubLogin.start();
     if (session) session.githubLogin = attempt;
     try {
@@ -400,12 +452,12 @@ export function createApp(
     }
   });
   app.delete("/api/auth/github", (c) => {
-    const session = sessions.get(getCookie(c, cookie));
+    const session = currentSession(c);
     if (session) session.githubLogin = undefined;
     return c.body(null, 204);
   });
   app.post("/api/auth/github/check", async (c) => {
-    const session = sessions.get(getCookie(c, cookie));
+    const session = currentSession(c);
     if (!session?.githubLogin)
       return c.json(
         { error: "No GitHub sign-in in progress. Start again." },
@@ -420,19 +472,14 @@ export function createApp(
       if (attempt !== session.githubLogin)
         throw new GitHubLoginError("This sign-in code is no longer current.");
       session.githubLogin = undefined;
-      const credentials = issued.refresh
-        ? new GitHubConnection(issued)
-        : issued;
       if (previous) {
         replaceSession(
           c,
-          credentials,
+          issued,
           undefined,
-          previous.mode === "github"
-            ? session.repositories.values()
-            : undefined,
+          previous.mode === "github" ? session.repositories : undefined,
         );
-      } else await session.write(credentials);
+      } else await session.write(issued);
       return c.json(true);
     } catch (error) {
       return loginError(c, error);
@@ -467,7 +514,7 @@ export function createApp(
     return c.body(null, 204);
   });
   app.post("/api/connection", async (c) => {
-    const session = sessions.get(getCookie(c, cookie));
+    const session = currentSession(c);
     const credentials = await session?.read();
     if (!session || !credentials) return c.text("Sign in first", 401);
     if (session.testingConnection || session.activeReviews)

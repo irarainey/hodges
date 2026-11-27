@@ -4,7 +4,7 @@ Run these commands from the repository root:
 
 ```sh
 docker build -t hodges .
-docker run --rm -p 127.0.0.1:3000:3000 hodges
+docker run --rm -p 127.0.0.1:3000:3000 -v hodges-data:/var/lib/hodges hodges
 ```
 
 Open `http://localhost:3000`. Without Docker, install the [local prerequisites and dependencies](../README.md#run-locally), run `bun run --cwd packages/web build`, then `bun start`. The server serves the UI and `/api` on the same origin. `HOST` and `PORT` change its bind address and port.
@@ -24,14 +24,24 @@ Disable proxy buffering for **both** server-sent event streams. Otherwise the op
 
 ## Sessions and provider endpoints
 
-An opaque HttpOnly, SameSite cookie identifies the session and is marked Secure for HTTPS. Model credentials and repository grants stay in server memory, separate for each session. Sessions expire one hour after creation; sign-out or a server restart also clears them. Durable sessions and sharing sessions across replicas are not supported; they would require encrypted storage with expiry.
+An opaque HttpOnly, SameSite cookie identifies the session and is marked Secure for HTTPS. The server stores only a hash of that bearer in SQLite. The same cookie resumes its credentials, repository grants and completed reviews after a restart; no other session shares its cache. Sign-out deletes the session and its cached data. Removing a repository deletes its grant and cached data. Each session expires **one hour after creation**: requests, token renewal and restarts do not extend it. Expired records are pruned on startup and while the server runs. Pending device codes, snapshot tickets and running reviews do not resume.
+
+`HODGES_DATA_DIR` selects a **private, persistent directory**, defaulting to `~/.hodges/server` for a local install or `/var/lib/hodges` in the image. Keep the named volume in the Docker examples when recreating the container. Use a single server process with a local filesystem; sharing this directory between replicas is unsupported.
+
+Review preferences and saved repository URLs use a separate SQLite record identified by a signed, HttpOnly browser cookie. They remain available after sign-out or session expiry, and expire after a year without reading or saving preferences. Clearing the cookie disconnects that browser from its settings. This cookie cannot authenticate requests to repositories or restore credentials or reviews.
+
+The server creates `hodges.sqlite` and a random `session.key`. It encrypts model credentials (including rotating GitHub refresh tokens) and repository grants with AES-256-GCM before writing them. Cached review text and source metadata/previews are **not encrypted by the application**; protect the volume and backups as private source data, using disk encryption if required. Never put this directory in source control or a web-served directory.
+
+On POSIX the directory and key must be owned by the server account, with no group or other access (normally `0700` and `0600`). On Windows, startup uses Windows PowerShell to verify that the directory and key are owned by the server account, `SYSTEM` or the local `Administrators` group, and grant access only to those identities. This includes inherited permissions and permissions the directory grants to new files. If Hodges cannot verify the ACLs, it refuses to start. Use a private parent directory and correct the permissions in **Properties → Security → Advanced**; for an existing installation, keep the original key. Tightening permissions does not revoke any credentials that were already exposed.
+
+To back up, stop the server and copy the whole directory, including its key and any SQLite journal files. Losing the key makes saved grants unrecoverable. To reset the instance, stop it and remove the whole directory or volume; users must sign in and reconnect repositories. Restoring an old backup can also restore grants or sessions revoked since that backup until their original expiry. Discard session data rather than rolling revocation back.
 
 The host allows API-key connections to `https://api.openai.com/v1` and `https://api.anthropic.com` by default. To allow another trusted endpoint, such as an Azure deployment, add its exact base URL to `BYOK_BASE_URLS` (comma-separated). Do not allow arbitrary user-supplied destinations.
 
 With Docker, setting variables in your shell is not enough. After setting `PUBLIC_ORIGIN` and, if needed, `BYOK_BASE_URLS` in your shell environment, pass them into the container instead of using the local-only example above:
 
 ```sh
-docker run --rm -p 127.0.0.1:3000:3000 --env PUBLIC_ORIGIN --env BYOK_BASE_URLS hodges
+docker run --rm -p 127.0.0.1:3000:3000 -v hodges-data:/var/lib/hodges --env PUBLIC_ORIGIN --env BYOK_BASE_URLS hodges
 ```
 
 If you change these values, recreate the container. Without Docker, restart the server with the new environment.

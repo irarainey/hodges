@@ -1,10 +1,8 @@
 import { appName } from "@workspace/core/contracts";
-import {
-  type PullSummary,
-  parseRepository,
-} from "@workspace/core/repositories";
+import type { PullSummary } from "@workspace/core/repositories";
 import { defineStore } from "pinia";
-import { ref } from "vue";
+import { ref, toRef } from "vue";
+import { useWorkspaceProfile } from "./workspace-profile";
 
 export const queueWidth = { min: 21, max: 43, initial: 28 } as const;
 
@@ -18,7 +16,7 @@ function validQueueWidth(value: unknown): value is number {
 
 // Repository grants never go in renderer preferences.
 export const useWorkspace = defineStore("workspace", () => {
-  const key = `${appName}.repositories`;
+  const profile = useWorkspaceProfile();
   const widthKey = `${appName}.queueWidthPercent`;
   const layoutNotice = ref("");
   function readQueueWidth() {
@@ -50,46 +48,17 @@ export const useWorkspace = defineStore("workspace", () => {
         "Could not save the divider position. Check storage settings and resize the queue again.";
     }
   }
-  const repositories = ref<string[]>([]);
+  const repositories = toRef(profile.settings, "repositories");
   const selectedPull = ref<PullSummary>();
-  const error = ref("");
-  function load() {
-    try {
-      const raw = localStorage.getItem(key);
-      const values: unknown = raw === null ? [] : JSON.parse(raw);
-      if (!Array.isArray(values)) throw new Error("Invalid repository list");
-      repositories.value = [
-        ...new Set(values.map((value) => parseRepository(value).url)),
-      ];
-      error.value = "";
-    } catch {
-      error.value =
-        "Cannot read the saved repository list. Check this site's storage settings.";
-    }
-  }
-  function save(next: string[]) {
-    try {
-      localStorage.setItem(key, JSON.stringify(next));
-    } catch {
-      throw new Error(
-        "Cannot save the repository list. Enable storage and try again.",
-      );
-    }
-    repositories.value = next;
-  }
   function remember(url: string) {
-    save([...new Set([...repositories.value, parseRepository(url).url])]);
+    return profile.update({ repository: { action: "add", url } });
   }
   function forget(url: string) {
-    const canonical = parseRepository(url).url;
-    save(repositories.value.filter((item) => item !== canonical));
+    return profile.update({ repository: { action: "remove", url } });
   }
-  load();
   return {
     repositories,
     selectedPull,
-    error,
-    load,
     remember,
     forget,
     layoutNotice,

@@ -41,7 +41,7 @@ export function usePullWorkspace() {
   let detailVersion = 0;
   let cancelAuto: (() => void) | undefined;
 
-  function commitsFor(number: number, ids: readonly string[]) {
+  function commitsFor(number: number, head?: string) {
     let commits = commitsByPull.get(number);
     if (!commits) {
       commits = createCommitReviews(
@@ -57,7 +57,7 @@ export function usePullWorkspace() {
       );
       commitsByPull.set(number, commits);
     }
-    commits.setListed(ids);
+    commits.setHead(head);
     return commits;
   }
 
@@ -72,7 +72,7 @@ export function usePullWorkspace() {
     cancelAuto = undefined;
     fileReviews.value?.dispose();
     fileReviews.value = undefined;
-    commitReviews.value?.dispose();
+    commitReviews.value?.cancel();
     commitReviews.value = undefined;
     details.value = undefined;
     detailError.value = "";
@@ -84,7 +84,7 @@ export function usePullWorkspace() {
   }
   onScopeDispose(close);
 
-  function maybeAutoReview() {
+  function maybeAutoReview(refreshOverview = false) {
     const number = selected.value?.number;
     const reviews = pullReviews.value;
     if (
@@ -96,13 +96,14 @@ export function usePullWorkspace() {
       return;
     const state = reviews.states.get(number);
     if (state?.phase) return;
-    if (state?.report) {
-      if (preferences.autoReviewCommits) commitReviews.value?.reviewMissing();
+    if (state?.report && !refreshOverview) {
+      if (!state.report.previous && preferences.autoReviewCommits)
+        commitReviews.value?.reviewMissing();
       return;
     }
     const request = new AbortController();
     cancelAuto = () => reviews.cancel(number, request);
-    void reviews.review(number, request);
+    void reviews.review(number, request, !refreshOverview);
   }
 
   async function load(pr: PullSummary, intent: "open" | "refresh") {
@@ -114,23 +115,47 @@ export function usePullWorkspace() {
     const url = repository.value;
     const { number } = pr;
     const { reviewModel: model, reviewLength: length } = preferences;
-    const previous = reviews.states.get(number)?.report;
     try {
-      const data = await api.getPullDetails(url, number, model, length);
-      if (version !== detailVersion) return;
+      let data: ReviewedPullDetails;
+      let restoreCurrent: boolean;
+      let restoreCommit: boolean;
+      for (let attempt = 1; ; attempt++) {
+        const initial = reviews.states.get(number);
+        const commit = commitsByPull.get(number)?.current;
+        data = await api.getPullDetails(url, number, model, length);
+        if (version !== detailVersion) return;
+        const state = reviews.states.get(number);
+        const current = commitsByPull.get(number)?.current;
+        restoreCurrent =
+          !initial?.phase && !state?.phase && state?.run === initial?.run;
+        restoreCommit = current === commit;
+        // If a queue job just finished, fetch its results instead of restoring
+        // a snapshot taken before that job cleared the active ratings.
+        if (
+          attempt === 2 ||
+          (restoreCurrent && restoreCommit) ||
+          state?.phase ||
+          current?.phase
+        )
+          break;
+      }
       details.value = data;
-      // A manual review can finish while the cached details are in flight.
-      if (reviews.states.get(number)?.report === previous) {
+      if (restoreCurrent) {
         const report = data.cached?.pull;
-        reviews.update(number, { report, level: report?.level });
+        reviews.update(number, {
+          report,
+          level: report?.level,
+          partial: !!data.cached?.files.length,
+        });
       }
       const cachedModel =
         data.cached?.pull?.model ?? data.cached?.files[0]?.report.model;
       if (cachedModel) session.reviewModel = cachedModel;
-      if (data.commits.items.length) {
-        commitReviews.value = commitsFor(
-          number,
-          data.commits.items.map(({ id }) => id),
+      if (data.commits.items.length || data.headCommit) {
+        commitReviews.value = commitsFor(number, data.headCommit);
+        commitReviews.value.restore(
+          data.cached,
+          restoreCurrent && restoreCommit,
         );
       }
       if (data.files.items.length) {
@@ -138,15 +163,18 @@ export function usePullWorkspace() {
           api,
           url,
           number,
-          data.cached?.files ?? [],
+          restoreCurrent ? (data.cached?.files ?? []) : [],
           (report) => {
             session.reviewModel = report.model;
+            reviews.update(number, { partial: true });
             const state = reviews.states.get(number);
-            if (state?.report || state?.level) {
-              reviews.update(number, { report: undefined, level: undefined });
+            if (state?.report) {
+              reviews.update(number, {
+                report: { ...state.report, previous: true },
+              });
               if (!state.phase && preferences.autoSummarise) {
                 commitReviews.value?.cancelAutomatic();
-                maybeAutoReview();
+                maybeAutoReview(true);
               }
             }
           },
@@ -176,9 +204,8 @@ export function usePullWorkspace() {
       for (const file of result.fileReviews ?? [])
         fileReviews.value?.completed.set(file.path, file);
     }
-    // The completed snapshot also supplies the commits for a review started in the queue.
-    if (preferences.autoReviewCommits && result.commitIds?.length)
-      commitsFor(number, result.commitIds).reviewMissing();
+    if (preferences.autoReviewCommits && result.headCommit)
+      void commitsFor(number, result.headCommit).review(true);
   }
 
   function progressed(number: number, event: ReviewProgress) {
@@ -193,11 +220,12 @@ export function usePullWorkspace() {
       files.completed.set(event.file.path, event.file);
       files.states.delete(event.file.path);
     } else if ("path" in event) {
-      files.clearFindings(event.path);
       if (event.kind === "file-error")
         files.states.set(event.path, { kind: "error", message: event.message });
-      else if (event.kind === "file-unavailable")
+      else if (event.kind === "file-unavailable") {
+        files.markPrevious(event.path);
         files.states.set(event.path, { kind: "unavailable" });
+      }
     }
   }
 
@@ -241,6 +269,11 @@ export function usePullWorkspace() {
               : undefined,
         }),
         progressed,
+        (number, fresh) => {
+          commitsByPull.get(number)?.reset();
+          if (fresh && selected.value?.number === number)
+            fileReviews.value?.reset();
+        },
       );
       const list = createPullQueue(
         api,
@@ -250,7 +283,7 @@ export function usePullWorkspace() {
         (number, current) => {
           reviews.cancel(number);
           reviews.states.delete(number);
-          commitsByPull.get(number)?.dispose();
+          commitsByPull.get(number)?.reset();
           if (!current) commitsByPull.delete(number);
           if (selected.value?.number !== number) return;
           if (current) void load(current, "refresh");
@@ -262,7 +295,7 @@ export function usePullWorkspace() {
       onCleanup(() => {
         list.dispose();
         reviews.dispose();
-        for (const commits of commitsByPull.values()) commits.dispose();
+        for (const commits of commitsByPull.values()) commits.cancel();
         commitsByPull.clear();
         pullQueue.value = undefined;
         pullReviews.value = undefined;

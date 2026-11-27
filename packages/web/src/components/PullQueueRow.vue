@@ -1,22 +1,19 @@
 <script setup lang="ts">
-import { ArrowDown, ArrowUp, GitMerge, GitPullRequest, Play, RefreshCw, X } from "@lucide/vue";
+import { ArrowDown, ArrowUp, GitMerge, GitPullRequest, LoaderCircle, Play, RefreshCw, X } from "@lucide/vue";
 import type { PullSummary } from "@workspace/core/repositories";
 import { queueRiskQualifier } from "@workspace/core/risk";
 import { computed } from "vue";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import type { FileActivity } from "../review/file-reviews";
-import type { PullReviewState, ReviewCount } from "../review/pull-reviews";
-import ReviewProgress from "./ReviewProgress.vue";
+import type { PullReviewState } from "../review/pull-reviews";
 import RiskPill from "./RiskPill.vue";
 
-const props = defineProps<{ pr: PullSummary; selected: boolean; state?: PullReviewState; fileActivity?: FileActivity; commitCount?: ReviewCount; remainingCommits?: number; change?: string; refreshing: boolean; refreshDisabled: boolean }>();
+const props = defineProps<{ pr: PullSummary; selected: boolean; state?: PullReviewState; reviewingItems: boolean; remainingCommits?: number; change?: string; refreshing: boolean; refreshDisabled: boolean }>();
 const emit = defineEmits<{ open: []; refresh: []; review: []; cancel: [] }>();
-const activity = computed(() => props.state?.phase ?? (props.commitCount ? "commits" : props.fileActivity?.phase));
-const qualifier = computed(() => props.state?.report ? queueRiskQualifier(props.state.report) : props.pr.reviewQualifier);
+const level = computed(() => props.state?.run ? props.state.level : props.state?.level ?? props.pr.reviewLevel);
+const qualifier = computed(() => props.state?.report?.previous ? "Previous review" : props.state?.report ? queueRiskQualifier(props.state.report) : props.pr.reviewQualifier);
 const cancellable = computed(() => !!props.state?.phase || !!props.remainingCommits);
-const action = computed(() => props.remainingCommits ? "Cancel commit reviews" : props.state?.phase ? "Cancel review" : props.state?.error ? "Retry review" : props.state?.level ? "Review again" : "Review PR");
-const actionLabel = computed(() => `${action.value}${action.value === "Review PR" ? "" : " — PR"} #${props.pr.number}`);
+const busy = computed(() => cancellable.value || props.reviewingItems);
+const cancelLabel = computed(() => `${props.remainingCommits ? "Cancel commit reviews for" : "Cancel review of"} PR #${props.pr.number}`);
 const branchLabel = computed(() => {
   const { target, comparison } = props.pr;
   return `Merge target: ${target}. ${comparison?.ahead ?? "Unknown"} ahead, ${comparison?.behind ?? "unknown"} behind.${comparison?.unavailable ? ` ${comparison.unavailable}` : ""}`;
@@ -26,7 +23,7 @@ const branchLabel = computed(() => {
 <template>
   <li class="queue-item" :class="{ 'is-selected': selected }">
     <button type="button" class="pull-row" :aria-pressed="selected" :aria-describedby="`queue-status-${pr.number}`"
-      :title="branchLabel" @click="emit('open')">
+      :title="change ? `${change}. ${branchLabel}` : branchLabel" @click="emit('open')">
       <GitPullRequest aria-hidden="true" />
       <span class="min-w-0">
         <strong>{{ pr.title }}</strong>
@@ -45,19 +42,24 @@ const branchLabel = computed(() => {
           :title="`Refresh PR #${pr.number}`" :disabled="refreshDisabled" @click="emit('refresh')">
           <RefreshCw :class="{ 'motion-safe:animate-spin': refreshing }" />
         </Button>
-        <Button type="button" size="xs" variant="outline" :aria-label="actionLabel" :title="actionLabel"
-          @click="cancellable ? emit('cancel') : emit('review')">
-          <X v-if="cancellable" />
-          <Play v-else-if="!state?.level" />
-          {{ action }}
+        <Button type="button" size="xs" variant="outline" :aria-label="`Review PR #${pr.number}`"
+          :aria-busy="busy" :disabled="busy" @click="emit('review')">
+          <LoaderCircle v-if="busy" class="motion-safe:animate-spin" aria-hidden="true" />
+          <Play v-else aria-hidden="true" />
+          Review
         </Button>
+        <span class="inline-flex size-6">
+          <Button v-if="cancellable" type="button" size="icon-xs" variant="outline"
+            :aria-label="cancelLabel" :title="cancelLabel" @click="emit('cancel')">
+            <X aria-hidden="true" />
+          </Button>
+        </span>
       </div>
       <div class="queue-review-status" :id="`queue-status-${pr.number}`">
-        <Badge v-if="change" variant="secondary">{{ change }}</Badge>
-        <ReviewProgress v-if="activity === 'commits'" unit="Commits" :count="commitCount" />
-        <ReviewProgress v-else-if="activity" :queued="activity === 'queued'" :preparing="activity === 'files'" :reviewing-pr="state?.phase === 'running'" :count="state?.fileCount" :label="!state?.phase ? fileActivity?.label : undefined" />
-        <RiskPill v-if="state?.level" :level="state.level" :qualifier="qualifier" />
-        <Badge v-else-if="!activity" variant="outline">Not reviewed</Badge>
+        <span class="sr-only">{{ change }}</span>
+        <span v-if="busy" class="sr-only" role="status">Review in progress</span>
+        <RiskPill v-if="level" :level="level" :qualifier="qualifier" />
+        <span v-else class="sr-only">{{ pr.partiallyReviewed || state?.partial ? "Partially reviewed" : "Not reviewed" }}</span>
       </div>
     </div>
     <p v-if="state?.error" role="alert" class="notice">{{ state.error }}</p>

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { FileSummary } from "./pull-details";
 import { RepositoryError } from "./repositories";
+import { excludedFileCategory } from "./risk";
 
 export interface ProviderFile {
   file: FileSummary;
@@ -27,6 +28,10 @@ function evidenceKey({ file, row }: ProviderFile) {
 export function retainPatches(entries: ProviderFile[], remaining: number) {
   const deferred = new Map<ProviderFile, string>();
   for (const entry of entries) {
+    if (excludedFileCategory(entry.file.path)) {
+      entry.row = {};
+      continue;
+    }
     if (entry.githubPage === undefined || typeof entry.row.patch !== "string")
       continue;
     if (entry.row.patch.length <= remaining)

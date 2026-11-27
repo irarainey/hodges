@@ -18,6 +18,10 @@ import {
   RepositoryAccessError,
   type RepositoryInput,
 } from "@workspace/core/repositories";
+import type {
+  PreferenceUpdate,
+  WorkspacePreferences,
+} from "@workspace/core/workspace-preferences";
 import { checkCachedReviews, isReviewResult } from "./review-payload";
 import { readConnectionStream, readReviewStream } from "./stream";
 
@@ -58,6 +62,21 @@ export class HttpApiClient implements ApiClient {
 
   async status(): Promise<AuthStatus> {
     return (await this.request("auth", { cache: "no-store" })).json();
+  }
+  async getPreferences(): Promise<WorkspacePreferences | null> {
+    return (await this.request("preferences", { cache: "no-store" })).json();
+  }
+  async updatePreferences(
+    input: PreferenceUpdate,
+  ): Promise<WorkspacePreferences> {
+    return (
+      await this.request("preferences", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+        keepalive: !("import" in input),
+      })
+    ).json();
   }
   async connectRepository(input: RepositoryInput): Promise<string> {
     return (
@@ -155,7 +174,7 @@ export class HttpApiClient implements ApiClient {
   ): Promise<ReviewResult> {
     const file = selection && !("commit" in selection) ? selection : undefined;
     const scope = file ? "file" : "pull";
-    const path = `repositories/summary?${new URLSearchParams({ url, pull: String(number), ...(model && { model }), ...(length && { length }), ...(options?.concurrency !== undefined && { concurrency: String(options.concurrency) }), ...(options?.snapshot && { snapshot: options.snapshot }), ...(file && { file: file.path, fingerprint: file.fingerprint }), ...(selection && "commit" in selection && { commit: selection.commit }) })}`;
+    const path = `repositories/summary?${new URLSearchParams({ url, pull: String(number), ...(model && { model }), ...(length && { length }), ...(options?.concurrency !== undefined && { concurrency: String(options.concurrency) }), ...(options?.snapshot && { snapshot: options.snapshot }), ...(options?.fresh && { fresh: "true" }), ...(file && { file: file.path, fingerprint: file.fingerprint }), ...(selection && "commit" in selection && { commit: selection.commit }) })}`;
     // Fetch can abort before the host finishes releasing the previous model.
     // Only retry 409: the host declined the request before starting a model call.
     for (let attempt = 0; ; attempt++) {

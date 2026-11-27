@@ -14,9 +14,7 @@ afterEach(() => vi.restoreAllMocks());
 function fixture(url: string) {
   const sessions = new Sessions();
   const cookie = sessions.create({ mode: "github", token: "fixture-token" });
-  sessions
-    .get(cookie)
-    ?.repositories.set(url, { url, auth: "token", token: "fixture-read" });
+  sessions.get(cookie)?.setGrant({ url, auth: "token", token: "fixture-read" });
   const fields = {
     summary: "Changed a label.\n\nOnly the wording changes.",
     scores: fixtureScores(0),
@@ -42,19 +40,45 @@ function fixture(url: string) {
     { origin, byokUrls: [] },
     sessions,
   );
-  const client = new HttpApiClient((path, init) =>
-    Promise.resolve(
-      app.request(String(path), {
-        ...init,
-        headers: { Cookie: `session=${cookie}` },
-      }),
-    ),
-  );
+  const client = new HttpApiClient(async (path, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set("Cookie", `session=${cookie}`);
+    return app.request(String(path), { ...init, headers });
+  });
   return { client, summariseFile, summarisePull };
 }
 
-it("reviews only the selected GitHub commit, including later pages, without replacing PR evidence", async () => {
+it("reviews only the GitHub head and reconciles its parent-relative changes without replacing PR evidence", async () => {
   const { client, summariseFile, summarisePull } = fixture(github);
+  const tip = {
+    level: "medium",
+    scores: {
+      ...fixtureScores(null),
+      correctness: {
+        score: 2,
+        reason: "The import now requires a manual retry.",
+      },
+    },
+    summary:
+      "Interrupted imports must be retried.\n\nThe writer retains a copy for replay.",
+  } as const;
+  const original = {
+    level: "dangerous",
+    scores: {
+      ...fixtureScores(null),
+      correctness: {
+        score: 4,
+        reason: "Interrupted imports discard the only copy.",
+      },
+    },
+    summary:
+      "Interrupted imports lose records.\n\nThe original writer removes the input before saving it.",
+  } as const;
+  summariseFile.mockImplementation(async (_, change) => ({
+    ...(change.patch === "+PR tip" ? tip : original),
+    findings: [],
+  }));
+  summarisePull.mockResolvedValue(original);
   const commitReads = vi.fn();
   vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
     const { pathname, searchParams } = new URL(String(address));
@@ -63,22 +87,27 @@ it("reviews only the selected GitHub commit, including later pages, without repl
         number: 7,
         title: "Whole PR title",
         body: "Other PR context",
-        head: { sha: parent },
+        head: { sha },
         base: { sha: "base" },
       });
     if (pathname.endsWith("/pulls/7/commits"))
       return Response.json([
         { sha, commit: { message: "Only this commit" } },
-        { sha: parent, commit: { message: "Later work" } },
+        { sha: parent, commit: { message: "Obsolete dangerous change" } },
       ]);
     const row = { filename: "one.ts", status: "modified", patch: "+PR tip" };
     if (pathname.endsWith("/pulls/7/files")) return Response.json([row]);
+    if (pathname.endsWith(`/git/commits/${sha}`)) return Response.json({ sha });
     if (pathname.endsWith(`/commits/${sha}`)) {
       const page = searchParams.get("page");
       commitReads(page);
       return page === "1"
         ? Response.json(
-            { sha, files: [{ ...row, patch: "+selected commit" }] },
+            {
+              sha,
+              commit: { message: "Only this commit" },
+              files: [{ ...row, patch: "+selected commit" }],
+            },
             { headers: { link: '<ignored>; rel="next"' } },
           )
         : Response.json({
@@ -89,43 +118,55 @@ it("reviews only the selected GitHub commit, including later pages, without repl
     throw new Error(`Unexpected fixture read: ${pathname}`);
   });
   expect(await client.summarisePull(github, 7, signal())).toMatchObject({
-    commitIds: [sha, parent],
+    headCommit: sha,
+    level: "medium",
+    scores: tip.scores,
   });
   const { cached } = await client.getPullDetails(github, 7);
-  expect(cached?.pull?.summary).toBe("whole PR\n\nOnly the wording changes.");
+  expect(cached?.pull?.level).toBe("medium");
   expect(commitReads).not.toHaveBeenCalled();
 
-  for (const commit of ["", "main", "c".repeat(40)])
+  for (const commit of ["", "main", parent, "c".repeat(40)])
     await expect(
       client.summarisePull(github, 7, signal(), { commit }),
     ).rejects.toThrow(/commit/);
   expect(summarisePull).toHaveBeenCalledTimes(1);
   expect(commitReads).not.toHaveBeenCalled();
-  const result = await client.summarisePull(
-    github,
-    7,
-    signal(),
-    { commit: sha },
-    "chosen",
-    "long",
-  );
+  const result = await client.summarisePull(github, 7, signal(), {
+    commit: sha,
+  });
   expect(result).toMatchObject({
     revision: sha,
-    summary: "commit\n\nOnly the wording changes.",
-    coverage: { reviewed: 1, listed: 2 },
+    level: "unrated",
+    coverage: { reviewed: 1, listed: 1, excludedFiles: 1 },
   });
   expect(summariseFile.mock.lastCall?.[1].patch).toBe("+selected commit");
   expect(summarisePull.mock.lastCall?.slice(1)).toEqual([
     expect.objectContaining({
       scope: "commit",
+      highestFileScore: 4,
       description: "Only this commit",
-      commits: [],
+      reviewedTip: { score: 2, summary: cached?.pull?.summary },
     }),
     expect.any(AbortSignal),
-    "chosen",
-    "long",
+    undefined,
+    "medium",
   ]);
-  expect((await client.getPullDetails(github, 7)).cached).toEqual(cached);
+  expect((await client.getPullDetails(github, 7)).cached).toMatchObject({
+    ...cached,
+    commits: [
+      {
+        id: sha,
+        report: expect.objectContaining({
+          summary: result.summary,
+        }),
+      },
+    ],
+    commitHistory: [{ id: sha, report: { level: "unrated" } }],
+  });
+  expect(
+    JSON.stringify(summarisePull.mock.calls.map((call) => call[1])),
+  ).not.toContain("Obsolete dangerous change");
 });
 
 it.each([false, true])(
@@ -138,7 +179,21 @@ it.each([false, true])(
       const { pathname, searchParams } = new URL(String(address));
       if (pathname.endsWith("/Changes")) return Response.json({ id });
       if (pathname.endsWith("/pullrequests/7"))
-        return Response.json({ pullRequestId: 7, repository: { id } });
+        return Response.json({
+          pullRequestId: 7,
+          repository: { id },
+          lastMergeSourceCommit: { commitId: sha },
+        });
+      if (pathname.endsWith("/iterations"))
+        return Response.json({
+          value: [
+            {
+              id: 1,
+              sourceRefCommit: { commitId: sha },
+              commonRefCommit: { commitId: parent },
+            },
+          ],
+        });
       if (pathname.endsWith("/pullrequests/7/commits"))
         return Response.json({ value: [{ commitId: sha, comment: "Commit" }] });
       if (pathname.endsWith(`/commits/${sha}`))
@@ -155,7 +210,10 @@ it.each([false, true])(
         });
         return Response.json({
           allChangesIncluded: true,
-          changes: [{ changeType: "edit", item: { path: "/a.ts" } }],
+          changes: [
+            { changeType: "edit", item: { path: "/a.ts" } },
+            { changeType: "edit", item: { path: "/data.csv" } },
+          ],
         });
       }
       if (root && pathname.endsWith(`/commits/${sha}/changes`))
@@ -163,6 +221,7 @@ it.each([false, true])(
           changes: [{ changeType: "add", item: { path: "/a.ts" } }],
         });
       if (pathname.endsWith("/items")) {
+        expect(searchParams.get("path")).toBe("/a.ts");
         const version = searchParams.get("versionDescriptor.version");
         reads.push(version);
         return Response.json({
@@ -178,3 +237,76 @@ it.each([false, true])(
       expect(summariseFile.mock.lastCall?.[1].patch).toContain("-before");
   },
 );
+
+it("skips excluded-only PRs and commits without a model call, even for files with text patches", async () => {
+  const { client, summariseFile, summarisePull } = fixture(github);
+  const files = [
+    "icon.JPG",
+    "icon.jpeg",
+    "icon.png",
+    "icon.gif",
+    "icon.webp",
+    "icon.SVG",
+    "rows.csv",
+    "rows.avro",
+    "rows.parquet",
+    "guide.pdf",
+  ].map((filename) => ({
+    filename,
+    status: "added",
+    patch: "+private fixture content",
+  }));
+  const provider = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (address) => {
+      const { pathname } = new URL(String(address));
+      if (pathname.endsWith("/pulls/7"))
+        return Response.json({
+          number: 7,
+          title: "Assets",
+          head: { sha },
+          base: { sha: parent },
+        });
+      if (pathname.endsWith("/pulls/7/commits"))
+        return Response.json([{ sha, commit: { message: "Assets" } }]);
+      if (pathname.endsWith("/pulls/7/files")) return Response.json(files);
+      if (pathname.endsWith(`/commits/${sha}`))
+        return Response.json({ sha, commit: { message: "Assets" }, files });
+      throw new Error(`Unexpected fixture read: ${pathname}`);
+    });
+  const details = await client.getPullDetails(github, 7);
+  expect(details.files.items.map((f) => f.path)).toEqual(
+    files.map((f) => f.filename),
+  );
+  for (const selection of [undefined, { commit: sha }]) {
+    const progress = vi.fn();
+    const result = await client.summarisePull(
+      github,
+      7,
+      signal(),
+      selection,
+      undefined,
+      undefined,
+      { snapshot: details.snapshot },
+      progress,
+    );
+    expect(result).toMatchObject({
+      level: "unrated",
+      coverage: { listed: 0, reviewed: 0, excludedFiles: files.length },
+    });
+    expect(progress.mock.calls.map(([event]) => event.kind)).toEqual([
+      "files-listed",
+    ]);
+  }
+  provider.mockClear();
+  for (const { filename: path } of files)
+    await expect(
+      client.summarisePull(github, 7, signal(), {
+        path,
+        fingerprint: "f".repeat(64),
+      }),
+    ).rejects.toThrow("excluded from review");
+  expect(provider).not.toHaveBeenCalled();
+  expect(summariseFile).not.toHaveBeenCalled();
+  expect(summarisePull).not.toHaveBeenCalled();
+});

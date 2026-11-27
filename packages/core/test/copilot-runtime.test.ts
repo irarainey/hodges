@@ -201,6 +201,28 @@ it.each([false, true])(
   },
 );
 
+it("sends literal .dockerignore patterns without inserting or stripping line-number prefixes", async () => {
+  const diff =
+    "@@ -7 +7,4 @@\n **/*.log\n+**/session.key\n+**/hodges.sqlite*\n+8: literal-pattern";
+  send.mockResolvedValueOnce({
+    data: {
+      content: JSON.stringify({
+        summary:
+          "Adds ignore rules.\n\nThe patterns apply to the build context.",
+        scores: 0,
+        findings: [],
+      }),
+    },
+  });
+  await service.summariseFile(
+    credentials,
+    { ...patch, path: ".dockerignore", patch: diff },
+    new AbortController().signal,
+  );
+  expect(send).toHaveBeenCalledOnce();
+  expect(send.mock.calls[0][1]).toContain(`"patch":${JSON.stringify(diff)}`);
+});
+
 it("starts under a model slot, then shares one runtime across files and the final assessment, never a session", async () => {
   mockPull();
   const slots = new SessionReviewSlots();
@@ -234,6 +256,34 @@ it("starts under a model slot, then shares one runtime across files and the fina
   }
   expect(client.stop).toHaveBeenCalledOnce();
   expect(await readdir(stateDirectory)).toEqual([]);
+});
+
+it("gives an inflated synthesis one correction and keeps the supported cross-file explanation", async () => {
+  mockPull();
+  const corrected = {
+    summary:
+      "The examples now use the new label together.\n\nReaders see the same name at each step.",
+    scores: fixtureScores(0),
+  };
+  send.mockImplementation(async (_, prompt) => {
+    if (prompt.includes('"scope":"whole PR"'))
+      return {
+        data: {
+          content: JSON.stringify({ ...corrected, scores: fixtureScores(4) }),
+        },
+      };
+    if (prompt.includes("exceeds the strongest individual file rating (ok)"))
+      return { data: { content: JSON.stringify(corrected) } };
+    return response;
+  });
+  const result = await summariseSelection(service, {
+    grant: { url: "https://github.com/example/fixture", auth: "github" },
+    number: 1,
+    signal: new AbortController().signal,
+    credentials,
+  });
+  expect(result).toMatchObject({ ...corrected, level: "ok" });
+  expect(clients[0].sessions.at(-1)?.sendAndWait).toHaveBeenCalledTimes(2);
 });
 
 it("aborting active sessions stops only their owning job; standalone and subsequent operations never borrow it", async () => {

@@ -1,6 +1,7 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   type CachedFileReport,
+  type CommitAuditEntry,
   defaultReviewLength,
   type PullReport,
   type ReviewedPullDetails,
@@ -12,7 +13,8 @@ import { reviewCorrection, reviewPrompt } from "./prompts";
 import type { PullDetails } from "./pull-details";
 import { reviewMetadata } from "./pull-report";
 import { RepositoryError } from "./repositories";
-import { type ReviewProfile, scorecards } from "./risk";
+import { excludedFileCategory, type ReviewProfile, scorecards } from "./risk";
+import type { CacheScope } from "./sqlite-store";
 
 interface Entry {
   pull?: { stamp?: string; report: PullReport };
@@ -23,11 +25,22 @@ interface Entry {
   evictedOrder: number;
 }
 
-interface Pull {
-  url: string;
+interface StoredHead {
   revision: { id: string };
   evidence?: string;
   stamp?: string;
+  fileGeneration: string;
+  pullGeneration: string;
+}
+
+type CurrentCommit = CommitAuditEntry & {
+  revision?: string;
+  stamp?: string;
+  profile: string;
+};
+
+interface Pull extends StoredHead {
+  url: string;
   profiles: Map<string, Entry>;
 }
 
@@ -77,7 +90,11 @@ function remember(entry: Entry, file: CachedFileReport, order: number) {
 }
 
 function invalidate(pull: Pull, revision?: string) {
-  if (revision !== undefined) pull.revision = { id: revision };
+  pull.pullGeneration = randomUUID();
+  if (revision !== undefined) {
+    pull.revision = { id: revision };
+    pull.fileGeneration = randomUUID();
+  }
   for (const entry of pull.profiles.values()) {
     entry.pull = undefined;
     entry.epoch++;
@@ -92,15 +109,200 @@ function invalidate(pull: Pull, revision?: string) {
 // assessments, never raw patches; an exact fingerprint is required to promote one.
 export class ReviewCache {
   private entries = new Map<string, Pull>();
+  private display = new Map<
+    string,
+    {
+      url: string;
+      pull?: PullReport;
+      files: Map<string, CachedFileReport>;
+      currentCommit?: CurrentCommit;
+      audit: Map<string, CommitAuditEntry>;
+    }
+  >();
   private order = 0;
+  private readonly running = new Map<
+    string,
+    Map<AbortController, "pull" | "commit" | "file">
+  >();
+
+  constructor(private readonly sourceStore?: CacheScope) {}
+
+  async runReview<T>(
+    url: string,
+    number: number,
+    scope: "pull" | "commit" | "file",
+    fresh: boolean,
+    signal: AbortSignal,
+    run: (signal: AbortSignal) => Promise<T>,
+  ) {
+    signal.throwIfAborted();
+    const key = JSON.stringify([url, number]);
+    const jobs =
+      this.running.get(key) ??
+      new Map<AbortController, "pull" | "commit" | "file">();
+    if (fresh) {
+      this.sourceStore?.clearReview(url, number);
+      this.entries.delete(key);
+      const audit = this.display.get(key)?.audit;
+      this.display.delete(key);
+      if (audit) this.memoryDisplay(url, number).audit = audit;
+    }
+    for (const [previous, kind] of jobs)
+      if (fresh || (scope !== "file" && kind === "commit")) previous.abort();
+    const job = new AbortController();
+    jobs.set(job, scope);
+    this.running.set(key, jobs);
+    try {
+      return await run(AbortSignal.any([signal, job.signal]));
+    } finally {
+      jobs.delete(job);
+      if (!jobs.size) this.running.delete(key);
+    }
+  }
+
+  reviewedTip(
+    url: string,
+    number: number,
+    stamp: string | undefined,
+    model?: string,
+    length?: ReviewLength,
+  ) {
+    const pull = this.load(url, number);
+    if (!stamp || !pull || pull.stamp !== stamp) return;
+    const profile = profileKey(model, length);
+    const entry = pull.profiles.get(profile);
+    const saved = entry?.pull ?? this.savedPull(pull, number, profile);
+    if (!saved || saved.stamp !== stamp) return;
+    return {
+      revision: pull.revision.id,
+      report: saved.report,
+      matchingFile: (path: string, fingerprint: string) => {
+        const file =
+          entry?.files.get(path)?.file ??
+          this.sourceStore?.get<CachedFileReport>(
+            url,
+            JSON.stringify([
+              "review-files",
+              number,
+              profile,
+              pull.fileGeneration,
+            ]),
+            path,
+          );
+        return file?.fingerprint === fingerprint ? file : undefined;
+      },
+    };
+  }
+
+  private memoryDisplay(url: string, number: number) {
+    const key = JSON.stringify([url, number]);
+    let item = this.display.get(key);
+    if (!item) {
+      item = { url, files: new Map(), audit: new Map() };
+      retain(this.display, key, item, 24);
+    }
+    return item;
+  }
+
+  private lastPull(url: string, number: number) {
+    return (
+      this.sourceStore?.latest<{ report: PullReport }>(url, [
+        "review-pull",
+        `[${number},`,
+      ])[0]?.report ?? this.display.get(JSON.stringify([url, number]))?.pull
+    );
+  }
+
+  // A provider can omit revision information. Keep successes for display,
+  // never in a profile's reusable evidence, and detach writers on revocation.
+  private unversionedWriter(url: string, number: number) {
+    const memory = this.memoryDisplay(url, number);
+    const active = () =>
+      this.display.get(JSON.stringify([url, number])) === memory;
+    return {
+      saveFile: (file: CachedFileReport) => {
+        if (!active()) return;
+        if (this.sourceStore)
+          this.sourceStore.set(
+            url,
+            JSON.stringify(["review-history", number, null]),
+            file.path,
+            file,
+          );
+        else retain(memory.files, file.path, file, 128);
+      },
+      savePull: (report: PullReport) => {
+        if (!active()) return;
+        if (this.sourceStore)
+          this.sourceStore.set(
+            url,
+            "review-pull",
+            JSON.stringify([number, null]),
+            { report },
+          );
+        else memory.pull = report;
+      },
+    };
+  }
+
+  displayRating(
+    url: string,
+    number: number,
+    stamp?: string,
+    model?: string,
+    length?: ReviewLength,
+  ) {
+    const current = this.rating(url, number, stamp, model, length);
+    if (current) return current;
+    const last = this.lastPull(url, number);
+    if (last) return { ...last, previous: true as const };
+    const memory = this.display.get(JSON.stringify([url, number]));
+    if (
+      memory?.files.size ||
+      this.sourceStore?.latest(url, [`["review-history",${number},`]).length
+    )
+      return "partial" as const;
+  }
+
+  private load(url: string, number: number) {
+    const key = JSON.stringify([url, number]);
+    const loaded = this.entries.get(key);
+    if (loaded) return loaded;
+    const head = this.sourceStore?.get<StoredHead>(
+      url,
+      "review-head",
+      String(number),
+    );
+    if (!head) return;
+    // Reading queue badges must not evict a running PR's synthesis slot.
+    return { ...head, url, profiles: new Map<string, Entry>() };
+  }
+
+  private saveHead(pull: Pull, number: number) {
+    const { profiles: _, url, ...head } = pull;
+    this.sourceStore?.set(url, "review-head", String(number), head);
+  }
+
+  private savedPull(pull: Pull, number: number, profile: string) {
+    return this.sourceStore?.get<NonNullable<Entry["pull"]>>(
+      pull.url,
+      "review-pull",
+      JSON.stringify([number, profile, pull.pullGeneration]),
+    );
+  }
 
   clear() {
+    this.display.clear();
     this.entries.clear();
+    this.sourceStore?.clear();
   }
 
   forget(url: string) {
+    for (const [key, item] of this.display)
+      if (item.url === url) this.display.delete(key);
     for (const [key, pull] of this.entries)
       if (pull.url === url) this.entries.delete(key);
+    this.sourceStore?.forget(url);
   }
 
   rating(
@@ -111,15 +313,20 @@ export class ReviewCache {
     length?: ReviewLength,
   ) {
     if (!stamp) return;
-    const pull = this.entries.get(JSON.stringify([url, number]));
+    const pull = this.load(url, number);
     if (!pull) return;
     if (pull.stamp !== undefined && pull.stamp !== stamp) {
       // The queue stamp is opaque: a mismatch could also mean a new head.
       invalidate(pull, pull.revision.id);
       pull.evidence = undefined;
     }
-    pull.stamp = stamp;
-    const result = pull.profiles.get(profileKey(model, length))?.pull;
+    if (pull.stamp !== stamp) {
+      pull.stamp = stamp;
+      this.saveHead(pull, number);
+    }
+    const profile = profileKey(model, length);
+    const result =
+      pull.profiles.get(profile)?.pull ?? this.savedPull(pull, number, profile);
     return result?.stamp === stamp ? result.report : undefined;
   }
 
@@ -134,17 +341,23 @@ export class ReviewCache {
     const key = JSON.stringify([url, number]);
     if (!revision) {
       this.entries.delete(key);
+      this.sourceStore?.delete(url, "review-head", String(number));
       return;
     }
-    const pull: Pull = this.entries.get(key) ?? {
+    const previous = this.load(url, number);
+    const pull: Pull = previous ?? {
       url,
       revision: { id: revision },
       profiles: new Map(),
+      pullGeneration: randomUUID(),
+      fileGeneration: randomUUID(),
     };
+    let changed = !previous;
     if (pull.revision.id !== revision) {
       invalidate(pull, revision);
       pull.evidence = undefined;
       pull.stamp = undefined;
+      changed = true;
     }
     retain(this.entries, key, pull, 24);
     if (details) {
@@ -153,12 +366,17 @@ export class ReviewCache {
         details.files,
         details.queueStamp,
       ]);
-      if (pull.evidence !== evidence) invalidate(pull);
+      if (pull.evidence !== evidence) {
+        invalidate(pull);
+        changed = true;
+      }
       pull.evidence = evidence;
       pull.stamp = details.queueStamp;
     }
+    if (changed) this.saveHead(pull, number);
     const profile = profileKey(model, length);
     const entry: Entry = pull.profiles.get(profile) ?? {
+      pull: this.savedPull(pull, number, profile),
       files: new Map(),
       history: new Map(),
       epoch: 0,
@@ -166,8 +384,55 @@ export class ReviewCache {
     };
     retain(pull.profiles, profile, entry, 4);
     const head = pull.revision;
+    const store = this.sourceStore;
+    const current = JSON.stringify([
+      "review-files",
+      number,
+      profile,
+      pull.fileGeneration,
+    ]);
+    const history = JSON.stringify(["review-history", number, profile]);
+    const pullKey = () =>
+      JSON.stringify([number, profile, pull.pullGeneration]);
+    // Retire the aggregate from evidence reuse without destroying its last
+    // completed result or changing its original completion order.
+    const archivePull = () =>
+      store?.move(
+        url,
+        "review-pull",
+        pullKey(),
+        JSON.stringify([number, profile, "previous"]),
+      );
+    const memory = store ? undefined : this.memoryDisplay(url, number);
     return {
       entry,
+      storedFiles: () => store?.values<CachedFileReport>(url, current),
+      storedFile: (path: string) =>
+        store?.get<CachedFileReport>(url, current, path),
+      historicalFile: (fingerprint: string) =>
+        store?.get<CachedFileReport>(url, history, fingerprint),
+      saveFile(file: CachedFileReport, order: number) {
+        store?.transaction(() => {
+          archivePull();
+          store.set(url, current, file.path, file);
+          store.set(url, history, file.fingerprint, file);
+        });
+        remember(entry, file, order);
+        if (memory) retain(memory.files, file.path, file, 128);
+      },
+      discardFile(path: string) {
+        store?.transaction(() => {
+          archivePull();
+          store.delete(url, current, path);
+        });
+      },
+      savePull(report: PullReport) {
+        const saved = { stamp: details?.queueStamp, report };
+        store?.set(url, "review-pull", pullKey(), saved);
+        entry.pull = saved;
+        if (memory) memory.pull = report;
+        entry.epoch++;
+      },
       active: () =>
         this.entries.get(key) === pull &&
         pull.revision === head &&
@@ -191,16 +456,148 @@ export class ReviewCache {
       details,
     );
     const { queueStamp: _stamp, ...result } = details;
-    if (!slot) return result;
-    const { pull, files } = slot.entry;
-    if (!pull && !files.size) return result;
+    const head = this.currentCommit(url, number);
+    const commit =
+      head &&
+      head.profile === profileKey(model, length) &&
+      details.revision &&
+      head.revision === details.revision &&
+      head.id === details.headCommit &&
+      head.stamp === details.queueStamp
+        ? { id: head.id, report: head.report }
+        : undefined;
+    const files = new Map(
+      slot?.storedFiles()?.map((file) => [file.path, file]),
+    );
+    for (const { file } of slot?.entry.files.values() ?? [])
+      files.set(file.path, file);
+    const pull = slot?.entry.pull?.report;
+    if (!pull && !files.size && !commit) return result;
     return {
       ...result,
       cached: {
-        pull: pull?.report,
-        files: [...files.values()].map(({ file }) => file),
+        pull,
+        files: [...files.values()],
+        ...(commit && { commits: [commit] }),
       },
     };
+  }
+
+  private currentCommit(url: string, number: number) {
+    return (
+      this.sourceStore?.get<CurrentCommit>(
+        url,
+        "review-current-commit",
+        String(number),
+      ) ?? this.display.get(JSON.stringify([url, number]))?.currentCommit
+    );
+  }
+
+  clearCurrentCommit(url: string, number: number, id?: string) {
+    if (id && this.currentCommit(url, number)?.id !== id) return;
+    this.sourceStore?.delete(url, "review-current-commit", String(number));
+    const memory = this.display.get(JSON.stringify([url, number]));
+    if (memory) delete memory.currentCommit;
+  }
+
+  // Display fallbacks are deliberately separate from beginPull / reuseFile.
+  // Their paths and SHAs must still be present in the live provider listing.
+  restoreDisplayed(
+    url: string,
+    number: number,
+    details: PullDetails,
+    model?: string,
+    length?: ReviewLength,
+  ): ReviewedPullDetails {
+    const result = this.restore(url, number, details, model, length);
+    const memory = this.display.get(JSON.stringify([url, number]));
+    const files = new Map(
+      result.cached?.files.map((file) => [file.path, file]),
+    );
+    const paths = new Set(
+      details.files.items
+        .filter((file) => !excludedFileCategory(file.path))
+        .map((file) => file.path),
+    );
+    for (const path of files.keys()) if (!paths.has(path)) files.delete(path);
+    const ids = new Set(details.commits.items.map(({ id }) => id));
+    if (details.headCommit) ids.add(details.headCommit);
+    if (files.size < paths.size) {
+      const previous =
+        this.sourceStore?.latest<CachedFileReport>(
+          url,
+          [`["review-history",${number},`],
+          "path",
+        ) ??
+        memory?.files.values() ??
+        [];
+      for (const file of previous)
+        if (paths.has(file.path) && !files.has(file.path))
+          files.set(file.path, {
+            ...file,
+            report: { ...file.report, previous: true },
+          });
+    }
+    // Old installations saved a single report per SHA/profile. Those reports
+    // remain readable, but can never become the current head assessment.
+    const history = (
+      this.sourceStore
+        ?.history<CommitAuditEntry>(url, `["review-commit",${number},`)
+        .map(({ value, written }) => ({
+          ...value,
+          reviewedAt: value.reviewedAt ?? written,
+        })) ?? Array.from(memory?.audit.values() ?? []).reverse()
+    ).filter(({ id }) => ids.has(id));
+    const last = !result.cached?.pull && this.lastPull(url, number);
+    const pull =
+      result.cached?.pull ??
+      (last ? { ...last, previous: true as const } : undefined);
+    if (pull || files.size || result.cached?.commits?.length || history.length)
+      result.cached = {
+        pull,
+        files: [...files.values()],
+        ...(result.cached?.commits && { commits: result.cached.commits }),
+        ...(history.length && { commitHistory: history }),
+      };
+    else delete result.cached;
+    return result;
+  }
+
+  saveCommit(
+    url: string,
+    number: number,
+    id: string,
+    report: PullReport,
+    revision: string | undefined,
+    stamp: string | undefined,
+    model?: string,
+    length?: ReviewLength,
+  ) {
+    const item = { id, report, reviewedAt: Date.now() };
+    const key = randomUUID();
+    const current = {
+      ...item,
+      revision,
+      stamp,
+      profile: profileKey(model, length),
+    };
+    const store = this.sourceStore;
+    if (store)
+      store.transaction(() => {
+        store.set(
+          url,
+          JSON.stringify(["review-commit", number, "audit"]),
+          key,
+          item,
+        );
+        store.set(url, "review-current-commit", String(number), current);
+      });
+    else {
+      const memory = this.memoryDisplay(url, number);
+      retain(memory.audit, key, item, 256);
+      memory.currentCommit = current;
+    }
+    return item.reviewedAt;
   }
 
   beginPull(
@@ -219,6 +616,7 @@ export class ReviewCache {
       details,
     );
     const entry = slot?.entry;
+    const unversioned = slot ? undefined : this.unversionedWriter(url, number);
     // Keep the bounded warm candidates for this run: early cold misses in a
     // large PR must not evict later hits before their evidence can be checked.
     const candidates = new Map(entry?.history);
@@ -239,27 +637,33 @@ export class ReviewCache {
     const saveFile = (file: CachedFileReport) => {
       assertCurrent();
       files.set(file.path, file);
-      if (!entry) return;
-      remember(entry, file, order);
+      if (!entry) return unversioned?.saveFile(file);
+      slot?.saveFile(file, order);
       epoch = entry.epoch;
     };
     return {
       files,
       reuseFile(path: string, fingerprint: string) {
         assertCurrent();
-        const current = files.get(path);
-        if (current?.fingerprint === fingerprint) return current;
+        const current = files.get(path) ?? slot?.storedFile(path);
+        if (current?.fingerprint === fingerprint) {
+          files.set(path, current);
+          return current;
+        }
         if (current && entry) {
           // The provider returned different evidence even at this revision.
-          // A failed reassessment must not leave the disproven report visible.
+          // Keep the previous report for display only, never as verified evidence.
           files.delete(path);
+          slot?.discardFile(path);
           entry.files.delete(path);
           entry.evictedOrder = Math.max(entry.evictedOrder, order);
           entry.pull = undefined;
           epoch = ++entry.epoch;
         }
         const hit =
-          entry?.history.get(fingerprint) ?? candidates.get(fingerprint);
+          entry?.history.get(fingerprint) ??
+          candidates.get(fingerprint) ??
+          slot?.historicalFile(fingerprint);
         if (!hit || hit.path !== path) return;
         saveFile(hit);
         return hit;
@@ -267,9 +671,7 @@ export class ReviewCache {
       saveFile,
       savePull(report: PullReport) {
         assertCurrent();
-        if (!entry) return;
-        entry.pull = { stamp: details.queueStamp, report };
-        entry.epoch++;
+        (slot ?? unversioned)?.savePull(report);
       },
     };
   }
@@ -282,6 +684,7 @@ export class ReviewCache {
     length?: ReviewLength,
   ) {
     const slot = this.entry(url, number, revision, model, length);
+    if (!slot) return this.unversionedWriter(url, number).saveFile;
     const order = ++this.order;
     return (file: CachedFileReport) => {
       if (!slot?.active()) return;
@@ -290,7 +693,7 @@ export class ReviewCache {
       // replace a later assessment, including one which has since been evicted.
       const current = entry.files.get(file.path);
       if (order < (current?.order ?? entry.evictedOrder)) return;
-      remember(entry, file, order);
+      slot.saveFile(file, order);
     };
   }
 }

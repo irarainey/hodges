@@ -15,6 +15,8 @@ export interface ReviewCount {
 }
 
 export interface PullReviewState {
+  run?: symbol;
+  partial?: boolean;
   level?: PullReport["level"];
   report?: PullReport;
   phase?: "files" | "queued" | "running";
@@ -32,6 +34,7 @@ export function createPullReviews(
   length?: ReviewLength,
   options?: (number: number) => ReviewOptions,
   progressed?: (number: number, event: ReviewProgress) => void,
+  started?: (number: number, fresh: boolean) => void,
 ) {
   const states = shallowReactive(new Map<number, PullReviewState>());
   const jobs = new Map<number, AbortController>();
@@ -54,11 +57,25 @@ export function createPullReviews(
       fileCount: undefined,
     });
   }
-  async function review(number: number, request = new AbortController()) {
+  async function review(
+    number: number,
+    request = new AbortController(),
+    fresh = true,
+  ) {
     if (jobs.has(number)) return;
     jobs.set(number, request);
     const files = shallowReactive(new Map<string, ReviewProgress>());
-    update(number, { phase: "queued", files, error: undefined });
+    update(number, {
+      phase: "queued",
+      files,
+      error: undefined,
+      run: Symbol(),
+      report: undefined,
+      level: undefined,
+      partial: false,
+      fileCount: undefined,
+    });
+    started?.(number, fresh);
     try {
       const result = await queueSummary(request.signal, () => {
         update(number, { phase: "files" });
@@ -69,7 +86,7 @@ export function createPullReviews(
           undefined,
           model,
           length,
-          options?.(number),
+          { ...options?.(number), fresh },
           (event) => {
             if (request.signal.aborted) return;
             if (event.kind === "files-listed") {
@@ -80,6 +97,7 @@ export function createPullReviews(
               const path =
                 event.kind === "file-done" ? event.file.path : event.path;
               files.set(path, event);
+              if (event.kind === "file-done") update(number, { partial: true });
               if (event.kind !== "file-start") {
                 const count = states.get(number)?.fileCount;
                 if (count)
@@ -94,7 +112,7 @@ export function createPullReviews(
       });
       request.signal.throwIfAborted();
       if (result.findings) throw new Error("Expected a PR review.");
-      const { fileReviews, revision, commitIds, ...report } = result;
+      const { fileReviews, revision, headCommit, ...report } = result;
       update(number, { report, level: report.level });
       generated(result, number);
     } catch (cause) {

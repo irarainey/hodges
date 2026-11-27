@@ -1,121 +1,20 @@
-import {
-  appName,
-  defaultReviewConcurrency,
-  defaultReviewLength,
-  type ReviewLength,
-  type ReviewModel,
-  reviewConcurrency,
-} from "@workspace/core/contracts";
-import {
-  validateReviewLength,
-  validateReviewModel,
-} from "@workspace/core/repositories";
+import type { ReviewModel } from "@workspace/core/contracts";
+import { validateReviewModel } from "@workspace/core/repositories";
+import type { PreferenceChanges } from "@workspace/core/workspace-preferences";
 import { defineStore } from "pinia";
-import { computed, ref, watch } from "vue";
+import { computed, ref, toRefs, watch } from "vue";
 import { useApiClient } from "../api/injection";
-import { setQueueLimit, validReviewLimit } from "../api/summary-queue";
+import { setQueueLimit } from "../api/summary-queue";
 import { useSession } from "./session";
-
-function automaticSetting(name: string, label: string) {
-  const key = `${appName}.${name}`;
-  const enabled = ref(false);
-  const error = ref("");
-  try {
-    const value = localStorage.getItem(key);
-    enabled.value = value === null || value === "true";
-    if (value !== null && value !== "true" && value !== "false")
-      error.value = `The saved ${label} setting is invalid. Choose a new setting.`;
-  } catch {
-    error.value = `Couldn't read the ${label} setting. It is off.`;
-  }
-  function save(value: boolean) {
-    try {
-      localStorage.setItem(key, String(value));
-      enabled.value = value;
-      error.value = "";
-      return true;
-    } catch {
-      error.value = `Couldn't save the ${label} setting. Check this site's storage settings.`;
-      return false;
-    }
-  }
-  return { enabled, error, save };
-}
+import { useWorkspaceProfile } from "./workspace-profile";
 
 export const usePreferences = defineStore("preferences", () => {
-  const api = useApiClient();
-  const automatic = automaticSetting("autoSummarise", "automatic review");
-  const commits = automaticSetting(
-    "autoReviewCommits",
-    "automatic commit review",
-  );
-  const lengthKey = `${appName}.reviewLength`;
-  const reviewLength = ref<ReviewLength>(defaultReviewLength);
-  const lengthError = ref("");
-  try {
-    reviewLength.value = validateReviewLength(
-      localStorage.getItem(lengthKey) ?? undefined,
-    );
-  } catch {
-    lengthError.value = "Couldn't read the saved review length. Using Medium.";
-  }
-  function setReviewLength(value: ReviewLength) {
-    try {
-      const length = validateReviewLength(value);
-      localStorage.setItem(lengthKey, length);
-      reviewLength.value = length;
-      lengthError.value = "";
-      return true;
-    } catch {
-      lengthError.value =
-        "Couldn't save the review length. Check storage settings and try again.";
-      return false;
-    }
-  }
-  const limitKey = `${appName}.concurrentReviews`;
-  const concurrentReviews = ref<number>(defaultReviewConcurrency);
-  const limitError = ref("");
-  try {
-    const raw = localStorage.getItem(limitKey);
-    if (raw !== null) {
-      const value = Number(raw);
-      if (!validReviewLimit(value))
-        throw new Error("Invalid saved review limit");
-      concurrentReviews.value = value;
-    }
-  } catch {
-    concurrentReviews.value = 1;
-    limitError.value =
-      "Couldn't read the concurrent review setting. Using one review at a time.";
-  }
-  setQueueLimit(concurrentReviews.value);
-  async function setConcurrentReviews(value: number) {
-    if (!validReviewLimit(value)) {
-      limitError.value = `Choose between 1 and ${reviewConcurrency} concurrent reviews.`;
-      return false;
-    }
-    if (session.status && session.status.mode !== "signed-out") {
-      try {
-        await api.setReviewConcurrency(value);
-      } catch {
-        limitError.value =
-          "Couldn't apply the concurrent review limit to the host. Try again.";
-        return false;
-      }
-    }
-    try {
-      localStorage.setItem(limitKey, String(value));
-    } catch {
-      limitError.value =
-        "Couldn't save the concurrent review setting. Check this site's storage settings.";
-      return false;
-    }
-    concurrentReviews.value = value;
-    setQueueLimit(value);
-    limitError.value = "";
-    return true;
-  }
+  const profile = useWorkspaceProfile();
+  const { autoSummarise, autoReviewCommits, concurrentReviews, reviewLength } =
+    toRefs(profile.settings);
+  watch(concurrentReviews, setQueueLimit, { immediate: true, flush: "sync" });
   const session = useSession();
+  const api = useApiClient();
   const githubConnection = computed(() =>
     session.status?.mode === "github"
       ? `github:${session.status.login ?? ""}:${session.githubReconnects}`
@@ -155,54 +54,48 @@ export const usePreferences = defineStore("preferences", () => {
       if (catalog === request) modelsLoading.value = false;
     }
   }
-  const modelKey = computed(() => {
-    const status = session.status;
-    if (status && status.mode !== "signed-out")
-      return `${appName}.reviewModel.${status.provider ?? status.mode}`;
-  });
-  const reviewModel = ref<string>();
-  const modelError = ref("");
-  watch(
-    modelKey,
-    (key) => {
-      reviewModel.value = undefined;
-      modelError.value = "";
-      if (!key) return;
-      try {
-        reviewModel.value = validateReviewModel(
-          localStorage.getItem(key) ?? undefined,
-        );
-      } catch {
-        modelError.value =
-          "Couldn't read the saved review model. Choose a model or save the default.";
-      }
-    },
-    { immediate: true, flush: "sync" },
+  const provider = computed(() =>
+    session.status?.mode === "github" ? "github" : session.status?.provider,
   );
-
-  function setReviewModel(value: string) {
-    const key = modelKey.value;
-    if (!key) return false;
-    let model: string | undefined;
-    try {
-      model = validateReviewModel(value.trim() || undefined);
-    } catch (cause) {
-      modelError.value =
-        cause instanceof Error ? cause.message : "Invalid model ID.";
-      return false;
-    }
-    try {
-      if (model) localStorage.setItem(key, model);
-      else localStorage.removeItem(key);
-    } catch {
-      modelError.value =
-        "Couldn't save the review model. Check this site's storage settings.";
-      return false;
-    }
-    if (reviewModel.value !== model) session.reviewModel = undefined;
-    reviewModel.value = model;
+  const reviewModel = computed(() =>
+    provider.value ? profile.settings.models[provider.value] : undefined,
+  );
+  const modelError = ref("");
+  const error = ref("");
+  async function savePreferences(changes: PreferenceChanges, model?: string) {
     modelError.value = "";
-    return true;
+    error.value = "";
+    if (model !== undefined) {
+      if (!provider.value) {
+        modelError.value = "Sign in to choose a review model.";
+        return false;
+      }
+      try {
+        changes = {
+          ...changes,
+          models: {
+            [provider.value]:
+              validateReviewModel(model.trim() || undefined) ?? null,
+          },
+        };
+      } catch (cause) {
+        modelError.value =
+          cause instanceof Error ? cause.message : "Invalid model ID.";
+        return false;
+      }
+    }
+    try {
+      await profile.update(changes);
+      if (model !== undefined) session.reviewModel = undefined;
+      return true;
+    } catch (cause) {
+      error.value =
+        cause instanceof Error
+          ? cause.message
+          : "Could not save workspace preferences.";
+      if (model !== undefined) modelError.value = error.value;
+      return false;
+    }
   }
   return {
     githubConnection,
@@ -210,20 +103,13 @@ export const usePreferences = defineStore("preferences", () => {
     modelsLoading,
     modelsError,
     loadModels,
-    autoSummarise: automatic.enabled,
-    setAutoSummarise: automatic.save,
-    error: automatic.error,
-    autoReviewCommits: commits.enabled,
-    setAutoReviewCommits: commits.save,
-    commitError: commits.error,
+    autoSummarise,
+    autoReviewCommits,
     reviewLength,
-    setReviewLength,
-    lengthError,
     concurrentReviews,
-    setConcurrentReviews,
-    limitError,
     reviewModel,
-    setReviewModel,
+    savePreferences,
+    error,
     modelError,
   };
 });

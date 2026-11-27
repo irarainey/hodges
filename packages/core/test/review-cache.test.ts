@@ -1,6 +1,10 @@
-import { expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it, onTestFinished } from "vitest";
 import type { PullDetails } from "../src/pull-details";
 import { ReviewCache } from "../src/review-cache";
+import { SqliteStore } from "../src/sqlite-store";
 import { fixtureScores } from "./risk-fixture";
 
 const url = "https://github.com/example/repo";
@@ -125,4 +129,180 @@ it("bounds restored files and historical fingerprints independently of input siz
   const next = cache.beginPull(url, 1, { ...details, revision: "next" });
   expect(next.reuseFile("0", "0")).toBeUndefined();
   expect(next.reuseFile("299", "299")?.report).toBe(file.report);
+});
+
+it("reopens completed assessments beyond the memory window without trusting changed PRs or crossing scopes", () => {
+  const dir = mkdtempSync(join(tmpdir(), "hodges-review-cache-"));
+  const path = join(dir, "cache.sqlite");
+  let db = new SqliteStore(path);
+  onTestFinished(() => {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const restart = () => {
+    db.close();
+    db = new SqliteStore(path);
+    return new ReviewCache(db.scope("one"));
+  };
+  const sha = "1".repeat(40);
+  const listed = {
+    ...details,
+    headCommit: sha,
+    queueStamp: "stamp",
+    commits: { items: [{ id: sha, message: "Change" }], truncated: false },
+    files: {
+      items: Array.from({ length: 160 }, (_, i) => ({
+        path: `${i}.ts`,
+        status: "modified",
+      })),
+      truncated: false,
+    },
+  };
+  let cache = new ReviewCache(db.scope("one"));
+  const writer = cache.beginPull(url, 1, listed);
+  for (const { path } of listed.files.items)
+    writer.saveFile({ ...file, path, fingerprint: `hash:${path}` });
+  writer.savePull(report);
+  cache.saveCommit(url, 1, sha, report, listed.revision, listed.queueStamp);
+  cache = restart();
+  const restored = cache.restore(url, 1, listed).cached;
+  expect(restored?.files).toHaveLength(160);
+  expect(restored?.pull).toEqual(report);
+  expect(restored?.commits).toEqual([{ id: sha, report }]);
+  expect(cache.rating(url, 1, "stamp")).toEqual(report);
+  expect(
+    cache.restore(url, 1, listed, "different-model").cached,
+  ).toBeUndefined();
+  expect(
+    new ReviewCache(db.scope("two")).restore(url, 1, listed).cached,
+  ).toBeUndefined();
+  expect(cache.rating(url, 1, "new-stamp")).toBeUndefined();
+  expect(cache.displayRating(url, 1, "new-stamp")).toEqual({
+    ...report,
+    previous: true,
+  });
+  cache = restart();
+  const changed = {
+    ...listed,
+    revision: "new",
+    headCommit: "2".repeat(40),
+    queueStamp: "new-stamp",
+    commits: { items: [], truncated: false },
+  };
+  expect(cache.restore(url, 1, changed).cached).toBeUndefined();
+  const visible = cache.restoreDisplayed(url, 1, changed, "other-model").cached;
+  expect(visible?.pull).toEqual({ ...report, previous: true });
+  expect(visible?.files).toHaveLength(160);
+  expect(visible?.commits).toBeUndefined();
+  expect(cache.restoreDisplayed(url, 10, changed).cached).toBeUndefined();
+  const next = cache.beginPull(url, 1, changed);
+  expect(next.reuseFile("0.ts", "other-hash")).toBeUndefined();
+  expect(next.reuseFile("0.ts", "hash:0.ts")?.report).toEqual(file.report);
+  next.savePull(report);
+  const retry = cache.beginPull(url, 1, changed);
+  expect(retry.reuseFile("0.ts", "replaced")).toBeUndefined();
+  cache = restart();
+  expect(cache.restore(url, 1, changed).cached).toBeUndefined();
+  expect(cache.restoreDisplayed(url, 1, changed).cached?.pull).toEqual({
+    ...report,
+    previous: true,
+  });
+
+  cache.forget(url);
+  cache = restart();
+  expect(cache.restore(url, 1, listed).cached).toBeUndefined();
+  expect(cache.restoreDisplayed(url, 1, listed).cached).toBeUndefined();
+  expect(
+    cache.beginPull(url, 1, listed).reuseFile("0.ts", "hash:0.ts"),
+  ).toBeUndefined();
+});
+
+it("retains repeated commit reviews across fresh runs and restarts only as audit entries", async () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const store = db.scope("one");
+  const sha = "a".repeat(40);
+  const current = {
+    ...details,
+    headCommit: sha,
+    commits: { items: [{ id: sha, message: "Old change" }], truncated: false },
+  };
+  const cache = new ReviewCache(store);
+  const old = cache.beginPull(url, 1, current);
+  old.saveFile(file);
+  old.savePull(report);
+  const high = {
+    ...report,
+    level: "dangerous",
+    scores: fixtureScores(4),
+  } as const;
+  store.set(url, JSON.stringify(["review-commit", 1, "legacy-profile"]), sha, {
+    id: sha,
+    report,
+  });
+  cache.saveCommit(
+    url,
+    1,
+    sha,
+    high,
+    current.revision,
+    current.queueStamp,
+    "first-model",
+  );
+  cache.saveCommit(url, 1, sha, report, current.revision, current.queueStamp);
+  expect(
+    cache.restore(url, 1, current, "first-model").cached?.commits,
+  ).toBeUndefined();
+  expect(cache.restore(url, 1, current).cached?.commits?.[0].report).toEqual(
+    report,
+  );
+  await cache.runReview(
+    url,
+    1,
+    "pull",
+    true,
+    new AbortController().signal,
+    async () => {
+      expect(() => old.savePull(report)).toThrow();
+    },
+  );
+  const reopened = new ReviewCache(store);
+  expect(reopened.displayRating(url, 1)).toBeUndefined();
+  expect(reopened.restore(url, 1, current).cached).toBeUndefined();
+  const saved = reopened.restoreDisplayed(url, 1, {
+    ...current,
+    headCommit: "b".repeat(40),
+    revision: "new",
+  }).cached;
+  expect(saved?.commits).toBeUndefined();
+  expect(saved?.files).toEqual([]);
+  expect(saved?.pull).toBeUndefined();
+  expect(saved?.commitHistory?.map((e) => e.report.level)).toEqual([
+    "low",
+    "dangerous",
+    "low",
+  ]);
+  expect(
+    reopened.beginPull(url, 1, current).reuseFile(file.path, file.fingerprint),
+  ).toBeUndefined();
+});
+
+it("shows partial work before synthesis and retains display-only results without a provider revision", () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const store = db.scope("desktop");
+  const cache = new ReviewCache(store);
+  const unstamped = { ...details, revision: undefined };
+  const run = cache.beginPull(url, 1, unstamped);
+  run.saveFile(file);
+  const reopened = new ReviewCache(store);
+  expect(reopened.displayRating(url, 1)).toBe("partial");
+  expect(reopened.restoreDisplayed(url, 1, unstamped).cached?.files).toEqual([
+    { ...file, report: { ...file.report, previous: true } },
+  ]);
+  run.savePull(report);
+  expect(reopened.displayRating(url, 1)).toEqual({ ...report, previous: true });
+  expect(
+    reopened.beginPull(url, 1, details).reuseFile(file.path, file.fingerprint),
+  ).toBeUndefined();
 });

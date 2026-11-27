@@ -1,0 +1,232 @@
+import { closeSync, mkdirSync, openSync } from "node:fs";
+import { dirname } from "node:path";
+import { DatabaseSync, type StatementSync } from "node:sqlite";
+
+// Host-only. Neither credentials nor a caller-supplied URL are authority to
+// choose a scope: the host supplies it after resolving its own session/vault.
+export interface CacheScope {
+  get<T>(repo: string, kind: string, key: string): T | undefined;
+  history<T>(repo: string, kindPrefix: string): { value: T; written: number }[];
+  values<T>(repo: string, kind: string): T[];
+  latest<T>(
+    repo: string,
+    prefix: [kindPrefix: string] | [kind: string, keyPrefix: string],
+    groupBy?: "path" | "id",
+  ): T[];
+  move(repo: string, kind: string, key: string, destination: string): void;
+  set<T>(
+    repo: string,
+    kind: string,
+    key: string,
+    value: T,
+    expiresAt?: number,
+  ): void;
+  delete(repo: string, kind: string, key: string): void;
+  clearReview(repo: string, number: number): void;
+  forget(repo: string): void;
+  clear(): void;
+  transaction<T>(write: () => T): T;
+}
+
+const retention = 90 * 24 * 60 * 60 * 1000;
+const scopeBudget = 128 * 1024 * 1024;
+
+export class SqliteStore {
+  private readonly db: DatabaseSync;
+  private readonly statements = new Map<string, StatementSync>();
+  private inTransaction = false;
+
+  constructor(path: string) {
+    if (path !== ":memory:") {
+      mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+      closeSync(openSync(path, "a", 0o600));
+    }
+    this.db = new DatabaseSync(path);
+    try {
+      this.db.exec(
+        "PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA secure_delete=ON;",
+      );
+      const version = this.db
+        .prepare("PRAGMA user_version")
+        .get()?.user_version;
+      if (version === 0) {
+        this.db.exec(`
+          BEGIN IMMEDIATE;
+          CREATE TABLE IF NOT EXISTS cache (
+            scope TEXT NOT NULL, repo TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL,
+            value TEXT NOT NULL, bytes INTEGER NOT NULL, written INTEGER NOT NULL, expires INTEGER NOT NULL,
+            PRIMARY KEY(scope, repo, kind, key)
+          );
+          CREATE INDEX IF NOT EXISTS cache_expiry ON cache(expires);
+          PRAGMA user_version=1;
+          COMMIT;
+        `);
+      } else if (version !== 1)
+        throw new Error("Unsupported Hodges database version.");
+      this.pruneExpired();
+    } catch (error) {
+      this.db.close();
+      throw error;
+    }
+  }
+
+  private sql(query: string) {
+    let statement = this.statements.get(query);
+    if (!statement) {
+      statement = this.db.prepare(query);
+      this.statements.set(query, statement);
+    }
+    return statement;
+  }
+
+  private transaction<T>(write: () => T): T {
+    if (this.inTransaction) return write();
+    this.db.exec("BEGIN IMMEDIATE");
+    this.inTransaction = true;
+    try {
+      const result = write();
+      this.db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    } finally {
+      this.inTransaction = false;
+    }
+  }
+
+  scope(id: string, expiresAt?: number): CacheScope {
+    let writes = 0;
+    const predicate = "scope=? AND repo=? AND kind=? AND key=?";
+    const read = (value: unknown) => {
+      if (typeof value !== "string")
+        throw new Error("Invalid Hodges database entry.");
+      return JSON.parse(value);
+    };
+    return {
+      get: (repo, kind, key) => {
+        const row = this.sql(
+          `SELECT value FROM cache WHERE ${predicate} AND expires>?`,
+        ).get(id, repo, kind, key, Date.now());
+        return row && read(row.value);
+      },
+      history: (repo, prefix) =>
+        this.sql(
+          "SELECT value,written FROM cache WHERE scope=? AND repo=? AND kind BETWEEN ? AND ? AND expires>? ORDER BY written DESC,rowid DESC",
+        )
+          .all(id, repo, prefix, `${prefix}\u{10ffff}`, Date.now())
+          .map((row) => ({
+            value: read(row.value),
+            written: Number(row.written),
+          })),
+      values: (repo, kind) =>
+        this.sql(
+          "SELECT value FROM cache WHERE scope=? AND repo=? AND kind=? AND expires>?",
+        )
+          .all(id, repo, kind, Date.now())
+          .map((row) => read(row.value)),
+      latest: (repo, [kind, key], groupBy) => {
+        // Fixed JSON prefixes delimit the PR number. Use index ranges, not a
+        // scan of other repositories or a wildcard match on their identifiers.
+        const range =
+          "scope=? AND repo=? AND (kind,key) BETWEEN (?,?) AND (?,?) AND expires>?";
+        const args = [
+          id,
+          repo,
+          kind,
+          key ?? "",
+          key === undefined ? `${kind}\u{10ffff}` : kind,
+          `${key ?? ""}\u{10ffff}`,
+          Date.now(),
+        ];
+        const rows = groupBy
+          ? this.sql(
+              `SELECT value FROM (SELECT value, row_number() OVER (PARTITION BY json_extract(value, ?) ORDER BY written DESC,rowid DESC) rank FROM cache WHERE ${range}) WHERE rank=1`,
+            ).all(`$.${groupBy}`, ...args)
+          : this.sql(
+              `SELECT value FROM cache WHERE ${range} ORDER BY written DESC,rowid DESC LIMIT 1`,
+            ).all(...args);
+        return rows.map((row) => read(row.value));
+      },
+      move: (repo, kind, key, destination) => {
+        this.sql(`UPDATE OR REPLACE cache SET key=? WHERE ${predicate}`).run(
+          destination,
+          id,
+          repo,
+          kind,
+          key,
+        );
+      },
+      set: (repo, kind, key, value, until) => {
+        const now = Date.now();
+        const expires = Math.min(
+          until ?? now + retention,
+          expiresAt ?? Infinity,
+        );
+        const json = JSON.stringify(value);
+        const bytes = Buffer.byteLength(json);
+        this.sql(`INSERT INTO cache(scope,repo,kind,key,value,bytes,written,expires) VALUES(?,?,?,?,?,?,?,?)
+          ON CONFLICT(scope,repo,kind,key) DO UPDATE SET value=excluded.value, bytes=excluded.bytes, written=excluded.written, expires=excluded.expires`).run(
+          id,
+          repo,
+          kind,
+          key,
+          json,
+          bytes,
+          now,
+          expires,
+        );
+        if (++writes % 64 === 0 || bytes >= 1024 * 1024) {
+          this.pruneExpired();
+          this.sql(`DELETE FROM cache WHERE rowid IN (SELECT rid FROM (
+            SELECT rowid AS rid, SUM(bytes) OVER (ORDER BY written DESC,rowid DESC) AS used
+            FROM cache WHERE scope=?) WHERE used>?)`).run(id, scopeBudget);
+        }
+      },
+      delete: (repo, kind, key) => {
+        this.sql(`DELETE FROM cache WHERE ${predicate}`).run(
+          id,
+          repo,
+          kind,
+          key,
+        );
+      },
+      clearReview: (repo, number) =>
+        this.transaction(() => {
+          for (const kind of ["review-head", "review-current-commit"])
+            this.sql(`DELETE FROM cache WHERE ${predicate}`).run(
+              id,
+              repo,
+              kind,
+              String(number),
+            );
+          const prefix = `[${number},`;
+          this.sql(
+            "DELETE FROM cache WHERE scope=? AND repo=? AND kind='review-pull' AND key BETWEEN ? AND ?",
+          ).run(id, repo, prefix, `${prefix}\u{10ffff}`);
+          const remove = this.sql(
+            "DELETE FROM cache WHERE scope=? AND repo=? AND kind BETWEEN ? AND ?",
+          );
+          for (const kind of ["review-files", "review-history"]) {
+            const prefix = `["${kind}",${number},`;
+            remove.run(id, repo, prefix, `${prefix}\u{10ffff}`);
+          }
+        }),
+      forget: (repo) => {
+        this.sql("DELETE FROM cache WHERE scope=? AND repo=?").run(id, repo);
+      },
+      clear: () => {
+        this.sql("DELETE FROM cache WHERE scope=?").run(id);
+      },
+      transaction: (write) => this.transaction(write),
+    };
+  }
+
+  pruneExpired() {
+    this.sql("DELETE FROM cache WHERE expires<=?").run(Date.now());
+  }
+
+  close() {
+    this.db.close();
+  }
+}

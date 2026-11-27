@@ -32,32 +32,52 @@ export type FileRiskArea = {
   [P in FileReviewProfile]: keyof Cards[P];
 }[FileReviewProfile];
 
+export function excludedFileCategory(path: string) {
+  if (/\.(?:jpe?g|png|gif|webp|svgz?|avif|bmp|ico|tiff?)$/iu.test(path))
+    return "image";
+  if (/\.(?:csv|tsv|avro|parquet)$/iu.test(path)) return "data";
+  if (/\.pdf$/iu.test(path)) return "pdf";
+}
+
 export function fileReviewProfile(path: string): FileReviewProfile {
+  if (excludedFileCategory(path))
+    throw new Error("This file type is excluded from review.");
   const normalized = path.toLowerCase().replaceAll("\\", "/");
   const name = normalized.split("/").at(-1) ?? normalized;
-  if (name === "cmakelists.txt") return "code";
+  if (
+    name === "cmakelists.txt" ||
+    /\.(?:html|css|sass|php|sh|ps1|bat|java|class|kt|cs|vb|vbs|go|rs|rb|swift|sql)$/u.test(
+      name,
+    )
+  )
+    return "code";
   if (
     /^(?:requirements(?:[-.][\w.-]+)?|constraints(?:[-.][\w.-]+)?|robots)\.txt$/u.test(
       name,
     ) ||
     /(?:^|\/)(?:requirements|constraints)\/[^/]+\.txt$/u.test(normalized) ||
+    /^\.[\w.-]*ignore$/u.test(name) ||
+    name.endsWith(".dockerignore") ||
+    /\.config\.(?:js|ts)$/u.test(name) ||
     /\.(?:json[5c]?|ya?ml|toml|ini|cfg|conf|config|properties|xml|plist|lock|hcl|tf|tfvars|env|csproj|fsproj|vbproj)$/u.test(
       name,
     ) ||
-    /^(?:\.env(?:\..+)?|\.editorconfig|\.gitattributes|\.gitmodules|\.gitconfig|\.npmrc|\.yarnrc|\.nvmrc|\.tool-versions|\.babelrc|\.eslintrc|\.prettierrc|go\.mod|go\.sum)$/u.test(
+    /^(?:\.env(?:\..+)?|\.editorconfig|\.gitattributes|\.gitmodules|\.gitconfig|\.npmrc|\.yarnrc|\.nvmrc|\.python-version|\.tool-versions|\.babelrc|\.eslintrc|\.prettierrc|go\.mod|go\.sum)$/u.test(
       name,
     )
   )
     return "configuration";
-  return /\.(?:md|markdown|mdown|mkd|rst|adoc|asciidoc|txt|text)$/u.test(
-    name,
-  ) ||
-    /^\.[\w.-]*ignore$/u.test(name) ||
-    name.endsWith(".dockerignore") ||
+  if (
+    /\.(?:md|markdown|mdown|mkd|rst|adoc|asciidoc|txt|text)$/u.test(name) ||
     /^(?:readme|changelog|changes|contributing|license|licence|copying|notice|authors|news|install|security|code_of_conduct)$/u.test(
       name,
     )
-    ? "document"
+  )
+    return "document";
+  return /^(?:dockerfile|containerfile)(?:\.|$)|\.(?:dockerfile|containerfile)$/u.test(
+    name,
+  )
+    ? "configuration"
     : "code";
 }
 
@@ -126,7 +146,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-export function overallRisk(scores: RiskScores): RiskLevel | "unrated" {
+export function overallRiskScore(scores: RiskScores): RiskScore | null {
   let highest: RiskScore = 0;
   let weighted = 0;
   let assessedWeight = 0;
@@ -136,11 +156,18 @@ export function overallRisk(scores: RiskScores): RiskLevel | "unrated" {
     assessedWeight += weight;
     weighted += score * weight;
   }
-  if (!assessedWeight) return "unrated";
-  if (highest === 0 || highest >= 3) return levels[highest];
-  return riskLevelsAscending[
-    Math.max(1, Math.round(weighted / assessedWeight))
-  ];
+  if (!assessedWeight) return null;
+  if (highest === 0 || highest >= 3) return highest;
+  // Only 1 or 2 can result here; a real regression never rounds down to OK.
+  return weighted / assessedWeight >= 1.5 ? 2 : 1;
+}
+
+export function riskLevelFor(score: RiskScore | null): RiskLevel | "unrated" {
+  return score === null ? "unrated" : levels[score];
+}
+
+export function overallRisk(scores: RiskScores): RiskLevel | "unrated" {
+  return riskLevelFor(overallRiskScore(scores));
 }
 
 // Keep the badge compact; the report gives the full breakdown of evidence gaps.

@@ -60,6 +60,7 @@ export interface PullSummary {
   version?: string;
   reviewLevel?: PullReport["level"];
   reviewQualifier?: string;
+  partiallyReviewed?: true;
 }
 export const pullPageSize = 30;
 export interface PullPage {
@@ -254,7 +255,28 @@ export function queueStamp(row: unknown, github: boolean): string | undefined {
 export type QueueRating = (
   number: number,
   stamp?: string,
-) => PullReport | undefined;
+) => PullReport | "partial" | undefined;
+
+export function queueReview(report: ReturnType<QueueRating>) {
+  if (report === "partial") return { partiallyReviewed: true as const };
+  if (!report) return {};
+  return {
+    reviewLevel: report.level,
+    reviewQualifier: report.previous
+      ? "Previous review"
+      : queueRiskQualifier(report),
+  };
+}
+
+// Only send individual representation validators, never a wildcard, list,
+// malformed provider header, or an arbitrarily large value from storage.
+export function isEntityTag(tag: unknown): tag is string {
+  return (
+    typeof tag === "string" &&
+    tag.length <= 256 &&
+    /^(?:W\/)?"[\x21\x23-\x7e]*"$/u.test(tag)
+  );
+}
 
 export async function queueItem(
   row: unknown,
@@ -313,10 +335,7 @@ export async function queueItem(
     target: target.replace(/^refs\/heads\//, ""),
     ...(typeof head === "string" && head && { headCommit: head }),
     ...(version && { version }),
-    ...(report && {
-      reviewLevel: report.level,
-      reviewQualifier: queueRiskQualifier(report),
-    }),
+    ...queueReview(report),
   };
 }
 
@@ -343,12 +362,17 @@ export function repositoryReader(
     Authorization: github ? `Bearer ${token}` : `Basic ${btoa(`:${token}`)}`,
     "User-Agent": "Hodges",
   };
-  async function request(endpoint: URL) {
+  async function request(endpoint: URL, ifNoneMatch?: string) {
+    if (ifNoneMatch !== undefined && !isEntityTag(ifNoneMatch))
+      throw new RepositoryError("Invalid provider cache validator.");
     const timeout = AbortSignal.timeout(15000);
     const init = {
       method: "GET",
       redirect: "error",
-      headers: { ...headers },
+      headers: {
+        ...headers,
+        ...(ifNoneMatch && { "If-None-Match": ifNoneMatch }),
+      },
       signal: lifetime ? AbortSignal.any([lifetime, timeout]) : timeout,
     } satisfies RequestInit;
     let response: Response;
@@ -397,6 +421,7 @@ export function repositoryReader(
       throw new RepositoryAccessError(
         "Cannot read this repository. Check its URL and read permission, or reconnect with a read-only token.",
       );
+    if (ifNoneMatch && response.status === 304) return response;
     if (!response.ok)
       throw new RepositoryError(
         `Repository provider returned HTTP ${response.status}. Try again later.`,

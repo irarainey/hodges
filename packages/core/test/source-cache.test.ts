@@ -1,0 +1,292 @@
+import { randomUUID } from "node:crypto";
+import { rmSync } from "node:fs";
+import { resolve } from "node:path";
+import { afterEach, expect, it, vi } from "vitest";
+import { readFileChange } from "../src/file-change";
+import { PreparedPulls } from "../src/pull-details";
+import { readPullPage } from "../src/pull-queue";
+import { SqliteStore } from "../src/sqlite-store";
+
+const credentials = { mode: "github", token: "not-persisted" } as const;
+const grant = {
+  auth: "github",
+  url: "https://github.com/example/cache",
+} as const;
+const signal = new AbortController().signal;
+const sha = (value: string) => value.repeat(40);
+afterEach(() => vi.restoreAllMocks());
+
+it("reopens authorized details and previews from disk, without restoring a review ticket", async () => {
+  const path = resolve(`.source-cache-test-${randomUUID()}.sqlite`);
+  let db = new SqliteStore(path);
+  try {
+    let scope = db.scope("signed-in");
+    let head = sha("a"),
+      base = sha("b"),
+      denied = false;
+    const reads: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
+      const route = new URL(String(address)).pathname.split("/").at(-1) ?? "";
+      reads.push(route);
+      if (denied) return new Response(null, { status: 403 });
+      if (route === "1")
+        return Response.json({
+          number: 1,
+          title: "Change",
+          body: "",
+          head: { sha: head },
+          base: { sha: base },
+        });
+      if (route === "files")
+        return Response.json([
+          { filename: "one", status: "added", patch: `+${base}` },
+        ]);
+      if (route === "commits")
+        return Response.json([{ sha: head, commit: { message: "A change" } }]);
+      throw Error("Unexpected provider read");
+    });
+    const open = () =>
+      new PreparedPulls(scope).open(grant, credentials, 1, signal);
+    const preview = () =>
+      readFileChange(grant, credentials, 1, "one", signal, scope);
+    const first = await open();
+    expect(first.snapshot).toBeTruthy();
+    const change = await preview();
+    expect(change).toMatchObject({ kind: "patch", patch: `+${base}` });
+    db.close();
+    db = new SqliteStore(path);
+    scope = db.scope("signed-in");
+    reads.length = 0;
+    expect(await open()).toEqual({ details: first.details });
+    expect(await preview()).toEqual(change);
+    expect(reads).toEqual(["1", "1"]);
+    expect(
+      JSON.stringify([
+        ...scope.values(grant.url, "pr-details-v1"),
+        ...scope.values(grant.url, "file-preview-v1"),
+      ]),
+    ).not.toMatch(/not-persisted|snapshot|Authorization/);
+    denied = true;
+    await expect(open()).rejects.toThrow(/denied/i);
+    await expect(preview()).rejects.toThrow(/denied/i);
+    denied = false;
+    base = sha("c");
+    expect(await preview()).toMatchObject({ kind: "patch", patch: `+${base}` });
+    head = sha("d");
+    const refreshed = await open();
+    expect(refreshed.details.commits.items[0].id).toBe(head);
+    expect(refreshed.details.revision).toBe(JSON.stringify([head, base]));
+  } finally {
+    db.close();
+    for (const suffix of ["", "-wal", "-shm"])
+      rmSync(path + suffix, { force: true });
+  }
+});
+
+it("does not persist an aborted or moving PR read", async () => {
+  const db = new SqliteStore(":memory:");
+  try {
+    const controller = new AbortController();
+    let head = sha("a"),
+      action: "move" | "abort" | undefined = "move";
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
+      const { pathname } = new URL(String(address));
+      if (pathname.endsWith("/1"))
+        return Response.json({
+          number: 1,
+          title: "Change",
+          head: { sha: head },
+          base: { sha: sha("b") },
+        });
+      if (pathname.endsWith("/files")) {
+        if (action === "abort") controller.abort();
+        if (action === "move") head = sha("c");
+        return Response.json([
+          { filename: "one", status: "added", patch: "+x" },
+        ]);
+      }
+      return Response.json([]);
+    });
+    const scope = db.scope("signed-in");
+    const prepared = new PreparedPulls(scope);
+    await expect(prepared.open(grant, credentials, 1, signal)).rejects.toThrow(
+      "PR changed",
+    );
+    action = "abort";
+    await expect(
+      readFileChange(grant, credentials, 1, "one", controller.signal, scope),
+    ).rejects.toThrow();
+    expect(scope.values(grant.url, "pr-details-v1")).toEqual([]);
+    expect(scope.values(grant.url, "file-preview-v1")).toEqual([]);
+  } finally {
+    db.close();
+  }
+});
+
+it("checks Azure's latest iteration and item permissions before using a stored preview", async () => {
+  const db = new SqliteStore(":memory:");
+  try {
+    const azure = {
+      url: "https://dev.azure.com/acme/proj/_git/demo",
+      auth: "token",
+      token: "pat",
+    } as const;
+    const id = "00000000-0000-0000-0000-000000000001";
+    let base = sha("a"),
+      contentReads = 0,
+      metadataReads = 0,
+      denied = false;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
+      const url = new URL(String(address));
+      const route = url.pathname.split("/").at(-1);
+      if (route === "demo") return Response.json({ id });
+      if (route === "1")
+        return Response.json({
+          pullRequestId: 1,
+          title: "Change",
+          repository: { id },
+          lastMergeSourceCommit: { commitId: sha("c") },
+          lastMergeTargetCommit: { commitId: sha("b") },
+        });
+      if (route === "iterations")
+        return Response.json({
+          value: [
+            {
+              id: 2,
+              commonRefCommit: { commitId: base },
+              sourceRefCommit: { commitId: sha("c") },
+            },
+          ],
+        });
+      if (route === "changes")
+        return Response.json({
+          changeEntries: [{ changeType: "edit", item: { path: "/one" } }],
+        });
+      if (route === "items") {
+        if (denied) return new Response(null, { status: 403 });
+        if (url.searchParams.get("includeContent") === "true") {
+          contentReads++;
+          return Response.json({
+            content: url.searchParams.get("versionDescriptor.version"),
+          });
+        }
+        metadataReads++;
+        return Response.json({ objectId: sha("d") });
+      }
+      throw Error("Unexpected provider read");
+    });
+    const preview = () =>
+      readFileChange(
+        azure,
+        credentials,
+        1,
+        "/one",
+        signal,
+        db.scope("signed-in"),
+      );
+    const first = await preview();
+    expect(await preview()).toEqual(first);
+    expect([contentReads, metadataReads]).toEqual([2, 2]);
+    denied = true;
+    await expect(preview()).rejects.toThrow("Cannot read");
+    denied = false;
+    base = sha("e");
+    expect(await preview()).not.toEqual(first);
+    expect(contentReads).toBe(4);
+  } finally {
+    db.close();
+  }
+});
+
+it("reuses only proven queue counts after rechecking list and Contents access", async () => {
+  const db = new SqliteStore(":memory:");
+  try {
+    const scope = db.scope("signed-in");
+    let denyContents = false,
+      secondHead = sha("b");
+    let bodies = 0;
+    let conditionals = 0;
+    const tagged = (value: unknown, tag: string, condition: string | null) => {
+      const etag = `W/"${tag}"`;
+      if (condition === etag) {
+        conditionals++;
+        return new Response(null, { status: 304 });
+      }
+      bodies++;
+      return Response.json(value, {
+        headers: { etag, link: '<opaque>; rel="next"' },
+      });
+    };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (address, init) => {
+      const url = new URL(String(address));
+      const headers = new Headers(init?.headers);
+      expect(headers.get("authorization")).toBe(`Bearer ${credentials.token}`);
+      const condition = headers.get("if-none-match");
+      if (url.pathname.endsWith("/pulls"))
+        return tagged(
+          [sha("a"), secondHead].map((head, i) => ({
+            number: i + 1,
+            title: `PR ${i + 1}`,
+            head: { sha: head, ref: "topic", repo: { id: 123 } },
+            base: { sha: sha("c"), ref: "main", repo: { id: 123 } },
+          })),
+          secondHead,
+          condition,
+        );
+      if (url.pathname.includes("/compare/")) {
+        return denyContents && url.pathname.endsWith(secondHead)
+          ? new Response(null, { status: 403 })
+          : tagged({ ahead_by: 2, behind_by: 1 }, "count", condition);
+      }
+      return Response.json([]);
+    });
+    const page = () =>
+      readPullPage(grant, credentials, 1, { cache: scope, signal });
+    const first = await page();
+    expect(bodies).toBe(3);
+    expect(first.more).toBe(true);
+    expect(await page()).toEqual(first);
+    expect(bodies).toBe(3);
+    expect(conditionals).toBe(3);
+    secondHead = sha("d");
+    await page();
+    expect(bodies).toBe(5);
+    denyContents = true;
+    const denied = await page();
+    expect(denied.items[0].comparison).toEqual({ ahead: 2, behind: 1 });
+    expect(denied.items[1].comparison?.unavailable).toBeTruthy();
+  } finally {
+    db.close();
+  }
+});
+
+it("does not use an unsolicited or contradictory 304 as evidence", async () => {
+  const db = new SqliteStore(":memory:");
+  try {
+    const scope = db.scope("signed-in");
+    const page = () =>
+      readPullPage(grant, credentials, 1, { cache: scope, signal });
+    const fetcher = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(null, { status: 304 }))
+      .mockResolvedValueOnce(
+        Response.json([], {
+          headers: { etag: '"old"', link: '<opaque>; rel="next"' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(null, { status: 304, headers: { etag: '"different"' } }),
+      )
+      .mockResolvedValueOnce(Response.json([]));
+    await expect(page()).rejects.toThrow("HTTP 304");
+    expect((await page()).more).toBe(true);
+    expect((await page()).more).toBe(false);
+    expect(
+      fetcher.mock.calls.map(([, init]) =>
+        new Headers(init?.headers).get("if-none-match"),
+      ),
+    ).toEqual([null, null, '"old"', null]);
+  } finally {
+    db.close();
+  }
+});

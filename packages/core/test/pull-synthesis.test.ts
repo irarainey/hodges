@@ -1,5 +1,9 @@
 import { expect, it, vi } from "vitest";
-import { reviewBudget } from "../src/contracts";
+import {
+  isReviewNarrative,
+  type PullReport,
+  reviewBudget,
+} from "../src/contracts";
 import type { PullDetails } from "../src/pull-details";
 import { parsePullReport, ReviewFormatError } from "../src/pull-report";
 import {
@@ -8,6 +12,7 @@ import {
   type PullEvidence,
   synthesisePull,
 } from "../src/pull-synthesis";
+import { isRiskScores, overallRisk } from "../src/risk";
 import { fixtureScores } from "./risk-fixture";
 
 const review = {
@@ -54,7 +59,7 @@ async function synthesise(changes: ChangeEvidence[], pr = details) {
   expect(Buffer.byteLength(JSON.stringify(evidence))).toBeLessThanOrEqual(
     maxPullEvidenceBytes,
   );
-  expect(report).toEqual({ ...review, coverage: evidence.coverage });
+  expect(report.coverage).toEqual(evidence.coverage);
   return evidence;
 }
 
@@ -77,7 +82,6 @@ it("provides available raw patches and original assessments when the entire payl
     profile: "mixed",
     partial: true,
     description: details.description,
-    commits: ["Use record IDs"],
     changes: [
       {
         path: "writer.ts",
@@ -101,6 +105,7 @@ it("provides available raw patches and original assessments when the entire payl
     },
   });
   expect(evidence.changes[0]).not.toHaveProperty("review.level");
+  expect(evidence).not.toHaveProperty("commits");
   expect(evidence.coverage).not.toHaveProperty("digest");
 });
 
@@ -122,7 +127,7 @@ it("switches from raw patches to a digest at the exact size of the serialized UT
 it("sizes the overall narrative from reviewed changes before digest sampling, not from unavailable files", async () => {
   const unavailable = Array.from({ length: 600 }, (_, i) => ({
     ...missing,
-    path: `image-${i}.png`,
+    path: `artifact-${i}.bin`,
   }));
   const tiny = await synthesise([writer, ...unavailable]);
   const expanded = await synthesise([
@@ -314,7 +319,7 @@ it("bounds escaped JSON even for oversized metadata, fields and paths with ident
     metadataPartial: true,
     digest: { omittedFileDetails: 0, bySeverity: { dangerous: 2 } },
   });
-  expect((await synthesise([], pr)).coverage.metadataPartial).toBe(true);
+  expect((await synthesise([], pr)).coverage.metadataPartial).toBeUndefined();
 });
 
 it("selects the profile before sampling, including unavailable files and an incomplete listing", async () => {
@@ -366,8 +371,8 @@ it("selects the profile before sampling, including unavailable files and an inco
 it.each(["commit", "whole PR"] as const)(
   "uses the configuration rubric for a settings-only %s, and the combined rubric when guidance accompanies it",
   async (scope) => {
-    const settings = { ...missing, path: "deploy.yml" };
-    const guide = { ...missing, path: ".dockerignore" };
+    const settings = { ...missing, path: ".dockerignore" };
+    const guide = { ...missing, path: "deploy.md" };
     for (const [changes, expected] of [
       [[settings], "configuration"],
       [[settings, guide], "mixed"],
@@ -387,7 +392,7 @@ it.each(["commit", "whole PR"] as const)(
   },
 );
 
-it("does not publish an OK rating when only unscored findings or unavailable diffs were supplied", async () => {
+it("publishes no numeric rating without any scored file evidence, even in a digest or an empty list", async () => {
   const unscored = {
     ...writer,
     patch: "x".repeat(maxPullEvidenceBytes),
@@ -397,16 +402,166 @@ it("does not publish an OK rating when only unscored findings or unavailable dif
     [unscored, missing],
     [{ ...unscored, patch: "+small" }],
     [missing],
+    [
+      {
+        path: "only.ts",
+        status: "added",
+        partial: false,
+        reviewFailed: true,
+      } as const,
+    ],
+    [],
   ]) {
-    await expect(
-      synthesisePull(
+    for (const score of [0, 4] as const) {
+      const report = await synthesisePull(
         details,
         changes,
-        async () => ({ ...review, level: "ok", scores: fixtureScores(0) }),
+        async (evidence) => {
+          expect(evidence.highestFileScore).toBeNull();
+          return { ...review, scores: fixtureScores(score) };
+        },
         new AbortController().signal,
-      ),
-    ).rejects.toThrow("enough file evidence");
+      );
+      expect(report.level).toBe("unrated");
+      expect(
+        Object.values(report.scores).every(({ score }) => score === null),
+      ).toBe(true);
+    }
   }
+});
+
+const unknown = { score: null, reason: "The consumer is not shown." };
+const guide = {
+  ...writer,
+  path: "guide.md",
+  review: {
+    ...writer.review,
+    scores: {
+      safety: unknown,
+      completeness: {
+        score: 2 as const,
+        reason:
+          "The removed step forces readers to configure the client manually.",
+      },
+      clarity: unknown,
+    },
+  },
+};
+const settings = {
+  ...writer,
+  path: "deploy.yml",
+  review: {
+    ...writer.review,
+    scores: {
+      validity: unknown,
+      exposure: unknown,
+      operations: {
+        score: 3 as const,
+        reason: "The service no longer starts on the supported hosts.",
+      },
+      compatibility: unknown,
+    },
+  },
+};
+const inflated: PullReport = {
+  model: "chosen",
+  summary:
+    "Records are deleted.\n\nThe service removes all records on startup.",
+  level: "dangerous",
+  scores: {
+    ...fixtureScores(null),
+    correctness: { score: 4, reason: "All records are deleted." },
+  },
+};
+
+it.each(["whole PR", "commit"] as const)(
+  "bounds an overstated %s by its own full file ratings, retaining supported reasons and rubric",
+  async (scope) => {
+    for (const { files, profile, level, ceiling, reason } of [
+      {
+        files: [guide],
+        profile: "document",
+        level: "medium",
+        ceiling: 2,
+        reason: guide.review.scores.completeness.reason,
+      },
+      {
+        files: [settings],
+        profile: "configuration",
+        level: "risky",
+        ceiling: 3,
+        reason: settings.review.scores.operations.reason,
+      },
+      {
+        files: [
+          guide,
+          { ...settings, patch: "x".repeat(maxPullEvidenceBytes) },
+        ],
+        profile: "mixed",
+        level: "risky",
+        ceiling: 3,
+        reason: settings.review.scores.operations.reason,
+      },
+    ] as const) {
+      const result = await synthesisePull(
+        details,
+        [...files],
+        async (evidence) => {
+          expect(evidence.highestFileScore).toBe(ceiling);
+          return inflated;
+        },
+        new AbortController().signal,
+        scope,
+      );
+      expect(result).toMatchObject({ level, model: inflated.model });
+      expect(isReviewNarrative(result.summary)).toBe(true);
+      expect(isRiskScores(result.scores, profile)).toBe(true);
+      expect(overallRisk(result.scores)).toBe(result.level);
+      expect(JSON.stringify(result)).not.toContain("deleted");
+      expect(
+        Object.values(result.scores).some((area) =>
+          area.reason.includes(reason),
+        ),
+      ).toBe(true);
+    }
+  },
+);
+
+it("uses the weighted file rating rather than its highest meter, without erasing a supported meter or treating the ceiling as a target", async () => {
+  const file = {
+    ...writer,
+    review: {
+      ...writer.review,
+      scores: {
+        ...fixtureScores(0),
+        performance: {
+          score: 2 as const,
+          reason: "The import times out unless split into smaller batches.",
+        },
+      },
+    },
+  };
+  const generate = (aggregate: PullReport) =>
+    synthesisePull(
+      details,
+      [file],
+      async () => aggregate,
+      new AbortController().signal,
+    );
+  expect(await generate(inflated)).toMatchObject({
+    level: "low",
+    scores: file.review.scores,
+  });
+  const mitigated = {
+    ...review,
+    scores: fixtureScores(0),
+    summary:
+      "The caller splits the import into batches.\n\nEach batch fits under the new timeout.",
+  };
+  expect(await generate(mitigated)).toMatchObject({
+    ...mitigated,
+    level: "ok",
+  });
 });
 
 it("does not return an assessment cancelled during synthesis", async () => {

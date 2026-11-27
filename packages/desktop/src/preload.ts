@@ -7,11 +7,14 @@ import type {
   ReviewResult,
 } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
+import type { WorkspacePreferences } from "@workspace/core/workspace-preferences";
 import { contextBridge, ipcRenderer } from "electron";
 import { channels } from "./channels";
 
 async function repositoryRequest<T>(
   channel:
+    | typeof channels.getPreferences
+    | typeof channels.updatePreferences
     | typeof channels.listReviewModels
     | typeof channels.reviewConcurrency
     | typeof channels.connectRepository
@@ -48,6 +51,13 @@ async function cancellable<T>(
 }
 
 const bridge: DesktopBridge = {
+  getPreferences: () =>
+    repositoryRequest<WorkspacePreferences | null>(
+      channels.getPreferences,
+      undefined,
+    ),
+  updatePreferences: (input) =>
+    repositoryRequest<WorkspacePreferences>(channels.updatePreferences, input),
   setReviewConcurrency: (value) =>
     repositoryRequest<void>(channels.reviewConcurrency, value),
   listReviewModels: () =>
@@ -114,6 +124,7 @@ const bridge: DesktopBridge = {
           length,
           concurrency: options?.concurrency,
           snapshot: options?.snapshot,
+          ...(options?.fresh && { fresh: true }),
           ...(onProgress && { stream: true }),
         });
       } finally {

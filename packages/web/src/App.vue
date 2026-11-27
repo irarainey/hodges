@@ -10,6 +10,7 @@ import DesktopTitleBar from "./components/DesktopTitleBar.vue";
 import { usePreferences } from "./stores/preferences";
 import { providerNames, useSession } from "./stores/session";
 import { useWorkspace } from "./stores/workspace";
+import { useWorkspaceProfile } from "./stores/workspace-profile";
 
 const desktop = window.desktopApi;
 const preferences = ref<InstanceType<typeof ApplicationPreferences>>();
@@ -26,6 +27,7 @@ const connectionLabel = computed(() => {
   return "Not connected";
 });
 const workspace = useWorkspace();
+const profile = useWorkspaceProfile();
 const caption = computed(() => workspace.selectedPull?.title ? `${displayName} — ${workspace.selectedPull.title}` : displayName);
 watchEffect(() => { document.title = caption.value; });
 const route = useRoute();
@@ -37,13 +39,13 @@ watch(() => session.status?.mode, (mode, previous) => {
     void router.replace("/");
   }
 });
-watch([preferences, () => route.query.preferences], ([dialog, section]) => {
-  if (!dialog || section !== "accounts") return;
+watch([preferences, () => route.query.preferences, () => profile.ready], ([dialog, section, ready]) => {
+  if (!ready || !dialog || section !== "accounts") return;
   void dialog.open("accounts");
   void router.replace({ path: route.path, query: { ...route.query, preferences: undefined } });
 });
 const homeLayout = computed(() => {
-  if (route.path !== "/" || !session.status || workspace.error) return;
+  if (route.path !== "/" || !session.status || !profile.ready) return;
   if (session.status?.mode === "signed-out") return "welcome-shell";
   if (workspace.repositories.length) return "workspace-shell";
 });
@@ -80,6 +82,7 @@ function setTheme(value: "dark" | "light") {
 }
 
 onMounted(() => {
+  void profile.load();
   void session.refresh();
 });
 </script>
@@ -126,12 +129,15 @@ onMounted(() => {
   <main :class="homeLayout ?? 'form-page'">
     <p v-if="themeNotice" class="notice" role="status">{{ themeNotice }}</p>
     <p v-if="session.error" class="notice" role="alert">{{ session.error }}</p>
-    <div v-if="workspace.error" class="notice">
-      <p role="alert">{{ workspace.error }}</p>
-      <Button size="sm" variant="outline" @click="workspace.load()"
+    <p v-if="profile.notice" class="notice" role="status">{{ profile.notice }}</p>
+    <div v-if="profile.error" class="notice">
+      <p role="alert">{{ profile.error }}</p>
+      <Button size="sm" variant="outline" @click="profile.load()"
         >Retry storage check</Button
       >
+      <Button v-if="profile.migrationFailed" size="sm" variant="outline" @click="profile.load(true)">Use default workspace settings</Button>
     </div>
+    <p v-else-if="!profile.ready" class="notice" role="status">Loading workspace preferences…</p>
     <RouterView v-else-if="session.status" />
     <p v-else-if="session.busy" class="notice" role="status">
       Checking sign-in status…
@@ -141,7 +147,7 @@ onMounted(() => {
     >
   </main>
   <footer class="status-bar">
-    <span>Review model: <button type="button" class="status-model" aria-haspopup="dialog" :aria-label="`Change review model: ${modelLabel}`" title="Change review model" @click="preferences?.open('model')">{{ modelLabel }}</button></span>
+    <span>Review model: <button type="button" class="status-model" :disabled="!profile.ready" aria-haspopup="dialog" :aria-label="`Change review model: ${modelLabel}`" title="Change review model" @click="preferences?.open('model')">{{ modelLabel }}</button></span>
     <span><span class="sr-only">Account connection: </span><strong>{{ connectionLabel }}</strong></span>
   </footer>
   <ApplicationPreferences ref="preferences" :theme="theme" :set-theme="setTheme" :theme-notice="themeNotice" />

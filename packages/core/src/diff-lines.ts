@@ -53,16 +53,6 @@ export function changedDiffLines(patch: string): ChangedDiffLine[] {
   return result;
 }
 
-// Label changed lines in place so the model needn't count a long hunk.
-export function numberedPatch(patch: string) {
-  const lines = patch.split("\n");
-  for (const { patchIndex, line } of changedDiffLines(patch)) {
-    const text = lines[patchIndex];
-    lines[patchIndex] = `${text[0]}${line}: ${text.slice(1)}`;
-  }
-  return lines.join("\n");
-}
-
 export function findingLines(
   changed: ChangedDiffLine[],
   finding: Pick<FileFinding, "side" | "startLine" | "endLine">,

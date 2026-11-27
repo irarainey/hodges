@@ -55,9 +55,7 @@ const awaitingFileResults = computed(() => selectedReview.value?.phase === "file
 const fileRisk = computed(() => highestReviewLevel(
   details.value?.files.items.map(({ path }) => fileReviews.value?.completed.get(path)?.report.level) ?? [],
 ));
-const commitRisk = computed(() => highestReviewLevel(
-  details.value?.commits.items.map(({ id }) => commitReviews.value?.states.get(id)?.report?.level) ?? [],
-));
+const commitRisk = computed(() => commitReviews.value?.current.report?.level);
 const page = ref(1);
 const items = computed(() => pullQueue.value?.items.value ?? []);
 const pageCount = computed(() => Math.max(1, Math.ceil(items.value.length / pullPageSize)));
@@ -182,10 +180,9 @@ function goToPage(index: number) {
             </p>
             <ul v-if="pageItems.length" class="pull-list">
               <PullQueueRow v-for="pr in pageItems" :key="pr.number" :pr="pr"
-                :selected="selected?.number === pr.number" :state="pullReviews?.states.get(pr.number) ?? { level: pr.reviewLevel }"
+                :selected="selected?.number === pr.number" :state="pullReviews?.states.get(pr.number)"
                 :change="pullQueue.badges.value.get(pr.number)" :refreshing="refreshing === pr.number" :refresh-disabled="refreshing !== undefined"
-                :file-activity="selected?.number === pr.number ? fileActivity : undefined"
-                :commit-count="commitsByPull.get(pr.number)?.count"
+                :reviewing-items="!!commitsByPull.get(pr.number)?.count || (selected?.number === pr.number && !!fileActivity)"
                 :remaining-commits="commitsByPull.get(pr.number)?.remaining"
                 @open="openPull(pr)" @refresh="pullQueue.refresh(pr.number)" @review="pullReviews?.review(pr.number)" @cancel="cancelReview(pr.number)" />
             </ul>
@@ -277,7 +274,7 @@ function goToPage(index: number) {
             <TabsList aria-label="Pull request sections" class="section-tabs h-auto max-w-full items-stretch">
               <TabsTrigger value="overview">
                 <Layers /> Overview
-                <RiskPill v-if="!selectedReview?.phase && selectedReview?.report" class="tab-risk" :level="selectedReview.report.level" title="Overall PR risk" />
+                <RiskPill v-if="selectedReview?.report" class="tab-risk" :level="selectedReview.report.level" title="Last completed PR review" />
               </TabsTrigger>
               <TabsTrigger value="files">
                 <ReviewProgress v-if="fileActivity || awaitingFileResults" compact :preparing="awaitingFileResults" :queued="fileActivity?.phase === 'queued' && !awaitingFileResults" :label="!awaitingFileResults ? fileActivity?.label : undefined" :count="selectedReview?.fileCount" /><FileDiff v-else /> Files
@@ -285,7 +282,7 @@ function goToPage(index: number) {
                   <template v-if="selectedReview?.fileCount">{{ selectedReview.fileCount.checked }}/{{ selectedReview.fileCount.total }}</template>
                   <template v-else>{{ details.files.items.length }}{{ details.files.truncated ? "+" : "" }}</template>
                 </Badge>
-                <RiskPill v-if="!fileActivity && !awaitingFileResults && fileRisk" class="tab-risk" :level="fileRisk" title="Highest risk among reviewed files" />
+                <RiskPill v-if="fileRisk" class="tab-risk" :level="fileRisk" title="Highest risk among reviewed files" />
               </TabsTrigger>
               <TabsTrigger value="commits">
                 <ReviewProgress v-if="commitReviews?.count" compact unit="Commits" :count="commitReviews.count" /><GitCommitHorizontal v-else /> Commits
@@ -293,7 +290,7 @@ function goToPage(index: number) {
                   <template v-if="commitReviews?.count">{{ commitReviews.count.checked }}/{{ commitReviews.count.total }}</template>
                   <template v-else>{{ details.commits.items.length }}{{ details.commits.truncated ? "+" : "" }}</template>
                 </Badge>
-                <RiskPill v-if="!commitReviews?.count && commitRisk" class="tab-risk" :level="commitRisk" title="Highest risk among reviewed commits" />
+                <RiskPill v-if="commitRisk" class="tab-risk" :level="commitRisk" title="Latest review of the current head commit" />
               </TabsTrigger>
             </TabsList>
             <TabsContent value="overview" class="section-body">
@@ -311,7 +308,7 @@ function goToPage(index: number) {
             </TabsContent>
             <TabsContent value="commits" class="section-body">
               <CommitList v-if="commitReviews" v-model:selected="selectedCommit"
-                :commits="details.commits.items" :reviews="commitReviews" />
+                :commits="details.commits.items" :reviews="commitReviews" :reviewing-pr="!!selectedReview?.phase" />
               <p v-else-if="!details.commits.truncated">No commits.</p>
               <p v-if="details.commits.truncated" class="notice">
                 Only part of the commit list is shown. Open the pull request on

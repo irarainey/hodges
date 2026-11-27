@@ -5,6 +5,10 @@ import type {
   RiskAssessment,
 } from "./pull-requests";
 import type { RiskLevel, RiskScores } from "./risk";
+import type {
+  PreferenceUpdate,
+  WorkspacePreferences,
+} from "./workspace-preferences";
 
 export { appName, displayName } from "./constants";
 export {
@@ -68,6 +72,7 @@ export function isReviewNarrative(value: unknown): value is string {
 }
 
 interface ReviewSummary {
+  previous?: true;
   model?: string;
   summary: string;
   scores: RiskScores;
@@ -83,6 +88,7 @@ export interface PullReport extends ReviewSummary {
   coverage?: {
     listed: number;
     reviewed: number;
+    excludedFiles?: number;
     failedReviews?: number;
     partialDiffs: number;
     listTruncated: boolean;
@@ -125,7 +131,7 @@ export function reviewBudget(
   const overall = scope !== "file";
   const [baseWords, baseTokens] = (overall ? pullBudgets : fileBudgets)[length];
   let scale = 1;
-  if (scope === "whole PR" && evidence) {
+  if (overall && evidence) {
     const {
       coverage: { reviewed },
       reviewedChangedLines,
@@ -159,6 +165,7 @@ export type ReviewProgress = { revision?: string } & (
 );
 
 export interface ReviewOptions {
+  fresh?: boolean;
   concurrency?: number;
   snapshot?: string;
 }
@@ -166,15 +173,30 @@ export interface ReviewOptions {
 export type ReviewSelection = FileSelection | { commit: string; path?: never };
 
 export interface PullReviewResult extends PullReport {
-  commitIds?: string[];
+  headCommit?: string;
+  reviewedAt?: number;
   fileReviews?: CachedFileReport[];
   revision?: string;
 }
 export type ReviewResult = FileReport | PullReviewResult;
 
+export interface CommitAuditEntry {
+  id: string;
+  report: PullReport;
+  reviewedAt?: number;
+}
+
 export interface ReviewedPullDetails extends PullDetails {
   snapshot?: string;
-  cached?: { pull?: PullReport; files: CachedFileReport[] };
+  cached?: {
+    pull?: PullReport;
+    files: CachedFileReport[];
+    commitHistory?: CommitAuditEntry[];
+    commits?: (
+      | { id: string; report: PullReport; error?: never }
+      | { id: string; error: string; report?: never }
+    )[];
+  };
 }
 
 export type PullAssessments = Pick<
@@ -218,6 +240,8 @@ export interface AnalysisEngine {
 }
 
 export interface ApiClient {
+  getPreferences(): Promise<WorkspacePreferences | null>;
+  updatePreferences(input: PreferenceUpdate): Promise<WorkspacePreferences>;
   setReviewConcurrency(value: number): Promise<void>;
   listReviewModels(): Promise<ReviewModel[]>;
   connectRepository(input: RepositoryInput): Promise<string>;

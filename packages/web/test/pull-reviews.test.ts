@@ -41,7 +41,7 @@ it("shares one in-flight PR assessment between the queue and details", async () 
     undefined,
     "review-model",
     "short",
-    undefined,
+    { fresh: true },
     expect.any(Function),
   );
   finish(report);
@@ -74,7 +74,7 @@ it("tracks host file progress and ignores events arriving after cancellation", a
   expect(reviews.states.get(7)?.files?.has("a.ts")).toBe(true);
   const count = () => reviews.states.get(7)?.fileCount;
   expect(count()).toEqual({ checked: 0, total: 4 });
-  progress({ kind: "file-unavailable", path: "binary.png" });
+  progress({ kind: "file-unavailable", path: "binary.bin" });
   const file: FileReport = {
     level: report.level,
     scores: report.scores,
@@ -113,7 +113,7 @@ it("tracks host file progress and ignores events arriving after cancellation", a
   expect(generated).toHaveBeenCalledWith(report, 7);
 });
 
-it("keeps the last rating on failure or cancellation and ignores a cancelled result", async () => {
+it("keeps the rating clear on failure or cancellation and ignores a cancelled result", async () => {
   let finish!: (value: PullReport) => void;
   const api = {
     summarisePull: vi
@@ -131,7 +131,7 @@ it("keeps the last rating on failure or cancellation and ignores a cancelled res
   reviews.update(1, { level: "low" });
   await reviews.review(1);
   expect(reviews.states.get(1)).toMatchObject({
-    level: "low",
+    level: undefined,
     error: "Offline",
   });
   const retry = reviews.review(1);
@@ -139,7 +139,7 @@ it("keeps the last rating on failure or cancellation and ignores a cancelled res
   finish(report);
   await retry;
   expect(reviews.states.get(1)).toMatchObject({
-    level: "low",
+    level: undefined,
     error: undefined,
     phase: undefined,
   });

@@ -1,38 +1,85 @@
+import { SqliteStore } from "@workspace/core/sqlite-store";
+import { workspacePreferences } from "@workspace/core/workspace-preferences";
 import { createPinia } from "pinia";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { createApp } from "vue";
 import { HttpApiClient } from "../src/api/http";
 import { apiKey } from "../src/api/injection";
 import { usePreferences } from "../src/stores/preferences";
 import { useSession } from "../src/stores/session";
+import { useWorkspaceProfile } from "../src/stores/workspace-profile";
 
-function launch() {
+function launch(api: HttpApiClient) {
   const pinia = createPinia();
-  createApp({}).provide(apiKey, new HttpApiClient()).use(pinia);
-  return usePreferences(pinia);
+  createApp({}).provide(apiKey, api).use(pinia);
+  return {
+    prefs: usePreferences(pinia),
+    profile: useWorkspaceProfile(pinia),
+    session: useSession(pinia),
+  };
 }
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("defaults commit follow-ups on and restores an independent opt-out without enabling automatic PR reviews", () => {
-  const values = new Map([["hodges.autoSummarise", "false"]]);
-  const setItem = vi.fn((key: string, value: string) => values.set(key, value));
+it("imports device preferences only once, does not drop them on failure, and prefers the database on reopen", async () => {
+  const url = "https://github.com/acme/repo";
+  const values = new Map([
+    ["hodges.autoSummarise", "false"],
+    ["hodges.autoReviewCommits", "false"],
+    ["hodges.reviewLength", "long"],
+    ["hodges.concurrentReviews", "2"],
+    ["hodges.reviewModel.github", "fixture-model"],
+    ["hodges.reviewModel.azure", "deployment"],
+    ["hodges.repositories", JSON.stringify([url])],
+    ["hodges.theme", "light"],
+  ]);
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => values.get(key) ?? null,
-    setItem,
+    removeItem: (key: string) => values.delete(key),
   });
-  const prefs = launch();
-  expect(prefs.autoReviewCommits).toBe(true);
-  expect(prefs.setAutoReviewCommits(false)).toBe(true);
-  const next = launch();
-  expect(next.autoReviewCommits).toBe(false);
-  expect(next.autoSummarise).toBe(false);
-  setItem.mockImplementationOnce(() => {
-    throw new Error("Storage full");
+  const api = new HttpApiClient();
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const saved = workspacePreferences(db.scope("test-profile"));
+  vi.spyOn(api, "getPreferences").mockImplementation(async () => saved.read());
+  const put = vi
+    .spyOn(api, "updatePreferences")
+    .mockRejectedValueOnce(new Error("Database unavailable"))
+    .mockImplementation(async (input) => saved.update(input));
+  const { profile, prefs, session } = launch(api);
+  await profile.load();
+  expect(profile.ready).toBe(false);
+  expect(values.size).toBe(8);
+  await profile.load();
+  expect(profile.ready).toBe(true);
+  expect(profile.settings).toEqual({
+    autoSummarise: false,
+    autoReviewCommits: false,
+    concurrentReviews: 2,
+    reviewLength: "long",
+    models: { github: "fixture-model", azure: "deployment" },
+    repositories: [url],
   });
-  expect(next.setAutoReviewCommits(true)).toBe(false);
-  expect(next.autoReviewCommits).toBe(false);
-  expect(next.commitError).toMatch(/save/);
+  expect([...values.keys()]).toEqual(["hodges.theme"]);
+  session.status = { mode: "github" };
+  expect(prefs.reviewModel).toBe("fixture-model");
+  expect(await prefs.savePreferences({ autoReviewCommits: true }, "")).toBe(
+    true,
+  );
+  expect(prefs.reviewModel).toBeUndefined();
+  values.set("hodges.autoReviewCommits", "false");
+  const next = launch(api);
+  await next.profile.load();
+  expect(next.prefs.autoReviewCommits).toBe(true);
+  expect(next.prefs.autoSummarise).toBe(false);
+  next.session.status = { mode: "byok", provider: "azure" };
+  expect(next.prefs.reviewModel).toBe("deployment");
+  put.mockRejectedValueOnce(new Error("Could not save"));
+  expect(await next.prefs.savePreferences({ reviewLength: "short" })).toBe(
+    false,
+  );
+  expect(next.prefs.reviewLength).toBe("long");
+  expect(next.prefs.error).toMatch(/save/);
 });
 
 it("shares discovery between model pickers and ignores a list from a disconnected account", async () => {
@@ -70,26 +117,18 @@ it("shares discovery between model pickers and ignores a list from a disconnecte
   expect(prefs.modelsError).toBe("");
 });
 
-it("defaults to Medium, remembers a saved length across launches and reports unusable storage", () => {
-  const values = new Map<string, string>();
-  const setItem = vi.fn((key: string, value: string) => values.set(key, value));
+it("does not enable the workspace when a legacy opt-out cannot be read", async () => {
+  const api = new HttpApiClient();
+  vi.spyOn(api, "getPreferences").mockResolvedValue(null);
+  const write = vi.spyOn(api, "updatePreferences");
   vi.stubGlobal("localStorage", {
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem,
+    getItem: () => {
+      throw new Error("Storage disabled");
+    },
   });
-  const first = launch();
-  expect(first.reviewLength).toBe("medium");
-  expect(first.setReviewLength("long")).toBe(true);
-  const next = launch();
-  expect(next.reviewLength).toBe("long");
-  setItem.mockImplementationOnce(() => {
-    throw new Error("storage full");
-  });
-  expect(next.setReviewLength("short")).toBe(false);
-  expect(next.reviewLength).toBe("long");
-  expect(next.lengthError).toMatch(/save/);
-  values.set("hodges.reviewLength", "invalid");
-  const recovered = launch();
-  expect(recovered.reviewLength).toBe("medium");
-  expect(recovered.lengthError).toMatch(/saved review length/);
+  const { profile } = launch(api);
+  await profile.load();
+  expect(profile.ready).toBe(false);
+  expect(profile.migrationFailed).toBe(true);
+  expect(write).not.toHaveBeenCalled();
 });

@@ -1,6 +1,5 @@
 import { expect, it } from "vitest";
 import { reviewBudget } from "../src/contracts";
-import { numberedPatch } from "../src/diff-lines";
 import { parseFileReport, ReviewFormatError } from "../src/pull-report";
 import { fixtureScores } from "./risk-fixture";
 
@@ -28,10 +27,7 @@ const parse = (findings: unknown[], diff = patch) =>
     diff,
   );
 
-it("labels only changed source lines and accepts old-side, new-side and visible partial hunk ranges", () => {
-  expect(numberedPatch(patch)).toBe(
-    "@@ -17,3 +30,2 @@\n keep\n-18: old guard\n-19: old save\n+31: new save\n@@ -90,0 +91,6 @@\n+91: entry\n+92: exit",
-  );
+it("accepts old-side, new-side and visible partial hunk ranges", () => {
   const added = { ...finding, line: "+91:92" };
   const report = parse([finding, added]);
   expect(report.findings).toMatchObject([

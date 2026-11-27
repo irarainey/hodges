@@ -696,15 +696,16 @@
 .queue-actions {
   position: relative;
   display: flex;
+  max-width: 100%;
+  flex-wrap: wrap;
   gap: 0.25rem;
 }
 .queue-review-status {
   display: flex;
   flex: 1 1 6rem;
-  flex-wrap: wrap;
+  min-height: 1.5rem;
   align-items: center;
   justify-content: flex-end;
-  gap: 0.35rem;
 }
 .pull-row {
   display: flex;
@@ -990,11 +991,34 @@
   min-inline-size: 4.75rem;
 }
 .change-toggle:hover,
+.file-header.is-open,
 .change-toggle[aria-expanded="true"] {
   background: var(--panel);
 }
 .change-toggle:focus-visible {
   outline-offset: -2px;
+}
+.file-header {
+  position: relative;
+}
+.file-disclosure {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  min-width: 0;
+  text-align: start;
+}
+.file-disclosure::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.copy-file-path {
+  position: relative;
+  opacity: 0.55;
+}
+.copy-file-path:is(:hover, :focus-visible) {
+  opacity: 1;
 }
 .change-toggle svg {
   width: 1rem;
@@ -1002,7 +1026,8 @@
   flex: none;
   color: var(--muted-foreground);
 }
-.change-toggle[aria-expanded="true"] .disclosure-chevron {
+:is(.change-toggle, .file-disclosure)[aria-expanded="true"]
+  .disclosure-chevron {
   transform: rotate(90deg);
 }
 .file-path {
@@ -1093,7 +1118,11 @@
 }
 .diff-note {
   box-sizing: border-box;
-  padding: 0.35rem 0.6rem;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
   border-inline-start: 3px solid var(--primary);
   background: var(--selected);
   color: var(--foreground);

@@ -5,6 +5,8 @@ import "monaco-editor/features/tokenization/register";
 import "monaco-editor/features/codicon/register";
 import "monaco-editor/basic-languages/monaco.contribution";
 import { jsonDefaults } from "monaco-editor/languages/features/json/register";
+import { h, render } from "vue";
+import DiffNote from "../components/DiffNote.vue";
 import type { DiffAnnotation } from "./annotations";
 import type { DiffHunk, DiffSide } from "./hunks";
 
@@ -33,29 +35,31 @@ function annotateSide(
     })),
   );
   const zones = notes.map((note) => {
-    const node = document.createElement("div");
-    const text = document.createElement("p");
-    const label = document.createElement("strong");
-    label.textContent = `${note.location} · ${note.title}`;
-    text.className = "diff-note";
-    text.dataset.note = String(note.id);
-    text.tabIndex = -1;
-    text.append(label, ` ${note.comment}`);
-    node.append(text);
+    // View zones reserve space but Monaco hides them from assistive technology.
+    // Keep the selectable note next to the editor, outside its input handlers.
+    const text = document.createElement("div");
+    text.style.position = "absolute";
+    render(h(DiffNote, { note }), text);
+    pane.getContainerDomNode().append(text);
     return {
       id: "",
       text,
       zone: {
         afterLineNumber: localLine(note.endLine),
         heightInPx: 44,
-        domNode: node,
-        suppressMouseDown: true,
+        domNode: document.createElement("div"),
+        onDomNodeTop(top: number) {
+          text.style.top = `${top}px`;
+        },
       },
     };
   });
   function sizeNotes() {
-    const width = pane.getLayoutInfo().contentWidth;
-    for (const { text } of zones) text.style.width = `${width}px`;
+    const { contentLeft, contentWidth } = pane.getLayoutInfo();
+    for (const { text } of zones) {
+      text.style.left = `${contentLeft}px`;
+      text.style.width = `${contentWidth}px`;
+    }
   }
   sizeNotes();
   const layout = pane.onDidLayoutChange(sizeNotes);
@@ -82,6 +86,10 @@ function annotateSide(
     pane.changeViewZones((accessor) => {
       for (const { id } of zones) accessor.removeZone(id);
     });
+    for (const { text } of zones) {
+      render(null, text);
+      text.remove();
+    }
   };
 }
 

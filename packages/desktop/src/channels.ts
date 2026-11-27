@@ -1,4 +1,6 @@
 export const channels = {
+  getPreferences: "desktop:get-preferences",
+  updatePreferences: "desktop:update-preferences",
   listReviewModels: "desktop:list-review-models",
   connectRepository: "desktop:connect-repository",
   removeRepository: "desktop:remove-repository",

@@ -15,13 +15,13 @@ import {
   type UseClient,
   withCopilotRuntime,
 } from "./copilot-runtime";
-import { numberedPatch } from "./diff-lines";
 import type { FilePatch } from "./file-change";
 import { connectionPrompt, reviewCorrection, reviewPrompt } from "./prompts";
 import {
   parseFileReport,
   parsePullReport,
   ReviewFormatError,
+  supportedAggregate,
 } from "./pull-report";
 import type {
   CommentDraft,
@@ -113,10 +113,12 @@ export class CopilotService implements AnalysisEngine {
         maxOutputTokens: budget.maxOutputTokens,
         evidence,
       },
-      (content, model) => ({
-        ...parsePullReport(content, budget, evidence.profile),
-        model,
-      }),
+      (content, model) =>
+        supportedAggregate(
+          { ...parsePullReport(content, budget, evidence.profile), model },
+          evidence.highestFileScore,
+          evidence.reviewedTip?.score,
+        ),
     );
   }
 
@@ -140,7 +142,7 @@ export class CopilotService implements AnalysisEngine {
           path: change.path,
           previousPath: change.previousPath,
           status: change.status,
-          patch: numberedPatch(change.patch),
+          patch: change.patch,
           partial: change.partial,
         },
       },

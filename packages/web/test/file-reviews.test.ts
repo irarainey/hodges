@@ -41,7 +41,15 @@ function api() {
 it("reviews requested files but does not send unavailable or unreadable diffs to the model", async () => {
   const client = api();
   const reviews = createFileReviews(client, "repo", 1, [], vi.fn());
-  for (const path of ["first", "binary", "broken", "second"])
+  for (const path of [
+    "first",
+    "binary",
+    "broken",
+    "map.SVG",
+    "rows.csv",
+    "guide.PDF",
+    "second",
+  ])
     await reviews.review(path);
   expect(client.summarisePull.mock.calls.map((call) => call[3]?.path)).toEqual([
     "first",
@@ -170,14 +178,20 @@ it("groups by review profile in reading order without losing files or showing em
     "README.md",
     "requirements-dev.txt",
     "Main.vue",
+    "assets/ICON.SvG",
+    "data/values.parquet",
+    "print/guide.PDF",
   ].map((path) => ({ path, status: "modified" }));
   expect(groupChangedFiles(files)).toEqual([
     { label: "Code", files: [files[2], files[5]] },
-    { label: "Configuration", files: [files[1], files[4]] },
-    { label: "Documentation", files: [files[0], files[3]] },
+    { label: "Configuration", files: [files[0], files[1], files[4]] },
+    { label: "Documentation", files: [files[3]] },
+    { label: "Images", files: [files[6]] },
+    { label: "Data", files: [files[7]] },
+    { label: "PDFs", files: [files[8]] },
   ]);
   expect(groupChangedFiles([files[0]])).toEqual([
-    { label: "Documentation", files: [files[0]] },
+    { label: "Configuration", files: [files[0]] },
   ]);
 });
 
@@ -232,18 +246,12 @@ it("ranks new and cached reviews worst first without shuffling ties or unscored 
     "pending",
     "unrated",
   ]);
-  reviews.invalidate("first");
-  expect(order()).toEqual([
-    "new",
-    "second",
-    "ok",
-    "pending",
-    "first",
-    "unrated",
-  ]);
+  reviews.markPrevious("first");
+  expect(reviews.completed.get("first")?.report.previous).toBe(true);
+  expect(order()[1]).toBe("first");
 });
 
-it("keeps cached ratings but removes the requested file's previous annotations even when its refresh fails", async () => {
+it("keeps cached ratings and findings until a file refresh succeeds", async () => {
   const client = api();
   const annotated: FileReport = {
     ...report,
@@ -281,10 +289,7 @@ it("keeps cached ratings but removes the requested file's previous annotations e
     kind: "error",
     message: "Model unavailable",
   });
-  expect(reviews.completed.get("first")).toEqual({
-    ...cached[0],
-    report: { ...annotated, findings: [] },
-  });
+  expect(reviews.completed.get("first")).toEqual(cached[0]);
 
   const updated = {
     ...report,

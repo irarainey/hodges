@@ -3,10 +3,12 @@ import { createTwoFilesPatch, OMIT_HEADERS } from "diff";
 import type { Credentials } from "./contracts";
 import {
   type FileSummary,
+  fileLookup,
   reviewPatchChars,
-  selectedFile,
+  type selectedFile,
 } from "./pull-details";
 import { RepositoryError, type RepositoryGrant } from "./repositories";
+import type { CacheScope } from "./sqlite-store";
 
 export interface FileSelection {
   path: string;
@@ -25,6 +27,44 @@ export type FileChange = (
 
 const maxLines = 800;
 const maxItemBytes = 256 * 1024;
+type Selection = Awaited<ReturnType<typeof selectedFile>>;
+
+function itemUrl(
+  root: URL,
+  path: string,
+  version: unknown,
+  includeContent: boolean,
+) {
+  if (typeof version !== "string" || !/^[a-f0-9]{40}$/i.test(version))
+    throw new RepositoryError(
+      "Azure DevOps did not provide the commit needed for this diff.",
+    );
+  const url = new URL("items", root);
+  url.search = new URLSearchParams({
+    path,
+    "versionDescriptor.versionType": "commit",
+    "versionDescriptor.version": version,
+    includeContent: String(includeContent),
+    includeContentMetadata: "true",
+    $format: "json",
+    "api-version": "7.1",
+  }).toString();
+  return url;
+}
+
+function sides(file: FileSummary, before: unknown, after: unknown) {
+  const flags = file.status
+    .toLowerCase()
+    .split(",")
+    .map((flag) => flag.trim());
+  return [
+    !flags.includes("add") && {
+      path: file.previousPath ?? file.path,
+      version: before,
+    },
+    !flags.includes("delete") && { path: file.path, version: after },
+  ] as const;
+}
 
 function boundedPatch(
   file: FileSummary,
@@ -96,13 +136,69 @@ export async function readFileChange(
   number: number,
   path: unknown,
   signal: AbortSignal,
+  cache?: CacheScope,
 ): Promise<FileChange> {
-  const selected = await selectedFile(grant, credentials, number, path, signal);
-  return snapshotChange(selected, signal);
+  const selected = await fileLookup(
+    grant,
+    credentials,
+    number,
+    path,
+    signal,
+    !!cache,
+  );
+  signal.throwIfAborted();
+  const { ctx, stamp } = selected;
+  const kind = "file-preview-v1";
+  const key = JSON.stringify([number, path]);
+  const hit =
+    stamp &&
+    cache?.get<{
+      stamp: string;
+      change: FilePatch & { revision?: string };
+      before?: string;
+      after?: string;
+    }>(grant.url, kind, key);
+  if (hit && hit.stamp === stamp) {
+    // GitHub's PR detail and files APIs use the same PR-read permission. An
+    // Azure patch also used item reads: recheck those exact paths and commits
+    // without downloading their contents before returning the stored patch.
+    if (ctx.github) return hit.change;
+    const allowed = await Promise.all(
+      sides(hit.change, hit.before, hit.after).map(async (side) => {
+        if (!side) return true;
+        const { data } = await ctx.get(
+          itemUrl(ctx.root, side.path, side.version, false),
+        );
+        return (
+          !!data &&
+          typeof data === "object" &&
+          "objectId" in data &&
+          typeof data.objectId === "string" &&
+          /^[a-f0-9]{40}$/iu.test(data.objectId)
+        );
+      }),
+    );
+    signal.throwIfAborted();
+    if (allowed.every(Boolean)) return hit.change;
+  }
+  const entry = await selected.locate();
+  signal.throwIfAborted();
+  const change = await snapshotChange({ ...selected, entry }, signal);
+  if (stamp && change.kind === "patch") {
+    await selected.verify();
+    signal.throwIfAborted();
+    cache?.set(grant.url, kind, key, {
+      stamp,
+      change,
+      before: typeof entry.before === "string" ? entry.before : undefined,
+      after: typeof entry.after === "string" ? entry.after : undefined,
+    });
+  }
+  return change;
 }
 
 export async function snapshotChange(
-  { ctx, entry, revision }: Awaited<ReturnType<typeof selectedFile>>,
+  { ctx, entry, revision }: Selection,
   signal: AbortSignal,
 ): Promise<FileChange> {
   const { row } = entry;
@@ -125,21 +221,7 @@ export async function snapshotChange(
     return boundedPatch(file, row.patch, incomplete);
   }
   async function content(path: string, revision: unknown) {
-    if (typeof revision !== "string" || !/^[a-f0-9]{40}$/i.test(revision))
-      throw new RepositoryError(
-        "Azure DevOps did not provide the commit needed for this diff.",
-      );
-    const url = new URL("items", ctx.root);
-    url.search = new URLSearchParams({
-      path,
-      "versionDescriptor.versionType": "commit",
-      "versionDescriptor.version": revision,
-      includeContent: "true",
-      includeContentMetadata: "true",
-      $format: "json",
-      "api-version": "7.1",
-    }).toString();
-    return itemText(await ctx.request(url));
+    return itemText(await ctx.request(itemUrl(ctx.root, path, revision, true)));
   }
   const flags = file.status
     .toLowerCase()
@@ -149,12 +231,11 @@ export async function snapshotChange(
     return unavailable(
       "Azure DevOps did not provide the previous path for this rename.",
     );
-  const [before, after] = await Promise.all([
-    flags.includes("add")
-      ? ""
-      : content(file.previousPath ?? file.path, entry.before),
-    flags.includes("delete") ? "" : content(file.path, entry.after),
-  ]);
+  const [before, after] = await Promise.all(
+    sides(file, entry.before, entry.after).map((side) =>
+      side ? content(side.path, side.version) : "",
+    ),
+  );
   signal.throwIfAborted();
   if (before === null || after === null)
     return unavailable(

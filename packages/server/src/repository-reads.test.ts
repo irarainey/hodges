@@ -37,12 +37,32 @@ it("reads only the selected GitHub PR through its saved grant, follows pages and
             number: 7,
             title: "Rename files",
             body: "First line\n\nSecond line",
-            commits: 1,
+            commits: 3,
             changed_files: 3,
           });
         case "/repos/acme/reviews/pulls/7/commits":
           return Response.json([
-            { sha: "abcd1234", commit: { message: "Retire old name" } },
+            {
+              sha: "initial",
+              commit: {
+                message: "Start rename",
+                committer: { date: "2026-01-01T08:00:00Z" },
+              },
+            },
+            {
+              sha: "abcd1234",
+              commit: {
+                message: "Retire old name",
+                committer: { date: "2026-01-01T13:00:00+02:00" },
+              },
+            },
+            {
+              sha: "docs",
+              commit: {
+                message: "Update docs",
+                author: { date: "2026-01-01T09:00:00Z" },
+              },
+            },
           ]);
         case "/repos/acme/reviews/pulls/7/files":
           return url.searchParams.get("page") === "1"
@@ -74,7 +94,11 @@ it("reads only the selected GitHub PR through its saved grant, follows pages and
     title: "Rename files",
     description: "First line\n\nSecond line",
     commits: {
-      items: [{ id: "abcd1234", message: "Retire old name" }],
+      items: [
+        { id: "abcd1234", message: "Retire old name" },
+        { id: "docs", message: "Update docs" },
+        { id: "initial", message: "Start rename" },
+      ],
       truncated: false,
     },
     files: {
@@ -239,10 +263,24 @@ it.each([true, false])(
         case `${id}/pullrequests/7/commits`:
           return url.searchParams.get("continuationToken") === "more+1"
             ? Response.json({
-                value: [{ commitId: "second", comment: "Next" }],
+                value: [
+                  {
+                    commitId: "second",
+                    comment: "Next",
+                    committer: { date: "2026-01-02T12:00:00Z" },
+                  },
+                ],
               })
             : Response.json(
-                { value: [{ commitId: "first", comment: "Start" }] },
+                {
+                  value: [
+                    {
+                      commitId: "first",
+                      comment: "Start",
+                      committer: { date: "2026-01-01T12:00:00Z" },
+                    },
+                  ],
+                },
                 { headers: { "x-ms-continuationtoken": "more+1" } },
               );
         case `${id}/pullrequests/7/iterations`:
@@ -315,13 +353,14 @@ it.each([true, false])(
     ).toBe(true);
     expect(await (await details(api, cookie, azure)).json()).toEqual({
       snapshot: expect.any(String),
+      headCommit: after,
       revision: JSON.stringify([after, supportsIterations ? before : "base"]),
       description: "",
       title: "Update files",
       commits: {
         items: [
-          { id: "first", message: "Start" },
           { id: "second", message: "Next" },
+          { id: "first", message: "Start" },
         ],
         truncated: false,
       },

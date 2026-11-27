@@ -1,72 +1,228 @@
+import { createHash, randomUUID } from "node:crypto";
 import type { AuthProvider, Credentials } from "@workspace/core/contracts";
-import type { GitHubLogin } from "@workspace/core/github-login";
+import {
+  GitHubConnection,
+  type GitHubLogin,
+} from "@workspace/core/github-login";
 import {
   PreparedPulls,
   RepositoryLifetimes,
 } from "@workspace/core/pull-details";
-import type { RepositoryGrant } from "@workspace/core/repositories";
+import {
+  RepositoryError,
+  type RepositoryGrant,
+} from "@workspace/core/repositories";
 import { ReviewCache } from "@workspace/core/review-cache";
 import { SessionReviewSlots } from "@workspace/core/review-scheduler";
+import { type CacheScope, SqliteStore } from "@workspace/core/sqlite-store";
+import { workspacePreferences } from "@workspace/core/workspace-preferences";
+import {
+  type SavedCredentials,
+  type SavedSession,
+  SessionStorage,
+} from "./session-storage";
 
-// TODO: replace session memory with encrypted, expiring server-side storage.
+export const sessionSeconds = 3600;
+export const preferenceSeconds = 365 * 24 * 3600;
+
 class Session implements AuthProvider {
-  readonly expires = Date.now() + 60 * 60 * 1000;
   readonly lifetime = new AbortController();
   testingConnection = false;
   activeReviews = 0;
   listingModels = false;
   githubLogin?: Promise<GitHubLogin>;
-  readonly repositories = new Map<string, RepositoryGrant>();
-  readonly reviews = new ReviewCache();
-  readonly prepared = new PreparedPulls();
+  readonly reviews: ReviewCache;
+  readonly prepared: PreparedPulls;
   readonly sources = new RepositoryLifetimes();
   readonly slots = new SessionReviewSlots();
-  constructor(private credentials: Credentials | null) {}
+  readonly scope?: CacheScope;
+  readonly expires: number;
+  private credentials: Credentials | null;
+  private timer: ReturnType<typeof setTimeout>;
+  private readonly connecting = new Map<string, AbortController>();
+
+  constructor(
+    private state: SavedSession,
+    private readonly id: string,
+    private readonly storage: SessionStorage | undefined,
+    onExpire: () => void,
+  ) {
+    this.expires = state.expires;
+    this.scope = storage?.cache(id, state.expires);
+    this.reviews = new ReviewCache(this.scope);
+    this.prepared = new PreparedPulls(this.scope);
+    this.credentials = this.connection(state.credentials);
+    this.timer = setTimeout(onExpire, this.expires - Date.now());
+    this.timer.unref();
+  }
+
+  private save(next: SavedSession) {
+    this.lifetime.signal.throwIfAborted();
+    if (this.expires <= Date.now()) throw new Error("Session expired.");
+    this.storage?.save(this.id, next);
+    this.state = next;
+  }
+  private connection(saved: SavedCredentials | null) {
+    if (saved?.mode !== "github" || !saved.refresh) return saved;
+    return new GitHubConnection(saved, async (previous, next) => {
+      if (this.state.credentials !== previous)
+        throw new Error("This connection was replaced.");
+      this.save({ ...this.state, credentials: next });
+    });
+  }
   async read() {
     return this.credentials;
   }
-  async write(value: Credentials | null) {
-    this.credentials = value;
+  async write(credentials: SavedCredentials | null) {
+    this.save({ ...this.state, credentials });
+    this.credentials = this.connection(credentials);
   }
+  get byokUrl() {
+    return this.credentials?.mode === "byok"
+      ? this.credentials.baseUrl
+      : undefined;
+  }
+  get repositories(): readonly RepositoryGrant[] {
+    return this.state.repositories;
+  }
+  grant(url: string) {
+    return this.repositories.find((grant) => grant.url === url);
+  }
+  private clearRepository(url: string) {
+    this.sources.revoke(url);
+    this.reviews.forget(url);
+    this.prepared.clear();
+  }
+  async connect(
+    grant: RepositoryGrant,
+    validate: (signal: AbortSignal) => Promise<unknown>,
+  ) {
+    const { url } = grant;
+    this.connecting.get(url)?.abort();
+    const attempt = new AbortController();
+    this.connecting.set(url, attempt);
+    const signal = AbortSignal.any([this.lifetime.signal, attempt.signal]);
+    try {
+      await validate(signal);
+      signal.throwIfAborted();
+      this.setGrant(grant);
+    } catch (error) {
+      if (attempt.signal.aborted)
+        throw new RepositoryError(
+          "This repository connection has changed. Reconnect it in Setup.",
+        );
+      throw error;
+    } finally {
+      if (this.connecting.get(url) === attempt) this.connecting.delete(url);
+    }
+  }
+  setGrant(grant: RepositoryGrant) {
+    if (this.grant(grant.url)) this.clearRepository(grant.url);
+    this.save({
+      ...this.state,
+      repositories: [
+        ...this.repositories.filter(({ url }) => url !== grant.url),
+        grant,
+      ],
+    });
+  }
+  forget(url: string) {
+    this.connecting.get(url)?.abort();
+    this.clearRepository(url);
+    if (this.grant(url))
+      this.save({
+        ...this.state,
+        repositories: this.repositories.filter((grant) => grant.url !== url),
+      });
+  }
+  stop() {
+    clearTimeout(this.timer);
+    this.lifetime.abort();
+    this.sources.clear();
+    this.prepared.clear();
+    this.githubLogin = undefined;
+    this.credentials = null;
+    this.state = { expires: this.expires, credentials: null, repositories: [] };
+  }
+}
+
+function sessionId(key: string) {
+  return createHash("sha256").update(key).digest("hex");
 }
 
 export class Sessions {
   private entries = new Map<string, Session>();
+  private transientPreferences?: SqliteStore;
+  readonly preferenceSigningKey: string;
+  constructor(private readonly storage?: SessionStorage) {
+    this.preferenceSigningKey = storage?.preferenceSigningKey() ?? randomUUID();
+  }
 
+  static open(directory: string) {
+    return new Sessions(new SessionStorage(directory));
+  }
+  preferences(key: string) {
+    const id = sessionId(key);
+    let scope = this.storage?.preferenceScope(id);
+    if (!scope) {
+      this.transientPreferences ??= new SqliteStore(":memory:");
+      scope = this.transientPreferences.scope(`workspace:${id}`);
+    }
+    return workspacePreferences(scope, Date.now() + preferenceSeconds * 1000);
+  }
+  private attach(id: string, state: SavedSession) {
+    const session = new Session(state, id, this.storage, () =>
+      this.removeId(id),
+    );
+    this.entries.set(id, session);
+    return session;
+  }
   get(key: string | undefined) {
     if (!key) return;
-    const entry = this.entries.get(key);
-    if (entry && entry.expires <= Date.now()) {
-      this.remove(key);
-      return;
-    }
-    return entry;
+    const id = sessionId(key);
+    const entry = this.entries.get(id);
+    if (entry && entry.expires > Date.now()) return entry;
+    const state = !entry && this.storage?.load(id);
+    if (state && state.expires > Date.now()) return this.attach(id, state);
+    if (entry || state) this.removeId(id);
   }
   prune() {
-    for (const key of this.entries.keys()) this.get(key);
+    for (const [id, session] of this.entries)
+      if (session.expires <= Date.now()) this.removeId(id);
+    this.storage?.prune();
   }
   create(
-    credentials: Credentials | null,
+    credentials: SavedCredentials | null,
     githubLogin?: Promise<GitHubLogin>,
     repositories?: Iterable<RepositoryGrant>,
   ) {
-    const key = crypto.randomUUID();
-    const session = new Session(credentials);
-    session.githubLogin = githubLogin;
-    for (const grant of repositories ?? [])
-      session.repositories.set(grant.url, grant);
-    this.entries.set(key, session);
+    const key = randomUUID();
+    const id = sessionId(key);
+    const state = {
+      credentials,
+      repositories: Array.from(repositories ?? []),
+      expires: Date.now() + sessionSeconds * 1000,
+    };
+    // Device challenges are process-local. Persist only after approval.
+    if (credentials) this.storage?.save(id, state);
+    this.attach(id, state).githubLogin = githubLogin;
     return key;
   }
-  remove(key: string | undefined) {
-    if (!key) return;
-    const session = this.entries.get(key);
-    session?.lifetime.abort();
-    session?.repositories.clear();
-    session?.sources.clear();
+  private removeId(id: string) {
+    const session = this.entries.get(id);
+    session?.stop();
+    this.entries.delete(id);
+    this.storage?.remove(id);
     session?.reviews.clear();
-    session?.prepared.clear();
-    void session?.write(null);
-    this.entries.delete(key);
+  }
+  remove(key: string | undefined) {
+    if (key) this.removeId(sessionId(key));
+  }
+  close() {
+    // Stop work, but leave valid sessions and completed results for the next process.
+    for (const session of this.entries.values()) session.stop();
+    this.entries.clear();
+    this.storage?.close();
+    this.transientPreferences?.close();
   }
 }

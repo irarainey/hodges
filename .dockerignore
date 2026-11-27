@@ -5,3 +5,5 @@
 **/release
 **/.env*
 **/*.log
+**/session.key
+**/hodges.sqlite*

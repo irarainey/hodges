@@ -4,12 +4,13 @@ import type { ReviewReport } from "@workspace/core/contracts";
 import { ref } from "vue";
 import { Button } from "@/components/ui/button";
 import type { ReviewCount } from "../review/pull-reviews";
+import CopyButton from "./CopyButton.vue";
 import MarkdownText from "./MarkdownText";
 import ReviewProgress from "./ReviewProgress.vue";
 import RiskBreakdown from "./RiskBreakdown.vue";
 import RiskPill from "./RiskPill.vue";
 
-defineProps<{ file?: boolean; commit?: boolean; report?: ReviewReport; busy?: boolean; waiting?: boolean; preparing?: boolean; reviewingPr?: boolean; count?: ReviewCount; unit?: "Files" | "Commits"; error?: string; cancelLabel?: string }>();
+defineProps<{ file?: boolean; commit?: boolean; report?: ReviewReport; readOnly?: boolean; canReview?: boolean; busy?: boolean; waiting?: boolean; preparing?: boolean; reviewingPr?: boolean; count?: ReviewCount; unit?: "Files" | "Commits"; error?: string; cancelLabel?: string }>();
 defineEmits<{ summarise: []; cancel: [] }>();
 const expanded = ref(true);
 </script>
@@ -21,31 +22,36 @@ const expanded = ref(true);
       <Button v-if="report" variant="ghost" size="sm" :aria-expanded="expanded" @click="expanded = !expanded">
         {{ expanded ? "Hide" : "Show" }} review details <ChevronDown />
       </Button>
+      <CopyButton v-if="report" :text="report.summary" label="Copy review body" />
       <template v-if="busy">
         <ReviewProgress :compact="!count && !reviewingPr" :reviewing-pr="reviewingPr" :queued="waiting" :preparing="preparing" :count="count" :unit="unit" />
         <Button size="sm" variant="outline" @click="$emit('cancel')">{{ cancelLabel ?? "Cancel" }}</Button>
       </template>
-      <Button v-else size="sm" variant="outline" :class="{ 'summary-action': !report }" @click="$emit('summarise')">
+      <Button v-else-if="!readOnly && (!file || canReview)" size="sm" variant="outline" :class="{ 'summary-action': !report }" @click="$emit('summarise')">
         {{ error ? "Retry review" : report ? "Review again" : file ? "Review file" : commit ? "Review commit" : "Review PR" }}
       </Button>
-      <RiskPill v-if="report" class="ml-auto" :level="report.level" />
+      <RiskPill v-if="report" class="ml-auto" :level="report.level" :qualifier="report.previous ? 'Previous review' : undefined" />
     </div>
     <div v-if="report && expanded" class="report-body">
+      <small v-if="report.previous">Saved review; the changes or review settings may differ now.</small>
       <MarkdownText :text="report.summary" reflow />
-      <details v-if="!report.findings">
+      <details v-if="!report.findings && !(report.coverage?.excludedFiles && !report.coverage.listed)">
         <summary class="font-bold">Risk by area</summary>
         <RiskBreakdown :scores="report.scores" />
       </details>
       <small v-if="report.findings">Based only on this file’s preview.</small>
       <small v-else-if="report.coverage">
-        Individually reviewed {{ report.coverage.reviewed }} of {{ report.coverage.listed }} listed {{ report.coverage.listed === 1 ? "file" : "files" }}.
-        <template v-if="report.coverage.digest">The overall review used {{ commit ? "the commit message" : "PR metadata" }} and selected file summaries and findings, not raw diffs. File entries omitted from the digest: {{ report.coverage.digest.omittedFileDetails }}.</template>
-        <template v-else>The overall review used {{ commit ? "the commit message" : "PR metadata" }} and the diffs for completed file assessments.</template>
+        <template v-if="report.coverage.listed || !report.coverage.excludedFiles">
+          Individually reviewed {{ report.coverage.reviewed }} of {{ report.coverage.listed }} eligible {{ report.coverage.listed === 1 ? "file" : "files" }}.
+          <template v-if="report.coverage.digest">The overall review used {{ commit ? "the commit message" : "PR metadata" }} and selected file summaries and findings, not raw diffs. File entries omitted from the digest: {{ report.coverage.digest.omittedFileDetails }}.</template>
+          <template v-else>The overall review used {{ commit ? "the commit message" : "PR metadata" }} and the diffs for completed file assessments.</template>
+        </template>
+        <template v-if="report.coverage.excludedFiles">Excluded from review: {{ report.coverage.excludedFiles }} {{ report.coverage.excludedFiles === 1 ? "file" : "files" }}.</template>
         <template v-if="report.coverage.failedReviews">File reviews that failed: {{ report.coverage.failedReviews }}. Review again to retry.</template>
         <template v-if="report.coverage.listed > report.coverage.reviewed + (report.coverage.failedReviews ?? 0)">Diffs unavailable: {{ report.coverage.listed - report.coverage.reviewed - (report.coverage.failedReviews ?? 0) }}.</template>
         <template v-if="report.coverage.partialDiffs">Partial diffs: {{ report.coverage.partialDiffs }}.</template>
         <template v-if="report.coverage.listTruncated">The provider’s file list is incomplete.</template>
-        <template v-if="report.coverage.metadataPartial">{{ commit ? "The commit message was shortened." : "Some PR text or commit history was shortened." }}</template>
+        <template v-if="report.coverage.metadataPartial">{{ commit ? "The commit message was shortened." : "Some PR text was shortened." }}</template>
       </small>
     </div>
     <p v-if="error" role="alert" class="notice">{{ error }}</p>

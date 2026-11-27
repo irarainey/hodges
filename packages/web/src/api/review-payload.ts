@@ -29,6 +29,7 @@ function report(
     isReviewNarrative(value.summary) &&
     !("rationale" in value) &&
     (value.model === undefined || typeof value.model === "string") &&
+    (value.previous === undefined || value.previous === true) &&
     (value.partialDiff === undefined || value.partialDiff === true) &&
     isRiskScores(value.scores) &&
     value.level === overallRisk(value.scores)
@@ -43,7 +44,8 @@ function fileReport(value: unknown): value is FileReport {
     !(
       "coverage" in value ||
       "revision" in value ||
-      "commitIds" in value ||
+      "headCommit" in value ||
+      "reviewedAt" in value ||
       "fileReviews" in value
     ) &&
     Array.isArray(findings) &&
@@ -77,6 +79,7 @@ function coverage(value: unknown) {
   return (
     count(value.listed) &&
     count(value.reviewed) &&
+    (value.excludedFiles === undefined || count(value.excludedFiles)) &&
     count(value.partialDiffs) &&
     (value.failedReviews === undefined || count(value.failedReviews)) &&
     typeof value.listTruncated === "boolean" &&
@@ -102,9 +105,10 @@ export function isReviewResult(
     !("findings" in value) &&
     (value.coverage === undefined || coverage(value.coverage)) &&
     (value.revision === undefined || typeof value.revision === "string") &&
-    (value.commitIds === undefined ||
-      (Array.isArray(value.commitIds) &&
-        value.commitIds.every((id) => typeof id === "string"))) &&
+    (value.headCommit === undefined ||
+      (typeof value.headCommit === "string" &&
+        /^[a-f0-9]{40}$/i.test(value.headCommit))) &&
+    (value.reviewedAt === undefined || count(value.reviewedAt)) &&
     (value.fileReviews === undefined ||
       (Array.isArray(value.fileReviews) && value.fileReviews.every(cachedFile)))
   );
@@ -117,7 +121,28 @@ export function checkCachedReviews(cached: unknown) {
       record(cached) &&
       (cached.pull === undefined || isReviewResult(cached.pull, "pull")) &&
       Array.isArray(cached.files) &&
-      cached.files.every(cachedFile)
+      cached.files.every(cachedFile) &&
+      (cached.commitHistory === undefined ||
+        (Array.isArray(cached.commitHistory) &&
+          cached.commitHistory.every(
+            (item) =>
+              record(item) &&
+              typeof item.id === "string" &&
+              /^[a-f0-9]{40}$/i.test(item.id) &&
+              (item.reviewedAt === undefined || count(item.reviewedAt)) &&
+              isReviewResult(item.report, "pull"),
+          ))) &&
+      (cached.commits === undefined ||
+        (Array.isArray(cached.commits) &&
+          cached.commits.every(
+            (item) =>
+              record(item) &&
+              typeof item.id === "string" &&
+              /^[a-f0-9]{40}$/i.test(item.id) &&
+              (item.error === undefined
+                ? isReviewResult(item.report, "pull")
+                : typeof item.error === "string" && item.report === undefined),
+          )))
     )
   )
     throw new Error("Invalid cached review.");

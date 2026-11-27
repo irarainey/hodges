@@ -308,7 +308,7 @@ describe("drafting and review authority", () => {
     },
   );
   it.each(["short", "medium", "long"] as const)(
-    "scales only the overall %s PR review and caps the increase",
+    "scales %s PR and commit reviews with the same evidence and leaves file reviews unchanged",
     (length) => {
       const base = reviewBudget("whole PR", length);
       for (const [reviewed, reviewedChangedLines, scale] of [
@@ -328,13 +328,14 @@ describe("drafting and review authority", () => {
           },
           reviewedChangedLines,
         };
-        const budget = reviewBudget("whole PR", length, evidence);
-        expect(budget.summary.max).toBe(base.summary.max * scale);
-        expect(budget.maxOutputTokens).toBe(base.maxOutputTokens * scale);
-        for (const scope of ["commit", "file"] as const)
-          expect(reviewBudget(scope, length, evidence)).toEqual(
-            reviewBudget(scope, length),
-          );
+        for (const scope of ["whole PR", "commit"] as const) {
+          const budget = reviewBudget(scope, length, evidence);
+          expect(budget.summary.max).toBe(base.summary.max * scale);
+          expect(budget.maxOutputTokens).toBe(base.maxOutputTokens * scale);
+        }
+        expect(reviewBudget("file", length, evidence)).toEqual(
+          reviewBudget("file", length),
+        );
       }
     },
   );
@@ -345,10 +346,7 @@ describe("drafting and review authority", () => {
       "Guides/SETUP.MD",
       "docs/guide.rst",
       "notes.txt",
-      "tools/.gitignore",
-      ".dockerignore",
-      "build.Dockerfile.dockerignore",
-      ".npmignore",
+      "Dockerfile.md",
     ])
       expect(fileReviewProfile(path)).toBe("document");
     for (const path of [
@@ -357,11 +355,32 @@ describe("drafting and review authority", () => {
       "app.mdx",
       "model.py",
       "cli.js",
+      "src/tool.config.test.ts",
       "worker.cpp",
       "include/api.h",
       "Card.vue",
       "App.tsx",
       "Makefile",
+      "DockerfileParser.ts",
+      "docs/Dockerfile.html",
+      "styles/site.min.CSS",
+      "styles/_theme.sass",
+      "views/index.blade.php",
+      "scripts/build.sh",
+      "scripts/.env.setup.PS1",
+      "tools/Dockerfile.bat",
+      "src/Dockerfile.java",
+      "build/Dockerfile.class",
+      "src/Main.kt",
+      "Models/Containerfile.CS",
+      "Forms/Main.Designer.vb",
+      "scripts/setup.vbs",
+      "cmd/build/main.go",
+      "src/lib.rs",
+      "lib/tasks.rb",
+      "Sources/App.swift",
+      "migrations/001_create_tables.sql",
+      "fixtures/Dockerfile.SQL",
     ])
       expect(fileReviewProfile(path)).toBe("code");
     for (const path of [
@@ -371,11 +390,30 @@ describe("drafting and review authority", () => {
       "config.yaml",
       "service.ini",
       "Cargo.toml",
+      "pyproject.toml",
+      "tooling/options.TOML",
+      "tooling/eslint.config.js",
+      "apps\\web\\vite.CONFIG.TS",
+      "tools/.gitignore",
+      ".dockerignore",
+      "Dockerfile.dev.dockerignore",
+      "build.Dockerfile.dockerignore",
+      ".npmignore",
+      ".npmrc",
+      "backend/.python-version",
+      "uv.lock",
+      "bun.lock",
       "requirements-dev.txt",
       "Requirements\\prod.TXT",
       ".env.example",
       ".editorconfig",
       "Cargo.lock",
+      "Dockerfile",
+      "deploy\\DOCKERFILE.prod",
+      "build/worker.Dockerfile",
+      "Containerfile",
+      "compose.yaml",
+      "deploy/docker-compose.override.yml",
     ])
       expect(fileReviewProfile(path)).toBe("configuration");
   });
