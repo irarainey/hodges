@@ -38,6 +38,8 @@ function annotateSide(
     const label = document.createElement("strong");
     label.textContent = `${note.location} · ${note.title}`;
     text.className = "diff-note";
+    text.dataset.note = String(note.id);
+    text.tabIndex = -1;
     text.append(label, ` ${note.comment}`);
     node.append(text);
     return {
@@ -103,6 +105,7 @@ export function showHunk(
     originalAriaLabel: `Before: ${oldPath}`,
     modifiedAriaLabel: `After: ${newPath}`,
     ignoreTrimWhitespace: false,
+    lineHeight: 20,
     minimap: { enabled: false },
     scrollBeyondLastLine: false,
     renderMarginRevertIcon: false,
@@ -125,12 +128,15 @@ export function showHunk(
         scheme: "inmemory",
         authority: name,
         path: `/${path.replace(/^\/+/, "")}`,
+        query: `block=${hunk.id}`,
       }),
     );
     disposables.push(result);
     return result;
   }
   const observer = new MutationObserver(() => editor.setTheme(theme()));
+  let viewModel: editor.IDiffEditorViewModel | undefined;
+  let frame = 0;
   let clearNotes: (() => void)[] = [];
   function clearAnnotations() {
     for (const clear of clearNotes) clear();
@@ -140,13 +146,16 @@ export function showHunk(
     clearAnnotations();
     observer.disconnect();
     diff.dispose();
+    viewModel?.dispose();
+    cancelAnimationFrame(frame);
     for (const item of disposables) item.dispose();
   }
   try {
-    diff.setModel({
+    viewModel = diff.createViewModel({
       original: model(hunk.before, "before", oldPath),
       modified: model(hunk.after, "after", newPath),
     });
+    diff.setModel(viewModel);
     const lineNumbers = (side: DiffSide) => (line: number) =>
       line <= side.count ? String(side.start + line - 1) : "";
     diff
@@ -163,8 +172,22 @@ export function showHunk(
       before: diff.getOriginalEditor(),
       after: diff.getModifiedEditor(),
     };
+    function fitContent() {
+      frame = 0;
+      host.style.height = `${Math.max(panes.before.getContentHeight(), panes.after.getContentHeight())}px`;
+    }
+    function scheduleFit({
+      contentHeightChanged,
+    }: editor.IContentSizeChangedEvent) {
+      if (contentHeightChanged && !frame)
+        frame = requestAnimationFrame(fitContent);
+    }
+    disposables.push(
+      panes.before.onDidContentSizeChange(scheduleFit),
+      panes.after.onDidContentSizeChange(scheduleFit),
+    );
+    fitContent();
     return {
-      hunk,
       dispose,
       annotate(notes: DiffAnnotation[]) {
         clearAnnotations();
@@ -184,9 +207,22 @@ export function showHunk(
           endLineNumber: end,
           endColumn: pane.getModel()?.getLineMaxColumn(end) ?? 1,
         });
-        pane.revealLineInCenter(end);
-        host.scrollIntoView({ block: "nearest" });
-        pane.focus();
+        // Paint the zone at the full block size before scrolling the outer review pane.
+        diff.layout();
+        pane.render(true);
+        const element = host.querySelector<HTMLElement>(
+          `[data-note="${note.id}"]`,
+        );
+        element?.focus({ preventScroll: true });
+        // Scrolling Monaco's internal layers moves the zone only until its next paint.
+        const viewport = host.closest<HTMLElement>(".detail-pane");
+        if (viewport && element) {
+          const bounds = element.getBoundingClientRect();
+          viewport.scrollTop +=
+            bounds.top -
+            viewport.getBoundingClientRect().top +
+            (bounds.height - viewport.clientHeight) / 2;
+        } else element?.scrollIntoView({ block: "center" });
       },
     };
   } catch (error) {

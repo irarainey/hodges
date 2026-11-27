@@ -1037,9 +1037,27 @@
   color: var(--foreground);
   box-shadow: 0 1px 3px #0002;
 }
-.block-select {
-  font-size: 0.75rem;
-  padding: 0.2rem;
+.split-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.block-range {
+  padding: 0.25rem 0.65rem;
+  background: var(--accent);
+  color: var(--primary);
+  font-size: 0.72rem;
+}
+.block-preview {
+  grid-area: 2 / 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  pointer-events: none;
+  font: 13px / 20px monospace;
+}
+.block-preview pre {
+  align-self: start;
+  overflow: hidden;
+  padding-inline: 0.65rem;
 }
 .comparison-labels {
   display: grid;
@@ -1052,7 +1070,7 @@
   padding: 0.3rem 0.6rem;
 }
 .monaco-comparison {
-  height: clamp(12rem, 48vh, 32rem);
+  grid-area: 2 / 1;
   overflow: hidden;
   overflow-wrap: normal;
 }
