@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ArrowRight, Check, ExternalLink, FolderGit2 } from "@lucide/vue";
-import { parseRepository } from "@workspace/core/repositories";
+import { parseRepository, RepositoryError } from "@workspace/core/repositories";
 import { computed, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { Button } from "@/components/ui/button";
@@ -54,15 +54,16 @@ onMounted(() => {
 const existing = workspace.repositories.find(
   (url) => url === route.query.repository,
 );
-const service = ref<"github" | "azure">(
-  existing ? parseRepository(existing).provider : "github",
-);
 const url = ref(existing ?? "");
-const urlPlaceholder = computed(() =>
-  service.value === "github"
-    ? "https://github.com/owner/repository"
-    : "https://dev.azure.com/organisation/project/_git/repository",
-);
+const address = computed(() => {
+  try {
+    return { repo: parseRepository(url.value) };
+  } catch (cause) {
+    if (!(cause instanceof RepositoryError)) throw cause;
+    return { error: cause.message };
+  }
+});
+const service = computed(() => address.value.repo?.provider);
 const separateToken = ref(false);
 const token = ref("");
 const pending = ref(false);
@@ -71,26 +72,26 @@ const notice = ref("");
 const canReuse = computed(
   () => service.value === "github" && session.status?.mode === "github",
 );
-const needsToken = computed(() => !canReuse.value || separateToken.value);
-watch(service, () => {
-  url.value = "";
+const needsToken = computed(() => !!service.value && (!canReuse.value || separateToken.value));
+watch([service, needsToken], ([provider], [previous]) => {
   token.value = "";
-  separateToken.value = false;
+  if (provider !== previous) separateToken.value = false;
+}, { flush: "sync" });
+watch(url, () => {
   repositoryError.value = "";
   notice.value = "";
-});
-watch(needsToken, () => {
-  token.value = "";
-});
+}, { flush: "sync" });
 async function connect() {
   if (pending.value) return;
   repositoryError.value = "";
   notice.value = "";
+  const { repo, error } = address.value;
+  if (!repo) {
+    repositoryError.value = error;
+    return;
+  }
   pending.value = true;
   try {
-    const repo = parseRepository(url.value);
-    if (repo.provider !== service.value)
-      throw new Error("Choose the service that matches this repository URL.");
     const saved = await api.connectRepository(
       needsToken.value
         ? { url: repo.url, auth: "token", token: token.value }
@@ -150,37 +151,23 @@ async function connect() {
   <template v-else>
     <h1>Connect repositories</h1>
     <p class="page-intro">
-      Choose where to look for pull requests. Hodges checks read access before
-      saving a repository.
+      Enter the HTTPS URL of a GitHub or Azure DevOps repository. Hodges checks
+      read access before saving it.
     </p>
     <form @submit.prevent="connect">
       <fieldset class="form-card" :disabled="pending || session.busy">
         <legend class="sr-only">Repository access</legend>
-        <div class="choice-group">
-          <label class="choice choice-panel"
-            ><input
-              v-model="service"
-              type="radio"
-              name="source"
-              value="github"
-            >GitHub</label
-          >
-          <label class="choice choice-panel"
-            ><input
-              v-model="service"
-              type="radio"
-              name="source"
-              value="azure"
-            >Azure DevOps</label
-          >
-        </div>
+        <label for="repo-url"
+          >Repository URL
+          <Input id="repo-url" v-model.trim="url" type="url" required placeholder="https://" />
+        </label>
         <template v-if="canReuse">
           <aside v-if="!separateToken" class="guide">
             <strong>Using your GitHub sign-in</strong>
             <p>
-              Does the Hodges GitHub App already have access to this repository?
-              If so, enter its URL below. Otherwise, grant access on GitHub, then
-              return here. An organisation owner may need to approve access.
+              If the Hodges GitHub App doesn't have access to this repository,
+              grant access on GitHub before connecting. An organisation owner
+              may need to approve access.
             </p>
             <a
               v-if="session.status?.githubInstallationUrl"
@@ -199,16 +186,6 @@ async function connect() {
             repository token</label
           >
         </template>
-        <label for="repo-url"
-          >Repository URL
-          <Input
-            id="repo-url"
-            v-model.trim="url"
-            type="url"
-            required
-            :placeholder="urlPlaceholder"
-          />
-        </label>
         <label v-if="needsToken" for="repo-token"
           >{{
             service === "github"
