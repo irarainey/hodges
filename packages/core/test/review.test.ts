@@ -308,7 +308,7 @@ describe("drafting and review authority", () => {
     },
   );
   it.each(["short", "medium", "long"] as const)(
-    "scales only the overall %s PR review and caps the increase",
+    "scales %s PR and commit reviews with the same evidence and leaves file reviews unchanged",
     (length) => {
       const base = reviewBudget("whole PR", length);
       for (const [reviewed, reviewedChangedLines, scale] of [
@@ -328,13 +328,14 @@ describe("drafting and review authority", () => {
           },
           reviewedChangedLines,
         };
-        const budget = reviewBudget("whole PR", length, evidence);
-        expect(budget.summary.max).toBe(base.summary.max * scale);
-        expect(budget.maxOutputTokens).toBe(base.maxOutputTokens * scale);
-        for (const scope of ["commit", "file"] as const)
-          expect(reviewBudget(scope, length, evidence)).toEqual(
-            reviewBudget(scope, length),
-          );
+        for (const scope of ["whole PR", "commit"] as const) {
+          const budget = reviewBudget(scope, length, evidence);
+          expect(budget.summary.max).toBe(base.summary.max * scale);
+          expect(budget.maxOutputTokens).toBe(base.maxOutputTokens * scale);
+        }
+        expect(reviewBudget("file", length, evidence)).toEqual(
+          reviewBudget("file", length),
+        );
       }
     },
   );

@@ -130,7 +130,7 @@ export function reviewBudget(
   const overall = scope !== "file";
   const [baseWords, baseTokens] = (overall ? pullBudgets : fileBudgets)[length];
   let scale = 1;
-  if (scope === "whole PR" && evidence) {
+  if (overall && evidence) {
     const {
       coverage: { reviewed },
       reviewedChangedLines,
