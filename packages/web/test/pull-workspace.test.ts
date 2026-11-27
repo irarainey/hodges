@@ -122,6 +122,84 @@ it("does not let late open details replace a refreshed revision or trigger a mod
   expect(summarise).not.toHaveBeenCalled();
 });
 
+it.each([
+  [true, true],
+  [false, true],
+  [true, false],
+] as const)(
+  "recognises an outdated saved review on open (automatic reviews %s, re-review new head %s)",
+  async (auto, newHead) => {
+    const { controller, prefs, getDetails, summarise } = launch();
+    prefs.autoSummarise = auto;
+    prefs.autoReviewNewHead = newHead;
+    prefs.autoReviewCommits = false;
+    const outdatedHead = "a".repeat(40),
+      headCommit = "b".repeat(40);
+    const state = () => controller.pullReviews.value?.states.get(pr.number);
+    getDetails.mockResolvedValue({
+      ...data("new"),
+      headCommit,
+      cached: { files: [], outdatedHead, pull: { ...report, previous: true } },
+    });
+    const reviewing = deferred<PullReviewResult>();
+    summarise.mockReturnValueOnce(reviewing.promise);
+    await controller.open(pr);
+    expect(state()?.outdatedHead).toBe(outdatedHead);
+    if (!auto || !newHead) {
+      expect(summarise).not.toHaveBeenCalled();
+      expect(state()?.report?.previous).toBe(true);
+      void controller.pullReviews.value?.review(pr.number);
+    }
+    expect(summarise).toHaveBeenCalledTimes(1);
+    expect(summarise.mock.lastCall?.[6]).toMatchObject({
+      fresh: true,
+      snapshot: "snapshot-new",
+    });
+    expect(state()?.report).toBeUndefined();
+    reviewing.resolve({ ...report, revision: "new", headCommit });
+    await vi.waitFor(() => expect(state()?.report).toEqual(report));
+    expect(state()?.outdatedHead).toBeUndefined();
+    controller.close();
+    // A settings-only fallback is not evidence that the head changed.
+    getDetails.mockResolvedValue({
+      ...data("new"),
+      headCommit,
+      cached: { files: [], pull: { ...report, previous: true } },
+    });
+    await controller.open(pr);
+    expect(summarise).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("keeps the out-of-date notice when the saved report is unavailable and a manual retry fails or is cancelled", async () => {
+  const { controller, prefs, getDetails, summarise } = launch();
+  prefs.autoReviewNewHead = false;
+  const outdatedHead = "a".repeat(40);
+  getDetails.mockResolvedValue({
+    ...data("new"),
+    headCommit: "b".repeat(40),
+    cached: { files: [], outdatedHead },
+  });
+  await controller.open(pr);
+  expect(summarise).not.toHaveBeenCalled();
+  const reviews = controller.pullReviews.value;
+  assert.isDefined(reviews);
+  summarise.mockRejectedValueOnce(new Error("Review failed"));
+  await reviews.review(pr.number);
+  expect(reviews.states.get(pr.number)).toMatchObject({
+    outdatedHead,
+    error: "Review failed",
+  });
+  const pending = deferred<PullReviewResult>();
+  summarise.mockReturnValueOnce(pending.promise);
+  const retry = reviews.review(pr.number);
+  controller.cancelReview(pr.number);
+  pending.resolve(report);
+  await retry;
+  expect(reviews.states.get(pr.number)?.outdatedHead).toBe(outdatedHead);
+  expect(reviews.states.get(pr.number)?.report).toBeUndefined();
+});
+
 it("does not restore a stale commit pill when opening details races a new queue review", async () => {
   const { controller, getDetails, summarise, prefs } = launch();
   prefs.autoSummarise = false;

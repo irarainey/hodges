@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { expect, it, onTestFinished } from "vitest";
 import type { PullDetails } from "../src/pull-details";
 import { ReviewCache } from "../src/review-cache";
@@ -192,6 +193,7 @@ it("reopens completed assessments beyond the memory window without trusting chan
   expect(cache.restore(url, 1, changed).cached).toBeUndefined();
   const visible = cache.restoreDisplayed(url, 1, changed, "other-model").cached;
   expect(visible?.pull).toEqual({ ...report, previous: true });
+  expect(visible?.outdatedHead).toBe(sha);
   expect(visible?.files).toHaveLength(160);
   expect(visible?.commits).toBeUndefined();
   expect(cache.restoreDisplayed(url, 10, changed).cached).toBeUndefined();
@@ -215,6 +217,63 @@ it("reopens completed assessments beyond the memory window without trusting chan
   expect(
     cache.beginPull(url, 1, listed).reuseFile("0.ts", "hash:0.ts"),
   ).toBeUndefined();
+});
+
+it("recovers provable heads from pre-upgrade reviews without mistaking Azure's merge metadata for its reviewed iteration", () => {
+  const dir = mkdtempSync(join(tmpdir(), "hodges-head-upgrade-"));
+  const path = join(dir, "cache.sqlite");
+  let db = new SqliteStore(path);
+  onTestFinished(() => {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const old = "a".repeat(40),
+    current = "b".repeat(40);
+  const azure = "https://dev.azure.com/acme/project/_git/demo";
+  const store = db.scope("one");
+  store.set(azure, "review-head", "1", {
+    revision: { id: JSON.stringify([old, current]) },
+    pullGeneration: "generation",
+    fileGeneration: "files",
+  });
+  for (const [repo, number, generation] of [
+    [azure, 1, "generation"],
+    [azure, 2, "archived"],
+    [url, 1, "archived"],
+  ] as const) {
+    store.set(
+      repo,
+      "review-pull",
+      JSON.stringify([number, "profile", generation]),
+      {
+        stamp: JSON.stringify([
+          repo === url ? old : current,
+          null,
+          "main",
+          "Title",
+          "",
+        ]),
+        report,
+      },
+    );
+  }
+  db.close();
+  const legacy = new DatabaseSync(path);
+  legacy.exec("PRAGMA user_version=1");
+  legacy.close();
+  db = new SqliteStore(path);
+  const cache = new ReviewCache(db.scope("one"));
+  const open = (repo: string, number: number, headCommit?: string) =>
+    cache.restoreDisplayed(repo, number, {
+      ...details,
+      headCommit,
+      revision: headCommit,
+    }).cached;
+  expect(open(url, 1, current)?.outdatedHead).toBe(old);
+  expect(open(azure, 1, current)?.outdatedHead).toBe(old);
+  expect(open(azure, 2, current)?.outdatedHead).toBeUndefined();
+  expect(open(url, 1, old)?.outdatedHead).toBeUndefined();
+  expect(open(url, 1)?.outdatedHead).toBeUndefined();
 });
 
 it("retains repeated commit reviews across fresh runs and restarts only as audit entries", async () => {

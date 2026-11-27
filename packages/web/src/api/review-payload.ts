@@ -127,6 +127,9 @@ export function checkCachedReviews(cached: unknown) {
     cached !== undefined &&
     !(
       record(cached) &&
+      (cached.outdatedHead === undefined ||
+        (typeof cached.outdatedHead === "string" &&
+          /^[a-f0-9]{40}$/i.test(cached.outdatedHead))) &&
       (cached.pull === undefined || isReviewResult(cached.pull, "pull")) &&
       Array.isArray(cached.files) &&
       cached.files.every(cachedFile) &&

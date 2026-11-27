@@ -10,7 +10,7 @@ import ReviewProgress from "./ReviewProgress.vue";
 import RiskBreakdown from "./RiskBreakdown.vue";
 import RiskPill from "./RiskPill.vue";
 
-defineProps<{ file?: boolean; commit?: boolean; report?: ReviewReport; readOnly?: boolean; canReview?: boolean; busy?: boolean; waiting?: boolean; preparing?: boolean; reviewingPr?: boolean; count?: ReviewCount; unit?: "Files" | "Commits"; error?: string; cancelLabel?: string }>();
+defineProps<{ file?: boolean; commit?: boolean; report?: ReviewReport; outdatedHead?: string; headCommit?: string; readOnly?: boolean; canReview?: boolean; busy?: boolean; waiting?: boolean; preparing?: boolean; reviewingPr?: boolean; count?: ReviewCount; unit?: "Files" | "Commits"; error?: string; cancelLabel?: string }>();
 defineEmits<{ summarise: []; cancel: [] }>();
 const expanded = ref(true);
 </script>
@@ -32,8 +32,11 @@ const expanded = ref(true);
       </Button>
       <RiskPill v-if="report" class="ml-auto" :level="report.level" :qualifier="report.previous ? 'Previous review' : undefined" />
     </div>
+    <p v-if="outdatedHead && headCommit" class="muted text-sm" role="status">
+      Review out of date. Last reviewed <code>{{ outdatedHead.slice(0, 7) }}</code>; current head <code>{{ headCommit.slice(0, 7) }}</code>.
+    </p>
     <div v-if="report && expanded" class="report-body">
-      <small v-if="report.previous">Saved review; the changes or review settings may differ now.</small>
+      <small v-if="report.previous && !outdatedHead">Saved review; the changes or review settings may differ now.</small>
       <MarkdownText :text="report.summary" reflow />
       <details v-if="!report.findings && !(report.coverage?.excludedFiles && !report.coverage.listed)">
         <summary class="font-bold">Risk by area</summary>

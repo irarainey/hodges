@@ -176,6 +176,7 @@ it("uses the reviewed blob as context without putting it in the preview or reusi
   const patch = "@@ -1 +1 @@\n-const limit = 5;\n+const limit = 3;";
   let text = "const limit = 3;\n\nexport const allowed = n => n <= limit;\n";
   let denied = false;
+  let head = sha;
   const blob = () =>
     createHash("sha1")
       .update(`blob ${Buffer.byteLength(text)}\0${text}`)
@@ -187,24 +188,28 @@ it("uses the reviewed blob as context without putting it in the preview or reusi
       return Response.json({
         number: 7,
         title: "Limit",
-        head: { sha },
+        head: { sha: head },
         base: { sha: parent },
       });
     if (pathname.endsWith("/pulls/7/commits")) return Response.json([]);
     if (pathname.endsWith("/pulls/7/files"))
-      return Response.json([
-        { filename: path, status: "modified", patch, sha: blob() },
-        {
-          filename: "old.ts",
-          status: "removed",
-          patch: "@@ -1 +0,0 @@\n-export const old = 1;",
-          sha: parent,
-        },
-      ]);
-    if (pathname.endsWith(`/git/commits/${sha}`))
+      return Response.json(
+        head !== sha
+          ? []
+          : [
+              { filename: path, status: "modified", patch, sha: blob() },
+              {
+                filename: "old.ts",
+                status: "removed",
+                patch: "@@ -1 +0,0 @@\n-export const old = 1;",
+                sha: parent,
+              },
+            ],
+      );
+    if (pathname.endsWith(`/git/commits/${head}`))
       return denied
         ? new Response(null, { status: 403 })
-        : Response.json({ sha });
+        : Response.json({ sha: head });
     if (pathname.endsWith(`/git/blobs/${blob()}`)) {
       expect(new Headers(init?.headers).get("accept")).toBe(
         "application/vnd.github.raw+json",
@@ -247,6 +252,12 @@ it("uses the reviewed blob as context without putting it in the preview or reusi
   const restored = await client.getPullDetails(github, 7);
   expect(restored.cached?.files.map((file) => file.path)).toEqual(["old.ts"]);
   expect(restored.cached?.pull).toBeUndefined();
+  head = "c".repeat(40);
+  expect((await client.getPullDetails(github, 7)).cached).toEqual({
+    outdatedHead: sha,
+    files: [],
+  });
+  head = sha;
   expect((await review()).coverage?.contextualFiles).toBeUndefined();
   expect(summarisePull.mock.lastCall?.[1]).not.toHaveProperty(
     "postChangeFiles",

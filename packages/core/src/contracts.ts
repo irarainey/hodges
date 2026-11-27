@@ -188,6 +188,7 @@ export interface CommitAuditEntry {
 export interface ReviewedPullDetails extends PullDetails {
   snapshot?: string;
   cached?: {
+    outdatedHead?: string;
     pull?: PullReport;
     files: CachedFileReport[];
     commitHistory?: CommitAuditEntry[];

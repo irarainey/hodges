@@ -21,6 +21,7 @@ const session = useSession();
 const showing = ref(false);
 const tab = ref("general");
 const draftAuto = ref(false);
+const draftNewHead = ref(preferences.autoReviewNewHead);
 const draftCommits = ref(preferences.autoReviewCommits);
 const draftLimit = ref(preferences.concurrentReviews);
 const draftLength = ref(preferences.reviewLength);
@@ -32,15 +33,17 @@ const draftModel = ref("");
 const signedIn = computed(() => !!session.status && session.status.mode !== "signed-out");
 const modelChanged = computed(() => signedIn.value && draftModel.value.trim() !== (preferences.reviewModel ?? ""));
 const autoChanged = computed(() => draftAuto.value !== preferences.autoSummarise);
+const newHeadChanged = computed(() => draftNewHead.value !== preferences.autoReviewNewHead);
 const commitsChanged = computed(() => draftCommits.value !== preferences.autoReviewCommits);
 const limitChanged = computed(() => draftLimit.value !== preferences.concurrentReviews);
 const lengthChanged = computed(() => draftLength.value !== preferences.reviewLength);
-const hasChanges = computed(() => modelChanged.value || autoChanged.value || commitsChanged.value || limitChanged.value || lengthChanged.value || draftTheme.value !== props.theme);
+const hasChanges = computed(() => modelChanged.value || autoChanged.value || newHeadChanged.value || commitsChanged.value || limitChanged.value || lengthChanged.value || draftTheme.value !== props.theme);
 watch([() => preferences.githubConnection, () => session.status?.provider, () => session.status?.mode], () => {
   draftModel.value = preferences.reviewModel ?? "";
 });
 async function open(section: "general" | "model" | "accounts" = "general") {
   draftAuto.value = preferences.autoSummarise;
+  draftNewHead.value = preferences.autoReviewNewHead;
   draftCommits.value = preferences.autoReviewCommits;
   draftLimit.value = preferences.concurrentReviews;
   draftLength.value = preferences.reviewLength;
@@ -58,6 +61,7 @@ async function save() {
   if (saving.value) return;
   const changes = {
     ...(autoChanged.value && { autoSummarise: draftAuto.value }),
+    ...(newHeadChanged.value && { autoReviewNewHead: draftNewHead.value }),
     ...(commitsChanged.value && { autoReviewCommits: draftCommits.value }),
     ...(limitChanged.value && { concurrentReviews: draftLimit.value }),
     ...(lengthChanged.value && { reviewLength: draftLength.value }),
@@ -110,6 +114,11 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
           </label>
           <p id="summary-preference-help" class="muted">Review the PR and its changed files when you open it. File reviews can send unchanged text from the same file to your model provider. Turn this off to start reviews manually.</p>
           <p v-if="preferences.error" class="notice" role="alert">{{ preferences.error }}</p>
+          <label class="choice">
+            <input v-model="draftNewHead" type="checkbox" :disabled="!draftAuto" aria-describedby="new-head-preference-help">
+            Re-review when the PR head changes
+          </label>
+          <p id="new-head-preference-help" class="muted">When you open a reviewed PR, start a new review if its head commit has changed. Turn this off to mark the saved review as out of date instead.</p>
           <label class="choice">
             <input v-model="draftCommits" type="checkbox" aria-describedby="commit-preference-help">
             Review the head commit after a PR review

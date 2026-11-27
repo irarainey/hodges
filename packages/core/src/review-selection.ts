@@ -126,7 +126,12 @@ export async function openReviewedPull(
           error:
             "Cannot restore this commit review. Check Contents: Read-only access on GitHub.",
         }));
-      if (!cached.pull && !cached.files.length && !cached.commits?.length)
+      if (
+        !cached.outdatedHead &&
+        !cached.pull &&
+        !cached.files.length &&
+        !cached.commits?.length
+      )
         delete restored.cached;
     }
     signal.throwIfAborted();
