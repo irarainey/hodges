@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { FileReport, PullReport } from "./contracts";
+import { changedDiffLines } from "./diff-lines";
 import type { FileSummary, PullDetails } from "./pull-details";
 import { reviewMetadata } from "./pull-report";
 import { RepositoryError } from "./repositories";
@@ -9,6 +10,7 @@ import {
   type ReviewProfile,
   type RiskLevel,
   riskLevelsAscending,
+  scorecardAreas,
 } from "./risk";
 
 type Assessment = Pick<FileReport, "summary" | "scores" | "findings">;
@@ -35,6 +37,7 @@ export interface PullEvidence {
   commits: string[];
   partial: boolean;
   scope: "whole PR" | "commit";
+  reviewedChangedLines: number;
   profile: ReviewProfile;
   changes: (ChangeEvidence | DigestFinding)[];
   coverage: Coverage;
@@ -92,8 +95,11 @@ function digestRow(change: ChangeEvidence): DigestFinding {
       ...(change.partial && { partial: true }),
     };
   const { scores, summary, findings } = change.review;
-  const areas = Object.entries(scores).sort(
-    ([a, x], [b, y]) => (y.score ?? -1) - (x.score ?? -1) || compare(a, b),
+  const areas = scorecardAreas(scores).sort(
+    (x, y) =>
+      (y.score ?? -1) - (x.score ?? -1) ||
+      y.weight - x.weight ||
+      compare(x.key, y.key),
   );
   return {
     ...file,
@@ -102,10 +108,10 @@ function digestRow(change: ChangeEvidence): DigestFinding {
     summary: excerpt(summary, 200),
     // Routine edits need only their description. Keep serious consequences once,
     // preferring specific line comments over repeating the same score reason.
-    ...((areas[0][1].score === null || areas[0][1].score >= 2) && {
+    ...((areas[0].score === null || areas[0].score >= 2) && {
       findings: areas
-        .filter(([, { score }], index) => !index || (score ?? -1) >= 3)
-        .flatMap(([area, { score, reason }]) => {
+        .filter(({ score }, index) => !index || (score ?? -1) >= 3)
+        .flatMap(({ key: area, score, reason }) => {
           const notes = findings.filter((f) => f.area === area);
           return notes.length
             ? notes.map(({ kind, side, startLine, endLine, comment }) => ({
@@ -234,8 +240,16 @@ function pullEvidence(
     listTruncated: details.files.truncated,
     ...(metadata.partial && { metadataPartial: true }),
   };
+  const firstProfile = changes.length
+    ? fileReviewProfile(changes[0].path)
+    : undefined;
   const evidence: PullEvidence = {
     ...metadata,
+    reviewedChangedLines: changes.reduce(
+      (total, change) =>
+        total + ("patch" in change ? changedDiffLines(change.patch).length : 0),
+      0,
+    ),
     partial:
       metadata.partial ||
       coverage.listTruncated ||
@@ -243,11 +257,11 @@ function pullEvidence(
       coverage.partialDiffs > 0,
     scope,
     profile:
-      changes.length &&
+      firstProfile &&
       !coverage.listTruncated &&
-      changes.every(({ path }) => fileReviewProfile(path) === "document")
-        ? "document"
-        : "code",
+      changes.every(({ path }) => fileReviewProfile(path) === firstProfile)
+        ? firstProfile
+        : "mixed",
     coverage,
     changes: [],
   };

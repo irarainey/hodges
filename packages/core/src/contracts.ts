@@ -120,17 +120,26 @@ const pullBudgets = {
 export function reviewBudget(
   scope: "file" | PullEvidence["scope"],
   length: ReviewLength = defaultReviewLength,
+  evidence?: Pick<PullEvidence, "coverage" | "reviewedChangedLines">,
 ) {
   const overall = scope !== "file";
-  const [summary, maxOutputTokens] = (overall ? pullBudgets : fileBudgets)[
-    length
-  ];
+  const [baseWords, baseTokens] = (overall ? pullBudgets : fileBudgets)[length];
+  let scale = 1;
+  if (scope === "whole PR" && evidence) {
+    const {
+      coverage: { reviewed },
+      reviewedChangedLines,
+    } = evidence;
+    if (reviewed >= 25 || reviewedChangedLines >= 600) scale = 2;
+    else if (reviewed >= 8 || reviewedChangedLines >= 150) scale = 1.5;
+  }
+  const words = baseWords * scale;
   return {
     scope,
     length,
-    summary: { max: summary, chars: summary * 12 },
+    summary: { max: words, chars: words * 12 },
     reasonChars: overall ? 160 : maxFindingChars,
-    maxOutputTokens,
+    maxOutputTokens: baseTokens * scale,
   };
 }
 export type ReviewBudget = ReturnType<typeof reviewBudget>;

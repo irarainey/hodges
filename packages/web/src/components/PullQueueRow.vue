@@ -1,19 +1,19 @@
 <script setup lang="ts">
 import { ArrowDown, ArrowUp, GitMerge, GitPullRequest, Play, RefreshCw, X } from "@lucide/vue";
 import type { PullSummary } from "@workspace/core/repositories";
-import { riskQualifier } from "@workspace/core/risk";
+import { queueRiskQualifier } from "@workspace/core/risk";
 import { computed } from "vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { FileActivity } from "../review/file-reviews";
-import type { PullReviewState } from "../review/pull-reviews";
+import type { PullReviewState, ReviewCount } from "../review/pull-reviews";
 import ReviewProgress from "./ReviewProgress.vue";
 import RiskPill from "./RiskPill.vue";
 
-const props = defineProps<{ pr: PullSummary; selected: boolean; state?: PullReviewState; fileActivity?: FileActivity; remainingCommits?: number; change?: string; refreshing: boolean; refreshDisabled: boolean }>();
+const props = defineProps<{ pr: PullSummary; selected: boolean; state?: PullReviewState; fileActivity?: FileActivity; commitCount?: ReviewCount; remainingCommits?: number; change?: string; refreshing: boolean; refreshDisabled: boolean }>();
 const emit = defineEmits<{ open: []; refresh: []; review: []; cancel: [] }>();
-const activity = computed(() => props.state?.phase ?? (props.remainingCommits ? "commits" : props.fileActivity?.phase));
-const qualifier = computed(() => props.state?.report ? riskQualifier(props.state.report, "queue") : props.pr.reviewQualifier);
+const activity = computed(() => props.state?.phase ?? (props.commitCount ? "commits" : props.fileActivity?.phase));
+const qualifier = computed(() => props.state?.report ? queueRiskQualifier(props.state.report) : props.pr.reviewQualifier);
 const cancellable = computed(() => !!props.state?.phase || !!props.remainingCommits);
 const action = computed(() => props.remainingCommits ? "Cancel commit reviews" : props.state?.phase ? "Cancel review" : props.state?.error ? "Retry review" : props.state?.level ? "Review again" : "Review PR");
 const actionLabel = computed(() => `${action.value}${action.value === "Review PR" ? "" : " — PR"} #${props.pr.number}`);
@@ -54,7 +54,8 @@ const branchLabel = computed(() => {
       </div>
       <div class="queue-review-status" :id="`queue-status-${pr.number}`">
         <Badge v-if="change" variant="secondary">{{ change }}</Badge>
-        <ReviewProgress v-if="activity" :queued="activity === 'queued'" :preparing="activity === 'files'" :file-count="state?.fileCount" :label="activity === 'commits' ? `Commits left: ${remainingCommits}` : !state?.phase ? fileActivity?.label : undefined" />
+        <ReviewProgress v-if="activity === 'commits'" unit="Commits" :count="commitCount" />
+        <ReviewProgress v-else-if="activity" :queued="activity === 'queued'" :preparing="activity === 'files'" :reviewing-pr="state?.phase === 'running'" :count="state?.fileCount" :label="!state?.phase ? fileActivity?.label : undefined" />
         <RiskPill v-if="state?.level" :level="state.level" :qualifier="qualifier" />
         <Badge v-else-if="!activity" variant="outline">Not reviewed</Badge>
       </div>

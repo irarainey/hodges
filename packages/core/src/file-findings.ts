@@ -1,4 +1,12 @@
-import type { documentAreaLabels, RiskScores, riskAreaLabels } from "./risk";
+import {
+  type FileReviewProfile,
+  type FileRiskArea,
+  type RiskScores,
+  scorecardProfile,
+  scorecards,
+} from "./risk";
+
+type FileAreas = (typeof scorecards)[FileReviewProfile];
 
 export const findingKindLabels = {
   failure: "Task failure",
@@ -11,7 +19,7 @@ export const findingKindLabels = {
 } as const;
 
 export interface FileFinding {
-  area: keyof typeof riskAreaLabels | keyof typeof documentAreaLabels;
+  area: FileRiskArea;
   kind: keyof typeof findingKindLabels;
   side: "before" | "after";
   startLine: number;
@@ -23,7 +31,7 @@ export const maxFindingChars = 96;
 
 function hasFindingShape(
   value: unknown,
-  areas: RiskScores | typeof riskAreaLabels | typeof documentAreaLabels,
+  areas: FileAreas,
 ): value is FileFinding {
   if (!value || typeof value !== "object" || Object.keys(value).length !== 6)
     return false;
@@ -57,8 +65,10 @@ export function isFileFinding(
   value: unknown,
   scores: RiskScores,
 ): value is FileFinding {
+  const profile = scorecardProfile(scores);
   return (
-    hasFindingShape(value, scores) &&
+    profile !== "mixed" &&
+    hasFindingShape(value, scorecards[profile]) &&
     Object.entries(scores).some(
       ([key, { score }]) => key === value.area && (score === 3 || score === 4),
     )
@@ -67,10 +77,7 @@ export function isFileFinding(
 
 // The model copies the signed line label from the patch instead of emitting
 // three coordinate fields (often identical start/end lines).
-export function readFinding(
-  value: unknown,
-  areas: typeof riskAreaLabels | typeof documentAreaLabels,
-) {
+export function readFinding(value: unknown, areas: FileAreas) {
   if (
     !value ||
     typeof value !== "object" ||

@@ -96,7 +96,6 @@ it("loads only the selected file's bounded patch and checks it again before call
   const fileReport = {
     level: "ok",
     scores: {
-      accuracy: unchanged,
       safety: unchanged,
       completeness: unchanged,
       clarity: unchanged,

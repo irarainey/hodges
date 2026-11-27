@@ -125,7 +125,7 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
           <select id="review-length" v-model="draftLength" class="select-control" aria-describedby="review-length-help">
             <option v-for="length in reviewLengths" :key="length" :value="length">{{ length[0].toUpperCase() + length.slice(1) }}</option>
           </select>
-          <p id="review-length-help" class="muted">Up to {{ totalWords("file") }} words for a file review or {{ totalWords("whole PR") }} for a PR or commit review. Simple changes can be shorter. Scorecards and line notes are separate.</p>
+          <p id="review-length-help" class="muted">Up to {{ totalWords("file") }} words for a file review or {{ totalWords("whole PR") }} for a commit or small PR. Larger PRs allow up to twice the small-PR limit, depending on reviewed files and changed lines. Scorecards and line notes are separate.</p>
           <p v-if="preferences.lengthError" class="notice" role="alert">{{ preferences.lengthError }}</p>
           <label for="review-limit">Concurrent reviews</label>
           <select id="review-limit" v-model="draftLimit" class="select-control" aria-describedby="review-limit-help">

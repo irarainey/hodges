@@ -1,5 +1,7 @@
 import { expect, it, vi } from "vitest";
+import { reviewBudget } from "../src/contracts";
 import type { PullDetails } from "../src/pull-details";
+import { parsePullReport, ReviewFormatError } from "../src/pull-report";
 import {
   type ChangeEvidence,
   maxPullEvidenceBytes,
@@ -14,7 +16,7 @@ const review = {
   level: "risky",
   scores: {
     ...fixtureScores(null),
-    architecture: { score: 3, reason: "The return type changed." },
+    correctness: { score: 3, reason: "The return type changed." },
   },
 } as const;
 const details: PullDetails = {
@@ -72,7 +74,7 @@ it("provides available raw patches and original assessments when the entire payl
   );
   expect(evidence).toMatchObject({
     scope: "whole PR",
-    profile: "code",
+    profile: "mixed",
     partial: true,
     description: details.description,
     commits: ["Use record IDs"],
@@ -115,6 +117,29 @@ it("switches from raw patches to a digest at the exact size of the serialized UT
   const over = await synthesise([row, missing]);
   expect(over.coverage.digest).toMatchObject({ omittedFileDetails: 0 });
   expect(over.changes[0]).not.toHaveProperty("patch");
+});
+
+it("sizes the overall narrative from reviewed changes before digest sampling, not from unavailable files", async () => {
+  const unavailable = Array.from({ length: 600 }, (_, i) => ({
+    ...missing,
+    path: `image-${i}.png`,
+  }));
+  const tiny = await synthesise([writer, ...unavailable]);
+  const expanded = await synthesise([
+    {
+      ...writer,
+      patch: `@@ -1,76 +1,76 @@\n context\n${"-before\n".repeat(75)}${"+after\n".repeat(75)}`,
+    },
+    ...unavailable,
+  ]);
+  expect(expanded.coverage.digest?.omittedFileDetails).toBeGreaterThan(0);
+  expect(expanded.reviewedChangedLines).toBe(150);
+  const summary = `${Array(75).fill("changed").join(" ")}\n\n${Array(75).fill("details").join(" ")}`;
+  const response = JSON.stringify({ scores: review.scores, summary });
+  const parse = (evidence: PullEvidence) =>
+    parsePullReport(response, reviewBudget("whole PR", "short", evidence));
+  expect(() => parse(tiny)).toThrow(ReviewFormatError);
+  expect(parse(expanded).summary).toBe(summary);
 });
 
 it("ranks findings across all files, interleaves directories and areas on ties, and counts every omission", async () => {
@@ -189,7 +214,7 @@ it("ranks findings across all files, interleaves directories and areas on ties, 
         startLine: 8,
         endLine: 8,
       },
-      { area: "architecture", score: 3, reason: "The return type changed." },
+      { area: "correctness", score: 3, reason: "The return type changed." },
     ],
   });
   expect(evidence.changes).toEqual(
@@ -260,7 +285,7 @@ it("bounds escaped JSON even for oversized metadata, fields and paths with ident
       summary: text,
       scores: {
         ...review.scores,
-        architecture: { score: 4 as const, reason: text },
+        correctness: { score: 4 as const, reason: text },
       },
     },
   }));
@@ -300,11 +325,10 @@ it("selects the profile before sampling, including unavailable files and an inco
     review: {
       ...writer.review,
       scores: {
-        accuracy: {
+        completeness: {
           score: 3 as const,
-          reason: "The guide names a retired command.",
+          reason: "The guide sends readers to a setup step it removes.",
         },
-        completeness: { score: null, reason: "No setup steps shown." },
         clarity: { score: 0 as const, reason: "Clear instructions." },
         safety: { score: 0 as const, reason: "Read-only command." },
       },
@@ -315,7 +339,7 @@ it("selects the profile before sampling, including unavailable files and an inco
   expect(evidence.profile).toBe("document");
   expect(evidence.changes[0]).toMatchObject({
     severity: "risky",
-    findings: [{ area: "accuracy", score: 3 }],
+    findings: [{ area: "completeness", score: 3 }],
   });
   const missingDocs = Array.from({ length: 1000 }, (_, i) => ({
     ...missing,
@@ -327,7 +351,7 @@ it("selects the profile before sampling, including unavailable files and an inco
     { ...missing, path: "docs/zzz.ts" },
   ]);
   expect(mixed.changes.map((row) => row.path)).not.toContain("docs/zzz.ts");
-  expect(mixed.profile).toBe("code");
+  expect(mixed.profile).toBe("mixed");
   expect(
     (
       await synthesise(docs, {
@@ -335,9 +359,33 @@ it("selects the profile before sampling, including unavailable files and an inco
         files: { items: [], truncated: true },
       })
     ).profile,
-  ).toBe("code");
-  expect((await synthesise([])).profile).toBe("code");
+  ).toBe("mixed");
+  expect((await synthesise([])).profile).toBe("mixed");
 });
+
+it.each(["commit", "whole PR"] as const)(
+  "uses the configuration rubric for a settings-only %s, and the combined rubric when guidance accompanies it",
+  async (scope) => {
+    const settings = { ...missing, path: "deploy.yml" };
+    const guide = { ...missing, path: ".dockerignore" };
+    for (const [changes, expected] of [
+      [[settings], "configuration"],
+      [[settings, guide], "mixed"],
+    ] as const) {
+      const assess = vi.fn(async (_: PullEvidence) => review);
+      await synthesisePull(
+        details,
+        [...changes],
+        assess,
+        new AbortController().signal,
+        scope,
+      );
+      expect(assess).toHaveBeenCalledWith(
+        expect.objectContaining({ scope, profile: expected }),
+      );
+    }
+  },
+);
 
 it("does not publish an OK rating when only unscored findings or unavailable diffs were supplied", async () => {
   const unscored = {

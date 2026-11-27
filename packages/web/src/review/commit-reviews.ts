@@ -3,7 +3,7 @@ import type {
   PullReport,
   ReviewLength,
 } from "@workspace/core/contracts";
-import { shallowReactive } from "vue";
+import { computed, shallowReactive, shallowRef } from "vue";
 import { queueSummary } from "../api/summary-queue";
 
 interface CommitReviewState {
@@ -22,6 +22,17 @@ export function createCommitReviews(
   generated: (report: PullReport) => void,
 ) {
   const states = shallowReactive(new Map<string, CommitReviewState>());
+  const listed = shallowRef<readonly string[]>([]);
+  const count = computed(() => {
+    let active = false;
+    let checked = 0;
+    for (const id of listed.value) {
+      const state = states.get(id);
+      if (state?.phase) active = true;
+      else if (state?.report || state?.error) checked++;
+    }
+    return active ? { checked, total: listed.value.length } : undefined;
+  });
   const jobs = new Map<string, AbortController>();
   const automatic = shallowReactive(new Set<string>());
   async function review(commit: string, auto = false) {
@@ -77,8 +88,8 @@ export function createCommitReviews(
   function dispose() {
     for (const commit of jobs.keys()) cancel(commit);
   }
-  function reviewMissing(commits: readonly string[]) {
-    for (const commit of commits)
+  function reviewMissing() {
+    for (const commit of listed.value)
       if (!states.has(commit)) void review(commit, true);
   }
   function cancelAutomatic() {
@@ -86,6 +97,12 @@ export function createCommitReviews(
   }
   return {
     states,
+    setListed(ids: readonly string[]) {
+      listed.value = ids;
+    },
+    get count() {
+      return count.value;
+    },
     review,
     cancel,
     dispose,

@@ -151,7 +151,6 @@ it("restores reviews for this session and head and reuses only verified files on
     level: "ok",
     summary: "Updated the guide.\n\nThe heading now names the action.",
     scores: {
-      accuracy: unknown,
       safety: unknown,
       completeness: unknown,
       clarity: { score: 0, reason: "The heading is readable." },
@@ -366,7 +365,7 @@ it("does not publish a combined review after a file failure and reuses finished 
       "Changed an interface.\n\nCallers now get an ID instead of the object.",
     scores: {
       ...fixtureScores(null),
-      architecture: {
+      correctness: {
         score: 3,
         reason: "A caller uses the changed interface.",
       },

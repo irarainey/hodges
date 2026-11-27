@@ -1,35 +1,60 @@
 import type { ReviewReport } from "./contracts";
 
-export const riskAreaLabels = {
-  architecture: "Architecture",
-  security: "Security",
-  maintainability: "Maintainability",
-  performance: "Performance",
-  complexity: "Complexity",
-  correctness: "Correctness and reliability",
+export const scorecards = {
+  code: {
+    correctness: { label: "Correctness and reliability", weight: 40 },
+    security: { label: "Security", weight: 25 },
+    maintainability: { label: "Design and maintainability", weight: 20 },
+    performance: { label: "Performance and resources", weight: 15 },
+  },
+  document: {
+    safety: { label: "Safety of guidance", weight: 40 },
+    completeness: { label: "Completeness and consistency", weight: 35 },
+    clarity: { label: "Clarity", weight: 25 },
+  },
+  configuration: {
+    validity: { label: "Validity and effective settings", weight: 30 },
+    exposure: { label: "Access and exposure", weight: 30 },
+    compatibility: { label: "Consumer compatibility", weight: 25 },
+    operations: { label: "Rollout and recovery", weight: 15 },
+  },
+  mixed: {
+    outcome: { label: "End-to-end behaviour", weight: 35 },
+    alignment: { label: "Agreement across files", weight: 25 },
+    protection: { label: "Safety and access", weight: 25 },
+    recovery: { label: "Rollout and recovery", weight: 15 },
+  },
 } as const;
-export type RiskArea = keyof typeof riskAreaLabels;
-export const documentAreaLabels = {
-  accuracy: "Accuracy",
-  clarity: "Clarity",
-  completeness: "Completeness",
-  safety: "Safety of guidance",
-} as const;
-export type ReviewProfile = "code" | "document";
+type Cards = typeof scorecards;
+export type ReviewProfile = keyof Cards;
+export type FileReviewProfile = Exclude<ReviewProfile, "mixed">;
+export type FileRiskArea = {
+  [P in FileReviewProfile]: keyof Cards[P];
+}[FileReviewProfile];
 
-export function fileReviewProfile(path: string): ReviewProfile {
-  const name = path.split(/[\\/]/u).at(-1) ?? path;
+export function fileReviewProfile(path: string): FileReviewProfile {
+  const normalized = path.toLowerCase().replaceAll("\\", "/");
+  const name = normalized.split("/").at(-1) ?? normalized;
+  if (name === "cmakelists.txt") return "code";
   if (
-    /^(?:cmakelists|requirements(?:[-.][\w.-]+)?|constraints(?:[-.][\w.-]+)?|robots)\.txt$/iu.test(
+    /^(?:requirements(?:[-.][\w.-]+)?|constraints(?:[-.][\w.-]+)?|robots)\.txt$/u.test(
       name,
     ) ||
-    /(?:^|\/)(?:requirements|constraints)\/[^/]+\.txt$/iu.test(path)
+    /(?:^|\/)(?:requirements|constraints)\/[^/]+\.txt$/u.test(normalized) ||
+    /\.(?:json[5c]?|ya?ml|toml|ini|cfg|conf|config|properties|xml|plist|lock|hcl|tf|tfvars|env|csproj|fsproj|vbproj)$/u.test(
+      name,
+    ) ||
+    /^(?:\.env(?:\..+)?|\.editorconfig|\.gitattributes|\.gitmodules|\.gitconfig|\.npmrc|\.yarnrc|\.nvmrc|\.tool-versions|\.babelrc|\.eslintrc|\.prettierrc|go\.mod|go\.sum)$/u.test(
+      name,
+    )
   )
-    return "code";
-  return /\.(?:md|markdown|mdown|mkd|rst|adoc|asciidoc|txt|text)$/iu.test(
+    return "configuration";
+  return /\.(?:md|markdown|mdown|mkd|rst|adoc|asciidoc|txt|text)$/u.test(
     name,
   ) ||
-    /^(?:readme|changelog|changes|contributing|license|licence|copying|notice|authors|news|install|security|code_of_conduct)$/iu.test(
+    /^\.[\w.-]*ignore$/u.test(name) ||
+    name.endsWith(".dockerignore") ||
+    /^(?:readme|changelog|changes|contributing|license|licence|copying|notice|authors|news|install|security|code_of_conduct)$/u.test(
       name,
     )
     ? "document"
@@ -46,24 +71,42 @@ const levels = {
 export type RiskScore = keyof typeof levels;
 export type RiskLevel = (typeof levels)[RiskScore];
 export const riskLevelsAscending: readonly RiskLevel[] = Object.values(levels);
+export function highestReviewLevel(
+  levels: readonly (ReviewReport["level"] | undefined)[],
+) {
+  return (
+    [...riskLevelsAscending]
+      .reverse()
+      .find((level) => levels.includes(level)) ??
+    (levels.includes("unrated") ? "unrated" : undefined)
+  );
+}
+
 type AreaScore = { score: RiskScore | null; reason: string };
-export type CodeScores = Record<RiskArea, AreaScore>;
-export type RiskScores =
-  | CodeScores
-  | Record<keyof typeof documentAreaLabels, AreaScore>;
+type ScoresByProfile = {
+  [P in ReviewProfile]: Record<keyof Cards[P], AreaScore>;
+};
+export type CodeScores = ScoresByProfile["code"];
+export type RiskScores = ScoresByProfile[ReviewProfile];
+
+function profileFromKeys(card: Record<string, unknown>): ReviewProfile {
+  if ("correctness" in card) return "code";
+  if ("clarity" in card) return "document";
+  if ("validity" in card) return "configuration";
+  return "mixed";
+}
+
+export function scorecardProfile(scores: RiskScores): ReviewProfile {
+  return profileFromKeys(scores);
+}
 
 export function isRiskScores(
   value: unknown,
   profile?: ReviewProfile,
 ): value is RiskScores {
-  const labels =
-    profile === "document" ||
-    (!profile && isRecord(value) && "accuracy" in value)
-      ? documentAreaLabels
-      : riskAreaLabels;
-  const riskAreas = Object.keys(labels);
-  if (!isRecord(value) || Object.keys(value).length !== riskAreas.length)
-    return false;
+  if (!isRecord(value)) return false;
+  const riskAreas = Object.keys(scorecards[profile ?? profileFromKeys(value)]);
+  if (Object.keys(value).length !== riskAreas.length) return false;
   return riskAreas.every((area) => {
     const item = value[area];
     if (!isRecord(item) || Object.keys(item).length !== 2) return false;
@@ -84,20 +127,24 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function overallRisk(scores: RiskScores): RiskLevel | "unrated" {
-  let highest: RiskScore | null = null;
-  for (const { score } of Object.values<AreaScore>(scores)) {
-    if (score !== null && (highest === null || score > highest))
-      highest = score;
+  let highest: RiskScore = 0;
+  let weighted = 0;
+  let assessedWeight = 0;
+  for (const { score, weight } of scorecardAreas(scores)) {
+    if (score === null) continue;
+    if (score > highest) highest = score;
+    assessedWeight += weight;
+    weighted += score * weight;
   }
-
-  return highest === null ? "unrated" : levels[highest];
+  if (!assessedWeight) return "unrated";
+  if (highest === 0 || highest >= 3) return levels[highest];
+  return riskLevelsAscending[
+    Math.max(1, Math.round(weighted / assessedWeight))
+  ];
 }
 
 // Keep the badge compact; the report gives the full breakdown of evidence gaps.
-export function riskQualifier(
-  { scores, coverage, partialDiff }: ReviewReport,
-  view: "detail" | "queue" = "detail",
-) {
+export function queueRiskQualifier({ coverage, partialDiff }: ReviewReport) {
   if (partialDiff) return "Partial diff";
   if (coverage) {
     if (coverage.failedReviews)
@@ -109,27 +156,15 @@ export function riskQualifier(
     if (coverage.partialDiffs > 0)
       return `${coverage.partialDiffs} partial ${coverage.partialDiffs === 1 ? "diff" : "diffs"}`;
   }
-  if (view === "detail") {
-    const areas = Object.values<AreaScore>(scores);
-    const scored = areas.filter(({ score }) => score !== null).length;
-    if (scored > 0 && scored < areas.length)
-      return `${scored} of ${areas.length} areas scored`;
-    if (coverage?.metadataPartial) return "Partial PR text or history";
-  }
 }
 
 export function scorecardAreas(scores: RiskScores) {
-  function entries<K extends string>(
-    labels: Record<K, string>,
-    card: Record<K, AreaScore>,
-  ) {
-    return (Object.keys(labels) as K[]).map((key) => ({
+  const card: Record<string, AreaScore> = scores;
+  return Object.entries(scorecards[scorecardProfile(scores)]).map(
+    ([key, area]) => ({
       key,
-      label: labels[key],
+      ...area,
       ...card[key],
-    }));
-  }
-  return "accuracy" in scores
-    ? entries(documentAreaLabels, scores)
-    : entries(riskAreaLabels, scores);
+    }),
+  );
 }

@@ -60,6 +60,7 @@ it("rejects context, wrong sides, gaps between hunks, truncated tails and invali
     { kind: "awareness" },
     { area: "clarity" },
     { area: "architecture" },
+    { area: "maintainability" },
     { comment: "   " },
     { comment: "two\nlines" },
     { comment: "x".repeat(97) },
@@ -93,7 +94,7 @@ it("expands explicitly OK areas without generating filler, but never treats a mi
     );
   expect(read(card)).toMatchObject({
     level: "ok",
-    scores: { architecture: { score: 0 } },
+    scores: { maintainability: { score: 0 } },
     findings: [],
   });
   expect(read(0)).toEqual(read(card));
@@ -105,7 +106,7 @@ it("expands explicitly OK areas without generating filler, but never treats a mi
   expect(() =>
     read({
       ...card,
-      architecture: { score: 3, reason: "Callers need to update imports." },
+      maintainability: { score: 3, reason: "Callers need to update imports." },
     }),
   ).toThrow(ReviewFormatError);
   expect(() =>

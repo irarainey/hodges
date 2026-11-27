@@ -24,6 +24,11 @@ const parse = (value: unknown) =>
   );
 
 describe("offline independent batch candidate", () => {
+  it("does not apply a single rubric to a batch of different content types", () => {
+    expect(() =>
+      batchEvidence([changes[0], { ...changes[1], path: "config.ini" }]),
+    ).toThrow("one file review profile");
+  });
   it("rejects non-loopback providers before starting the SDK", async () => {
     const service = new BatchExperiment(process.cwd());
     await expect(

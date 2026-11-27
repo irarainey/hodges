@@ -498,8 +498,7 @@
 .guide svg,
 .metadata svg,
 .crumb svg,
-.saved-list svg,
-.commit-row > svg {
+.saved-list svg {
   display: inline-block;
   width: 0.95rem;
   height: 0.95rem;
@@ -535,29 +534,15 @@
 }
 .saved-list li {
   justify-content: space-between;
-}
-.saved-list li,
-.commit-list > li {
   padding: 0.65rem 0;
   border-bottom: 1px solid var(--border);
   overflow-wrap: anywhere;
-}
-.saved-list li,
-.commit-row {
   display: flex;
   align-items: baseline;
   gap: 0.6rem;
 }
-.commit-row > button {
-  margin-inline-start: auto;
-}
 .saved-list svg {
   align-self: center;
-  color: var(--muted-foreground);
-}
-.commit-row > svg {
-  align-self: flex-start;
-  margin-top: 0.25rem;
   color: var(--muted-foreground);
 }
 .settings-heading > svg {
@@ -863,7 +848,17 @@
   border-radius: 0.8rem;
 }
 .review-tabs {
+  container-type: inline-size;
   margin-top: 1rem;
+}
+@container (max-width: 40rem) {
+  .section-tabs [role="tab"] {
+    flex-wrap: wrap;
+  }
+  .section-tabs .tab-risk {
+    flex-basis: 100%;
+    justify-content: center;
+  }
 }
 .section-body {
   min-width: 0;
@@ -934,17 +929,11 @@
   color: var(--primary);
   font-size: 0.75rem;
 }
-.commit-list .markdown-text {
-  min-width: 0;
-}
 .hodges-report {
   border: 1px solid var(--border);
   border-radius: 0.6rem;
   background: var(--panel);
   padding: 0.55rem 0.75rem;
-}
-.commit-list .hodges-report {
-  margin-top: 0.5rem;
 }
 .report-bar {
   flex-wrap: wrap;
@@ -971,12 +960,12 @@
   font-size: 0.8125rem;
   overflow-wrap: anywhere;
 }
-.file-list {
+.change-list {
   border: 1px solid var(--border);
   border-radius: 0.5rem;
   overflow: clip;
 }
-.file-list > li + li {
+.change-list > li + li {
   border-top: 1px solid var(--border);
 }
 .file-list > .file-open {
@@ -989,7 +978,7 @@
     transition: transform 220ms ease-out;
   }
 }
-.file-toggle {
+.change-toggle {
   width: 100%;
   display: flex;
   align-items: center;
@@ -997,23 +986,23 @@
   padding: 0.55rem 0.7rem;
   text-align: left;
 }
-.file-toggle [data-change] {
+.change-toggle [data-change] {
   min-inline-size: 4.75rem;
 }
-.file-toggle:hover,
-.file-toggle[aria-expanded="true"] {
+.change-toggle:hover,
+.change-toggle[aria-expanded="true"] {
   background: var(--panel);
 }
-.file-toggle:focus-visible {
+.change-toggle:focus-visible {
   outline-offset: -2px;
 }
-.file-toggle svg {
+.change-toggle svg {
   width: 1rem;
   height: 1rem;
   flex: none;
   color: var(--muted-foreground);
 }
-.file-toggle[aria-expanded="true"] .disclosure-chevron {
+.change-toggle[aria-expanded="true"] .disclosure-chevron {
   transform: rotate(90deg);
 }
 .file-path {
@@ -1136,15 +1125,6 @@
   color: var(--primary);
 }
 @media (max-width: 760px) {
-  .commit-row {
-    display: grid;
-    grid-template-columns: auto auto minmax(0, 1fr);
-  }
-  .commit-row > button {
-    grid-column: 3;
-    justify-self: start;
-    margin-inline-start: 0;
-  }
   .workspace[data-queue="open"] .detail-panel,
   .workspace[data-queue="closed"] .queue-panel {
     display: none;

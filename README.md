@@ -49,19 +49,27 @@ The queue isn't filtered by assigned reviewer or sorted by risk. It shows each P
 
 **Before opening your first PR:** Automatic reviews are on by default. When a review is needed, opening a PR sends file changes (including document text), file paths, the PR title and description, and commit messages to your model provider. To browse without sending that material, turn off **Automatically review PRs and files** in **Preferences → General** first. In manual mode, **Review file** sends just that file's diff and path information; **Review PR** reviews the PR as a whole.
 
-Open a PR to read its description in **Overview**, inspect diffs in **Files** or see its **Commits**. A PR review starts with the changed text files, even if you stay on Overview. File ratings appear as they're ready. Each **Hodges says…** report gives you two plain-language paragraphs: what changes for a user, reader or caller, followed by a concrete example from the available evidence. The PR report connects the individual changes and shows where its evidence is incomplete.
+Open a PR to see its overall review above the description in **Overview**, inspect diffs in **Files** or see its **Commits**. The Overview tab shows the overall PR rating; Files and Commits show the highest risk among their reviewed items. A PR review starts with the changed text files, even if you stay on Overview. File ratings appear as they're ready. Each **Hodges says…** report gives you two plain-language paragraphs: what changes for a user, reader or caller, followed by a concrete example from the available evidence. The PR report connects the individual changes and shows where its evidence is incomplete.
 
-By default, Hodges reviews the changed files first, produces the overall PR report, then reviews individual commits. Each commit report appears in **Commits** and does not change PR or file ratings. To skip the last step, turn off **Preferences → General → Review commits after a PR review**. You can still select **Review commit** beside any SHA. On private GitHub repositories, commit reviews require **Contents: Read-only**.
+By default, Hodges reviews the changed files first, produces the overall PR report, then reviews individual commits. While commits are being reviewed, the **Commits** tab shows how many have been checked. Each row shows the commit subject and review status or risk rating. Expand it to read the review above the full commit message. Commit ratings do not change PR or file ratings. To skip automatic commit reviews, turn off **Preferences → General → Review commits after a PR review**. You can still expand a commit and select **Review commit**. On private GitHub repositories, commit reviews require **Contents: Read-only**.
 
-Code and configuration reviews score **architecture, security, maintainability, performance, complexity, and correctness and reliability**. Prose such as Markdown, plain text and READMEs uses four different areas: **accuracy, clarity, completeness, and safety of guidance**. A wrong command in a guide matters because a reader might follow it, not because the document executes it. Machine-read text such as dependency lists and build instructions still gets a code review.
+Hodges chooses the questions it asks by the kind of file. A command in a guide matters because someone may follow it; the same command in a workflow matters because a particular trigger can run it.
 
-A PR known to contain only documents uses the document scorecard. A mixed or incomplete file list uses the code scorecard for the combined impact, not an average of file ratings. Large PRs still get individual file reviews. The overall review gets a bounded digest that prioritises serious findings, reports coverage and says when individual details were omitted. Use **Files** for the underlying reports, sorted most serious first.
+| Content                                                                                    | What the review explains                                                                                  | Areas and weights                                                                                                   |
+| ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Code (`.py`, `.ts`, `.js`, `.cpp`, `.h`, `.vue`, `.tsx`, build scripts)                    | Follow an input, call or state change to the result a caller sees.                                        | Correctness and reliability 40%, security 25%, design and maintainability 20%, performance and resources 15%.       |
+| Documents (`.md`, `.txt`, README, `.gitignore`, `.dockerignore`)                           | Follow the reader's task or explain which files an ignore rule includes or excludes.                      | Safety of guidance 40%, completeness and consistency 35%, clarity 25%.                                              |
+| Configuration (`.json`, `.yml`, `.yaml`, `.ini`, `.toml`, env files, dependency manifests) | Trace a setting to its consumer, including the difference between a declared value and what takes effect. | Validity and effective settings 30%, access and exposure 30%, consumer compatibility 25%, rollout and recovery 15%. |
 
-Expand a file under **Files** to read what changed. A moved import or documented migration belongs in the summary, not the risk score, unless the evidence shows what breaks. If a file review finds a serious problem, select its line number under **Local review notes** to jump to the change. Each note names the consequence, such as data loss or a wrong result. A file can have up to three notes or none at all. They stay in Hodges; they aren't posted to the PR.
+Document reviews don't try to verify external facts. If a guide's instructions contradict its own example, Hodges can explain what the reader would encounter. A claim the diff can't verify isn't a finding.
+
+A machine-read `requirements.txt` is configuration; `CMakeLists.txt` is a build script. Unrecognised text files use the code review without assuming they execute. A PR or commit containing only one category uses that scorecard. For a mixed or incomplete list, Hodges follows the combined change: end-to-end behaviour (35%), agreement across files (25%), safety and access (25%), and rollout and recovery (15%). It does not average file ratings. For large PRs, the overall review uses selected file evidence and tells you when details are omitted. The individual reviews remain available in **Files**.
+
+The **Files** tab groups changes into **Code**, **Configuration**, then **Documentation**, with the highest-rated risks first within each group. Expand a file to read what changed. A moved import or documented migration belongs in the summary, not the risk score, unless the evidence shows what breaks. If a file review finds a serious problem, select its line number under **Local review notes** to jump to the change. Each note names the consequence, such as data loss or a wrong result. A file can have up to three notes or none at all. They stay in Hodges; they aren't posted to the PR.
 
 Select **Risk by area** to see each area's score out of four and its reason, or switch back to **Diff** to check the evidence. Neither action makes a model call. In the PR review, expand **Risk by area** to see the same meters.
 
-The highest area score sets the overall rating:
+Each area is scored on the same consequence scale:
 
 | Score | Rating    | What it means                                                                                  |
 | ----- | --------- | ---------------------------------------------------------------------------------------------- |
@@ -71,9 +79,9 @@ The highest area score sets the overall rating:
 | 3     | Risky     | An important task can fail with no practical workaround, or recovery takes substantial effort. |
 | 4     | Dangerous | The change creates a credible risk of severe harm, such as permanent data loss.                |
 
-When findings tie, the review explains security or correctness and reliability first. Read **Risk by area** for the evidence behind each score. OK is not a recommendation to merge.
+Hodges weights only the scored areas and rounds their average to the nearest level. A real regression never rounds down to OK, and a 3 or 4 in any area always sets the overall rating to at least that level. A clear guide cannot average away an instruction that loses data. Expand an area to see its reason and weight; the explanation and the diff are there for you to check. OK is not a recommendation to merge.
 
-**Not scored** means there isn't enough evidence for that area. A note beside the rating flags missing evidence, such as **1 of 6 areas scored** or **2 diffs unavailable**. A gap does not raise or lower the score. If no area can be scored, the result is **Not rated**. **Not reviewed** means there's no current review for this model and length.
+**Not scored** means there isn't enough evidence for that area. Open **Risk by area** to see which areas were assessed. The PR report gives coverage details beneath the review, including unavailable diffs and shortened PR text. A gap does not raise or lower the score. If no area can be scored, the result is **Not rated**. **Not reviewed** means there's no current review for this model and length.
 
 **Review again** on a PR generates a new overall report. It can reuse file reviews when the evidence, model and review length still match. On a file, **Review again** reviews that file afresh and makes the overall report out of date. Automatic reviews update it; in manual mode, choose **Review PR** when you're ready. **Retry review** tries again after a failure.
 
@@ -85,13 +93,13 @@ Reviews are kept in memory, not saved as a history. Restarting the desktop app o
 
 In **Preferences → General**, choose the theme, automatic reviews, review length and **Concurrent reviews** (1–12, default 8). PR, file and commit reviews share that limit. A saved limit still applies. Lower it if memory is tight or the provider throttles requests; work already running finishes. Select **Save** to apply changes or **Cancel** to discard them.
 
-| Review length    | File review     | PR or commit review |
-| ---------------- | --------------- | ------------------- |
-| Short            | Up to 80 words  | Up to 130 words     |
-| Medium (default) | Up to 140 words | Up to 200 words     |
-| Long             | Up to 200 words | Up to 300 words     |
+| Review length    | File review     | Small PR or commit review |
+| ---------------- | --------------- | ------------------------- |
+| Short            | Up to 80 words  | Up to 130 words           |
+| Medium (default) | Up to 140 words | Up to 200 words           |
+| Long             | Up to 200 words | Up to 300 words           |
 
-These limits cover both paragraphs together. They're ceilings, not targets; a label change needs less explanation than a new save path. Scorecards and line notes are separate. API-key reviews set an output-token limit on the provider request. Both sign-in modes validate the response and allow one format correction. Invalid responses are not saved as file reviews.
+These limits cover both paragraphs together. For an overall PR review, the limit grows by half at 8 reviewed files or 150 visible changed lines, and doubles at 25 files or 600 lines. On Medium, that gives a PR up to 200, 300 or 400 words. The size is measured before file details are condensed; unavailable diffs don't count. These are ceilings, not targets: a mechanical rename can still be brief. Scorecards and line notes are separate. API-key reviews set an output-token limit on the provider request. Both sign-in modes validate the response and allow one format correction. Invalid responses are not saved as file reviews.
 
 - **Change the review model:** Select **Review model** in the status bar to open **Preferences → Model**. The choice applies across repositories. With automatic reviews on, Hodges reviews the open PR if it has no matching review. Quitting with the dialog open also retains a valid model choice.
 - **Test the connection:** Under **Preferences → Account connection**, **Test connection** sends a sample diff, not your PR. It uses the connection's default model, not the review override, and may use your Copilot allowance or incur API charges.
@@ -140,7 +148,7 @@ bun run build
 
 ### Review prompts
 
-Start with the [PR prompt](packages/core/src/prompts/pull-request.md) or [file prompt](packages/core/src/prompts/file-review.md). Both use the [shared instructions](packages/core/src/prompts/review.md) and either the [code rubric](packages/core/src/prompts/risk-rubric.md) or the [document rubric](packages/core/src/prompts/document-rubric.md). The [scoring rule](packages/core/src/risk.ts), not the model, converts area scores to a rating. Reviews receive host-supplied evidence with the first request and have no tools. Only the [connection test](packages/core/src/prompts/connection-test.md) calls `get_pr_diff`, on a fixed sample. Restart the hosted server or rebuild the desktop app after editing prompts.
+Start with the [PR prompt](packages/core/src/prompts/pull-request.md) or [file prompt](packages/core/src/prompts/file-review.md). Both use the [shared instructions](packages/core/src/prompts/review.md) and the relevant rubric: [code](packages/core/src/prompts/risk-rubric.md), [document](packages/core/src/prompts/document-rubric.md), [configuration](packages/core/src/prompts/configuration-rubric.md) or [mixed changes](packages/core/src/prompts/mixed-rubric.md). The [scoring rule](packages/core/src/risk.ts), not the model, applies the weights and converts area scores to a rating. Reviews receive host-supplied evidence with the first request and have no tools. Only the [connection test](packages/core/src/prompts/connection-test.md) calls `get_pr_diff`, on a fixed sample. Restart the hosted server or rebuild the desktop app after editing prompts.
 
 ### Copilot runtime
 

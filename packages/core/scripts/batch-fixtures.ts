@@ -8,11 +8,9 @@ const noContext = {
   reason: "The one-line fixture does not show the surrounding code.",
 };
 const unscored = {
-  architecture: noContext,
   security: noContext,
   maintainability: noContext,
   performance: noContext,
-  complexity: noContext,
   correctness: noContext,
 };
 
@@ -88,7 +86,7 @@ export const fixtures = [
     {
       scores: {
         ...unscored,
-        complexity: {
+        maintainability: {
           score: 0,
           reason: "The label changes without adding a decision or state.",
         },
@@ -107,7 +105,7 @@ export const fixtures = [
     {
       scores: {
         ...unscored,
-        architecture: {
+        correctness: {
           score: 2,
           reason:
             "With two events waiting, the caller now receives the newest first.",
