@@ -75,8 +75,7 @@ export function isFileFinding(
   );
 }
 
-// The model copies the signed line label from the patch instead of emitting
-// three coordinate fields (often identical start/end lines).
+// A signed source range encodes the side and both endpoints.
 export function readFinding(value: unknown, areas: FileAreas) {
   if (
     !value ||

@@ -163,7 +163,7 @@ export function parseFileReport(
       );
     if (!findingLines(changed, finding).length)
       throw new ReviewFormatError(
-        "Anchor each finding to numbered changed lines on the indicated side in a single hunk. Omit the finding rather than guessing its location.",
+        "Use the hunk header to locate changed lines on the added or removed side of one hunk. Omit the finding rather than guessing its location.",
       );
     if (
       !findings.some(

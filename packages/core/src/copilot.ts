@@ -15,7 +15,6 @@ import {
   type UseClient,
   withCopilotRuntime,
 } from "./copilot-runtime";
-import { numberedPatch } from "./diff-lines";
 import type { FilePatch } from "./file-change";
 import { connectionPrompt, reviewCorrection, reviewPrompt } from "./prompts";
 import {
@@ -142,7 +141,7 @@ export class CopilotService implements AnalysisEngine {
           path: change.path,
           previousPath: change.previousPath,
           status: change.status,
-          patch: numberedPatch(change.patch),
+          patch: change.patch,
           partial: change.partial,
         },
       },

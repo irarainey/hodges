@@ -4,7 +4,6 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import type { CachedFileReport } from "../src/contracts";
-import { numberedPatch } from "../src/diff-lines";
 import { ReviewFormatError } from "../src/pull-report";
 import { measureReview } from "../src/review-metrics";
 import { fixtures, score } from "./batch-fixtures";
@@ -80,10 +79,7 @@ const provider = createServer(async (request, response) => {
           assert(found, "Mock received an unknown path");
           assert.deepEqual(file, {
             path: found.change.path,
-            patch:
-              arm === "batch"
-                ? found.change.patch
-                : numberedPatch(found.change.patch),
+            patch: found.change.patch,
             partial: false,
             status: "modified",
           });

@@ -120,7 +120,7 @@ const provider = createServer(async (request, response) => {
       const evidence = JSON.stringify(
         body.messages.filter((m) => m.role === "user"),
       );
-      assert.match(evidence, /\+1: Welcome to the guide/);
+      assert.match(evidence, /\+Welcome to the guide/);
       assert.match(evidence, /review-guide\.md/);
       assert.doesNotMatch(
         evidence,
@@ -150,7 +150,7 @@ const provider = createServer(async (request, response) => {
     } else if (calls === 6) {
       assert.match(
         JSON.stringify(body.messages.at(-1)?.content),
-        /\+27: return false/,
+        /\+return false;/,
       );
       frame(response, {
         role: "assistant",
