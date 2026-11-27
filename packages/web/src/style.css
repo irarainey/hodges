@@ -499,7 +499,7 @@
 .metadata svg,
 .crumb svg,
 .saved-list svg,
-.commit-list svg {
+.commit-row > svg {
   display: inline-block;
   width: 0.95rem;
   height: 0.95rem;
@@ -538,18 +538,24 @@
 }
 .saved-list li,
 .commit-list > li {
-  display: flex;
-  align-items: baseline;
-  gap: 0.6rem;
   padding: 0.65rem 0;
   border-bottom: 1px solid var(--border);
   overflow-wrap: anywhere;
+}
+.saved-list li,
+.commit-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+.commit-row > button {
+  margin-inline-start: auto;
 }
 .saved-list svg {
   align-self: center;
   color: var(--muted-foreground);
 }
-.commit-list svg {
+.commit-row > svg {
   align-self: flex-start;
   margin-top: 0.25rem;
   color: var(--muted-foreground);
@@ -937,6 +943,9 @@
   background: var(--panel);
   padding: 0.55rem 0.75rem;
 }
+.commit-list .hodges-report {
+  margin-top: 0.5rem;
+}
 .report-bar {
   flex-wrap: wrap;
   gap: 0.45rem;
@@ -970,8 +979,13 @@
 .file-list > li + li {
   border-top: 1px solid var(--border);
 }
+.file-list > .file-open {
+  position: relative;
+  z-index: 1;
+  background: var(--background);
+}
 @media (prefers-reduced-motion: no-preference) {
-  .file-rank-move {
+  .file-rank-move:not(:has(> section)) {
     transition: transform 220ms ease-out;
   }
 }
@@ -1032,9 +1046,27 @@
   color: var(--foreground);
   box-shadow: 0 1px 3px #0002;
 }
-.block-select {
-  font-size: 0.75rem;
-  padding: 0.2rem;
+.split-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.block-range {
+  padding: 0.25rem 0.65rem;
+  background: var(--accent);
+  color: var(--primary);
+  font-size: 0.72rem;
+}
+.block-preview {
+  grid-area: 2 / 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  pointer-events: none;
+  font: 13px / 20px monospace;
+}
+.block-preview pre {
+  align-self: start;
+  overflow: hidden;
+  padding-inline: 0.65rem;
 }
 .comparison-labels {
   display: grid;
@@ -1047,7 +1079,7 @@
   padding: 0.3rem 0.6rem;
 }
 .monaco-comparison {
-  height: clamp(12rem, 48vh, 32rem);
+  grid-area: 2 / 1;
   overflow: hidden;
   overflow-wrap: normal;
 }
@@ -1104,6 +1136,15 @@
   color: var(--primary);
 }
 @media (max-width: 760px) {
+  .commit-row {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+  }
+  .commit-row > button {
+    grid-column: 3;
+    justify-self: start;
+    margin-inline-start: 0;
+  }
   .workspace[data-queue="open"] .detail-panel,
   .workspace[data-queue="closed"] .queue-panel {
     display: none;

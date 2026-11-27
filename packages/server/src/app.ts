@@ -329,6 +329,7 @@ export function createApp(
               path === undefined
                 ? undefined
                 : { path, fingerprint: c.req.query("fingerprint") },
+            commit: c.req.query("commit"),
             cache: session.reviews,
             model,
             length,

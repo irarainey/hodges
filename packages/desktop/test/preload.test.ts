@@ -66,11 +66,32 @@ it("handles a pre-aborted renderer signal without sending IPC", async () => {
   expect(events.listenerCount(channels.text)).toBe(0);
 });
 
+it("sends an explicit commit selection through IPC and accepts its aggregate review", async () => {
+  const commit = "e".repeat(40);
+  const report = {
+    revision: commit,
+    summary: "Updates the label.\n\nOnly the displayed text changes.",
+    level: "low",
+    scores: fixtureScores(1),
+  };
+  mock.invoke.mockResolvedValue({ value: report });
+  const api = new IpcApiClient(bridge);
+  await expect(
+    api.summarisePull("repo", 7, new AbortController().signal, { commit }),
+  ).resolves.toEqual(report);
+  expect(mock.invoke).toHaveBeenCalledWith(
+    channels.summarisePull,
+    expect.objectContaining({ number: 7, commit }),
+  );
+  expect(mock.invoke.mock.calls[0][1]).not.toHaveProperty("file");
+});
+
 it("accepts a file result through the bridge but rejects it as the terminal PR review", async () => {
   const api = new IpcApiClient(bridge);
   const signal = new AbortController().signal;
   const file = {
-    summary: "Corrects the displayed label.",
+    summary:
+      "Corrects the displayed label.\n\nThe button still performs the same action.",
     level: "low",
     scores: fixtureScores(1),
     findings: [],

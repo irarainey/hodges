@@ -16,6 +16,7 @@ const request = readPrompt("review-request");
 const correction = readPrompt("review-correction");
 const scopes = {
   "whole PR": readPrompt("pull-request"),
+  commit: readPrompt("commit-review"),
   file: readPrompt("file-review"),
 };
 
@@ -25,7 +26,7 @@ export function reviewCorrection(problem: string) {
 
 export function formatReviewInstructions(
   template: string,
-  { scope, length, summary, rationale, reasonChars }: ReviewBudget,
+  { scope, length, summary, reasonChars }: ReviewBudget,
   profile: ReviewProfile = "code",
 ) {
   const labels = profile === "document" ? documentAreaLabels : riskAreaLabels;
@@ -46,10 +47,6 @@ export function formatReviewInstructions(
     .replaceAll(
       "{{summaryBudget}}",
       `at most ${summary.max} words (${summary.chars} characters)`,
-    )
-    .replaceAll(
-      "{{rationaleBudget}}",
-      `at most ${rationale.max} words (${rationale.chars} characters)`,
     );
 }
 

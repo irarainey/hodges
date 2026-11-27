@@ -4,25 +4,33 @@ export interface DiffSide {
   text: string;
 }
 export interface DiffHunk {
-  // Ordinal in the patch, including earlier blocks omitted from the split view.
+  // Ordinal in the patch, including incomplete hunks.
   id: number;
+  header: string;
   before: DiffSide;
   after: DiffSide;
+}
+interface PatchBlock {
+  offset: number;
+  length: number;
+  hunk?: DiffHunk;
 }
 
 // A patch is a collection of excerpts, not two complete files. Never join
 // separate hunks or treat missing lines in a clipped hunk as deletions.
 export function splitHunks(patch: string) {
-  const hunks: DiffHunk[] = [];
+  const blocks: PatchBlock[] = [];
   let nextId = 0;
-  let incomplete = false;
+  let offset = 0;
   for (const block of patch.split(/^(?=@@ )/m)) {
     const [header, ...lines] = block.split("\n");
+    const length = lines.length + (block.endsWith("\n") ? 0 : 1);
+    const entry: PatchBlock = { offset, length };
+    offset += length;
+    if (!block.trim()) continue;
+    blocks.push(entry);
     const match = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(header);
-    if (!match) {
-      if (block.trim()) incomplete = true;
-      continue;
-    }
+    if (!match) continue;
     const id = nextId++;
     const before = {
       start: Number(match[1]),
@@ -70,8 +78,7 @@ export function splitHunks(patch: string) {
       newLines === after.count &&
       (oldLines || newLines)
     )
-      hunks.push({ id, before, after });
-    else incomplete = true;
+      entry.hunk = { id, header, before, after };
   }
-  return { hunks, incomplete };
+  return blocks;
 }

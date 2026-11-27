@@ -160,7 +160,7 @@ export function createFileReviews(
         );
       });
       job.signal.throwIfAborted();
-      if (!("findings" in report)) throw new Error("Expected a file review.");
+      if (!report.findings) throw new Error("Expected a file review.");
       completed.set(path, { path, report, fingerprint });
       states.delete(path);
       onReport(report);

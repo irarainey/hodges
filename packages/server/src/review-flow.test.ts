@@ -14,7 +14,7 @@ import { createApp } from "./app";
 import { Sessions } from "./sessions";
 
 const repo = "https://github.com/example/fixture";
-const assessment = {
+const report = {
   level: "risky",
   scores: {
     ...fixtureScores(1),
@@ -23,10 +23,10 @@ const assessment = {
       reason: "The new path can leave jobs unfinished after a restart.",
     },
   },
-  summary: "Fixture change.",
+  summary:
+    "Changes how jobs restart.\n\nInterrupted jobs can now be left unfinished.",
 } as const;
-const report = { ...assessment, rationale: "Fixture evidence." };
-const fileReport = { ...assessment, findings: [] };
+const fileReport = { ...report, findings: [] };
 const signal = () => new AbortController().signal;
 afterEach(() => vi.restoreAllMocks());
 
@@ -400,7 +400,7 @@ it.each([300, 1500])(
       count - evidence.changes.length,
     );
     expect(result.coverage).toMatchObject({ reviewed: count, listed: count });
-    expect.assert("rationale" in result);
+    expect.assert(!("findings" in result));
     expect(result.fileReviews).toHaveLength(count);
     const included = new Set(evidence.changes.map((row) => row.path));
     const omitted = result.fileReviews?.find((row) => !included.has(row.path));

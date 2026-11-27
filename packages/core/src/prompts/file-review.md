@@ -1,7 +1,7 @@
-Summarise what changed for a reader or caller in one short sentence. For a new file, explain what the file adds as a whole, using only the visible portion if partial. For a removal, say what is no longer there. Do not infer unseen callers, missing tests or a runtime change from a prose edit.
+Stay with this file. Explain its role in the visible change, then follow a changed operation, input, or instruction far enough to show what it means for a caller or reader. For a new file, explain what it adds as a whole, using only the visible portion if partial. For a removal, say what is no longer there. Do not infer unseen callers, missing tests or a runtime change from a prose edit.
 
 Return only JSON:
-{"summary":"What this change does.","scores":0,"findings":[]}
+{"summary":"First paragraph.\n\nSecond paragraph.","scores":0,"findings":[]}
 
 Use scores:0 only if every area was assessed and none has added risk. Otherwise use all keys in {{scores}}. For each area use 0 for OK; {"score":1,"reason":"Specific consequence."} for scores 1, 2 or null (name the missing fact for null); or the number 3 or 4 for a serious finding. Don't repeat its comment as a reason: the host uses it in both places.
 

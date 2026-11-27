@@ -211,12 +211,73 @@ function revision(head: unknown, base: unknown) {
     : undefined;
 }
 
+function azureFileEntries(rows: unknown[], before: unknown, after: unknown) {
+  const items: ProviderFile[] = [];
+  for (const row of rows) {
+    const change = object(row),
+      item = object(change.item);
+    if (item.isFolder === true || item.gitObjectType === "tree") continue;
+    items.push({
+      row: {},
+      before,
+      after,
+      file: {
+        path: text(item.path),
+        status: text(change.changeType),
+        previousPath:
+          typeof change.originalPath === "string"
+            ? change.originalPath
+            : undefined,
+      },
+    });
+  }
+  return items;
+}
+
+function azureComparison(
+  { root, get }: PullContext,
+  baseVersion: string,
+  targetVersion: string,
+  commonBase: boolean,
+  match?: (entry: ProviderFile) => boolean,
+) {
+  return collect(async (cursor) => {
+    const url = new URL("diffs/commits", root);
+    const skip = Number(cursor);
+    url.search = new URLSearchParams({
+      "api-version": "7.1",
+      diffCommonCommit: String(commonBase),
+      baseVersionType: "commit",
+      targetVersionType: "commit",
+      baseVersion,
+      targetVersion,
+      $skip: String(skip),
+      $top: "100",
+    }).toString();
+    const data = object((await get(url)).data),
+      changes = list(data.changes);
+    return {
+      items: azureFileEntries(
+        changes,
+        commonBase ? data.commonCommit : baseVersion,
+        targetVersion,
+      ),
+      next:
+        data.allChangesIncluded === true ||
+        !changes.length ||
+        (data.allChangesIncluded !== false && changes.length < 100)
+          ? null
+          : String(skip + changes.length),
+    };
+  }, match);
+}
+
 async function changedFiles(
   ctx: PullContext,
   selected?: string,
   patchChars?: number,
 ) {
-  const { github, pr, root, read, get } = ctx;
+  const { github, pr, read } = ctx;
   const match =
     selected === undefined
       ? undefined
@@ -236,57 +297,17 @@ async function changedFiles(
       ),
     };
   }
-  function fileEntries(rows: unknown[], before: unknown, after: unknown) {
-    const items: ProviderFile[] = [];
-    for (const row of rows) {
-      const change = object(row),
-        item = object(change.item);
-      if (item.isFolder === true || item.gitObjectType === "tree") continue;
-      items.push({
-        row: {},
-        before,
-        after,
-        file: {
-          path: text(item.path),
-          status: text(change.changeType),
-          previousPath:
-            typeof change.originalPath === "string"
-              ? change.originalPath
-              : undefined,
-        },
-      });
-    }
-    return items;
-  }
   if (pr.supportsIterations === false) {
     // Older PRs have no iteration history. Compare their source tip to the merge base.
     const baseVersion = text(object(pr.lastMergeTargetCommit).commitId);
     const targetVersion = text(object(pr.lastMergeSourceCommit).commitId);
-    const files = await collect(async (cursor) => {
-      const url = new URL("diffs/commits", root);
-      const skip = Number(cursor);
-      url.search = new URLSearchParams({
-        "api-version": "7.1",
-        diffCommonCommit: "true",
-        baseVersionType: "commit",
-        targetVersionType: "commit",
-        baseVersion,
-        targetVersion,
-        $skip: String(skip),
-        $top: "100",
-      }).toString();
-      const data = object((await get(url)).data),
-        changes = list(data.changes);
-      return {
-        items: fileEntries(changes, data.commonCommit, targetVersion),
-        next:
-          data.allChangesIncluded === true ||
-          !changes.length ||
-          (data.allChangesIncluded !== false && changes.length < 100)
-            ? null
-            : String(skip + changes.length),
-      };
-    }, match);
+    const files = await azureComparison(
+      ctx,
+      baseVersion,
+      targetVersion,
+      true,
+      match,
+    );
     return { ...files, revision: revision(targetVersion, baseVersion) };
   }
   const iterations = list(object((await read("/iterations")).data).value);
@@ -321,7 +342,7 @@ async function changedFiles(
         })
       ).data,
     );
-    const items = fileEntries(list(data.changeEntries), before, after);
+    const items = azureFileEntries(list(data.changeEntries), before, after);
     const skip = data.nextSkip;
     if (
       skip != null &&
@@ -473,6 +494,122 @@ export class PreparedPulls {
   }
 }
 
+function pullCommits(
+  ctx: PullContext,
+  match?: (commit: CommitSummary) => boolean,
+) {
+  if (ctx.github)
+    return pages(
+      ctx,
+      "/commits",
+      (row) => ({
+        id: text(row.sha),
+        message: text(object(row.commit).message),
+      }),
+      match,
+    );
+  return collect(async (cursor) => {
+    const { data, headers } = await ctx.read("/commits", {
+      $top: "100",
+      ...(cursor && { continuationToken: cursor }),
+    });
+    const items = list(object(data).value).map((value) => {
+      const row = object(value);
+      return { id: text(row.commitId), message: text(row.comment) };
+    });
+    return { items, next: headers.get("x-ms-continuationtoken") || null };
+  }, match);
+}
+
+export async function readCommitSnapshot(
+  grant: RepositoryGrant,
+  credentials: Credentials,
+  number: number,
+  sha: string,
+  signal: AbortSignal,
+) {
+  const ctx = await pullContext(grant, credentials, number, signal);
+  const [commit] = (await pullCommits(ctx, (row) => row.id === sha)).items;
+  if (!commit)
+    throw new RepositoryError(
+      "This commit is not listed in the selected pull request. Refresh its details.",
+    );
+  const url = new URL(`commits/${sha}`, ctx.root);
+  let message = commit.message;
+  let entries: DetailList<ProviderFile>;
+  if (ctx.github) {
+    entries = await collect(async (cursor) => {
+      const page = Number(cursor || "1");
+      url.search = new URLSearchParams({
+        per_page: "100",
+        page: String(page),
+      }).toString();
+      const { data, headers } = await ctx.get(url).catch((error: unknown) => {
+        if (
+          error instanceof RepositoryError &&
+          (error.status === 403 || error.status === 404)
+        )
+          throw new RepositoryError(
+            "GitHub could not read this commit. Check that the repository credential has Contents: Read-only permission.",
+          );
+        throw error;
+      });
+      const row = object(data);
+      if (row.sha !== sha) return invalid();
+      return {
+        items: list(row.files).map((file) =>
+          githubFile(object(file), page, reviewPatchChars),
+        ),
+        next: headers.get("link")?.includes('rel="next"')
+          ? String(page + 1)
+          : null,
+      };
+    });
+    // GitHub stops returning files after 3,000, even without a next-page link.
+    if (entries.items.length >= 3000) entries.truncated = true;
+  } else {
+    url.searchParams.set("api-version", "7.1");
+    const row = object((await ctx.get(url)).data);
+    if (row.commitId !== sha) return invalid();
+    message = text(row.comment);
+    const [parent] = list(row.parents);
+    if (parent !== undefined) {
+      if (typeof parent !== "string" || !/^[a-f0-9]{40}$/i.test(parent))
+        return invalid();
+      entries = await azureComparison(ctx, parent, sha, false);
+    } else {
+      // A root commit has no base revision: all its file contents are additions.
+      entries = await collect(async (cursor) => {
+        const changesUrl = new URL(`commits/${sha}/changes`, ctx.root);
+        changesUrl.search = new URLSearchParams({
+          "api-version": "7.1",
+          top: "100",
+          skip: cursor || "0",
+        }).toString();
+        const changes = list(object((await ctx.get(changesUrl)).data).changes);
+        return {
+          items: azureFileEntries(changes, undefined, sha),
+          next:
+            changes.length === 100
+              ? String(Number(cursor) + changes.length)
+              : null,
+        };
+      });
+    }
+  }
+  const details: PullDetails = {
+    title: `Commit ${sha}`,
+    description: message,
+    commits: { items: [], truncated: false },
+    files: {
+      items: entries.items.map((entry) => entry.file),
+      truncated: entries.truncated,
+    },
+    revision: sha,
+  };
+  return { details, entries: entries.items, ctx, resolveEntry: undefined };
+}
+
 export async function readPullSnapshot(
   grant: RepositoryGrant,
   credentials: Credentials,
@@ -517,22 +654,7 @@ export async function readPullSnapshot(
     };
   }
   const [commits, entries] = await Promise.all([
-    github
-      ? pages(ctx, "/commits", (row) => ({
-          id: text(row.sha),
-          message: text(object(row.commit).message),
-        }))
-      : collect(async (cursor) => {
-          const { data, headers } = await read("/commits", {
-            $top: "100",
-            ...(cursor && { continuationToken: cursor }),
-          });
-          const items = list(object(data).value).map((value) => {
-            const row = object(value);
-            return { id: text(row.commitId), message: text(row.comment) };
-          });
-          return { items, next: headers.get("x-ms-continuationtoken") || null };
-        }),
+    pullCommits(ctx),
     changedFiles(ctx, undefined, patchChars),
   ]).catch((error: unknown) => {
     stopReads.abort();

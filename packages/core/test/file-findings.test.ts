@@ -18,7 +18,12 @@ const finding = {
 };
 const parse = (findings: unknown[], diff = patch) =>
   parseFileReport(
-    JSON.stringify({ summary: "Replaces the save path.", scores, findings }),
+    JSON.stringify({
+      summary:
+        "Replaces the save path.\n\nSaving no longer checks the old guard.",
+      scores,
+      findings,
+    }),
     reviewBudget("file"),
     diff,
   );
@@ -78,7 +83,8 @@ it("expands explicitly OK areas without generating filler, but never treats a mi
   const read = (scores: unknown) =>
     parseFileReport(
       JSON.stringify({
-        summary: "Renames the display label.",
+        summary:
+          "Renames the display label.\n\nThe button keeps its existing action.",
         scores,
         findings: [],
       }),

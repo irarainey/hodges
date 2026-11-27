@@ -30,8 +30,7 @@ it("resumes a hosted summary after the previous model releases its slot", async 
     const report = {
       level: "ok",
       scores: fixtureScores(0),
-      summary: "Text changed.",
-      rationale: "No logic changed.",
+      summary: "Text changed.\n\nNo logic changed.",
     };
     const transport = vi
       .fn()
@@ -94,9 +93,12 @@ describe("review stream payloads", () => {
     ...fixtureScores(1),
     correctness: { score: 3, reason: "Interrupted jobs can remain stuck." },
   };
-  const base = { summary: "Changes job dispatch.", scores, level: "risky" };
-  const pull = { ...base, rationale: "Interrupted jobs can remain stuck." };
-  const file = { ...base, findings: [finding] };
+  const pull = {
+    summary: "Changes job dispatch.\n\nInterrupted jobs can remain stuck.",
+    scores,
+    level: "risky",
+  };
+  const file = { ...pull, findings: [finding] };
   const selection = { path: "jobs.ts", fingerprint: "f".repeat(64) };
   const fileDone = (report: unknown) => ({
     kind: "file-done",
@@ -148,9 +150,15 @@ describe("review stream payloads", () => {
     ["file instead of a PR", "done", file, false],
     ["PR instead of a file", "done", pull, true],
     [
-      "ambiguous file shape",
+      "legacy rating section",
       "done",
-      { ...file, rationale: pull.rationale },
+      { ...file, rationale: "Extra section." },
+      true,
+    ],
+    [
+      "single-paragraph file review",
+      "done",
+      { ...file, summary: "Changes dispatch." },
       true,
     ],
     ["incorrect PR label", "done", { ...pull, level: "dangerous" }, false],

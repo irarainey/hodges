@@ -1,4 +1,9 @@
-import type { FileReport, PullReport, ReviewBudget } from "./contracts";
+import {
+  type FileReport,
+  isReviewNarrative,
+  type PullReport,
+  type ReviewBudget,
+} from "./contracts";
 import { changedDiffLines, findingLines } from "./diff-lines";
 import {
   type FileFinding,
@@ -54,21 +59,17 @@ function parseData(content: string): Record<string, unknown> {
   return { ...data };
 }
 
-function paragraph(
-  value: unknown,
-  field: "summary" | "rationale",
-  budget: ReviewBudget,
-) {
-  const { max, chars } = budget[field];
-  const text = typeof value === "string" ? value.trim() : "";
+function narrative(value: unknown, budget: ReviewBudget) {
+  const { max, chars } = budget.summary;
+  const text =
+    typeof value === "string" ? value.trim().replaceAll("\r\n", "\n") : "";
   if (
-    !text ||
+    !isReviewNarrative(text) ||
     text.length > chars ||
-    text.split(/\s+/u, max + 1).length > max ||
-    /[\r\n]|^(?:#{1,6}\s|[-+*]\s|\d+[.)]\s|>|```|~~~)/u.test(text)
+    text.split(/\s+/u, max + 1).length > max
   )
     throw new ReviewFormatError(
-      `The ${budget.length} review's ${field} must be one nonempty paragraph of at most ${max} words (${chars} characters maximum).`,
+      `Return summary as two plain paragraphs separated by a blank line (\\n\\n in JSON), with at most ${max} words (${chars} characters) in total. Don't use headings or lists.`,
     );
   return text;
 }
@@ -77,10 +78,16 @@ function summaryFields(
   data: Record<string, unknown>,
   budget: ReviewBudget,
   profile: ReviewProfile,
-  third: "findings" | "rationale",
 ) {
-  if (Object.keys(data).length !== 3 || !(third in data))
-    throw new ReviewFormatError(`Return only summary, scores and ${third}.`);
+  const fields =
+    budget.scope === "file"
+      ? ["summary", "scores", "findings"]
+      : ["summary", "scores"];
+  if (
+    Object.keys(data).length !== fields.length ||
+    !fields.every((key) => Object.hasOwn(data, key))
+  )
+    throw new ReviewFormatError(`Return only ${fields.join(", ")}.`);
   const scores = data.scores;
   if (
     !isRiskScores(scores, profile) ||
@@ -93,7 +100,7 @@ function summaryFields(
     );
   }
   return {
-    summary: paragraph(data.summary, "summary", budget),
+    summary: narrative(data.summary, budget),
     scores,
     level: overallRisk(scores),
   };
@@ -104,11 +111,7 @@ export function parsePullReport(
   budget: ReviewBudget,
   profile: ReviewProfile = "code",
 ): PullReport {
-  const data = parseData(content);
-  return {
-    ...summaryFields(data, budget, profile, "rationale"),
-    rationale: paragraph(data.rationale, "rationale", budget),
-  };
+  return summaryFields(parseData(content), budget, profile);
 }
 
 export function parseFileReport(
@@ -180,6 +183,6 @@ export function parseFileReport(
         return [area, value === 0 ? ok : value];
       }),
     );
-  const fields = summaryFields(data, budget, profile, "findings");
+  const fields = summaryFields(data, budget, profile);
   return { ...fields, findings };
 }

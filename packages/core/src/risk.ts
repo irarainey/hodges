@@ -94,7 +94,10 @@ export function overallRisk(scores: RiskScores): RiskLevel | "unrated" {
 }
 
 // Keep the badge compact; the report gives the full breakdown of evidence gaps.
-export function riskQualifier({ scores, coverage, partialDiff }: ReviewReport) {
+export function riskQualifier(
+  { scores, coverage, partialDiff }: ReviewReport,
+  view: "detail" | "queue" = "detail",
+) {
   if (partialDiff) return "Partial diff";
   if (coverage) {
     if (coverage.failedReviews)
@@ -106,11 +109,13 @@ export function riskQualifier({ scores, coverage, partialDiff }: ReviewReport) {
     if (coverage.partialDiffs > 0)
       return `${coverage.partialDiffs} partial ${coverage.partialDiffs === 1 ? "diff" : "diffs"}`;
   }
-  const areas = Object.values<AreaScore>(scores);
-  const scored = areas.filter(({ score }) => score !== null).length;
-  if (scored > 0 && scored < areas.length)
-    return `${scored} of ${areas.length} areas scored`;
-  if (coverage?.metadataPartial) return "Partial PR text or history";
+  if (view === "detail") {
+    const areas = Object.values<AreaScore>(scores);
+    const scored = areas.filter(({ score }) => score !== null).length;
+    if (scored > 0 && scored < areas.length)
+      return `${scored} of ${areas.length} areas scored`;
+    if (coverage?.metadataPartial) return "Partial PR text or history";
+  }
 }
 
 export function scorecardAreas(scores: RiskScores) {

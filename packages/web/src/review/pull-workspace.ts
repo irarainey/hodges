@@ -4,11 +4,20 @@ import type {
   ReviewProgress,
 } from "@workspace/core/contracts";
 import type { PullSummary } from "@workspace/core/repositories";
-import { computed, onScopeDispose, ref, shallowRef, toRef, watch } from "vue";
+import {
+  computed,
+  onScopeDispose,
+  ref,
+  shallowReactive,
+  shallowRef,
+  toRef,
+  watch,
+} from "vue";
 import { useApiClient } from "../api/injection";
 import { usePreferences } from "../stores/preferences";
 import { useSession } from "../stores/session";
 import { useWorkspace } from "../stores/workspace";
+import { createCommitReviews } from "./commit-reviews";
 import { createFileReviews } from "./file-reviews";
 import { createPullQueue } from "./pull-queue";
 import { createPullReviews } from "./pull-reviews";
@@ -25,8 +34,36 @@ export function usePullWorkspace() {
   const pullQueue = shallowRef<ReturnType<typeof createPullQueue>>();
   const pullReviews = shallowRef<ReturnType<typeof createPullReviews>>();
   const fileReviews = shallowRef<ReturnType<typeof createFileReviews>>();
+  const commitReviews = shallowRef<ReturnType<typeof createCommitReviews>>();
+  const commitsByPull = shallowReactive(
+    new Map<number, ReturnType<typeof createCommitReviews>>(),
+  );
   let detailVersion = 0;
   let cancelAuto: (() => void) | undefined;
+
+  function commitsFor(number: number) {
+    let commits = commitsByPull.get(number);
+    if (!commits) {
+      commits = createCommitReviews(
+        api,
+        repository.value,
+        number,
+        preferences.reviewModel,
+        preferences.reviewLength,
+        () => preferences.concurrentReviews,
+        (report) => {
+          session.reviewModel = report.model;
+        },
+      );
+      commitsByPull.set(number, commits);
+    }
+    return commits;
+  }
+
+  function cancelReview(number: number) {
+    pullReviews.value?.cancel(number);
+    commitsByPull.get(number)?.cancelAutomatic();
+  }
 
   function clearDetails() {
     ++detailVersion;
@@ -34,6 +71,8 @@ export function usePullWorkspace() {
     cancelAuto = undefined;
     fileReviews.value?.dispose();
     fileReviews.value = undefined;
+    commitReviews.value?.dispose();
+    commitReviews.value = undefined;
     details.value = undefined;
     detailError.value = "";
   }
@@ -55,7 +94,14 @@ export function usePullWorkspace() {
     )
       return;
     const state = reviews.states.get(number);
-    if (state?.report || state?.phase) return;
+    if (state?.phase) return;
+    if (state?.report) {
+      if (preferences.autoReviewCommits)
+        commitReviews.value?.reviewMissing(
+          details.value.commits.items.map(({ id }) => id),
+        );
+      return;
+    }
     const request = new AbortController();
     cancelAuto = () => reviews.cancel(number, request);
     void reviews.review(number, request);
@@ -83,6 +129,9 @@ export function usePullWorkspace() {
       const cachedModel =
         data.cached?.pull?.model ?? data.cached?.files[0]?.report.model;
       if (cachedModel) session.reviewModel = cachedModel;
+      if (data.commits.items.length) {
+        commitReviews.value = commitsFor(number);
+      }
       if (data.files.items.length) {
         const files = createFileReviews(
           api,
@@ -94,7 +143,10 @@ export function usePullWorkspace() {
             const state = reviews.states.get(number);
             if (state?.report || state?.level) {
               reviews.update(number, { report: undefined, level: undefined });
-              if (!state.phase) maybeAutoReview();
+              if (!state.phase && preferences.autoSummarise) {
+                commitReviews.value?.cancelAutomatic();
+                maybeAutoReview();
+              }
             }
           },
           model,
@@ -118,13 +170,14 @@ export function usePullWorkspace() {
 
   function generated(result: PullReviewResult, number: number) {
     session.reviewModel = result.model;
-    if (
-      selected.value?.number !== number ||
-      details.value?.revision !== result.revision
-    )
-      return;
-    for (const file of result.fileReviews ?? [])
-      fileReviews.value?.completed.set(file.path, file);
+    if (selected.value?.number === number && details.value) {
+      if (details.value.revision !== result.revision) return;
+      for (const file of result.fileReviews ?? [])
+        fileReviews.value?.completed.set(file.path, file);
+    }
+    // The completed snapshot also supplies the commits for a review started in the queue.
+    if (preferences.autoReviewCommits && result.commitIds?.length)
+      commitsFor(number).reviewMissing(result.commitIds);
   }
 
   function progressed(number: number, event: ReviewProgress) {
@@ -196,6 +249,8 @@ export function usePullWorkspace() {
         (number, current) => {
           reviews.cancel(number);
           reviews.states.delete(number);
+          commitsByPull.get(number)?.dispose();
+          if (!current) commitsByPull.delete(number);
           if (selected.value?.number !== number) return;
           if (current) void load(current, "refresh");
           else close();
@@ -206,6 +261,8 @@ export function usePullWorkspace() {
       onCleanup(() => {
         list.dispose();
         reviews.dispose();
+        for (const commits of commitsByPull.values()) commits.dispose();
+        commitsByPull.clear();
         pullQueue.value = undefined;
         pullReviews.value = undefined;
       });
@@ -219,8 +276,26 @@ export function usePullWorkspace() {
     (enabled) => {
       if (!enabled) {
         cancelAuto?.();
+        commitReviews.value?.cancelAutomatic();
       } else if (details.value) {
         // Review the displayed details, unless the same preferences save changes their profile.
+        const version = detailVersion;
+        queueMicrotask(() => {
+          if (version === detailVersion) maybeAutoReview();
+        });
+      }
+    },
+    { flush: "sync" },
+  );
+  watch(
+    () => preferences.autoReviewCommits,
+    (enabled) => {
+      if (!enabled) {
+        for (const commits of commitsByPull.values()) commits.cancelAutomatic();
+      } else if (
+        selected.value &&
+        pullReviews.value?.states.get(selected.value.number)?.report
+      ) {
         const version = detailVersion;
         queueMicrotask(() => {
           if (version === detailVersion) maybeAutoReview();
@@ -238,6 +313,9 @@ export function usePullWorkspace() {
     pullQueue,
     pullReviews,
     fileReviews,
+    commitReviews,
+    commitsByPull,
+    cancelReview,
     open: (pr: PullSummary) => load(pr, "open"),
     close,
   };

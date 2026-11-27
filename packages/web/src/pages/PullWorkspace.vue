@@ -45,8 +45,11 @@ import { queueWidth, useWorkspace } from "../stores/workspace";
 const workspace = useWorkspace();
 const initialQueueWidth = workspace.readQueueWidth();
 const session = useSession();
-const { repository, selected, details, detailError, pullQueue, pullReviews, fileReviews, open, close } = usePullWorkspace();
+const { repository, selected, details, detailError, pullQueue, pullReviews, fileReviews, commitReviews, commitsByPull, cancelReview, open, close } = usePullWorkspace();
 const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
+const commits = computed(() => details.value?.commits.items.map(commit => ({
+  ...commit, review: commitReviews.value?.states.get(commit.id),
+})));
 const fileActivity = computed(() => fileReviews.value?.activity.value);
 const awaitingFileResults = computed(() => selectedReview.value?.phase === "files");
 const page = ref(1);
@@ -172,7 +175,8 @@ function goToPage(index: number) {
                 :selected="selected?.number === pr.number" :state="pullReviews?.states.get(pr.number) ?? { level: pr.reviewLevel }"
                 :change="pullQueue.badges.value.get(pr.number)" :refreshing="refreshing === pr.number" :refresh-disabled="refreshing !== undefined"
                 :file-activity="selected?.number === pr.number ? fileActivity : undefined"
-                @open="openPull(pr)" @refresh="pullQueue.refresh(pr.number)" @review="pullReviews?.review(pr.number)" @cancel="pullReviews?.cancel(pr.number)" />
+                :remaining-commits="commitsByPull.get(pr.number)?.remaining"
+                @open="openPull(pr)" @refresh="pullQueue.refresh(pr.number)" @review="pullReviews?.review(pr.number)" @cancel="cancelReview(pr.number)" />
             </ul>
             <div v-if="pageCount > 1" class="pagination">
               <Button
@@ -251,9 +255,10 @@ function goToPage(index: number) {
           </header>
           <ReportCard
             v-if="details"
-            :report="selectedReview?.report" :busy="!!selectedReview?.phase"
+            :report="selectedReview?.report" :busy="!!selectedReview?.phase || !!commitReviews?.remaining"
+            :cancel-label="commitReviews?.remaining ? 'Cancel commit reviews' : undefined"
             :waiting="selectedReview?.phase === 'queued'" :preparing="awaitingFileResults && !selectedReview?.fileCount" :error="selectedReview?.error"
-            @summarise="pullReviews?.review(selected.number)" @cancel="pullReviews?.cancel(selected.number)"
+            @summarise="pullReviews?.review(selected.number)" @cancel="cancelReview(selected.number)"
           />
           <div v-if="detailError" class="notice">
             <p role="alert">{{ detailError }}</p>
@@ -275,7 +280,7 @@ function goToPage(index: number) {
                 </Badge></TabsTrigger
               >
               <TabsTrigger value="commits"
-                ><GitCommitHorizontal /> Commits
+                ><ReviewProgress v-if="commitReviews?.remaining" compact :label="`Commits left: ${commitReviews.remaining}`" /><GitCommitHorizontal v-else /> Commits
                 <Badge variant="secondary"
                   >{{ details.commits.items.length }}{{
                     details.commits.truncated ? "+" : ""
@@ -289,11 +294,19 @@ function goToPage(index: number) {
               <p v-else class="muted">No description provided.</p>
             </TabsContent>
             <TabsContent value="commits" class="section-body">
-              <ul v-if="details.commits.items.length" class="commit-list">
-                <li v-for="commit in details.commits.items" :key="commit.id">
-                  <GitCommitHorizontal aria-hidden="true" />
-                  <code class="commit-sha" :title="commit.id">{{ commit.id.slice(0, 8) }}</code>
-                  <MarkdownText :text="commit.message" />
+              <ul v-if="commitReviews" class="commit-list">
+                <li v-for="commit in commits" :key="commit.id">
+                  <div class="commit-row">
+                    <GitCommitHorizontal aria-hidden="true" />
+                    <code class="commit-sha" :title="commit.id">{{ commit.id.slice(0, 8) }}</code>
+                    <MarkdownText :text="commit.message" />
+                    <Button v-if="!commit.review" size="sm" variant="outline"
+                      :aria-label="`Review commit ${commit.id.slice(0, 8)}`" @click="commitReviews.review(commit.id)">Review commit</Button>
+                  </div>
+                  <ReportCard v-if="commit.review" commit
+                    :report="commit.review.report" :busy="!!commit.review.phase"
+                    :waiting="commit.review.phase === 'queued'" :error="commit.review.error"
+                    @summarise="commitReviews.review(commit.id)" @cancel="commitReviews.cancel(commit.id)" />
                 </li>
               </ul>
               <p v-else-if="!details.commits.truncated">No commits.</p>

@@ -16,10 +16,39 @@ import { useApiClient } from "../api/injection";
 import { setQueueLimit, validReviewLimit } from "../api/summary-queue";
 import { useSession } from "./session";
 
+function automaticSetting(name: string, label: string) {
+  const key = `${appName}.${name}`;
+  const enabled = ref(false);
+  const error = ref("");
+  try {
+    const value = localStorage.getItem(key);
+    enabled.value = value === null || value === "true";
+    if (value !== null && value !== "true" && value !== "false")
+      error.value = `The saved ${label} setting is invalid. Choose a new setting.`;
+  } catch {
+    error.value = `Couldn't read the ${label} setting. It is off.`;
+  }
+  function save(value: boolean) {
+    try {
+      localStorage.setItem(key, String(value));
+      enabled.value = value;
+      error.value = "";
+      return true;
+    } catch {
+      error.value = `Couldn't save the ${label} setting. Check this site's storage settings.`;
+      return false;
+    }
+  }
+  return { enabled, error, save };
+}
+
 export const usePreferences = defineStore("preferences", () => {
   const api = useApiClient();
-  const key = `${appName}.autoSummarise`;
-  const autoSummarise = ref(false);
+  const automatic = automaticSetting("autoSummarise", "automatic review");
+  const commits = automaticSetting(
+    "autoReviewCommits",
+    "automatic commit review",
+  );
   const lengthKey = `${appName}.reviewLength`;
   const reviewLength = ref<ReviewLength>(defaultReviewLength);
   const lengthError = ref("");
@@ -86,7 +115,6 @@ export const usePreferences = defineStore("preferences", () => {
     limitError.value = "";
     return true;
   }
-  const error = ref("");
   const session = useSession();
   const githubConnection = computed(() =>
     session.status?.mode === "github"
@@ -176,44 +204,24 @@ export const usePreferences = defineStore("preferences", () => {
     modelError.value = "";
     return true;
   }
-  try {
-    const value = localStorage.getItem(key);
-    autoSummarise.value = value === null || value === "true";
-    if (value !== null && value !== "true" && value !== "false")
-      error.value =
-        "The saved automatic review setting is invalid. Choose a new setting.";
-  } catch {
-    error.value = "Couldn't read preferences. Automatic reviews are off.";
-  }
-
-  function setAutoSummarise(enabled: boolean) {
-    try {
-      localStorage.setItem(key, String(enabled));
-      autoSummarise.value = enabled;
-      error.value = "";
-      return true;
-    } catch {
-      error.value =
-        "Couldn't save automatic reviews. Check this site's storage settings.";
-      return false;
-    }
-  }
-
   return {
     githubConnection,
     models,
     modelsLoading,
     modelsError,
     loadModels,
-    autoSummarise,
-    setAutoSummarise,
+    autoSummarise: automatic.enabled,
+    setAutoSummarise: automatic.save,
+    error: automatic.error,
+    autoReviewCommits: commits.enabled,
+    setAutoReviewCommits: commits.save,
+    commitError: commits.error,
     reviewLength,
     setReviewLength,
     lengthError,
     concurrentReviews,
     setConcurrentReviews,
     limitError,
-    error,
     reviewModel,
     setReviewModel,
     modelError,

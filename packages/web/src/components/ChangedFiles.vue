@@ -3,7 +3,7 @@ import { ChevronRight, FileCode } from "@lucide/vue";
 import type { ReviewProgress as HostProgress } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
 import type { FileSummary } from "@workspace/core/pull-details";
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -40,7 +40,16 @@ watch(() => props.files, (files, _, onCleanup) => {
   }
   onCleanup(() => cancelAnimationFrame(frame));
 }, { immediate: true });
-const rankedFiles = computed(() => props.reviews.rankFiles(props.files));
+const rankedFiles = computed<ReturnType<typeof props.reviews.rankFiles>>((previous) => {
+  const ranked = props.reviews.rankFiles(props.files);
+  const path = selected.value;
+  if (!path || !previous) return ranked;
+  const slot = previous.findIndex(({ file }) => file.path === path);
+  const index = ranked.findIndex(({ file }) => file.path === path);
+  if (slot >= 0 && index >= 0 && slot !== index)
+    ranked.splice(slot, 0, ...ranked.splice(index, 1));
+  return ranked;
+});
 watch(rankedFiles, async () => {
   const focused = document.activeElement;
   if (!(focused instanceof HTMLElement) || !focused.closest(".file-list")) return;
@@ -64,6 +73,28 @@ const rows = computed(() => rankedFiles.value.slice(0, visibleCount.value).map((
   const hostState = kind === "file-start" ? "running" : kind === "file-unavailable" ? "unavailable" : props.preparing && !report && !kind ? "queued" : undefined;
   return { file, report, hostState, state: props.reviews.states.get(file.path) ?? (hostState && {kind: hostState}) };
 }));
+
+const expanded = useTemplateRef<HTMLElement[]>("expanded");
+watch(rows, async () => {
+  const row = expanded.value?.[0]?.parentElement;
+  const pane = row?.closest<HTMLElement>(".detail-pane");
+  if (!row || !pane) return;
+  const bounds = row.getBoundingClientRect();
+  const viewport = pane.getBoundingClientRect();
+  if (bounds.bottom <= viewport.top || bounds.top >= viewport.bottom) return;
+  // Rows can wrap, and a completed review can add text above the diff.
+  const hit = document.elementFromPoint(
+    (bounds.left + bounds.right) / 2, Math.max(bounds.top, viewport.top) + 1,
+  );
+  const anchor = hit instanceof HTMLElement && row.contains(hit) ? hit : row;
+  const top = anchor.getBoundingClientRect().top;
+  const rowTop = bounds.top;
+  await nextTick();
+  if (expanded.value?.[0]?.parentElement !== row) return;
+  pane.scrollTop += anchor.isConnected
+    ? anchor.getBoundingClientRect().top - top
+    : row.getBoundingClientRect().top - rowTop;
+});
 
 watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCleanup) => {
   change.value = undefined;
@@ -93,7 +124,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
 
 <template>
   <TransitionGroup tag="ul" name="file-rank" class="file-list">
-    <li v-for="{ file, state, report, hostState } in rows" :key="file.path">
+    <li v-for="{ file, state, report, hostState } in rows" :key="file.path" :class="{ 'file-open': selected === file.path }">
       <button
         type="button"
         class="file-toggle"
@@ -114,13 +145,14 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
         >
         <small v-if="state?.kind === 'error'" class="muted">Review failed</small>
         <small v-else-if="state?.kind === 'unavailable'" class="muted">Diff unavailable</small>
-        <RiskPill v-if="report" :level="report.level" :report="report" />
+        <RiskPill v-if="report" :level="report.level" />
         <Badge variant="secondary" :data-change="file.status">{{
           file.status
         }}</Badge>
       </button>
       <section
         v-if="selected === file.path"
+        ref="expanded"
         :aria-label="`Changes to ${file.path}`"
       >
         <template v-if="error">

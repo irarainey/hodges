@@ -60,7 +60,11 @@ it("anchors deleted ranges and added lines using source coordinates, even around
     ["After 50", 1, [6]],
     ["After 80", 2, [9]],
   ]);
-  expect(splitHunks(patch).hunks.map(({ id }) => id)).toEqual([0, 2]);
+  expect(splitHunks(patch).map(({ hunk }) => hunk?.id)).toEqual([
+    0,
+    undefined,
+    2,
+  ]);
   expect(notes[1].title).toBe("Risky · Access or disclosure");
 });
 

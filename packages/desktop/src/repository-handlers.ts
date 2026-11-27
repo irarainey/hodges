@@ -297,6 +297,7 @@ export function registerRepositoryHandlers(
           number,
           signal,
           selection: "file" in input ? input.file : undefined,
+          commit: "commit" in input ? input.commit : undefined,
           cache: reviews,
           model: validateReviewModel(
             "model" in input ? input.model : undefined,

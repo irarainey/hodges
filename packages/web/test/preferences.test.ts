@@ -14,6 +14,27 @@ function launch() {
 
 afterEach(() => vi.unstubAllGlobals());
 
+it("defaults commit follow-ups on and restores an independent opt-out without enabling automatic PR reviews", () => {
+  const values = new Map([["hodges.autoSummarise", "false"]]);
+  const setItem = vi.fn((key: string, value: string) => values.set(key, value));
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem,
+  });
+  const prefs = launch();
+  expect(prefs.autoReviewCommits).toBe(true);
+  expect(prefs.setAutoReviewCommits(false)).toBe(true);
+  const next = launch();
+  expect(next.autoReviewCommits).toBe(false);
+  expect(next.autoSummarise).toBe(false);
+  setItem.mockImplementationOnce(() => {
+    throw new Error("Storage full");
+  });
+  expect(next.setAutoReviewCommits(true)).toBe(false);
+  expect(next.autoReviewCommits).toBe(false);
+  expect(next.commitError).toMatch(/save/);
+});
+
 it("shares discovery between model pickers and ignores a list from a disconnected account", async () => {
   vi.stubGlobal("localStorage", { getItem: () => null });
   const api = new HttpApiClient();

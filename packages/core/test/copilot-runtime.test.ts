@@ -22,7 +22,7 @@ vi.mock("@github/copilot-sdk", async (loadOriginal) => ({
 const response = {
   data: {
     content: JSON.stringify({
-      summary: "Updates a fixture.",
+      summary: "Updates a fixture.\n\nThe example now uses the new label.",
       findings: [],
       scores: fixtureScores(0),
     }),
@@ -85,9 +85,9 @@ beforeEach(() => {
       ? {
           data: {
             content: JSON.stringify({
-              summary: "Updates fixtures.",
+              summary:
+                "Updates fixtures.\n\nThe examples now use the new label.",
               scores: fixtureScores(0),
-              rationale: "Only fixtures change.",
             }),
           },
         }

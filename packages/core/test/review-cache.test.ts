@@ -7,8 +7,7 @@ const url = "https://github.com/example/repo";
 const report = {
   level: "low",
   scores: fixtureScores(1),
-  summary: "First review",
-  rationale: "No risk",
+  summary: "First review.\n\nThe guide uses the new name.",
 } as const;
 const file = {
   path: "guide.md",
