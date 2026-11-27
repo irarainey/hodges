@@ -97,10 +97,10 @@ const provider = createServer(async (request, response) => {
       frame(response, { content: "verified." });
       frame(response, {}, "stop");
     } else if (calls === 3) {
-      assert.equal(body.max_completion_tokens ?? body.max_tokens, 768);
+      assert.equal(body.max_completion_tokens ?? body.max_tokens, 1152);
       assert.match(
         JSON.stringify(body.messages),
-        /short review, summary: at most 130 words/i,
+        /short review, summary: at most 195 words/i,
       );
       const evidence = JSON.stringify(
         body.messages.filter((m) => m.role === "user"),
@@ -239,8 +239,8 @@ try {
                     partial: false,
                     review: fileReport,
                   },
-                  {
-                    path: "README.md",
+                  ...Array.from({ length: 7 }, (_, index) => ({
+                    path: index ? `chapter-${index}.md` : "README.md",
                     status: "modified",
                     patch: "-[Guide](guide.md)\n+[Guide](review-guide.md)",
                     partial: false,
@@ -249,14 +249,15 @@ try {
                       summary:
                         "Points readers to the renamed guide.\n\nThe link now uses the guide's new filename.",
                     },
-                  },
+                  })),
                 ],
                 scope: "whole PR",
+                reviewedChangedLines: 16,
                 profile: "document",
                 partial: false,
                 coverage: {
-                  listed: 2,
-                  reviewed: 2,
+                  listed: 8,
+                  reviewed: 8,
                   partialDiffs: 0,
                   listTruncated: false,
                 },

@@ -1,5 +1,7 @@
 import { expect, it, vi } from "vitest";
+import { reviewBudget } from "../src/contracts";
 import type { PullDetails } from "../src/pull-details";
+import { parsePullReport, ReviewFormatError } from "../src/pull-report";
 import {
   type ChangeEvidence,
   maxPullEvidenceBytes,
@@ -115,6 +117,29 @@ it("switches from raw patches to a digest at the exact size of the serialized UT
   const over = await synthesise([row, missing]);
   expect(over.coverage.digest).toMatchObject({ omittedFileDetails: 0 });
   expect(over.changes[0]).not.toHaveProperty("patch");
+});
+
+it("sizes the overall narrative from reviewed changes before digest sampling, not from unavailable files", async () => {
+  const unavailable = Array.from({ length: 600 }, (_, i) => ({
+    ...missing,
+    path: `image-${i}.png`,
+  }));
+  const tiny = await synthesise([writer, ...unavailable]);
+  const expanded = await synthesise([
+    {
+      ...writer,
+      patch: `@@ -1,76 +1,76 @@\n context\n${"-before\n".repeat(75)}${"+after\n".repeat(75)}`,
+    },
+    ...unavailable,
+  ]);
+  expect(expanded.coverage.digest?.omittedFileDetails).toBeGreaterThan(0);
+  expect(expanded.reviewedChangedLines).toBe(150);
+  const summary = `${Array(75).fill("changed").join(" ")}\n\n${Array(75).fill("details").join(" ")}`;
+  const response = JSON.stringify({ scores: review.scores, summary });
+  const parse = (evidence: PullEvidence) =>
+    parsePullReport(response, reviewBudget("whole PR", "short", evidence));
+  expect(() => parse(tiny)).toThrow(ReviewFormatError);
+  expect(parse(expanded).summary).toBe(summary);
 });
 
 it("ranks findings across all files, interleaves directories and areas on ties, and counts every omission", async () => {

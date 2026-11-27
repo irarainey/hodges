@@ -81,7 +81,7 @@ Each area is scored on the same consequence scale:
 
 Hodges weights only the scored areas and rounds their average to the nearest level. A real regression never rounds down to OK, and a 3 or 4 in any area always sets the overall rating to at least that level. A clear guide cannot average away an instruction that loses data. Expand an area to see its reason and weight; the explanation and the diff are there for you to check. OK is not a recommendation to merge.
 
-**Not scored** means there isn't enough evidence for that area. A note beside the rating flags missing evidence, such as **1 of 4 areas scored** or **2 diffs unavailable**. A gap does not raise or lower the score. If no area can be scored, the result is **Not rated**. **Not reviewed** means there's no current review for this model and length.
+**Not scored** means there isn't enough evidence for that area. Open **Risk by area** to see which areas were assessed. The PR report gives coverage details beneath the review, including unavailable diffs and shortened PR text. A gap does not raise or lower the score. If no area can be scored, the result is **Not rated**. **Not reviewed** means there's no current review for this model and length.
 
 **Review again** on a PR generates a new overall report. It can reuse file reviews when the evidence, model and review length still match. On a file, **Review again** reviews that file afresh and makes the overall report out of date. Automatic reviews update it; in manual mode, choose **Review PR** when you're ready. **Retry review** tries again after a failure.
 
@@ -93,13 +93,13 @@ Reviews are kept in memory, not saved as a history. Restarting the desktop app o
 
 In **Preferences → General**, choose the theme, automatic reviews, review length and **Concurrent reviews** (1–12, default 8). PR, file and commit reviews share that limit. A saved limit still applies. Lower it if memory is tight or the provider throttles requests; work already running finishes. Select **Save** to apply changes or **Cancel** to discard them.
 
-| Review length    | File review     | PR or commit review |
-| ---------------- | --------------- | ------------------- |
-| Short            | Up to 80 words  | Up to 130 words     |
-| Medium (default) | Up to 140 words | Up to 200 words     |
-| Long             | Up to 200 words | Up to 300 words     |
+| Review length    | File review     | Small PR or commit review |
+| ---------------- | --------------- | ------------------------- |
+| Short            | Up to 80 words  | Up to 130 words           |
+| Medium (default) | Up to 140 words | Up to 200 words           |
+| Long             | Up to 200 words | Up to 300 words           |
 
-These limits cover both paragraphs together. They're ceilings, not targets; a label change needs less explanation than a new save path. Scorecards and line notes are separate. API-key reviews set an output-token limit on the provider request. Both sign-in modes validate the response and allow one format correction. Invalid responses are not saved as file reviews.
+These limits cover both paragraphs together. For an overall PR review, the limit grows by half at 8 reviewed files or 150 visible changed lines, and doubles at 25 files or 600 lines. On Medium, that gives a PR up to 200, 300 or 400 words. The size is measured before file details are condensed; unavailable diffs don't count. These are ceilings, not targets: a mechanical rename can still be brief. Scorecards and line notes are separate. API-key reviews set an output-token limit on the provider request. Both sign-in modes validate the response and allow one format correction. Invalid responses are not saved as file reviews.
 
 - **Change the review model:** Select **Review model** in the status bar to open **Preferences → Model**. The choice applies across repositories. With automatic reviews on, Hodges reviews the open PR if it has no matching review. Quitting with the dialog open also retains a valid model choice.
 - **Test the connection:** Under **Preferences → Account connection**, **Test connection** sends a sample diff, not your PR. It uses the connection's default model, not the review override, and may use your Copilot allowance or incur API charges.

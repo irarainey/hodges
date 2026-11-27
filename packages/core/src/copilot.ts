@@ -103,7 +103,7 @@ export class CopilotService implements AnalysisEngine {
     model?: string,
     length?: ReviewLength,
   ): Promise<PullReport> {
-    const budget = reviewBudget(evidence.scope, length);
+    const budget = reviewBudget(evidence.scope, length, evidence);
     return this.assessEvidence(
       input,
       signal,

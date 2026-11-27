@@ -17,7 +17,7 @@ import { ReviewSession } from "../src/review-session";
 import {
   fileReviewProfile,
   overallRisk,
-  riskQualifier,
+  queueRiskQualifier,
   scorecardAreas,
   scorecards,
 } from "../src/risk";
@@ -167,15 +167,14 @@ describe("drafting and review authority", () => {
       level: "ok",
       summary: "Text only.\n\nNo runtime change.",
     } as const;
-    expect(riskQualifier(report)).toBeUndefined();
+    expect(queueRiskQualifier(report)).toBeUndefined();
     const scores = {
       ...fixtureScores(null),
       maintainability: report.scores.maintainability,
     };
     expect(overallRisk(scores)).toBe("ok");
-    expect(riskQualifier({ ...report, scores })).toBe("1 of 4 areas scored");
-    expect(riskQualifier({ ...report, scores }, "queue")).toBeUndefined();
-    expect(riskQualifier({ ...report, scores, partialDiff: true })).toBe(
+    expect(queueRiskQualifier({ ...report, scores })).toBeUndefined();
+    expect(queueRiskQualifier({ ...report, scores, partialDiff: true })).toBe(
       "Partial diff",
     );
     const coverage = {
@@ -188,22 +187,21 @@ describe("drafting and review authority", () => {
       ...report,
       coverage: { ...coverage, reviewed: 3, metadataPartial: true },
     };
-    expect(riskQualifier(shortenedHistory, "queue")).toBeUndefined();
-    expect(riskQualifier(shortenedHistory)).toBe("Partial PR text or history");
-    expect(riskQualifier({ ...report, scores, coverage })).toBe(
-      "2 diffs unavailable",
-    );
-    expect(riskQualifier({ ...report, scores, coverage }, "queue")).toBe(
+    expect(queueRiskQualifier(shortenedHistory)).toBeUndefined();
+    expect(queueRiskQualifier({ ...report, scores, coverage })).toBe(
       "2 diffs unavailable",
     );
     expect(
-      riskQualifier({
+      queueRiskQualifier({
         ...report,
         coverage: { ...coverage, reviewed: 3, listTruncated: true },
       }),
     ).toBe("Incomplete file list");
     expect(
-      riskQualifier({ ...report, coverage: { ...coverage, failedReviews: 1 } }),
+      queueRiskQualifier({
+        ...report,
+        coverage: { ...coverage, failedReviews: 1 },
+      }),
     ).toBe("1 review failed");
   });
 
@@ -299,6 +297,38 @@ describe("drafting and review authority", () => {
       }
     },
   );
+  it.each(["short", "medium", "long"] as const)(
+    "scales only the overall %s PR review and caps the increase",
+    (length) => {
+      const base = reviewBudget("whole PR", length);
+      for (const [reviewed, reviewedChangedLines, scale] of [
+        [7, 149, 1],
+        [8, 0, 1.5],
+        [1, 150, 1.5],
+        [25, 10, 2],
+        [1, 600, 2],
+        [1000, 100_000, 2],
+      ]) {
+        const evidence = {
+          coverage: {
+            listed: reviewed,
+            reviewed,
+            partialDiffs: 0,
+            listTruncated: false,
+          },
+          reviewedChangedLines,
+        };
+        const budget = reviewBudget("whole PR", length, evidence);
+        expect(budget.summary.max).toBe(base.summary.max * scale);
+        expect(budget.maxOutputTokens).toBe(base.maxOutputTokens * scale);
+        for (const scope of ["commit", "file"] as const)
+          expect(reviewBudget(scope, length, evidence)).toEqual(
+            reviewBudget(scope, length),
+          );
+      }
+    },
+  );
+
   it("routes source, guidance, ignore lists and machine-read settings to their own reviews", () => {
     for (const path of [
       "README",
@@ -371,7 +401,6 @@ describe("drafting and review authority", () => {
     const patch = "@@ -1 +0,0 @@\n-Back up the data first.";
     const result = parseFileReport(json, budget, patch, "document");
     expect(result.level).toBe("risky");
-    expect(riskQualifier(result)).toBe("1 of 3 areas scored");
     expect(scorecardAreas(result.scores).map((area) => area.label)).toEqual(
       Object.values(scorecards.document).map(({ label }) => label),
     );

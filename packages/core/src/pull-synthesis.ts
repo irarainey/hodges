@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { FileReport, PullReport } from "./contracts";
+import { changedDiffLines } from "./diff-lines";
 import type { FileSummary, PullDetails } from "./pull-details";
 import { reviewMetadata } from "./pull-report";
 import { RepositoryError } from "./repositories";
@@ -36,6 +37,7 @@ export interface PullEvidence {
   commits: string[];
   partial: boolean;
   scope: "whole PR" | "commit";
+  reviewedChangedLines: number;
   profile: ReviewProfile;
   changes: (ChangeEvidence | DigestFinding)[];
   coverage: Coverage;
@@ -243,6 +245,11 @@ function pullEvidence(
     : undefined;
   const evidence: PullEvidence = {
     ...metadata,
+    reviewedChangedLines: changes.reduce(
+      (total, change) =>
+        total + ("patch" in change ? changedDiffLines(change.patch).length : 0),
+      0,
+    ),
     partial:
       metadata.partial ||
       coverage.listTruncated ||

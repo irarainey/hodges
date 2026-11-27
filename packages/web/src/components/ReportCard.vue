@@ -27,7 +27,7 @@ const expanded = ref(true);
       <Button v-else size="sm" variant="outline" :class="{ 'summary-action': !report }" @click="$emit('summarise')">
         {{ error ? "Retry review" : report ? "Review again" : file ? "Review file" : commit ? "Review commit" : "Review PR" }}
       </Button>
-      <RiskPill v-if="report" class="ml-auto" :level="report.level" :report="report" />
+      <RiskPill v-if="report" class="ml-auto" :level="report.level" />
     </div>
     <div v-if="report && expanded" class="report-body">
       <MarkdownText :text="report.summary" reflow />

@@ -11,7 +11,7 @@ import {
   GitHubReconnectError,
   githubRequest,
 } from "./github-login";
-import { riskQualifier } from "./risk";
+import { queueRiskQualifier } from "./risk";
 
 export class RepositoryError extends Error {
   constructor(
@@ -315,7 +315,7 @@ export async function queueItem(
     ...(version && { version }),
     ...(report && {
       reviewLevel: report.level,
-      reviewQualifier: riskQualifier(report, "queue"),
+      reviewQualifier: queueRiskQualifier(report),
     }),
   };
 }
