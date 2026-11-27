@@ -16,6 +16,7 @@ export const useSession = defineStore("session", () => {
   const reviewModel = ref<string>();
   const error = ref("");
   const githubPending = ref(false);
+  const githubReconnects = ref(0);
   const githubCode = ref<{ userCode: string; expiresAt: number }>();
   let attempt = 0;
   let poll: ReturnType<typeof setTimeout> | undefined;
@@ -67,8 +68,13 @@ export const useSession = defineStore("session", () => {
           const approved = await api.checkGitHubSignIn();
           if (current !== attempt) return;
           if (approved) {
+            const reconnect = status.value?.mode === "github";
             stopGitHub();
             await refresh();
+            if (reconnect) {
+              reviewModel.value = undefined;
+              githubReconnects.value++;
+            }
           } else if (currentGitHubCode()) {
             poll = setTimeout(check, delay);
           }
@@ -98,6 +104,12 @@ export const useSession = defineStore("session", () => {
   }
 
   const refresh = () => update(() => api.status());
+  const cancelGitHubSignIn = () =>
+    update(async () => {
+      stopGitHub();
+      await api.cancelGitHubSignIn();
+      return api.status();
+    });
   const signIn = (credentials: Credentials) =>
     update(async () => {
       stopGitHub();
@@ -110,6 +122,7 @@ export const useSession = defineStore("session", () => {
       stopGitHub();
       await api.signOut();
       reviewModel.value = undefined;
+      githubReconnects.value = 0;
       return { mode: "signed-out" };
     });
 
@@ -122,8 +135,10 @@ export const useSession = defineStore("session", () => {
     signIn,
     signOut,
     githubPending,
+    githubReconnects,
     githubCode,
     currentGitHubCode,
     startGitHubSignIn,
+    cancelGitHubSignIn,
   };
 });

@@ -8,6 +8,7 @@ import {
 import { readFileChange } from "@workspace/core/file-change";
 import {
   authStatus,
+  GitHubConnection,
   GitHubLogin,
   GitHubLoginError,
 } from "@workspace/core/github-login";
@@ -18,6 +19,7 @@ import {
   parseRepository,
   RepositoryAccessError,
   RepositoryError,
+  type RepositoryGrant,
   validateGrant,
   validatePage,
   validatePullNumber,
@@ -50,10 +52,12 @@ export function createApp(
   function replaceSession(
     c: Context,
     credentials: Credentials | null,
-    login?: GitHubLogin,
+    login?: Promise<GitHubLogin>,
+    repositories?: Iterable<RepositoryGrant>,
   ) {
+    const key = sessions.create(credentials, login, repositories);
     sessions.remove(getCookie(c, cookie));
-    setCookie(c, cookie, sessions.create(credentials, login), {
+    setCookie(c, cookie, key, {
       httpOnly: true,
       sameSite: "Strict",
       path: "/api",
@@ -377,14 +381,27 @@ export function createApp(
     return c.json(await authStatus(credentials));
   });
   app.post("/api/auth/github/start", async (c) => {
+    const session = sessions.get(getCookie(c, cookie));
+    const attempt = GitHubLogin.start();
+    if (session) session.githubLogin = attempt;
     try {
-      const login = await GitHubLogin.start();
-      replaceSession(c, null, login);
+      const login = await attempt;
+      if (session) {
+        session.lifetime.signal.throwIfAborted();
+        if (session.githubLogin !== attempt)
+          throw new GitHubLoginError("This sign-in code is no longer current.");
+      } else replaceSession(c, null, attempt);
       c.header("Cache-Control", "no-store");
       return c.json(login.challenge);
     } catch (error) {
+      if (session?.githubLogin === attempt) session.githubLogin = undefined;
       return loginError(c, error);
     }
+  });
+  app.delete("/api/auth/github", (c) => {
+    const session = sessions.get(getCookie(c, cookie));
+    if (session) session.githubLogin = undefined;
+    return c.body(null, 204);
   });
   app.post("/api/auth/github/check", async (c) => {
     const session = sessions.get(getCookie(c, cookie));
@@ -394,11 +411,27 @@ export function createApp(
         409,
       );
     try {
-      const credentials = await session.githubLogin.check();
-      if (!credentials) return c.json(false);
+      const attempt = session.githubLogin;
+      const issued = await (await attempt).check();
+      if (!issued) return c.json(false);
+      const previous = await session.read();
       session.lifetime.signal.throwIfAborted();
-      await session.write(credentials);
+      if (attempt !== session.githubLogin)
+        throw new GitHubLoginError("This sign-in code is no longer current.");
       session.githubLogin = undefined;
+      const credentials = issued.refresh
+        ? new GitHubConnection(issued)
+        : issued;
+      if (previous) {
+        replaceSession(
+          c,
+          credentials,
+          undefined,
+          previous.mode === "github"
+            ? session.repositories.values()
+            : undefined,
+        );
+      } else await session.write(credentials);
       return c.json(true);
     } catch (error) {
       return loginError(c, error);

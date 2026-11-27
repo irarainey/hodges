@@ -126,6 +126,9 @@ export class HttpApiClient implements ApiClient {
   async startGitHubSignIn(): Promise<GitHubChallenge> {
     return (await this.request("auth/github/start", { method: "POST" })).json();
   }
+  async cancelGitHubSignIn() {
+    await this.request("auth/github", { method: "DELETE" });
+  }
   async getFileChange(
     url: string,
     number: number,

@@ -6,6 +6,11 @@ import {
   reviewLengths,
 } from "./contracts";
 import { explainGitHub404 } from "./github-access";
+import {
+  GitHubLoginError,
+  GitHubReconnectError,
+  githubRequest,
+} from "./github-login";
 import { riskQualifier } from "./risk";
 
 export class RepositoryError extends Error {}
@@ -199,7 +204,7 @@ function checkGitHubAccess(response: Response, auth: RepositoryGrant["auth"]) {
   if (status === 401) {
     throw new RepositoryAccessError(
       auth === "github"
-        ? "GitHub no longer accepts this sign-in (HTTP 401). Sign in again in Preferences → Account connection, or use a separate repository token."
+        ? "GitHub no longer accepts this sign-in (HTTP 401). Sign in again using Reconnect GitHub in Preferences → Account connection, or use a separate repository token."
         : "GitHub rejected the repository token (HTTP 401). Check whether it was copied correctly, expired or revoked.",
     );
   }
@@ -330,18 +335,31 @@ export function repositoryReader(
     "User-Agent": "Hodges",
   };
   async function request(endpoint: URL) {
-    onRequest?.();
     const timeout = AbortSignal.timeout(15000);
     const init = {
       method: "GET",
       redirect: "error",
-      headers,
+      headers: { ...headers },
       signal: lifetime ? AbortSignal.any([lifetime, timeout]) : timeout,
     } satisfies RequestInit;
     let response: Response;
     try {
-      response = await fetch(endpoint, init);
-    } catch {
+      const send = () => {
+        onRequest?.();
+        return fetch(endpoint, init);
+      };
+      response =
+        github && grant.auth === "github" && credentials.mode === "github"
+          ? await githubRequest(credentials, (current) => {
+              init.headers.Authorization = `Bearer ${current}`;
+              return send();
+            })
+          : await send();
+    } catch (error) {
+      if (error instanceof GitHubReconnectError)
+        throw new RepositoryAccessError(error.message);
+      if (error instanceof GitHubLoginError)
+        throw new RepositoryError(error.message);
       throw new RepositoryError(
         "Could not reach the repository provider. Check the connection and try again.",
       );

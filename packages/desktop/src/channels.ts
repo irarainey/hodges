@@ -13,6 +13,7 @@ export const channels = {
   startGitHub: "desktop:start-github",
   copyGitHubUserCode: "desktop:copy-github-user-code",
   checkGitHub: "desktop:check-github",
+  cancelGitHub: "desktop:cancel-github",
   signOut: "desktop:sign-out",
   test: "desktop:test",
   cancel: "desktop:cancel",

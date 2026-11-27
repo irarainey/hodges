@@ -93,6 +93,7 @@ These are ceilings, not targets. The PR limit covers its summary and rationale. 
 
 - **Change the review model:** Select **Review model** in the status bar to open **Preferences → Model**. The choice applies across repositories. With automatic reviews on, Hodges reviews the open PR if it has no matching review. Quitting with the dialog open also retains a valid model choice.
 - **Test the connection:** Under **Preferences → Account connection**, **Test connection** sends a sample diff, not your PR. It uses the connection's default model, not the review override, and may use your Copilot allowance or incur API charges.
+- **Reconnect GitHub:** Hodges renews expiring device sign-ins automatically when GitHub supplies a refresh token. If GitHub rejects your sign-in, including one saved by an older version, open **Preferences → Account connection → Reconnect GitHub** and approve the new code. You don’t need to sign out or add your repositories again.
 - **Sign out:** Under **Account connection**, **Sign out** clears your credentials and reviews. After signing out or when a hosted session expires, sign in again and reconnect the repositories you want to use.
 - **Remove a repository:** Use the trash button beside the repository picker or under **Setup → Saved repositories**. This removes its address and access from Hodges, not the remote repository. Removing the last one returns you to Setup, where you can revisit **Account connection** or **Review model**.
 

@@ -3,6 +3,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as constants from "../../core/src/constants";
 import { HttpApiClient } from "../../web/src/api/http";
 import { createApp } from "./app";
+import {
+  connect,
+  queue,
+  github as repository,
+} from "./repository-test-fixture";
 
 const engine: Pick<
   AnalysisEngine,
@@ -53,6 +58,105 @@ describe("GitHub device sign-in", () => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
     vi.useRealTimers();
+  });
+
+  it("reconnects an expired session in place, then uses and renews the approved token for its saved repositories", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("GITHUB_CLIENT_ID", "fixture-app");
+    vi.stubEnv("GITHUB_APP_SLUG", "");
+    let code = 0,
+      expired = false,
+      refreshes = 0;
+    const reads: (string | null)[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/login/device/code") {
+        ++code;
+        return Response.json({
+          device_code: `private-${code}`,
+          user_code: `PUBLIC-${code}`,
+          interval: 1,
+          expires_in: 60,
+        });
+      }
+      if (url.pathname === "/login/oauth/access_token") {
+        const form = new URLSearchParams(init?.body?.toString());
+        if (form.get("grant_type") === "refresh_token") {
+          expect(form.get("refresh_token")).toBe("private-refresh");
+          ++refreshes;
+          return Response.json({
+            access_token: "rotated",
+            refresh_token: "rotated-refresh",
+            expires_in: 3600,
+          });
+        }
+        expect(form.get("device_code")).toBe("private-2");
+        return Response.json({
+          access_token: "approved",
+          refresh_token: "private-refresh",
+          expires_in: 3600,
+        });
+      }
+      const bearer = new Headers(init?.headers).get("Authorization");
+      if (url.pathname.endsWith("/pulls")) reads.push(bearer);
+      if (
+        expired &&
+        (bearer === "Bearer fake-test-secret" ||
+          (bearer === "Bearer approved" && url.pathname.endsWith("/pulls")))
+      )
+        return new Response(null, { status: 401 });
+      return Response.json(
+        url.pathname === "/user" ? { login: "same-account" } : [],
+      );
+    });
+
+    const api = app();
+    const cookie = (response: Response) =>
+      response.headers.get("Set-Cookie")?.split(";")[0] ?? "";
+    const original = cookie(await api.request("/api/auth", login));
+    expect(
+      (await connect(api, original, { url: repository, auth: "github" })).ok,
+    ).toBe(true);
+    expired = true;
+    const headers = { Cookie: original };
+    const start = async () =>
+      (
+        await api.request("/api/auth/github/start", { method: "POST", headers })
+      ).json();
+    const check = () =>
+      api.request("/api/auth/github/check", { method: "POST", headers });
+    expect(
+      await (await api.request("/api/auth", { headers })).json(),
+    ).toMatchObject({ needsReconnect: true });
+    expect(await start()).toMatchObject({ userCode: "PUBLIC-1" });
+    await api.request("/api/auth/github", { method: "DELETE", headers });
+    expect((await check()).status).toBe(409);
+    expect(await (await queue(api, original, repository)).json()).toMatchObject(
+      { error: expect.stringContaining("HTTP 401") },
+    );
+    expect(await start()).toMatchObject({ userCode: "PUBLIC-2" });
+    vi.advanceTimersByTime(1000);
+    const approval = await check();
+    expect(await approval.json()).toBe(true);
+    const current = cookie(approval);
+    expect(current).not.toBe(original);
+    expect((await queue(api, original, repository)).status).toBe(401);
+    expect(
+      await (
+        await api.request("/api/auth", { headers: { Cookie: current } })
+      ).json(),
+    ).toEqual({
+      mode: "github",
+      login: "same-account",
+    });
+    expect((await queue(api, current, repository)).ok).toBe(true);
+    expect((await queue(api, current, repository)).ok).toBe(true);
+    expect(reads.slice(-3)).toEqual([
+      "Bearer approved",
+      "Bearer rotated",
+      "Bearer rotated",
+    ]);
+    expect(refreshes).toBe(1);
   });
 
   it.each([

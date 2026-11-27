@@ -160,6 +160,7 @@ export function usePullWorkspace() {
       session.status?.login,
       session.status?.provider,
       session.status?.model,
+      session.githubReconnects,
     ]),
   );
   watch(

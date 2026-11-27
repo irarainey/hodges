@@ -15,7 +15,7 @@ class Session implements AuthProvider {
   testingConnection = false;
   activeReviews = 0;
   listingModels = false;
-  githubLogin?: GitHubLogin;
+  githubLogin?: Promise<GitHubLogin>;
   readonly repositories = new Map<string, RepositoryGrant>();
   readonly reviews = new ReviewCache();
   readonly prepared = new PreparedPulls();
@@ -45,10 +45,16 @@ export class Sessions {
   prune() {
     for (const key of this.entries.keys()) this.get(key);
   }
-  create(credentials: Credentials | null, githubLogin?: GitHubLogin) {
+  create(
+    credentials: Credentials | null,
+    githubLogin?: Promise<GitHubLogin>,
+    repositories?: Iterable<RepositoryGrant>,
+  ) {
     const key = crypto.randomUUID();
     const session = new Session(credentials);
     session.githubLogin = githubLogin;
+    for (const grant of repositories ?? [])
+      session.repositories.set(grant.url, grant);
     this.entries.set(key, session);
     return key;
   }
