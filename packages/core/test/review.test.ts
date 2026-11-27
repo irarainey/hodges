@@ -161,6 +161,7 @@ describe("drafting and review authority", () => {
     };
     expect(overallRisk(scores)).toBe("ok");
     expect(riskQualifier({ ...report, scores })).toBe("1 of 6 areas scored");
+    expect(riskQualifier({ ...report, scores }, "queue")).toBeUndefined();
     expect(riskQualifier({ ...report, scores, partialDiff: true })).toBe(
       "Partial diff",
     );
@@ -171,6 +172,9 @@ describe("drafting and review authority", () => {
       listTruncated: false,
     };
     expect(riskQualifier({ ...report, scores, coverage })).toBe(
+      "2 diffs unavailable",
+    );
+    expect(riskQualifier({ ...report, scores, coverage }, "queue")).toBe(
       "2 diffs unavailable",
     );
     expect(

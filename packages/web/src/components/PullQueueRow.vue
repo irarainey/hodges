@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ArrowDown, ArrowUp, GitMerge, GitPullRequest, Play, RefreshCw, X } from "@lucide/vue";
 import type { PullSummary } from "@workspace/core/repositories";
+import { riskQualifier } from "@workspace/core/risk";
 import { computed } from "vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,6 +13,7 @@ import RiskPill from "./RiskPill.vue";
 const props = defineProps<{ pr: PullSummary; selected: boolean; state?: PullReviewState; fileActivity?: FileActivity; change?: string; refreshing: boolean; refreshDisabled: boolean }>();
 const emit = defineEmits<{ open: []; refresh: []; review: []; cancel: [] }>();
 const activity = computed(() => props.state?.phase ?? props.fileActivity?.phase);
+const qualifier = computed(() => props.state?.report ? riskQualifier(props.state.report, "queue") : props.pr.reviewQualifier);
 const action = computed(() => props.state?.phase ? "Cancel review" : props.state?.error ? "Retry review" : props.state?.level ? "Review again" : "Review PR");
 const actionLabel = computed(() => `${action.value}${action.value === "Review PR" ? "" : " — PR"} #${props.pr.number}`);
 const branchLabel = computed(() => {
@@ -52,7 +54,7 @@ const branchLabel = computed(() => {
       <div class="queue-review-status" :id="`queue-status-${pr.number}`">
         <Badge v-if="change" variant="secondary">{{ change }}</Badge>
         <ReviewProgress v-if="activity" :queued="activity === 'queued'" :preparing="activity === 'files'" :file-count="state?.fileCount" :label="!state?.phase ? fileActivity?.label : undefined" />
-        <RiskPill v-if="state?.level" :level="state.level" :report="state.report" :qualifier="pr.reviewQualifier" />
+        <RiskPill v-if="state?.level" :level="state.level" :qualifier="qualifier" />
         <Badge v-else-if="!activity" variant="outline">Not reviewed</Badge>
       </div>
     </div>

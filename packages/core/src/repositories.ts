@@ -315,7 +315,7 @@ export async function queueItem(
     ...(version && { version }),
     ...(report && {
       reviewLevel: report.level,
-      reviewQualifier: riskQualifier(report),
+      reviewQualifier: riskQualifier(report, "queue"),
     }),
   };
 }

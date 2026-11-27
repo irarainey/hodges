@@ -221,10 +221,9 @@ it("restores reviews for this session and head and reuses only verified files on
       .items[0];
   expect((await listed()).reviewLevel).toBeUndefined();
   expect((await generate()).ok).toBe(true);
-  expect(await listed()).toMatchObject({
-    reviewLevel: "ok",
-    reviewQualifier: "1 of 4 areas scored",
-  });
+  const summary = await listed();
+  expect(summary.reviewLevel).toBe("ok");
+  expect(summary.reviewQualifier).toBeUndefined();
   const { fingerprint } = await (
     await fileRequest(api, cookie, github, "guide.md")
   ).json();
