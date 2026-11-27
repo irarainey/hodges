@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { AnalysisEngine } from "@workspace/core/contracts";
 import { afterEach, expect, it, vi } from "vitest";
 import { fixtureScores } from "../../core/test/risk-fixture";
@@ -169,6 +170,98 @@ it("reviews only the GitHub head and reconciles its parent-relative changes with
   ).not.toContain("Obsolete dangerous change");
 });
 
+it("uses the reviewed blob as context without putting it in the preview or reusing it after access or content changes", async () => {
+  const { client, summariseFile, summarisePull } = fixture(github);
+  const path = "limit.ts";
+  const patch = "@@ -1 +1 @@\n-const limit = 5;\n+const limit = 3;";
+  let text = "const limit = 3;\n\nexport const allowed = n => n <= limit;\n";
+  let denied = false;
+  const blob = () =>
+    createHash("sha1")
+      .update(`blob ${Buffer.byteLength(text)}\0${text}`)
+      .digest("hex");
+  const blobReads = vi.fn();
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (address, init) => {
+    const { pathname } = new URL(String(address));
+    if (pathname.endsWith("/pulls/7"))
+      return Response.json({
+        number: 7,
+        title: "Limit",
+        head: { sha },
+        base: { sha: parent },
+      });
+    if (pathname.endsWith("/pulls/7/commits")) return Response.json([]);
+    if (pathname.endsWith("/pulls/7/files"))
+      return Response.json([
+        { filename: path, status: "modified", patch, sha: blob() },
+        {
+          filename: "old.ts",
+          status: "removed",
+          patch: "@@ -1 +0,0 @@\n-export const old = 1;",
+          sha: parent,
+        },
+      ]);
+    if (pathname.endsWith(`/git/commits/${sha}`))
+      return denied
+        ? new Response(null, { status: 403 })
+        : Response.json({ sha });
+    if (pathname.endsWith(`/git/blobs/${blob()}`)) {
+      expect(new Headers(init?.headers).get("accept")).toBe(
+        "application/vnd.github.raw+json",
+      );
+      blobReads();
+      return denied ? new Response(null, { status: 403 }) : new Response(text);
+    }
+    throw new Error(`Unexpected fixture read: ${pathname}`);
+  });
+  const preview = await client.getFileChange(github, 7, path, signal());
+  if (preview.kind !== "patch") throw Error("Expected a text patch");
+  expect(preview).not.toHaveProperty("fileContext");
+  expect(blobReads).not.toHaveBeenCalled();
+  const selection = { path, fingerprint: preview.fingerprint };
+  expect(
+    await client.summarisePull(github, 7, signal(), selection),
+  ).toMatchObject({ context: "whole-file" });
+  expect(summariseFile.mock.lastCall?.[1]).toMatchObject({
+    ...preview,
+    fileContext: text,
+  });
+  const review = () => client.summarisePull(github, 7, signal());
+  expect(await review()).toMatchObject({
+    fileReviews: [
+      expect.objectContaining({
+        path,
+        report: expect.objectContaining({ context: "whole-file" }),
+      }),
+      expect.objectContaining({
+        path: "old.ts",
+        report: expect.objectContaining({ context: "deleted" }),
+      }),
+    ],
+  });
+  expect(JSON.stringify(summarisePull.mock.lastCall?.[1])).not.toContain(
+    "n <= limit",
+  );
+  expect(summariseFile).toHaveBeenCalledTimes(2);
+  denied = true;
+  const restored = await client.getPullDetails(github, 7);
+  expect(restored.cached?.files.map((file) => file.path)).toEqual(["old.ts"]);
+  expect(restored.cached?.pull).toBeUndefined();
+  expect((await review()).coverage?.contextualFiles).toBeUndefined();
+  expect(summariseFile).toHaveBeenCalledTimes(3);
+  expect(summariseFile.mock.lastCall?.[1]).not.toHaveProperty("fileContext");
+  denied = false;
+  text += "// unchanged surrounding line\n";
+  await expect(
+    client.summarisePull(github, 7, signal(), selection),
+  ).rejects.toThrow("diff has changed");
+  expect((await review()).coverage?.contextualFiles).toBe(1);
+  expect(summariseFile.mock.lastCall?.[1].fileContext).toBe(text);
+  text += "x".repeat(30000);
+  expect((await review()).coverage?.contextualFiles).toBeUndefined();
+  expect(summariseFile.mock.lastCall?.[1]).not.toHaveProperty("fileContext");
+});
+
 it.each([false, true])(
   "reads Azure commit changes against the first parent or the empty tree (root: %s)",
   async (root) => {
@@ -233,6 +326,9 @@ it.each([false, true])(
     await client.summarisePull(azure, 7, signal(), { commit: sha });
     expect(reads.sort()).toEqual((root ? [sha] : [sha, parent]).sort());
     expect(summariseFile.mock.lastCall?.[1].patch).toContain("+after");
+    expect(summariseFile.mock.lastCall?.[1].fileContext).toBe(
+      root ? undefined : "after\n",
+    );
     if (!root)
       expect(summariseFile.mock.lastCall?.[1].patch).toContain("-before");
   },

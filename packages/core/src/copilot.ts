@@ -15,7 +15,7 @@ import {
   type UseClient,
   withCopilotRuntime,
 } from "./copilot-runtime";
-import type { FilePatch } from "./file-change";
+import { type ReviewPatch, reviewContext } from "./file-change";
 import { connectionPrompt, reviewCorrection, reviewPrompt } from "./prompts";
 import {
   parseFileReport,
@@ -124,7 +124,7 @@ export class CopilotService implements AnalysisEngine {
 
   async summariseFile(
     input: Credentials,
-    change: FilePatch,
+    change: ReviewPatch,
     signal: AbortSignal,
     model?: string,
     length?: ReviewLength,
@@ -144,6 +144,8 @@ export class CopilotService implements AnalysisEngine {
           status: change.status,
           patch: change.patch,
           partial: change.partial,
+          context: reviewContext(change) ?? "diff-only",
+          postChangeFile: change.fileContext,
         },
       },
       (content, model) => ({

@@ -39,13 +39,28 @@ export function excludedFileCategory(path: string) {
   if (/\.pdf$/iu.test(path)) return "pdf";
 }
 
+const sourceExtensions = new Set(
+  [
+    "js jsx mjs cjs ts tsx mts cts vue svelte astro mdx htm scss less",
+    "c h cc hh cpp hpp cxx hxx m mm zig kts scala groovy",
+    "csx fs fsi fsx py pyi pyw erb rake pl pm lua r jl dart",
+    "bash zsh fish psm1 cmd mk cmake gradle bzl asm s",
+    "ex exs erl hrl hs lhs ml mli clj cljs cljc lisp el scm sol proto graphql gql",
+  ]
+    .join(" ")
+    .split(" "),
+);
+
 export function fileReviewProfile(path: string): FileReviewProfile {
   if (excludedFileCategory(path))
     throw new Error("This file type is excluded from review.");
   const normalized = path.toLowerCase().replaceAll("\\", "/");
   const name = normalized.split("/").at(-1) ?? normalized;
+  if (name.endsWith(".log")) return "document";
   if (
-    name === "cmakelists.txt" ||
+    /^(?:cmakelists\.txt|(?:gnu|bsd)?makefile|rakefile|gemfile|jenkinsfile|gradlew|mvnw)$/u.test(
+      name,
+    ) ||
     /\.(?:html|css|sass|php|sh|ps1|bat|java|class|kt|cs|vb|vbs|go|rs|rb|swift|sql)$/u.test(
       name,
     )
@@ -56,15 +71,8 @@ export function fileReviewProfile(path: string): FileReviewProfile {
       name,
     ) ||
     /(?:^|\/)(?:requirements|constraints)\/[^/]+\.txt$/u.test(normalized) ||
-    /^\.[\w.-]*ignore$/u.test(name) ||
-    name.endsWith(".dockerignore") ||
-    /\.config\.(?:js|ts)$/u.test(name) ||
-    /\.(?:json[5c]?|ya?ml|toml|ini|cfg|conf|config|properties|xml|plist|lock|hcl|tf|tfvars|env|csproj|fsproj|vbproj)$/u.test(
-      name,
-    ) ||
-    /^(?:\.env(?:\..+)?|\.editorconfig|\.gitattributes|\.gitmodules|\.gitconfig|\.npmrc|\.yarnrc|\.nvmrc|\.python-version|\.tool-versions|\.babelrc|\.eslintrc|\.prettierrc|go\.mod|go\.sum)$/u.test(
-      name,
-    )
+    name.startsWith(".env.") ||
+    /\.config\.(?:js|ts)$/u.test(name)
   )
     return "configuration";
   if (
@@ -74,11 +82,11 @@ export function fileReviewProfile(path: string): FileReviewProfile {
     )
   )
     return "document";
-  return /^(?:dockerfile|containerfile)(?:\.|$)|\.(?:dockerfile|containerfile)$/u.test(
-    name,
-  )
-    ? "configuration"
-    : "code";
+  if (/^(?:dockerfile|containerfile)\./u.test(name)) return "configuration";
+  const dot = name.lastIndexOf(".");
+  return dot >= 0 && sourceExtensions.has(name.slice(dot + 1))
+    ? "code"
+    : "configuration";
 }
 
 const levels = {

@@ -39,7 +39,11 @@ const expanded = ref(true);
         <summary class="font-bold">Risk by area</summary>
         <RiskBreakdown :scores="report.scores" />
       </details>
-      <small v-if="report.findings">Based only on this file’s preview.</small>
+      <small v-if="report.findings">
+        <template v-if="report.context === 'deleted'">Reviewed the file’s removal. References elsewhere in the repository were not checked.</template>
+        <template v-else-if="report.context === 'whole-file'">Reviewed the diff with the full post-change file for context. Only changed lines were assessed.</template>
+        <template v-else>Reviewed the diff only. No additional file context was used.</template>
+      </small>
       <small v-else-if="report.coverage">
         <template v-if="report.coverage.listed || !report.coverage.excludedFiles">
           Individually reviewed {{ report.coverage.reviewed }} of {{ report.coverage.listed }} eligible {{ report.coverage.listed === 1 ? "file" : "files" }}.

@@ -48,6 +48,9 @@ function fileReport(value: unknown): value is FileReport {
       "reviewedAt" in value ||
       "fileReviews" in value
     ) &&
+    (value.context === undefined ||
+      value.context === "deleted" ||
+      value.context === "whole-file") &&
     Array.isArray(findings) &&
     findings.length <= maxFileFindings &&
     findings.every((finding) => isFileFinding(finding, scores))
@@ -79,6 +82,7 @@ function coverage(value: unknown) {
   return (
     count(value.listed) &&
     count(value.reviewed) &&
+    (value.contextualFiles === undefined || count(value.contextualFiles)) &&
     (value.excludedFiles === undefined || count(value.excludedFiles)) &&
     count(value.partialDiffs) &&
     (value.failedReviews === undefined || count(value.failedReviews)) &&

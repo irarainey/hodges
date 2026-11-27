@@ -18,7 +18,7 @@ export {
   maxFileFindings,
 } from "./file-findings";
 
-import type { FileChange, FilePatch, FileSelection } from "./file-change";
+import type { FileChange, FileSelection, ReviewPatch } from "./file-change";
 import type { PullDetails } from "./pull-details";
 import type { PullEvidence } from "./pull-synthesis";
 import type { PullPage, PullSummary, RepositoryInput } from "./repositories";
@@ -80,6 +80,7 @@ interface ReviewSummary {
   partialDiff?: true;
 }
 export interface FileReport extends ReviewSummary {
+  context?: "whole-file" | "deleted";
   findings: FileFinding[];
   coverage?: never;
 }
@@ -88,6 +89,7 @@ export interface PullReport extends ReviewSummary {
   coverage?: {
     listed: number;
     reviewed: number;
+    contextualFiles?: number;
     excludedFiles?: number;
     failedReviews?: number;
     partialDiffs: number;
@@ -216,7 +218,7 @@ export interface AnalysisEngine {
   ): Promise<ReviewModel[]>;
   summariseFile(
     credentials: Credentials,
-    change: FilePatch,
+    change: ReviewPatch,
     signal: AbortSignal,
     model?: string,
     length?: ReviewLength,

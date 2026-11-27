@@ -21,7 +21,10 @@ import {
   scorecards,
 } from "./risk";
 
-type Assessment = Pick<FileReport, "summary" | "scores" | "findings">;
+type Assessment = Pick<
+  FileReport,
+  "summary" | "scores" | "findings" | "context"
+>;
 type Coverage = NonNullable<PullReport["coverage"]>;
 type Severity = RiskLevel | "unrated" | "unavailable" | "failed";
 export type ChangeEvidence = FileSummary &
@@ -237,10 +240,14 @@ function pullEvidence(
 ) {
   const metadata = reviewMetadata(details);
   const failed = changes.filter((change) => "reviewFailed" in change).length;
+  const contextualFiles = changes.filter(
+    (change) => "review" in change && change.review.context === "whole-file",
+  ).length;
   const coverage: Coverage = {
     listed: changes.length,
     ...(excludedFiles && { excludedFiles }),
     reviewed: changes.filter((change) => "review" in change).length,
+    ...(contextualFiles && { contextualFiles }),
     ...(failed && { failedReviews: failed }),
     partialDiffs: changes.filter(
       (change) => "partial" in change && change.partial,
@@ -288,8 +295,13 @@ function pullEvidence(
     )
       return digest(evidence, changes);
     if ("review" in change) {
-      const { summary, scores, findings } = change.review;
-      if (append({ ...change, review: { summary, scores, findings } }))
+      const { summary, scores, findings, context } = change.review;
+      if (
+        append({
+          ...change,
+          review: { summary, scores, findings, ...(context && { context }) },
+        })
+      )
         continue;
     } else if (append(change)) continue;
     return digest(evidence, changes);

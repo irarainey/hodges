@@ -362,7 +362,11 @@ export function repositoryReader(
     Authorization: github ? `Bearer ${token}` : `Basic ${btoa(`:${token}`)}`,
     "User-Agent": "Hodges",
   };
-  async function request(endpoint: URL, ifNoneMatch?: string) {
+  async function request(
+    endpoint: URL,
+    ifNoneMatch?: string,
+    accept?: "application/vnd.github.raw+json",
+  ) {
     if (ifNoneMatch !== undefined && !isEntityTag(ifNoneMatch))
       throw new RepositoryError("Invalid provider cache validator.");
     const timeout = AbortSignal.timeout(15000);
@@ -371,6 +375,7 @@ export function repositoryReader(
       redirect: "error",
       headers: {
         ...headers,
+        ...(accept && { Accept: accept }),
         ...(ifNoneMatch && { "If-None-Match": ifNoneMatch }),
       },
       signal: lifetime ? AbortSignal.any([lifetime, timeout]) : timeout,

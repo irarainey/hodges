@@ -63,7 +63,7 @@ it("reopens authorized details and previews from disk, without restoring a revie
     expect(
       JSON.stringify([
         ...scope.values(grant.url, "pr-details-v1"),
-        ...scope.values(grant.url, "file-preview-v1"),
+        ...scope.values(grant.url, "file-preview-v2"),
       ]),
     ).not.toMatch(/not-persisted|snapshot|Authorization/);
     denied = true;
@@ -117,7 +117,7 @@ it("does not persist an aborted or moving PR read", async () => {
       readFileChange(grant, credentials, 1, "one", controller.signal, scope),
     ).rejects.toThrow();
     expect(scope.values(grant.url, "pr-details-v1")).toEqual([]);
-    expect(scope.values(grant.url, "file-preview-v1")).toEqual([]);
+    expect(scope.values(grant.url, "file-preview-v2")).toEqual([]);
   } finally {
     db.close();
   }

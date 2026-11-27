@@ -108,7 +108,7 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
             <input v-model="draftAuto" type="checkbox" aria-describedby="summary-preference-help">
             Automatically review PRs and files
           </label>
-          <p id="summary-preference-help" class="muted">Review the PR and its changed files when you open it. Turn this off to start reviews manually.</p>
+          <p id="summary-preference-help" class="muted">Review the PR and its changed files when you open it. File reviews can send unchanged text from the same file to your model provider. Turn this off to start reviews manually.</p>
           <p v-if="preferences.error" class="notice" role="alert">{{ preferences.error }}</p>
           <label class="choice">
             <input v-model="draftCommits" type="checkbox" aria-describedby="commit-preference-help">

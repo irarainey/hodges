@@ -188,6 +188,10 @@ function githubFile(
       patchChars === undefined
         ? {}
         : {
+            sha:
+              typeof row.sha === "string" && /^[0-9a-f]{40}$/i.test(row.sha)
+                ? row.sha
+                : undefined,
             patch:
               typeof row.patch === "string"
                 ? row.patch.slice(0, patchChars + 1)

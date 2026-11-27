@@ -3,6 +3,7 @@ import {
   type CachedFileReport,
   type CommitAuditEntry,
   defaultReviewLength,
+  type FileReport,
   type PullReport,
   type ReviewedPullDetails,
   type ReviewLength,
@@ -176,7 +177,11 @@ export class ReviewCache {
     return {
       revision: pull.revision.id,
       report: saved.report,
-      matchingFile: (path: string, fingerprint: string) => {
+      matchingFile: (
+        path: string,
+        fingerprint: string,
+        context?: FileReport["context"],
+      ) => {
         const file =
           entry?.files.get(path)?.file ??
           this.sourceStore?.get<CachedFileReport>(
@@ -189,7 +194,10 @@ export class ReviewCache {
             ]),
             path,
           );
-        return file?.fingerprint === fingerprint ? file : undefined;
+        return file?.fingerprint === fingerprint &&
+          file.report.context === context
+          ? file
+          : undefined;
       },
     };
   }
@@ -643,10 +651,17 @@ export class ReviewCache {
     };
     return {
       files,
-      reuseFile(path: string, fingerprint: string) {
+      reuseFile(
+        path: string,
+        fingerprint: string,
+        context?: FileReport["context"],
+      ) {
         assertCurrent();
         const current = files.get(path) ?? slot?.storedFile(path);
-        if (current?.fingerprint === fingerprint) {
+        if (
+          current?.fingerprint === fingerprint &&
+          current.report.context === context
+        ) {
           files.set(path, current);
           return current;
         }
@@ -664,7 +679,7 @@ export class ReviewCache {
           entry?.history.get(fingerprint) ??
           candidates.get(fingerprint) ??
           slot?.historicalFile(fingerprint);
-        if (!hit || hit.path !== path) return;
+        if (!hit || hit.path !== path || hit.report.context !== context) return;
         saveFile(hit);
         return hit;
       },
