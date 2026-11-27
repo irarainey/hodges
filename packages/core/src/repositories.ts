@@ -6,9 +6,21 @@ import {
   reviewLengths,
 } from "./contracts";
 import { explainGitHub404 } from "./github-access";
+import {
+  GitHubLoginError,
+  GitHubReconnectError,
+  githubRequest,
+} from "./github-login";
 import { riskQualifier } from "./risk";
 
-export class RepositoryError extends Error {}
+export class RepositoryError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+  }
+}
 export class RepositoryAccessError extends RepositoryError {}
 
 export function validateReviewLength(value: unknown): ReviewLength {
@@ -41,6 +53,9 @@ export interface PullSummary {
   author: string;
   source: string;
   target: string;
+  comparison?:
+    | { ahead: number; behind: number; unavailable?: never }
+    | { ahead?: number; behind?: number; unavailable: string };
   headCommit?: string;
   version?: string;
   reviewLevel?: PullReport["level"];
@@ -198,7 +213,7 @@ function checkGitHubAccess(response: Response, auth: RepositoryGrant["auth"]) {
   if (status === 401) {
     throw new RepositoryAccessError(
       auth === "github"
-        ? "GitHub no longer accepts this sign-in (HTTP 401). Sign in again in Preferences → Account connection, or use a separate repository token."
+        ? "GitHub no longer accepts this sign-in (HTTP 401). Sign in again using Reconnect GitHub in Preferences → Account connection, or use a separate repository token."
         : "GitHub rejected the repository token (HTTP 401). Check whether it was copied correctly, expired or revoked.",
     );
   }
@@ -211,7 +226,7 @@ function checkGitHubAccess(response: Response, auth: RepositoryGrant["auth"]) {
       auth === "github"
         ? "Check that the Hodges GitHub App is installed on the repository owner's account, includes this repository, and has Pull requests: Read-only. Then retry, or use a separate repository token."
         : "Check the token's resource owner, selected repository and Pull requests: Read-only permission. An organisation may also require approval.";
-    throw new RepositoryAccessError(`${reason} ${remedy}`);
+    throw new RepositoryAccessError(`${reason} ${remedy}`, status);
   }
 }
 
@@ -329,18 +344,31 @@ export function repositoryReader(
     "User-Agent": "Hodges",
   };
   async function request(endpoint: URL) {
-    onRequest?.();
     const timeout = AbortSignal.timeout(15000);
     const init = {
       method: "GET",
       redirect: "error",
-      headers,
+      headers: { ...headers },
       signal: lifetime ? AbortSignal.any([lifetime, timeout]) : timeout,
     } satisfies RequestInit;
     let response: Response;
     try {
-      response = await fetch(endpoint, init);
-    } catch {
+      const send = () => {
+        onRequest?.();
+        return fetch(endpoint, init);
+      };
+      response =
+        github && grant.auth === "github" && credentials.mode === "github"
+          ? await githubRequest(credentials, (current) => {
+              init.headers.Authorization = `Bearer ${current}`;
+              return send();
+            })
+          : await send();
+    } catch (error) {
+      if (error instanceof GitHubReconnectError)
+        throw new RepositoryAccessError(error.message);
+      if (error instanceof GitHubLoginError)
+        throw new RepositoryError(error.message);
       throw new RepositoryError(
         "Could not reach the repository provider. Check the connection and try again.",
       );
@@ -352,6 +380,7 @@ export function repositoryReader(
     )
       throw new RepositoryError(
         "GitHub could not find this pull request or its details.",
+        response.status,
       );
     if (github && grant.auth === "github" && response.status === 404) {
       const diagnostic = await explainGitHub404(
@@ -405,53 +434,4 @@ export function repositoryReader(
     return new URL(`${data.id}/pullrequests`, metadata);
   }
   return { github, get, request, pullsUrl };
-}
-
-export async function readPullPage(
-  grant: RepositoryGrant,
-  credentials: Credentials,
-  page: number,
-  lifetime?: AbortSignal,
-  rating?: QueueRating,
-): Promise<PullPage> {
-  validatePage(page);
-  const { github, get, pullsUrl } = repositoryReader(
-    grant,
-    credentials,
-    lifetime,
-  );
-  const size = pullPageSize;
-  const endpoint = await pullsUrl();
-  if (github) {
-    endpoint.search = new URLSearchParams({
-      state: "open",
-      per_page: String(size),
-      page: String(page),
-    }).toString();
-  } else {
-    endpoint.search = new URLSearchParams({
-      "api-version": "7.1",
-      "searchCriteria.status": "active",
-      $skip: String((page - 1) * size),
-      $top: String(size + 1),
-    }).toString();
-  }
-  const { data, headers: responseHeaders } = await get(endpoint);
-  const rows = github
-    ? data
-    : data && typeof data === "object" && "value" in data
-      ? data.value
-      : null;
-  if (!Array.isArray(rows))
-    throw new RepositoryError(
-      "The provider did not return a pull request list.",
-    );
-  return {
-    items: await Promise.all(
-      rows.slice(0, size).map((row) => queueItem(row, github, rating)),
-    ),
-    more: github
-      ? (responseHeaders.get("link") ?? "").includes('rel="next"')
-      : rows.length > size,
-  };
 }

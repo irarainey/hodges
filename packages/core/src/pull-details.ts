@@ -1,7 +1,7 @@
 import type { Credentials } from "./contracts";
+import { githubLastPage, readQueueItem } from "./pull-queue";
 import {
   type QueueRating,
-  queueItem,
   queueStamp,
   RepositoryError,
   type RepositoryGrant,
@@ -118,7 +118,8 @@ export async function readOpenPull(
   signal: AbortSignal,
   rating: QueueRating,
 ) {
-  const { pr, github } = await pullContext(grant, credentials, number, signal);
+  const ctx = await pullContext(grant, credentials, number, signal);
+  const { pr, github } = ctx;
   signal.throwIfAborted();
   const state = github ? pr.state : pr.status;
   if (
@@ -126,7 +127,7 @@ export async function readOpenPull(
   )
     return null;
   if (state !== (github ? "open" : "active")) return invalid();
-  return queueItem(pr, github, rating);
+  return readQueueItem(pr, ctx.root, ctx, signal, rating);
 }
 
 async function pages<T>(
@@ -161,10 +162,7 @@ async function pages<T>(
     }
     // GitHub's last-page hint lets us overlap a small window of reads.
     // Only use the number, never a URL from the header. Keep lookups lazy.
-    const lastLink = batch
-      .at(-1)
-      ?.links.match(/<[^>]*[?&]page=(\d+)(?:&[^>]*)?>;\s*rel="last"/u);
-    const last = Number(lastLink?.[1]);
+    const last = githubLastPage(batch.at(-1)?.links ?? "");
     const count =
       !match && Number.isSafeInteger(last) && last > page
         ? Math.min(last - page, 30 - page, 3)

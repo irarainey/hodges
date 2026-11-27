@@ -3,6 +3,134 @@ import type { AuthStatus, Credentials, GitHubChallenge } from "./contracts";
 
 export class GitHubLoginError extends Error {}
 
+export class GitHubReconnectError extends GitHubLoginError {
+  constructor() {
+    super(
+      "GitHub no longer accepts this sign-in. Sign in again using Reconnect GitHub in Preferences → Account connection.",
+    );
+  }
+}
+
+type GitHubCredential = Extract<Credentials, { mode: "github" }>;
+export type DeviceCredentials = GitHubCredential & {
+  refresh?: {
+    clientId: string;
+    token: string;
+    accessExpiresAt?: number;
+    expiresAt?: number;
+  };
+};
+
+function expiry(seconds: unknown) {
+  if (seconds === undefined) return undefined;
+  if (
+    typeof seconds !== "number" ||
+    !Number.isSafeInteger(seconds) ||
+    seconds <= 0
+  )
+    throw new GitHubLoginError("GitHub returned an invalid token lifetime.");
+  return Date.now() + seconds * 1000;
+}
+
+function deviceCredentials(
+  data: Record<string, unknown>,
+  clientId: string,
+): DeviceCredentials {
+  if (typeof data.access_token !== "string" || !data.access_token)
+    throw new GitHubLoginError("GitHub sign-in failed. Start again.");
+  const credentials: DeviceCredentials = {
+    mode: "github",
+    token: data.access_token,
+  };
+  if (data.refresh_token !== undefined) {
+    if (typeof data.refresh_token !== "string" || !data.refresh_token)
+      throw new GitHubLoginError("GitHub returned an invalid refresh token.");
+    credentials.refresh = {
+      clientId,
+      token: data.refresh_token,
+      accessExpiresAt: expiry(data.expires_in),
+      expiresAt: expiry(data.refresh_token_expires_in),
+    };
+  }
+  return credentials;
+}
+
+type SaveRotation = (
+  previous: DeviceCredentials,
+  next: DeviceCredentials,
+) => Promise<void>;
+// Concurrent requests share a single refresh; publish the rotated pair only after saving it.
+export class GitHubConnection {
+  readonly mode = "github";
+  #saved: DeviceCredentials;
+  #pending?: Promise<string>;
+  #rejected = false;
+  #persist?: SaveRotation;
+  constructor(saved: DeviceCredentials, persist?: SaveRotation) {
+    this.#saved = saved;
+    this.#persist = persist;
+  }
+  get token() {
+    return this.#saved.token;
+  }
+  async currentToken(rejected?: string): Promise<string> {
+    const previous = this.#saved;
+    const { refresh, token } = previous;
+    if (this.#pending) return this.#pending;
+    if (this.#rejected) throw new GitHubReconnectError();
+    const due =
+      refresh?.accessExpiresAt !== undefined &&
+      refresh.accessExpiresAt <= Date.now() + 30_000;
+    if (!refresh || (rejected === undefined ? !due : rejected !== token))
+      return token;
+    if (refresh.expiresAt && refresh.expiresAt <= Date.now())
+      throw new GitHubReconnectError();
+    const rotate = async () => {
+      const data = await post("oauth/access_token", {
+        client_id: refresh.clientId,
+        grant_type: "refresh_token",
+        refresh_token: refresh.token,
+      });
+      if (
+        [
+          "bad_refresh_token",
+          "invalid_grant",
+          "expired_token",
+          "incorrect_client_credentials",
+        ].includes(data?.error)
+      ) {
+        this.#rejected = true;
+        throw new GitHubReconnectError();
+      }
+      if (!data?.refresh_token || data.error)
+        throw new GitHubLoginError(
+          "GitHub could not renew this sign-in. Retry or reconnect GitHub.",
+        );
+      const next = deviceCredentials(data, refresh.clientId);
+      await this.#persist?.(previous, next);
+      this.#saved = next;
+      return next.token;
+    };
+    this.#pending = rotate().finally(() => {
+      this.#pending = undefined;
+    });
+    return this.#pending;
+  }
+}
+
+export async function githubRequest(
+  credentials: GitHubCredential,
+  send: (token: string) => Promise<Response>,
+) {
+  if (!(credentials instanceof GitHubConnection))
+    return send(credentials.token);
+  const token = await credentials.currentToken();
+  const response = await send(token);
+  if (response.status !== 401) return response;
+  const renewed = await credentials.currentToken(token);
+  return renewed !== token ? send(renewed) : response;
+}
+
 function configuredClientId() {
   return process.env.GITHUB_CLIENT_ID?.trim() || githubClientId.trim();
 }
@@ -32,20 +160,24 @@ export async function authStatus(
   };
   // Resolve the display name with the model credential, not a repository grant.
   try {
-    const response = await fetch("https://api.github.com/user", {
-      headers: {
-        Authorization: `Bearer ${credentials.token}`,
-        Accept: "application/vnd.github+json",
-      },
-      redirect: "error",
-      signal: AbortSignal.timeout(4000),
-    });
+    const response = await githubRequest(credentials, (token) =>
+      fetch("https://api.github.com/user", {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/vnd.github+json",
+        },
+        redirect: "error",
+        signal: AbortSignal.timeout(4000),
+      }),
+    );
+    if (response.status === 401) status.needsReconnect = true;
     if (response.ok) {
       const { login } = await response.json();
       if (typeof login === "string" && /^[a-z\d_-]{1,100}$/i.test(login))
         status.login = login;
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof GitHubReconnectError) status.needsReconnect = true;
     // An offline profile lookup must not invalidate a saved sign-in.
   }
   return status;
@@ -60,7 +192,13 @@ async function post(path: string, fields: Record<string, string>) {
     redirect: "error",
     signal: AbortSignal.timeout(15_000),
   });
-  if (!response.ok)
+  if (
+    !response.ok &&
+    !(
+      fields.grant_type === "refresh_token" &&
+      [400, 401].includes(response.status)
+    )
+  )
     throw new GitHubLoginError("GitHub sign-in is unavailable.");
   return response.json();
 }
@@ -119,7 +257,7 @@ export class GitHubLogin {
     return this.challenge.userCode;
   }
 
-  async check(): Promise<Extract<Credentials, { mode: "github" }> | null> {
+  async check(): Promise<DeviceCredentials | null> {
     if (this.finished || Date.now() >= this.expires)
       throw new GitHubLoginError("GitHub sign-in expired. Start again.");
     if (Date.now() < this.nextPoll) return null;
@@ -140,13 +278,9 @@ export class GitHubLogin {
         throw new GitHubLoginError("GitHub sign-in was declined.");
       if (data?.error === "expired_token")
         throw new GitHubLoginError("GitHub sign-in expired. Start again.");
-      if (
-        data?.error ||
-        typeof data?.access_token !== "string" ||
-        !data.access_token
-      )
+      if (!data || data.error)
         throw new GitHubLoginError("GitHub sign-in failed. Start again.");
-      return { mode: "github", token: data.access_token };
+      return deviceCredentials(data, this.clientId);
     } finally {
       this.nextPoll = Date.now() + this.challenge.intervalSeconds * 1000;
     }

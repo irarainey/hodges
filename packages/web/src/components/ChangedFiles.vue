@@ -129,7 +129,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
             >Retry diff</Button
           >
         </template>
-        <ReviewProgress v-else-if="!change" label="Loading file diff…" class="notice" />
+        <ReviewProgress v-else-if="!change" label="Loading file diff…" class="notice mx-3" />
         <template v-else>
           <ReportCard v-if="change.kind === 'patch'" file
             :report="displayedReport"

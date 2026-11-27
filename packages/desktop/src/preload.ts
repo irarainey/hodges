@@ -124,6 +124,7 @@ const bridge: DesktopBridge = {
   copyGitHubUserCode: (displayedCode) =>
     ipcRenderer.invoke(channels.copyGitHubUserCode, displayedCode),
   checkGitHubSignIn: () => ipcRenderer.invoke(channels.checkGitHub),
+  cancelGitHubSignIn: () => ipcRenderer.invoke(channels.cancelGitHub),
   signOut: () => ipcRenderer.invoke(channels.signOut),
   async testConnection(onText, registerCancel) {
     let cancelled = false;

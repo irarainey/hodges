@@ -23,7 +23,13 @@ function difference(
     before.title !== after.title ||
     before.source !== after.source ||
     before.target !== after.target ||
-    before.author !== after.author
+    before.author !== after.author ||
+    (before.comparison &&
+      "ahead" in before.comparison &&
+      after.comparison &&
+      "ahead" in after.comparison &&
+      (before.comparison.ahead !== after.comparison.ahead ||
+        before.comparison.behind !== after.comparison.behind))
   )
     return "Updated";
 }

@@ -370,32 +370,58 @@ it.each([true, false])(
 );
 
 it.each([github, azure])(
-  "refreshes one granted PR using only provider metadata: %s",
+  "compares the PR head against its live target on queue load and individual refresh: %s",
   async (url) => {
     const api = app(),
       cookie = await login(api);
     const id = "00000000-0000-0000-0000-000000000001";
-    let head = "old",
+    let head = "a".repeat(40),
+      target = "release/v2",
+      counts = [4, 1],
+      fork = false,
       closed = false;
     const provider = vi
       .spyOn(globalThis, "fetch")
       .mockImplementation(async (address) => {
-        const path = new URL(String(address)).pathname;
+        const endpoint = new URL(String(address));
+        const path = endpoint.pathname;
         if (path.endsWith("/Changes")) return Response.json({ id });
+        if (path.includes("/compare/")) {
+          expect(path).toBe(
+            `/repos/acme/reviews/compare/${encodeURIComponent(target)}...${head}`,
+          );
+          expect(endpoint.searchParams.get("page")).toBe("2");
+          return Response.json({ ahead_by: counts[0], behind_by: counts[1] });
+        }
+        if (path.endsWith("/diffs/commits")) {
+          expect(path).toContain(`/${id}/diffs/commits`);
+          expect(Object.fromEntries(endpoint.searchParams)).toMatchObject({
+            baseVersionType: "branch",
+            baseVersion: target,
+            targetVersionType: fork ? "commit" : "branch",
+            targetVersion: fork ? head : "topic",
+            $top: "0",
+          });
+          return Response.json({
+            aheadCount: counts[0],
+            behindCount: counts[1],
+          });
+        }
         const row =
           url === github
             ? {
                 number: 7,
                 title: "Fixture",
                 head: { ref: "topic", sha: head },
-                base: { ref: "main", sha: "base" },
+                base: { ref: target, sha: "base" },
                 state: closed ? "closed" : "open",
               }
             : {
                 pullRequestId: 7,
                 title: "Fixture",
                 sourceRefName: "refs/heads/topic",
-                targetRefName: "refs/heads/main",
+                targetRefName: `refs/heads/${target}`,
+                ...(fork && { forkSource: { name: "refs/heads/topic" } }),
                 lastMergeSourceCommit: { commitId: head },
                 repository: { id },
                 status: closed ? "completed" : "active",
@@ -415,16 +441,30 @@ it.each([github, azure])(
     expect(
       (await connect(api, cookie, { url, auth: "token", token: "fixture" })).ok,
     ).toBe(true);
+    expect(provider).toHaveBeenCalledTimes(url === github ? 1 : 2);
     const listed = (await (await queue(api, cookie, url)).json()).items[0];
+    expect(listed).toMatchObject({
+      target,
+      comparison: { ahead: 4, behind: 1 },
+    });
     provider.mockClear();
     expect(await (await check()).json()).toEqual(listed);
-    expect(provider).toHaveBeenCalledTimes(url === github ? 1 : 2);
-    head = "new";
+    expect(provider).toHaveBeenCalledTimes(url === github ? 2 : 3);
+    head = "b".repeat(40);
+    fork = true;
+    target = "next";
+    counts = [0, 0];
     const fresh = await (await check()).json();
-    expect(fresh.headCommit).toBe("new");
+    expect(fresh).toMatchObject({
+      headCommit: head,
+      target,
+      comparison: { ahead: 0, behind: 0 },
+    });
     expect(fresh.version).not.toBe(listed.version);
+    provider.mockClear();
     closed = true;
     expect(await (await check()).json()).toBeNull();
+    expect(provider).toHaveBeenCalledTimes(url === github ? 1 : 2);
   },
 );
 
@@ -460,6 +500,7 @@ it("verifies a GitHub connection with the session's token and returns only open 
         author: "reviewer",
         source: "topic",
         target: "main",
+        comparison: { unavailable: expect.any(String) },
       },
     ],
     more: true,
@@ -483,6 +524,103 @@ it("verifies a GitHub connection with the session's token and returns only open 
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
 
+it("keeps PRs readable when comparisons are denied or counts are incomplete", async () => {
+  const api = app(),
+    cookie = await login(api);
+  const rows = [1, 2, 3].map((number) => ({
+    number,
+    title: "Work",
+    base: { ref: "develop" },
+    head: { ref: `topic-${number}`, sha: String(number).repeat(40) },
+  }));
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
+    const { pathname } = new URL(String(address));
+    if (pathname.endsWith("/pulls")) return Response.json(rows);
+    if (pathname.endsWith(rows[0].head.sha))
+      return new Response(null, { status: 403 });
+    if (pathname.endsWith(rows[1].head.sha))
+      return Response.json({ ahead_by: 5 });
+    return Response.json({ ahead_by: 0, behind_by: 7 });
+  });
+  await connect(api, cookie, { url: github, auth: "github" });
+  const response = await queue(api, cookie, github);
+  expect(response.status).toBe(200);
+  expect((await response.json()).items).toMatchObject([
+    {
+      number: 1,
+      target: "develop",
+      comparison: { unavailable: expect.stringContaining("Contents") },
+    },
+    {
+      number: 2,
+      target: "develop",
+      comparison: { unavailable: expect.any(String) },
+    },
+    { number: 3, target: "develop", comparison: { ahead: 0, behind: 7 } },
+  ]);
+});
+
+it("recovers only provable counts with PR-only access on queue load and refresh", async () => {
+  const api = app(),
+    cookie = await login(api);
+  const base = "a".repeat(40);
+  const row = {
+    number: 7,
+    title: "Topic",
+    base: { ref: "main", sha: base },
+    head: { ref: "topic", sha: "b".repeat(40) },
+  };
+  let parent = base,
+    pages = 3,
+    status = 403;
+  const commitPages: string[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/pulls")) return Response.json([row]);
+    if (url.pathname.endsWith("/pulls/7"))
+      return Response.json({ ...row, state: "open", commits: 275 });
+    if (url.pathname.includes("/compare/"))
+      return new Response(null, { status });
+    if (url.pathname.endsWith("/pulls/7/commits")) {
+      commitPages.push(url.search);
+      return Response.json(
+        [{ sha: "c".repeat(40), parents: [{ sha: parent }] }],
+        {
+          headers: {
+            Link: `<https://api.github.com/example?page=2>; rel="next", <https://api.github.com/example?page=${pages}>; rel="last"`,
+          },
+        },
+      );
+    }
+    throw new Error("Unexpected read");
+  });
+  await connect(api, cookie, { url: github, auth: "github" });
+  const comparison = async () =>
+    (await (await queue(api, cookie, github)).json()).items[0].comparison;
+  expect(await comparison()).toEqual({ ahead: 3, behind: 0 });
+  parent = "d".repeat(40);
+  status = 404;
+  expect(await comparison()).toEqual({
+    ahead: 3,
+    unavailable: expect.stringContaining("Contents"),
+  });
+  pages = 250;
+  expect(await comparison()).toEqual({ unavailable: expect.any(String) });
+  const refreshed = await api.request(
+    `/api/repositories?${new URLSearchParams({ url: github, pull: "7", view: "status" })}`,
+    { headers: { Cookie: cookie } },
+  );
+  expect((await refreshed.json()).comparison).toEqual({
+    ahead: 275,
+    unavailable: expect.any(String),
+  });
+  status = 429;
+  expect(await comparison()).toEqual({
+    unavailable: expect.stringContaining("rate-limiting"),
+  });
+  expect(commitPages).toEqual(Array(4).fill("?per_page=1"));
+});
+
 it("keeps an Azure Code: Read token on the host and pages active PRs without following provider links", async () => {
   const api = app(),
     cookie = await login(api);
@@ -495,11 +633,14 @@ it("keeps an Azure Code: Read token on the host and pages active PRs without fol
   };
   const fetcher = vi
     .spyOn(globalThis, "fetch")
-    .mockImplementation(async (address) =>
-      new URL(String(address)).pathname.endsWith("/Changes")
-        ? Response.json({ id: "00000000-0000-0000-0000-000000000001" })
-        : Response.json({ value: Array(31).fill(item) }),
-    );
+    .mockImplementation(async (address) => {
+      const { pathname } = new URL(String(address));
+      if (pathname.endsWith("/Changes"))
+        return Response.json({ id: "00000000-0000-0000-0000-000000000001" });
+      if (pathname.endsWith("/diffs/commits"))
+        return Response.json({ aheadCount: 5, behindCount: 0 });
+      return Response.json({ value: Array(31).fill(item) });
+    });
   expect(
     await (
       await connect(api, cookie, {
@@ -519,6 +660,7 @@ it("keeps an Azure Code: Read token on the host and pages active PRs without fol
     author: "Reviewer",
     source: "topic",
     target: "main",
+    comparison: { ahead: 5, behind: 0 },
   });
   expect(String(fetcher.mock.calls[0][0])).toBe(
     "https://dev.azure.com/acme/Project%20One/_apis/git/repositories/Changes?api-version=7.1",

@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { CopilotClient, RuntimeConnection } from "@github/copilot-sdk";
 import { appName, type Credentials, validateCredentials } from "./contracts";
+import { GitHubConnection } from "./github-login";
 import { recordReviewMetric } from "./review-metrics";
 
 export interface RuntimeOptions {
@@ -55,7 +56,11 @@ export async function withCopilotRuntime<T>(
   work: (use: UseClient) => Promise<T>,
 ): Promise<T> {
   signal.throwIfAborted();
-  const credentials = validateCredentials(input);
+  const credentials = validateCredentials(
+    input instanceof GitHubConnection
+      ? { mode: "github", token: await input.currentToken() }
+      : input,
+  );
   const cancel = new AbortController();
   const lifetime = AbortSignal.any([signal, cancel.signal]);
   let closed = false;

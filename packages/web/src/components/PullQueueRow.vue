@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { GitPullRequest, Play, RefreshCw, X } from "@lucide/vue";
+import { ArrowDown, ArrowUp, GitMerge, GitPullRequest, Play, RefreshCw, X } from "@lucide/vue";
 import type { PullSummary } from "@workspace/core/repositories";
 import { computed } from "vue";
 import { Badge } from "@/components/ui/badge";
@@ -14,15 +14,26 @@ const emit = defineEmits<{ open: []; refresh: []; review: []; cancel: [] }>();
 const activity = computed(() => props.state?.phase ?? props.fileActivity?.phase);
 const action = computed(() => props.state?.phase ? "Cancel review" : props.state?.error ? "Retry review" : props.state?.level ? "Review again" : "Review PR");
 const actionLabel = computed(() => `${action.value}${action.value === "Review PR" ? "" : " — PR"} #${props.pr.number}`);
+const branchLabel = computed(() => {
+  const { target, comparison } = props.pr;
+  return `Merge target: ${target}. ${comparison?.ahead ?? "Unknown"} ahead, ${comparison?.behind ?? "unknown"} behind.${comparison?.unavailable ? ` ${comparison.unavailable}` : ""}`;
+});
 </script>
 
 <template>
   <li class="queue-item" :class="{ 'is-selected': selected }">
-    <button type="button" class="pull-row" :aria-pressed="selected" :aria-describedby="`queue-status-${pr.number}`" @click="emit('open')">
+    <button type="button" class="pull-row" :aria-pressed="selected" :aria-describedby="`queue-status-${pr.number}`"
+      :title="branchLabel" @click="emit('open')">
       <GitPullRequest aria-hidden="true" />
-      <span>
+      <span class="min-w-0">
         <strong>{{ pr.title }}</strong>
         <small>#{{ pr.number }} · {{ pr.author }}</small>
+        <small class="queue-branches">
+          <span class="sr-only">{{ branchLabel }}</span>
+          <span class="queue-target" aria-hidden="true"><GitMerge /><code class="truncate">{{ pr.target }}</code></span>
+          <span class="queue-count" aria-hidden="true"><ArrowUp />{{ pr.comparison?.ahead ?? "—" }}</span>
+          <span class="queue-count" aria-hidden="true"><ArrowDown />{{ pr.comparison?.behind ?? "—" }}</span>
+        </small>
       </span>
     </button>
     <div class="queue-footer">

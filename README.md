@@ -4,7 +4,15 @@
 
 # Hodges
 
-**Know your patch.** Hodges explains what changed in a GitHub or Azure DevOps pull request (PR), how risky it looks and what to check. It reviews changes but does not draft or post PR comments today. You decide what to do in GitHub or Azure DevOps; Hodges never approves, merges or votes.
+**Know your patch.** Hodges is a code review warden for GitHub and Azure DevOps pull requests (PRs). It helps you understand what changed, what else it touches and where to look first.
+
+## Why the name?
+
+During the Second World War, Britain's Air Raid Precautions (ARP) wardens each looked after a patch of streets. On a blackout patrol, a warden who spotted light escaping around a curtain could point out the exact window and explain why it mattered. The name is an affectionate nod to Warden Hodges in *Dad's Army*; this project has no connection to the programme or its rights holders.
+
+In a review, your patch is the change in front of you. A hundred renamed imports might need a sentence of explanation and no warning. One line that lets a failed save erase someone's draft deserves a closer look. Hodges shows you that line and explains the consequence. If it finds nothing worth flagging, it says so.
+
+That's the [Human-First Engineering](https://humanfirstengineering.dev/) idea: use the tool to understand the change, not to outsource your judgement. You decide what to raise and whether to merge. Hodges doesn't draft or post PR comments, approve, merge or vote.
 
 ## Getting started
 
@@ -35,7 +43,9 @@ Users do not need to register a GitHub App. If you publish a build or host an in
 
 ## Reviewing a pull request
 
-Choose a repository to see its open PRs in the order returned by GitHub or Azure DevOps. The queue isn't filtered by assigned reviewer or sorted by risk. It shows each PR's rating for the selected model and review length.
+Choose a repository to see its open PRs in the order returned by GitHub or Azure DevOps. Each card shows the merge target, **↑** commits ahead of it and **↓** commits behind it. Counts update when the queue loads or you refresh. A dash means the count is unknown, not zero; hover over the card for details. On private GitHub repositories, **Contents: Read-only** allows a full comparison. With only pull request access, Hodges shows the counts it can verify from the PR’s commits.
+
+The queue isn't filtered by assigned reviewer or sorted by risk. It shows each PR's rating for the selected model and review length.
 
 **Before opening your first PR:** Automatic reviews are on by default. When a review is needed, opening a PR sends file changes (including document text), file paths, the PR title and description, and commit messages to your model provider. To browse without sending that material, turn off **Automatically review PRs and files** in **Preferences → General** first. In manual mode, **Review file** sends just that file's diff and path information; **Review PR** reviews the PR as a whole.
 
@@ -83,6 +93,7 @@ These are ceilings, not targets. The PR limit covers its summary and rationale. 
 
 - **Change the review model:** Select **Review model** in the status bar to open **Preferences → Model**. The choice applies across repositories. With automatic reviews on, Hodges reviews the open PR if it has no matching review. Quitting with the dialog open also retains a valid model choice.
 - **Test the connection:** Under **Preferences → Account connection**, **Test connection** sends a sample diff, not your PR. It uses the connection's default model, not the review override, and may use your Copilot allowance or incur API charges.
+- **Reconnect GitHub:** Hodges renews expiring device sign-ins automatically when GitHub supplies a refresh token. If GitHub rejects your sign-in, including one saved by an older version, open **Preferences → Account connection → Reconnect GitHub** and approve the new code. You don’t need to sign out or add your repositories again.
 - **Sign out:** Under **Account connection**, **Sign out** clears your credentials and reviews. After signing out or when a hosted session expires, sign in again and reconnect the repositories you want to use.
 - **Remove a repository:** Use the trash button beside the repository picker or under **Setup → Saved repositories**. This removes its address and access from Hodges, not the remote repository. Removing the last one returns you to Setup, where you can revisit **Account connection** or **Review model**.
 
@@ -139,8 +150,6 @@ Set `HODGES_REVIEW_METRICS=1` on the host to log source reads, cache hits, file 
 
 Run `bun run bench:batch` to compare individual file calls with small batches using the real SDK and a loopback provider. It checks which response belongs to which file, malformed responses and call counts, not live-model quality. Production reviews files individually.
 
-## Why the name?
-
-An air raid warden knew their patch and pointed out what needed attention. Hodges takes the same approach to code review: use the tool to understand a change, not to outsource your judgement. That's the idea behind [Human-First Engineering](https://humanfirstengineering.dev/). The name is an affectionate nod, with no connection to any television programme or its rights holders.
+## Credits
 
 The repository icons are from Microsoft's [Codicons](https://github.com/microsoft/vscode-codicons), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
