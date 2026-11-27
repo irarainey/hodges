@@ -41,6 +41,7 @@ export interface PullSummary {
   author: string;
   source: string;
   target: string;
+  comparison?: { ahead: number; behind: number } | { unavailable: string };
   headCommit?: string;
   version?: string;
   reviewLevel?: PullReport["level"];
@@ -405,53 +406,4 @@ export function repositoryReader(
     return new URL(`${data.id}/pullrequests`, metadata);
   }
   return { github, get, request, pullsUrl };
-}
-
-export async function readPullPage(
-  grant: RepositoryGrant,
-  credentials: Credentials,
-  page: number,
-  lifetime?: AbortSignal,
-  rating?: QueueRating,
-): Promise<PullPage> {
-  validatePage(page);
-  const { github, get, pullsUrl } = repositoryReader(
-    grant,
-    credentials,
-    lifetime,
-  );
-  const size = pullPageSize;
-  const endpoint = await pullsUrl();
-  if (github) {
-    endpoint.search = new URLSearchParams({
-      state: "open",
-      per_page: String(size),
-      page: String(page),
-    }).toString();
-  } else {
-    endpoint.search = new URLSearchParams({
-      "api-version": "7.1",
-      "searchCriteria.status": "active",
-      $skip: String((page - 1) * size),
-      $top: String(size + 1),
-    }).toString();
-  }
-  const { data, headers: responseHeaders } = await get(endpoint);
-  const rows = github
-    ? data
-    : data && typeof data === "object" && "value" in data
-      ? data.value
-      : null;
-  if (!Array.isArray(rows))
-    throw new RepositoryError(
-      "The provider did not return a pull request list.",
-    );
-  return {
-    items: await Promise.all(
-      rows.slice(0, size).map((row) => queueItem(row, github, rating)),
-    ),
-    more: github
-      ? (responseHeaders.get("link") ?? "").includes('rel="next"')
-      : rows.length > size,
-  };
 }

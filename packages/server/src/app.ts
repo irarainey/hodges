@@ -12,12 +12,12 @@ import {
   GitHubLoginError,
 } from "@workspace/core/github-login";
 import { readOpenPull } from "@workspace/core/pull-details";
+import { readPullPage } from "@workspace/core/pull-queue";
 import { ReviewFormatError } from "@workspace/core/pull-report";
 import {
   parseRepository,
   RepositoryAccessError,
   RepositoryError,
-  readPullPage,
   validateGrant,
   validatePage,
   validatePullNumber,
@@ -169,7 +169,10 @@ export function createApp(
           return c.json({ error: "Invalid repository settings." }, 400);
         }
         const grant = validateGrant(input);
-        await readPullPage(grant, credentials, 1, session.lifetime.signal);
+        await readPullPage(grant, credentials, 1, {
+          signal: session.lifetime.signal,
+          compare: false,
+        });
         session.lifetime.signal.throwIfAborted();
         if (session.repositories.has(grant.url)) {
           session.sources.revoke(grant.url);
@@ -236,8 +239,7 @@ export function createApp(
         grant,
         credentials,
         validatePage(Number(c.req.query("page"))),
-        signal,
-        rating,
+        { signal, rating },
       );
       signal.throwIfAborted();
       return compressibleJson(c, result);

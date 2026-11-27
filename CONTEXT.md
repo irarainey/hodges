@@ -18,4 +18,4 @@ Hodges helps people understand changes in GitHub and Azure DevOps pull requests.
 - `IMPORTANT` — Changing responsibilities or a cross-host operation: [architecture and component map](ARCHITECTURE.md).
 - `IMPORTANT` — Reviewing a design or deciding whether to split or share code: [architecture review checklist](.github/instructions/architecture-review.instructions.md).
 - `IMPORTANT` — Reconsidering a constraint: [decision index](DECISIONS.md). Open only the relevant record.
-- `REFERENCE` — Setup, deployment and checks: [README](README.md). Shared API shapes: [contracts](packages/core/src/contracts.ts). Live [repository queues](packages/core/src/repositories.ts) are separate from the [diff and comment contracts](packages/core/src/pull-requests.ts).
+- `REFERENCE` — Setup, deployment and checks: [README](README.md). Shared API shapes: [contracts](packages/core/src/contracts.ts). Live [repository queues](packages/core/src/pull-queue.ts) are separate from the [diff and comment contracts](packages/core/src/pull-requests.ts).

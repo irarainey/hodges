@@ -71,6 +71,27 @@ it("checks just one PR and distinguishes a rename, unchanged head and closure", 
   expect(api.listPullRequests).toHaveBeenCalledOnce();
 });
 
+it("updates counts when only the target advances and clears stale counts when comparison fails", async () => {
+  const { api, queue } = setup();
+  const initial = { ...pr(3), comparison: { ahead: 2, behind: 0 } };
+  const advanced = { ...initial, comparison: { ahead: 2, behind: 1 } };
+  const unavailable = {
+    ...initial,
+    comparison: { unavailable: "Branch deleted." },
+  };
+  api.listPullRequests
+    .mockResolvedValueOnce({ items: [initial], more: false })
+    .mockResolvedValueOnce({ items: [unavailable], more: false });
+  api.getOpenPull.mockResolvedValueOnce(advanced);
+  await queue.refresh();
+  expect(queue.items.value[0]).toEqual(initial);
+  await queue.refresh(3);
+  expect(queue.badges.value.get(3)).toBe("Updated");
+  expect(queue.items.value[0]).toEqual(advanced);
+  await queue.refresh();
+  expect(queue.items.value[0]).toEqual(unavailable);
+});
+
 it("retains the last complete result on failure and drops a late response after switching repositories", async () => {
   const { api, queue, changed } = setup();
   api.listPullRequests

@@ -18,11 +18,17 @@ const actionLabel = computed(() => `${action.value}${action.value === "Review PR
 
 <template>
   <li class="queue-item" :class="{ 'is-selected': selected }">
-    <button type="button" class="pull-row" :aria-pressed="selected" :aria-describedby="`queue-status-${pr.number}`" @click="emit('open')">
+    <button type="button" class="pull-row" :aria-pressed="selected" :aria-describedby="`queue-status-${pr.number}`"
+      :title="pr.comparison && 'unavailable' in pr.comparison ? pr.comparison.unavailable : undefined" @click="emit('open')">
       <GitPullRequest aria-hidden="true" />
-      <span>
+      <span class="min-w-0">
         <strong>{{ pr.title }}</strong>
         <small>#{{ pr.number }} · {{ pr.author }}</small>
+        <small class="wrap-anywhere">
+          Into <code>{{ pr.target }}</code> ·
+          <span v-if="pr.comparison && 'ahead' in pr.comparison" class="tabular-nums">{{ pr.comparison.ahead }} ahead · {{ pr.comparison.behind }} behind</span>
+          <span v-else>Comparison unavailable</span>
+        </small>
       </span>
     </button>
     <div class="queue-footer">

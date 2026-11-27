@@ -4,7 +4,15 @@
 
 # Hodges
 
-**Know your patch.** Hodges explains what changed in a GitHub or Azure DevOps pull request (PR), how risky it looks and what to check. It reviews changes but does not draft or post PR comments today. You decide what to do in GitHub or Azure DevOps; Hodges never approves, merges or votes.
+**Know your patch.** Hodges is a code review warden for GitHub and Azure DevOps pull requests (PRs). It helps you understand what changed, what else it touches and where to look first.
+
+## Why the name?
+
+During the Second World War, Britain's Air Raid Precautions (ARP) wardens each looked after a patch of streets. On a blackout patrol, a warden who spotted light escaping around a curtain could point out the exact window and explain why it mattered. The name is an affectionate nod to Warden Hodges in *Dad's Army*; this project has no connection to the programme or its rights holders.
+
+In a review, your patch is the change in front of you. A hundred renamed imports might need a sentence of explanation and no warning. One line that lets a failed save erase someone's draft deserves a closer look. Hodges shows you that line and explains the consequence. If it finds nothing worth flagging, it says so.
+
+That's the [Human-First Engineering](https://humanfirstengineering.dev/) idea: use the tool to understand the change, not to outsource your judgement. You decide what to raise and whether to merge. Hodges doesn't draft or post PR comments, approve, merge or vote.
 
 ## Getting started
 
@@ -35,7 +43,9 @@ Users do not need to register a GitHub App. If you publish a build or host an in
 
 ## Reviewing a pull request
 
-Choose a repository to see its open PRs in the order returned by GitHub or Azure DevOps. The queue isn't filtered by assigned reviewer or sorted by risk. It shows each PR's rating for the selected model and review length.
+Choose a repository to see its open PRs in the order returned by GitHub or Azure DevOps. Each card shows the merge target and how many commits are unique to the PR branch (**ahead**) or to the target (**behind**). The counts are checked when the queue loads and when you refresh. If a comparison isn't available, the card still shows the target. For private GitHub repositories, commit counts require **Contents: Read-only** in addition to pull request access.
+
+The queue isn't filtered by assigned reviewer or sorted by risk. It shows each PR's rating for the selected model and review length.
 
 **Before opening your first PR:** Automatic reviews are on by default. When a review is needed, opening a PR sends file changes (including document text), file paths, the PR title and description, and commit messages to your model provider. To browse without sending that material, turn off **Automatically review PRs and files** in **Preferences → General** first. In manual mode, **Review file** sends just that file's diff and path information; **Review PR** reviews the PR as a whole.
 
@@ -139,8 +149,6 @@ Set `HODGES_REVIEW_METRICS=1` on the host to log source reads, cache hits, file 
 
 Run `bun run bench:batch` to compare individual file calls with small batches using the real SDK and a loopback provider. It checks which response belongs to which file, malformed responses and call counts, not live-model quality. Production reviews files individually.
 
-## Why the name?
-
-An air raid warden knew their patch and pointed out what needed attention. Hodges takes the same approach to code review: use the tool to understand a change, not to outsource your judgement. That's the idea behind [Human-First Engineering](https://humanfirstengineering.dev/). The name is an affectionate nod, with no connection to any television programme or its rights holders.
+## Credits
 
 The repository icons are from Microsoft's [Codicons](https://github.com/microsoft/vscode-codicons), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
