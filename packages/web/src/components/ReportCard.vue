@@ -22,7 +22,7 @@ const expanded = ref(true);
       </Button>
       <template v-if="busy">
         <ReviewProgress compact :queued="waiting" :preparing="preparing" />
-        <Button size="sm" variant="ghost" @click="$emit('cancel')">{{ cancelLabel ?? "Cancel" }}</Button>
+        <Button size="sm" variant="outline" @click="$emit('cancel')">{{ cancelLabel ?? "Cancel" }}</Button>
       </template>
       <Button v-else size="sm" variant="outline" :class="{ 'summary-action': !report }" @click="$emit('summarise')">
         {{ error ? "Retry review" : report ? "Review again" : file ? "Review file" : commit ? "Review commit" : "Review PR" }}
