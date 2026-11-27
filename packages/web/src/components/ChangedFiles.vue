@@ -3,7 +3,7 @@ import { ChevronRight, FileCode } from "@lucide/vue";
 import type { ReviewProgress as HostProgress } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
 import type { FileSummary } from "@workspace/core/pull-details";
-import { computed, nextTick, onBeforeUpdate, onUpdated, ref, useTemplateRef, watch } from "vue";
+import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -50,31 +50,6 @@ const rankedFiles = computed<ReturnType<typeof props.reviews.rankFiles>>((previo
     ranked.splice(slot, 0, ...ranked.splice(index, 1));
   return ranked;
 });
-const expanded = useTemplateRef<HTMLElement[]>("expanded");
-let readingPosition: { pane: HTMLElement; anchor: HTMLElement; top: number } | undefined;
-onBeforeUpdate(() => {
-  readingPosition = undefined;
-  const row = expanded.value?.[0]?.parentElement;
-  const pane = row?.closest<HTMLElement>(".detail-pane");
-  if (!row || !pane) return;
-  const bounds = row.getBoundingClientRect();
-  const viewport = pane.getBoundingClientRect();
-  if (bounds.bottom <= viewport.top || bounds.top >= viewport.bottom) return;
-  // Anchor the visible content, not just the row index: rows can wrap, and a
-  // completed file summary can also change height above the diff being read.
-  const hit = document.elementFromPoint(
-    (bounds.left + bounds.right) / 2, Math.max(bounds.top, viewport.top) + 1,
-  );
-  const anchor = hit instanceof HTMLElement && row.contains(hit) ? hit : row;
-  readingPosition = { pane, anchor, top: anchor.getBoundingClientRect().top };
-});
-onUpdated(() => {
-  if (!readingPosition) return;
-  const { pane, anchor, top } = readingPosition;
-  readingPosition = undefined;
-  if (anchor.isConnected && expanded.value?.[0]?.parentElement?.contains(anchor))
-    pane.scrollTop += anchor.getBoundingClientRect().top - top;
-});
 watch(rankedFiles, async () => {
   const focused = document.activeElement;
   if (!(focused instanceof HTMLElement) || !focused.closest(".file-list")) return;
@@ -98,6 +73,28 @@ const rows = computed(() => rankedFiles.value.slice(0, visibleCount.value).map((
   const hostState = kind === "file-start" ? "running" : kind === "file-unavailable" ? "unavailable" : props.preparing && !report && !kind ? "queued" : undefined;
   return { file, report, hostState, state: props.reviews.states.get(file.path) ?? (hostState && {kind: hostState}) };
 }));
+
+const expanded = useTemplateRef<HTMLElement[]>("expanded");
+watch(rows, async () => {
+  const row = expanded.value?.[0]?.parentElement;
+  const pane = row?.closest<HTMLElement>(".detail-pane");
+  if (!row || !pane) return;
+  const bounds = row.getBoundingClientRect();
+  const viewport = pane.getBoundingClientRect();
+  if (bounds.bottom <= viewport.top || bounds.top >= viewport.bottom) return;
+  // Rows can wrap, and a completed review can add text above the diff.
+  const hit = document.elementFromPoint(
+    (bounds.left + bounds.right) / 2, Math.max(bounds.top, viewport.top) + 1,
+  );
+  const anchor = hit instanceof HTMLElement && row.contains(hit) ? hit : row;
+  const top = anchor.getBoundingClientRect().top;
+  const rowTop = bounds.top;
+  await nextTick();
+  if (expanded.value?.[0]?.parentElement !== row) return;
+  pane.scrollTop += anchor.isConnected
+    ? anchor.getBoundingClientRect().top - top
+    : row.getBoundingClientRect().top - rowTop;
+});
 
 watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCleanup) => {
   change.value = undefined;
@@ -148,7 +145,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
         >
         <small v-if="state?.kind === 'error'" class="muted">Review failed</small>
         <small v-else-if="state?.kind === 'unavailable'" class="muted">Diff unavailable</small>
-        <RiskPill v-if="report" :level="report.level" :report="report" />
+        <RiskPill v-if="report" :level="report.level" />
         <Badge variant="secondary" :data-change="file.status">{{
           file.status
         }}</Badge>
