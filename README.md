@@ -20,7 +20,7 @@ Open your Hodges website or Windows app and choose **Setup** beneath the logo. T
 
 1. **Account connection.** Choose **Sign in with GitHub** to use your Copilot plan. Select **Sign in**, open GitHub and enter the one-time code there. Or choose **Use an API key**, enter your OpenAI, Anthropic or Azure provider details (base URL, default model or deployment ID, and key), then select **Connect provider**. Model calls use your [Copilot allowance](https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/billing) or may incur provider charges.
 2. **Review model.** Keep the connection's default or choose another model for PR and file reviews. With GitHub, choose from your account's Copilot models. With an API key, enter a model or deployment ID to override the default. Select **Continue to repositories**.
-3. **Repositories.** Choose the service, enter the HTTPS repository URL and select **Connect repository**. Hodges checks read access before saving the address. Add another repository or select **Open workspace**.
+3. **Repositories.** Enter the HTTPS repository URL. Hodges detects GitHub or Azure DevOps and asks for a repository token if needed. Select **Connect repository** to check read access and save the address. Add another repository or select **Open workspace**.
 
 Using an Azure model on a hosted Hodges website? Its administrator must [allow your Azure base URL](docs/hosted-deployment.md#sessions-and-provider-endpoints) before you can connect.
 
@@ -35,7 +35,7 @@ If you're still connected and have a saved repository, Hodges opens the workspac
 
 Signing in connects your Copilot account; it doesn't install Hodges on a repository. This matters for private repositories, where GitHub may return **404** rather than disclose that the repository exists.
 
-1. In Setup, select **Manage repository access on GitHub**. Choose the account or organisation that owns the repository and select the repository. Install the app or update its repository selection. An organisation owner may need to approve the installation or a permission update.
+1. In Setup, enter the GitHub repository URL and select **Manage repository access on GitHub**. Choose the account or organisation that owns the repository and select the repository. Install the app or update its repository selection. An organisation owner may need to approve the installation or a permission update.
 2. Make sure your signed-in account can read the repository too. If your organisation uses SAML SSO, [start an SSO session before reauthorising the app](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-with-a-github-app-on-behalf-of-a-user).
 3. Return to Hodges and retry **Connect repository**. If installation isn't possible, select **Use a separate repository token** and use the GitHub token described above. This doesn't change your Copilot sign-in.
 
