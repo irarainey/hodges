@@ -560,6 +560,67 @@ it("keeps PRs readable when comparisons are denied or counts are incomplete", as
   ]);
 });
 
+it("recovers only provable counts with PR-only access on queue load and refresh", async () => {
+  const api = app(),
+    cookie = await login(api);
+  const base = "a".repeat(40);
+  const row = {
+    number: 7,
+    title: "Topic",
+    base: { ref: "main", sha: base },
+    head: { ref: "topic", sha: "b".repeat(40) },
+  };
+  let parent = base,
+    pages = 3,
+    status = 403;
+  const commitPages: string[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/pulls")) return Response.json([row]);
+    if (url.pathname.endsWith("/pulls/7"))
+      return Response.json({ ...row, state: "open", commits: 275 });
+    if (url.pathname.includes("/compare/"))
+      return new Response(null, { status });
+    if (url.pathname.endsWith("/pulls/7/commits")) {
+      commitPages.push(url.search);
+      return Response.json(
+        [{ sha: "c".repeat(40), parents: [{ sha: parent }] }],
+        {
+          headers: {
+            Link: `<https://api.github.com/example?page=2>; rel="next", <https://api.github.com/example?page=${pages}>; rel="last"`,
+          },
+        },
+      );
+    }
+    throw new Error("Unexpected read");
+  });
+  await connect(api, cookie, { url: github, auth: "github" });
+  const comparison = async () =>
+    (await (await queue(api, cookie, github)).json()).items[0].comparison;
+  expect(await comparison()).toEqual({ ahead: 3, behind: 0 });
+  parent = "d".repeat(40);
+  status = 404;
+  expect(await comparison()).toEqual({
+    ahead: 3,
+    unavailable: expect.stringContaining("Contents"),
+  });
+  pages = 250;
+  expect(await comparison()).toEqual({ unavailable: expect.any(String) });
+  const refreshed = await api.request(
+    `/api/repositories?${new URLSearchParams({ url: github, pull: "7", view: "status" })}`,
+    { headers: { Cookie: cookie } },
+  );
+  expect((await refreshed.json()).comparison).toEqual({
+    ahead: 275,
+    unavailable: expect.any(String),
+  });
+  status = 429;
+  expect(await comparison()).toEqual({
+    unavailable: expect.stringContaining("rate-limiting"),
+  });
+  expect(commitPages).toEqual(Array(4).fill("?per_page=1"));
+});
+
 it("keeps an Azure Code: Read token on the host and pages active PRs without following provider links", async () => {
   const api = app(),
     cookie = await login(api);

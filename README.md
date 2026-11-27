@@ -43,7 +43,7 @@ Users do not need to register a GitHub App. If you publish a build or host an in
 
 ## Reviewing a pull request
 
-Choose a repository to see its open PRs in the order returned by GitHub or Azure DevOps. Each card shows the merge target and how many commits are unique to the PR branch (**ahead**) or to the target (**behind**). The counts are checked when the queue loads and when you refresh. If a comparison isn't available, the card still shows the target. For private GitHub repositories, commit counts require **Contents: Read-only** in addition to pull request access.
+Choose a repository to see its open PRs in the order returned by GitHub or Azure DevOps. Each card shows the merge target, **↑** commits ahead of it and **↓** commits behind it. Counts update when the queue loads or you refresh. A dash means the count is unknown, not zero; hover over the card for details. On private GitHub repositories, **Contents: Read-only** allows a full comparison. With only pull request access, Hodges shows the counts it can verify from the PR’s commits.
 
 The queue isn't filtered by assigned reviewer or sorted by risk. It shows each PR's rating for the selected model and review length.
 

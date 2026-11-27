@@ -13,7 +13,14 @@ import {
 } from "./github-login";
 import { riskQualifier } from "./risk";
 
-export class RepositoryError extends Error {}
+export class RepositoryError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+  }
+}
 export class RepositoryAccessError extends RepositoryError {}
 
 export function validateReviewLength(value: unknown): ReviewLength {
@@ -46,7 +53,9 @@ export interface PullSummary {
   author: string;
   source: string;
   target: string;
-  comparison?: { ahead: number; behind: number } | { unavailable: string };
+  comparison?:
+    | { ahead: number; behind: number; unavailable?: never }
+    | { ahead?: number; behind?: number; unavailable: string };
   headCommit?: string;
   version?: string;
   reviewLevel?: PullReport["level"];
@@ -217,7 +226,7 @@ function checkGitHubAccess(response: Response, auth: RepositoryGrant["auth"]) {
       auth === "github"
         ? "Check that the Hodges GitHub App is installed on the repository owner's account, includes this repository, and has Pull requests: Read-only. Then retry, or use a separate repository token."
         : "Check the token's resource owner, selected repository and Pull requests: Read-only permission. An organisation may also require approval.";
-    throw new RepositoryAccessError(`${reason} ${remedy}`);
+    throw new RepositoryAccessError(`${reason} ${remedy}`, status);
   }
 }
 
@@ -371,6 +380,7 @@ export function repositoryReader(
     )
       throw new RepositoryError(
         "GitHub could not find this pull request or its details.",
+        response.status,
       );
     if (github && grant.auth === "github" && response.status === 404) {
       const diagnostic = await explainGitHub404(

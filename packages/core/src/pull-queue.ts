@@ -13,6 +13,61 @@ import {
 
 type Reader = Pick<ReturnType<typeof repositoryReader>, "github" | "get">;
 
+// Read page numbers only. Never make requests to URLs supplied in Link headers.
+export function githubLastPage(links: string) {
+  return Number(
+    links.match(/<[^>]*[?&]page=(\d+)(?:&[^>]*)?>;\s*rel="last"/u)?.[1],
+  );
+}
+
+async function compareUsingPullCommits(
+  get: Reader["get"],
+  root: URL,
+  row: unknown,
+  number: number,
+): Promise<NonNullable<PullSummary["comparison"]>> {
+  const unavailable =
+    "GitHub could not compare these branches. For a private repository, grant Contents: Read-only and refresh.";
+  const { data, headers } = await get(
+    new URL(`${root.href}/${number}/commits?per_page=1`),
+  );
+  if (
+    !row ||
+    typeof row !== "object" ||
+    !Array.isArray(data) ||
+    data.length > 1 ||
+    (data.length === 1 && typeof data[0]?.sha !== "string")
+  )
+    return { unavailable };
+  const links = headers.get("link") ?? "";
+  const last = githubLastPage(links);
+  const count = !links.includes('rel="next"')
+    ? data.length
+    : last > 1 && last < 250 && isCount(last)
+      ? last
+      : undefined;
+  // GitHub caps the PR commits endpoint at 250. The detail response, unlike
+  // the list response, includes the full commit count even above that cap.
+  const total = "commits" in row ? row.commits : undefined;
+  const ahead = isCount(total) ? total : count;
+  const base = "base" in row ? row.base : undefined;
+  const sha =
+    base && typeof base === "object" && "sha" in base ? base.sha : undefined;
+  const parents: unknown = data[0]?.parents;
+  // A parent at the target tip proves the PR includes the whole target.
+  // A different parent does not tell us how far the target has advanced.
+  const behind =
+    typeof sha === "string" &&
+    /^[a-f0-9]{40}$/iu.test(sha) &&
+    Array.isArray(parents) &&
+    parents.some((parent) => parent?.sha === sha)
+      ? 0
+      : undefined;
+  return ahead !== undefined && behind !== undefined
+    ? { ahead, behind }
+    : { ahead, behind, unavailable };
+}
+
 export async function readQueueItem(
   row: unknown,
   root: URL,
@@ -80,12 +135,26 @@ export async function readQueueItem(
   } catch (error) {
     signal?.throwIfAborted();
     if (!(error instanceof RepositoryError)) throw error;
+    if (github && (error.status === 403 || error.status === 404)) {
+      try {
+        const comparison = await compareUsingPullCommits(
+          get,
+          root,
+          row,
+          item.number,
+        );
+        signal?.throwIfAborted();
+        return { ...item, comparison };
+      } catch (fallbackError) {
+        signal?.throwIfAborted();
+        if (!(fallbackError instanceof RepositoryError)) throw fallbackError;
+        return { ...item, comparison: { unavailable: fallbackError.message } };
+      }
+    }
     return {
       ...item,
       comparison: {
-        unavailable: github
-          ? "GitHub could not compare these branches. Private repositories need Contents: Read-only for commit counts."
-          : "Azure DevOps could not compare these branches. Refresh to try again.",
+        unavailable: error.message,
       },
     };
   }

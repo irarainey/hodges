@@ -1,5 +1,5 @@
 import type { Credentials } from "./contracts";
-import { readQueueItem } from "./pull-queue";
+import { githubLastPage, readQueueItem } from "./pull-queue";
 import {
   type QueueRating,
   queueStamp,
@@ -162,10 +162,7 @@ async function pages<T>(
     }
     // GitHub's last-page hint lets us overlap a small window of reads.
     // Only use the number, never a URL from the header. Keep lookups lazy.
-    const lastLink = batch
-      .at(-1)
-      ?.links.match(/<[^>]*[?&]page=(\d+)(?:&[^>]*)?>;\s*rel="last"/u);
-    const last = Number(lastLink?.[1]);
+    const last = githubLastPage(batch.at(-1)?.links ?? "");
     const count =
       !match && Number.isSafeInteger(last) && last > page
         ? Math.min(last - page, 30 - page, 3)
