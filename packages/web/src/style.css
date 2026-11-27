@@ -696,15 +696,16 @@
 .queue-actions {
   position: relative;
   display: flex;
+  max-width: 100%;
+  flex-wrap: wrap;
   gap: 0.25rem;
 }
 .queue-review-status {
   display: flex;
   flex: 1 1 6rem;
-  flex-wrap: wrap;
+  min-height: 1.5rem;
   align-items: center;
   justify-content: flex-end;
-  gap: 0.35rem;
 }
 .pull-row {
   display: flex;

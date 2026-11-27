@@ -7,8 +7,8 @@ const labels = { ok: "OK", low: "Low", medium: "Medium", risky: "Risky", dangero
 </script>
 
 <template>
-  <span class="inline-flex min-w-0 items-center justify-end gap-1.5 text-right">
-    <span v-if="qualifier" class="text-xs text-muted-foreground">{{ qualifier }}</span>
+  <span class="inline-flex min-w-0 items-center justify-end" :title="qualifier">
+    <span v-if="qualifier" class="sr-only">{{ qualifier }}: </span>
     <Badge variant="secondary" class="risk-label" :data-level="level">{{ labels[level] }}</Badge>
   </span>
 </template>

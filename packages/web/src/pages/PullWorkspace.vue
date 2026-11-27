@@ -182,10 +182,9 @@ function goToPage(index: number) {
             </p>
             <ul v-if="pageItems.length" class="pull-list">
               <PullQueueRow v-for="pr in pageItems" :key="pr.number" :pr="pr"
-                :selected="selected?.number === pr.number" :state="pullReviews?.states.get(pr.number) ?? { level: pr.reviewLevel }"
+                :selected="selected?.number === pr.number" :state="pullReviews?.states.get(pr.number)"
                 :change="pullQueue.badges.value.get(pr.number)" :refreshing="refreshing === pr.number" :refresh-disabled="refreshing !== undefined"
-                :file-activity="selected?.number === pr.number ? fileActivity : undefined"
-                :commit-count="commitsByPull.get(pr.number)?.count"
+                :reviewing-items="!!commitsByPull.get(pr.number)?.count || (selected?.number === pr.number && !!fileActivity)"
                 :remaining-commits="commitsByPull.get(pr.number)?.remaining"
                 @open="openPull(pr)" @refresh="pullQueue.refresh(pr.number)" @review="pullReviews?.review(pr.number)" @cancel="cancelReview(pr.number)" />
             </ul>
