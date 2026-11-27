@@ -46,7 +46,7 @@ export function createCommitReviews(
         );
       });
       signal.throwIfAborted();
-      if (!("rationale" in result) || result.revision !== commit)
+      if (result.findings || result.revision !== commit)
         throw new Error("The review did not match the selected commit.");
       states.set(commit, { report: result });
       generated(result);

@@ -40,7 +40,7 @@ const provider = createServer(async (request, response) => {
     assert.equal(body.tools?.length ?? 0, 0);
     assert.match(
       JSON.stringify(body.messages),
-      /short review, summary: at most 18 words/i,
+      /short review, summary: at most 80 words/i,
     );
     trial.turns++;
     response.writeHead(200, { "content-type": "text/event-stream" });

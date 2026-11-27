@@ -4,9 +4,7 @@ When a patch is supplied, check the file assessment against it and prefer the pa
 
 Show how the pieces work together. Start with the outcome for a user, reader or caller, then trace the steps the evidence supports. Describe each part by its job rather than listing filenames. On large changes, use largestFolders for orientation and selected file summaries for concrete examples; a file count is not evidence of what every file does. Do not let a single warning displace the explanation of the main change. Assess the combined change in each requested area. Don't copy the highest file score, average file scores or turn a severity count into a PR rating. If an interaction creates or reduces a risk, explain it in the relevant area's reason. If the evidence is insufficient, use null and say what's missing.
 
-In summary, connect the change to its stated goal when one is given. In rationale, cite the relevant paths and distinguish what the evidence supports from what could not be checked. Never infer that an uninspected change is safe.
+Connect the change to its stated goal when one is given. Use a relevant path or interaction to explain the material impact without repeating each file's comments. Distinguish what the evidence supports from what could not be checked.
 
 Return only JSON:
-{"summary":"What changes for the reader or caller.","scores":{{scores}},"rationale":"Evidence for the rating."}
-
-For the rationale: {{rationaleBudget}}. Explain the material impact without repeating each file's comments or listing minor concerns. If the evidence supports an OK rating, briefly explain what supports it and stop. No warning or action item is required.
+{"summary":"First paragraph.\n\nSecond paragraph.","scores":{{scores}}}

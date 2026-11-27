@@ -95,8 +95,7 @@ describe("drafting and review authority", () => {
     const report = {
       scores: fixtureScores(null),
       summary:
-        "The diff updates deployment settings without identifying their consumer.",
-      rationale: "Check which service reads the settings before deployment.",
+        "The diff updates deployment settings.\n\nIt doesn't show which service reads those settings.",
     };
     expect(
       parsePullReport(
@@ -121,7 +120,7 @@ describe("drafting and review authority", () => {
           ...fixtureScores(null),
           [area]: { score, reason: "Evidence for this finding." },
         };
-        const report = { summary: paragraph, rationale: paragraph, scores };
+        const report = { summary: `${paragraph}\n\n${paragraph}`, scores };
         expect(
           parsePullReport(
             JSON.stringify(report),
@@ -151,8 +150,7 @@ describe("drafting and review authority", () => {
     const report = {
       scores: fixtureScores(0),
       level: "ok",
-      summary: "Text only.",
-      rationale: "No runtime change.",
+      summary: "Text only.\n\nNo runtime change.",
     } as const;
     expect(riskQualifier(report)).toBeUndefined();
     const scores = {
@@ -171,6 +169,12 @@ describe("drafting and review authority", () => {
       partialDiffs: 0,
       listTruncated: false,
     };
+    const shortenedHistory = {
+      ...report,
+      coverage: { ...coverage, reviewed: 3, metadataPartial: true },
+    };
+    expect(riskQualifier(shortenedHistory, "queue")).toBeUndefined();
+    expect(riskQualifier(shortenedHistory)).toBe("Partial PR text or history");
     expect(riskQualifier({ ...report, scores, coverage })).toBe(
       "2 diffs unavailable",
     );
@@ -191,8 +195,7 @@ describe("drafting and review authority", () => {
   it("rejects an incomplete or invalid scorecard and a model-selected level", () => {
     const paragraph = Array(30).fill("evidence").join(" ");
     const report = {
-      summary: paragraph,
-      rationale: paragraph,
+      summary: `${paragraph}\n\n${paragraph}`,
       scores: fixtureScores(1),
     };
     const { correctness, ...missingArea } = report.scores;
@@ -220,64 +223,48 @@ describe("drafting and review authority", () => {
   });
 
   it.each([
-    ["short", 18, 90, 40],
-    ["medium", 28, 140, 60],
-    ["long", 42, 210, 90],
+    ["short", 80, 130],
+    ["medium", 140, 200],
+    ["long", 200, 300],
   ] as const)(
-    "expands only the final PR summary for the %s template",
-    (length, fileSummary, pullSummary, pullRationale) => {
+    "requires two paragraphs within the combined %s budget at every scope",
+    (length, fileMax, overallMax) => {
       const words = (n: number) => Array(n).fill("changed").join(" ");
-      for (const scope of ["file", "whole PR"] as const) {
+      for (const scope of ["file", "whole PR", "commit"] as const) {
         const budget = reviewBudget(scope, length);
-        const summaryMax = scope === "whole PR" ? pullSummary : fileSummary;
+        const max = scope === "file" ? fileMax : overallMax;
         const { instruction } = reviewPrompt(scope, budget);
-        expect(instruction).toContain(`summary: at most ${summaryMax} words`);
-        if (scope === "file") {
-          const report = {
-            summary: words(fileSummary),
-            scores: fixtureScores(0),
-            findings: [],
-          };
-          expect(
-            parseFileReport(JSON.stringify(report), budget, "").summary,
-          ).toBe(report.summary);
-          expect(() =>
-            parseFileReport(
-              JSON.stringify({ ...report, summary: words(fileSummary + 1) }),
-              budget,
-              "",
-            ),
-          ).toThrow(ReviewFormatError);
-          expect(instruction).not.toContain("rationale");
-          continue;
-        }
-        const max = pullRationale;
-        expect(instruction).toContain(`rationale: at most ${max} words`);
+        expect(instruction).toContain(`summary: at most ${max} words`);
+        expect(instruction).toContain("two connected paragraphs");
+        expect(instruction).not.toContain("rationale");
+        const parse = (value: unknown) =>
+          scope === "file"
+            ? parseFileReport(JSON.stringify(value), budget, "")
+            : parsePullReport(JSON.stringify(value), budget);
         const report = {
-          summary: "Corrects a typo in the label.",
+          summary: `${words(max / 2)}\n\n${words(max / 2)}`,
           scores: fixtureScores(0),
-          rationale: "Only the text changes; the button still saves.",
+          ...(scope === "file" && { findings: [] }),
         };
-        expect(parsePullReport(JSON.stringify(report), budget)).toEqual({
+        expect(parse(report)).toEqual({
           ...report,
-          level: "ok",
-        });
-        const longest = {
-          ...report,
-          summary: words(summaryMax),
-          rationale: words(max),
-        };
-        expect(parsePullReport(JSON.stringify(longest), budget)).toEqual({
-          ...longest,
           level: "ok",
         });
         for (const patch of [
           { summary: " " },
-          { rationale: "" },
-          { summary: words(summaryMax + 1) },
-          { rationale: words(max + 1) },
-          { summary: "# Heading" },
-          { rationale: words(max).replace(" ", "\n") },
+          { summary: words(max) },
+          { summary: `${report.summary} more` },
+          { summary: `First.\n\n${"a".repeat(budget.summary.chars)}` },
+          { summary: "First.\nSecond." },
+          { summary: "First.\n\nSecond.\n\nThird." },
+          { summary: "# Heading\n\nSecond." },
+          { summary: "First.\n\n- Bullet" },
+          { summary: "What changed: a label.\n\nThe handler is unchanged." },
+          {
+            summary:
+              "A label changes.\n\n**Why this rating:** Only the text changes.",
+          },
+          { rationale: "A separate rating explanation." },
           { extra: "Additional findings" },
           {
             scores: {
@@ -289,9 +276,9 @@ describe("drafting and review authority", () => {
             },
           },
         ]) {
-          expect(() =>
-            parsePullReport(JSON.stringify({ ...report, ...patch }), budget),
-          ).toThrow();
+          expect(() => parse({ ...report, ...patch })).toThrow(
+            ReviewFormatError,
+          );
         }
       }
     },
@@ -327,7 +314,8 @@ describe("drafting and review authority", () => {
       ]),
     );
     const json = JSON.stringify({
-      summary: "The guide skips the backup.",
+      summary:
+        "The guide skips the backup.\n\nReaders no longer see that step before upgrading.",
       findings: [
         {
           area: "safety",
@@ -351,7 +339,7 @@ describe("drafting and review authority", () => {
     expect(() =>
       parseFileReport(
         JSON.stringify({
-          summary: "Edit",
+          summary: "Edit.\n\nOnly the guide changes.",
           findings: [],
           scores: fixtureScores(0),
         }),

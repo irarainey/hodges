@@ -10,8 +10,7 @@ import { createPullReviews } from "../src/review/pull-reviews";
 const report: PullReport = {
   level: "unrated",
   scores: fixtureScores(null),
-  summary: "Changed behaviour.",
-  rationale: "Missing context.",
+  summary: "Changed behaviour.\n\nThe caller is not shown.",
 };
 
 it("shares one in-flight PR assessment between the queue and details", async () => {

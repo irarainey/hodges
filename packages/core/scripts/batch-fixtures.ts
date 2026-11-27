@@ -56,7 +56,7 @@ export const fixtures = [
         },
       },
       summary:
-        "The label shows Full when usedBytes is exactly at quota, including equality with quotaBytes.",
+        "The label shows Full when usedBytes is exactly at quota.\n\nThe comparison now includes equality with quotaBytes; only the label changes.",
       findings: [],
     },
   ),
@@ -75,7 +75,7 @@ export const fixtures = [
         },
       },
       summary:
-        "A job gets one more attempt when the counter equals retryLimit.",
+        "A job gets one more attempt.\n\nThe worker now retries when the counter equals retryLimit, rather than stopping at that point.",
       findings: [],
     },
   ),
@@ -94,7 +94,7 @@ export const fixtures = [
         },
       },
       summary:
-        "The archiveLabel changes visible wording from Delete to Archive.",
+        "The archiveLabel changes visible wording from Delete to Archive.\n\nThe diff changes the label, not the operation behind it.",
       findings: [],
     },
   ),
@@ -114,7 +114,7 @@ export const fixtures = [
         },
       },
       summary:
-        "Calling events.pop returns the last event, reversing which queued event runs first.",
+        "Calling events.pop returns the last event.\n\nWith two events waiting, the newer one is now handled before the older one.",
       findings: [],
     },
   ),

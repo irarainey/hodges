@@ -8,11 +8,11 @@
 
 ## Why the name?
 
-During the Second World War, Britain's Air Raid Precautions (ARP) wardens each looked after a patch of streets. On a blackout patrol, a warden who spotted light escaping around a curtain could point out the exact window and explain why it mattered. The name is an affectionate nod to Warden Hodges in *Dad's Army*; this project has no connection to the programme or its rights holders.
+During the Second World War, Britain's Air Raid Precautions (ARP) wardens each looked after a patch of streets. On a blackout patrol, a warden who spotted light escaping around a curtain could point out the exact window and explain why it mattered. The name is an affectionate nod to Warden Hodges in _Dad's Army_; this project has no connection to the programme or its rights holders.
 
 In a review, your patch is the change in front of you. A hundred renamed imports might need a sentence of explanation and no warning. One line that lets a failed save erase someone's draft deserves a closer look. Hodges shows you that line and explains the consequence. If it finds nothing worth flagging, it says so.
 
-That's the [Human-First Engineering](https://humanfirstengineering.dev/) idea: use the tool to understand the change, not to outsource your judgement. You decide what to raise and whether to merge. Hodges doesn't draft or post PR comments, approve, merge or vote.
+That's the [Human-First Engineering](https://humanfirstengineering.dev/) idea: use the tool to understand the change, not to outsource your judgement. When a coding agent opens a PR that changes dozens of files, Hodges helps you follow the behaviour across those files and find the lines worth reading yourself. You decide what to raise and whether to merge. Hodges doesn't draft or post PR comments, approve, merge or vote.
 
 ## Getting started
 
@@ -49,7 +49,7 @@ The queue isn't filtered by assigned reviewer or sorted by risk. It shows each P
 
 **Before opening your first PR:** Automatic reviews are on by default. When a review is needed, opening a PR sends file changes (including document text), file paths, the PR title and description, and commit messages to your model provider. To browse without sending that material, turn off **Automatically review PRs and files** in **Preferences → General** first. In manual mode, **Review file** sends just that file's diff and path information; **Review PR** reviews the PR as a whole.
 
-Open a PR to read its description in **Overview**, inspect diffs in **Files** or see its **Commits**. A PR review starts with the changed text files, even if you stay on Overview. File ratings appear as they're ready. The **Hodges says…** report compares the description and commits with the changes, explains **What changed** and **Why this rating**, and flags partial diffs, unavailable text or an incomplete file list.
+Open a PR to read its description in **Overview**, inspect diffs in **Files** or see its **Commits**. A PR review starts with the changed text files, even if you stay on Overview. File ratings appear as they're ready. Each **Hodges says…** report gives you two plain-language paragraphs: what changes for a user, reader or caller, followed by a concrete example from the available evidence. The PR report connects the individual changes and shows where its evidence is incomplete.
 
 By default, Hodges reviews the changed files first, produces the overall PR report, then reviews individual commits. Each commit report appears in **Commits** and does not change PR or file ratings. To skip the last step, turn off **Preferences → General → Review commits after a PR review**. You can still select **Review commit** beside any SHA. On private GitHub repositories, commit reviews require **Contents: Read-only**.
 
@@ -71,7 +71,7 @@ The highest area score sets the overall rating:
 | 3     | Risky     | An important task can fail with no practical workaround, or recovery takes substantial effort. |
 | 4     | Dangerous | The change creates a credible risk of severe harm, such as permanent data loss.                |
 
-When findings tie, the review explains security or correctness and reliability first. Read **Why this rating** for the evidence. OK is not a recommendation to merge.
+When findings tie, the review explains security or correctness and reliability first. Read **Risk by area** for the evidence behind each score. OK is not a recommendation to merge.
 
 **Not scored** means there isn't enough evidence for that area. A note beside the rating flags missing evidence, such as **1 of 6 areas scored** or **2 diffs unavailable**. A gap does not raise or lower the score. If no area can be scored, the result is **Not rated**. **Not reviewed** means there's no current review for this model and length.
 
@@ -85,13 +85,13 @@ Reviews are kept in memory, not saved as a history. Restarting the desktop app o
 
 In **Preferences → General**, choose the theme, automatic reviews, review length and **Concurrent reviews** (1–12, default 8). PR, file and commit reviews share that limit. A saved limit still applies. Lower it if memory is tight or the provider throttles requests; work already running finishes. Select **Save** to apply changes or **Cancel** to discard them.
 
-| Review length    | File summary   | Overall PR review |
-| ---------------- | -------------- | ----------------- |
-| Short            | Up to 18 words | Up to 130 words   |
-| Medium (default) | Up to 28 words | Up to 200 words   |
-| Long             | Up to 42 words | Up to 300 words   |
+| Review length    | File review     | PR or commit review |
+| ---------------- | --------------- | ------------------- |
+| Short            | Up to 80 words  | Up to 130 words     |
+| Medium (default) | Up to 140 words | Up to 200 words     |
+| Long             | Up to 200 words | Up to 300 words     |
 
-These are ceilings, not targets. The PR limit covers its summary and rationale. File scorecards and any line notes are separate from the file summary. API-key reviews set an output-token limit on the provider request. Both sign-in modes validate the response and allow one format correction. Invalid responses are not saved as file reviews.
+These limits cover both paragraphs together. They're ceilings, not targets; a label change needs less explanation than a new save path. Scorecards and line notes are separate. API-key reviews set an output-token limit on the provider request. Both sign-in modes validate the response and allow one format correction. Invalid responses are not saved as file reviews.
 
 - **Change the review model:** Select **Review model** in the status bar to open **Preferences → Model**. The choice applies across repositories. With automatic reviews on, Hodges reviews the open PR if it has no matching review. Quitting with the dialog open also retains a valid model choice.
 - **Test the connection:** Under **Preferences → Account connection**, **Test connection** sends a sample diff, not your PR. It uses the connection's default model, not the review override, and may use your Copilot allowance or incur API charges.

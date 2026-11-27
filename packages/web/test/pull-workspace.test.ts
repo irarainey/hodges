@@ -28,8 +28,7 @@ const pr: PullSummary = {
 const report: PullReport = {
   level: "low",
   scores: fixtureScores(1),
-  rationale: "Text only.",
-  summary: "Updated text.",
+  summary: "Updated text.\n\nOnly the wording changes.",
 };
 function data(revision: string): ReviewedPullDetails {
   return {

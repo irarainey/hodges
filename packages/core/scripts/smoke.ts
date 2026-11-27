@@ -20,13 +20,12 @@ const scores = {
 } as const;
 const report = {
   summary:
-    "The README points to the renamed guide. Its example greeting now welcomes readers.",
+    "The README points to the renamed guide.\n\nReaders who follow the updated link see the revised example greeting in that guide.",
   scores,
-  rationale:
-    "The link points to the renamed guide, and the example changes only its greeting.",
 };
 const fileReport = {
-  summary: "The example greeting in `review-guide.md` now welcomes readers.",
+  summary:
+    "The example greeting in `review-guide.md` now welcomes readers.\n\nThe change is confined to the example text.",
   scores,
   findings: [],
 };
@@ -102,7 +101,7 @@ const provider = createServer(async (request, response) => {
       assert.equal(body.max_completion_tokens ?? body.max_tokens, 768);
       assert.match(
         JSON.stringify(body.messages),
-        /short review, summary: at most 90 words/i,
+        /short review, summary: at most 130 words/i,
       );
       const evidence = JSON.stringify(
         body.messages.filter((m) => m.role === "user"),
@@ -114,10 +113,10 @@ const provider = createServer(async (request, response) => {
       frame(response, { role: "assistant", content: JSON.stringify(report) });
       frame(response, {}, "stop");
     } else if (calls === 4) {
-      assert.equal(body.max_completion_tokens ?? body.max_tokens, 384);
+      assert.equal(body.max_completion_tokens ?? body.max_tokens, 896);
       assert.match(
         JSON.stringify(body.messages),
-        /medium review, summary: at most 28 words/i,
+        /medium review, summary: at most 140 words/i,
       );
       const evidence = JSON.stringify(
         body.messages.filter((m) => m.role === "user"),
@@ -130,13 +129,16 @@ const provider = createServer(async (request, response) => {
       );
       frame(response, {
         role: "assistant",
-        content: JSON.stringify({ ...fileReport, summary: "" }),
+        content: JSON.stringify({
+          ...fileReport,
+          summary: "Only one sentence.",
+        }),
       });
       frame(response, {}, "stop");
     } else if (calls === 5) {
       assert.match(
         JSON.stringify(body.messages.at(-1)?.content),
-        /at most 28 words/,
+        /at most 140 words/,
       );
       frame(response, {
         role: "assistant",
@@ -155,7 +157,8 @@ const provider = createServer(async (request, response) => {
       frame(response, {
         role: "assistant",
         content: JSON.stringify({
-          summary: "Disables saving for every draft.",
+          summary:
+            "Disables saving for every draft.\n\nThe check now returns false without reading the draft's validity.",
           scores: {
             architecture: 0,
             security: 0,
@@ -230,7 +233,8 @@ try {
                     partial: false,
                     review: {
                       ...fileReport,
-                      summary: "Points readers to the renamed guide.",
+                      summary:
+                        "Points readers to the renamed guide.\n\nThe link now uses the guide's new filename.",
                     },
                   },
                 ],

@@ -50,6 +50,23 @@ export interface AuthProvider {
   write(credentials: Credentials | null): Promise<void>;
 }
 
+export function isReviewNarrative(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const paragraphs = value.split("\n\n");
+  return (
+    paragraphs.length === 2 &&
+    paragraphs.every(
+      (text) =>
+        text.length > 0 &&
+        text === text.trim() &&
+        !/[\r\n]|^(?:#{1,6}\s|[-+*]\s|\d+[.)]\s|>|```|~~~)/u.test(text) &&
+        !/^(?:\*\*|__)?(?:what changed|why this rating|summary)(?:\*\*|__)?\s*(?::|$)/iu.test(
+          text,
+        ),
+    )
+  );
+}
+
 interface ReviewSummary {
   model?: string;
   summary: string;
@@ -62,7 +79,7 @@ export interface FileReport extends ReviewSummary {
   coverage?: never;
 }
 export interface PullReport extends ReviewSummary {
-  rationale: string;
+  findings?: never;
   coverage?: {
     listed: number;
     reviewed: number;
@@ -90,14 +107,14 @@ export const reviewLengths = ["short", "medium", "long"] as const;
 export type ReviewLength = (typeof reviewLengths)[number];
 export const defaultReviewLength: ReviewLength = "medium";
 const fileBudgets = {
-  short: [18, 0, 320],
-  medium: [28, 0, 384],
-  long: [42, 0, 448],
+  short: [80, 640],
+  medium: [140, 896],
+  long: [200, 1152],
 } as const;
 const pullBudgets = {
-  short: [90, 40, 768],
-  medium: [140, 60, 1024],
-  long: [210, 90, 1536],
+  short: [130, 768],
+  medium: [200, 1024],
+  long: [300, 1536],
 } as const;
 
 export function reviewBudget(
@@ -105,14 +122,13 @@ export function reviewBudget(
   length: ReviewLength = defaultReviewLength,
 ) {
   const overall = scope !== "file";
-  const [summary, rationale, maxOutputTokens] = (
-    overall ? pullBudgets : fileBudgets
-  )[length];
+  const [summary, maxOutputTokens] = (overall ? pullBudgets : fileBudgets)[
+    length
+  ];
   return {
     scope,
     length,
     summary: { max: summary, chars: summary * 12 },
-    rationale: { max: rationale, chars: rationale * 12 },
     reasonChars: overall ? 160 : maxFindingChars,
     maxOutputTokens,
   };

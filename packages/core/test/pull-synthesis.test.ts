@@ -9,13 +9,13 @@ import {
 import { fixtureScores } from "./risk-fixture";
 
 const review = {
-  summary: "The writer now returns an ID.",
+  summary:
+    "The writer now returns an ID.\n\nReaders receive the identifier instead of the object.",
   level: "risky",
   scores: {
     ...fixtureScores(null),
     architecture: { score: 3, reason: "The return type changed." },
   },
-  rationale: "Check the reader.",
 } as const;
 const details: PullDetails = {
   title: "Update record format",

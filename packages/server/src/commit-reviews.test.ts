@@ -18,7 +18,7 @@ function fixture(url: string) {
     .get(cookie)
     ?.repositories.set(url, { url, auth: "token", token: "fixture-read" });
   const fields = {
-    summary: "Changed a label.",
+    summary: "Changed a label.\n\nOnly the wording changes.",
     scores: fixtureScores(0),
     level: "ok" as const,
   };
@@ -29,8 +29,7 @@ function fixture(url: string) {
   const summarisePull = vi.fn<AnalysisEngine["summarisePull"]>(
     async (_, evidence) => ({
       ...fields,
-      summary: evidence.scope,
-      rationale: "Text only.",
+      summary: `${evidence.scope}\n\nOnly the wording changes.`,
     }),
   );
   const app = createApp(
@@ -93,7 +92,7 @@ it("reviews only the selected GitHub commit, including later pages, without repl
     commitIds: [sha, parent],
   });
   const { cached } = await client.getPullDetails(github, 7);
-  expect(cached?.pull?.summary).toBe("whole PR");
+  expect(cached?.pull?.summary).toBe("whole PR\n\nOnly the wording changes.");
   expect(commitReads).not.toHaveBeenCalled();
 
   for (const commit of ["", "main", "c".repeat(40)])
@@ -112,7 +111,7 @@ it("reviews only the selected GitHub commit, including later pages, without repl
   );
   expect(result).toMatchObject({
     revision: sha,
-    summary: "commit",
+    summary: "commit\n\nOnly the wording changes.",
     coverage: { reviewed: 1, listed: 2 },
   });
   expect(summariseFile.mock.lastCall?.[1].patch).toBe("+selected commit");

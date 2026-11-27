@@ -2,6 +2,7 @@ import {
   type CachedFileReport,
   type FileReport,
   isFileFinding,
+  isReviewNarrative,
   maxFileFindings,
   type ReviewProgress,
   type ReviewResult,
@@ -24,7 +25,8 @@ function report(
 ): value is Record<string, unknown> & { scores: RiskScores } {
   return (
     record(value) &&
-    typeof value.summary === "string" &&
+    isReviewNarrative(value.summary) &&
+    !("rationale" in value) &&
     (value.model === undefined || typeof value.model === "string") &&
     (value.partialDiff === undefined || value.partialDiff === true) &&
     isRiskScores(value.scores) &&
@@ -37,7 +39,6 @@ function fileReport(value: unknown): value is FileReport {
   const { findings, scores } = value;
   return (
     !(
-      "rationale" in value ||
       "coverage" in value ||
       "revision" in value ||
       "commitIds" in value ||
@@ -96,7 +97,6 @@ export function isReviewResult(
   if (scope === "file") return fileReport(value);
   return (
     report(value) &&
-    typeof value.rationale === "string" &&
     !("findings" in value) &&
     (value.coverage === undefined || coverage(value.coverage)) &&
     (value.revision === undefined || typeof value.revision === "string") &&

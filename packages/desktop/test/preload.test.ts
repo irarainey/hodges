@@ -70,10 +70,9 @@ it("sends an explicit commit selection through IPC and accepts its aggregate rev
   const commit = "e".repeat(40);
   const report = {
     revision: commit,
-    summary: "Commit change",
+    summary: "Updates the label.\n\nOnly the displayed text changes.",
     level: "low",
     scores: fixtureScores(1),
-    rationale: "Text only.",
   };
   mock.invoke.mockResolvedValue({ value: report });
   const api = new IpcApiClient(bridge);
@@ -91,7 +90,8 @@ it("accepts a file result through the bridge but rejects it as the terminal PR r
   const api = new IpcApiClient(bridge);
   const signal = new AbortController().signal;
   const file = {
-    summary: "Corrects the displayed label.",
+    summary:
+      "Corrects the displayed label.\n\nThe button still performs the same action.",
     level: "low",
     scores: fixtureScores(1),
     findings: [],

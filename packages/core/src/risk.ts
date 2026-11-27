@@ -114,8 +114,8 @@ export function riskQualifier(
     const scored = areas.filter(({ score }) => score !== null).length;
     if (scored > 0 && scored < areas.length)
       return `${scored} of ${areas.length} areas scored`;
+    if (coverage?.metadataPartial) return "Partial PR text or history";
   }
-  if (coverage?.metadataPartial) return "Partial PR text or history";
 }
 
 export function scorecardAreas(scores: RiskScores) {

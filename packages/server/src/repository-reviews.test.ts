@@ -24,10 +24,9 @@ it("shares the host ceiling across sessions and rejects excess requests within a
   const summarisePull = vi.fn(async () => {
     await gate;
     return {
-      summary: "Docs",
+      summary: "Updates the guide.\n\nOnly the wording changes.",
       level: "low" as const,
       scores: fixtureScores(1),
-      rationale: "Text only",
     };
   });
   const api = createApp(
@@ -82,10 +81,9 @@ it("shares the host ceiling across sessions and rejects excess requests within a
 
 it("summarises only granted PRs on an explicit POST and does not expose model failures", async () => {
   const report = {
-    summary: "Renames the guide.",
+    summary: "Renames the guide.\n\nOnly documentation changed.",
     level: "low",
     scores: fixtureScores(1),
-    rationale: "Only documentation changed.",
   } as const;
   const model = vi
     .fn()
@@ -151,19 +149,18 @@ it("restores reviews for this session and head and reuses only verified files on
   const unknown = { score: null, reason: "Only a heading is shown." };
   const pull = {
     level: "ok",
-    summary: "Updated the guide.",
+    summary: "Updated the guide.\n\nThe heading now names the action.",
     scores: {
       accuracy: unknown,
       safety: unknown,
       completeness: unknown,
       clarity: { score: 0, reason: "The heading is readable." },
     },
-    rationale: "Docs only.",
   } as const;
   const file = {
     level: pull.level,
     scores: pull.scores,
-    summary: "Added a heading.",
+    summary: "Added a heading.\n\nReaders see the action before its steps.",
     findings: [],
   };
   const updated = { ...pull, summary: "A fresh assessment." };
@@ -365,7 +362,8 @@ it("restores reviews for this session and head and reuses only verified files on
 it("does not publish a combined review after a file failure and reuses finished work on retry", async () => {
   const report = {
     level: "risky",
-    summary: "Changed an interface.",
+    summary:
+      "Changed an interface.\n\nCallers now get an ID instead of the object.",
     scores: {
       ...fixtureScores(null),
       architecture: {
@@ -380,9 +378,7 @@ it("does not publish a combined review after a file failure and reuses finished 
     .mockResolvedValueOnce(file)
     .mockRejectedValueOnce(new Error("private model failure"))
     .mockResolvedValue(file);
-  const summarisePull = vi
-    .fn()
-    .mockResolvedValue({ ...report, rationale: "Check its caller." });
+  const summarisePull = vi.fn().mockResolvedValue(report);
   const api = createApp(
     {
       listReviewModels: vi.fn(),

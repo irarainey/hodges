@@ -8,8 +8,7 @@ it("shares three slots across reviews, skips cancelled waiters and releases a sl
   const report: PullReport = {
     level: "low",
     scores: fixtureScores(1),
-    rationale: "A small change.",
-    summary: "Text updated.",
+    summary: "Text updated.\n\nOnly the wording changes.",
   };
   const active = new AbortController().signal;
   const slots = Array.from({ length: 3 }, () => {
@@ -67,8 +66,7 @@ it("admits queued work when the limit rises and drains existing work when it fal
       return {
         level: "low",
         scores: fixtureScores(1),
-        summary: "Example",
-        rationale: "Example",
+        summary: "Example.\n\nThe change is confined to the fixture.",
       } as const;
     }),
   );
