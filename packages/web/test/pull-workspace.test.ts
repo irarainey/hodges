@@ -1,6 +1,7 @@
 import type {
   CachedFileReport,
   PullReport,
+  PullReviewResult,
   ReviewedPullDetails,
 } from "@workspace/core/contracts";
 import type { PullSummary } from "@workspace/core/repositories";
@@ -175,7 +176,7 @@ it("keeps an in-flight refresh metadata-only if automatic reviews become enabled
   expect(summarise).not.toHaveBeenCalled();
 });
 
-it("keeps commit assessments manual, tied to the selected SHA, and separate from automatic PR reviews", async () => {
+it("keeps commit assessments manual when only automatic commit reviews are disabled", async () => {
   const { controller, prefs, getDetails, summarise } = launch();
   const commit = "d".repeat(40);
   getDetails.mockResolvedValue({
@@ -186,6 +187,12 @@ it("keeps commit assessments manual, tied to the selected SHA, and separate from
     },
   });
   prefs.autoSummarise = true;
+  prefs.autoReviewCommits = false;
+  summarise.mockResolvedValueOnce({
+    ...report,
+    revision: "tip",
+    commitIds: [commit],
+  });
   await controller.open(pr);
   await vi.waitFor(() =>
     expect(controller.pullReviews.value?.states.get(pr.number)?.report).toEqual(
@@ -214,6 +221,125 @@ it("keeps commit assessments manual, tied to the selected SHA, and separate from
   late.resolve({ ...result, summary: "Stale" });
   await running;
   expect(reviews.states.get(commit)?.report).toEqual(result);
+});
+
+it("starts commits only after successful PR synthesis and skips finished SHAs on reopen", async () => {
+  const { controller, getDetails, summarise } = launch();
+  const commit = "e".repeat(40);
+  const details = {
+    ...data("tip"),
+    commits: { items: [{ id: commit, message: "A change" }], truncated: false },
+  };
+  getDetails.mockResolvedValue(details);
+  const overall = deferred<PullReviewResult>();
+  const commitResult = {
+    ...report,
+    revision: commit,
+    summary: "Only the commit.",
+  };
+  summarise
+    .mockReturnValueOnce(overall.promise)
+    .mockResolvedValueOnce(commitResult);
+  await controller.open(pr);
+  const progress = summarise.mock.lastCall?.[7];
+  assert.isDefined(progress);
+  progress({ kind: "files-listed", total: 1, revision: "tip" });
+  progress({
+    kind: "file-done",
+    revision: "tip",
+    file: {
+      path: "a.ts",
+      fingerprint: "f",
+      report: {
+        summary: "File change.",
+        scores: report.scores,
+        level: report.level,
+        findings: [],
+      },
+    },
+  });
+  progress({ kind: "synthesis", revision: "tip" });
+  expect(summarise.mock.calls.map((call) => call[3])).toEqual([undefined]);
+  overall.resolve({ ...report, revision: "tip", commitIds: [commit] });
+  await vi.waitFor(() =>
+    expect(controller.commitReviews.value?.states.get(commit)?.report).toEqual(
+      commitResult,
+    ),
+  );
+  expect(controller.pullReviews.value?.states.get(pr.number)?.report).toEqual(
+    report,
+  );
+  controller.close();
+  getDetails.mockResolvedValue({
+    ...details,
+    cached: { files: [], pull: report },
+  });
+  await controller.open(pr);
+  expect(controller.commitReviews.value?.states.get(commit)?.report).toEqual(
+    commitResult,
+  );
+  expect(summarise.mock.calls.map((call) => call[3])).toEqual([
+    undefined,
+    { commit },
+  ]);
+});
+
+it("follows a manual queue review without opening the PR, and cancels its pending commits on opt-out", async () => {
+  const { controller, prefs, summarise } = launch();
+  prefs.autoSummarise = false;
+  const commits = Array.from({ length: prefs.concurrentReviews + 2 }, (_, i) =>
+    (i + 1).toString(16).padStart(40, "0"),
+  );
+  const pending = deferred<PullReviewResult>();
+  summarise
+    .mockResolvedValueOnce({ ...report, revision: "tip", commitIds: commits })
+    .mockReturnValue(pending.promise);
+  await controller.pullReviews.value?.review(pr.number);
+  const group = controller.commitsByPull.get(pr.number);
+  expect(group?.remaining).toBe(commits.length);
+  expect(summarise).toHaveBeenCalledTimes(1 + prefs.concurrentReviews);
+  const requests = summarise.mock.calls.slice(1);
+  prefs.autoReviewCommits = false;
+  expect(group?.remaining).toBe(0);
+  expect(requests.every((call) => call[2].aborted)).toBe(true);
+  pending.resolve({ ...report, revision: commits[0] });
+  await nextTick();
+  expect(summarise).toHaveBeenCalledTimes(1 + prefs.concurrentReviews);
+  expect(group?.states.size).toBe(0);
+});
+
+it("keeps refresh metadata-only and never starts commits after a failed or cancelled PR review", async () => {
+  const { controller, getDetails, summarise } = launch();
+  const commit = "c".repeat(40);
+  getDetails.mockResolvedValue({
+    ...data("tip"),
+    commits: { items: [{ id: commit, message: "Change" }], truncated: false },
+  });
+  summarise.mockRejectedValueOnce(new Error("Synthesis failed"));
+  await controller.open(pr);
+  await vi.waitFor(() =>
+    expect(controller.pullReviews.value?.states.get(pr.number)?.error).toBe(
+      "Synthesis failed",
+    ),
+  );
+  const retry = deferred<PullReviewResult>();
+  summarise.mockReturnValueOnce(retry.promise);
+  const reviewing = controller.pullReviews.value?.review(pr.number);
+  controller.cancelReview(pr.number);
+  retry.resolve({ ...report, revision: "tip", commitIds: [commit] });
+  await reviewing;
+  getDetails.mockResolvedValue({
+    ...data("new tip"),
+    commits: { items: [{ id: commit, message: "Change" }], truncated: false },
+    cached: { files: [], pull: report },
+  });
+  await controller.pullQueue.value?.refresh(pr.number);
+  await nextTick();
+  expect(controller.commitReviews.value?.states.size).toBe(0);
+  expect(summarise.mock.calls.map((call) => call[3])).toEqual([
+    undefined,
+    undefined,
+  ]);
 });
 
 it("reloads the selection for a model change but drops pending details when switching repository", async () => {

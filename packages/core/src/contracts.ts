@@ -141,6 +141,7 @@ export interface ReviewOptions {
 export type ReviewSelection = FileSelection | { commit: string; path?: never };
 
 export interface PullReviewResult extends PullReport {
+  commitIds?: string[];
   fileReviews?: CachedFileReport[];
   revision?: string;
 }

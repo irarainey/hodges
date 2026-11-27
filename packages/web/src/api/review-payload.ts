@@ -40,6 +40,7 @@ function fileReport(value: unknown): value is FileReport {
       "rationale" in value ||
       "coverage" in value ||
       "revision" in value ||
+      "commitIds" in value ||
       "fileReviews" in value
     ) &&
     Array.isArray(findings) &&
@@ -99,6 +100,9 @@ export function isReviewResult(
     !("findings" in value) &&
     (value.coverage === undefined || coverage(value.coverage)) &&
     (value.revision === undefined || typeof value.revision === "string") &&
+    (value.commitIds === undefined ||
+      (Array.isArray(value.commitIds) &&
+        value.commitIds.every((id) => typeof id === "string"))) &&
     (value.fileReviews === undefined ||
       (Array.isArray(value.fileReviews) && value.fileReviews.every(cachedFile)))
   );

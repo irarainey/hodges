@@ -51,7 +51,7 @@ The queue isn't filtered by assigned reviewer or sorted by risk. It shows each P
 
 Open a PR to read its description in **Overview**, inspect diffs in **Files** or see its **Commits**. A PR review starts with the changed text files, even if you stay on Overview. File ratings appear as they're ready. The **Hodges says…** report compares the description and commits with the changes, explains **What changed** and **Why this rating**, and flags partial diffs, unavailable text or an incomplete file list.
 
-In **Commits**, select **Review commit** beside a SHA to review just what that commit changed. The report appears under that commit and does not change the PR or file ratings. Commit reviews never run automatically. On private GitHub repositories they require **Contents: Read-only**.
+By default, Hodges reviews the changed files first, produces the overall PR report, then reviews individual commits. Each commit report appears in **Commits** and does not change PR or file ratings. To skip the last step, turn off **Preferences → General → Review commits after a PR review**. You can still select **Review commit** beside any SHA. On private GitHub repositories, commit reviews require **Contents: Read-only**.
 
 Code and configuration reviews score **architecture, security, maintainability, performance, complexity, and correctness and reliability**. Prose such as Markdown, plain text and READMEs uses four different areas: **accuracy, clarity, completeness, and safety of guidance**. A wrong command in a guide matters because a reader might follow it, not because the document executes it. Machine-read text such as dependency lists and build instructions still gets a code review.
 

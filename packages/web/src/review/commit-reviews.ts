@@ -23,11 +23,13 @@ export function createCommitReviews(
 ) {
   const states = shallowReactive(new Map<string, CommitReviewState>());
   const jobs = new Map<string, AbortController>();
-  async function review(commit: string) {
+  const automatic = shallowReactive(new Set<string>());
+  async function review(commit: string, auto = false) {
     if (jobs.has(commit)) return;
     const request = new AbortController();
     const { signal } = request;
     jobs.set(commit, request);
+    if (auto) automatic.add(commit);
     const report = states.get(commit)?.report;
     states.set(commit, { report, phase: "queued" });
     try {
@@ -58,12 +60,16 @@ export function createCommitReviews(
               : "Could not review this commit.",
         });
     } finally {
-      if (jobs.get(commit) === request) jobs.delete(commit);
+      if (jobs.get(commit) === request) {
+        jobs.delete(commit);
+        automatic.delete(commit);
+      }
     }
   }
   function cancel(commit: string) {
     jobs.get(commit)?.abort();
     jobs.delete(commit);
+    automatic.delete(commit);
     const report = states.get(commit)?.report;
     if (report) states.set(commit, { report });
     else states.delete(commit);
@@ -71,5 +77,22 @@ export function createCommitReviews(
   function dispose() {
     for (const commit of jobs.keys()) cancel(commit);
   }
-  return { states, review, cancel, dispose };
+  function reviewMissing(commits: readonly string[]) {
+    for (const commit of commits)
+      if (!states.has(commit)) void review(commit, true);
+  }
+  function cancelAutomatic() {
+    for (const commit of automatic) cancel(commit);
+  }
+  return {
+    states,
+    review,
+    cancel,
+    dispose,
+    reviewMissing,
+    cancelAutomatic,
+    get remaining() {
+      return automatic.size;
+    },
+  };
 }

@@ -89,7 +89,9 @@ it("reviews only the selected GitHub commit, including later pages, without repl
     }
     throw new Error(`Unexpected fixture read: ${pathname}`);
   });
-  await client.summarisePull(github, 7, signal());
+  expect(await client.summarisePull(github, 7, signal())).toMatchObject({
+    commitIds: [sha, parent],
+  });
   const { cached } = await client.getPullDetails(github, 7);
   expect(cached?.pull?.summary).toBe("whole PR");
   expect(commitReads).not.toHaveBeenCalled();

@@ -94,7 +94,7 @@ export function createPullReviews(
       });
       request.signal.throwIfAborted();
       if (!("rationale" in result)) throw new Error("Expected a PR review.");
-      const { fileReviews, revision, ...report } = result;
+      const { fileReviews, revision, commitIds, ...report } = result;
       update(number, { report, level: report.level });
       generated(result, number);
     } catch (cause) {

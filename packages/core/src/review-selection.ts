@@ -256,6 +256,10 @@ export function summariseSelection(
         ...report,
         revision: details.revision,
         ...(!sha &&
+          details.commits.items.length > 0 && {
+            commitIds: details.commits.items.map(({ id }) => id),
+          }),
+        ...(!sha &&
           !execution.progress && {
             fileReviews: fileResults.filter(
               (file): file is CachedFileReport => !!file,
