@@ -5,6 +5,7 @@ import type { FilePatch } from "@workspace/core/file-change";
 import { computed, ref, useTemplateRef } from "vue";
 import { type DiffAnnotation, patchAnnotations } from "../diff/annotations";
 import { splitHunks } from "../diff/hunks";
+import DiffNote from "./DiffNote.vue";
 import SplitDiffBlock from "./SplitDiffBlock.vue";
 
 const props = defineProps<{
@@ -106,9 +107,7 @@ function goTo(note: DiffAnnotation) {
         <p v-if="split" class="muted">Unified excerpt</p>
         <template v-for="({ text, marked, notes: attached }, i) in rows.slice(block.offset, block.offset + block.length)" :key="i">
           <pre :class="{ added: text.startsWith('+'), removed: text.startsWith('-'), hunk: text.startsWith('@@'), 'annotated-line': marked }"><code>{{ text || " " }}</code></pre>
-          <p v-for="note in attached" :key="note.id" :data-note="note.id" tabindex="-1" class="diff-note">
-            <strong>{{ note.location }} · {{ note.title }}</strong> {{ note.comment }}
-          </p>
+          <DiffNote v-for="note in attached" :key="note.id" :note="note" />
         </template>
       </div>
     </template>

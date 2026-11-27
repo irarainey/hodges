@@ -4,6 +4,7 @@ import type { ReviewReport } from "@workspace/core/contracts";
 import { ref } from "vue";
 import { Button } from "@/components/ui/button";
 import type { ReviewCount } from "../review/pull-reviews";
+import CopyButton from "./CopyButton.vue";
 import MarkdownText from "./MarkdownText";
 import ReviewProgress from "./ReviewProgress.vue";
 import RiskBreakdown from "./RiskBreakdown.vue";
@@ -21,6 +22,7 @@ const expanded = ref(true);
       <Button v-if="report" variant="ghost" size="sm" :aria-expanded="expanded" @click="expanded = !expanded">
         {{ expanded ? "Hide" : "Show" }} review details <ChevronDown />
       </Button>
+      <CopyButton v-if="report" :text="report.summary" label="Copy review body" />
       <template v-if="busy">
         <ReviewProgress :compact="!count && !reviewingPr" :reviewing-pr="reviewingPr" :queued="waiting" :preparing="preparing" :count="count" :unit="unit" />
         <Button size="sm" variant="outline" @click="$emit('cancel')">{{ cancelLabel ?? "Cancel" }}</Button>

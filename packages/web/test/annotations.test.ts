@@ -80,3 +80,23 @@ it("does not annotate context, an unavailable range, the wrong side or a lower-r
   );
   expect(notes).toEqual([]);
 });
+
+it("labels each comment by its own risk even when the file is dangerous", () => {
+  const mixed = report(
+    finding("before", 20),
+    { ...finding("after", 50), area: "correctness", kind: "loss" },
+    { ...finding("after", 80), area: "performance" },
+  );
+  const notes = patchAnnotations(patch, {
+    ...mixed,
+    level: "dangerous",
+    scores: {
+      ...mixed.scores,
+      correctness: { score: 4, reason: "Data loss." },
+    },
+  });
+  expect(notes.map(({ title }) => title)).toEqual([
+    "Risky · Access or disclosure",
+    "Dangerous · Data loss",
+  ]);
+});

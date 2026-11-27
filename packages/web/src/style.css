@@ -997,6 +997,23 @@
 .change-toggle:focus-visible {
   outline-offset: -2px;
 }
+.file-header {
+  position: relative;
+}
+.file-header .change-toggle {
+  padding-inline-end: 2.5rem;
+}
+.copy-file-path {
+  position: absolute;
+  inset-inline-end: 0.5rem;
+  top: 50%;
+  translate: 0 -50%;
+}
+@media (hover: hover) {
+  .file-header:not(:hover):not(:focus-within) .copy-file-path {
+    opacity: 0;
+  }
+}
 .change-toggle svg {
   width: 1rem;
   height: 1rem;
@@ -1094,7 +1111,11 @@
 }
 .diff-note {
   box-sizing: border-box;
-  padding: 0.35rem 0.6rem;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
   border-inline-start: 3px solid var(--primary);
   background: var(--selected);
   color: var(--foreground);

@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { type createFileReviews, groupChangedFiles } from "../review/file-reviews";
 import { usePreferences } from "../stores/preferences";
+import CopyButton from "./CopyButton.vue";
 import FileComparison from "./FileComparison.vue";
 import ReportCard from "./ReportCard.vue";
 import ReviewProgress from "./ReviewProgress.vue";
@@ -139,32 +140,28 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
     </h3>
     <TransitionGroup tag="ul" name="file-rank" class="change-list file-list" :aria-label="group.label">
       <li v-for="{ file, excluded, state, report, hostState } in group.rows" :key="file.path" :class="{ 'file-open': selected === file.path }">
-        <button
-          type="button"
-          class="change-toggle"
-          :aria-expanded="selected === file.path"
-          @click="selected = selected === file.path ? undefined : file.path"
-        >
-          <ChevronRight class="disclosure-chevron" aria-hidden="true" />
-          <ReviewProgress v-if="state?.kind === 'running' || state?.kind === 'queued'" compact :queued="state.kind === 'queued'" />
-          <FileCode v-else
-            class="file-icon"
-            aria-hidden="true"
-          />
-          <span class="file-path"
-            ><code>{{ file.path }}</code
-            ><small v-if="file.previousPath"
-              >Previously {{ file.previousPath }}</small
-            ></span
+        <div class="file-header">
+          <button
+            type="button"
+            class="change-toggle"
+            :aria-expanded="selected === file.path"
+            @click="selected = selected === file.path ? undefined : file.path"
           >
-          <small v-if="excluded" class="muted">Excluded from review</small>
-          <small v-else-if="state?.kind === 'error'" class="muted">Review failed</small>
-          <small v-else-if="state?.kind === 'unavailable'" class="muted">Diff unavailable</small>
-          <RiskPill v-if="report" :level="report.level" :qualifier="report.previous ? 'Previous review' : undefined" />
-          <Badge variant="secondary" :data-change="file.status">{{
-            file.status
-          }}</Badge>
-        </button>
+            <ChevronRight class="disclosure-chevron" aria-hidden="true" />
+            <ReviewProgress v-if="state?.kind === 'running' || state?.kind === 'queued'" compact :queued="state.kind === 'queued'" />
+            <FileCode v-else class="file-icon" aria-hidden="true" />
+            <span class="file-path">
+              <code>{{ file.path }}</code>
+              <small v-if="file.previousPath">Previously {{ file.previousPath }}</small>
+            </span>
+            <small v-if="excluded" class="muted">Excluded from review</small>
+            <small v-else-if="state?.kind === 'error'" class="muted">Review failed</small>
+            <small v-else-if="state?.kind === 'unavailable'" class="muted">Diff unavailable</small>
+            <RiskPill v-if="report" :level="report.level" :qualifier="report.previous ? 'Previous review' : undefined" />
+            <Badge variant="secondary" :data-change="file.status">{{ file.status }}</Badge>
+          </button>
+          <CopyButton class="copy-file-path" :text="file.path" :label="`Copy file path: ${file.path}`" />
+        </div>
         <section
           v-if="selected === file.path"
           ref="expanded"

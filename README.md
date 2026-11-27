@@ -69,7 +69,7 @@ Dockerfiles, Containerfiles and Docker Compose YAML files are configuration, inc
 
 The **Files** tab groups reviewable changes into **Code**, **Configuration**, then **Documentation**, with the highest-rated risks first within each group. Images (including SVGs), data files (`.csv`, `.tsv`, `.avro`, `.parquet`) and PDFs are listed separately. Hodges skips them in file, commit and PR reviews. If every listed file is excluded, no model review runs and the result is unrated.
 
-Expand a file to read what changed. A moved import or documented migration belongs in the summary, not the risk score, unless the evidence shows what breaks. If a file review finds a serious problem, select its line number under **Local review notes** to jump to the change. Each note names the consequence, such as data loss or a wrong result. A file can have up to three notes or none at all. They stay in Hodges; they aren't posted to the PR.
+Expand a file to read what changed, or hover over its header (or focus it with the keyboard) to copy its path. A moved import or documented migration belongs in the summary, not the risk score, unless the evidence shows what breaks. **Local review notes** link to Risky and Dangerous findings. Each note names the consequence, such as data loss or a wrong result. Select the text directly in either diff layout or use the note’s copy button. PR, file and commit reports also have a button to copy the review body. A file can have up to three notes or none at all. They stay in Hodges; they aren't posted to the PR.
 
 Select **Risk by area** to see each area's score out of four and its reason, or switch back to **Diff** to check the evidence. Neither action makes a model call. In the PR review, expand **Risk by area** to see the same meters.
 
