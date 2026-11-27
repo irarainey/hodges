@@ -21,16 +21,25 @@ interface Profile {
   repositories: RepositoryGrant[];
 }
 
-function requireEncryption() {
+const encryptionRequired = "An OS-backed credential store is required";
+
+async function requireEncryption() {
   if (
-    !safeStorage.isEncryptionAvailable() ||
+    !(await safeStorage.isAsyncEncryptionAvailable()) ||
     (process.platform === "linux" &&
       ["basic_text", "unknown"].includes(
         safeStorage.getSelectedStorageBackend(),
       ))
   ) {
-    throw new Error("An OS-backed credential store is required");
+    throw new Error(encryptionRequired);
   }
+}
+
+function requireProtectedBytes(bytes: Buffer) {
+  // On Linux the async encryptor can fall back to the fixed-key v10 provider
+  // even when a keyring was selected. Never accept or persist its output.
+  if (process.platform === "linux" && bytes.toString("latin1", 0, 3) === "v10")
+    throw new Error(encryptionRequired);
 }
 
 export class Vault implements AuthProvider {
@@ -46,8 +55,10 @@ export class Vault implements AuthProvider {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
       throw error;
     }
-    requireEncryption();
-    const data = JSON.parse(safeStorage.decryptString(bytes));
+    await requireEncryption();
+    requireProtectedBytes(bytes);
+    const { result } = await safeStorage.decryptStringAsync(bytes);
+    const data = JSON.parse(result);
     // Existing installations stored the model credentials directly.
     if (data?.mode)
       return { credentials: validateCredentials(data), repositories: [] };
@@ -164,8 +175,9 @@ export class Vault implements AuthProvider {
         await rm(this.file, { force: true });
         return;
       }
-      requireEncryption();
-      const bytes = safeStorage.encryptString(JSON.stringify(value));
+      await requireEncryption();
+      const bytes = await safeStorage.encryptStringAsync(JSON.stringify(value));
+      requireProtectedBytes(bytes);
       const temp = `${this.file}.${randomUUID()}`;
       try {
         await writeFile(temp, bytes, { flag: "wx", mode: 0o600 });
