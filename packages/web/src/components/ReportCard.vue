@@ -32,7 +32,7 @@ const expanded = ref(true);
       </Button>
       <RiskPill v-if="report" class="ml-auto" :level="report.level" :qualifier="report.previous ? 'Previous review' : undefined" />
     </div>
-    <p v-if="outdatedHead && headCommit" class="muted text-sm" role="status">
+    <p v-if="outdatedHead && headCommit" class="muted pt-[0.55rem] text-xs" role="status">
       Review out of date. Last reviewed <code>{{ outdatedHead.slice(0, 7) }}</code>; current head <code>{{ headCommit.slice(0, 7) }}</code>.
     </p>
     <div v-if="report && expanded" class="report-body">
