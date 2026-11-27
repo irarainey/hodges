@@ -1,13 +1,17 @@
 import { createHash } from "node:crypto";
 import { createTwoFilesPatch, OMIT_HEADERS } from "diff";
-import type { Credentials } from "./contracts";
+import type { Credentials, FileReport } from "./contracts";
 import {
   type FileSummary,
   fileLookup,
   reviewPatchChars,
   type selectedFile,
 } from "./pull-details";
-import { RepositoryError, type RepositoryGrant } from "./repositories";
+import {
+  RepositoryAccessError,
+  RepositoryError,
+  type RepositoryGrant,
+} from "./repositories";
 import type { CacheScope } from "./sqlite-store";
 
 export interface FileSelection {
@@ -20,6 +24,7 @@ export type FilePatch = FileSummary & {
   partial: boolean;
   fingerprint: string;
 };
+export type ReviewPatch = FilePatch & { fileContext?: string };
 export type FileChange = (
   | FilePatch
   | (FileSummary & { kind: "unavailable"; reason: string })
@@ -27,7 +32,25 @@ export type FileChange = (
 
 const maxLines = 800;
 const maxItemBytes = 256 * 1024;
+const maxContextBytes = 12_000;
 type Selection = Awaited<ReturnType<typeof selectedFile>>;
+
+function removed(status: string) {
+  return status
+    .split(",")
+    .some((flag) => /^(?:delete|deleted|removed)$/i.test(flag.trim()));
+}
+
+export function reviewContext(change: ReviewPatch): FileReport["context"] {
+  if (removed(change.status)) return "deleted";
+  if (change.fileContext !== undefined) return "whole-file";
+}
+
+function withContext(change: FilePatch, text: string): ReviewPatch {
+  return Buffer.byteLength(JSON.stringify(text)) <= maxContextBytes
+    ? { ...change, fileContext: text }
+    : change;
+}
 
 function itemUrl(
   root: URL,
@@ -70,6 +93,7 @@ function boundedPatch(
   file: FileSummary,
   source: string,
   incomplete = false,
+  contentId?: string,
 ): FilePatch {
   const lines = source.slice(0, reviewPatchChars).split("\n", maxLines);
   const patch = lines.join("\n");
@@ -82,17 +106,21 @@ function boundedPatch(
         file.status,
         patch,
         partial,
+        ...(contentId ? [contentId] : []),
       ]),
     )
     .digest("hex");
   return { ...file, kind: "patch", patch, partial, fingerprint };
 }
 
-async function itemText(response: Response): Promise<string | null> {
+async function boundedBody(
+  response: Response,
+  limit = maxItemBytes,
+): Promise<Buffer | null> {
   // Don't materialise a large blob, even if Content-Length is missing or compressed.
   const reader = response.body?.getReader();
   if (!reader)
-    throw new RepositoryError("Azure DevOps returned an empty item response.");
+    throw new RepositoryError("The provider returned an empty file response.");
   const parts: Uint8Array[] = [];
   let size = 0;
   try {
@@ -100,7 +128,7 @@ async function itemText(response: Response): Promise<string | null> {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > maxItemBytes) {
+      if (size > limit) {
         await reader.cancel();
         return null;
       }
@@ -109,9 +137,15 @@ async function itemText(response: Response): Promise<string | null> {
   } finally {
     reader.releaseLock();
   }
+  return Buffer.concat(parts);
+}
+
+async function itemText(response: Response): Promise<string | null> {
+  const body = await boundedBody(response);
+  if (!body) return null;
   let item: unknown;
   try {
-    item = JSON.parse(Buffer.concat(parts).toString("utf8"));
+    item = JSON.parse(body.toString("utf8"));
   } catch {
     throw new RepositoryError("Azure DevOps did not return file metadata.");
   }
@@ -128,6 +162,55 @@ async function itemText(response: Response): Promise<string | null> {
   if (!("content" in item) || typeof item.content !== "string")
     throw new RepositoryError("Azure DevOps did not return file content.");
   return item.content.includes("\0") ? null : item.content;
+}
+
+async function githubReviewContext(
+  ctx: Selection["ctx"],
+  sha: string,
+  change: FilePatch,
+  signal: AbortSignal,
+) {
+  let body: Buffer | null;
+  try {
+    const response = await ctx.request(
+      new URL(`git/blobs/${sha}`, ctx.root),
+      undefined,
+      "application/vnd.github.raw+json",
+    );
+    body = await boundedBody(response, maxContextBytes);
+  } catch (error) {
+    signal.throwIfAborted();
+    // Contents is optional for PR reviews. Don't hide revoked credentials.
+    if (error instanceof RepositoryAccessError && error.status !== 403)
+      throw error;
+    if (
+      error instanceof RepositoryError ||
+      error instanceof TypeError ||
+      (error instanceof DOMException && error.name === "TimeoutError")
+    )
+      return change;
+    throw error;
+  }
+  signal.throwIfAborted();
+  if (!body || body.includes(0)) return change;
+  if (
+    createHash("sha1")
+      .update(`blob ${body.length}\0`)
+      .update(body)
+      .digest("hex") !== sha.toLowerCase()
+  )
+    throw new RepositoryError(
+      "GitHub returned file content that does not match the reviewed blob.",
+    );
+  try {
+    return withContext(
+      change,
+      new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(body),
+    );
+  } catch (error) {
+    if (error instanceof TypeError) return change;
+    throw error;
+  }
 }
 
 export async function readFileChange(
@@ -148,7 +231,7 @@ export async function readFileChange(
   );
   signal.throwIfAborted();
   const { ctx, stamp } = selected;
-  const kind = "file-preview-v1";
+  const kind = "file-preview-v2";
   const key = JSON.stringify([number, path]);
   const hit =
     stamp &&
@@ -183,7 +266,7 @@ export async function readFileChange(
   }
   const entry = await selected.locate();
   signal.throwIfAborted();
-  const change = await snapshotChange({ ...selected, entry }, signal);
+  const change = await snapshotChange({ ...selected, entry }, signal, false);
   if (stamp && change.kind === "patch") {
     await selected.verify();
     signal.throwIfAborted();
@@ -200,7 +283,8 @@ export async function readFileChange(
 export async function snapshotChange(
   { ctx, entry, revision }: Selection,
   signal: AbortSignal,
-): Promise<FileChange> {
+  forReview: boolean,
+): Promise<FileChange & { fileContext?: string }> {
   const { row } = entry;
   const file = { ...entry.file, revision };
   const unavailable = (reason: string): FileChange => ({
@@ -208,6 +292,8 @@ export async function snapshotChange(
     kind: "unavailable",
     reason,
   });
+  const modified =
+    !removed(file.status) && !/^(?:added|add)$/i.test(file.status);
   if (ctx.github) {
     if (typeof row.patch !== "string" || !row.patch)
       return unavailable(
@@ -218,7 +304,13 @@ export async function snapshotChange(
         (row.patch.match(/^\+/gm)?.length ?? 0) < row.additions) ||
       (typeof row.deletions === "number" &&
         (row.patch.match(/^-/gm)?.length ?? 0) < row.deletions);
-    return boundedPatch(file, row.patch, incomplete);
+    // The blob SHA comes from the same provider file entry as the patch.
+    // Never use a mutable branch, renderer input, or a provider download URL.
+    const sha = modified && typeof row.sha === "string" ? row.sha : undefined;
+    const change = boundedPatch(file, row.patch, incomplete, sha);
+    return forReview && sha
+      ? githubReviewContext(ctx, sha, change, signal)
+      : change;
   }
   async function content(path: string, revision: unknown) {
     return itemText(await ctx.request(itemUrl(ctx.root, path, revision, true)));
@@ -258,5 +350,11 @@ export async function snapshotChange(
   );
   if (!patch)
     return unavailable("This change is too large to compare in the preview.");
-  return boundedPatch(file, patch);
+  const change = boundedPatch(
+    file,
+    patch,
+    false,
+    modified ? createHash("sha256").update(after).digest("hex") : undefined,
+  );
+  return forReview && modified ? withContext(change, after) : change;
 }

@@ -5,3 +5,5 @@ Review this as guidance for a reader, not as executable code. Do not score softw
 - Clarity: could a reader reasonably interpret the new wording in two materially different ways? Explain the difference it makes, not which wording you prefer.
 
 Do not try to fact-check the document from a diff. A claim that the evidence neither confirms nor contradicts is not a defect. If the supplied text does show a conflict, point to both details and score its consequence once, under the most relevant area. Examples in prose do not execute by themselves. Explain what following the changed text means for a reader without claiming that links or commands were verified.
+
+A log records events rather than instructing the reader. Review what the edited record communicates or discloses; an error printed in the log is not itself a regression introduced by the edit.

@@ -21,10 +21,11 @@ const session = useSession();
 const showing = ref(false);
 const tab = ref("general");
 const draftAuto = ref(false);
+const draftNewHead = ref(preferences.autoReviewNewHead);
 const draftCommits = ref(preferences.autoReviewCommits);
 const draftLimit = ref(preferences.concurrentReviews);
 const draftLength = ref(preferences.reviewLength);
-function totalWords(scope: "file" | "whole PR") {
+function totalWords(scope: "file" | "whole PR" | "commit") {
   return reviewBudget(scope, draftLength.value).summary.max;
 }
 const draftTheme = ref<Theme>(props.theme);
@@ -32,15 +33,17 @@ const draftModel = ref("");
 const signedIn = computed(() => !!session.status && session.status.mode !== "signed-out");
 const modelChanged = computed(() => signedIn.value && draftModel.value.trim() !== (preferences.reviewModel ?? ""));
 const autoChanged = computed(() => draftAuto.value !== preferences.autoSummarise);
+const newHeadChanged = computed(() => draftNewHead.value !== preferences.autoReviewNewHead);
 const commitsChanged = computed(() => draftCommits.value !== preferences.autoReviewCommits);
 const limitChanged = computed(() => draftLimit.value !== preferences.concurrentReviews);
 const lengthChanged = computed(() => draftLength.value !== preferences.reviewLength);
-const hasChanges = computed(() => modelChanged.value || autoChanged.value || commitsChanged.value || limitChanged.value || lengthChanged.value || draftTheme.value !== props.theme);
+const hasChanges = computed(() => modelChanged.value || autoChanged.value || newHeadChanged.value || commitsChanged.value || limitChanged.value || lengthChanged.value || draftTheme.value !== props.theme);
 watch([() => preferences.githubConnection, () => session.status?.provider, () => session.status?.mode], () => {
   draftModel.value = preferences.reviewModel ?? "";
 });
 async function open(section: "general" | "model" | "accounts" = "general") {
   draftAuto.value = preferences.autoSummarise;
+  draftNewHead.value = preferences.autoReviewNewHead;
   draftCommits.value = preferences.autoReviewCommits;
   draftLimit.value = preferences.concurrentReviews;
   draftLength.value = preferences.reviewLength;
@@ -58,6 +61,7 @@ async function save() {
   if (saving.value) return;
   const changes = {
     ...(autoChanged.value && { autoSummarise: draftAuto.value }),
+    ...(newHeadChanged.value && { autoReviewNewHead: draftNewHead.value }),
     ...(commitsChanged.value && { autoReviewCommits: draftCommits.value }),
     ...(limitChanged.value && { concurrentReviews: draftLimit.value }),
     ...(lengthChanged.value && { reviewLength: draftLength.value }),
@@ -108,8 +112,13 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
             <input v-model="draftAuto" type="checkbox" aria-describedby="summary-preference-help">
             Automatically review PRs and files
           </label>
-          <p id="summary-preference-help" class="muted">Review the PR and its changed files when you open it. Turn this off to start reviews manually.</p>
+          <p id="summary-preference-help" class="muted">Review the PR and its changed files when you open it. File reviews can send unchanged text from the same file to your model provider. Turn this off to start reviews manually.</p>
           <p v-if="preferences.error" class="notice" role="alert">{{ preferences.error }}</p>
+          <label class="choice">
+            <input v-model="draftNewHead" type="checkbox" :disabled="!draftAuto" aria-describedby="new-head-preference-help">
+            Re-review when the PR head changes
+          </label>
+          <p id="new-head-preference-help" class="muted">When you open a reviewed PR, start a new review if its head commit has changed. Turn this off to mark the saved review as out of date instead.</p>
           <label class="choice">
             <input v-model="draftCommits" type="checkbox" aria-describedby="commit-preference-help">
             Review the head commit after a PR review
@@ -119,7 +128,7 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
           <select id="review-length" v-model="draftLength" class="select-control" aria-describedby="review-length-help">
             <option v-for="length in reviewLengths" :key="length" :value="length">{{ length[0].toUpperCase() + length.slice(1) }}</option>
           </select>
-          <p id="review-length-help" class="muted">Up to {{ totalWords("file") }} words for a file review or {{ totalWords("whole PR") }} for a small PR or commit. For larger PRs and commits, the limit grows with the number of reviewed files and changed lines, up to {{ totalWords("whole PR") * 2 }} words. Scorecards and line notes are separate.</p>
+          <p id="review-length-help" class="muted">Up to {{ totalWords("whole PR") }} words for a small PR overview, {{ totalWords("commit") }} for a small commit, and {{ totalWords("file") }} for a file. PR and commit limits can double with the number of reviewed files or changed lines. Scorecards and line notes are separate.</p>
           <label for="review-limit">Concurrent reviews</label>
           <select id="review-limit" v-model="draftLimit" class="select-control" aria-describedby="review-limit-help">
             <option v-for="n in reviewConcurrency" :key="n" :value="n">{{ n }}</option>

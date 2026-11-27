@@ -295,6 +295,7 @@ function goToPage(index: number) {
             </TabsList>
             <TabsContent value="overview" class="section-body">
               <ReportCard class="mb-3"
+                :outdated-head="selectedReview?.outdatedHead" :head-commit="details.headCommit"
                 :report="selectedReview?.report" :busy="!!selectedReview?.phase || !!commitReviews?.remaining"
                 :reviewing-pr="selectedReview?.phase === 'running'"
                 :cancel-label="commitReviews?.remaining ? 'Cancel commit reviews' : undefined"

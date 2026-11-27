@@ -247,16 +247,17 @@ describe("drafting and review authority", () => {
   });
 
   it.each([
-    ["short", 80, 130],
-    ["medium", 140, 200],
-    ["long", 200, 300],
+    ["short", 80, 130, 160],
+    ["medium", 140, 200, 250],
+    ["long", 200, 300, 380],
   ] as const)(
     "requires two paragraphs within the combined %s budget at every scope",
-    (length, fileMax, overallMax) => {
+    (length, fileMax, commitMax, prMax) => {
       const words = (n: number) => Array(n).fill("changed").join(" ");
+      const limits = { file: fileMax, commit: commitMax, "whole PR": prMax };
       for (const scope of ["file", "whole PR", "commit"] as const) {
         const budget = reviewBudget(scope, length);
-        const max = scope === "file" ? fileMax : overallMax;
+        const max = limits[scope];
         const { instruction } = reviewPrompt(scope, budget);
         expect(instruction).toContain(`summary: at most ${max} words`);
         expect(instruction).toContain("two connected paragraphs");
@@ -310,7 +311,6 @@ describe("drafting and review authority", () => {
   it.each(["short", "medium", "long"] as const)(
     "scales %s PR and commit reviews with the same evidence and leaves file reviews unchanged",
     (length) => {
-      const base = reviewBudget("whole PR", length);
       for (const [reviewed, reviewedChangedLines, scale] of [
         [7, 149, 1],
         [8, 0, 1.5],
@@ -329,6 +329,7 @@ describe("drafting and review authority", () => {
           reviewedChangedLines,
         };
         for (const scope of ["whole PR", "commit"] as const) {
+          const base = reviewBudget(scope, length);
           const budget = reviewBudget(scope, length, evidence);
           expect(budget.summary.max).toBe(base.summary.max * scale);
           expect(budget.maxOutputTokens).toBe(base.maxOutputTokens * scale);
@@ -346,6 +347,8 @@ describe("drafting and review authority", () => {
       "Guides/SETUP.MD",
       "docs/guide.rst",
       "notes.txt",
+      "logs\\build.LOG",
+      ".env.build.log",
       "Dockerfile.md",
     ])
       expect(fileReviewProfile(path)).toBe("document");
@@ -406,10 +409,16 @@ describe("drafting and review authority", () => {
       "requirements-dev.txt",
       "Requirements\\prod.TXT",
       ".env.example",
+      "VERSION",
+      "release/revision",
+      "settings/app.LOCAL",
+      "samples/worker.ts.example",
+      "tools/custom.unknown",
       ".editorconfig",
       "Cargo.lock",
       "Dockerfile",
       "deploy\\DOCKERFILE.prod",
+      "deploy/Dockerfile.js",
       "build/worker.Dockerfile",
       "Containerfile",
       "compose.yaml",

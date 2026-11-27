@@ -96,7 +96,8 @@ export function usePullWorkspace() {
       return;
     const state = reviews.states.get(number);
     if (state?.phase) return;
-    if (state?.report && !refreshOverview) {
+    if (state?.outdatedHead && !preferences.autoReviewNewHead) return;
+    if (state?.report && !refreshOverview && !state.outdatedHead) {
       if (!state.report.previous && preferences.autoReviewCommits)
         commitReviews.value?.reviewMissing();
       return;
@@ -144,6 +145,7 @@ export function usePullWorkspace() {
         const report = data.cached?.pull;
         reviews.update(number, {
           report,
+          outdatedHead: data.cached?.outdatedHead,
           level: report?.level,
           partial: !!data.cached?.files.length,
         });

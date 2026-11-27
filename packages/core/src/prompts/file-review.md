@@ -2,6 +2,10 @@ Stay with this file. Explain its role in the visible change, then follow a chang
 
 The patch is a unified diff. Hunk headers (`@@ -old +new @@`) give locations, not file content. Within a hunk, the first character marks an addition (`+`), removal (`-`) or context (space); the text after that marker is the literal file text. No line numbers have been inserted into it.
 
+Score only what the patch changes. When context is "whole-file", postChangeFile is the literal file at the reviewed revision, not another diff. Use it to trace a changed value to its consumer or check whether an existing guard handles the new case. Do not review unrelated pre-existing defects, anchor findings to unchanged lines, or fill in missing parts of a partial diff from the resulting file. With "diff-only", do not assume what the rest of the file does.
+
+When context is "deleted", review the loss of the file, not the quality of its old implementation. Explain what it provided. Removed code no longer executes. Score 0 where the removal itself shows no adverse consequence; a possible unseen caller is not a reason to raise the score. Equally, do not claim the file was unused, all callers migrated, or a replacement exists. No repository-wide reference search was performed.
+
 Return only JSON:
 {"summary":"First paragraph.\n\nSecond paragraph.","scores":0,"findings":[]}
 

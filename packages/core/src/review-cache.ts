@@ -3,6 +3,7 @@ import {
   type CachedFileReport,
   type CommitAuditEntry,
   defaultReviewLength,
+  type FileReport,
   type PullReport,
   type ReviewedPullDetails,
   type ReviewLength,
@@ -16,8 +17,14 @@ import { RepositoryError } from "./repositories";
 import { excludedFileCategory, type ReviewProfile, scorecards } from "./risk";
 import type { CacheScope } from "./sqlite-store";
 
+interface SavedPull {
+  stamp?: string;
+  reviewedHead?: string;
+  report: PullReport;
+}
+
 interface Entry {
-  pull?: { stamp?: string; report: PullReport };
+  pull?: SavedPull;
   // Only these reports have been verified for the current revision.
   files: Map<string, { file: CachedFileReport; order: number }>;
   history: Map<string, CachedFileReport>;
@@ -113,7 +120,7 @@ export class ReviewCache {
     string,
     {
       url: string;
-      pull?: PullReport;
+      pull?: SavedPull;
       files: Map<string, CachedFileReport>;
       currentCommit?: CurrentCommit;
       audit: Map<string, CommitAuditEntry>;
@@ -176,7 +183,11 @@ export class ReviewCache {
     return {
       revision: pull.revision.id,
       report: saved.report,
-      matchingFile: (path: string, fingerprint: string) => {
+      matchingFile: (
+        path: string,
+        fingerprint: string,
+        context?: FileReport["context"],
+      ) => {
         const file =
           entry?.files.get(path)?.file ??
           this.sourceStore?.get<CachedFileReport>(
@@ -189,7 +200,10 @@ export class ReviewCache {
             ]),
             path,
           );
-        return file?.fingerprint === fingerprint ? file : undefined;
+        return file?.fingerprint === fingerprint &&
+          file.report.context === context
+          ? file
+          : undefined;
       },
     };
   }
@@ -206,16 +220,20 @@ export class ReviewCache {
 
   private lastPull(url: string, number: number) {
     return (
-      this.sourceStore?.latest<{ report: PullReport }>(url, [
+      this.sourceStore?.latest<SavedPull>(url, [
         "review-pull",
         `[${number},`,
-      ])[0]?.report ?? this.display.get(JSON.stringify([url, number]))?.pull
+      ])[0] ?? this.display.get(JSON.stringify([url, number]))?.pull
     );
   }
 
   // A provider can omit revision information. Keep successes for display,
   // never in a profile's reusable evidence, and detach writers on revocation.
-  private unversionedWriter(url: string, number: number) {
+  private unversionedWriter(
+    url: string,
+    number: number,
+    reviewedHead?: string,
+  ) {
     const memory = this.memoryDisplay(url, number);
     const active = () =>
       this.display.get(JSON.stringify([url, number])) === memory;
@@ -233,14 +251,15 @@ export class ReviewCache {
       },
       savePull: (report: PullReport) => {
         if (!active()) return;
+        const saved = { report, reviewedHead };
         if (this.sourceStore)
           this.sourceStore.set(
             url,
             "review-pull",
             JSON.stringify([number, null]),
-            { report },
+            saved,
           );
-        else memory.pull = report;
+        else memory.pull = saved;
       },
     };
   }
@@ -255,7 +274,7 @@ export class ReviewCache {
     const current = this.rating(url, number, stamp, model, length);
     if (current) return current;
     const last = this.lastPull(url, number);
-    if (last) return { ...last, previous: true as const };
+    if (last) return { ...last.report, previous: true as const };
     const memory = this.display.get(JSON.stringify([url, number]));
     if (
       memory?.files.size ||
@@ -427,10 +446,14 @@ export class ReviewCache {
         });
       },
       savePull(report: PullReport) {
-        const saved = { stamp: details?.queueStamp, report };
+        const saved = {
+          stamp: details?.queueStamp,
+          reviewedHead: details?.headCommit,
+          report,
+        };
         store?.set(url, "review-pull", pullKey(), saved);
         entry.pull = saved;
-        if (memory) memory.pull = report;
+        if (memory) memory.pull = saved;
         entry.epoch++;
       },
       active: () =>
@@ -548,13 +571,20 @@ export class ReviewCache {
           reviewedAt: value.reviewedAt ?? written,
         })) ?? Array.from(memory?.audit.values() ?? []).reverse()
     ).filter(({ id }) => ids.has(id));
-    const last = !result.cached?.pull && this.lastPull(url, number);
+    const last = result.cached?.pull ? undefined : this.lastPull(url, number);
+    const outdatedHead =
+      last?.reviewedHead &&
+      details.headCommit &&
+      last.reviewedHead.toLowerCase() !== details.headCommit.toLowerCase()
+        ? last.reviewedHead
+        : undefined;
     const pull =
       result.cached?.pull ??
-      (last ? { ...last, previous: true as const } : undefined);
+      (last ? { ...last.report, previous: true as const } : undefined);
     if (pull || files.size || result.cached?.commits?.length || history.length)
       result.cached = {
         pull,
+        ...(outdatedHead && { outdatedHead }),
         files: [...files.values()],
         ...(result.cached?.commits && { commits: result.cached.commits }),
         ...(history.length && { commitHistory: history }),
@@ -616,7 +646,9 @@ export class ReviewCache {
       details,
     );
     const entry = slot?.entry;
-    const unversioned = slot ? undefined : this.unversionedWriter(url, number);
+    const unversioned = slot
+      ? undefined
+      : this.unversionedWriter(url, number, details.headCommit);
     // Keep the bounded warm candidates for this run: early cold misses in a
     // large PR must not evict later hits before their evidence can be checked.
     const candidates = new Map(entry?.history);
@@ -643,10 +675,17 @@ export class ReviewCache {
     };
     return {
       files,
-      reuseFile(path: string, fingerprint: string) {
+      reuseFile(
+        path: string,
+        fingerprint: string,
+        context?: FileReport["context"],
+      ) {
         assertCurrent();
         const current = files.get(path) ?? slot?.storedFile(path);
-        if (current?.fingerprint === fingerprint) {
+        if (
+          current?.fingerprint === fingerprint &&
+          current.report.context === context
+        ) {
           files.set(path, current);
           return current;
         }
@@ -664,7 +703,7 @@ export class ReviewCache {
           entry?.history.get(fingerprint) ??
           candidates.get(fingerprint) ??
           slot?.historicalFile(fingerprint);
-        if (!hit || hit.path !== path) return;
+        if (!hit || hit.path !== path || hit.report.context !== context) return;
         saveFile(hit);
         return hit;
       },

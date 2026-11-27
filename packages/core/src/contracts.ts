@@ -18,7 +18,7 @@ export {
   maxFileFindings,
 } from "./file-findings";
 
-import type { FileChange, FilePatch, FileSelection } from "./file-change";
+import type { FileChange, FileSelection, ReviewPatch } from "./file-change";
 import type { PullDetails } from "./pull-details";
 import type { PullEvidence } from "./pull-synthesis";
 import type { PullPage, PullSummary, RepositoryInput } from "./repositories";
@@ -80,6 +80,7 @@ interface ReviewSummary {
   partialDiff?: true;
 }
 export interface FileReport extends ReviewSummary {
+  context?: "whole-file" | "deleted";
   findings: FileFinding[];
   coverage?: never;
 }
@@ -88,6 +89,8 @@ export interface PullReport extends ReviewSummary {
   coverage?: {
     listed: number;
     reviewed: number;
+    contextualFiles?: number;
+    overviewContextFiles?: number;
     excludedFiles?: number;
     failedReviews?: number;
     partialDiffs: number;
@@ -98,6 +101,7 @@ export interface PullReport extends ReviewSummary {
         Record<RiskLevel | "unrated" | "unavailable" | "failed", number>
       >;
       omittedFileDetails: number;
+      omittedSeriousFiles?: number;
     };
   };
 }
@@ -112,15 +116,10 @@ export const reviewConcurrency = 12;
 export const reviewLengths = ["short", "medium", "long"] as const;
 export type ReviewLength = (typeof reviewLengths)[number];
 export const defaultReviewLength: ReviewLength = "medium";
-const fileBudgets = {
-  short: [80, 640],
-  medium: [140, 896],
-  long: [200, 1152],
-} as const;
-const pullBudgets = {
-  short: [130, 768],
-  medium: [200, 1024],
-  long: [300, 1536],
+const reviewBudgets = {
+  file: { short: [80, 640], medium: [140, 896], long: [200, 1152] },
+  commit: { short: [130, 768], medium: [200, 1024], long: [300, 1536] },
+  "whole PR": { short: [160, 960], medium: [250, 1280], long: [380, 1920] },
 } as const;
 
 export function reviewBudget(
@@ -129,7 +128,7 @@ export function reviewBudget(
   evidence?: Pick<PullEvidence, "coverage" | "reviewedChangedLines">,
 ) {
   const overall = scope !== "file";
-  const [baseWords, baseTokens] = (overall ? pullBudgets : fileBudgets)[length];
+  const [baseWords, baseTokens] = reviewBudgets[scope][length];
   let scale = 1;
   if (overall && evidence) {
     const {
@@ -189,6 +188,7 @@ export interface CommitAuditEntry {
 export interface ReviewedPullDetails extends PullDetails {
   snapshot?: string;
   cached?: {
+    outdatedHead?: string;
     pull?: PullReport;
     files: CachedFileReport[];
     commitHistory?: CommitAuditEntry[];
@@ -216,7 +216,7 @@ export interface AnalysisEngine {
   ): Promise<ReviewModel[]>;
   summariseFile(
     credentials: Credentials,
-    change: FilePatch,
+    change: ReviewPatch,
     signal: AbortSignal,
     model?: string,
     length?: ReviewLength,

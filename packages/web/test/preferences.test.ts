@@ -1,5 +1,8 @@
 import { SqliteStore } from "@workspace/core/sqlite-store";
-import { workspacePreferences } from "@workspace/core/workspace-preferences";
+import {
+  defaultPreferences,
+  workspacePreferences,
+} from "@workspace/core/workspace-preferences";
 import { createPinia } from "pinia";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { createApp } from "vue";
@@ -54,6 +57,7 @@ it("imports device preferences only once, does not drop them on failure, and pre
   expect(profile.ready).toBe(true);
   expect(profile.settings).toEqual({
     autoSummarise: false,
+    autoReviewNewHead: true,
     autoReviewCommits: false,
     concurrentReviews: 2,
     reviewLength: "long",
@@ -63,14 +67,18 @@ it("imports device preferences only once, does not drop them on failure, and pre
   expect([...values.keys()]).toEqual(["hodges.theme"]);
   session.status = { mode: "github" };
   expect(prefs.reviewModel).toBe("fixture-model");
-  expect(await prefs.savePreferences({ autoReviewCommits: true }, "")).toBe(
-    true,
-  );
+  expect(
+    await prefs.savePreferences(
+      { autoReviewCommits: true, autoReviewNewHead: false },
+      "",
+    ),
+  ).toBe(true);
   expect(prefs.reviewModel).toBeUndefined();
   values.set("hodges.autoReviewCommits", "false");
   const next = launch(api);
   await next.profile.load();
   expect(next.prefs.autoReviewCommits).toBe(true);
+  expect(next.prefs.autoReviewNewHead).toBe(false);
   expect(next.prefs.autoSummarise).toBe(false);
   next.session.status = { mode: "byok", provider: "azure" };
   expect(next.prefs.reviewModel).toBe("deployment");
@@ -80,6 +88,22 @@ it("imports device preferences only once, does not drop them on failure, and pre
   );
   expect(next.prefs.reviewLength).toBe("long");
   expect(next.prefs.error).toMatch(/save/);
+});
+
+it("defaults head-change reviews on for existing preferences without overriding a manual-only workspace", () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const scope = db.scope("profile");
+  const { autoReviewNewHead: _, ...old } = defaultPreferences();
+  scope.set("workspace", "preferences", "v1", { ...old, autoSummarise: false });
+  const prefs = workspacePreferences(scope);
+  expect(prefs.read()).toMatchObject({
+    autoSummarise: false,
+    autoReviewNewHead: true,
+  });
+  expect(() =>
+    prefs.update({ changes: { autoReviewNewHead: "false" } }),
+  ).toThrow("Invalid workspace preferences");
 });
 
 it("shares discovery between model pickers and ignores a list from a disconnected account", async () => {

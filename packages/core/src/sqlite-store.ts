@@ -58,10 +58,35 @@ export class SqliteStore {
             PRIMARY KEY(scope, repo, kind, key)
           );
           CREATE INDEX IF NOT EXISTS cache_expiry ON cache(expires);
-          PRAGMA user_version=1;
+          PRAGMA user_version=2;
           COMMIT;
         `);
-      } else if (version !== 1)
+      } else if (version === 1) {
+        // Backfill only a generation-bound reviewed revision, or GitHub's
+        // original PR stamp. Azure's lastMergeSourceCommit can lag its iteration.
+        this.db.exec(`
+          BEGIN IMMEDIATE;
+          WITH heads AS (
+            SELECT p.rowid AS id, p.value, CASE
+              WHEN json_valid(h.value ->> '$.revision.id') THEN (h.value ->> '$.revision.id') ->> '$[0]'
+              WHEN p.repo LIKE 'https://github.com/%' AND json_valid(p.value ->> '$.stamp')
+                THEN (p.value ->> '$.stamp') ->> '$[0]'
+            END AS sha
+            FROM cache p LEFT JOIN cache h
+              ON h.scope=p.scope AND h.repo=p.repo AND h.kind='review-head'
+              AND h.key=CAST(p.key ->> '$[0]' AS TEXT)
+              AND (h.value ->> '$.pullGeneration')=(p.key ->> '$[2]')
+            WHERE p.kind='review-pull'
+          ), upgraded AS (
+            SELECT id, json_set(value,'$.reviewedHead',sha) AS payload FROM heads
+            WHERE typeof(sha)='text' AND length(sha)=40 AND sha NOT GLOB '*[^0-9a-fA-F]*'
+          )
+          UPDATE cache SET value=u.payload, bytes=length(CAST(u.payload AS BLOB))
+          FROM upgraded u WHERE cache.rowid=u.id;
+          PRAGMA user_version=2;
+          COMMIT;
+        `);
+      } else if (version !== 2)
         throw new Error("Unsupported Hodges database version.");
       this.pruneExpired();
     } catch (error) {

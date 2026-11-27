@@ -48,6 +48,9 @@ function fileReport(value: unknown): value is FileReport {
       "reviewedAt" in value ||
       "fileReviews" in value
     ) &&
+    (value.context === undefined ||
+      value.context === "deleted" ||
+      value.context === "whole-file") &&
     Array.isArray(findings) &&
     findings.length <= maxFileFindings &&
     findings.every((finding) => isFileFinding(finding, scores))
@@ -79,6 +82,9 @@ function coverage(value: unknown) {
   return (
     count(value.listed) &&
     count(value.reviewed) &&
+    (value.contextualFiles === undefined || count(value.contextualFiles)) &&
+    (value.overviewContextFiles === undefined ||
+      count(value.overviewContextFiles)) &&
     (value.excludedFiles === undefined || count(value.excludedFiles)) &&
     count(value.partialDiffs) &&
     (value.failedReviews === undefined || count(value.failedReviews)) &&
@@ -88,6 +94,8 @@ function coverage(value: unknown) {
     (digest === undefined ||
       (record(digest) &&
         count(digest.omittedFileDetails) &&
+        (digest.omittedSeriousFiles === undefined ||
+          count(digest.omittedSeriousFiles)) &&
         record(digest.bySeverity) &&
         Object.entries(digest.bySeverity).every(
           ([key, n]) => severities.has(key) && count(n),
@@ -119,6 +127,9 @@ export function checkCachedReviews(cached: unknown) {
     cached !== undefined &&
     !(
       record(cached) &&
+      (cached.outdatedHead === undefined ||
+        (typeof cached.outdatedHead === "string" &&
+          /^[a-f0-9]{40}$/i.test(cached.outdatedHead))) &&
       (cached.pull === undefined || isReviewResult(cached.pull, "pull")) &&
       Array.isArray(cached.files) &&
       cached.files.every(cachedFile) &&

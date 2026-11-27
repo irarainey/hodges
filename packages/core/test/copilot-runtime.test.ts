@@ -204,6 +204,7 @@ it.each([false, true])(
 it("sends literal .dockerignore patterns without inserting or stripping line-number prefixes", async () => {
   const diff =
     "@@ -7 +7,4 @@\n **/*.log\n+**/session.key\n+**/hodges.sqlite*\n+8: literal-pattern";
+  const fileContext = `# Existing rule outside the diff\n**/*.log\n**/session.key\n**/hodges.sqlite*\n8: literal-pattern`;
   send.mockResolvedValueOnce({
     data: {
       content: JSON.stringify({
@@ -216,11 +217,14 @@ it("sends literal .dockerignore patterns without inserting or stripping line-num
   });
   await service.summariseFile(
     credentials,
-    { ...patch, path: ".dockerignore", patch: diff },
+    { ...patch, path: ".dockerignore", patch: diff, fileContext },
     new AbortController().signal,
   );
   expect(send).toHaveBeenCalledOnce();
   expect(send.mock.calls[0][1]).toContain(`"patch":${JSON.stringify(diff)}`);
+  expect(send.mock.calls[0][1]).toContain(
+    `"postChangeFile":${JSON.stringify(fileContext)}`,
+  );
 });
 
 it("starts under a model slot, then shares one runtime across files and the final assessment, never a session", async () => {

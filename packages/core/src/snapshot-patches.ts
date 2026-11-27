@@ -17,6 +17,7 @@ function evidenceKey({ file, row }: ProviderFile) {
       JSON.stringify([
         file.status,
         file.previousPath,
+        row.sha,
         row.additions,
         row.deletions,
       ]),

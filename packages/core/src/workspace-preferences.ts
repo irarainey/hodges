@@ -25,6 +25,7 @@ export interface WorkspacePreferences {
   reviewLength: ReviewLength;
   concurrentReviews: number;
   autoSummarise: boolean;
+  autoReviewNewHead: boolean;
   autoReviewCommits: boolean;
 }
 export type PreferenceChanges = Partial<
@@ -44,6 +45,7 @@ export function defaultPreferences(): WorkspacePreferences {
     reviewLength: defaultReviewLength,
     concurrentReviews: defaultReviewConcurrency,
     autoSummarise: true,
+    autoReviewNewHead: true,
     autoReviewCommits: true,
   };
 }
@@ -73,6 +75,7 @@ function apply(
       "reviewLength",
       "concurrentReviews",
       "autoSummarise",
+      "autoReviewNewHead",
       "autoReviewCommits",
       importing ? "repositories" : "repository",
     ])
@@ -80,7 +83,9 @@ function apply(
     return invalid();
   if (
     importing &&
-    !Object.keys(current).every((key) => Object.hasOwn(input, key))
+    !Object.keys(current).every(
+      (key) => key === "autoReviewNewHead" || Object.hasOwn(input, key),
+    )
   )
     return invalid();
   const next = { ...current, models: { ...current.models } };
@@ -119,7 +124,11 @@ function apply(
   if ("concurrentReviews" in input) {
     next.concurrentReviews = validatedConcurrency(input.concurrentReviews);
   }
-  for (const key of ["autoSummarise", "autoReviewCommits"] as const) {
+  for (const key of [
+    "autoSummarise",
+    "autoReviewNewHead",
+    "autoReviewCommits",
+  ] as const) {
     if (!(key in input)) continue;
     if (typeof input[key] !== "boolean") return invalid();
     next[key] = input[key];

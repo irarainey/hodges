@@ -10,7 +10,7 @@ import ReviewProgress from "./ReviewProgress.vue";
 import RiskBreakdown from "./RiskBreakdown.vue";
 import RiskPill from "./RiskPill.vue";
 
-defineProps<{ file?: boolean; commit?: boolean; report?: ReviewReport; readOnly?: boolean; canReview?: boolean; busy?: boolean; waiting?: boolean; preparing?: boolean; reviewingPr?: boolean; count?: ReviewCount; unit?: "Files" | "Commits"; error?: string; cancelLabel?: string }>();
+defineProps<{ file?: boolean; commit?: boolean; report?: ReviewReport; outdatedHead?: string; headCommit?: string; readOnly?: boolean; canReview?: boolean; busy?: boolean; waiting?: boolean; preparing?: boolean; reviewingPr?: boolean; count?: ReviewCount; unit?: "Files" | "Commits"; error?: string; cancelLabel?: string }>();
 defineEmits<{ summarise: []; cancel: [] }>();
 const expanded = ref(true);
 </script>
@@ -32,19 +32,28 @@ const expanded = ref(true);
       </Button>
       <RiskPill v-if="report" class="ml-auto" :level="report.level" :qualifier="report.previous ? 'Previous review' : undefined" />
     </div>
+    <p v-if="outdatedHead && headCommit" class="muted pt-[0.55rem] text-xs" role="status">
+      Review out of date. Last reviewed <code>{{ outdatedHead.slice(0, 7) }}</code>; current head <code>{{ headCommit.slice(0, 7) }}</code>.
+    </p>
     <div v-if="report && expanded" class="report-body">
-      <small v-if="report.previous">Saved review; the changes or review settings may differ now.</small>
+      <small v-if="report.previous && !outdatedHead">Saved review; the changes or review settings may differ now.</small>
       <MarkdownText :text="report.summary" reflow />
       <details v-if="!report.findings && !(report.coverage?.excludedFiles && !report.coverage.listed)">
         <summary class="font-bold">Risk by area</summary>
         <RiskBreakdown :scores="report.scores" />
       </details>
-      <small v-if="report.findings">Based only on this file’s preview.</small>
+      <small v-if="report.findings">
+        <template v-if="report.context === 'deleted'">Reviewed the file’s removal. References elsewhere in the repository were not checked.</template>
+        <template v-else-if="report.context === 'whole-file'">Reviewed the diff with the full post-change file for context. Only changed lines were assessed.</template>
+        <template v-else>Reviewed the diff only. No additional file context was used.</template>
+      </small>
       <small v-else-if="report.coverage">
         <template v-if="report.coverage.listed || !report.coverage.excludedFiles">
           Individually reviewed {{ report.coverage.reviewed }} of {{ report.coverage.listed }} eligible {{ report.coverage.listed === 1 ? "file" : "files" }}.
-          <template v-if="report.coverage.digest">The overall review used {{ commit ? "the commit message" : "PR metadata" }} and selected file summaries and findings, not raw diffs. File entries omitted from the digest: {{ report.coverage.digest.omittedFileDetails }}.</template>
-          <template v-else>The overall review used {{ commit ? "the commit message" : "PR metadata" }} and the diffs for completed file assessments.</template>
+          <template v-if="report.coverage.digest">The overall review used {{ commit ? "the commit message" : "the PR title and description" }} and selected file summaries and findings, not raw diffs. File assessments omitted: {{ report.coverage.digest.omittedFileDetails }}.</template>
+          <template v-else>The overall review used {{ commit ? "the commit message" : "the PR title and description" }}, file reviews and their diffs.</template>
+          <template v-if="report.coverage.overviewContextFiles">It also used post-change text from {{ report.coverage.overviewContextFiles }} touched {{ report.coverage.overviewContextFiles === 1 ? "file" : "files" }}, in full or as excerpts.</template>
+          <template v-if="report.coverage.digest?.omittedSeriousFiles">Of the omitted file reviews, {{ report.coverage.digest.omittedSeriousFiles }} were rated Risky or Dangerous. See Files for their findings.</template>
         </template>
         <template v-if="report.coverage.excludedFiles">Excluded from review: {{ report.coverage.excludedFiles }} {{ report.coverage.excludedFiles === 1 ? "file" : "files" }}.</template>
         <template v-if="report.coverage.failedReviews">File reviews that failed: {{ report.coverage.failedReviews }}. Review again to retry.</template>

@@ -10,7 +10,7 @@ import RiskPill from "./RiskPill.vue";
 const props = defineProps<{ pr: PullSummary; selected: boolean; state?: PullReviewState; reviewingItems: boolean; remainingCommits?: number; change?: string; refreshing: boolean; refreshDisabled: boolean }>();
 const emit = defineEmits<{ open: []; refresh: []; review: []; cancel: [] }>();
 const level = computed(() => props.state?.run ? props.state.level : props.state?.level ?? props.pr.reviewLevel);
-const qualifier = computed(() => props.state?.report?.previous ? "Previous review" : props.state?.report ? queueRiskQualifier(props.state.report) : props.pr.reviewQualifier);
+const qualifier = computed(() => props.state?.outdatedHead ? "Review out of date: the PR head changed" : props.state?.report?.previous ? "Previous review" : props.state?.report ? queueRiskQualifier(props.state.report) : props.pr.reviewQualifier);
 const cancellable = computed(() => !!props.state?.phase || !!props.remainingCommits);
 const busy = computed(() => cancellable.value || props.reviewingItems);
 const cancelLabel = computed(() => `${props.remainingCommits ? "Cancel commit reviews for" : "Cancel review of"} PR #${props.pr.number}`);

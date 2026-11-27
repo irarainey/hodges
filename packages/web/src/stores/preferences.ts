@@ -10,8 +10,13 @@ import { useWorkspaceProfile } from "./workspace-profile";
 
 export const usePreferences = defineStore("preferences", () => {
   const profile = useWorkspaceProfile();
-  const { autoSummarise, autoReviewCommits, concurrentReviews, reviewLength } =
-    toRefs(profile.settings);
+  const {
+    autoSummarise,
+    autoReviewNewHead,
+    autoReviewCommits,
+    concurrentReviews,
+    reviewLength,
+  } = toRefs(profile.settings);
   watch(concurrentReviews, setQueueLimit, { immediate: true, flush: "sync" });
   const session = useSession();
   const api = useApiClient();
@@ -104,6 +109,7 @@ export const usePreferences = defineStore("preferences", () => {
     modelsError,
     loadModels,
     autoSummarise,
+    autoReviewNewHead,
     autoReviewCommits,
     reviewLength,
     concurrentReviews,

@@ -7,12 +7,13 @@ import type {
   ReviewOptions,
   ReviewProgress,
 } from "./contracts";
-import { type FilePatch, readFileChange, snapshotChange } from "./file-change";
+import { type ReviewPatch, reviewContext, snapshotChange } from "./file-change";
 import {
   type PreparedPulls,
   readCommitSnapshot,
   readPullSnapshot,
   reviewPatchChars,
+  selectedFile,
 } from "./pull-details";
 import { ReviewFormatError } from "./pull-report";
 import { type ChangeEvidence, synthesisePull } from "./pull-synthesis";
@@ -71,43 +72,67 @@ export async function openReviewedPull(
     model,
     length,
   );
-  const commits = restored.cached?.commits;
+  const cached = restored.cached;
+  if (!cached) return { ...restored, snapshot };
   const repo = parseRepository(grant.url);
+  if (repo.provider !== "github") return { ...restored, snapshot };
   const ids = new Set(
-    [...(commits ?? []), ...(restored.cached?.commitHistory ?? [])].map(
+    [...(cached.commits ?? []), ...(cached.commitHistory ?? [])].map(
       ({ id }) => id,
     ),
   );
-  const [witness] = ids;
-  if (restored.cached && witness && repo.provider === "github") {
+  const contextual =
+    cached.pull?.coverage?.contextualFiles ||
+    cached.files.some((file) => file.report.context === "whole-file");
+  const witness =
+    ids.values().next().value ?? (contextual ? details.headCommit : undefined);
+  if (witness || contextual) {
     // A live PR read establishes Pull requests permission, not Contents permission,
-    // which was needed to read the parent-relative diffs behind these reports.
+    // which was needed for commit diffs and whole-file context.
     const { get } = repositoryReader(grant, credentials, signal);
-    try {
-      const { data } = await get(
-        new URL(`${repo.endpoint}/git/commits/${witness}`),
-      );
-      if (
-        !data ||
-        typeof data !== "object" ||
-        !("sha" in data) ||
-        data.sha !== witness
-      )
-        throw new RepositoryError(
-          "GitHub did not confirm access to the reviewed commit.",
+    let allowed = false;
+    if (witness) {
+      try {
+        const { data } = await get(
+          new URL(`${repo.endpoint}/git/commits/${witness}`),
         );
-    } catch (error) {
+        if (
+          !data ||
+          typeof data !== "object" ||
+          !("sha" in data) ||
+          data.sha !== witness
+        )
+          throw new RepositoryError(
+            "GitHub did not confirm access to the reviewed commit.",
+          );
+        allowed = true;
+      } catch (error) {
+        if (
+          !(error instanceof RepositoryError) ||
+          (error.status !== 403 && error.status !== 404)
+        )
+          throw error;
+      }
+    }
+    if (!allowed) {
+      if (cached.pull?.coverage?.contextualFiles) delete cached.pull;
+      cached.files = cached.files.filter(
+        (file) => file.report.context !== "whole-file",
+      );
+      delete cached.commitHistory;
+      if (ids.size)
+        cached.commits = [...ids].map((id) => ({
+          id,
+          error:
+            "Cannot restore this commit review. Check Contents: Read-only access on GitHub.",
+        }));
       if (
-        !(error instanceof RepositoryError) ||
-        (error.status !== 403 && error.status !== 404)
+        !cached.outdatedHead &&
+        !cached.pull &&
+        !cached.files.length &&
+        !cached.commits?.length
       )
-        throw error;
-      delete restored.cached.commitHistory;
-      restored.cached.commits = [...ids].map((id) => ({
-        id,
-        error:
-          "Cannot restore this commit review. Check Contents: Read-only access on GitHub.",
-      }));
+        delete restored.cached;
     }
     signal.throwIfAborted();
   }
@@ -142,7 +167,7 @@ export function summariseSelection(
     if (execution.concurrency !== undefined)
       slots.setLimit(execution.concurrency);
     const concurrency = slots.capacity;
-    async function assessFile(change: FilePatch) {
+    async function assessFile(change: ReviewPatch) {
       recordReviewMetric("fileAssessments");
       const report = await engine.summariseFile(
         credentials,
@@ -151,9 +176,12 @@ export function summariseSelection(
         model,
         length,
       );
-      return change.partial
-        ? { ...report, partialDiff: true as const }
-        : report;
+      const context = reviewContext(change);
+      return {
+        ...report,
+        ...(context && { context }),
+        ...(change.partial && { partialDiff: true as const }),
+      };
     }
     if (selection === undefined) {
       const prepared = !sha
@@ -202,6 +230,7 @@ export function summariseSelection(
           ? reviewed
           : undefined;
       const changes: ChangeEvidence[] = [];
+      const postChangeFiles = new Map<string, string>();
       const fileResults: (CachedFileReport | undefined)[] = [];
       let next = 0;
       let stopped = false;
@@ -217,6 +246,7 @@ export function summariseSelection(
         const change = await snapshotChange(
           { ctx, entry, revision: details.revision },
           signal,
+          true,
         );
         if (change.kind === "unavailable") {
           changes[index] = { ...entry.file, unavailable: change.reason };
@@ -224,8 +254,16 @@ export function summariseSelection(
           return;
         }
         let file =
-          snapshot?.reuseFile(change.path, change.fingerprint) ??
-          tip?.matchingFile(change.path, change.fingerprint);
+          snapshot?.reuseFile(
+            change.path,
+            change.fingerprint,
+            reviewContext(change),
+          ) ??
+          tip?.matchingFile(
+            change.path,
+            change.fingerprint,
+            reviewContext(change),
+          );
         if (!file) {
           const report = await slots.run(signal, async () => {
             await progress({ kind: "file-start", path: change.path });
@@ -264,6 +302,8 @@ export function summariseSelection(
           partial: change.partial,
           review: file.report,
         };
+        if (!sha && change.fileContext !== undefined)
+          postChangeFiles.set(change.path, change.fileContext);
       }
       async function worker() {
         while (!stopped && next < entries.length) {
@@ -323,6 +363,7 @@ export function summariseSelection(
         sha ? "commit" : "whole PR",
         listed.length - entries.length,
         tip?.report,
+        postChangeFiles,
       );
       signal.throwIfAborted();
       if (details.queueStamp) {
@@ -383,13 +424,14 @@ export function summariseSelection(
       excludedFileCategory(selection.path)
     )
       throw new RepositoryError("This file type is excluded from review.");
-    const change = await readFileChange(
+    const selected = await selectedFile(
       grant,
       credentials,
       number,
       selection.path,
       signal,
     );
+    const change = await snapshotChange(selected, signal, true);
     if (change.kind !== "patch" || change.fingerprint !== selection.fingerprint)
       throw new RepositoryError(
         "The file diff has changed. Reopen the file, then select Review file.",

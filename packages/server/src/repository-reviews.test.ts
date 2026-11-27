@@ -359,6 +359,7 @@ it("restores reviews for this session and head and reuses only verified files on
   });
   const historical = (await open()).cached;
   expect(historical).toMatchObject({
+    outdatedHead: "a".repeat(40),
     pull: { ...pull, previous: true },
     files: [{ report: { previous: true } }],
   });
