@@ -1,4 +1,6 @@
+import type { FileFinding } from "@workspace/core/contracts";
 import { describe, expect, it, vi } from "vitest";
+import { fixtureScores } from "../../core/test/risk-fixture";
 import { HttpApiClient } from "../src/api/http";
 
 const encode = (text: string) => new TextEncoder().encode(text);
@@ -26,7 +28,8 @@ it("resumes a hosted summary after the previous model releases its slot", async 
   vi.useFakeTimers();
   try {
     const report = {
-      level: "low",
+      level: "ok",
+      scores: fixtureScores(0),
       summary: "Text changed.",
       rationale: "No logic changed.",
     };
@@ -49,6 +52,155 @@ it("resumes a hosted summary after the previous model releases its slot", async 
   }
 });
 
+it.each([
+  ['event: progress\ndata: {"kind":"synthesis"}\n\n', "before completion"],
+  ["event: done\ndata: null\n\n", "Invalid review event"],
+  ['event: error\ndata: "Review failed"\n\n', "Review failed"],
+])(
+  "never treats a partial or failed review stream as a completed assessment",
+  async (body, message) => {
+    const client = new HttpApiClient(
+      async () =>
+        new Response(body, {
+          headers: { "Content-Type": "text/event-stream" },
+        }),
+    );
+    await expect(
+      client.summarisePull(
+        "repo",
+        1,
+        new AbortController().signal,
+        undefined,
+        undefined,
+        undefined,
+        {},
+        vi.fn(),
+      ),
+    ).rejects.toThrow(message);
+  },
+);
+
+describe("review stream payloads", () => {
+  const finding: FileFinding = {
+    area: "correctness",
+    kind: "failure",
+    side: "after",
+    startLine: 7,
+    endLine: 8,
+    comment:
+      "Interrupted jobs remain stuck because this path never resets the flag.",
+  };
+  const scores = {
+    ...fixtureScores(1),
+    correctness: { score: 3, reason: "Interrupted jobs can remain stuck." },
+  };
+  const base = { summary: "Changes job dispatch.", scores, level: "risky" };
+  const pull = { ...base, rationale: "Interrupted jobs can remain stuck." };
+  const file = { ...base, findings: [finding] };
+  const selection = { path: "jobs.ts", fingerprint: "f".repeat(64) };
+  const fileDone = (report: unknown) => ({
+    kind: "file-done",
+    file: { ...selection, report },
+  });
+  const event = (kind: string, payload: unknown) =>
+    `event: ${kind}\ndata: ${JSON.stringify(payload)}\n\n`;
+  function read(body: string, standalone: boolean, progress = vi.fn()) {
+    const client = new HttpApiClient(
+      async () =>
+        new Response(body, {
+          headers: { "Content-Type": "text/event-stream" },
+        }),
+    );
+    return client.summarisePull(
+      "repo",
+      1,
+      new AbortController().signal,
+      standalone ? selection : undefined,
+      undefined,
+      undefined,
+      {},
+      progress,
+    );
+  }
+  it("preserves file findings in standalone results and in PR progress", async () => {
+    await expect(read(event("done", file), true)).resolves.toEqual(file);
+    const progress = vi.fn();
+    await expect(
+      read(
+        event("progress", fileDone(file)) + event("done", pull),
+        false,
+        progress,
+      ),
+    ).resolves.toEqual(pull);
+    expect(progress).toHaveBeenCalledExactlyOnceWith(fileDone(file));
+  });
+  it("rejects a cached PR substituted for a file when reopening details", async () => {
+    const client = new HttpApiClient(async () =>
+      Response.json({
+        cached: { pull, files: [{ ...selection, report: pull }] },
+      }),
+    );
+    await expect(client.getPullDetails("repo", 1)).rejects.toThrow(
+      "Invalid cached review",
+    );
+  });
+  it.each([
+    ["file instead of a PR", "done", file, false],
+    ["PR instead of a file", "done", pull, true],
+    [
+      "ambiguous file shape",
+      "done",
+      { ...file, rationale: pull.rationale },
+      true,
+    ],
+    ["incorrect PR label", "done", { ...pull, level: "dangerous" }, false],
+    ["malformed PR coverage", "done", { ...pull, coverage: {} }, false],
+    [
+      "incorrect file label",
+      "progress",
+      fileDone({ ...file, level: "dangerous" }),
+      false,
+    ],
+    ["PR in file progress", "progress", fileDone(pull), false],
+    [
+      "PR in completed file list",
+      "done",
+      { ...pull, fileReviews: [{ ...selection, report: pull }] },
+      false,
+    ],
+    [
+      "finding on a low-scoring area",
+      "done",
+      { ...file, findings: [{ ...finding, area: "complexity" }] },
+      true,
+    ],
+    [
+      "awareness as a finding",
+      "done",
+      { ...file, findings: [{ ...finding, kind: "awareness" }] },
+      true,
+    ],
+    [
+      "finding outside the scorecard",
+      "done",
+      { ...file, findings: [{ ...finding, area: "accuracy" }] },
+      true,
+    ],
+    [
+      "too many findings",
+      "done",
+      { ...file, findings: Array(4).fill(finding) },
+      true,
+    ],
+  ] as const)("rejects %s", async (_, kind, payload, standalone) => {
+    const progress = vi.fn();
+    await expect(
+      read(event(kind, payload), standalone, progress),
+    ).rejects.toThrow("Invalid review event");
+    expect(progress).not.toHaveBeenCalled();
+  });
+});
+
 describe("HTTP connection stream", () => {
   it("yields fragmented UTF-8 text before the terminal event and releases the stream on done", async () => {
     let stream!: ReadableStreamDefaultController<Uint8Array>;
@@ -59,6 +211,7 @@ describe("HTTP connection stream", () => {
       },
       cancel: canceled,
     });
+
     const transport = vi.fn(async () => new Response(body));
     const signal = new AbortController().signal;
     let onText!: (text: string) => void;

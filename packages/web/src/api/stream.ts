@@ -1,3 +1,10 @@
+import type { ReviewProgress, ReviewResult } from "@workspace/core/contracts";
+import {
+  isReviewProgress,
+  isReviewResult,
+  type ReviewScope,
+} from "./review-payload";
+
 type Outcome = "continue" | "done";
 
 function dispatch(
@@ -17,9 +24,50 @@ function dispatch(
   return "continue";
 }
 
-export async function readConnectionStream(
+export function readConnectionStream(
   body: ReadableStream<Uint8Array>,
   onText: (text: string) => void,
+): Promise<void> {
+  return readEvents(
+    body,
+    (event, data) => dispatch(event, data, onText),
+    "Connection",
+  );
+}
+
+export async function readReviewStream(
+  body: ReadableStream<Uint8Array>,
+  scope: ReviewScope,
+  onProgress: (event: ReviewProgress) => void,
+): Promise<ReviewResult> {
+  let result: ReviewResult | undefined;
+  await readEvents(
+    body,
+    (event, data) => {
+      if (!data.length) return "continue";
+      const value: unknown = JSON.parse(data.join("\n"));
+      if (event === "error" && typeof value === "string")
+        throw new Error(value);
+      if (event === "progress" && isReviewProgress(value)) {
+        onProgress(value);
+        return "continue";
+      }
+      if (event === "done" && isReviewResult(value, scope)) {
+        result = value;
+        return "done";
+      }
+      throw new Error("Invalid review event.");
+    },
+    "Review",
+  );
+  if (!result) throw new Error("Missing review result.");
+  return result;
+}
+
+async function readEvents(
+  body: ReadableStream<Uint8Array>,
+  receive: (event: string, data: string[]) => Outcome,
+  label: string,
 ): Promise<void> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
@@ -48,7 +96,7 @@ export async function readConnectionStream(
         offset = i + 1;
         skipLF = char === "\r";
         if (!line) {
-          if (dispatch(event, data, onText) === "done") return;
+          if (receive(event, data) === "done") return;
           event = "";
           data = [];
           continue;
@@ -62,7 +110,7 @@ export async function readConnectionStream(
       }
       pending += decoded.slice(offset);
       if (chunk.done)
-        throw new Error("Connection stream ended before completion.");
+        throw new Error(`${label} stream ended before completion.`);
     }
   } finally {
     await reader.cancel().catch(() => {});

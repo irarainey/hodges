@@ -1,11 +1,13 @@
-import {
-  type ApiClient,
-  type CachedFileReport,
-  type PullReport,
-  type ReviewLength,
-  reviewConcurrency,
+import type {
+  ApiClient,
+  CachedFileReport,
+  FileReport,
+  ReviewLength,
+  ReviewOptions,
 } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
+import type { FileSummary } from "@workspace/core/pull-details";
+import { riskLevelsAscending } from "@workspace/core/risk";
 import { computed, shallowReactive } from "vue";
 import { queueSummary } from "../api/summary-queue";
 
@@ -13,29 +15,57 @@ type State =
   | { kind: "queued" | "running" | "unavailable" }
   | { kind: "error"; message: string };
 
-export type FileActivity = "queued" | "running";
+export interface FileActivity {
+  phase: "queued" | "running";
+  label: string;
+}
 
-// One instance per open PR. Both the background pass and the diff viewer share
-// reads: Electron supports one preview at a time, independently of model calls.
+// Manual file reviews and the diff viewer share one preview per path.
 export function createFileReviews(
   api: Pick<ApiClient, "getFileChange" | "summarisePull">,
   repository: string,
   number: number,
   reports: CachedFileReport[],
-  onReport: (report: PullReport) => void,
+  onReport: (report: FileReport) => void,
   model?: string,
   length?: ReviewLength,
+  options?: () => ReviewOptions,
 ) {
   const states = shallowReactive(new Map<string, State>());
-  const activity = computed(() => {
-    let pending: FileActivity | undefined;
+  const activity = computed<FileActivity | undefined>(() => {
+    let remaining = 0;
+    let running = false;
     for (const state of states.values()) {
-      if (state.kind === "running") return "running";
-      if (state.kind === "queued") pending = "queued";
+      if (state.kind === "running") running = true;
+      if (state.kind === "queued" || state.kind === "running") remaining++;
     }
-    return pending;
+    if (!remaining) return;
+    return {
+      phase: running ? "running" : "queued",
+      label: `${remaining} ${remaining === 1 ? "file" : "files"} ${running ? "left" : "queued"}`,
+    };
   });
   const completed = shallowReactive(new Map(reports.map((r) => [r.path, r])));
+  function clearFindings(path: string) {
+    const cached = completed.get(path);
+    if (cached?.report.findings.length)
+      completed.set(path, {
+        ...cached,
+        report: { ...cached.report, findings: [] },
+      });
+  }
+  function rankFiles(files: readonly FileSummary[]) {
+    return files
+      .map((file) => {
+        const report = completed.get(file.path)?.report;
+        const rank =
+          report && report.level !== "unrated"
+            ? riskLevelsAscending.indexOf(report.level)
+            : -1;
+        return { file, report, rank };
+      })
+      .sort((a, b) => b.rank - a.rank);
+  }
   const lifetime = new AbortController();
   const previews = new Map<string, FileChange>();
   const reading = new Map<string, Promise<FileChange>>();
@@ -103,6 +133,7 @@ export function createFileReviews(
     job: AbortController,
     displayed?: FileChange,
   ) {
+    clearFindings(path);
     states.set(path, { kind: "queued" });
     try {
       const change = displayed ?? (await preview(path));
@@ -125,9 +156,11 @@ export function createFileReviews(
           },
           model,
           length,
+          options?.(),
         );
       });
       job.signal.throwIfAborted();
+      if (!("findings" in report)) throw new Error("Expected a file review.");
       completed.set(path, { path, report, fingerprint });
       states.delete(path);
       onReport(report);
@@ -145,45 +178,6 @@ export function createFileReviews(
     }
   }
 
-  async function scan(
-    paths: string[],
-    signal: AbortSignal,
-    selected: () => string | undefined,
-  ) {
-    const remaining = new Set(paths);
-    async function worker() {
-      while (remaining.size && !signal.aborted && !lifetime.signal.aborted) {
-        const preferred = selected();
-        const path =
-          preferred && remaining.has(preferred)
-            ? preferred
-            : remaining.values().next().value;
-        if (path === undefined) break;
-        remaining.delete(path);
-        const pending = jobs.get(path);
-        if (pending) {
-          await pending.done;
-          continue;
-        }
-        if (completed.has(path) || states.get(path)?.kind === "unavailable")
-          continue;
-        const stop = () => cancel(path);
-        signal.addEventListener("abort", stop, { once: true });
-        try {
-          await review(path);
-        } finally {
-          signal.removeEventListener("abort", stop);
-        }
-      }
-    }
-    await Promise.all(
-      Array.from(
-        { length: Math.min(reviewConcurrency, remaining.size) },
-        worker,
-      ),
-    );
-  }
-
   function dispose() {
     lifetime.abort();
     for (const job of jobs.values()) job.controller.abort();
@@ -192,10 +186,11 @@ export function createFileReviews(
     states,
     activity,
     completed,
+    rankFiles,
     preview,
     review,
-    scan,
     cancel,
+    clearFindings,
     invalidate,
     dispose,
   };

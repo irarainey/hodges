@@ -55,6 +55,7 @@ async function post(path: string, fields: Record<string, string>) {
   const response = await fetch(`https://github.com/login/${path}`, {
     method: "POST",
     headers: { Accept: "application/json" },
+    cache: "no-store",
     body: new URLSearchParams(fields),
     redirect: "error",
     signal: AbortSignal.timeout(15_000),
@@ -103,8 +104,19 @@ export class GitHubLogin {
       {
         userCode: data.user_code,
         intervalSeconds: data.interval ?? 5,
+        expiresInSeconds: data.expires_in,
       },
     );
+  }
+
+  userCodeForCopy(displayedCode: unknown) {
+    if (
+      this.finished ||
+      Date.now() >= this.expires ||
+      this.challenge.userCode !== displayedCode
+    )
+      throw new GitHubLoginError("This sign-in code is no longer current.");
+    return this.challenge.userCode;
   }
 
   async check(): Promise<Extract<Credentials, { mode: "github" }> | null> {

@@ -6,11 +6,19 @@ import type {
   ReviewedPullDetails,
   ReviewLength,
   ReviewModel,
+  ReviewOptions,
+  ReviewProgress,
   ReviewResult,
 } from "@workspace/core/contracts";
 import type { FileChange, FileSelection } from "@workspace/core/file-change";
-import type { PullPage, RepositoryInput } from "@workspace/core/repositories";
-import { readConnectionStream } from "./stream";
+import {
+  type PullPage,
+  type PullSummary,
+  RepositoryAccessError,
+  type RepositoryInput,
+} from "@workspace/core/repositories";
+import { checkCachedReviews, isReviewResult } from "./review-payload";
+import { readConnectionStream, readReviewStream } from "./stream";
 
 class HttpError extends Error {
   constructor(
@@ -33,8 +41,11 @@ export class HttpApiClient implements ApiClient {
     if (!response.ok) {
       if (response.headers.get("Content-Type")?.includes("application/json")) {
         const detail = await response.json();
-        if (typeof detail?.error === "string")
+        if (typeof detail?.error === "string") {
+          if (detail.reconnect === true)
+            throw new RepositoryAccessError(detail.error);
           throw new HttpError(response.status, detail.error);
+        }
       }
       throw new HttpError(
         response.status,
@@ -81,9 +92,25 @@ export class HttpApiClient implements ApiClient {
     model?: string,
     length?: ReviewLength,
   ): Promise<ReviewedPullDetails> {
-    return (
+    const details: ReviewedPullDetails = await (
       await this.request(
         `repositories?${new URLSearchParams({ url, pull: String(number), ...(model && { model }), ...(length && { length }) })}`,
+        { cache: "no-store" },
+      )
+    ).json();
+    checkCachedReviews(details.cached);
+    return details;
+  }
+
+  async getOpenPull(
+    url: string,
+    number: number,
+    model?: string,
+    length?: ReviewLength,
+  ): Promise<PullSummary | null> {
+    return (
+      await this.request(
+        `repositories?${new URLSearchParams({ url, pull: String(number), view: "status", ...(model && { model }), ...(length && { length }) })}`,
         { cache: "no-store" },
       )
     ).json();
@@ -91,6 +118,9 @@ export class HttpApiClient implements ApiClient {
 
   async listReviewModels(): Promise<ReviewModel[]> {
     return (await this.request("review-models", { cache: "no-store" })).json();
+  }
+  async setReviewConcurrency(value: number) {
+    await this.request(`review-concurrency?limit=${value}`, { method: "PUT" });
   }
 
   async startGitHubSignIn(): Promise<GitHubChallenge> {
@@ -116,16 +146,35 @@ export class HttpApiClient implements ApiClient {
     file?: FileSelection,
     model?: string,
     length?: ReviewLength,
+    options?: ReviewOptions,
+    onProgress?: (event: ReviewProgress) => void,
   ): Promise<ReviewResult> {
-    const path = `repositories/summary?${new URLSearchParams({ url, pull: String(number), ...(model && { model }), ...(length && { length }), ...(file && { file: file.path, fingerprint: file.fingerprint }) })}`;
+    const scope = file ? "file" : "pull";
+    const path = `repositories/summary?${new URLSearchParams({ url, pull: String(number), ...(model && { model }), ...(length && { length }), ...(options?.concurrency !== undefined && { concurrency: String(options.concurrency) }), ...(options?.snapshot && { snapshot: options.snapshot }), ...(file && { file: file.path, fingerprint: file.fingerprint }) })}`;
     // Fetch can abort before the host finishes releasing the previous model.
     // Only retry 409: the host declined the request before starting a model call.
     for (let attempt = 0; ; attempt++) {
       signal.throwIfAborted();
       try {
-        return await (
-          await this.request(path, { method: "POST", signal })
-        ).json();
+        const response = await this.request(path, {
+          method: "POST",
+          signal,
+          ...(onProgress && { headers: { Accept: "text/event-stream" } }),
+        });
+        if (!onProgress) {
+          const result: unknown = await response.json();
+          if (!isReviewResult(result, scope))
+            throw new Error("Invalid review result.");
+          return result;
+        }
+        if (
+          !response.body ||
+          !response.headers.get("Content-Type")?.includes("text/event-stream")
+        )
+          throw new Error("Review progress stream missing.");
+        return await readReviewStream(response.body, scope, (event) => {
+          if (!signal.aborted) onProgress(event);
+        });
       } catch (error) {
         if (
           !(error instanceof HttpError) ||

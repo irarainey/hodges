@@ -1,11 +1,13 @@
-import type { PullReport } from "@workspace/core/contracts";
+import type { FileReport, PullReport } from "@workspace/core/contracts";
 import { expect, it, vi } from "vitest";
+import { fixtureScores } from "../../core/test/risk-fixture";
 import { queueSummary, setQueueLimit } from "../src/api/summary-queue";
 
 it("shares three slots across reviews, skips cancelled waiters and releases a slot on failure", async () => {
   setQueueLimit(3);
   const report: PullReport = {
     level: "low",
+    scores: fixtureScores(1),
     rationale: "A small change.",
     summary: "Text updated.",
   };
@@ -30,7 +32,13 @@ it("shares three slots across reviews, skips cancelled waiters and releases a sl
   });
   expect(slots.every((slot) => slot.run.mock.calls.length === 1)).toBe(true);
   const closed = new AbortController();
-  const file = vi.fn(async () => report);
+  const fileReport: FileReport = {
+    level: report.level,
+    scores: report.scores,
+    summary: report.summary,
+    findings: [],
+  };
+  const file = vi.fn(async () => fileReport);
   const skipped = queueSummary(closed.signal, file);
   const last = queueSummary(active, file);
   closed.abort();
@@ -38,7 +46,7 @@ it("shares three slots across reviews, skips cancelled waiters and releases a sl
   expect(file).not.toHaveBeenCalled();
   slots[1].fail();
   await expect(slots[1].result).rejects.toThrow("Disconnected");
-  await expect(last).resolves.toEqual(report);
+  await expect(last).resolves.toEqual(fileReport);
   expect(file).toHaveBeenCalledOnce();
   slots[0].finish();
   slots[2].finish();
@@ -50,7 +58,7 @@ it("admits queued work when the limit rises and drains existing work when it fal
   setQueueLimit(1);
   const started: number[] = [];
   const finish: Array<() => void> = [];
-  const jobs = Array.from({ length: 6 }, (_, i) =>
+  const jobs = Array.from({ length: 9 }, (_, i) =>
     queueSummary(new AbortController().signal, async () => {
       started.push(i);
       await new Promise<void>((resolve) => {
@@ -58,22 +66,23 @@ it("admits queued work when the limit rises and drains existing work when it fal
       });
       return {
         level: "low",
+        scores: fixtureScores(1),
         summary: "Example",
         rationale: "Example",
       } as const;
     }),
   );
   expect(started).toEqual([0]);
-  setQueueLimit(5);
-  await vi.waitFor(() => expect(started).toEqual([0, 1, 2, 3, 4]));
+  setQueueLimit(8);
+  await vi.waitFor(() => expect(started).toEqual([0, 1, 2, 3, 4, 5, 6, 7]));
   setQueueLimit(1);
-  for (const i of [0, 1, 2, 3]) finish[i]();
-  await Promise.all(jobs.slice(0, 4));
-  expect(started).toHaveLength(5);
-  finish[4]();
-  await vi.waitFor(() => expect(started[5]).toBe(5));
-  finish[5]();
+  for (const done of finish.slice(0, 7)) done();
+  await Promise.all(jobs.slice(0, 7));
+  expect(started).toHaveLength(8);
+  finish[7]();
+  await vi.waitFor(() => expect(started[8]).toBe(8));
+  finish[8]();
   await Promise.all(jobs);
-  expect(() => setQueueLimit(6)).toThrow();
+  expect(() => setQueueLimit(13)).toThrow();
   setQueueLimit(5);
 });

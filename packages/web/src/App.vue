@@ -8,7 +8,7 @@ import { version } from "../../desktop/package.json";
 import ApplicationPreferences from "./components/ApplicationPreferences.vue";
 import DesktopTitleBar from "./components/DesktopTitleBar.vue";
 import { usePreferences } from "./stores/preferences";
-import { useSession } from "./stores/session";
+import { providerNames, useSession } from "./stores/session";
 import { useWorkspace } from "./stores/workspace";
 
 const desktop = window.desktopApi;
@@ -17,21 +17,36 @@ const about = ref<HTMLDialogElement>();
 const session = useSession();
 const settings = usePreferences();
 const modelLabel = computed(() => settings.reviewModel ?? session.status?.model ?? (session.status?.mode === "github" ? session.reviewModel ?? "Copilot default" : "None"));
+const connectionLabel = computed(() => {
+  const status = session.status;
+  if (!status) return session.busy ? "Checking connection…" : "Connection unavailable";
+  if (status.mode === "github") return `GitHub: ${status.login ? `@${status.login}` : "username unavailable"}`;
+  if (status.mode === "byok") return `${status.provider ? providerNames[status.provider] : "Model provider"}: API key`;
+  return "Not connected";
+});
 const workspace = useWorkspace();
 const caption = computed(() => workspace.selectedPull?.title ? `${displayName} — ${workspace.selectedPull.title}` : displayName);
 watchEffect(() => { document.title = caption.value; });
 const route = useRoute();
 const router = useRouter();
+watch(() => session.status?.mode, (mode, previous) => {
+  if (mode === "signed-out" && (previous === "github" || previous === "byok")) {
+    if (route.path === "/setup" && !preferences.value?.isOpen()) return;
+    preferences.value?.close();
+    void router.replace("/");
+  }
+});
 watch([preferences, () => route.query.preferences], ([dialog, section]) => {
   if (!dialog || section !== "accounts") return;
   void dialog.open("accounts");
   void router.replace({ path: route.path, query: { ...route.query, preferences: undefined } });
 });
 const homeLayout = computed(() => {
-  if (route.path !== "/") return;
-  if (workspace.repositories.length) return "workspace-shell";
+  if (route.path !== "/" || !session.status || workspace.error) return;
   if (session.status?.mode === "signed-out") return "welcome-shell";
+  if (workspace.repositories.length) return "workspace-shell";
 });
+const inWorkspace = computed(() => homeLayout.value === "workspace-shell");
 const themeKey = `${appName}.theme`;
 const theme = ref<"light" | "dark">("dark");
 const themeNotice = ref("");
@@ -72,6 +87,7 @@ onMounted(() => {
   <DesktopTitleBar
     v-if="desktop"
     :caption="caption"
+    :show-menus="inWorkspace"
     :control-window="desktop.controlWindow"
     @preferences="preferences?.open()"
     @about="about?.showModal()"
@@ -86,7 +102,7 @@ onMounted(() => {
       }}</RouterLink
     >
     <span class="shell-context">Code review</span>
-    <nav class="bar-tools" aria-label="Application">
+    <nav v-if="inWorkspace" class="bar-tools" aria-label="Application">
       <Button
         type="button"
         size="icon-sm"
@@ -125,7 +141,7 @@ onMounted(() => {
   </main>
   <footer class="status-bar">
     <span>Review model: <button type="button" class="status-model" aria-haspopup="dialog" :aria-label="`Change review model: ${modelLabel}`" title="Change review model" @click="preferences?.open('model')">{{ modelLabel }}</button></span>
-    <span>Copilot account: <strong>{{ session.status?.mode === "github" ? (session.status.login ? `@${session.status.login}` : "Account unavailable") : session.status?.mode === "byok" ? "Not used (API key)" : "Not signed in" }}</strong></span>
+    <span><span class="sr-only">Account connection: </span><strong>{{ connectionLabel }}</strong></span>
   </footer>
   <ApplicationPreferences ref="preferences" :theme="theme" :set-theme="setTheme" :theme-notice="themeNotice" />
   <dialog ref="about" class="compact-dialog" aria-labelledby="about-title">

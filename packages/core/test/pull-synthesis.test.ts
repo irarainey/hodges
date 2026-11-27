@@ -2,13 +2,19 @@ import { expect, it, vi } from "vitest";
 import type { PullDetails } from "../src/pull-details";
 import {
   type ChangeEvidence,
+  maxPullEvidenceBytes,
   type PullEvidence,
   synthesisePull,
 } from "../src/pull-synthesis";
+import { fixtureScores } from "./risk-fixture";
 
 const review = {
   summary: "The writer now returns an ID.",
   level: "risky",
+  scores: {
+    ...fixtureScores(null),
+    architecture: { score: 3, reason: "The return type changed." },
+  },
   rationale: "Check the reader.",
 } as const;
 const details: PullDetails = {
@@ -18,58 +24,354 @@ const details: PullDetails = {
     items: [{ id: "1", message: "Use record IDs" }],
     truncated: false,
   },
-  files: { items: [], truncated: true },
+  files: { items: [], truncated: false },
+};
+const writer = {
+  path: "writer.ts",
+  status: "modified",
+  patch: "+id",
+  partial: false,
+  review: { summary: review.summary, scores: review.scores, findings: [] },
+};
+const missing = {
+  path: "asset.bin",
+  status: "added",
+  unavailable: "No text diff.",
 };
 
-it("synthesises every group, including a late file, and distinguishes unavailable from partial code evidence", async () => {
-  const changes: ChangeEvidence[] = [
-    "writer.ts",
-    "reader.ts",
-    "reader.test.ts",
-  ].map((path, i) => ({
-    path,
-    status: "modified",
-    patch: `+${path}\n${"a".repeat(22_000)}`,
-    partial: i === 1,
-    review,
-  }));
-  changes.push({
-    path: "asset.bin",
-    status: "added",
-    unavailable: "No text diff",
-  });
-  const assess = vi.fn(async (evidence: PullEvidence) => ({
-    ...review,
-    summary: evidence.changes
-      .map((row) => ("path" in row ? row.path : row.groupReview.summary))
-      .join(", "),
-  }));
-  const result = await synthesisePull(
-    details,
+async function synthesise(changes: ChangeEvidence[], pr = details) {
+  const assess = vi.fn(async (_: PullEvidence) => review);
+  const report = await synthesisePull(
+    pr,
     changes,
     assess,
     new AbortController().signal,
   );
-  const rounds = assess.mock.calls.map(([data]) => data);
-  expect(
-    rounds
-      .filter((round) => round.scope === "group")
-      .flatMap((round) => round.changes),
-  ).toEqual(changes);
-  expect(rounds.at(-1)).toMatchObject({
+  expect(assess).toHaveBeenCalledOnce();
+  const evidence = assess.mock.calls[0][0];
+  expect(Buffer.byteLength(JSON.stringify(evidence))).toBeLessThanOrEqual(
+    maxPullEvidenceBytes,
+  );
+  expect(report).toEqual({ ...review, coverage: evidence.coverage });
+  return evidence;
+}
+
+it("provides available raw patches and original assessments when the entire payload fits", async () => {
+  const failed = {
+    path: "reader.ts",
+    status: "modified",
+    reviewFailed: true,
+    partial: false,
+  } as const;
+  const evidence = await synthesise(
+    [{ ...writer, partial: true }, missing, failed],
+    {
+      ...details,
+      files: { items: [], truncated: true },
+    },
+  );
+  expect(evidence).toMatchObject({
     scope: "whole PR",
+    profile: "code",
     partial: true,
     description: details.description,
     commits: ["Use record IDs"],
     changes: [
-      { groupReview: { summary: "writer.ts, reader.ts" } },
-      { groupReview: { summary: "reader.test.ts, asset.bin" } },
+      {
+        path: "writer.ts",
+        partial: true,
+        patch: "+id",
+        review: {
+          summary: review.summary,
+          scores: review.scores,
+          findings: [],
+        },
+      },
+      missing,
+      failed,
+    ],
+    coverage: {
+      listed: 3,
+      reviewed: 1,
+      failedReviews: 1,
+      partialDiffs: 1,
+      listTruncated: true,
+    },
+  });
+  expect(evidence.changes[0]).not.toHaveProperty("review.level");
+  expect(evidence.coverage).not.toHaveProperty("digest");
+});
+
+it("switches from raw patches to a digest at the exact size of the serialized UTF-8 envelope", async () => {
+  const row = { ...writer, patch: '+"quoted" 😀\n' };
+  const extra =
+    maxPullEvidenceBytes -
+    Buffer.byteLength(JSON.stringify(await synthesise([row, missing])));
+  row.patch += "x".repeat(extra);
+  const atLimit = await synthesise([row, missing]);
+  expect(Buffer.byteLength(JSON.stringify(atLimit))).toBe(maxPullEvidenceBytes);
+  expect(atLimit.changes[0]).toHaveProperty("patch", row.patch);
+  row.patch += "x";
+  const over = await synthesise([row, missing]);
+  expect(over.coverage.digest).toMatchObject({ omittedFileDetails: 0 });
+  expect(over.changes[0]).not.toHaveProperty("patch");
+});
+
+it("ranks findings across all files, interleaves directories and areas on ties, and counts every omission", async () => {
+  const changes: ChangeEvidence[] = Array.from({ length: 1500 }, (_, i) => ({
+    ...writer,
+    path: `src/mod${String(i).padStart(4, "0")}.ts`,
+  }));
+  const danger = {
+    ...writer,
+    path: "z/delete.ts",
+    partial: true,
+    review: {
+      ...writer.review,
+      findings: [
+        {
+          area: "security" as const,
+          kind: "loss" as const,
+          side: "after" as const,
+          startLine: 8,
+          endLine: 8,
+          comment: "Deleting one account erases every account's saved work.",
+        },
+      ],
+      scores: {
+        ...review.scores,
+        security: {
+          score: 4 as const,
+          reason: "Deletes another user's saved work.",
+        },
+      },
+    },
+  };
+  const differentArea = {
+    ...writer,
+    path: "src/zzz.ts",
+    review: {
+      ...writer.review,
+      scores: {
+        ...fixtureScores(0),
+        performance: { score: 3 as const, reason: "The import can stall." },
+      },
+    },
+  };
+  changes.push(
+    { ...writer, path: "tests/z.ts" },
+    differentArea,
+    {
+      ...writer,
+      path: "cli/start.ts",
+      review: { ...writer.review, scores: fixtureScores(1) },
+    },
+    missing,
+    danger,
+  );
+  const evidence = await synthesise(changes);
+  expect(await synthesise(changes.reverse())).toEqual(evidence);
+  expect(evidence.largestFolders?.[0]).toEqual({ folder: "src", files: 1501 });
+  expect(
+    evidence.changes.find((row) => row.path === "cli/start.ts"),
+  ).not.toHaveProperty("findings");
+  expect(evidence.changes[0]).toMatchObject({
+    path: danger.path,
+    severity: "dangerous",
+    partial: true,
+    findings: [
+      {
+        area: "security",
+        score: 4,
+        reason: "Deleting one account erases every account's saved work.",
+        kind: "loss",
+        side: "after",
+        startLine: 8,
+        endLine: 8,
+      },
+      { area: "architecture", score: 3, reason: "The return type changed." },
     ],
   });
-  expect(result.coverage).toEqual({
-    listed: 4,
-    reviewed: 3,
+  expect(evidence.changes).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ path: "src/zzz.ts", severity: "risky" }),
+      expect.objectContaining({ path: "tests/z.ts", severity: "risky" }),
+      expect.objectContaining({ path: "cli/start.ts", severity: "low" }),
+      expect.objectContaining({
+        path: missing.path,
+        unavailable: missing.unavailable,
+      }),
+    ]),
+  );
+  expect(
+    evidence.changes.every((row) => !("patch" in row) && !("review" in row)),
+  ).toBe(true);
+  expect(evidence.partial).toBe(true);
+  expect(evidence.coverage).toEqual({
+    listed: 1505,
+    reviewed: 1504,
     partialDiffs: 1,
-    listTruncated: true,
+    listTruncated: false,
+    digest: {
+      bySeverity: { risky: 1502, dangerous: 1, unavailable: 1, low: 1 },
+      omittedFileDetails: 1505 - evidence.changes.length,
+    },
   });
+  expect(evidence.coverage.digest?.omittedFileDetails).toBeGreaterThan(0);
+});
+
+it("summarises the bulk of a large clean change without feeding the final model a list of manufactured findings", async () => {
+  const changes = Array.from({ length: 1000 }, (_, i) => ({
+    ...writer,
+    path: `${i < 800 ? "src/commands" : "examples"}/${i}.ts`,
+    review: {
+      summary: "Switches callers to the renamed setup command.",
+      scores: fixtureScores(0),
+      findings: [],
+    },
+  }));
+  const evidence = await synthesise(changes);
+  expect(evidence.largestFolders).toEqual([
+    { folder: "src/commands", files: 800 },
+    { folder: "examples", files: 200 },
+  ]);
+  expect(evidence.coverage.digest?.bySeverity).toEqual({ ok: 1000 });
+  expect(evidence.changes.some((row) => row.path.startsWith("examples/"))).toBe(
+    true,
+  );
+  expect(
+    evidence.changes.every((row) => "summary" in row && !("findings" in row)),
+  ).toBe(true);
+});
+
+it("bounds escaped JSON even for oversized metadata, fields and paths with identical ends", async () => {
+  const text = '\u0000"\\💡'.repeat(8000);
+  const paths = ["A", "B"].map(
+    (middle) => `dir/${text}${middle}${text}/end.ts`,
+  );
+  const changes = paths.map((path) => ({
+    ...writer,
+    path,
+    previousPath: `${path}.old`,
+    status: text,
+    patch: text,
+    review: {
+      ...writer.review,
+      summary: text,
+      scores: {
+        ...review.scores,
+        architecture: { score: 4 as const, reason: text },
+      },
+    },
+  }));
+  const pr = {
+    ...details,
+    title: "\0".repeat(256),
+    description: "\0".repeat(3200),
+    commits: {
+      truncated: false,
+      items: Array.from({ length: 20 }, () => ({
+        id: "0",
+        message: "\0".repeat(240),
+      })),
+    },
+  };
+  const evidence = await synthesise(changes, pr);
+  expect(evidence.changes).toHaveLength(2);
+  expect(new Set(evidence.changes.map((row) => row.path)).size).toBe(2);
+  for (const row of evidence.changes) {
+    expect(row.path).toMatch(/^dir\/.*…\[\w+\]….*\/end\.ts$/su);
+    expect(row.path.length).toBeLessThan(200);
+    expect(row.previousPath?.length).toBeLessThan(200);
+    expect(row).not.toHaveProperty("patch");
+  }
+  expect(evidence.coverage).toMatchObject({
+    metadataPartial: true,
+    digest: { omittedFileDetails: 0, bySeverity: { dangerous: 2 } },
+  });
+  expect((await synthesise([], pr)).coverage.metadataPartial).toBe(true);
+});
+
+it("selects the profile before sampling, including unavailable files and an incomplete listing", async () => {
+  const guide = {
+    ...writer,
+    path: "guide.md",
+    patch: "+".repeat(40_000),
+    review: {
+      ...writer.review,
+      scores: {
+        accuracy: {
+          score: 3 as const,
+          reason: "The guide names a retired command.",
+        },
+        completeness: { score: null, reason: "No setup steps shown." },
+        clarity: { score: 0 as const, reason: "Clear instructions." },
+        safety: { score: 0 as const, reason: "Read-only command." },
+      },
+    },
+  };
+  const docs = [guide, { ...missing, path: "guide.txt" }];
+  const evidence = await synthesise(docs);
+  expect(evidence.profile).toBe("document");
+  expect(evidence.changes[0]).toMatchObject({
+    severity: "risky",
+    findings: [{ area: "accuracy", score: 3 }],
+  });
+  const missingDocs = Array.from({ length: 1000 }, (_, i) => ({
+    ...missing,
+    path: `docs/${i}.md`,
+  }));
+  const mixed = await synthesise([
+    ...missingDocs,
+    guide,
+    { ...missing, path: "docs/zzz.ts" },
+  ]);
+  expect(mixed.changes.map((row) => row.path)).not.toContain("docs/zzz.ts");
+  expect(mixed.profile).toBe("code");
+  expect(
+    (
+      await synthesise(docs, {
+        ...details,
+        files: { items: [], truncated: true },
+      })
+    ).profile,
+  ).toBe("code");
+  expect((await synthesise([])).profile).toBe("code");
+});
+
+it("does not publish an OK rating when only unscored findings or unavailable diffs were supplied", async () => {
+  const unscored = {
+    ...writer,
+    patch: "x".repeat(maxPullEvidenceBytes),
+    review: { ...writer.review, scores: fixtureScores(null) },
+  };
+  for (const changes of [
+    [unscored, missing],
+    [{ ...unscored, patch: "+small" }],
+    [missing],
+  ]) {
+    await expect(
+      synthesisePull(
+        details,
+        changes,
+        async () => ({ ...review, level: "ok", scores: fixtureScores(0) }),
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow("enough file evidence");
+  }
+});
+
+it("does not return an assessment cancelled during synthesis", async () => {
+  const controller = new AbortController();
+  await expect(
+    synthesisePull(
+      details,
+      [writer],
+      async () => {
+        controller.abort();
+        return review;
+      },
+      controller.signal,
+    ),
+  ).rejects.toThrow();
 });

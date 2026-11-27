@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { displayName } from "@workspace/core/contracts";
-import { watchEffect } from "vue";
+import { watch } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import { Button } from "@/components/ui/button";
 import logo from "../../../../images/logo-512.png";
@@ -11,18 +11,18 @@ import PullWorkspace from "./PullWorkspace.vue";
 const workspace = useWorkspace();
 const session = useSession();
 const router = useRouter();
-watchEffect(() => {
-  if (!workspace.repositories.length && session.status?.mode !== "signed-out")
-    void router.replace("/setup");
-});
+watch([() => workspace.repositories.length, () => session.status?.mode], ([count, mode], [previous]) => {
+  if (!count && mode && mode !== "signed-out")
+    void router.replace(previous ? { path: "/setup", query: { step: "repositories" } } : "/setup");
+}, { immediate: true });
 </script>
 
 <template>
-  <PullWorkspace v-if="workspace.repositories.length" />
-  <div v-else-if="session.status?.mode === 'signed-out'" class="welcome">
+  <div v-if="session.status?.mode === 'signed-out'" class="welcome">
     <img :src="logo" :alt="displayName">
     <Button as-child size="lg"
       ><RouterLink to="/setup">Setup</RouterLink></Button
     >
   </div>
+  <PullWorkspace v-else-if="workspace.repositories.length" />
 </template>

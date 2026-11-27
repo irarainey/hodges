@@ -1,9 +1,15 @@
-import type { ApiClient, PullReport } from "@workspace/core/contracts";
+import type {
+  ApiClient,
+  FileReport,
+  PullReport,
+} from "@workspace/core/contracts";
 import { expect, it, vi } from "vitest";
+import { fixtureScores } from "../../core/test/risk-fixture";
 import { createPullReviews } from "../src/review/pull-reviews";
 
 const report: PullReport = {
   level: "unrated",
+  scores: fixtureScores(null),
   summary: "Changed behaviour.",
   rationale: "Missing context.",
 };
@@ -23,13 +29,12 @@ it("shares one in-flight PR assessment between the queue and details", async () 
     "repo",
     "review-model",
     vi.fn(),
-    undefined,
     "short",
   );
   const pending = reviews.review(7);
   reviews.loadPage();
   await reviews.review(7);
-  expect(reviews.states.get(7)?.phase).toBe("running");
+  expect(reviews.states.get(7)?.phase).toBe("files");
   expect(api.summarisePull).toHaveBeenCalledExactlyOnceWith(
     "repo",
     7,
@@ -37,6 +42,8 @@ it("shares one in-flight PR assessment between the queue and details", async () 
     undefined,
     "review-model",
     "short",
+    undefined,
+    expect.any(Function),
   );
   finish(report);
   await pending;
@@ -47,29 +54,63 @@ it("shares one in-flight PR assessment between the queue and details", async () 
   });
 });
 
-it("waits for file reviews without taking a synthesis slot, and never publishes after cancellation", async () => {
-  let finish!: () => void;
-  const prepare = vi.fn(
-    () =>
-      new Promise<void>((resolve) => {
-        finish = resolve;
-      }),
-  );
-  const api = { summarisePull: vi.fn(async () => report) };
+it("tracks host file progress and ignores events arriving after cancellation", async () => {
+  let finish!: (value: PullReport) => void;
+  const api = {
+    summarisePull: vi.fn<ApiClient["summarisePull"]>(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    ),
+  };
   const generated = vi.fn();
-  const reviews = createPullReviews(api, "repo", undefined, generated, prepare);
+  const reviews = createPullReviews(api, "repo", undefined, generated);
   const pending = reviews.review(7);
   expect(reviews.states.get(7)?.phase).toBe("files");
-  expect(api.summarisePull).not.toHaveBeenCalled();
+  const progress = api.summarisePull.mock.calls[0][7];
+  if (!progress) throw new Error("Expected a progress listener");
+  progress({ kind: "files-listed", total: 4 });
+  progress({ kind: "file-start", path: "a.ts" });
+  expect(reviews.states.get(7)?.files?.has("a.ts")).toBe(true);
+  const count = () => reviews.states.get(7)?.fileCount;
+  expect(count()).toEqual({ checked: 0, total: 4 });
+  progress({ kind: "file-unavailable", path: "binary.png" });
+  const file: FileReport = {
+    level: report.level,
+    scores: report.scores,
+    summary: report.summary,
+    findings: [],
+  };
+  progress({
+    kind: "file-done",
+    file: { path: "cached.ts", fingerprint: "cached", report: file },
+  });
+  expect(count()).toEqual({ checked: 2, total: 4 });
+  progress({
+    kind: "file-error",
+    path: "failed.ts",
+    message: "Review failed.",
+  });
+  progress({
+    kind: "file-done",
+    file: { path: "a.ts", fingerprint: "new", report: file },
+  });
+  expect(count()).toEqual({ checked: 4, total: 4 });
+  progress({ kind: "synthesis" });
+  expect(reviews.states.get(7)?.phase).toBe("running");
+  expect(count()).toBeUndefined();
   reviews.cancel(7);
-  finish();
+  progress({ kind: "file-start", path: "late.ts" });
+  expect(reviews.states.get(7)?.files).toBeUndefined();
+  finish(report);
   await pending;
-  expect(api.summarisePull).not.toHaveBeenCalled();
+  expect(api.summarisePull).toHaveBeenCalledOnce();
   expect(generated).not.toHaveBeenCalled();
   const retry = reviews.review(7);
-  finish();
+  finish(report);
   await retry;
-  expect(api.summarisePull).toHaveBeenCalledOnce();
+  expect(api.summarisePull).toHaveBeenCalledTimes(2);
   expect(generated).toHaveBeenCalledWith(report, 7);
 });
 

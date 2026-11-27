@@ -1,0 +1,297 @@
+import type {
+  AnalysisEngine,
+  CachedFileReport,
+  Credentials,
+  PullAssessments,
+  ReviewLength,
+  ReviewOptions,
+  ReviewProgress,
+} from "./contracts";
+import { type FilePatch, readFileChange, snapshotChange } from "./file-change";
+import {
+  type PreparedPulls,
+  readPullSnapshot,
+  reviewPatchChars,
+} from "./pull-details";
+import { ReviewFormatError } from "./pull-report";
+import { type ChangeEvidence, synthesisePull } from "./pull-synthesis";
+import {
+  queueStamp,
+  RepositoryError,
+  type RepositoryGrant,
+} from "./repositories";
+import type { ReviewCache } from "./review-cache";
+import {
+  firstFileReady,
+  measureReview,
+  recordReviewMetric,
+} from "./review-metrics";
+import { SessionReviewSlots } from "./review-scheduler";
+import { overallRisk } from "./risk";
+
+interface ReviewExecution extends ReviewOptions {
+  slots?: SessionReviewSlots;
+  prepared?: PreparedPulls;
+  progress?: (event: ReviewProgress) => void | Promise<void>;
+  metrics?: (counts: Readonly<Record<string, number>>) => void;
+}
+
+interface ReviewRequest {
+  grant: RepositoryGrant;
+  credentials: Credentials;
+  number: number;
+  signal: AbortSignal;
+  selection?: unknown;
+  cache?: ReviewCache;
+  model?: string;
+  length?: ReviewLength;
+  execution?: ReviewExecution;
+}
+
+export function summariseSelection(
+  service: PullAssessments & Pick<AnalysisEngine, "withPullReview">,
+  {
+    grant,
+    credentials,
+    number,
+    signal,
+    selection,
+    cache,
+    model,
+    length,
+    execution = {},
+  }: ReviewRequest,
+) {
+  async function run(engine: PullAssessments) {
+    const slots = execution.slots ?? new SessionReviewSlots();
+    if (execution.concurrency !== undefined)
+      slots.setLimit(execution.concurrency);
+    const concurrency = slots.capacity;
+    async function assessFile(change: FilePatch) {
+      recordReviewMetric("fileAssessments");
+      const report = await engine.summariseFile(
+        credentials,
+        change,
+        signal,
+        model,
+        length,
+      );
+      return change.partial
+        ? { ...report, partialDiff: true as const }
+        : report;
+    }
+    if (selection === undefined) {
+      const prepared = execution.prepared?.take(
+        grant.url,
+        number,
+        execution.snapshot,
+      );
+      // An explicit review can start its private CLI while the host rechecks a
+      // recent ticket. Never queue a warmup or open a model session for it.
+      const [{ details, ctx, entries, resolveEntry }] = await Promise.all([
+        readPullSnapshot(
+          grant,
+          credentials,
+          number,
+          signal,
+          reviewPatchChars,
+          prepared,
+        ),
+        prepared && engine.prepareRuntime
+          ? slots.runIfAvailable(signal, engine.prepareRuntime)
+          : undefined,
+      ]);
+      signal.throwIfAborted();
+      const snapshot = cache?.beginPull(
+        grant.url,
+        number,
+        details,
+        model,
+        length,
+      );
+      const changes: ChangeEvidence[] = [];
+      const fileResults: (CachedFileReport | undefined)[] = [];
+      let next = 0;
+      let stopped = false;
+      let formatFailure: ReviewFormatError | undefined;
+      const progress = async (event: ReviewProgress) => {
+        signal.throwIfAborted();
+        await execution.progress?.({ ...event, revision: details.revision });
+      };
+      async function processEntry(index: number) {
+        const entry = resolveEntry
+          ? await resolveEntry(entries[index])
+          : entries[index];
+        const change = await snapshotChange(
+          { ctx, entry, revision: details.revision },
+          signal,
+        );
+        if (change.kind === "unavailable") {
+          changes[index] = { ...entry.file, unavailable: change.reason };
+          await progress({ kind: "file-unavailable", path: change.path });
+          return;
+        }
+        let file = snapshot?.reuseFile(change.path, change.fingerprint);
+        if (!file) {
+          const report = await slots.run(signal, async () => {
+            await progress({ kind: "file-start", path: change.path });
+            signal.throwIfAborted();
+            try {
+              return await assessFile(change);
+            } catch (error) {
+              if (!(error instanceof ReviewFormatError)) throw error;
+              return error;
+            }
+          });
+          signal.throwIfAborted();
+          if (report instanceof ReviewFormatError) {
+            formatFailure ??= report;
+            changes[index] = {
+              ...entry.file,
+              reviewFailed: true,
+              partial: change.partial,
+            };
+            await progress({
+              kind: "file-error",
+              path: change.path,
+              message: report.message,
+            });
+            return;
+          }
+          file = { path: change.path, fingerprint: change.fingerprint, report };
+          snapshot?.saveFile(file);
+        } else recordReviewMetric("fileCacheHits");
+        fileResults[index] = file;
+        firstFileReady();
+        await progress({ kind: "file-done", file });
+        changes[index] = {
+          ...entry.file,
+          patch: change.patch,
+          partial: change.partial,
+          review: file.report,
+        };
+      }
+      async function worker() {
+        while (!stopped && next < entries.length) {
+          signal.throwIfAborted();
+          const index = next++;
+          try {
+            await processEntry(index);
+          } catch (error) {
+            stopped = true;
+            if (!signal.aborted)
+              await progress({
+                kind: "file-error",
+                path: entries[index].file.path,
+                message:
+                  error instanceof RepositoryError ||
+                  error instanceof ReviewFormatError
+                    ? error.message
+                    : "Could not review this file.",
+              });
+            throw error;
+          }
+        }
+      }
+      await progress({ kind: "files-listed", total: entries.length });
+      const workers = await Promise.allSettled(
+        Array.from({ length: Math.min(concurrency, entries.length) }, worker),
+      );
+      signal.throwIfAborted();
+      for (const job of workers)
+        if (job.status === "rejected") throw job.reason;
+      if (
+        formatFailure &&
+        !changes.some(
+          (change) =>
+            "review" in change &&
+            overallRisk(change.review.scores) !== "unrated",
+        )
+      )
+        throw formatFailure;
+      await progress({ kind: "synthesis" });
+      const report = await synthesisePull(
+        details,
+        changes,
+        (evidence) =>
+          slots.run(signal, () => {
+            recordReviewMetric("finalAssessments");
+            return engine.summarisePull(
+              credentials,
+              evidence,
+              signal,
+              model,
+              length,
+            );
+          }),
+        signal,
+      );
+      signal.throwIfAborted();
+      if (details.queueStamp) {
+        const { data } = await ctx.read("");
+        const bodyKey = ctx.github ? "body" : "description";
+        if (
+          queueStamp(data, ctx.github) !== details.queueStamp ||
+          !data ||
+          typeof data !== "object" ||
+          (Reflect.get(data, bodyKey) ?? "") !== details.description
+        )
+          throw new RepositoryError(
+            "The PR changed while it was being reviewed. Refresh and review the new revision.",
+          );
+      }
+      signal.throwIfAborted();
+      snapshot?.savePull(report);
+      // Streaming callers already received every file report.
+      return {
+        ...report,
+        revision: details.revision,
+        ...(!execution.progress && {
+          fileReviews: fileResults.filter(
+            (file): file is CachedFileReport => !!file,
+          ),
+        }),
+      };
+    }
+    if (
+      !selection ||
+      typeof selection !== "object" ||
+      !("path" in selection) ||
+      !("fingerprint" in selection) ||
+      typeof selection.fingerprint !== "string" ||
+      !/^[0-9a-f]{64}$/.test(selection.fingerprint)
+    )
+      throw new RepositoryError("Invalid file review request.");
+    const change = await readFileChange(
+      grant,
+      credentials,
+      number,
+      selection.path,
+      signal,
+    );
+    if (change.kind !== "patch" || change.fingerprint !== selection.fingerprint)
+      throw new RepositoryError(
+        "The file diff has changed. Reopen the file, then select Review file.",
+      );
+    signal.throwIfAborted();
+    const save = cache?.fileWriter(
+      grant.url,
+      number,
+      change.revision,
+      model,
+      length,
+    );
+    const report = await slots.run(signal, () => assessFile(change));
+    signal.throwIfAborted();
+    save?.({ path: change.path, fingerprint: change.fingerprint, report });
+    firstFileReady();
+    return report;
+  }
+  return measureReview(
+    () =>
+      selection === undefined && service.withPullReview
+        ? service.withPullReview(credentials, signal, run)
+        : run(service),
+    execution.metrics,
+  );
+}

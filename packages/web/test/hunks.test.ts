@@ -8,10 +8,12 @@ it("keeps separate source ranges rather than comparing across omitted code", () 
     incomplete: false,
     hunks: [
       {
+        id: 0,
         before: { start: 15, count: 2, text: "line\nold\n" },
         after: { start: 17, count: 3, text: "line\nnew\nextra\n" },
       },
       {
+        id: 1,
         before: { start: 300, count: 1, text: "x\n" },
         after: { start: 309, count: 1, text: "y\n" },
       },
@@ -24,6 +26,7 @@ it("distinguishes an empty side, an added blank line, and an unterminated last l
     "@@ -0,0 +1,2 @@\n+\n+hello\n\\ No newline at end of file\n",
   );
   expect(added.hunks[0]).toEqual({
+    id: 0,
     before: { start: 0, count: 0, text: "" },
     after: { start: 1, count: 2, text: "\nhello" },
   });
@@ -31,6 +34,7 @@ it("distinguishes an empty side, an added blank line, and an unterminated last l
     "@@ -1 +0,0 @@\n-hello\n\\ No newline at end of file",
   );
   expect(removed.hunks[0]).toEqual({
+    id: 0,
     before: { start: 1, count: 1, text: "hello" },
     after: { start: 0, count: 0, text: "" },
   });

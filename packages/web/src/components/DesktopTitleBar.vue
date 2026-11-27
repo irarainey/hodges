@@ -4,6 +4,7 @@ import { ref } from "vue";
 
 const props = defineProps<{
   caption: string;
+  showMenus: boolean;
   controlWindow: (
     ...args: Parameters<DesktopBridge["controlWindow"]>
   ) => Promise<void>;
@@ -45,7 +46,7 @@ async function act(action: Parameters<DesktopBridge["controlWindow"]>[0]) {
       height="16"
       draggable="false"
     >
-    <nav aria-label="Application">
+    <nav v-if="showMenus" aria-label="Application">
       <button
         type="button"
         popovertarget="titlebar-file"

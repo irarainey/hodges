@@ -3,37 +3,26 @@ import {
   appName,
   displayName,
   githubDeviceUrl,
-  reviewConcurrency,
+  type RepositoryReply,
   validateCredentials,
 } from "@workspace/core/contracts";
 import { CopilotService } from "@workspace/core/copilot";
-import {
-  readFileChange,
-  summariseSelection,
-} from "@workspace/core/file-change";
 import {
   authStatus,
   GitHubLogin,
   GitHubLoginError,
   githubInstallationUrl,
 } from "@workspace/core/github-login";
-import { readPullDetails } from "@workspace/core/pull-details";
 import { ReviewFormatError } from "@workspace/core/pull-report";
 import {
   isPullRequestUrl,
-  parseRepository,
+  RepositoryAccessError,
   RepositoryError,
-  readPullPage,
-  validateGrant,
-  validatePage,
-  validatePullNumber,
-  validateReviewLength,
-  validateReviewModel,
 } from "@workspace/core/repositories";
-import { ReviewCache } from "@workspace/core/review-cache";
 import {
   app,
   BrowserWindow,
+  clipboard,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
   ipcMain,
@@ -43,7 +32,12 @@ import {
   shell,
 } from "electron";
 import { webAssets } from "./assets";
-import { channels, type RepositoryReply } from "./channels";
+import { channels } from "./channels";
+import {
+  type DesktopRequests,
+  type RegisterRepositoryHandler,
+  registerRepositoryHandlers,
+} from "./repository-handlers";
 import { Vault } from "./vault";
 import { loadWindowState, saveWindowState } from "./window-state";
 
@@ -54,13 +48,11 @@ protocol.registerSchemesAsPrivileged([
 ]);
 const page = `app://${appName}/index.html`;
 let window: BrowserWindow | null = null;
-type RequestHandle = { id: string; controller: AbortController };
-let connectionTest: RequestHandle | undefined;
-const activeReviews = new Map<string, AbortController>();
+const requests: DesktopRequests = { activeReviews: new Map() };
 
 function abortModelRequests() {
-  connectionTest?.controller.abort();
-  for (const controller of activeReviews.values()) controller.abort();
+  requests.connectionTest?.controller.abort();
+  for (const controller of requests.activeReviews.values()) controller.abort();
 }
 
 function trusted(event: IpcMainEvent | IpcMainInvokeEvent) {
@@ -77,16 +69,6 @@ function trusted(event: IpcMainEvent | IpcMainInvokeEvent) {
 
 function installApi() {
   let githubLogin: GitHubLogin | undefined;
-  let sourceLifetime = new AbortController();
-  let preview: RequestHandle | undefined;
-  let listingModels = false;
-  const reviews = new ReviewCache();
-  function resetAccess() {
-    reviews.clear();
-    sourceLifetime.abort();
-    sourceLifetime = new AbortController();
-    abortModelRequests();
-  }
   const vault = new Vault(join(app.getPath("userData"), "credentials.bin"));
   const service = new CopilotService({
     stateDirectory: join(app.getPath("userData"), "runtime"),
@@ -105,18 +87,25 @@ function installApi() {
     });
   }
   // Return expected access denials as UI feedback, not IPC failures.
-  function handleRepository<T>(
-    channel: string,
-    errorMessage: string,
-    fn: (input: unknown) => Promise<T>,
-  ) {
+  const handleRepository: RegisterRepositoryHandler = (
+    channel,
+    errorMessage,
+    fn,
+  ) => {
     handle(
       channel,
       errorMessage,
-      async (_, input): Promise<RepositoryReply<T>> => {
+      async (event, input): Promise<RepositoryReply<unknown>> => {
         try {
-          return { value: await fn(input) };
+          return {
+            value: await fn(input, (id, progress) => {
+              if (trusted(event))
+                event.senderFrame?.send(channels.progress, id, progress);
+            }),
+          };
         } catch (error) {
+          if (error instanceof RepositoryAccessError)
+            return { error: error.message, reconnect: true };
           if (
             error instanceof RepositoryError ||
             error instanceof ReviewFormatError
@@ -126,6 +115,16 @@ function installApi() {
         }
       },
     );
+  };
+  const resetRepositoryAccess = registerRepositoryHandlers(
+    handleRepository,
+    vault,
+    service,
+    requests,
+  );
+  function resetAccess() {
+    resetRepositoryAccess();
+    abortModelRequests();
   }
   handle(
     channels.windowControl,
@@ -151,203 +150,19 @@ function installApi() {
     "Cannot read the OS-backed credential store",
     async () => authStatus(await vault.read()),
   );
-  handleRepository(
-    channels.listReviewModels,
-    "Could not load review models. Check your connection and try again.",
-    async () => {
-      if (listingModels)
-        throw new RepositoryError(
-          "Already loading review models. Try again shortly.",
-        );
-      listingModels = true;
-      try {
-        const signal = AbortSignal.any([
-          sourceLifetime.signal,
-          AbortSignal.timeout(30_000),
-        ]);
-        const credentials = await vault.read();
-        if (!credentials)
-          throw new RepositoryError("Sign in to list review models.");
-        const models = await service.listReviewModels(credentials, signal);
-        signal.throwIfAborted();
-        return models;
-      } finally {
-        listingModels = false;
-      }
-    },
-  );
-  handleRepository(
-    channels.connectRepository,
-    "Unable to save repository access",
-    async (input) => {
-      const signal = sourceLifetime.signal;
-      const grant = validateGrant(input);
-      const credentials = await vault.read();
-      if (!credentials) throw new RepositoryError("Sign in first.");
-      await readPullPage(grant, credentials, 1, signal);
-      signal.throwIfAborted();
-      await vault.saveRepository(grant);
-      return grant.url;
-    },
-  );
-  handleRepository(
-    channels.removeRepository,
-    "Unable to remove saved repository access",
-    async (input) => vault.removeRepository(parseRepository(input).url),
-  );
-  async function savedRepository(input: unknown) {
-    const signal = sourceLifetime.signal;
-    if (!input || typeof input !== "object" || !("url" in input))
-      throw new RepositoryError("Invalid repository request.");
-    const { url } = parseRepository(input.url);
-    const profile = await vault.profile();
-    const grant = profile?.repositories.find((item) => item.url === url);
-    if (!profile || !grant)
-      throw new RepositoryError("Reconnect this repository in Setup.");
-    signal.throwIfAborted();
-    return { grant, credentials: profile.credentials, signal };
-  }
-  handleRepository(
-    channels.listPullRequests,
-    "Unable to load pull requests",
-    async (input) => {
-      if (!input || typeof input !== "object" || !("page" in input))
-        throw new RepositoryError("Invalid repository request.");
-      const page = validatePage(input.page);
-      const length = validateReviewLength(
-        "length" in input ? input.length : undefined,
-      );
-      const model = validateReviewModel(
-        "model" in input ? input.model : undefined,
-      );
-      const { grant, credentials, signal } = await savedRepository(input);
-      const result = await readPullPage(
-        grant,
-        credentials,
-        page,
-        signal,
-        (number, stamp) =>
-          reviews.rating(grant.url, number, stamp, model, length),
-      );
-      signal.throwIfAborted();
-      return result;
-    },
-  );
-  handleRepository(
-    channels.getPullDetails,
-    "Unable to load pull request details",
-    async (input) => {
-      if (!input || typeof input !== "object" || !("number" in input))
-        throw new RepositoryError("Invalid pull request number.");
-      const number = validatePullNumber(input.number);
-      const length = validateReviewLength(
-        "length" in input ? input.length : undefined,
-      );
-      const model = validateReviewModel(
-        "model" in input ? input.model : undefined,
-      );
-      const { grant, credentials, signal } = await savedRepository(input);
-      const result = await readPullDetails(grant, credentials, number, signal);
-      signal.throwIfAborted();
-      return reviews.restore(grant.url, number, result, model, length);
-    },
-  );
-  handleRepository(
-    channels.getFileChange,
-    "Could not load this file diff.",
-    async (input) => {
-      if (
-        !input ||
-        typeof input !== "object" ||
-        !("path" in input) ||
-        !("number" in input) ||
-        !("id" in input) ||
-        typeof input.id !== "string" ||
-        !/^[a-f0-9-]{36}$/.test(input.id)
-      )
-        throw new RepositoryError("Invalid file diff request.");
-      const number = validatePullNumber(input.number);
-      preview?.controller.abort();
-      const controller = new AbortController();
-      preview = { id: input.id, controller };
-      try {
-        const {
-          grant,
-          credentials,
-          signal: lifetime,
-        } = await savedRepository(input);
-        const signal = AbortSignal.any([lifetime, controller.signal]);
-        const result = await readFileChange(
-          grant,
-          credentials,
-          number,
-          input.path,
-          signal,
-        );
-        signal.throwIfAborted();
-        return result;
-      } finally {
-        if (preview?.controller === controller) preview = undefined;
-      }
-    },
-  );
-  handleRepository(
-    channels.summarisePull,
-    "Could not generate a summary and rating. Retry or check your model connection.",
-    async (input) => {
-      if (
-        !input ||
-        typeof input !== "object" ||
-        !("number" in input) ||
-        !("id" in input) ||
-        typeof input.id !== "string" ||
-        !/^[a-f0-9-]{36}$/.test(input.id)
-      )
-        throw new RepositoryError("Invalid summary request.");
-      if (
-        connectionTest ||
-        activeReviews.size >= reviewConcurrency ||
-        activeReviews.has(input.id)
-      )
-        throw new RepositoryError(
-          "The review cannot start while the model is busy. Try again shortly.",
-        );
-      const number = validatePullNumber(input.number);
-      const controller = new AbortController();
-      activeReviews.set(input.id, controller);
-      try {
-        const {
-          grant,
-          credentials,
-          signal: lifetime,
-        } = await savedRepository(input);
-        const signal = AbortSignal.any([
-          lifetime,
-          controller.signal,
-          AbortSignal.timeout("file" in input ? 90_000 : 30 * 60_000),
-        ]);
-        const report = await summariseSelection(
-          service,
-          grant,
-          credentials,
-          number,
-          signal,
-          "file" in input ? input.file : undefined,
-          reviews,
-          validateReviewModel("model" in input ? input.model : undefined),
-          validateReviewLength("length" in input ? input.length : undefined),
-        );
-        signal.throwIfAborted();
-        return report;
-      } finally {
-        activeReviews.delete(input.id);
-      }
-    },
-  );
   handle(channels.startGitHub, "Could not start GitHub sign-in", async () => {
     githubLogin = await GitHubLogin.start();
     return githubLogin.challenge;
   });
+  handle(
+    channels.copyGitHubUserCode,
+    "Could not copy the sign-in code",
+    async (_, displayedCode) => {
+      if (!githubLogin)
+        throw new GitHubLoginError("No GitHub sign-in in progress.");
+      clipboard.writeText(githubLogin.userCodeForCopy(displayedCode));
+    },
+  );
   handle(channels.checkGitHub, "Could not finish GitHub sign-in", async () => {
     const login = githubLogin;
     if (!login) throw new GitHubLoginError("No GitHub sign-in in progress.");
@@ -380,14 +195,14 @@ function installApi() {
     "Connection test did not complete",
     async (event, id) => {
       if (
-        connectionTest ||
-        activeReviews.size ||
+        requests.connectionTest ||
+        requests.activeReviews.size ||
         typeof id !== "string" ||
         !/^[a-f0-9-]{36}$/.test(id)
       )
         throw new Error("Invalid or busy");
       const controller = new AbortController();
-      connectionTest = { id, controller };
+      requests.connectionTest = { id, controller };
       try {
         const credentials = await vault.read();
         if (!credentials) throw new Error("Not signed in");
@@ -403,16 +218,17 @@ function installApi() {
         );
         controller.signal.throwIfAborted();
       } finally {
-        connectionTest = undefined;
+        requests.connectionTest = undefined;
       }
     },
   );
   ipcMain.on(channels.cancel, (event, id: unknown) => {
     if (!trusted(event)) return;
     if (typeof id !== "string") return;
-    activeReviews.get(id)?.abort();
-    if (connectionTest?.id === id) connectionTest.controller.abort();
-    if (preview && preview.id === id) preview.controller.abort();
+    requests.activeReviews.get(id)?.abort();
+    if (requests.connectionTest?.id === id)
+      requests.connectionTest.controller.abort();
+    if (requests.preview?.id === id) requests.preview.controller.abort();
   });
 }
 

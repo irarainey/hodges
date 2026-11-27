@@ -1,20 +1,21 @@
 import type {
   DesktopBridge,
+  RepositoryReply,
   ReviewedPullDetails,
   ReviewModel,
+  ReviewProgress,
   ReviewResult,
 } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
-import type { PullPage } from "@workspace/core/repositories";
 import { contextBridge, ipcRenderer } from "electron";
-import { channels, type RepositoryReply } from "./channels";
+import { channels } from "./channels";
 
 async function repositoryRequest<T>(
   channel:
     | typeof channels.listReviewModels
+    | typeof channels.reviewConcurrency
     | typeof channels.connectRepository
     | typeof channels.removeRepository
-    | typeof channels.listPullRequests
     | typeof channels.getPullDetails
     | typeof channels.getFileChange
     | typeof channels.summarisePull,
@@ -47,6 +48,8 @@ async function cancellable<T>(
 }
 
 const bridge: DesktopBridge = {
+  setReviewConcurrency: (value) =>
+    repositoryRequest<void>(channels.reviewConcurrency, value),
   listReviewModels: () =>
     repositoryRequest<ReviewModel[]>(channels.listReviewModels, undefined),
   connectRepository: (input) =>
@@ -54,7 +57,7 @@ const bridge: DesktopBridge = {
   removeRepository: (url) =>
     repositoryRequest<void>(channels.removeRepository, url),
   listPullRequests: (url, page, model, length) =>
-    repositoryRequest<PullPage>(channels.listPullRequests, {
+    ipcRenderer.invoke(channels.listPullRequests, {
       url,
       page,
       model,
@@ -62,6 +65,13 @@ const bridge: DesktopBridge = {
     }),
   getPullDetails: (url, number, model, length) =>
     repositoryRequest<ReviewedPullDetails>(channels.getPullDetails, {
+      url,
+      number,
+      model,
+      length,
+    }),
+  getOpenPull: (url, number, model, length) =>
+    ipcRenderer.invoke(channels.getOpenPull, {
       url,
       number,
       model,
@@ -76,21 +86,43 @@ const bridge: DesktopBridge = {
         id,
       }),
     ),
-  summarisePull: (url, number, register, file, model, length) =>
-    cancellable(register, (id) =>
-      repositoryRequest<ReviewResult>(channels.summarisePull, {
-        url,
-        number,
-        id,
-        ...(file && { file }),
-        ...(model !== undefined && { model }),
-        length,
-      }),
-    ),
+  summarisePull: (
+    url,
+    number,
+    register,
+    file,
+    model,
+    length,
+    options,
+    onProgress,
+  ) =>
+    cancellable(register, async (id) => {
+      const receive = (_: unknown, request: unknown, event: ReviewProgress) => {
+        if (request === id) onProgress?.(event);
+      };
+      if (onProgress) ipcRenderer.on(channels.progress, receive);
+      try {
+        return await repositoryRequest<ReviewResult>(channels.summarisePull, {
+          url,
+          number,
+          id,
+          ...(file && { file }),
+          ...(model !== undefined && { model }),
+          length,
+          concurrency: options?.concurrency,
+          snapshot: options?.snapshot,
+          ...(onProgress && { stream: true }),
+        });
+      } finally {
+        if (onProgress) ipcRenderer.removeListener(channels.progress, receive);
+      }
+    }),
   controlWindow: (action) => ipcRenderer.invoke(channels.windowControl, action),
   status: () => ipcRenderer.invoke(channels.status),
   signIn: (credentials) => ipcRenderer.invoke(channels.signIn, credentials),
   startGitHubSignIn: () => ipcRenderer.invoke(channels.startGitHub),
+  copyGitHubUserCode: (displayedCode) =>
+    ipcRenderer.invoke(channels.copyGitHubUserCode, displayedCode),
   checkGitHubSignIn: () => ipcRenderer.invoke(channels.checkGitHub),
   signOut: () => ipcRenderer.invoke(channels.signOut),
   async testConnection(onText, registerCancel) {

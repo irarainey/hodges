@@ -1,0 +1,344 @@
+import {
+  type AnalysisEngine,
+  type ReviewProgress,
+  reviewConcurrency,
+} from "@workspace/core/contracts";
+import { readFileChange } from "@workspace/core/file-change";
+import {
+  PreparedPulls,
+  RepositoryLifetimes,
+  readOpenPull,
+} from "@workspace/core/pull-details";
+import {
+  parseRepository,
+  RepositoryAccessError,
+  RepositoryError,
+  readPullPage,
+  validateGrant,
+  validatePage,
+  validatePullNumber,
+  validateReviewLength,
+  validateReviewModel,
+} from "@workspace/core/repositories";
+import { ReviewCache } from "@workspace/core/review-cache";
+import {
+  hostModelSlots,
+  SessionReviewSlots,
+  validatedConcurrency,
+} from "@workspace/core/review-scheduler";
+import { summariseSelection } from "@workspace/core/review-selection";
+import { channels } from "./channels";
+import type { Vault } from "./vault";
+
+type RequestHandle = { id: string; controller: AbortController };
+export interface DesktopRequests {
+  connectionTest?: RequestHandle;
+  activeReviews: Map<string, AbortController>;
+  preview?: RequestHandle;
+}
+
+export type RegisterRepositoryHandler = (
+  channel: string,
+  errorMessage: string,
+  fn: (
+    input: unknown,
+    sendProgress: (id: string, progress: ReviewProgress) => void,
+  ) => Promise<unknown>,
+) => void;
+
+export function registerRepositoryHandlers(
+  handleRepository: RegisterRepositoryHandler,
+  vault: Pick<
+    Vault,
+    "read" | "profile" | "saveRepository" | "removeRepository"
+  >,
+  engine: Pick<
+    AnalysisEngine,
+    "listReviewModels" | "summariseFile" | "summarisePull"
+  >,
+  requests: DesktopRequests,
+) {
+  let sourceLifetime = new AbortController();
+  let listingModels = false;
+  const reviews = new ReviewCache();
+  const slots = new SessionReviewSlots();
+  const prepared = new PreparedPulls();
+  const sources = new RepositoryLifetimes();
+
+  handleRepository(
+    channels.reviewConcurrency,
+    "Could not update review concurrency.",
+    async (value) => slots.setLimit(validatedConcurrency(value)),
+  );
+  handleRepository(
+    channels.listReviewModels,
+    "Could not load review models. Check your connection and try again.",
+    async () => {
+      if (listingModels)
+        throw new RepositoryError(
+          "Already loading review models. Try again shortly.",
+        );
+      listingModels = true;
+      try {
+        const signal = AbortSignal.any([
+          sourceLifetime.signal,
+          AbortSignal.timeout(30_000),
+        ]);
+        const credentials = await vault.read();
+        if (!credentials)
+          throw new RepositoryError("Sign in to list review models.");
+        const models = await hostModelSlots.run(signal, () =>
+          engine.listReviewModels(credentials, signal),
+        );
+        signal.throwIfAborted();
+        return models;
+      } finally {
+        listingModels = false;
+      }
+    },
+  );
+  handleRepository(
+    channels.connectRepository,
+    "Unable to save repository access",
+    async (input) => {
+      const signal = sourceLifetime.signal;
+      const grant = validateGrant(input);
+      const credentials = await vault.read();
+      if (!credentials) throw new RepositoryError("Sign in first.");
+      await readPullPage(grant, credentials, 1, signal);
+      signal.throwIfAborted();
+      await vault.saveRepository(grant);
+      sources.revoke(grant.url);
+      reviews.forget(grant.url);
+      prepared.clear();
+      return grant.url;
+    },
+  );
+  handleRepository(
+    channels.removeRepository,
+    "Unable to remove saved repository access",
+    async (input) => {
+      const { url } = parseRepository(input);
+      await vault.removeRepository(url);
+      sources.revoke(url);
+      reviews.forget(url);
+      prepared.clear();
+    },
+  );
+  async function savedRepository(input: unknown) {
+    if (!input || typeof input !== "object" || !("url" in input))
+      throw new RepositoryError("Invalid repository request.");
+    const { url } = parseRepository(input.url);
+    const signal = sources.signal(url, sourceLifetime.signal);
+    const profile = await vault.profile();
+    const grant = profile?.repositories.find((item) => item.url === url);
+    signal.throwIfAborted();
+    if (!profile || !grant) {
+      sources.revoke(url);
+      throw new RepositoryAccessError("Reconnect this repository in Setup.");
+    }
+    return { grant, credentials: profile.credentials, signal };
+  }
+  handleRepository(
+    channels.listPullRequests,
+    "Unable to load pull requests",
+    async (input) => {
+      if (!input || typeof input !== "object" || !("page" in input))
+        throw new RepositoryError("Invalid repository request.");
+      const page = validatePage(input.page);
+      const length = validateReviewLength(
+        "length" in input ? input.length : undefined,
+      );
+      const model = validateReviewModel(
+        "model" in input ? input.model : undefined,
+      );
+      const { grant, credentials, signal } = await savedRepository(input);
+      const result = await readPullPage(
+        grant,
+        credentials,
+        page,
+        signal,
+        (number, stamp) =>
+          reviews.rating(grant.url, number, stamp, model, length),
+      );
+      signal.throwIfAborted();
+      return result;
+    },
+  );
+  handleRepository(
+    channels.getOpenPull,
+    "Unable to refresh pull request",
+    async (input) => {
+      if (!input || typeof input !== "object" || !("number" in input))
+        throw new RepositoryError("Invalid pull request number.");
+      const number = validatePullNumber(input.number);
+      const model = validateReviewModel(
+        "model" in input ? input.model : undefined,
+      );
+      const length = validateReviewLength(
+        "length" in input ? input.length : undefined,
+      );
+      const { grant, credentials, signal } = await savedRepository(input);
+      const result = await readOpenPull(
+        grant,
+        credentials,
+        number,
+        signal,
+        (number, stamp) =>
+          reviews.rating(grant.url, number, stamp, model, length),
+      );
+      signal.throwIfAborted();
+      return result;
+    },
+  );
+  handleRepository(
+    channels.getPullDetails,
+    "Unable to load pull request details",
+    async (input) => {
+      if (!input || typeof input !== "object" || !("number" in input))
+        throw new RepositoryError("Invalid pull request number.");
+      const number = validatePullNumber(input.number);
+      const length = validateReviewLength(
+        "length" in input ? input.length : undefined,
+      );
+      const model = validateReviewModel(
+        "model" in input ? input.model : undefined,
+      );
+      const { grant, credentials, signal } = await savedRepository(input);
+      const { details, snapshot } = await prepared.open(
+        grant,
+        credentials,
+        number,
+        signal,
+      );
+      signal.throwIfAborted();
+      return {
+        ...reviews.restore(grant.url, number, details, model, length),
+        snapshot,
+      };
+    },
+  );
+  handleRepository(
+    channels.getFileChange,
+    "Could not load this file diff.",
+    async (input) => {
+      if (
+        !input ||
+        typeof input !== "object" ||
+        !("path" in input) ||
+        !("number" in input) ||
+        !("id" in input) ||
+        typeof input.id !== "string" ||
+        !/^[a-f0-9-]{36}$/.test(input.id)
+      )
+        throw new RepositoryError("Invalid file diff request.");
+      const number = validatePullNumber(input.number);
+      requests.preview?.controller.abort();
+      const controller = new AbortController();
+      requests.preview = { id: input.id, controller };
+      try {
+        const {
+          grant,
+          credentials,
+          signal: lifetime,
+        } = await savedRepository(input);
+        const signal = AbortSignal.any([lifetime, controller.signal]);
+        const result = await readFileChange(
+          grant,
+          credentials,
+          number,
+          input.path,
+          signal,
+        );
+        signal.throwIfAborted();
+        return result;
+      } finally {
+        if (requests.preview?.controller === controller)
+          requests.preview = undefined;
+      }
+    },
+  );
+  handleRepository(
+    channels.summarisePull,
+    "Could not generate the review. Retry or check your account connection.",
+    async (input, sendProgress) => {
+      if (
+        !input ||
+        typeof input !== "object" ||
+        !("number" in input) ||
+        !("id" in input) ||
+        typeof input.id !== "string" ||
+        !/^[a-f0-9-]{36}$/.test(input.id)
+      )
+        throw new RepositoryError("Invalid review request.");
+      const id = input.id;
+      if (
+        requests.connectionTest ||
+        requests.activeReviews.size >= reviewConcurrency ||
+        requests.activeReviews.has(id)
+      )
+        throw new RepositoryError(
+          "The review cannot start while the model is busy. Try again shortly.",
+        );
+      const number = validatePullNumber(input.number);
+      const controller = new AbortController();
+      requests.activeReviews.set(id, controller);
+      try {
+        const {
+          grant,
+          credentials,
+          signal: lifetime,
+        } = await savedRepository(input);
+        const signal = AbortSignal.any([
+          lifetime,
+          controller.signal,
+          AbortSignal.timeout("file" in input ? 90_000 : 30 * 60_000),
+        ]);
+        const report = await summariseSelection(engine, {
+          grant,
+          credentials,
+          number,
+          signal,
+          selection: "file" in input ? input.file : undefined,
+          cache: reviews,
+          model: validateReviewModel(
+            "model" in input ? input.model : undefined,
+          ),
+          length: validateReviewLength(
+            "length" in input ? input.length : undefined,
+          ),
+          execution: {
+            concurrency:
+              "concurrency" in input && input.concurrency !== undefined
+                ? validatedConcurrency(input.concurrency)
+                : undefined,
+            slots,
+            prepared,
+            snapshot:
+              "snapshot" in input && typeof input.snapshot === "string"
+                ? input.snapshot
+                : undefined,
+            progress:
+              "stream" in input && input.stream === true
+                ? (progress) => {
+                    if (!signal.aborted) sendProgress(id, progress);
+                  }
+                : undefined,
+          },
+        });
+        signal.throwIfAborted();
+        return report;
+      } finally {
+        requests.activeReviews.delete(id);
+      }
+    },
+  );
+
+  return function resetRepositoryAccess() {
+    reviews.clear();
+    prepared.clear();
+    sources.clear();
+    sourceLifetime.abort();
+    sourceLifetime = new AbortController();
+  };
+}

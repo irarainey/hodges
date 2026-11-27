@@ -4,6 +4,7 @@ import { createApp } from "vue";
 import { HttpApiClient } from "../src/api/http";
 import { apiKey } from "../src/api/injection";
 import { usePreferences } from "../src/stores/preferences";
+import { useSession } from "../src/stores/session";
 
 function launch() {
   const pinia = createPinia();
@@ -12,6 +13,41 @@ function launch() {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("shares discovery between model pickers and ignores a list from a disconnected account", async () => {
+  vi.stubGlobal("localStorage", { getItem: () => null });
+  const api = new HttpApiClient();
+  const options = [{ id: "new-model", name: "Current account model" }];
+  let finishOld!: (value: typeof options) => void;
+  const list = vi
+    .spyOn(api, "listReviewModels")
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishOld = resolve;
+      }),
+    )
+    .mockRejectedValueOnce(new Error("Catalog unavailable"))
+    .mockResolvedValue(options);
+  const pinia = createPinia();
+  createApp({}).provide(apiKey, api).use(pinia);
+  const session = useSession(pinia);
+  const prefs = usePreferences(pinia);
+  session.status = { mode: "github", login: "first" };
+  const first = prefs.loadModels();
+  await prefs.loadModels();
+  expect(list).toHaveBeenCalledTimes(1);
+  session.status = { mode: "signed-out" };
+  session.status = { mode: "github", login: "next" };
+  await prefs.loadModels();
+  expect(prefs.modelsError).toBe("Catalog unavailable");
+  await prefs.loadModels(true);
+  finishOld([{ id: "old", name: "Previous account only" }]);
+  await first;
+  await prefs.loadModels();
+  expect(list).toHaveBeenCalledTimes(3);
+  expect(prefs.models).toEqual(options);
+  expect(prefs.modelsError).toBe("");
+});
 
 it("defaults to Medium, remembers a saved length across launches and reports unusable storage", () => {
   const values = new Map<string, string>();

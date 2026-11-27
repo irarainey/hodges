@@ -1,2 +1,8 @@
-Explain this file using only its displayed diff. In summary, lead with what was true before and what is true now, and who or what would notice. For a rename, documentation edit or refactor with no visible behaviour change, describe what moved or changed without inventing a runtime effect.
-In rationale, anchor the most useful review point to a visible identifier, path or changed branch. Connect the triggering condition to its observable consequence, then give one specific check and what the reviewer should expect to see. Keep routine checks proportionate. Don't infer how unseen callers behave or claim that tests are absent because none are shown.
+Summarise what changed for a reader or caller in one short sentence. For a new file, explain what the file adds as a whole, using only the visible portion if partial. For a removal, say what is no longer there. Do not infer unseen callers, missing tests or a runtime change from a prose edit.
+
+Return only JSON:
+{"summary":"What this change does.","scores":0,"findings":[]}
+
+Use scores:0 only if every area was assessed and none has added risk. Otherwise use all keys in {{scores}}. For each area use 0 for OK; {"score":1,"reason":"Specific consequence."} for scores 1, 2 or null (name the missing fact for null); or the number 3 or 4 for a serious finding. Don't repeat its comment as a reason: the host uses it in both places.
+
+For each area scored 3 or 4, return a finding at the cause. Keep at most the three most serious distinct issues, not one per area or symptom. Each is {"area":"scorecard key","kind":"failure","line":"+15","comment":"Who or what breaks, and when."}. Allowed kinds: {{findingKinds}}. Use at most {{reasonChars}} characters. Copy the signed label from a changed line: "+15" is added line 15; "-18:19" means removed lines 18 through 19. Use at most 12 consecutive changed lines on one side of one hunk. If the visible file doesn't establish a serious consequence at a changed line, don't claim one. Never invent a finding, line or workaround. Empty findings are normal.

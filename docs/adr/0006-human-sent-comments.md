@@ -1,9 +1,11 @@
 # 0006 — Only a human can send an edited review comment
 
-**Decision.** Analysis produces a [draft](../../packages/core/src/pull-requests.ts), not a PR operation. Use the [draft-volume policy](../../DECISIONS.md). A draft targets a PR and a location in a specific diff, not a conversation thread. Neither provider offers approval, merge, vote or reply operations.
+**Status.** This decision sets the rules for a planned feature. The workspace currently explains and rates changes; it does not produce comment drafts or send them to either provider.
+
+**Decision.** A [draft](../../packages/core/src/pull-requests.ts) suggests what to check on a specific line and why. Show the rationale, confidence and whether the point is blocking or something to consider. Use `RiskAssessment` to limit suggestions: a few well-supported drafts for risky changes, none by default for low-risk changes. Only a new inline comment is in scope. Never approve, merge, vote or reply to an existing thread, including bot or agent comments.
 
 **Human boundary.** The [editor](../../packages/web/src/components/CommentDraftEditor.vue) requires a read acknowledgement, changed text and an explicit Send. Confirmation covers that target and final text only. It is not a reusable posting permission.
 
 **Permission boundary.** The [review session](../../packages/core/src/review-session.ts) requests a reader when opening a PR. Only Send may request a comment-capable provider. Reuse the grant within that user's PR session, never the confirmation. Denial must not fall back to broader credentials. Copilot device sign-in is separate from source-control authorization.
 
-**Integration limit.** The [live PR queue](../../packages/core/src/repositories.ts) reads repository metadata and open PRs. It does not fetch diffs or post comments. A future posting endpoint must validate the session, target, edited body and one-time send at its HTTP/IPC boundary; a TypeScript brand on incoming JSON is not proof of consent.
+**Integration limit.** The live workspace has no comment endpoint. Any future posting endpoint must validate the session, target, edited body and one-time send at its HTTP/IPC boundary; a TypeScript brand on incoming JSON is not proof of consent.

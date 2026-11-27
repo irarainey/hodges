@@ -1,0 +1,243 @@
+import type {
+  PullReviewResult,
+  ReviewedPullDetails,
+  ReviewProgress,
+} from "@workspace/core/contracts";
+import type { PullSummary } from "@workspace/core/repositories";
+import { computed, onScopeDispose, ref, shallowRef, toRef, watch } from "vue";
+import { useApiClient } from "../api/injection";
+import { usePreferences } from "../stores/preferences";
+import { useSession } from "../stores/session";
+import { useWorkspace } from "../stores/workspace";
+import { createFileReviews } from "./file-reviews";
+import { createPullQueue } from "./pull-queue";
+import { createPullReviews } from "./pull-reviews";
+
+export function usePullWorkspace() {
+  const api = useApiClient();
+  const workspace = useWorkspace();
+  const session = useSession();
+  const preferences = usePreferences();
+  const repository = ref(workspace.repositories[0]);
+  const selected = toRef(workspace, "selectedPull");
+  const details = shallowRef<ReviewedPullDetails>();
+  const detailError = ref("");
+  const pullQueue = shallowRef<ReturnType<typeof createPullQueue>>();
+  const pullReviews = shallowRef<ReturnType<typeof createPullReviews>>();
+  const fileReviews = shallowRef<ReturnType<typeof createFileReviews>>();
+  let detailVersion = 0;
+  let cancelAuto: (() => void) | undefined;
+
+  function clearDetails() {
+    ++detailVersion;
+    cancelAuto?.();
+    cancelAuto = undefined;
+    fileReviews.value?.dispose();
+    fileReviews.value = undefined;
+    details.value = undefined;
+    detailError.value = "";
+  }
+
+  function close() {
+    clearDetails();
+    selected.value = undefined;
+  }
+  onScopeDispose(close);
+
+  function maybeAutoReview() {
+    const number = selected.value?.number;
+    const reviews = pullReviews.value;
+    if (
+      !preferences.autoSummarise ||
+      !details.value ||
+      !reviews ||
+      number === undefined
+    )
+      return;
+    const state = reviews.states.get(number);
+    if (state?.report || state?.phase) return;
+    const request = new AbortController();
+    cancelAuto = () => reviews.cancel(number, request);
+    void reviews.review(number, request);
+  }
+
+  async function load(pr: PullSummary, intent: "open" | "refresh") {
+    clearDetails();
+    selected.value = pr;
+    const version = detailVersion;
+    const reviews = pullReviews.value;
+    if (!reviews) return;
+    const url = repository.value;
+    const { number } = pr;
+    const { reviewModel: model, reviewLength: length } = preferences;
+    const previous = reviews.states.get(number)?.report;
+    try {
+      const data = await api.getPullDetails(url, number, model, length);
+      if (version !== detailVersion) return;
+      details.value = data;
+      // A manual review can finish while the cached details are in flight.
+      if (reviews.states.get(number)?.report === previous) {
+        const report = data.cached?.pull;
+        reviews.update(number, { report, level: report?.level });
+      }
+      const cachedModel =
+        data.cached?.pull?.model ?? data.cached?.files[0]?.report.model;
+      if (cachedModel) session.reviewModel = cachedModel;
+      if (data.files.items.length) {
+        const files = createFileReviews(
+          api,
+          url,
+          number,
+          data.cached?.files ?? [],
+          (report) => {
+            session.reviewModel = report.model;
+            const state = reviews.states.get(number);
+            if (state?.report || state?.level) {
+              reviews.update(number, { report: undefined, level: undefined });
+              if (!state.phase) maybeAutoReview();
+            }
+          },
+          model,
+          length,
+          () => ({ concurrency: preferences.concurrentReviews }),
+        );
+        fileReviews.value = files;
+        for (const event of reviews.states.get(number)?.files?.values() ?? [])
+          progressed(number, event);
+      }
+      if (intent === "open") maybeAutoReview();
+    } catch (cause) {
+      if (version === detailVersion) {
+        detailError.value =
+          cause instanceof Error
+            ? cause.message
+            : "Could not load pull request details.";
+      }
+    }
+  }
+
+  function generated(result: PullReviewResult, number: number) {
+    session.reviewModel = result.model;
+    if (
+      selected.value?.number !== number ||
+      details.value?.revision !== result.revision
+    )
+      return;
+    for (const file of result.fileReviews ?? [])
+      fileReviews.value?.completed.set(file.path, file);
+  }
+
+  function progressed(number: number, event: ReviewProgress) {
+    const files = fileReviews.value;
+    if (
+      !files ||
+      selected.value?.number !== number ||
+      details.value?.revision !== event.revision
+    )
+      return;
+    if (event.kind === "file-done") {
+      files.completed.set(event.file.path, event.file);
+      files.states.delete(event.file.path);
+    } else if ("path" in event) {
+      files.clearFindings(event.path);
+      if (event.kind === "file-error")
+        files.states.set(event.path, { kind: "error", message: event.message });
+      else if (event.kind === "file-unavailable")
+        files.states.set(event.path, { kind: "unavailable" });
+    }
+  }
+
+  watch(
+    () => workspace.repositories,
+    (urls) => {
+      if (urls.length && !urls.includes(repository.value))
+        repository.value = urls[0];
+    },
+  );
+  const account = computed(() =>
+    JSON.stringify([
+      session.status?.mode,
+      session.status?.login,
+      session.status?.provider,
+      session.status?.model,
+    ]),
+  );
+  watch(
+    [
+      repository,
+      account,
+      () => preferences.reviewModel,
+      () => preferences.reviewLength,
+    ],
+    ([url, identity, model, length], [oldUrl, oldIdentity], onCleanup) => {
+      if (url !== oldUrl || identity !== oldIdentity) close();
+      if (!session.status || session.status.mode === "signed-out") return;
+      const reviews = createPullReviews(
+        api,
+        url,
+        model,
+        generated,
+        length,
+        (number) => ({
+          concurrency: preferences.concurrentReviews,
+          snapshot:
+            selected.value?.number === number
+              ? details.value?.snapshot
+              : undefined,
+        }),
+        progressed,
+      );
+      const list = createPullQueue(
+        api,
+        url,
+        model,
+        length,
+        (number, current) => {
+          reviews.cancel(number);
+          reviews.states.delete(number);
+          if (selected.value?.number !== number) return;
+          if (current) void load(current, "refresh");
+          else close();
+        },
+      );
+      pullReviews.value = reviews;
+      pullQueue.value = list;
+      onCleanup(() => {
+        list.dispose();
+        reviews.dispose();
+        pullQueue.value = undefined;
+        pullReviews.value = undefined;
+      });
+      void list.refresh();
+      if (selected.value) void load(selected.value, "open");
+    },
+    { immediate: true, flush: "sync" },
+  );
+  watch(
+    () => preferences.autoSummarise,
+    (enabled) => {
+      if (!enabled) {
+        cancelAuto?.();
+      } else if (details.value) {
+        // Review the displayed details, unless the same preferences save changes their profile.
+        const version = detailVersion;
+        queueMicrotask(() => {
+          if (version === detailVersion) maybeAutoReview();
+        });
+      }
+    },
+    { flush: "sync" },
+  );
+
+  return {
+    repository,
+    selected,
+    details,
+    detailError,
+    pullQueue,
+    pullReviews,
+    fileReviews,
+    open: (pr: PullSummary) => load(pr, "open"),
+    close,
+  };
+}

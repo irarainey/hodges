@@ -1,11 +1,17 @@
-import type { ApiClient, PullReport } from "@workspace/core/contracts";
+import {
+  type ApiClient,
+  defaultReviewConcurrency,
+  type FileReport,
+} from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
 import { expect, it, vi } from "vitest";
+import { fixtureScores } from "../../core/test/risk-fixture";
 import { createFileReviews } from "../src/review/file-reviews";
 
-const report: PullReport = {
+const report: FileReport = {
   level: "low",
-  rationale: "Text only.",
+  scores: fixtureScores(1),
+  findings: [],
   summary: "Updated text.",
 };
 function api() {
@@ -29,14 +35,11 @@ function api() {
   };
 }
 
-it("rates collapsed files, skips unavailable diffs and continues after a file fails", async () => {
+it("reviews requested files but does not send unavailable or unreadable diffs to the model", async () => {
   const client = api();
   const reviews = createFileReviews(client, "repo", 1, [], vi.fn());
-  await reviews.scan(
-    ["first", "binary", "broken", "second"],
-    new AbortController().signal,
-    () => undefined,
-  );
+  for (const path of ["first", "binary", "broken", "second"])
+    await reviews.review(path);
   expect(client.summarisePull.mock.calls.map((call) => call[3]?.path)).toEqual([
     "first",
     "second",
@@ -59,11 +62,7 @@ it("shares an in-flight preview and does not publish or start further work after
   );
   const reviewed = vi.fn();
   const reviews = createFileReviews(client, "repo", 1, [], reviewed);
-  const scan = reviews.scan(
-    ["a", "b"],
-    new AbortController().signal,
-    () => undefined,
-  );
+  const scan = reviews.review("a");
   const openFile = reviews.preview("a");
   await Promise.resolve();
   reviews.dispose();
@@ -83,27 +82,27 @@ it("shares an in-flight preview and does not publish or start further work after
   expect(reviewed).not.toHaveBeenCalled();
 });
 
-it("reviews five collapsed files concurrently and cancels the whole pass before starting another", async () => {
+it("cancels pending standalone file requests when the open PR is disposed", async () => {
   const client = api();
-  let finish!: (value: PullReport) => void;
-  const pending = new Promise<PullReport>((resolve) => {
+  let finish!: (value: FileReport) => void;
+  const pending = new Promise<FileReport>((resolve) => {
     finish = resolve;
   });
   client.summarisePull.mockImplementation(() => pending);
   const reviewed = vi.fn();
   const reviews = createFileReviews(client, "repo", 1, [], reviewed);
-  const pass = new AbortController();
-  const scan = reviews.scan(
-    ["a", "b", "c", "d", "e", "f"],
-    pass.signal,
-    () => undefined,
+  const scan = Promise.all(
+    Array.from({ length: defaultReviewConcurrency + 1 }, (_, i) =>
+      reviews.review(`file-${i}`),
+    ),
   );
   try {
     await vi.waitFor(() =>
-      expect(client.summarisePull).toHaveBeenCalledTimes(5),
+      expect(client.summarisePull).toHaveBeenCalledTimes(
+        defaultReviewConcurrency,
+      ),
     );
-    expect(reviews.states.has("f")).toBe(false);
-    pass.abort();
+    reviews.dispose();
     expect(
       client.summarisePull.mock.calls.every((call) => call[2].aborted),
     ).toBe(true);
@@ -111,7 +110,7 @@ it("reviews five collapsed files concurrently and cancels the whole pass before 
     finish(report);
     await scan;
   }
-  expect(client.summarisePull).toHaveBeenCalledTimes(5);
+  expect(client.summarisePull).toHaveBeenCalledTimes(defaultReviewConcurrency);
   expect(reviewed).not.toHaveBeenCalled();
 });
 
@@ -126,18 +125,27 @@ it("tracks file activity for the tab and PR until the last running review settle
   );
   const reviews = createFileReviews(client, "repo", 1, [], vi.fn());
   const pending = reviews.review("first");
-  expect(reviews.activity.value).toBe("queued");
-  await vi.waitFor(() => expect(reviews.activity.value).toBe("running"));
+  expect(reviews.activity.value).toEqual({
+    phase: "queued",
+    label: "1 file queued",
+  });
+  await vi.waitFor(() => expect(reviews.activity.value?.phase).toBe("running"));
   const failed = reviews.review("broken");
-  expect(reviews.activity.value).toBe("running");
+  expect(reviews.activity.value).toEqual({
+    phase: "running",
+    label: "2 files left",
+  });
   await failed;
-  expect(reviews.activity.value).toBe("running");
+  expect(reviews.activity.value).toEqual({
+    phase: "running",
+    label: "1 file left",
+  });
   finish();
   await pending;
   expect(reviews.activity.value).toBeUndefined();
 });
 
-it("restores cached ratings even in manual mode and only queues missing files", async () => {
+it("restores cached ratings without starting any requests", () => {
   const client = api();
   const reviews = createFileReviews(
     client,
@@ -148,25 +156,88 @@ it("restores cached ratings even in manual mode and only queues missing files", 
   );
   expect(reviews.completed.get("first")?.report).toEqual(report);
   expect(client.getFileChange).not.toHaveBeenCalled();
-  await reviews.scan(
-    ["first", "second"],
-    new AbortController().signal,
-    () => undefined,
+  expect(client.summarisePull).not.toHaveBeenCalled();
+});
+
+it("ranks new and cached reviews worst first without shuffling ties or unscored files", async () => {
+  const client = api();
+  client.summarisePull.mockResolvedValue({
+    ...report,
+    level: "dangerous",
+    scores: fixtureScores(4),
+  });
+  const files = ["pending", "first", "unrated", "new", "second", "ok"].map(
+    (path) => ({ path, status: "modified" }),
   );
-  expect(client.getFileChange.mock.calls.map((call) => call[2])).toEqual([
+  const cached = [
+    { path: "second", report },
+    { path: "first", report },
+    {
+      path: "ok",
+      report: { ...report, level: "ok", scores: fixtureScores(0) },
+    },
+    {
+      path: "unrated",
+      report: { ...report, level: "unrated", scores: fixtureScores(null) },
+    },
+  ] as const;
+  const reviews = createFileReviews(
+    client,
+    "repo",
+    1,
+    cached.map((file) => ({ ...file, fingerprint: file.path })),
+    vi.fn(),
+  );
+  const order = () => reviews.rankFiles(files).map(({ file }) => file.path);
+  expect(order()).toEqual([
+    "first",
     "second",
+    "ok",
+    "pending",
+    "unrated",
+    "new",
   ]);
-  expect(client.summarisePull.mock.calls.map((call) => call[3]?.path)).toEqual([
+  await reviews.review("new");
+  expect(order()).toEqual([
+    "new",
+    "first",
     "second",
+    "ok",
+    "pending",
+    "unrated",
+  ]);
+  reviews.invalidate("first");
+  expect(order()).toEqual([
+    "new",
+    "second",
+    "ok",
+    "pending",
+    "first",
+    "unrated",
   ]);
 });
 
-it("refreshes only the requested file and keeps its previous review until a replacement succeeds", async () => {
+it("keeps cached ratings but removes the requested file's previous annotations even when its refresh fails", async () => {
   const client = api();
+  const annotated: FileReport = {
+    ...report,
+    scores: fixtureScores(3),
+    level: "risky",
+    findings: [
+      {
+        area: "correctness",
+        kind: "incorrect",
+        side: "after",
+        startLine: 1,
+        endLine: 1,
+        comment: "The returned value is ignored.",
+      },
+    ],
+  };
   const cached = ["first", "second"].map((path) => ({
     path,
     fingerprint: path,
-    report,
+    report: annotated,
   }));
   const reviews = createFileReviews(
     client,
@@ -184,9 +255,16 @@ it("refreshes only the requested file and keeps its previous review until a repl
     kind: "error",
     message: "Model unavailable",
   });
-  expect(reviews.completed.get("first")).toEqual(cached[0]);
+  expect(reviews.completed.get("first")).toEqual({
+    ...cached[0],
+    report: { ...annotated, findings: [] },
+  });
 
-  const updated = { ...report, level: "risky" } as const;
+  const updated = {
+    ...report,
+    level: "medium",
+    scores: fixtureScores(2),
+  } as const;
   client.summarisePull.mockResolvedValueOnce(updated);
   await reviews.review("first", displayed);
   expect(client.getFileChange).toHaveBeenCalledOnce();

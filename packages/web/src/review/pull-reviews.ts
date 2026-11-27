@@ -1,16 +1,25 @@
 import type {
   ApiClient,
   PullReport,
+  PullReviewResult,
   ReviewLength,
-  ReviewResult,
+  ReviewOptions,
+  ReviewProgress,
 } from "@workspace/core/contracts";
 import { shallowReactive } from "vue";
 import { queueSummary } from "../api/summary-queue";
+
+export interface FileReviewCount {
+  checked: number;
+  total: number;
+}
 
 export interface PullReviewState {
   level?: PullReport["level"];
   report?: PullReport;
   phase?: "files" | "queued" | "running";
+  files?: Map<string, ReviewProgress>;
+  fileCount?: FileReviewCount;
   error?: string;
 }
 
@@ -19,9 +28,10 @@ export function createPullReviews(
   api: Pick<ApiClient, "summarisePull">,
   repository: string,
   model: string | undefined,
-  generated: (result: ReviewResult, number: number) => void,
-  prepare?: (number: number, signal: AbortSignal) => Promise<void>,
+  generated: (result: PullReviewResult, number: number) => void,
   length?: ReviewLength,
+  options?: (number: number) => ReviewOptions,
+  progressed?: (number: number, event: ReviewProgress) => void,
 ) {
   const states = shallowReactive(new Map<number, PullReviewState>());
   const jobs = new Map<number, AbortController>();
@@ -38,21 +48,20 @@ export function createPullReviews(
     if (!request || jobs.get(number) !== request) return;
     request.abort();
     jobs.delete(number);
-    update(number, { phase: undefined });
+    update(number, {
+      phase: undefined,
+      files: undefined,
+      fileCount: undefined,
+    });
   }
   async function review(number: number, request = new AbortController()) {
     if (jobs.has(number)) return;
     jobs.set(number, request);
-    update(number, { phase: "queued", error: undefined });
+    const files = shallowReactive(new Map<string, ReviewProgress>());
+    update(number, { phase: "queued", files, error: undefined });
     try {
-      if (prepare) {
-        update(number, { phase: "files" });
-        await prepare(number, request.signal);
-        request.signal.throwIfAborted();
-        update(number, { phase: "queued" });
-      }
       const result = await queueSummary(request.signal, () => {
-        update(number, { phase: "running" });
+        update(number, { phase: "files" });
         return api.summarisePull(
           repository,
           number,
@@ -60,9 +69,31 @@ export function createPullReviews(
           undefined,
           model,
           length,
+          options?.(number),
+          (event) => {
+            if (request.signal.aborted) return;
+            if (event.kind === "files-listed") {
+              update(number, { fileCount: { checked: 0, total: event.total } });
+            } else if (event.kind === "synthesis") {
+              update(number, { phase: "running", fileCount: undefined });
+            } else {
+              const path =
+                event.kind === "file-done" ? event.file.path : event.path;
+              files.set(path, event);
+              if (event.kind !== "file-start") {
+                const count = states.get(number)?.fileCount;
+                if (count)
+                  update(number, {
+                    fileCount: { ...count, checked: count.checked + 1 },
+                  });
+              }
+            }
+            progressed?.(number, event);
+          },
         );
       });
       request.signal.throwIfAborted();
+      if (!("rationale" in result)) throw new Error("Expected a PR review.");
       const { fileReviews, revision, ...report } = result;
       update(number, { report, level: report.level });
       generated(result, number);
@@ -77,7 +108,11 @@ export function createPullReviews(
     } finally {
       if (jobs.get(number) === request) {
         jobs.delete(number);
-        update(number, { phase: undefined });
+        update(number, {
+          phase: undefined,
+          files: undefined,
+          fileCount: undefined,
+        });
       }
     }
   }

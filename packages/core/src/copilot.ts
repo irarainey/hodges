@@ -1,36 +1,36 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
-import {
-  CopilotClient,
-  defineTool,
-  RuntimeConnection,
-} from "@github/copilot-sdk";
+import { defineTool } from "@github/copilot-sdk";
 import {
   type AnalysisEngine,
-  appName,
   type Credentials,
+  type FileReport,
+  type PullAssessments,
   type PullReport,
-  type ReviewBudget,
   type ReviewLength,
   type ReviewModel,
   reviewBudget,
-  validateCredentials,
 } from "./contracts";
-import type { FilePatch } from "./file-change";
 import {
-  connectionPrompt,
-  type ReviewTool,
-  reviewCorrection,
-  reviewPrompt,
-} from "./prompts";
-import { parsePullReport, ReviewFormatError } from "./pull-report";
+  type ClientTask,
+  type RuntimeOptions,
+  type UseClient,
+  withCopilotRuntime,
+} from "./copilot-runtime";
+import { numberedPatch } from "./diff-lines";
+import type { FilePatch } from "./file-change";
+import { connectionPrompt, reviewCorrection, reviewPrompt } from "./prompts";
+import {
+  parseFileReport,
+  parsePullReport,
+  ReviewFormatError,
+} from "./pull-report";
 import type {
   CommentDraft,
   CommentTarget,
   RiskAssessment,
 } from "./pull-requests";
 import type { PullEvidence } from "./pull-synthesis";
+import { recordReviewMetric } from "./review-metrics";
+import { fileReviewProfile } from "./risk";
 
 const mockDiff = defineTool("get_pr_diff", {
   description: "Return a fixed demonstration diff, not a real repository.",
@@ -39,39 +39,37 @@ const mockDiff = defineTool("get_pr_diff", {
   handler: () => "@@ -1 +1 @@\n-Hello\n+Hello, reviewer!",
 });
 
-function runtimeEnv(home: string): Record<string, string> {
-  // Replace (do not extend) the inherited environment. Never inherit tokens,
-  // CLI connection settings, plugin paths, or a user's GitHub CLI configuration.
-  const env: Record<string, string> = {
-    HOME: home,
-    USERPROFILE: home,
-    APPDATA: home,
-    LOCALAPPDATA: home,
-    TMPDIR: home,
-    TEMP: home,
-    TMP: home,
-    DO_NOT_TRACK: "1",
-  };
-  for (const key of ["PATH", "SystemRoot", "ComSpec", "PATHEXT", "LANG"]) {
-    const value = process.env[key];
-    if (value) env[key] = value;
-  }
-  return env;
-}
-
 export class CopilotService implements AnalysisEngine {
-  constructor(
-    private readonly options: {
-      cliPath?: string;
-      stateDirectory?: string;
-    } = {},
-  ) {}
+  private job?:
+    | { input: Credentials; signal: AbortSignal; use: UseClient }
+    | "closed";
+  constructor(private readonly options: RuntimeOptions = {}) {}
+
+  withPullReview<T>(
+    input: Credentials,
+    signal: AbortSignal,
+    run: (assessments: PullAssessments) => Promise<T>,
+  ): Promise<T> {
+    return withCopilotRuntime(this.options, input, signal, async (use) => {
+      const scoped = new CopilotService(this.options);
+      scoped.job = { input, signal, use };
+      try {
+        return await run({
+          prepareRuntime: () => use(async () => undefined),
+          summariseFile: scoped.summariseFile.bind(scoped),
+          summarisePull: scoped.summarisePull.bind(scoped),
+        });
+      } finally {
+        scoped.job = "closed";
+      }
+    });
+  }
 
   async draftComment(
     target: CommentTarget,
     assessment: RiskAssessment,
   ): Promise<CommentDraft | null> {
-    if (assessment.level === "low") return null;
+    if (assessment.level === "ok" || assessment.level === "low") return null;
     const rationale = assessment.reasons
       .find((reason) => reason.trim())
       ?.trim();
@@ -105,14 +103,21 @@ export class CopilotService implements AnalysisEngine {
     model?: string,
     length?: ReviewLength,
   ): Promise<PullReport> {
-    return this.assess(input, signal, {
-      model,
-      name: "get_pr_evidence",
-      budget: reviewBudget(evidence.scope, length),
-      description:
-        "Read the selected PR's stated intent, changed code and file assessments, or grounded assessments of groups of changes for larger PRs.",
-      evidence,
-    });
+    const budget = reviewBudget(evidence.scope, length);
+    return this.assessEvidence(
+      input,
+      signal,
+      {
+        model,
+        ...reviewPrompt(evidence.scope, budget, evidence.profile),
+        maxOutputTokens: budget.maxOutputTokens,
+        evidence,
+      },
+      (content, model) => ({
+        ...parsePullReport(content, budget, evidence.profile),
+        model,
+      }),
+    );
   }
 
   async summariseFile(
@@ -121,56 +126,49 @@ export class CopilotService implements AnalysisEngine {
     signal: AbortSignal,
     model?: string,
     length?: ReviewLength,
-  ): Promise<PullReport> {
-    return this.assess(input, signal, {
-      model,
-      name: "get_file_diff",
-      budget: reviewBudget("file", length),
-      description:
-        "Read only the displayed diff and path information for the selected file.",
-      evidence: {
-        path: change.path,
-        previousPath: change.previousPath,
-        status: change.status,
-        patch: change.patch,
-        partial: change.partial,
+  ): Promise<FileReport> {
+    const budget = reviewBudget("file", length);
+    const profile = fileReviewProfile(change.path);
+    return this.assessEvidence(
+      input,
+      signal,
+      {
+        model,
+        ...reviewPrompt("file", budget, profile),
+        maxOutputTokens: budget.maxOutputTokens,
+        evidence: {
+          path: change.path,
+          previousPath: change.previousPath,
+          status: change.status,
+          patch: numberedPatch(change.patch),
+          partial: change.partial,
+        },
       },
-    });
+      (content, model) => ({
+        ...parseFileReport(content, budget, change.patch, profile),
+        model,
+      }),
+    );
   }
 
-  private async assess(
+  protected async assessEvidence<T>(
     input: Credentials,
     signal: AbortSignal,
     task: {
       model?: string;
-      name: ReviewTool;
-      budget: ReviewBudget;
-      description: string;
       evidence: object;
+      instruction: string;
+      prompt: string;
+      maxOutputTokens: number;
     },
-  ): Promise<PullReport> {
-    let consulted = false;
-    const tool = defineTool(task.name, {
-      description: task.description,
-      parameters: {
-        type: "object",
-        properties: {},
-        additionalProperties: false,
-      },
-      skipPermission: true,
-      handler: () => {
-        consulted = true;
-        return JSON.stringify(task.evidence);
-      },
-    });
+    parse: (content: string, model?: string) => T,
+  ): Promise<T> {
     return this.runAgent(input, signal, {
       model: task.model,
-      tool,
-      ...reviewPrompt(task.name, task.budget),
-      result: (content, model) => {
-        if (!consulted) throw new Error("No review evidence was consulted.");
-        return { ...parsePullReport(content, task.budget), model };
-      },
+      maxOutputTokens: task.maxOutputTokens,
+      instruction: task.instruction,
+      prompt: `${task.prompt}\n${JSON.stringify(task.evidence)}`,
+      result: parse,
     });
   }
 
@@ -189,61 +187,16 @@ export class CopilotService implements AnalysisEngine {
   private async withClient<T>(
     input: Credentials,
     signal: AbortSignal,
-    run: (
-      client: CopilotClient,
-      credentials: Credentials,
-      lifetime: AbortSignal,
-      home: string,
-    ) => Promise<T>,
+    run: ClientTask<T>,
   ): Promise<T> {
-    const credentials = validateCredentials(input);
-    const lifetime = AbortSignal.any([signal, AbortSignal.timeout(90_000)]);
-    lifetime.throwIfAborted();
-    const root = resolve(
-      this.options.stateDirectory ?? join(homedir(), `.${appName}`, "runtime"),
-    );
-    await mkdir(root, { recursive: true, mode: 0o700 });
-    const home = await mkdtemp(join(root, "session-"));
-    let client: CopilotClient | undefined;
-    const cancel = () => {
-      void client?.forceStop().catch(() => {});
-    };
-    try {
-      lifetime.throwIfAborted();
-      client = new CopilotClient({
-        connection: RuntimeConnection.forStdio({
-          path: this.options.cliPath,
-          env: runtimeEnv(home),
-        }),
-        mode: "empty",
-        baseDirectory: home,
-        workingDirectory: home,
-        useLoggedInUser: false,
-        ...(credentials.mode === "github" && {
-          gitHubToken: credentials.token,
-        }),
-        logLevel: "none",
-      });
-      lifetime.addEventListener("abort", cancel, { once: true });
-      await client.start();
-      lifetime.throwIfAborted();
-      const result = await run(client, credentials, lifetime, home);
-      lifetime.throwIfAborted();
-      return result;
-    } finally {
-      lifetime.removeEventListener("abort", cancel);
-      try {
-        if (lifetime.aborted) await client?.forceStop();
-        else await client?.stop();
-      } finally {
-        await rm(home, {
-          recursive: true,
-          force: true,
-          maxRetries: 4,
-          retryDelay: 100,
-        });
-      }
+    if (this.job === "closed")
+      throw new Error("This review runtime is closed.");
+    if (this.job) {
+      if (this.job.input !== input || this.job.signal !== signal)
+        throw new Error("This assessment belongs to a different review.");
+      return this.job.use(run);
     }
+    return withCopilotRuntime(this.options, input, signal, (use) => use(run));
   }
 
   private async runAgent<T>(
@@ -251,7 +204,8 @@ export class CopilotService implements AnalysisEngine {
     signal: AbortSignal,
     task: {
       model?: string;
-      tool: typeof mockDiff;
+      tool?: typeof mockDiff;
+      maxOutputTokens?: number;
       instruction: string;
       prompt: string;
       onText?: (text: string) => void;
@@ -265,48 +219,66 @@ export class CopilotService implements AnalysisEngine {
         const model =
           task.model ??
           (credentials.mode === "byok" ? credentials.model : undefined);
-        const session = await client.createSession({
-          model,
-          ...(credentials.mode === "byok" && {
-            provider: {
-              type: credentials.provider,
-              baseUrl: credentials.baseUrl,
-              apiKey: credentials.apiKey,
-              ...(credentials.provider === "openai" && {
-                wireApi: "completions" as const,
-              }),
+        const creating = performance.now();
+        recordReviewMetric("sdkSessions");
+        const session = await client
+          .createSession({
+            model,
+            ...(credentials.mode === "byok" && {
+              provider: {
+                type: credentials.provider,
+                baseUrl: credentials.baseUrl,
+                apiKey: credentials.apiKey,
+                maxOutputTokens: task.maxOutputTokens,
+                ...(credentials.provider === "openai" && {
+                  wireApi: "completions" as const,
+                }),
+              },
+            }),
+            availableTools: task.tool ? [`custom:${task.tool.name}`] : [],
+            excludedTools: ["builtin:*", "mcp:*"],
+            tools: task.tool ? [task.tool] : [],
+            toolSearch: { enabled: false },
+            onPermissionRequest: () => ({
+              kind: "denied-no-approval-rule-and-could-not-request-from-user",
+            }),
+            streaming: true,
+            enableConfigDiscovery: false,
+            enableFileHooks: false,
+            enableSkills: false,
+            enableSessionTelemetry: false,
+            workingDirectory: home,
+            infiniteSessions: { enabled: false },
+            systemMessage: {
+              mode: "replace",
+              content: task.instruction,
             },
-          }),
-          availableTools: [`custom:${task.tool.name}`],
-          excludedTools: ["builtin:*", "mcp:*"],
-          tools: [task.tool],
-          toolSearch: { enabled: false },
-          onPermissionRequest: () => ({
-            kind: "denied-no-approval-rule-and-could-not-request-from-user",
-          }),
-          streaming: true,
-          enableConfigDiscovery: false,
-          enableFileHooks: false,
-          enableSkills: false,
-          enableSessionTelemetry: false,
-          workingDirectory: home,
-          infiniteSessions: { enabled: false },
-          systemMessage: {
-            mode: "replace",
-            content: task.instruction,
-          },
-        });
-        lifetime.throwIfAborted();
-        let streamed = false;
-        const off = session.on("assistant.message_delta", ({ data }) => {
-          if (task.onText && !lifetime.aborted && data.deltaContent) {
-            streamed = true;
-            task.onText(data.deltaContent);
-          }
-        });
+          })
+          .finally(() =>
+            recordReviewMetric("sessionCreateMs", performance.now() - creating),
+          );
+        let dispatches = 0;
+        let turns = 0;
         try {
+          lifetime.throwIfAborted();
+          let streamed = false;
+          session.on("assistant.message_delta", ({ data }) => {
+            if (task.onText && !lifetime.aborted && data.deltaContent) {
+              streamed = true;
+              task.onText(data.deltaContent);
+            }
+          });
+          session.on("assistant.turn_start", () => {
+            turns++;
+          });
+          // SDK logical dispatches may include internal reconnects/fallbacks;
+          // only the provider itself can count actual HTTP requests.
+          session.on("model.call_finished", () => {
+            dispatches++;
+          });
           let prompt = task.prompt;
           for (let attempt = 0; ; attempt++) {
+            recordReviewMetric("sdkSends");
             const result = await session.sendAndWait(prompt, 60_000);
             lifetime.throwIfAborted();
             if (task.onText && !streamed) {
@@ -323,11 +295,14 @@ export class CopilotService implements AnalysisEngine {
               );
             } catch (error) {
               if (attempt || !(error instanceof ReviewFormatError)) throw error;
-              prompt = reviewCorrection(error.message);
+              recordReviewMetric("formatRetries");
+              prompt = reviewCorrection(error.correction);
             }
           }
         } finally {
-          off();
+          if (turns) recordReviewMetric("agentTurns", turns);
+          if (dispatches) recordReviewMetric("modelDispatches", dispatches);
+          await session.disconnect();
         }
       },
     );

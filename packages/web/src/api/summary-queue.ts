@@ -1,7 +1,11 @@
-import { type PullReport, reviewConcurrency } from "@workspace/core/contracts";
+import {
+  defaultReviewConcurrency,
+  type ReviewReport,
+  reviewConcurrency,
+} from "@workspace/core/contracts";
 
 let running = 0;
-let limit = reviewConcurrency;
+let limit: number = defaultReviewConcurrency;
 const waiting: Array<() => void> = [];
 
 function drain() {
@@ -25,7 +29,7 @@ export function setQueueLimit(value: number) {
   drain();
 }
 
-export async function queueSummary<T extends PullReport>(
+export async function queueSummary<T extends ReviewReport>(
   signal: AbortSignal,
   run: () => Promise<T>,
 ) {

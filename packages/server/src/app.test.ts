@@ -1,6 +1,7 @@
 import type { AnalysisEngine } from "@workspace/core/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as constants from "../../core/src/constants";
+import { HttpApiClient } from "../../web/src/api/http";
 import { createApp } from "./app";
 
 const engine: Pick<
@@ -28,6 +29,7 @@ it("discovers review models only for the signed-in session and redacts SDK error
   const response = await api.request("/api/auth", login);
   const headers = {
     Cookie: response.headers.get("Set-Cookie")?.split(";")[0] ?? "",
+    "Accept-Encoding": "gzip",
   };
   const models = [{ id: "test-model", name: "Test model" }];
   vi.mocked(engine.listReviewModels)
@@ -42,6 +44,7 @@ it("discovers review models only for the signed-in session and redacts SDK error
   );
   const failed = await api.request("/api/review-models", { headers });
   expect(failed.status).toBe(502);
+  expect(failed.headers.has("Content-Encoding")).toBe(false);
   expect(await failed.text()).not.toContain("private SDK error");
 });
 
@@ -87,11 +90,16 @@ describe("GitHub device sign-in", () => {
       const api = app();
       const start = await api.request("/api/auth/github/start", {
         method: "POST",
+        headers: { "Accept-Encoding": "gzip" },
       });
+      expect(start.headers.has("Content-Encoding")).toBe(false);
+      expect(start.headers.has("Vary")).toBe(false);
       expect(await start.json()).toEqual({
         userCode: "TEST-CODE",
         intervalSeconds: 5,
+        expiresInSeconds: 900,
       });
+      expect(start.headers.get("Cache-Control")).toBe("no-store");
       expect(github.mock.calls[0]?.[1]?.body?.toString()).toBe(
         `client_id=${expected}`,
       );
@@ -172,8 +180,9 @@ describe("session boundaries", () => {
     ).toBe(401);
     const stream = await api.request("/api/connection", {
       method: "POST",
-      headers,
+      headers: { ...headers, "Accept-Encoding": "gzip" },
     });
+    expect(stream.headers.has("Content-Encoding")).toBe(false);
     expect(stream.headers.get("content-type")).toContain("text/event-stream");
     expect(await stream.text()).toContain(
       'event: text\ndata: "first\\nsecond"\n\nevent: text\ndata: "!"\n\nevent: done',
@@ -193,19 +202,20 @@ describe("session boundaries", () => {
         })
       ).status,
     ).toBe(403);
-    expect(
-      (
-        await api.request("/api/auth", {
-          ...login,
-          body: JSON.stringify({
-            mode: "byok",
-            provider: "openai",
-            baseUrl: "http://localhost:1234",
-            model: "test",
-            apiKey: "fake",
-          }),
-        })
-      ).status,
-    ).toBe(400);
+    const client = new HttpApiClient(async (path, init) =>
+      api.request(String(path), init),
+    );
+    await expect(
+      client.signIn({
+        mode: "byok",
+        provider: "openai",
+        baseUrl: "http://localhost:1234",
+        model: "test",
+        apiKey: "fake",
+      }),
+    ).rejects.toMatchObject({
+      status: 400,
+      message: expect.stringContaining("ask your administrator to enable it"),
+    });
   });
 });

@@ -2,12 +2,15 @@
 import { ArrowRight, Check, ExternalLink, FolderGit2 } from "@lucide/vue";
 import { parseRepository } from "@workspace/core/repositories";
 import { computed, onMounted, ref, watch } from "vue";
-import { RouterLink, useRoute } from "vue-router";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useApiClient } from "../api/injection";
+import LinkedAccounts from "../components/LinkedAccounts.vue";
 import RemoveRepositoryButton from "../components/RemoveRepositoryButton.vue";
 import RepositoryLabel from "../components/RepositoryLabel.vue";
+import ReviewModelPicker from "../components/ReviewModelPicker.vue";
+import { usePreferences } from "../stores/preferences";
 import { useSession } from "../stores/session";
 import { useWorkspace } from "../stores/workspace";
 import SignInPage from "./SignInPage.vue";
@@ -16,6 +19,35 @@ const session = useSession();
 const workspace = useWorkspace();
 const api = useApiClient();
 const route = useRoute();
+const router = useRouter();
+const preferences = usePreferences();
+const steps = [
+  { key: "connection", label: "Account connection" },
+  { key: "model", label: "Review model" },
+  { key: "repositories", label: "Repositories" },
+] as const;
+type Step = (typeof steps)[number]["key"];
+const signedIn = computed(() => !!session.status && session.status.mode !== "signed-out");
+const initialStep = workspace.repositories.length ? "repositories" : "model";
+const step = computed<Step>(() => signedIn.value
+  ? steps.find(({ key }) => key === route.query.step)?.key ?? initialStep
+  : "connection");
+const stepNumber = computed(() => steps.findIndex(({ key }) => key === step.value) + 1);
+const draftModel = ref(preferences.reviewModel ?? "");
+watch([step, () => preferences.reviewModel], () => {
+  draftModel.value = preferences.reviewModel ?? "";
+});
+function showStep(next: Step) {
+  return router.replace({ path: "/setup", query: { ...route.query, step: next } });
+}
+watch(signedIn, (connected) => {
+  if (connected) void showStep("model");
+});
+function chooseStep(next: Step) {
+  if (!signedIn.value || pending.value || session.busy || next === step.value) return;
+  if (next === "repositories" && (step.value !== "model" || !preferences.setReviewModel(draftModel.value))) return;
+  void showStep(next);
+}
 onMounted(() => {
   void session.refresh();
 });
@@ -82,23 +114,38 @@ async function connect() {
 <template>
   <p class="eyebrow">Workspace setup</p>
   <ol class="steps" aria-label="Setup progress">
-    <li
-      :aria-current="session.status?.mode === 'signed-out' ? 'step' : undefined"
-    >
-      <span
-        ><Check v-if="session.status?.mode !== 'signed-out'" /><template v-else
-          >1</template
-        ></span
-      >Model connection
-    </li>
-    <li
-      :aria-current="session.status?.mode !== 'signed-out' ? 'step' : undefined"
-    >
-      <span>2</span>Repositories
+    <li v-for="(item, index) in steps" :key="item.key">
+      <button type="button" :aria-current="item.key === step ? 'step' : undefined"
+        :disabled="item.key === step || !signedIn || pending || session.busy || (item.key === 'repositories' && step === 'connection')"
+        @click="chooseStep(item.key)">
+        <span aria-hidden="true"><Check v-if="index + 1 < stepNumber" /><template v-else>{{ index + 1 }}</template></span>{{ item.label }}
+      </button>
     </li>
   </ol>
-  <template v-if="session.status?.mode === 'signed-out'">
-    <SignInPage />
+  <template v-if="step === 'connection'">
+    <SignInPage v-if="!signedIn" />
+    <template v-else>
+      <h1>Manage account connection</h1>
+      <p class="page-intro">To use a different GitHub account or API key, sign out first.</p>
+      <div class="form-card">
+        <LinkedAccounts />
+        <Button type="button" :disabled="session.busy" @click="chooseStep('model')">Continue to review model <ArrowRight /></Button>
+      </div>
+    </template>
+  </template>
+  <template v-else-if="step === 'model'">
+    <h1>Choose a review model</h1>
+    <p class="page-intro">
+      Reviews send file changes and PR details to your model provider.
+      <template v-if="preferences.autoSummarise">Automatic reviews are on. To browse without sending code, turn them off in Preferences → General before opening a PR.</template>
+      <template v-else>Automatic reviews are off. Opening a PR won't start a review.</template>
+    </p>
+    <form class="form-card" @submit.prevent="chooseStep('repositories')">
+      <ReviewModelPicker id="setup-review-model" v-model="draftModel" active>
+        You can change this later in Preferences.
+      </ReviewModelPicker>
+      <Button type="submit" :disabled="session.busy">Continue to repositories <ArrowRight /></Button>
+    </form>
   </template>
   <template v-else>
     <h1>Connect repositories</h1>
@@ -131,8 +178,8 @@ async function connect() {
           <aside v-if="!separateToken" class="guide">
             <strong>Using your GitHub sign-in</strong>
             <p>
-              Already installed Hodges? Enter the repository URL below.
-              Otherwise, select the owner and repositories on GitHub, then
+              Does the Hodges GitHub App already have access to this repository?
+              If so, enter its URL below. Otherwise, grant access on GitHub, then
               return here. An organisation owner may need to approve access.
             </p>
             <a
@@ -140,11 +187,11 @@ async function connect() {
               :href="session.status.githubInstallationUrl"
               target="_blank"
               rel="noopener noreferrer"
-              >Install or configure GitHub App <ExternalLink /></a
+              >Manage repository access on GitHub <ExternalLink /></a
             >
             <p v-else role="alert">
-              The installation link is not configured. The host operator must
-              set GITHUB_APP_SLUG to the app’s GitHub slug.
+              The GitHub App setup link isn’t available. Use a separate repository
+              token, or ask your administrator to enable the link.
             </p>
           </aside>
           <label class="choice"

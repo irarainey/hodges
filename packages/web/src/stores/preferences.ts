@@ -1,7 +1,9 @@
 import {
   appName,
+  defaultReviewConcurrency,
   defaultReviewLength,
   type ReviewLength,
+  type ReviewModel,
   reviewConcurrency,
 } from "@workspace/core/contracts";
 import {
@@ -10,10 +12,12 @@ import {
 } from "@workspace/core/repositories";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
+import { useApiClient } from "../api/injection";
 import { setQueueLimit, validReviewLimit } from "../api/summary-queue";
 import { useSession } from "./session";
 
 export const usePreferences = defineStore("preferences", () => {
+  const api = useApiClient();
   const key = `${appName}.autoSummarise`;
   const autoSummarise = ref(false);
   const lengthKey = `${appName}.reviewLength`;
@@ -40,7 +44,7 @@ export const usePreferences = defineStore("preferences", () => {
     }
   }
   const limitKey = `${appName}.concurrentReviews`;
-  const concurrentReviews = ref<number>(reviewConcurrency);
+  const concurrentReviews = ref<number>(defaultReviewConcurrency);
   const limitError = ref("");
   try {
     const raw = localStorage.getItem(limitKey);
@@ -56,10 +60,19 @@ export const usePreferences = defineStore("preferences", () => {
       "Couldn't read the concurrent review setting. Using one review at a time.";
   }
   setQueueLimit(concurrentReviews.value);
-  function setConcurrentReviews(value: number) {
+  async function setConcurrentReviews(value: number) {
     if (!validReviewLimit(value)) {
       limitError.value = `Choose between 1 and ${reviewConcurrency} concurrent reviews.`;
       return false;
+    }
+    if (session.status && session.status.mode !== "signed-out") {
+      try {
+        await api.setReviewConcurrency(value);
+      } catch {
+        limitError.value =
+          "Couldn't apply the concurrent review limit to the host. Try again.";
+        return false;
+      }
     }
     try {
       localStorage.setItem(limitKey, String(value));
@@ -75,6 +88,45 @@ export const usePreferences = defineStore("preferences", () => {
   }
   const error = ref("");
   const session = useSession();
+  const githubConnection = computed(() =>
+    session.status?.mode === "github"
+      ? `github:${session.status.login ?? ""}`
+      : undefined,
+  );
+  const models = ref<ReviewModel[]>([]);
+  const modelsLoading = ref(false);
+  const modelsError = ref("");
+  let catalog: Promise<ReviewModel[]> | undefined;
+  watch(
+    githubConnection,
+    () => {
+      catalog = undefined;
+      models.value = [];
+      modelsLoading.value = false;
+      modelsError.value = "";
+    },
+    { flush: "sync" },
+  );
+  async function loadModels(retry = false) {
+    if (!githubConnection.value || (catalog && !(retry && modelsError.value)))
+      return;
+    const request = api.listReviewModels();
+    catalog = request;
+    modelsLoading.value = true;
+    modelsError.value = "";
+    try {
+      const options = await request;
+      if (catalog === request) models.value = options;
+    } catch (cause) {
+      if (catalog === request)
+        modelsError.value =
+          cause instanceof Error
+            ? cause.message
+            : "Could not load review models.";
+    } finally {
+      if (catalog === request) modelsLoading.value = false;
+    }
+  }
   const modelKey = computed(() => {
     const status = session.status;
     if (status && status.mode !== "signed-out")
@@ -129,9 +181,9 @@ export const usePreferences = defineStore("preferences", () => {
     autoSummarise.value = value === null || value === "true";
     if (value !== null && value !== "true" && value !== "false")
       error.value =
-        "The saved summary preference is invalid. Choose a new setting.";
+        "The saved automatic review setting is invalid. Choose a new setting.";
   } catch {
-    error.value = "Couldn't read preferences. Automatic summaries are off.";
+    error.value = "Couldn't read preferences. Automatic reviews are off.";
   }
 
   function setAutoSummarise(enabled: boolean) {
@@ -148,6 +200,11 @@ export const usePreferences = defineStore("preferences", () => {
   }
 
   return {
+    githubConnection,
+    models,
+    modelsLoading,
+    modelsError,
+    loadModels,
     autoSummarise,
     setAutoSummarise,
     reviewLength,
