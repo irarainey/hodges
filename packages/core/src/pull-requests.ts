@@ -1,5 +1,7 @@
+import type { RiskLevel } from "./risk";
+
+export type { RiskLevel } from "./risk";
 export type ChangeType = "addition" | "modification" | "deletion";
-export type RiskLevel = "low" | "risky";
 export interface RiskAssessment {
   level: RiskLevel;
   reasons: string[];
@@ -49,20 +51,4 @@ export type HumanConfirmedComment = ConfirmedSend;
 export interface PullRequestProvider {
   getPullRequest(url: string): Promise<PullRequest>;
   postReviewComment(comment: HumanConfirmedComment): Promise<void>;
-}
-export class GitHubProvider implements PullRequestProvider {
-  async getPullRequest(_url: string): Promise<PullRequest> {
-    throw new Error("not implemented");
-  }
-  async postReviewComment(_comment: HumanConfirmedComment): Promise<void> {
-    throw new Error("not implemented");
-  }
-}
-export class AzureDevOpsProvider implements PullRequestProvider {
-  async getPullRequest(_url: string): Promise<PullRequest> {
-    throw new Error("not implemented");
-  }
-  async postReviewComment(_comment: HumanConfirmedComment): Promise<void> {
-    throw new Error("not implemented");
-  }
 }

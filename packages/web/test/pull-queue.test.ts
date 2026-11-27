@@ -1,0 +1,170 @@
+import type { ApiClient } from "@workspace/core/contracts";
+import {
+  type PullSummary,
+  RepositoryAccessError,
+} from "@workspace/core/repositories";
+import { expect, it, vi } from "vitest";
+import { createPullQueue } from "../src/review/pull-queue";
+
+const pr = (number: number, headCommit = "a"): PullSummary => ({
+  number,
+  title: `Change ${number}`,
+  author: "Reviewer",
+  source: "topic",
+  target: "main",
+  headCommit,
+});
+function setup() {
+  const api = {
+    listPullRequests: vi.fn<ApiClient["listPullRequests"]>(),
+    getOpenPull: vi.fn<ApiClient["getOpenPull"]>(),
+  };
+  const changed = vi.fn();
+  const queue = createPullQueue(api, "repo", "model", "medium", changed);
+  return { api, queue, changed };
+}
+
+it("compares all pages by PR number and source commit, not page position", async () => {
+  const { api, queue, changed } = setup();
+  api.listPullRequests
+    .mockResolvedValueOnce({ items: [pr(3), pr(2)], more: true })
+    .mockResolvedValueOnce({ items: [pr(1)], more: false })
+    .mockResolvedValueOnce({ items: [pr(4), pr(3)], more: true })
+    .mockResolvedValueOnce({ items: [pr(1, "pushed")], more: false });
+  await queue.refresh();
+  expect(queue.badges.value.size).toBe(0);
+  await queue.refresh();
+  expect(api.listPullRequests.mock.calls.map(([, page]) => page)).toEqual([
+    1, 2, 1, 2,
+  ]);
+  expect(queue.items.value.map((p) => p.number)).toEqual([4, 3, 1]);
+  expect([...queue.badges.value]).toEqual([
+    [1, "New commits"],
+    [4, "New PR"],
+  ]);
+  expect(changed.mock.calls).toEqual([[2], [1, pr(1, "pushed")]]);
+  expect(queue.notice.value).toContain("1 new, 1 updated, 1 no longer open");
+  expect(api.getOpenPull).not.toHaveBeenCalled();
+});
+
+it("checks just one PR and distinguishes a rename, unchanged head and closure", async () => {
+  const { api, queue, changed } = setup();
+  const renamed = { ...pr(2), title: "New title" };
+  api.listPullRequests.mockResolvedValue({
+    items: [pr(2), pr(1)],
+    more: false,
+  });
+  api.getOpenPull
+    .mockResolvedValueOnce(renamed)
+    .mockResolvedValueOnce(renamed)
+    .mockResolvedValueOnce(null);
+  await queue.refresh();
+  await queue.refresh(2);
+  expect(api.getOpenPull).toHaveBeenCalledWith("repo", 2, "model", "medium");
+  expect(queue.badges.value.get(2)).toBe("Updated");
+  await queue.refresh(2);
+  expect(queue.notice.value).toContain("No changes");
+  expect(changed).toHaveBeenCalledTimes(1);
+  await queue.refresh(2);
+  expect(queue.items.value).toEqual([pr(1)]);
+  expect(changed).toHaveBeenLastCalledWith(2);
+  expect(api.listPullRequests).toHaveBeenCalledOnce();
+});
+
+it("retains the last complete result on failure and drops a late response after switching repositories", async () => {
+  const { api, queue, changed } = setup();
+  api.listPullRequests
+    .mockResolvedValueOnce({ items: [pr(1)], more: false })
+    .mockResolvedValueOnce({ items: [pr(2)], more: true })
+    .mockRejectedValueOnce(new Error("Offline"));
+  await queue.refresh();
+  await queue.refresh();
+  expect(queue.error.value).toMatchObject({
+    message: "Offline",
+    reconnect: false,
+  });
+
+  expect(queue.items.value).toEqual([pr(1)]);
+  let finish!: (value: PullSummary) => void;
+  api.getOpenPull.mockImplementation(
+    () =>
+      new Promise((r) => {
+        finish = r;
+      }),
+  );
+  const pending = queue.refresh(1);
+  await queue.refresh(1);
+  expect(api.getOpenPull).toHaveBeenCalledOnce();
+  queue.dispose();
+  finish(pr(1, "other"));
+  await pending;
+  expect(changed).not.toHaveBeenCalled();
+});
+
+it("offers reconnection only for access errors and retains the failed refresh target", async () => {
+  const { api, queue } = setup();
+  api.getOpenPull
+    .mockRejectedValueOnce(new Error("Timed out"))
+    .mockResolvedValueOnce(pr(7));
+  await queue.refresh(7);
+  expect(queue.error.value).toEqual({
+    message: "Timed out",
+    number: 7,
+    reconnect: false,
+  });
+  await queue.refresh(queue.error.value?.number);
+  expect(queue.error.value).toBeUndefined();
+  expect(api.listPullRequests).not.toHaveBeenCalled();
+  api.listPullRequests.mockRejectedValueOnce(
+    new RepositoryAccessError("Grant expired"),
+  );
+  await queue.refresh();
+  expect(queue.error.value).toMatchObject({
+    message: "Grant expired",
+    reconnect: true,
+  });
+});
+
+it("gives each refresh result five seconds without clearing change badges", async ({
+  onTestFinished,
+}) => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { api, queue } = setup();
+  api.listPullRequests.mockResolvedValue({ items: [pr(1)], more: false });
+  api.getOpenPull
+    .mockResolvedValueOnce(pr(1))
+    .mockResolvedValueOnce(pr(1, "pushed"));
+  await queue.refresh();
+  await queue.refresh(1);
+  vi.advanceTimersByTime(4_000);
+  expect(queue.notice.value).toContain("No changes");
+  await queue.refresh(1);
+  vi.advanceTimersByTime(4_999);
+  expect(queue.notice.value).toContain("New commits");
+  vi.advanceTimersByTime(1);
+  expect(queue.notice.value).toBe("");
+  expect(queue.badges.value.get(1)).toBe("New commits");
+});
+
+it("cancels the timer when a notice is dismissed or the queue is disposed", async ({
+  onTestFinished,
+}) => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { api, queue } = setup();
+  api.listPullRequests.mockResolvedValue({ items: [], more: false });
+  await queue.refresh();
+  await queue.refresh();
+  expect(queue.notice.value).toContain("Refreshed all open PRs");
+  queue.dismissNotice();
+  expect(queue.notice.value).toBe("");
+  expect(vi.getTimerCount()).toBe(0);
+  await queue.refresh();
+  queue.dispose();
+  expect(vi.getTimerCount()).toBe(0);
+});

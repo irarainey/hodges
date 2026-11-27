@@ -1,0 +1,283 @@
+import {
+  type ApiClient,
+  defaultReviewConcurrency,
+  type FileReport,
+} from "@workspace/core/contracts";
+import type { FileChange } from "@workspace/core/file-change";
+import { expect, it, vi } from "vitest";
+import { fixtureScores } from "../../core/test/risk-fixture";
+import { createFileReviews } from "../src/review/file-reviews";
+
+const report: FileReport = {
+  level: "low",
+  scores: fixtureScores(1),
+  findings: [],
+  summary: "Updated text.",
+};
+function api() {
+  return {
+    getFileChange: vi.fn<ApiClient["getFileChange"]>(
+      async (_, __, path): Promise<FileChange> => {
+        const file = { path, status: "modified" };
+        if (path === "broken") throw new Error("Access denied");
+        return path === "binary"
+          ? { ...file, kind: "unavailable", reason: "Binary" }
+          : {
+              ...file,
+              kind: "patch",
+              partial: false,
+              patch: "sample",
+              fingerprint: path,
+            };
+      },
+    ),
+    summarisePull: vi.fn<ApiClient["summarisePull"]>(async () => report),
+  };
+}
+
+it("reviews requested files but does not send unavailable or unreadable diffs to the model", async () => {
+  const client = api();
+  const reviews = createFileReviews(client, "repo", 1, [], vi.fn());
+  for (const path of ["first", "binary", "broken", "second"])
+    await reviews.review(path);
+  expect(client.summarisePull.mock.calls.map((call) => call[3]?.path)).toEqual([
+    "first",
+    "second",
+  ]);
+  expect(reviews.completed.get("first")?.report).toEqual(report);
+  expect(reviews.states.get("binary")?.kind).toBe("unavailable");
+  expect(reviews.states.get("broken")?.kind).toBe("error");
+  await reviews.preview("second");
+  expect(client.getFileChange).toHaveBeenCalledTimes(4);
+});
+
+it("shares an in-flight preview and does not publish or start further work after leaving the PR", async () => {
+  const client = api();
+  let resolve!: (change: FileChange) => void;
+  client.getFileChange.mockImplementationOnce(
+    () =>
+      new Promise((done) => {
+        resolve = done;
+      }),
+  );
+  const reviewed = vi.fn();
+  const reviews = createFileReviews(client, "repo", 1, [], reviewed);
+  const scan = reviews.review("a");
+  const openFile = reviews.preview("a");
+  await Promise.resolve();
+  reviews.dispose();
+  resolve({
+    kind: "patch",
+    status: "modified",
+    partial: false,
+    fingerprint: "a",
+    patch: "a",
+    path: "a",
+  });
+
+  await expect(openFile).rejects.toMatchObject({ name: "AbortError" });
+  await scan;
+  expect(client.getFileChange).toHaveBeenCalledOnce();
+  expect(client.summarisePull).not.toHaveBeenCalled();
+  expect(reviewed).not.toHaveBeenCalled();
+});
+
+it("cancels pending standalone file requests when the open PR is disposed", async () => {
+  const client = api();
+  let finish!: (value: FileReport) => void;
+  const pending = new Promise<FileReport>((resolve) => {
+    finish = resolve;
+  });
+  client.summarisePull.mockImplementation(() => pending);
+  const reviewed = vi.fn();
+  const reviews = createFileReviews(client, "repo", 1, [], reviewed);
+  const scan = Promise.all(
+    Array.from({ length: defaultReviewConcurrency + 1 }, (_, i) =>
+      reviews.review(`file-${i}`),
+    ),
+  );
+  try {
+    await vi.waitFor(() =>
+      expect(client.summarisePull).toHaveBeenCalledTimes(
+        defaultReviewConcurrency,
+      ),
+    );
+    reviews.dispose();
+    expect(
+      client.summarisePull.mock.calls.every((call) => call[2].aborted),
+    ).toBe(true);
+  } finally {
+    finish(report);
+    await scan;
+  }
+  expect(client.summarisePull).toHaveBeenCalledTimes(defaultReviewConcurrency);
+  expect(reviewed).not.toHaveBeenCalled();
+});
+
+it("tracks file activity for the tab and PR until the last running review settles", async () => {
+  const client = api();
+  let finish!: () => void;
+  client.summarisePull.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve(report);
+      }),
+  );
+  const reviews = createFileReviews(client, "repo", 1, [], vi.fn());
+  const pending = reviews.review("first");
+  expect(reviews.activity.value).toEqual({
+    phase: "queued",
+    label: "1 file queued",
+  });
+  await vi.waitFor(() => expect(reviews.activity.value?.phase).toBe("running"));
+  const failed = reviews.review("broken");
+  expect(reviews.activity.value).toEqual({
+    phase: "running",
+    label: "2 files left",
+  });
+  await failed;
+  expect(reviews.activity.value).toEqual({
+    phase: "running",
+    label: "1 file left",
+  });
+  finish();
+  await pending;
+  expect(reviews.activity.value).toBeUndefined();
+});
+
+it("restores cached ratings without starting any requests", () => {
+  const client = api();
+  const reviews = createFileReviews(
+    client,
+    "repo",
+    1,
+    [{ path: "first", fingerprint: "first", report }],
+    vi.fn(),
+  );
+  expect(reviews.completed.get("first")?.report).toEqual(report);
+  expect(client.getFileChange).not.toHaveBeenCalled();
+  expect(client.summarisePull).not.toHaveBeenCalled();
+});
+
+it("ranks new and cached reviews worst first without shuffling ties or unscored files", async () => {
+  const client = api();
+  client.summarisePull.mockResolvedValue({
+    ...report,
+    level: "dangerous",
+    scores: fixtureScores(4),
+  });
+  const files = ["pending", "first", "unrated", "new", "second", "ok"].map(
+    (path) => ({ path, status: "modified" }),
+  );
+  const cached = [
+    { path: "second", report },
+    { path: "first", report },
+    {
+      path: "ok",
+      report: { ...report, level: "ok", scores: fixtureScores(0) },
+    },
+    {
+      path: "unrated",
+      report: { ...report, level: "unrated", scores: fixtureScores(null) },
+    },
+  ] as const;
+  const reviews = createFileReviews(
+    client,
+    "repo",
+    1,
+    cached.map((file) => ({ ...file, fingerprint: file.path })),
+    vi.fn(),
+  );
+  const order = () => reviews.rankFiles(files).map(({ file }) => file.path);
+  expect(order()).toEqual([
+    "first",
+    "second",
+    "ok",
+    "pending",
+    "unrated",
+    "new",
+  ]);
+  await reviews.review("new");
+  expect(order()).toEqual([
+    "new",
+    "first",
+    "second",
+    "ok",
+    "pending",
+    "unrated",
+  ]);
+  reviews.invalidate("first");
+  expect(order()).toEqual([
+    "new",
+    "second",
+    "ok",
+    "pending",
+    "first",
+    "unrated",
+  ]);
+});
+
+it("keeps cached ratings but removes the requested file's previous annotations even when its refresh fails", async () => {
+  const client = api();
+  const annotated: FileReport = {
+    ...report,
+    scores: fixtureScores(3),
+    level: "risky",
+    findings: [
+      {
+        area: "correctness",
+        kind: "incorrect",
+        side: "after",
+        startLine: 1,
+        endLine: 1,
+        comment: "The returned value is ignored.",
+      },
+    ],
+  };
+  const cached = ["first", "second"].map((path) => ({
+    path,
+    fingerprint: path,
+    report: annotated,
+  }));
+  const reviews = createFileReviews(
+    client,
+    "repo",
+    1,
+    cached,
+    vi.fn(),
+    "chosen-model",
+    "long",
+  );
+  const displayed = await reviews.preview("first");
+  client.summarisePull.mockRejectedValueOnce(new Error("Model unavailable"));
+  await reviews.review("first", displayed);
+  expect(reviews.states.get("first")).toEqual({
+    kind: "error",
+    message: "Model unavailable",
+  });
+  expect(reviews.completed.get("first")).toEqual({
+    ...cached[0],
+    report: { ...annotated, findings: [] },
+  });
+
+  const updated = {
+    ...report,
+    level: "medium",
+    scores: fixtureScores(2),
+  } as const;
+  client.summarisePull.mockResolvedValueOnce(updated);
+  await reviews.review("first", displayed);
+  expect(client.getFileChange).toHaveBeenCalledOnce();
+  expect(
+    client.summarisePull.mock.calls.map((call) => [call[3], call[4], call[5]]),
+  ).toEqual(
+    Array(2).fill([
+      { path: "first", fingerprint: "first" },
+      "chosen-model",
+      "long",
+    ]),
+  );
+  expect(reviews.states.has("first")).toBe(false);
+  expect(reviews.completed.get("first")?.report).toEqual(updated);
+  expect(reviews.completed.get("second")).toEqual(cached[1]);
+});

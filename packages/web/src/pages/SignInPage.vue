@@ -1,19 +1,46 @@
 <script setup lang="ts">
+import { ArrowRight, Copy, ExternalLink } from "@lucide/vue";
 import { type Credentials, githubDeviceUrl } from "@workspace/core/contracts";
-import { onBeforeUnmount, ref, watch } from "vue";
+import { computed, ref, useId, watch } from "vue";
 import { RouterLink } from "vue-router";
-import { useApiClient } from "../api/injection";
-import { useSession } from "../stores/session";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { providerNames, useSession } from "../stores/session";
 
-const api = useApiClient();
+defineProps<{ embedded?: boolean }>();
+const id = useId();
 const session = useSession();
 const mode = ref<Credentials["mode"]>("github");
-const githubBusy = ref(false);
-const userCode = ref("");
-let attempt = 0;
-let timer: ReturnType<typeof setTimeout> | undefined;
+const codeElement = ref<HTMLElement>();
+const copyFailed = ref(false);
+watch(() => session.githubCode, () => { copyFailed.value = false; });
+async function copyCode() {
+  const element = codeElement.value;
+  const code = element?.textContent;
+  if (!element || !code || code !== session.currentGitHubCode()) {
+    copyFailed.value = true;
+    return;
+  }
+  try {
+    if (window.desktopApi) await window.desktopApi.copyGitHubUserCode(code);
+    else await navigator.clipboard.writeText(code);
+    if (code === session.currentGitHubCode()) copyFailed.value = false;
+  } catch {
+    if (code !== session.currentGitHubCode()) return;
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    copyFailed.value = true;
+  }
+}
+function openGitHub(event: MouseEvent) {
+  if (!session.currentGitHubCode()) event.preventDefault();
+}
 const provider =
   ref<Extract<Credentials, { mode: "byok" }>["provider"]>("openai");
+const showAzureUrlHelp = computed(() => provider.value === "azure" && !window.desktopApi);
 const defaultUrls = {
   openai: "https://api.openai.com/v1",
   anthropic: "https://api.anthropic.com",
@@ -27,95 +54,104 @@ watch(provider, (next) => {
   baseUrl.value = defaultUrls[next];
 });
 
-function stopGitHubSignIn() {
-  attempt++;
-  clearTimeout(timer);
-  githubBusy.value = false;
-  userCode.value = "";
-}
-onBeforeUnmount(stopGitHubSignIn);
-
-async function cancelGitHubSignIn() {
-  stopGitHubSignIn();
-  await session.signOut();
-}
-
-async function githubSignIn() {
-  if (githubBusy.value) return;
-  const current = ++attempt;
-  githubBusy.value = true;
-  session.error = "";
-  function fail(error: unknown) {
-    if (current !== attempt) return;
-    stopGitHubSignIn();
-    session.error = error instanceof Error ? error.message : "GitHub sign-in failed.";
-  }
-  try {
-    const challenge = await api.startGitHubSignIn();
-    if (current !== attempt) return;
-    userCode.value = challenge.userCode;
-    const delay = challenge.intervalSeconds * 1000;
-    async function check() {
-      try {
-        const approved = await api.checkGitHubSignIn();
-        if (current !== attempt) return;
-        if (!approved) {
-          timer = setTimeout(check, delay);
-          return;
-        }
-        stopGitHubSignIn();
-        await session.refresh();
-      } catch (error) {
-        fail(error);
-      }
-    }
-    timer = setTimeout(check, delay);
-  } catch (error) {
-    fail(error);
-  }
-}
-
 async function submit() {
-  if (mode.value === "github") return githubSignIn();
-  if (await session.signIn({
-    mode: "byok", provider: provider.value, baseUrl: baseUrl.value,
-    apiKey: apiKey.value, model: model.value,
-  })) {
+  if (mode.value === "github") return session.startGitHubSignIn();
+  if (
+    await session.signIn({
+      mode: "byok",
+      provider: provider.value,
+      baseUrl: baseUrl.value,
+      apiKey: apiKey.value,
+      model: model.value,
+    })
+  ) {
     apiKey.value = "";
   }
 }
 </script>
 
 <template>
-  <h1>Configure GitHub Copilot</h1>
-  <p>Sign in to use your Copilot access, or connect your own model provider.</p>
+  <h1 v-if="!embedded">Connect an account</h1>
+  <p class="page-intro">
+    Sign in to use your Copilot access, or connect your own model provider.
+  </p>
   <form v-if="session.status?.mode === 'signed-out'" @submit.prevent="submit">
-    <fieldset :disabled="session.busy || githubBusy">
-      <legend>Sign-in method</legend>
-      <div class="actions">
-        <label class="choice choice-panel"><input v-model="mode" type="radio" name="mode" value="github" /> Sign In with GitHub</label>
-        <label class="choice choice-panel"><input v-model="mode" type="radio" name="mode" value="byok" /> Bring Your Own Key</label>
+    <fieldset v-if="!session.githubPending" class="form-card" :disabled="session.busy">
+      <legend class="sr-only">Connection method</legend>
+      <div class="choice-group">
+        <label class="choice choice-panel"
+          ><input v-model="mode" type="radio" name="mode" value="github"> Sign
+          in with GitHub</label
+        >
+        <label class="choice choice-panel"
+          ><input v-model="mode" type="radio" name="mode" value="byok"> Use an API key</label
+        >
       </div>
       <template v-if="mode === 'byok'">
-        <label>Provider
-          <select v-model="provider">
-            <option value="openai">OpenAI</option>
-            <option value="anthropic">Anthropic</option>
-            <option value="azure">Azure</option>
+        <label
+          >Provider
+          <select class="select-control" v-model="provider">
+            <option v-for="(name, value) in providerNames" :key="value" :value="value">{{ name }}</option>
           </select>
         </label>
-        <label>Base URL <input v-model.trim="baseUrl" type="url" required placeholder="https://api.example.com/v1" /></label>
-        <label>Model <input v-model.trim="model" required /></label>
-        <label>API key <input v-model.trim="apiKey" type="password" autocomplete="off" required /></label>
+        <label :for="`${id}-url`"
+          >Base URL
+          <Input
+            :id="`${id}-url`"
+            :aria-describedby="showAzureUrlHelp ? `${id}-url-help` : undefined"
+            v-model.trim="baseUrl"
+            type="url"
+            required
+            placeholder="https://api.example.com/v1"
+          /></label
+        >
+        <p v-if="showAzureUrlHelp" :id="`${id}-url-help`" class="muted">Your Hodges administrator must allow this Azure base URL before you can connect.</p>
+        <label :for="`${id}-model`"
+          >Default model or deployment ID <Input :id="`${id}-model`" v-model.trim="model" required /></label
+        >
+        <label :for="`${id}-key`"
+          >API key
+          <Input
+            :id="`${id}-key`"
+            v-model.trim="apiKey"
+            type="password"
+            autocomplete="off"
+            required
+          /></label
+        >
       </template>
-      <button v-if="!githubBusy" type="submit">Sign In</button>
+      <Button type="submit">{{ mode === "byok" ? "Connect provider" : "Sign in" }} <ArrowRight /></Button>
     </fieldset>
-    <template v-if="githubBusy">
-      <p v-if="userCode" role="status">Open <a :href="githubDeviceUrl" target="_blank" rel="noopener noreferrer">github.com/login/device</a> and enter <strong>{{ userCode }}</strong>. This page will update when you approve.</p>
+    <div v-if="session.githubPending" class="form-card">
+      <template v-if="session.githubCode">
+        <strong>Enter this code on GitHub</strong>
+        <div class="device-code">
+          <code ref="codeElement">{{ session.githubCode.userCode }}</code
+          ><Button type="button" size="sm" variant="ghost" @click="copyCode"
+            :title="copyFailed ? 'Not copied. Copy the displayed code manually.' : undefined"
+            ><Copy />{{ copyFailed ? "Copy manually" : "Copy" }}</Button
+          >
+        </div>
+        <Button as-child
+          ><a :href="githubDeviceUrl" target="_blank" rel="noopener noreferrer" @click="openGitHub"
+            >Open GitHub <ExternalLink /></a
+          ></Button
+        >
+        <p class="muted" role="status">
+          Enter the code before {{ new Date(session.githubCode.expiresAt).toLocaleTimeString() }}. Waiting for approval.
+        </p>
+        <Button type="button" variant="outline" @click="session.startGitHubSignIn(true)">Get a new code</Button>
+      </template>
       <p v-else role="status">Requesting a GitHub sign-in code…</p>
-      <button v-if="userCode" type="button" @click="cancelGitHubSignIn">Cancel</button>
-    </template>
+      <Button
+        v-if="session.githubCode"
+        type="button"
+        variant="outline"
+        @click="session.signOut()"
+        >Cancel</Button
+      >
+    </div>
   </form>
   <p v-else>Already signed in.</p>
-  <RouterLink to="/">Back</RouterLink>
+  <p v-if="!embedded" class="page-footer"><RouterLink to="/">Back</RouterLink></p>
 </template>

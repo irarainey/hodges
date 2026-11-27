@@ -1,6 +1,8 @@
 import { EventEmitter } from "node:events";
 import type { DesktopBridge } from "@workspace/core/contracts";
+import { RepositoryAccessError } from "@workspace/core/repositories";
 import { afterEach, expect, it, vi } from "vitest";
+import { fixtureScores } from "../../core/test/risk-fixture";
 import { IpcApiClient } from "../../web/src/api/ipc";
 import { channels } from "../src/channels";
 
@@ -40,6 +42,21 @@ it("delivers the repository access explanation without Electron's invoke-error p
   );
 });
 
+it("preserves the recovery action across the desktop queue bridge", async () => {
+  const api = new IpcApiClient(bridge);
+  mock.invoke
+    .mockResolvedValueOnce({ error: "Access denied", reconnect: true })
+    .mockResolvedValueOnce({ error: "Offline" })
+    .mockResolvedValueOnce({ value: null });
+  await expect(api.listPullRequests("repo", 1)).rejects.toBeInstanceOf(
+    RepositoryAccessError,
+  );
+  await expect(api.getOpenPull("repo", 7)).rejects.not.toBeInstanceOf(
+    RepositoryAccessError,
+  );
+  await expect(api.getOpenPull("repo", 7)).resolves.toBeNull();
+});
+
 it("handles a pre-aborted renderer signal without sending IPC", async () => {
   await expect(
     bridge.testConnection(vi.fn(), (abort) => abort()),
@@ -47,6 +64,27 @@ it("handles a pre-aborted renderer signal without sending IPC", async () => {
   expect(mock.invoke).not.toHaveBeenCalled();
   expect(mock.send).not.toHaveBeenCalled();
   expect(events.listenerCount(channels.text)).toBe(0);
+});
+
+it("accepts a file result through the bridge but rejects it as the terminal PR review", async () => {
+  const api = new IpcApiClient(bridge);
+  const signal = new AbortController().signal;
+  const file = {
+    summary: "Corrects the displayed label.",
+    level: "low",
+    scores: fixtureScores(1),
+    findings: [],
+  };
+  mock.invoke.mockResolvedValue({ value: file });
+  await expect(
+    api.summarisePull("repo", 7, signal, {
+      path: "label.ts",
+      fingerprint: "a",
+    }),
+  ).resolves.toEqual(file);
+  await expect(api.summarisePull("repo", 7, signal)).rejects.toThrow(
+    "Invalid review result",
+  );
 });
 
 it("cancels the old file preview and overview without delivering a late result to the new selection", async () => {
@@ -59,14 +97,28 @@ it("cancels the old file preview and overview without delivering a late result t
   );
   const preview = api.getFileChange(url, 7, "old.ts", old.signal);
   const file = { path: "old.ts", fingerprint: "f".repeat(64) };
-  const overview = api.summarisePull(url, 7, old.signal, file);
+  const overview = api.summarisePull(
+    url,
+    7,
+    old.signal,
+    file,
+    "test-model",
+    "long",
+  );
   old.abort();
   expect(mock.send.mock.calls).toEqual(
     mock.invoke.mock.calls.map(([, input]) => [channels.cancel, input.id]),
   );
   expect(mock.invoke.mock.calls[1]).toEqual([
     channels.summarisePull,
-    { url, number: 7, file, id: expect.any(String) },
+    {
+      url,
+      number: 7,
+      file,
+      model: "test-model",
+      length: "long",
+      id: expect.any(String),
+    },
   ]);
   const next = api.getFileChange(
     url,
@@ -111,4 +163,42 @@ it("forwards only this request's text, drops events after cancel, and removes it
   expect(onText.mock.calls).toEqual([["hello"]]);
   expect(mock.send.mock.calls).toEqual([[channels.cancel, id]]);
   expect(events.listenerCount(channels.text)).toBe(0);
+});
+
+it("delivers only matching review progress and removes the listener on cancellation", async () => {
+  const api = new IpcApiClient(bridge);
+  let finish!: (reply: unknown) => void;
+  mock.invoke.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const controller = new AbortController();
+  const onProgress = vi.fn();
+  const done = api.summarisePull(
+    "repo",
+    1,
+    controller.signal,
+    undefined,
+    undefined,
+    "long",
+    { concurrency: 2, snapshot: "fixture" },
+    onProgress,
+  );
+  const input = mock.invoke.mock.calls[0][1];
+  expect(input).toMatchObject({
+    stream: true,
+    concurrency: 2,
+    snapshot: "fixture",
+  });
+  const event = { kind: "file-start", path: "a.ts" };
+  events.emit(channels.progress, {}, "other", event);
+  events.emit(channels.progress, {}, input.id, event);
+  controller.abort();
+  events.emit(channels.progress, {}, input.id, event);
+  finish({ value: {} });
+  await expect(done).rejects.toMatchObject({ name: "AbortError" });
+  expect(onProgress.mock.calls).toEqual([[event]]);
+  expect(events.listenerCount(channels.progress)).toBe(0);
 });

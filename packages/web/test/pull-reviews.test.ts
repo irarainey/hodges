@@ -1,0 +1,148 @@
+import type {
+  ApiClient,
+  FileReport,
+  PullReport,
+} from "@workspace/core/contracts";
+import { expect, it, vi } from "vitest";
+import { fixtureScores } from "../../core/test/risk-fixture";
+import { createPullReviews } from "../src/review/pull-reviews";
+
+const report: PullReport = {
+  level: "unrated",
+  scores: fixtureScores(null),
+  summary: "Changed behaviour.",
+  rationale: "Missing context.",
+};
+
+it("shares one in-flight PR assessment between the queue and details", async () => {
+  let finish!: (value: PullReport) => void;
+  const api = {
+    summarisePull: vi.fn<ApiClient["summarisePull"]>(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    ),
+  };
+  const reviews = createPullReviews(
+    api,
+    "repo",
+    "review-model",
+    vi.fn(),
+    "short",
+  );
+  const pending = reviews.review(7);
+  reviews.loadPage();
+  await reviews.review(7);
+  expect(reviews.states.get(7)?.phase).toBe("files");
+  expect(api.summarisePull).toHaveBeenCalledExactlyOnceWith(
+    "repo",
+    7,
+    expect.any(AbortSignal),
+    undefined,
+    "review-model",
+    "short",
+    undefined,
+    expect.any(Function),
+  );
+  finish(report);
+  await pending;
+  expect(reviews.states.get(7)).toMatchObject({
+    level: "unrated",
+    report,
+    phase: undefined,
+  });
+});
+
+it("tracks host file progress and ignores events arriving after cancellation", async () => {
+  let finish!: (value: PullReport) => void;
+  const api = {
+    summarisePull: vi.fn<ApiClient["summarisePull"]>(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    ),
+  };
+  const generated = vi.fn();
+  const reviews = createPullReviews(api, "repo", undefined, generated);
+  const pending = reviews.review(7);
+  expect(reviews.states.get(7)?.phase).toBe("files");
+  const progress = api.summarisePull.mock.calls[0][7];
+  if (!progress) throw new Error("Expected a progress listener");
+  progress({ kind: "files-listed", total: 4 });
+  progress({ kind: "file-start", path: "a.ts" });
+  expect(reviews.states.get(7)?.files?.has("a.ts")).toBe(true);
+  const count = () => reviews.states.get(7)?.fileCount;
+  expect(count()).toEqual({ checked: 0, total: 4 });
+  progress({ kind: "file-unavailable", path: "binary.png" });
+  const file: FileReport = {
+    level: report.level,
+    scores: report.scores,
+    summary: report.summary,
+    findings: [],
+  };
+  progress({
+    kind: "file-done",
+    file: { path: "cached.ts", fingerprint: "cached", report: file },
+  });
+  expect(count()).toEqual({ checked: 2, total: 4 });
+  progress({
+    kind: "file-error",
+    path: "failed.ts",
+    message: "Review failed.",
+  });
+  progress({
+    kind: "file-done",
+    file: { path: "a.ts", fingerprint: "new", report: file },
+  });
+  expect(count()).toEqual({ checked: 4, total: 4 });
+  progress({ kind: "synthesis" });
+  expect(reviews.states.get(7)?.phase).toBe("running");
+  expect(count()).toBeUndefined();
+  reviews.cancel(7);
+  progress({ kind: "file-start", path: "late.ts" });
+  expect(reviews.states.get(7)?.files).toBeUndefined();
+  finish(report);
+  await pending;
+  expect(api.summarisePull).toHaveBeenCalledOnce();
+  expect(generated).not.toHaveBeenCalled();
+  const retry = reviews.review(7);
+  finish(report);
+  await retry;
+  expect(api.summarisePull).toHaveBeenCalledTimes(2);
+  expect(generated).toHaveBeenCalledWith(report, 7);
+});
+
+it("keeps the last rating on failure or cancellation and ignores a cancelled result", async () => {
+  let finish!: (value: PullReport) => void;
+  const api = {
+    summarisePull: vi
+      .fn<ApiClient["summarisePull"]>()
+      .mockRejectedValueOnce(new Error("Offline"))
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      ),
+  };
+  const generated = vi.fn();
+  const reviews = createPullReviews(api, "repo", undefined, generated);
+  reviews.update(1, { level: "low" });
+  await reviews.review(1);
+  expect(reviews.states.get(1)).toMatchObject({
+    level: "low",
+    error: "Offline",
+  });
+  const retry = reviews.review(1);
+  reviews.cancel(1);
+  finish(report);
+  await retry;
+  expect(reviews.states.get(1)).toMatchObject({
+    level: "low",
+    error: undefined,
+    phase: undefined,
+  });
+  expect(generated).not.toHaveBeenCalled();
+});

@@ -1,0 +1,123 @@
+import type {
+  ApiClient,
+  PullReport,
+  PullReviewResult,
+  ReviewLength,
+  ReviewOptions,
+  ReviewProgress,
+} from "@workspace/core/contracts";
+import { shallowReactive } from "vue";
+import { queueSummary } from "../api/summary-queue";
+
+export interface FileReviewCount {
+  checked: number;
+  total: number;
+}
+
+export interface PullReviewState {
+  level?: PullReport["level"];
+  report?: PullReport;
+  phase?: "files" | "queued" | "running";
+  files?: Map<string, ReviewProgress>;
+  fileCount?: FileReviewCount;
+  error?: string;
+}
+
+// The queue and detail pane share requests for this repository and review profile.
+export function createPullReviews(
+  api: Pick<ApiClient, "summarisePull">,
+  repository: string,
+  model: string | undefined,
+  generated: (result: PullReviewResult, number: number) => void,
+  length?: ReviewLength,
+  options?: (number: number) => ReviewOptions,
+  progressed?: (number: number, event: ReviewProgress) => void,
+) {
+  const states = shallowReactive(new Map<number, PullReviewState>());
+  const jobs = new Map<number, AbortController>();
+
+  function update(number: number, patch: PullReviewState) {
+    states.set(number, { ...states.get(number), ...patch });
+  }
+  function loadPage() {
+    for (const number of states.keys()) {
+      if (!jobs.has(number)) states.delete(number);
+    }
+  }
+  function cancel(number: number, request = jobs.get(number)) {
+    if (!request || jobs.get(number) !== request) return;
+    request.abort();
+    jobs.delete(number);
+    update(number, {
+      phase: undefined,
+      files: undefined,
+      fileCount: undefined,
+    });
+  }
+  async function review(number: number, request = new AbortController()) {
+    if (jobs.has(number)) return;
+    jobs.set(number, request);
+    const files = shallowReactive(new Map<string, ReviewProgress>());
+    update(number, { phase: "queued", files, error: undefined });
+    try {
+      const result = await queueSummary(request.signal, () => {
+        update(number, { phase: "files" });
+        return api.summarisePull(
+          repository,
+          number,
+          request.signal,
+          undefined,
+          model,
+          length,
+          options?.(number),
+          (event) => {
+            if (request.signal.aborted) return;
+            if (event.kind === "files-listed") {
+              update(number, { fileCount: { checked: 0, total: event.total } });
+            } else if (event.kind === "synthesis") {
+              update(number, { phase: "running", fileCount: undefined });
+            } else {
+              const path =
+                event.kind === "file-done" ? event.file.path : event.path;
+              files.set(path, event);
+              if (event.kind !== "file-start") {
+                const count = states.get(number)?.fileCount;
+                if (count)
+                  update(number, {
+                    fileCount: { ...count, checked: count.checked + 1 },
+                  });
+              }
+            }
+            progressed?.(number, event);
+          },
+        );
+      });
+      request.signal.throwIfAborted();
+      if (!("rationale" in result)) throw new Error("Expected a PR review.");
+      const { fileReviews, revision, ...report } = result;
+      update(number, { report, level: report.level });
+      generated(result, number);
+    } catch (cause) {
+      if (!request.signal.aborted)
+        update(number, {
+          error:
+            cause instanceof Error
+              ? cause.message
+              : "Could not review this PR.",
+        });
+    } finally {
+      if (jobs.get(number) === request) {
+        jobs.delete(number);
+        update(number, {
+          phase: undefined,
+          files: undefined,
+          fileCount: undefined,
+        });
+      }
+    }
+  }
+  function dispose() {
+    for (const number of jobs.keys()) cancel(number);
+  }
+  return { states, update, loadPage, review, cancel, dispose };
+}

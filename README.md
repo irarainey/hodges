@@ -1,171 +1,121 @@
+<p align="center">
+  <img src="images/logo-200.png" alt="Hodges, the code review warden">
+</p>
+
 # Hodges
 
-Hodges is your code review warden, always on duty to help you understand a change before you wave it through.
-
-**Know your patch.** The aim is to take a pull request (PR) from GitHub or Azure DevOps and explain, in plain English, what changed, what it touches and how risky it looks. When you have something worth saying, Hodges helps you say it. The decision stays with you.
-
-## Why this exists
-
-Code now arrives faster than anyone can comfortably read it. When agents are doing the typing, it's tempting to glance at the diff, spot the green tick and hit approve. That's how a small tweak to an auth rule, a quietly deleted test or a slightly-too-generous permission strolls straight past you.
-
-There's a quieter failure too. An agent writes the code, another agent reviews it, a third replies to the review, and nobody with a pulse has read any of it. Agents talking to agents isn't engineering. It's correspondence.
-
-Hodges starts from a simple idea: more machine-written code shouldn't mean less human judgement. It should mean _better-informed_ human judgement. That's the principle behind [Human-First Engineering](https://humanfirstengineering.dev/): use the tools to learn and understand, not to avoid learning and understanding. The understanding is yours, and so is the decision.
-
-## The warden idea
-
-During the wartime blackout, an air raid warden had a patch of streets to look after. Their job wasn't to run the neighbourhood. It was to know it: spot anything that looked wrong, judge how serious it was, and say so, loudly if needed. That's the idea for Hodges, with fewer whistles and a better explanation of why it's cross.
-
-| On the patch          | In Hodges                                                                                |
-| --------------------- | ---------------------------------------------------------------------------------------- |
-| **The patch**         | Your PR queues across GitHub and Azure DevOps                                            |
-| **Doing your rounds** | Working through the PRs waiting on you, in an order that reflects their risk             |
-| **A light showing**   | A specific hazard: an auth tweak, a schema migration, a leaked secret or a vanished test |
-| **The report**        | What changed, what it reaches and why it matters                                         |
-| **All clear**         | Low risk. Routine, contained, fine to review at a brisk walk                             |
-| **Take cover**        | Risky. Give this your full attention before it goes anywhere                             |
-| **Having a word**     | A review comment drafted with Hodges and sent by you                                     |
-| **The warden's call** | Yours. Hodges flags, explains and drafts; you decide                                     |
-
-## How it works
-
-Setup, the per-repository PR queue, file diffs and on-demand PR and file summaries are available today. The full review workflow is planned as follows:
-
-1. **Connect.** Sign in with GitHub or bring your own model API key. Linking your GitHub or Azure DevOps PR sources is a separate step, with read-only access by default.
-2. **Walk the patch.** See the PRs waiting for you and which ones most need your attention.
-3. **Spot the lights.** Look at individual changes: a refactor, new behaviour, a config edit, a dependency update or a test. A one-line permission change can deserve more attention than a hundred-line rename.
-4. **Read the report.** Every rating needs reasons: what changed, what depends on it, and what to check. If Hodges can't explain a rating, it shouldn't give one.
-5. **Have a word, if it's worth it.** Read the draft against the diff, edit it and choose **Send**. Saying nothing is an option.
-6. **Make the call.** Approve or request changes in your own tools. Hodges never approves, merges or votes.
-
-Under the bonnet, Hodges uses the [GitHub Copilot SDK](https://github.com/github/copilot-sdk) and its CLI runtime. Each summary gets one read-only tool: `get_pr_evidence` for PR metadata or `get_file_diff` for one file's displayed changes. The separate connection test uses only `get_pr_diff`, a fixed demonstration diff. None can run shell commands or post a review.
-
-## Review comments
-
-The aim is better comments, not more of them.
-
-**Considered.** A draft belongs on a specific line of a specific PR. It should say what the reviewer needs to check and why. Alongside the editable text, the reviewer sees the rationale, confidence and whether the point is **blocking** or something to **consider**.
-
-**Rational.** Ground the comment in the code and its context. “This removes the expiry check; what rejects an expired session now?” gives the author something to check. “This looks risky” doesn't.
-
-**Measured for the risk.** A risky change warrants a few well-argued comments on the things that matter. A low-risk change gets none by default. Code can nearly always be improved; the question is whether it's worth interrupting someone about.
-
-**Yours.** A comment should go out under your name only after you've read it, edited it and explicitly sent it. The first Send is the point to request comment permission. That grant isn't consent to send another comment. Hodges won't reply to existing comments, answer bots or start a thread on its own. The [review decision](docs/adr/0006-human-sent-comments.md) records this boundary.
-
-**Good for learning.** The draft starts from the explanation, so you can check its reasoning against the change rather than paste an opinion you didn't form.
-
-## What Hodges won't do
-
-- **Approve, merge or vote on a PR.** Not now, not later, not if you ask nicely.
-- **Post anything on its own.** Every comment must be read, edited and sent by a person.
-- **Talk to other agents.** No bot replies or agent-to-agent threads.
-- **Bury you in nitpicks.** A pile of minor remarks buries the one that counts.
-- **Hide its working.** A rating with no explanation is just a louder green tick.
-- **Replace your judgement.** The warden reports. You decide what to do about it.
-
-## Where it runs
-
-The same Vue UI runs as a hosted web app, in a [Docker container](#hosted-deployment), or on Windows in [Electron](#windows-store-package). Web and container use HTTP and server-sent events; Electron uses IPC. Windows builds include a signed APPX for local installation, a portable ZIP and an unsigned APPX for Store submission.
+**Know your patch.** Hodges explains what changed in a GitHub or Azure DevOps pull request (PR), how risky it looks and what to check. It reviews changes but does not draft or post PR comments today. You decide what to do in GitHub or Azure DevOps; Hodges never approves, merges or votes.
 
 ## Getting started
 
-Install Bun 1.4.5 and Node 24 LTS. From the repository root:
+Open your Hodges website or Windows app and choose **Setup** beneath the logo. To run it from source instead, see [Run locally](#run-locally).
 
-```sh
-bun install --frozen-lockfile
-bun run dev          # web: http://localhost:5173 ; API: 127.0.0.1:3000
-bun run desktop      # build the same UI and open Electron
-```
+1. **Account connection.** Choose **Sign in with GitHub** to use your Copilot plan. Select **Sign in**, open GitHub and enter the one-time code there. Or choose **Use an API key**, enter your OpenAI, Anthropic or Azure provider details (base URL, default model or deployment ID, and key), then select **Connect provider**. Model calls use your [Copilot allowance](https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/billing) or may incur provider charges.
+2. **Review model.** Keep the connection's default or choose another model for PR and file reviews. With GitHub, choose from your account's Copilot models. With an API key, enter a model or deployment ID to override the default. Select **Continue to repositories**.
+3. **Repositories.** Choose the service, enter the HTTPS repository URL and select **Connect repository**. Hodges checks read access before saving the address. Add another repository or select **Open workspace**.
 
-Use one of the two run commands. To stop both the web and API dev servers, press **Ctrl+C** in the terminal running `bun run dev`.
+Using an Azure model on a hosted Hodges website? Its administrator must [allow your Azure base URL](docs/hosted-deployment.md#sessions-and-provider-endpoints) before you can connect.
 
-On first launch, choose **Setup** beneath the Hodges logo. Connect your model account, then enter an HTTPS repository URL and verify read access. Add another repository or select **Open Workspace**. Subsequent launches open the workspace directly: choose a repository on the left, then select a PR to see its description, commits and changed files alongside its author, branches and provider link.
+| Source                | Repository URL                                               | Read access                                                                                                                                                                              |
+| --------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GitHub                | `https://github.com/owner/repository`                        | Use your GitHub sign-in if both your account and the Hodges GitHub App have access. Otherwise, use a fine-grained token restricted to this repository with **Pull requests: Read-only**. |
+| Azure DevOps Services | `https://dev.azure.com/organisation/project/_git/repository` | Use a personal access token with **Code: Read**. Enter the repository's web URL without embedded credentials.                                                                            |
 
-Choose **Summarise PR** under **Hodges says…** to send a bounded selection of the title, description, commit messages and file names to your configured model. Selecting a PR alone makes no model call. The result explains the preliminary **All clear** or **Take cover** rating, or says **Not rated** when the evidence is insufficient. This uses your model allowance and does not analyse source code or diffs.
+If you're still connected and have a saved repository, Hodges opens the workspace on your next launch.
 
-Under **Files changed**, expand a path for a read-only Monaco comparison: **Before** on the left, **After** on the right. Use **Change block** to jump between excerpts or **Unified** to read the entire available patch. Viewing a diff uses no model allowance. Choose **Summarise file** to send that file's preview (all displayed blocks, not just the selected one) and path information to your configured model. Partial previews are labelled; if no text diff is available, Hodges explains why and doesn't offer a model summary.
+### If GitHub sign-in works but repository access fails
 
-| Source                | Repository address                                           | Read access                                                                                                                                                             |
-| --------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GitHub                | `https://github.com/owner/repository`                        | Use your signed-in GitHub account if it can read that repository's PRs, or supply a fine-grained token restricted to that repository with **Pull requests: Read-only**. |
-| Azure DevOps Services | `https://dev.azure.com/organisation/project/_git/repository` | Supply an Azure DevOps personal access token with **Code: Read**. Use the repository's web URL without embedded credentials.                                            |
+Signing in connects your Copilot account; it doesn't install Hodges on a repository. This matters for private repositories, where GitHub may return **404** rather than disclose that the repository exists.
 
-Only repository addresses are remembered in the browser profile, not tokens or PR contents. Desktop stores repository grants with the model credentials using OS-backed encryption. Hosted grants expire with the session: sign in again and reconnect each saved repository in Setup. Neither host requests write access.
+1. In Setup, select **Manage repository access on GitHub**. Choose the account or organisation that owns the repository and select the repository. Install the app or update its repository selection. An organisation owner may need to approve the installation or a permission update.
+2. Make sure your signed-in account can read the repository too. If your organisation uses SAML SSO, [start an SSO session before reauthorising the app](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-with-a-github-app-on-behalf-of-a-user).
+3. Return to Hodges and retry **Connect repository**. If installation isn't possible, select **Use a separate repository token** and use the GitHub token described above. This doesn't change your Copilot sign-in.
 
-## Signing in and keys
+Users do not need to register a GitHub App. If you publish a build or host an instance with your own registration, follow the [GitHub App publisher guide](docs/github-app.md).
 
-- **Sign in with GitHub** to use your own Copilot access. Open the GitHub link and enter the one-time code **on GitHub**. Model sign-in does not require a pasted token. Model calls use your plan's allowance; see [GitHub's Copilot billing guide](https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/billing).
-- **Bring your own key** to use OpenAI, Anthropic or Azure. Supply the provider, model or deployment, endpoint and key. The connection test makes a model call, so your provider may charge for it.
+## Reviewing a pull request
 
-Credentials stay on the host, never in browser storage or application logs. Desktop uses OS-backed encryption; hosted credentials live in server memory for the session. See [hosted deployment](#hosted-deployment) for expiry and endpoint restrictions.
+Choose a repository to see its open PRs in the order returned by GitHub or Azure DevOps. The queue isn't filtered by assigned reviewer or sorted by risk. It shows each PR's rating for the selected model and review length.
 
-**GitHub sign-in setup (publisher):** Register a GitHub App and enable **Device Flow**. In `app.config.json`, set `githubClientId` to its public Client ID (not its numeric App ID) and `githubAppSlug` to the part after `/apps/` on the registration's **Public page**. Set both before building the Windows app or Docker image. For a different self-hosted registration, override both `GITHUB_CLIENT_ID` and `GITHUB_APP_SLUG` on the host. No client secret belongs in the config or either build. BYOK does not require this setup.
+**Before opening your first PR:** Automatic reviews are on by default. When a review is needed, opening a PR sends file changes (including document text), file paths, the PR title and description, and commit messages to your model provider. To browse without sending that material, turn off **Automatically review PRs and files** in **Preferences → General** first. In manual mode, **Review file** sends just that file's diff and path information; **Review PR** reviews the PR as a whole.
 
-Do not enable repository write permissions on the Copilot sign-in registration. In the planned review flow, the separate source-control grant starts read-only. Hodges won't ask for approval, merge or vote authority.
+Open a PR to read its description in **Overview**, inspect diffs in **Files** or see its **Commits**. A PR review starts with the changed text files, even if you stay on Overview. File ratings appear as they're ready. The **Hodges says…** report compares the description and commits with the changes, explains **What changed** and **Why this rating**, and flags partial diffs, unavailable text or an incomplete file list.
 
-**If Copilot sign-in works but connecting a GitHub repository fails:** authorising your account and installing the app for a repository are separate steps.
+Code and configuration reviews score **architecture, security, maintainability, performance, complexity, and correctness and reliability**. Prose such as Markdown, plain text and READMEs uses four different areas: **accuracy, clarity, completeness, and safety of guidance**. A wrong command in a guide matters because a reader might follow it, not because the document executes it. Machine-read text such as dependency lists and build instructions still gets a code review.
 
-Private repositories use the same GitHub sign-in as public ones; no separate token is required when both your account and the installed app have access. GitHub can return **404** rather than reveal a private repository. Hodges checks which account signed in, whether it can see the repository, and which access the installation actually grants. For an organisation using SAML SSO, [start an active SSO session before reauthorising the app](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-with-a-github-app-on-behalf-of-a-user).
+A PR known to contain only documents uses the document scorecard. A mixed or incomplete file list uses the code scorecard for the combined impact, not an average of file ratings. Large PRs still get individual file reviews. The overall review gets a bounded digest that prioritises serious findings, reports coverage and says when individual details were omitted. Use **Files** for the underlying reports, sorted most serious first.
 
-1. **App publisher:** Go to **Settings → Developer settings → GitHub Apps → Edit → Permissions & events**. Under **Repository permissions**, set **Pull requests** to **Read-only** and save. No write permission is needed.
-2. **Repository owner:** After signing in, choose **Install or Configure GitHub App** in Hodges Setup. On GitHub, choose the account or organisation that owns the repository, select the repository, and approve the installation or request owner approval. For an existing installation, update the repository selection or accept any pending permission update. Your signed-in user must also have access to the repository.
-3. In Hodges, retry **Connect Repository**. If the owner cannot install the app, choose **Use a separate repository token** and enter a fine-grained token for that resource owner and repository with **Pull requests: Read-only**. This does not change your Copilot sign-in.
+Expand a file under **Files** to read what changed. A moved import or documented migration belongs in the summary, not the risk score, unless the evidence shows what breaks. If a file review finds a serious problem, select its line number under **Local review notes** to jump to the change. Each note names the consequence, such as data loss or a wrong result. A file can have up to three notes or none at all. They stay in Hodges; they aren't posted to the PR.
 
-## Project layout
+Select **Risk by area** to see each area's score out of four and its reason, or switch back to **Diff** to check the evidence. Neither action makes a model call. In the PR review, expand **Risk by area** to see the same meters.
 
-Hodges is built with TypeScript, Vue 3, Vite and Bun.
+The highest area score sets the overall rating:
 
-| Workspace          | Responsibility                                                                                                                    |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/core`    | Shared domain types, PR provider and review contracts, auth and transport contracts, and the SDK adapter. No UI or HTTP handlers. |
-| `packages/server`  | Hono HTTP API, session-scoped credentials, SSE, and built UI assets.                                                              |
-| `packages/web`     | Vue 3, Pinia and Vue Router. The bootstrap injects `HttpApiClient` or `IpcApiClient`; components use only the shared contract.    |
-| `packages/desktop` | Electron main process hosts core; an isolated preload exposes narrow IPC methods to the shared UI.                                |
+| Score | Rating    | What it means                                                                                  |
+| ----- | --------- | ---------------------------------------------------------------------------------------------- |
+| 0     | OK        | No added risk was found. Correcting a typo can be OK.                                          |
+| 1     | Low       | A real regression is easy to recover from, such as a stale preview that clears on refresh.     |
+| 2     | Medium    | A task can be disrupted, but there's a practical workaround.                                   |
+| 3     | Risky     | An important task can fail with no practical workaround, or recovery takes substantial effort. |
+| 4     | Dangerous | The change creates a credible risk of severe harm, such as permanent data loss.                |
 
-See the [architecture map](ARCHITECTURE.md) for the package boundaries and [decision index](DECISIONS.md) for the reasons behind them. The app name and public GitHub client ID are in [`app.config.json`](app.config.json); host settings are documented under [hosted deployment](#hosted-deployment) and [Windows packaging](#windows-store-package). Changing `name` changes the display name without changing `@workspace/*` imports.
+When findings tie, the review explains security or correctness and reliability first. Read **Why this rating** for the evidence. OK is not a recommendation to merge.
 
-## Copilot runtime
+**Not scored** means there isn't enough evidence for that area. A note beside the rating flags missing evidence, such as **1 of 6 areas scored** or **2 diffs unavailable**. A gap does not raise or lower the score. If no area can be scored, the result is **Not rated**. **Not reviewed** means there's no current review for this model and length.
 
-The only application module importing the SDK is `packages/core/src/copilot.ts`. It uses the [published `@github/copilot-sdk` 1.0.34 API and README](https://www.npmjs.com/package/@github/copilot-sdk/v/1.0.34). This requested package is now deprecated upstream in favor of `@microsoft/copilot-sdk`; the exact version is pinned rather than silently substituting a different SDK. Keep its matching optional platform package installed: it contains the CLI runtime. No separate CLI login or download is needed.
+**Review again** on a PR generates a new overall report. It can reuse file reviews when the evidence, model and review length still match. On a file, **Review again** reviews that file afresh and makes the overall report out of date. Automatic reviews update it; in manual mode, choose **Review PR** when you're ready. **Retry review** tries again after a failure.
 
-**Bun hosts the SDK in web/container mode.** `bun run sdk:smoke` exercised the real SDK, platform CLI, mock tool dispatch and incremental assistant deltas on Windows x64 and in the Linux x64 container under Bun 1.4.5. Only the model endpoint is simulated, using loopback and a dummy key. No Node fallback was needed; Electron hosts the same adapter in its built-in Node main process. Each test uses an isolated temporary runtime directory, not a developer's working tree or saved CLI login.
+Reviews are kept in memory, not saved as a history. Restarting the desktop app or hosted server clears them. Your repository list and preferences stay on your device.
 
-## Windows Store package
+**Refreshing is not reviewing.** The queue loads when you select a repository; it doesn't poll. Use **Refresh PR** beside a PR, or **Refresh all pull requests** beside the repository picker. Refresh marks new or changed PRs, removes closed ones and updates the selected PR's details without starting a model review. The result closes after five seconds, or you can close it with the **X**. Closing it doesn't clear change badges. Refresh errors stay visible so you can act on them.
 
-Build from the repository root on Windows x64 or ARM64, matching the target architecture. Outputs go to `packages/desktop/release`. All three formats include the native Copilot runtime outside the app archive. The window and executable use artwork from `packages/web/public`; APPX tiles live in `packages/desktop/resources/appx`. The build does not install the app, trust a certificate, or publish a release.
+### Preferences and workspace
 
-| Command                | Output                                                                                                       |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `bun run dist:win`     | Signed `Hodges-<version>-<arch>.appx`, portable `Hodges-<version>-<arch>.zip`, and public `Hodges-Local.cer` |
-| `bun run dist:zip`     | Portable ZIP only (uses the same locally signed executable)                                                  |
-| `bun run dist:store`   | Unsigned `Hodges-<version>-<arch>-store.appx` for Partner Center                                             |
-| `bun run dist:release` | Both APPX variants and the ZIP from one frontend build                                                       |
+In **Preferences → General**, choose the theme, automatic reviews, review length and **Concurrent reviews** (1–12, default 8). PR and file reviews share that limit. A saved limit still applies. Lower it if memory is tight or the provider throttles requests; work already running finishes. Select **Save** to apply changes or **Cancel** to discard them.
 
-**Local install.** Install the Windows 10/11 SDK Signing Tools on the build machine. The build reuses or creates a non-exportable code-signing key in `Cert:\CurrentUser\My`. Only its public certificate is exported; the build does not grant trust. To sideload on a test machine, verify the `.cer` thumbprint against the build machine's certificate. Then import it once into **Trusted People** from an elevated PowerShell. Install the matching APPX as the intended user (replace the example version and architecture as needed):
+| Review length    | File summary   | Overall PR review |
+| ---------------- | -------------- | ----------------- |
+| Short            | Up to 18 words | Up to 130 words   |
+| Medium (default) | Up to 28 words | Up to 200 words   |
+| Long             | Up to 42 words | Up to 300 words   |
 
-```powershell
-Import-Certificate -FilePath '.\packages\desktop\release\Hodges-Local.cer' -CertStoreLocation Cert:\LocalMachine\TrustedPeople
-Add-AppxPackage -Path '.\packages\desktop\release\Hodges-0.1.0-x64.appx'
-```
+These are ceilings, not targets. The PR limit covers its summary and rationale. File scorecards and any line notes are separate from the file summary. API-key reviews set an output-token limit on the provider request. Both sign-in modes validate the response and allow one format correction. Invalid responses are not saved as file reviews.
 
-**Portable.** Extract the entire ZIP and run `Hodges.exe`; no package installation or certificate import is needed. Windows may warn about an unfamiliar publisher. Desktop credentials and settings still use the user's profile, not the extracted folder.
+- **Change the review model:** Select **Review model** in the status bar to open **Preferences → Model**. The choice applies across repositories. With automatic reviews on, Hodges reviews the open PR if it has no matching review. Quitting with the dialog open also retains a valid model choice.
+- **Test the connection:** Under **Preferences → Account connection**, **Test connection** sends a sample diff, not your PR. It uses the connection's default model, not the review override, and may use your Copilot allowance or incur API charges.
+- **Sign out:** Under **Account connection**, **Sign out** clears your credentials and reviews. After signing out or when a hosted session expires, sign in again and reconnect the repositories you want to use.
+- **Remove a repository:** Use the trash button beside the repository picker or under **Setup → Saved repositories**. This removes its address and access from Hodges, not the remote repository. Removing the last one returns you to Setup, where you can revisit **Account connection** or **Review model**.
 
-**Microsoft Store.** Set `APPX_IDENTITY_NAME`, `APPX_PUBLISHER` (the full publisher distinguished name), and `APPX_PUBLISHER_DISPLAY_NAME` to the exact Hodges values from **Partner Center → Product identity** before running `dist:store` or `dist:release`. Upload only the `-store.appx`. It uses the assigned identity and is left unsigned for Microsoft; it is not the sideload package.
+Drag the queue divider to resize it; Hodges remembers the width. Narrow windows show one pane at a time and default to the unified diff. Menus appear only in the workspace: use **File → Exit** or **Help → About Hodges** on desktop, or **About Hodges** in the browser toolbar. Desktop also remembers the window's size and position.
 
-## Hosted deployment
+## Planned features
 
-```sh
-docker build -t hodges .
-docker run --rm -p 127.0.0.1:3000:3000 hodges
-```
+**Posting comments to the PR is planned, not available.** Hodges can show findings in your local diff. It does not send them to GitHub or Azure DevOps. [Decision 0006](docs/adr/0006-human-sent-comments.md) describes the proposed human-controlled posting flow.
 
-Open `http://localhost:3000`. Without Docker, run `bun run --cwd packages/web build` and `bun start`. Hosted mode serves the UI and `/api` on the same origin. Set `PORT` and `HOST` to change the bind address. For remote use, terminate HTTPS at a trusted reverse proxy and set `PUBLIC_ORIGIN` to the exact external origin (e.g. `https://changes.example.com`, no trailing slash); do not buffer `/api/connection`.
+## Run locally
 
-The browser gets an opaque, HttpOnly, SameSite cookie, marked Secure for HTTPS. Hosted credentials stay in session-scoped server memory and expire after one hour; restart or sign-out clears them. **TODO:** use encrypted, expiring storage before supporting durable or multi-replica sessions. No secret goes in browser storage. Do not configure a proxy to log request bodies, cookies, or authorization headers.
+Install Bun 1.4.5 and Node 24 LTS. From the repository root, run `bun install --frozen-lockfile`, then choose one command:
 
-Hosted BYOK permits `https://api.openai.com/v1` and `https://api.anthropic.com` by default. Operators can add trusted exact endpoints with `BYOK_BASE_URLS` (comma-separated), for example an Azure endpoint. Do not allow arbitrary user-chosen server-side destinations. Desktop credentials use Electron `safeStorage`, not the renderer; sign-out removes the saved credentials.
+| Command           | What it starts                                                                                |
+| ----------------- | --------------------------------------------------------------------------------------------- |
+| `bun run dev`     | Web UI at `http://localhost:5173` and API at `127.0.0.1:3000`. Press **Ctrl+C** to stop both. |
+| `bun run desktop` | Builds the same UI and opens it in Electron.                                                  |
 
-## Development checks
+In VS Code, open the repository root and install dependencies as above. In **Run and Debug**, choose **Desktop** or **Website** and press **F5**. Desktop launches Electron with the main-process debugger. Website starts both dev servers and opens Edge when Vite is ready. Stop the website's terminal launch with **Shift+F5** to stop its servers and browser session.
+
+### Deployment and packaging
+
+- [Hosted deployment](docs/hosted-deployment.md): run with or without Docker, configure HTTPS and streaming, and allow provider endpoints.
+- [Windows packaging](docs/windows-packaging.md): build a signed local APPX, portable ZIP or unsigned Microsoft Store submission.
+- [GitHub App registration](docs/github-app.md): configure GitHub sign-in for a build or self-hosted instance.
+
+## Development
+
+See the [architecture map](ARCHITECTURE.md) for how the web and desktop apps work, and the [decision index](DECISIONS.md) for design constraints.
+
+Changing `name` in [`app.config.json`](app.config.json) renames the application, not just its display label. It also changes the desktop app identity and the keys used to look up saved settings and repository addresses. Plan how to carry those over for existing users. The `@workspace/*` imports do not change.
+
+See the [shared contracts](packages/core/src/contracts.ts) for the request and result types. `GET /api/auth` returns connection status and display details, never tokens or API keys. `PUT /api/auth` replaces credentials; `DELETE /api/auth` signs out. `POST /api/connection` tests the model connection rather than reviewing a PR.
 
 ```sh
 bun run typecheck
@@ -175,13 +125,22 @@ bun run sdk:smoke
 bun run build
 ```
 
-`GET /api/auth` returns only the mode. `PUT /api/auth` replaces credentials; `DELETE /api/auth` signs out. `POST /api/connection` emits SSE `text` events and ends with `done` or `error`. None of these routes targets a PR. HTTP and IPC use the same analysis interface.
+### Review prompts
 
-## A note on the name
+Start with the [PR prompt](packages/core/src/prompts/pull-request.md) or [file prompt](packages/core/src/prompts/file-review.md). Both use the [shared instructions](packages/core/src/prompts/review.md) and either the [code rubric](packages/core/src/prompts/risk-rubric.md) or the [document rubric](packages/core/src/prompts/document-rubric.md). The [scoring rule](packages/core/src/risk.ts), not the model, converts area scores to a rating. Reviews receive host-supplied evidence with the first request and have no tools. Only the [connection test](packages/core/src/prompts/connection-test.md) calls `get_pr_diff`, on a fixed sample. Restart the hosted server or rebuild the desktop app after editing prompts.
 
-Hodges is a codename. The idea of a stern but fair-minded person walking their patch and telling you what they see comes from the wartime air raid warden. It's an affectionate nod, and this project has no connection to any television programme or its rights holders.
+### Copilot runtime
 
-## References
+The [core adapter](packages/core/src/copilot.ts) imports the pinned [`@github/copilot-sdk` 1.0.34](https://www.npmjs.com/package/@github/copilot-sdk/v/1.0.34). Upstream deprecated it in favour of `@microsoft/copilot-sdk`; don't silently substitute the successor. Keep the matching optional platform package installed: it contains the CLI runtime. No separate CLI login or download is needed.
 
-- [Human-First Engineering](https://humanfirstengineering.dev/)
-- [GitHub Copilot SDK](https://github.com/github/copilot-sdk)
+Bun hosts the SDK on the web server and in Docker; Electron uses its built-in Node main process. `bun run sdk:smoke` exercises the real SDK, platform CLI, tool calls and streamed text in an isolated temporary directory with a loopback provider and dummy key. It has run on Windows x64 and in the Linux x64 container under Bun 1.4.5.
+
+Set `HODGES_REVIEW_METRICS=1` on the host to log source reads, cache hits, file and final assessments, time to the first file report and total review time. SDK metrics distinguish startup and shutdown, session creation, prompt sends, format retries, agent turns and model dispatches. They do not count provider HTTP requests. Times for overlapping SDK calls are summed. Metrics omit repository names, paths, prompts, credentials and responses.
+
+Run `bun run bench:batch` to compare individual file calls with small batches using the real SDK and a loopback provider. It checks which response belongs to which file, malformed responses and call counts, not live-model quality. Production reviews files individually.
+
+## Why the name?
+
+An air raid warden knew their patch and pointed out what needed attention. Hodges takes the same approach to code review: use the tool to understand a change, not to outsource your judgement. That's the idea behind [Human-First Engineering](https://humanfirstengineering.dev/). The name is an affectionate nod, with no connection to any television programme or its rights holders.
+
+The repository icons are from Microsoft's [Codicons](https://github.com/microsoft/vscode-codicons), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

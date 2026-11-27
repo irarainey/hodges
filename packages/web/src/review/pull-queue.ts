@@ -1,0 +1,161 @@
+import type { ApiClient, ReviewLength } from "@workspace/core/contracts";
+import {
+  type PullSummary,
+  RepositoryAccessError,
+  validatePage,
+} from "@workspace/core/repositories";
+import { ref, shallowRef } from "vue";
+
+type Change = "New PR" | "New commits" | "Updated";
+
+function difference(
+  before: PullSummary,
+  after: PullSummary,
+): Change | undefined {
+  if (
+    before.headCommit &&
+    after.headCommit &&
+    before.headCommit !== after.headCommit
+  )
+    return "New commits";
+  if (
+    before.version !== after.version ||
+    before.title !== after.title ||
+    before.source !== after.source ||
+    before.target !== after.target ||
+    before.author !== after.author
+  )
+    return "Updated";
+}
+
+export function createPullQueue(
+  api: Pick<ApiClient, "listPullRequests" | "getOpenPull">,
+  url: string,
+  model: string | undefined,
+  length: ReviewLength,
+  changed: (number: number, current?: PullSummary) => void,
+) {
+  const items = shallowRef<PullSummary[]>([]);
+  const badges = shallowRef(new Map<number, Change>());
+  const busy = ref<"all" | number>();
+  const notice = ref("");
+  const error = ref<{ message: string; reconnect: boolean; number?: number }>();
+  let disposed = false;
+  let initialized = false;
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function dismissNotice() {
+    clearTimeout(noticeTimer);
+    noticeTimer = undefined;
+    notice.value = "";
+  }
+
+  async function refresh(number?: number) {
+    if (disposed || busy.value !== undefined) return;
+    busy.value = number ?? "all";
+    dismissNotice();
+    error.value = undefined;
+    try {
+      const before = new Map(items.value.map((pr) => [pr.number, pr]));
+      const next =
+        number === undefined ? new Map<number, PullSummary>() : new Map(before);
+      if (number !== undefined) {
+        const current = await api.getOpenPull(url, number, model, length);
+        if (current) next.set(number, current);
+        else next.delete(number);
+      } else {
+        for (let page = 1; ; page++) {
+          const data = await api.listPullRequests(
+            url,
+            validatePage(page),
+            model,
+            length,
+          );
+          if (disposed) return;
+          const size = next.size;
+          for (const pr of data.items) next.set(pr.number, pr);
+          if (!initialized && !before.size && page === 1 && data.more)
+            items.value = [...next.values()];
+          if (!data.more) break;
+          if (size === next.size)
+            throw new Error(
+              "The repository service returned the same page twice. The pull request list couldn’t be refreshed.",
+            );
+        }
+      }
+      if (disposed) return;
+      if (initialized || before.size || number !== undefined) {
+        const labels =
+          number === undefined
+            ? new Map<number, Change>()
+            : new Map(badges.value);
+        let added = 0,
+          updated = 0,
+          closed = 0;
+        for (const id of number === undefined
+          ? new Set([...before.keys(), ...next.keys()])
+          : [number]) {
+          const old = before.get(id),
+            pr = next.get(id);
+          labels.delete(id);
+          if (!pr) {
+            closed++;
+            changed(id);
+          } else if (!old) {
+            if (initialized) {
+              added++;
+              labels.set(id, "New PR");
+            }
+          } else {
+            const change = difference(old, pr);
+            if (change) {
+              updated++;
+              labels.set(id, change);
+              changed(id, pr);
+            }
+          }
+        }
+        badges.value = labels;
+        if (number === undefined) {
+          notice.value = `Refreshed all open PRs: ${added} new, ${updated} updated, ${closed} no longer open.`;
+        } else {
+          const status = closed
+            ? "No longer open"
+            : (labels.get(number) ??
+              (next.get(number)?.headCommit
+                ? "No changes"
+                : "Source commit unavailable"));
+          notice.value = `PR #${number}: ${status}.`;
+        }
+        noticeTimer = setTimeout(dismissNotice, 5_000);
+      }
+      items.value = [...next.values()];
+      if (number === undefined) initialized = true;
+    } catch (cause) {
+      if (!disposed)
+        error.value = {
+          message:
+            cause instanceof Error
+              ? cause.message
+              : "Could not refresh pull requests.",
+          reconnect: cause instanceof RepositoryAccessError,
+          number,
+        };
+    } finally {
+      if (!disposed) busy.value = undefined;
+    }
+  }
+  return {
+    items,
+    badges,
+    busy,
+    notice,
+    error,
+    refresh,
+    dismissNotice,
+    dispose: () => {
+      disposed = true;
+      dismissNotice();
+    },
+  };
+}

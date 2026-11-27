@@ -6,19 +6,29 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { appName } from "../src/contracts";
 import { CopilotService } from "../src/copilot";
+import { measureReview } from "../src/review-metrics";
 
 assert(process.versions.bun, "Run this runtime compatibility probe with Bun.");
 const model = "smoke-model";
+const reviewModel = "smoke-review-model";
 const chunks: string[] = [];
+const scores = {
+  accuracy: { score: 0, reason: "The revised greeting matches the example." },
+  clarity: { score: 0, reason: "The greeting now identifies the guide." },
+  completeness: { score: 0, reason: "No steps are removed." },
+  safety: { score: 0, reason: "The greeting asks for no action." },
+} as const;
 const report = {
-  summary: "Renames the review guide.",
-  level: "low",
-  rationale: "Only a documentation path changed.",
+  summary:
+    "The README points to the renamed guide. Its example greeting now welcomes readers.",
+  scores,
+  rationale:
+    "The link points to the renamed guide, and the example changes only its greeting.",
 };
 const fileReport = {
-  summary: "Changes the greeting in the review guide.",
-  level: "low",
-  rationale: "Only the example greeting changes.",
+  summary: "The example greeting in `review-guide.md` now welcomes readers.",
+  scores,
+  findings: [],
 };
 let calls = 0;
 let providerFailure: unknown;
@@ -33,7 +43,7 @@ function frame(
       id: `chatcmpl-smoke-${calls}`,
       object: "chat.completion.chunk",
       created: 1,
-      model,
+      model: calls <= 2 ? model : reviewModel,
       choices: [{ index: 0, delta, finish_reason: finish }],
     })}\n\n`,
   );
@@ -51,22 +61,18 @@ const provider = createServer(async (request, response) => {
     const body = JSON.parse(Buffer.concat(parts).toString()) as {
       model: string;
       stream: boolean;
+      max_tokens?: number;
+      max_completion_tokens?: number;
       tools?: { function: { name: string } }[];
       messages: { role: string; content: unknown }[];
     };
-    assert.equal(body.model, model);
+    assert.equal(body.model, calls < 2 ? model : reviewModel);
     assert.equal(body.stream, true);
     const names = body.tools?.map((tool) => tool.function.name);
     calls++;
-    const tool =
-      calls <= 2
-        ? "get_pr_diff"
-        : calls <= 4
-          ? "get_pr_evidence"
-          : "get_file_diff";
-    assert.deepEqual(names, [tool]);
+    assert.deepEqual(names ?? [], calls <= 2 ? ["get_pr_diff"] : []);
     response.writeHead(200, { "Content-Type": "text/event-stream" });
-    if ([1, 3, 5].includes(calls)) {
+    if (calls === 1) {
       frame(response, {
         role: "assistant",
         tool_calls: [
@@ -74,7 +80,7 @@ const provider = createServer(async (request, response) => {
             index: 0,
             id: "mock-call",
             type: "function",
-            function: { name: tool, arguments: "{}" },
+            function: { name: "get_pr_diff", arguments: "{}" },
           },
         ],
       });
@@ -92,22 +98,31 @@ const provider = createServer(async (request, response) => {
       await delay(120);
       frame(response, { content: "verified." });
       frame(response, {}, "stop");
-    } else if (calls === 4) {
-      assert(
-        body.messages.some(
-          (m) =>
-            m.role === "tool" &&
-            JSON.stringify(m.content).includes("review-guide.md"),
-        ),
+    } else if (calls === 3) {
+      assert.equal(body.max_completion_tokens ?? body.max_tokens, 768);
+      assert.match(
+        JSON.stringify(body.messages),
+        /short review, summary: at most 90 words/i,
       );
+      const evidence = JSON.stringify(
+        body.messages.filter((m) => m.role === "user"),
+      );
+      assert.match(evidence, /Move the review guide/);
+      assert.match(evidence, /README\.md/);
+      assert.match(evidence, /\+Welcome to the guide/);
+      assert.match(evidence, /example greeting/);
       frame(response, { role: "assistant", content: JSON.stringify(report) });
       frame(response, {}, "stop");
-    } else {
-      assert.equal(calls, 6);
-      const evidence = JSON.stringify(
-        body.messages.filter((m) => m.role === "tool"),
+    } else if (calls === 4) {
+      assert.equal(body.max_completion_tokens ?? body.max_tokens, 384);
+      assert.match(
+        JSON.stringify(body.messages),
+        /medium review, summary: at most 28 words/i,
       );
-      assert.match(evidence, /\+Welcome to the guide/);
+      const evidence = JSON.stringify(
+        body.messages.filter((m) => m.role === "user"),
+      );
+      assert.match(evidence, /\+1: Welcome to the guide/);
       assert.match(evidence, /review-guide\.md/);
       assert.doesNotMatch(
         evidence,
@@ -115,7 +130,49 @@ const provider = createServer(async (request, response) => {
       );
       frame(response, {
         role: "assistant",
-        content: JSON.stringify(fileReport),
+        content: JSON.stringify({ ...fileReport, summary: "" }),
+      });
+      frame(response, {}, "stop");
+    } else if (calls === 5) {
+      assert.match(
+        JSON.stringify(body.messages.at(-1)?.content),
+        /at most 28 words/,
+      );
+      frame(response, {
+        role: "assistant",
+        content: JSON.stringify({
+          ...fileReport,
+          scores: 0,
+        }),
+      });
+      frame(response, {}, "stop");
+    } else {
+      assert.equal(calls, 6);
+      assert.match(
+        JSON.stringify(body.messages.at(-1)?.content),
+        /\+27: return false/,
+      );
+      frame(response, {
+        role: "assistant",
+        content: JSON.stringify({
+          summary: "Disables saving for every draft.",
+          scores: {
+            architecture: 0,
+            security: 0,
+            maintainability: 0,
+            performance: 0,
+            complexity: 0,
+            correctness: 3,
+          },
+          findings: [
+            {
+              area: "correctness",
+              kind: "failure",
+              line: "+27",
+              comment: "Even a valid draft cannot be saved.",
+            },
+          ],
+        }),
       });
       frame(response, {}, "stop");
     }
@@ -134,7 +191,7 @@ try {
   const address = provider.address();
   assert(address && typeof address !== "string");
   try {
-    const service = new CopilotService({ stateDirectory });
+    const service = new CopilotService({ stateDirectory, loopbackOnly: true });
     const credentials = {
       mode: "byok",
       provider: "openai",
@@ -147,39 +204,102 @@ try {
       (text) => chunks.push(text),
       AbortSignal.timeout(60_000),
     );
-    assert.deepEqual(
-      await service.summarisePull(
-        credentials,
-        {
-          title: "Rename the guide",
-          description: "Move the review guide.",
-          commits: {
-            items: [{ id: "synthetic", message: "Rename the guide" }],
-            truncated: false,
-          },
-          files: {
-            items: [{ path: "review-guide.md", status: "renamed" }],
-            truncated: false,
-          },
-        },
-        AbortSignal.timeout(60_000),
-      ),
-      report,
-    );
-    assert.deepEqual(
-      await service.summariseFile(
-        credentials,
-        {
-          kind: "patch",
-          path: "review-guide.md",
-          status: "modified",
-          fingerprint: "synthetic",
-          partial: false,
-          patch: "@@ -1 +1 @@\n-Hello\n+Welcome to the guide",
-        },
-        AbortSignal.timeout(60_000),
-      ),
-      fileReport,
+    const lifetime = AbortSignal.timeout(60_000);
+    await measureReview(
+      () =>
+        service.withPullReview(credentials, lifetime, async (assessments) => {
+          assert.deepEqual(
+            await assessments.summarisePull(
+              credentials,
+              {
+                title: "Rename the guide",
+                description: "Move the review guide.",
+                commits: ["Rename the guide"],
+                changes: [
+                  {
+                    path: "review-guide.md",
+                    status: "renamed",
+                    patch: "-Hello\n+Welcome to the guide",
+                    partial: false,
+                    review: fileReport,
+                  },
+                  {
+                    path: "README.md",
+                    status: "modified",
+                    patch: "-[Guide](guide.md)\n+[Guide](review-guide.md)",
+                    partial: false,
+                    review: {
+                      ...fileReport,
+                      summary: "Points readers to the renamed guide.",
+                    },
+                  },
+                ],
+                scope: "whole PR",
+                profile: "document",
+                partial: false,
+                coverage: {
+                  listed: 2,
+                  reviewed: 2,
+                  partialDiffs: 0,
+                  listTruncated: false,
+                },
+              },
+              lifetime,
+              reviewModel,
+              "short",
+            ),
+            { ...report, level: "ok", model: reviewModel },
+          );
+          const clean = await assessments.summariseFile(
+            credentials,
+            {
+              kind: "patch",
+              path: "review-guide.md",
+              status: "modified",
+              fingerprint: "synthetic",
+              partial: false,
+              patch: "@@ -1 +1 @@\n-Hello\n+Welcome to the guide",
+            },
+            lifetime,
+            reviewModel,
+          );
+          assert.equal(clean.model, reviewModel);
+          assert.equal(clean.level, "ok");
+          assert.equal(clean.summary, fileReport.summary);
+          assert.deepEqual(clean.findings, []);
+          assert(!("rationale" in clean));
+          assert.deepEqual(Object.keys(clean.scores), Object.keys(scores));
+          assert(Object.values(clean.scores).every(({ score }) => score === 0));
+          const risky = await assessments.summariseFile(
+            credentials,
+            {
+              kind: "patch",
+              path: "can-save-draft.ts",
+              status: "modified",
+              fingerprint: "synthetic",
+              partial: false,
+              patch: "@@ -27 +27 @@\n-return draft.valid;\n+return false;",
+            },
+            lifetime,
+            reviewModel,
+          );
+          assert.equal(risky.level, "risky");
+          assert.deepEqual(risky.findings, [
+            {
+              area: "correctness",
+              kind: "failure",
+              side: "after",
+              startLine: 27,
+              endLine: 27,
+              comment: "Even a valid draft cannot be saved.",
+            },
+          ]);
+        }),
+      (metrics) => {
+        assert.equal(metrics.runtimeStarts, 1);
+        assert.equal(metrics.sdkSessions, 3);
+        assert.equal(metrics.formatRetries, 1);
+      },
     );
   } catch (error) {
     throw providerFailure ?? error;

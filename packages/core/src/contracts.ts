@@ -1,15 +1,23 @@
+import { type FileFinding, maxFindingChars } from "./file-findings";
 import type {
   CommentDraft,
   CommentTarget,
   RiskAssessment,
-  RiskLevel,
 } from "./pull-requests";
+import type { RiskLevel, RiskScores } from "./risk";
 
 export { appName, displayName } from "./constants";
+export {
+  type FileFinding,
+  findingKindLabels,
+  isFileFinding,
+  maxFileFindings,
+} from "./file-findings";
 
 import type { FileChange, FilePatch, FileSelection } from "./file-change";
 import type { PullDetails } from "./pull-details";
-import type { PullPage, RepositoryInput } from "./repositories";
+import type { PullEvidence } from "./pull-synthesis";
+import type { PullPage, PullSummary, RepositoryInput } from "./repositories";
 
 export type Credentials =
   | { mode: "github"; token: string }
@@ -24,32 +32,150 @@ export type Credentials =
 export type AuthStatus = {
   mode: "signed-out" | Credentials["mode"];
   githubInstallationUrl?: string;
+  login?: string;
+  provider?: Extract<Credentials, { mode: "byok" }>["provider"];
+  model?: string;
 };
 
 export const githubDeviceUrl = "https://github.com/login/device";
-export type GitHubChallenge = { userCode: string; intervalSeconds: number };
+export type GitHubChallenge = {
+  userCode: string;
+  intervalSeconds: number;
+  expiresInSeconds: number;
+};
 
 export interface AuthProvider {
   read(): Promise<Credentials | null>;
   write(credentials: Credentials | null): Promise<void>;
 }
 
-export interface PullReport {
+interface ReviewSummary {
+  model?: string;
   summary: string;
+  scores: RiskScores;
   level: RiskLevel | "unrated";
+  partialDiff?: true;
+}
+export interface FileReport extends ReviewSummary {
+  findings: FileFinding[];
+  coverage?: never;
+}
+export interface PullReport extends ReviewSummary {
   rationale: string;
+  coverage?: {
+    listed: number;
+    reviewed: number;
+    failedReviews?: number;
+    partialDiffs: number;
+    listTruncated: boolean;
+    metadataPartial?: boolean;
+    digest?: {
+      bySeverity: Partial<
+        Record<RiskLevel | "unrated" | "unavailable" | "failed", number>
+      >;
+      omittedFileDetails: number;
+    };
+  };
+}
+export type ReviewReport = FileReport | PullReport;
+
+export interface ReviewModel {
+  id: string;
+  name: string;
+}
+export const defaultReviewConcurrency = 8;
+export const reviewConcurrency = 12;
+export const reviewLengths = ["short", "medium", "long"] as const;
+export type ReviewLength = (typeof reviewLengths)[number];
+export const defaultReviewLength: ReviewLength = "medium";
+const fileBudgets = {
+  short: [18, 0, 320],
+  medium: [28, 0, 384],
+  long: [42, 0, 448],
+} as const;
+const pullBudgets = {
+  short: [90, 40, 768],
+  medium: [140, 60, 1024],
+  long: [210, 90, 1536],
+} as const;
+
+export function reviewBudget(
+  scope: "file" | PullEvidence["scope"],
+  length: ReviewLength = defaultReviewLength,
+) {
+  const overall = scope === "whole PR";
+  const [summary, rationale, maxOutputTokens] = (
+    overall ? pullBudgets : fileBudgets
+  )[length];
+  return {
+    scope,
+    length,
+    summary: { max: summary, chars: summary * 12 },
+    rationale: { max: rationale, chars: rationale * 12 },
+    reasonChars: overall ? 160 : maxFindingChars,
+    maxOutputTokens,
+  };
+}
+export type ReviewBudget = ReturnType<typeof reviewBudget>;
+
+export interface CachedFileReport {
+  path: string;
+  fingerprint: string;
+  report: FileReport;
 }
 
+export type ReviewProgress = { revision?: string } & (
+  | { kind: "files-listed"; total: number }
+  | { kind: "file-start" | "file-unavailable"; path: string }
+  | { kind: "file-error"; path: string; message: string }
+  | { kind: "file-done"; file: CachedFileReport }
+  | { kind: "synthesis" }
+);
+
+export interface ReviewOptions {
+  concurrency?: number;
+  snapshot?: string;
+}
+
+export interface PullReviewResult extends PullReport {
+  fileReviews?: CachedFileReport[];
+  revision?: string;
+}
+export type ReviewResult = FileReport | PullReviewResult;
+
+export interface ReviewedPullDetails extends PullDetails {
+  snapshot?: string;
+  cached?: { pull?: PullReport; files: CachedFileReport[] };
+}
+
+export type PullAssessments = Pick<
+  AnalysisEngine,
+  "summariseFile" | "summarisePull"
+> & { prepareRuntime?(): Promise<void> };
+
 export interface AnalysisEngine {
+  withPullReview?<T>(
+    credentials: Credentials,
+    signal: AbortSignal,
+    run: (assessments: PullAssessments) => Promise<T>,
+  ): Promise<T>;
+  listReviewModels(
+    credentials: Credentials,
+    signal: AbortSignal,
+  ): Promise<ReviewModel[]>;
   summariseFile(
     credentials: Credentials,
     change: FilePatch,
     signal: AbortSignal,
-  ): Promise<PullReport>;
+    model?: string,
+    length?: ReviewLength,
+  ): Promise<FileReport>;
   summarisePull(
     credentials: Credentials,
-    details: PullDetails,
+    evidence: PullEvidence,
     signal: AbortSignal,
+    model?: string,
+    length?: ReviewLength,
   ): Promise<PullReport>;
   draftComment(
     target: CommentTarget,
@@ -63,9 +189,28 @@ export interface AnalysisEngine {
 }
 
 export interface ApiClient {
+  setReviewConcurrency(value: number): Promise<void>;
+  listReviewModels(): Promise<ReviewModel[]>;
   connectRepository(input: RepositoryInput): Promise<string>;
-  listPullRequests(url: string, page: number): Promise<PullPage>;
-  getPullDetails(url: string, number: number): Promise<PullDetails>;
+  removeRepository(url: string): Promise<void>;
+  listPullRequests(
+    url: string,
+    page: number,
+    model?: string,
+    length?: ReviewLength,
+  ): Promise<PullPage>;
+  getOpenPull(
+    url: string,
+    number: number,
+    model?: string,
+    length?: ReviewLength,
+  ): Promise<PullSummary | null>;
+  getPullDetails(
+    url: string,
+    number: number,
+    model?: string,
+    length?: ReviewLength,
+  ): Promise<ReviewedPullDetails>;
   getFileChange(
     url: string,
     number: number,
@@ -77,7 +222,11 @@ export interface ApiClient {
     number: number,
     signal: AbortSignal,
     file?: FileSelection,
-  ): Promise<PullReport>;
+    model?: string,
+    length?: ReviewLength,
+    options?: ReviewOptions,
+    onProgress?: (event: ReviewProgress) => void,
+  ): Promise<ReviewResult>;
   status(): Promise<AuthStatus>;
   startGitHubSignIn(): Promise<GitHubChallenge>;
   checkGitHubSignIn(): Promise<boolean>;
@@ -89,12 +238,27 @@ export interface ApiClient {
   ): Promise<void>;
 }
 
+// Structured replies preserve recovery information across Electron's context bridge.
+export type RepositoryReply<T> =
+  | { value: T }
+  | { error: string; reconnect?: true };
+
 // Electron can proxy callbacks across contextBridge, but not AbortSignal.
 export interface DesktopBridge
   extends Omit<
     ApiClient,
-    "testConnection" | "summarisePull" | "getFileChange"
+    | "testConnection"
+    | "summarisePull"
+    | "getFileChange"
+    | "listPullRequests"
+    | "getOpenPull"
   > {
+  listPullRequests(
+    ...args: Parameters<ApiClient["listPullRequests"]>
+  ): Promise<RepositoryReply<PullPage>>;
+  getOpenPull(
+    ...args: Parameters<ApiClient["getOpenPull"]>
+  ): Promise<RepositoryReply<PullSummary | null>>;
   getFileChange(
     url: string,
     number: number,
@@ -106,10 +270,15 @@ export interface DesktopBridge
     number: number,
     registerCancel: (cancel: () => void) => void,
     file?: FileSelection,
-  ): Promise<PullReport>;
+    model?: string,
+    length?: ReviewLength,
+    options?: ReviewOptions,
+    onProgress?: (event: ReviewProgress) => void,
+  ): Promise<ReviewResult>;
   controlWindow(
-    action: "minimize" | "toggle-maximize" | "close",
+    action: "minimize" | "toggle-maximize" | "close" | "quit",
   ): Promise<void>;
+  copyGitHubUserCode(displayedCode: string): Promise<void>;
   testConnection(
     onText: (text: string) => void,
     registerCancel: (cancel: () => void) => void,

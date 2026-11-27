@@ -3,12 +3,31 @@ import type {
   AuthStatus,
   Credentials,
   GitHubChallenge,
-  PullReport,
+  ReviewedPullDetails,
+  ReviewLength,
+  ReviewModel,
+  ReviewOptions,
+  ReviewProgress,
+  ReviewResult,
 } from "@workspace/core/contracts";
 import type { FileChange, FileSelection } from "@workspace/core/file-change";
-import type { PullDetails } from "@workspace/core/pull-details";
-import type { PullPage, RepositoryInput } from "@workspace/core/repositories";
-import { readConnectionStream } from "./stream";
+import {
+  type PullPage,
+  type PullSummary,
+  RepositoryAccessError,
+  type RepositoryInput,
+} from "@workspace/core/repositories";
+import { checkCachedReviews, isReviewResult } from "./review-payload";
+import { readConnectionStream, readReviewStream } from "./stream";
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
 
 export class HttpApiClient implements ApiClient {
   constructor(private readonly transport: typeof fetch = fetch) {}
@@ -22,9 +41,16 @@ export class HttpApiClient implements ApiClient {
     if (!response.ok) {
       if (response.headers.get("Content-Type")?.includes("application/json")) {
         const detail = await response.json();
-        if (typeof detail?.error === "string") throw new Error(detail.error);
+        if (typeof detail?.error === "string") {
+          if (detail.reconnect === true)
+            throw new RepositoryAccessError(detail.error);
+          throw new HttpError(response.status, detail.error);
+        }
       }
-      throw new Error(`Request failed (HTTP ${response.status}).`);
+      throw new HttpError(
+        response.status,
+        `Request failed (HTTP ${response.status}).`,
+      );
     }
     return response;
   }
@@ -41,22 +67,60 @@ export class HttpApiClient implements ApiClient {
       })
     ).json();
   }
-  async listPullRequests(url: string, page: number): Promise<PullPage> {
+  async removeRepository(url: string): Promise<void> {
+    await this.request(`repositories?${new URLSearchParams({ url })}`, {
+      method: "DELETE",
+    });
+  }
+  async listPullRequests(
+    url: string,
+    page: number,
+    model?: string,
+    length?: ReviewLength,
+  ): Promise<PullPage> {
     return (
       await this.request(
-        `repositories?${new URLSearchParams({ url, page: String(page) })}`,
+        `repositories?${new URLSearchParams({ url, page: String(page), ...(model && { model }), ...(length && { length }) })}`,
         { cache: "no-store" },
       )
     ).json();
   }
 
-  async getPullDetails(url: string, number: number): Promise<PullDetails> {
-    return (
+  async getPullDetails(
+    url: string,
+    number: number,
+    model?: string,
+    length?: ReviewLength,
+  ): Promise<ReviewedPullDetails> {
+    const details: ReviewedPullDetails = await (
       await this.request(
-        `repositories?${new URLSearchParams({ url, pull: String(number) })}`,
+        `repositories?${new URLSearchParams({ url, pull: String(number), ...(model && { model }), ...(length && { length }) })}`,
         { cache: "no-store" },
       )
     ).json();
+    checkCachedReviews(details.cached);
+    return details;
+  }
+
+  async getOpenPull(
+    url: string,
+    number: number,
+    model?: string,
+    length?: ReviewLength,
+  ): Promise<PullSummary | null> {
+    return (
+      await this.request(
+        `repositories?${new URLSearchParams({ url, pull: String(number), view: "status", ...(model && { model }), ...(length && { length }) })}`,
+        { cache: "no-store" },
+      )
+    ).json();
+  }
+
+  async listReviewModels(): Promise<ReviewModel[]> {
+    return (await this.request("review-models", { cache: "no-store" })).json();
+  }
+  async setReviewConcurrency(value: number) {
+    await this.request(`review-concurrency?limit=${value}`, { method: "PUT" });
   }
 
   async startGitHubSignIn(): Promise<GitHubChallenge> {
@@ -80,13 +144,49 @@ export class HttpApiClient implements ApiClient {
     number: number,
     signal: AbortSignal,
     file?: FileSelection,
-  ): Promise<PullReport> {
-    return (
-      await this.request(
-        `repositories/summary?${new URLSearchParams({ url, pull: String(number), ...(file && { file: file.path, fingerprint: file.fingerprint }) })}`,
-        { method: "POST", signal },
-      )
-    ).json();
+    model?: string,
+    length?: ReviewLength,
+    options?: ReviewOptions,
+    onProgress?: (event: ReviewProgress) => void,
+  ): Promise<ReviewResult> {
+    const scope = file ? "file" : "pull";
+    const path = `repositories/summary?${new URLSearchParams({ url, pull: String(number), ...(model && { model }), ...(length && { length }), ...(options?.concurrency !== undefined && { concurrency: String(options.concurrency) }), ...(options?.snapshot && { snapshot: options.snapshot }), ...(file && { file: file.path, fingerprint: file.fingerprint }) })}`;
+    // Fetch can abort before the host finishes releasing the previous model.
+    // Only retry 409: the host declined the request before starting a model call.
+    for (let attempt = 0; ; attempt++) {
+      signal.throwIfAborted();
+      try {
+        const response = await this.request(path, {
+          method: "POST",
+          signal,
+          ...(onProgress && { headers: { Accept: "text/event-stream" } }),
+        });
+        if (!onProgress) {
+          const result: unknown = await response.json();
+          if (!isReviewResult(result, scope))
+            throw new Error("Invalid review result.");
+          return result;
+        }
+        if (
+          !response.body ||
+          !response.headers.get("Content-Type")?.includes("text/event-stream")
+        )
+          throw new Error("Review progress stream missing.");
+        return await readReviewStream(response.body, scope, (event) => {
+          if (!signal.aborted) onProgress(event);
+        });
+      } catch (error) {
+        if (
+          !(error instanceof HttpError) ||
+          error.status !== 409 ||
+          attempt >= 4
+        )
+          throw error;
+        await new Promise<void>((resolve) =>
+          setTimeout(resolve, 250 * 2 ** attempt),
+        );
+      }
+    }
   }
   async checkGitHubSignIn(): Promise<boolean> {
     return (await this.request("auth/github/check", { method: "POST" })).json();

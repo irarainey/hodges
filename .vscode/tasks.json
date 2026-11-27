@@ -1,0 +1,16 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Hodges: Build desktop",
+      "type": "process",
+      "command": "bun",
+      "args": ["run", "build"],
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "env": { "HODGES_DEBUG_SOURCEMAPS": "1" }
+      },
+      "problemMatcher": []
+    }
+  ]
+}

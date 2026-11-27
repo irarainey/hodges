@@ -1,7 +1,35 @@
-import type { Credentials } from "./contracts";
+import {
+  type Credentials,
+  defaultReviewLength,
+  type PullReport,
+  type ReviewLength,
+  reviewLengths,
+} from "./contracts";
 import { explainGitHub404 } from "./github-access";
+import { riskQualifier } from "./risk";
 
 export class RepositoryError extends Error {}
+export class RepositoryAccessError extends RepositoryError {}
+
+export function validateReviewLength(value: unknown): ReviewLength {
+  if (value === undefined) return defaultReviewLength;
+  const length = reviewLengths.find((option) => option === value);
+  if (!length)
+    throw new RepositoryError("Choose a short, medium or long review.");
+  return length;
+}
+
+export function validateReviewModel(model: unknown): string | undefined {
+  if (model === undefined) return undefined;
+  if (
+    typeof model !== "string" ||
+    !/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,199}$/.test(model)
+  )
+    throw new RepositoryError(
+      "Enter a valid model or deployment ID (up to 200 characters, without spaces).",
+    );
+  return model;
+}
 
 export type RepositoryInput =
   | { url: string; auth: "github" }
@@ -13,7 +41,12 @@ export interface PullSummary {
   author: string;
   source: string;
   target: string;
+  headCommit?: string;
+  version?: string;
+  reviewLevel?: PullReport["level"];
+  reviewQualifier?: string;
 }
+export const pullPageSize = 30;
 export interface PullPage {
   items: PullSummary[];
   more: boolean;
@@ -163,9 +196,9 @@ function checkGitHubAccess(response: Response, auth: RepositoryGrant["auth"]) {
     );
   }
   if (status === 401) {
-    throw new RepositoryError(
+    throw new RepositoryAccessError(
       auth === "github"
-        ? "GitHub no longer accepts this sign-in (HTTP 401). Sign in again in Model Connection Settings, or use a separate repository token."
+        ? "GitHub no longer accepts this sign-in (HTTP 401). Sign in again in Preferences → Account connection, or use a separate repository token."
         : "GitHub rejected the repository token (HTTP 401). Check whether it was copied correctly, expired or revoked.",
     );
   }
@@ -178,19 +211,46 @@ function checkGitHubAccess(response: Response, auth: RepositoryGrant["auth"]) {
       auth === "github"
         ? "Check that the Hodges GitHub App is installed on the repository owner's account, includes this repository, and has Pull requests: Read-only. Then retry, or use a separate repository token."
         : "Check the token's resource owner, selected repository and Pull requests: Read-only permission. An organisation may also require approval.";
-    throw new RepositoryError(`${reason} ${remedy}`);
+    throw new RepositoryAccessError(`${reason} ${remedy}`);
   }
 }
 
-function summary(row: unknown, github: boolean): PullSummary {
+function field(obj: unknown, key: string): unknown {
+  return obj && typeof obj === "object" ? Reflect.get(obj, key) : undefined;
+}
+
+// Use metadata available on both list and detail responses. Azure truncates
+// descriptions in the list; opening the PR still checks the full review evidence.
+export function queueStamp(row: unknown, github: boolean): string | undefined {
+  const commit = (key: string) =>
+    field(field(row, key), github ? "sha" : "commitId");
+  const head = commit(github ? "head" : "lastMergeSourceCommit");
+  if (typeof head !== "string" || !head) return;
+  const body = field(row, github ? "body" : "description");
+  return JSON.stringify([
+    head,
+    commit(github ? "base" : "lastMergeTargetCommit"),
+    github ? field(field(row, "base"), "ref") : field(row, "targetRefName"),
+    field(row, "title"),
+    typeof body === "string" ? body.slice(0, github ? 3200 : 400) : "",
+  ]);
+}
+
+export type QueueRating = (
+  number: number,
+  stamp?: string,
+) => PullReport | undefined;
+
+export async function queueItem(
+  row: unknown,
+  github: boolean,
+  rating?: QueueRating,
+): Promise<PullSummary> {
   const malformed = () =>
     new RepositoryError(
       "The provider returned an unexpected pull request response.",
     );
   if (!row || typeof row !== "object") throw malformed();
-  function field(obj: unknown, key: string): unknown {
-    return obj && typeof obj === "object" ? Reflect.get(obj, key) : undefined;
-  }
   const number = field(row, github ? "number" : "pullRequestId");
   const title = field(row, "title");
   const author = github
@@ -211,12 +271,37 @@ function summary(row: unknown, github: boolean): PullSummary {
     typeof target !== "string"
   )
     throw malformed();
+  const head = field(
+    field(row, github ? "head" : "lastMergeSourceCommit"),
+    github ? "sha" : "commitId",
+  );
+  const stamp = queueStamp(row, github);
+  const report = rating?.(number, stamp);
+  // The stamp contains PR text. Send a compact comparison key, not the description.
+  const version =
+    stamp &&
+    btoa(
+      String.fromCharCode(
+        ...new Uint8Array(
+          await crypto.subtle.digest(
+            "SHA-256",
+            new TextEncoder().encode(stamp),
+          ),
+        ),
+      ),
+    );
   return {
     number,
     title,
     author: typeof author === "string" ? author : "Unknown author",
     source: source.replace(/^refs\/heads\//, ""),
     target: target.replace(/^refs\/heads\//, ""),
+    ...(typeof head === "string" && head && { headCommit: head }),
+    ...(version && { version }),
+    ...(report && {
+      reviewLevel: report.level,
+      reviewQualifier: riskQualifier(report),
+    }),
   };
 }
 
@@ -224,6 +309,7 @@ export function repositoryReader(
   grant: RepositoryGrant,
   credentials: Credentials,
   lifetime?: AbortSignal,
+  onRequest?: () => void,
 ) {
   const repo = parseRepository(grant.url);
   const github = repo.provider === "github";
@@ -234,23 +320,23 @@ export function repositoryReader(
         ? credentials.token
         : null;
   if (!token)
-    throw new RepositoryError(
+    throw new RepositoryAccessError(
       "Reconnect this repository using a read-only token.",
     );
-  const timeout = AbortSignal.timeout(15000);
-  const signal = lifetime ? AbortSignal.any([lifetime, timeout]) : timeout;
   const headers = {
     Accept: "application/json",
     Authorization: github ? `Bearer ${token}` : `Basic ${btoa(`:${token}`)}`,
     "User-Agent": "Hodges",
   };
-  const init = {
-    method: "GET",
-    redirect: "error",
-    signal,
-    headers,
-  } satisfies RequestInit;
   async function request(endpoint: URL) {
+    onRequest?.();
+    const timeout = AbortSignal.timeout(15000);
+    const init = {
+      method: "GET",
+      redirect: "error",
+      headers,
+      signal: lifetime ? AbortSignal.any([lifetime, timeout]) : timeout,
+    } satisfies RequestInit;
     let response: Response;
     try {
       response = await fetch(endpoint, init);
@@ -267,17 +353,19 @@ export function repositoryReader(
       throw new RepositoryError(
         "GitHub could not find this pull request or its details.",
       );
-    if (github && grant.auth === "github" && response.status === 404)
-      throw new RepositoryError(
-        await explainGitHub404(
-          repo.label,
-          init,
-          response.headers.get("x-github-request-id"),
-        ),
+    if (github && grant.auth === "github" && response.status === 404) {
+      const diagnostic = await explainGitHub404(
+        repo.label,
+        init,
+        response.headers.get("x-github-request-id"),
       );
+      if (diagnostic.reconnect)
+        throw new RepositoryAccessError(diagnostic.message);
+      throw new RepositoryError(diagnostic.message);
+    }
     if (github) checkGitHubAccess(response, grant.auth);
     else if ([401, 403, 404, 203].includes(response.status))
-      throw new RepositoryError(
+      throw new RepositoryAccessError(
         "Cannot read this repository. Check its URL and read permission, or reconnect with a read-only token.",
       );
     if (!response.ok)
@@ -324,6 +412,7 @@ export async function readPullPage(
   credentials: Credentials,
   page: number,
   lifetime?: AbortSignal,
+  rating?: QueueRating,
 ): Promise<PullPage> {
   validatePage(page);
   const { github, get, pullsUrl } = repositoryReader(
@@ -331,7 +420,7 @@ export async function readPullPage(
     credentials,
     lifetime,
   );
-  const size = 30;
+  const size = pullPageSize;
   const endpoint = await pullsUrl();
   if (github) {
     endpoint.search = new URLSearchParams({
@@ -358,7 +447,9 @@ export async function readPullPage(
       "The provider did not return a pull request list.",
     );
   return {
-    items: rows.slice(0, size).map((row) => summary(row, github)),
+    items: await Promise.all(
+      rows.slice(0, size).map((row) => queueItem(row, github, rating)),
+    ),
     more: github
       ? (responseHeaders.get("link") ?? "").includes('rel="next"')
       : rows.length > size,

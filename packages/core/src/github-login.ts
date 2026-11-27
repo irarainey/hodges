@@ -16,16 +16,46 @@ export function githubInstallationUrl() {
   return `https://github.com/apps/${slug}/installations/new`;
 }
 
-export function authStatus(credentials?: Credentials | null): AuthStatus {
-  return credentials?.mode === "github"
-    ? { mode: "github", githubInstallationUrl: githubInstallationUrl() }
-    : { mode: credentials?.mode ?? "signed-out" };
+export async function authStatus(
+  credentials?: Credentials | null,
+): Promise<AuthStatus> {
+  if (!credentials) return { mode: "signed-out" };
+  if (credentials.mode === "byok")
+    return {
+      mode: "byok",
+      model: credentials.model,
+      provider: credentials.provider,
+    };
+  const status: AuthStatus = {
+    mode: "github",
+    githubInstallationUrl: githubInstallationUrl(),
+  };
+  // Resolve the display name with the model credential, not a repository grant.
+  try {
+    const response = await fetch("https://api.github.com/user", {
+      headers: {
+        Authorization: `Bearer ${credentials.token}`,
+        Accept: "application/vnd.github+json",
+      },
+      redirect: "error",
+      signal: AbortSignal.timeout(4000),
+    });
+    if (response.ok) {
+      const { login } = await response.json();
+      if (typeof login === "string" && /^[a-z\d_-]{1,100}$/i.test(login))
+        status.login = login;
+    }
+  } catch {
+    // An offline profile lookup must not invalidate a saved sign-in.
+  }
+  return status;
 }
 
 async function post(path: string, fields: Record<string, string>) {
   const response = await fetch(`https://github.com/login/${path}`, {
     method: "POST",
     headers: { Accept: "application/json" },
+    cache: "no-store",
     body: new URLSearchParams(fields),
     redirect: "error",
     signal: AbortSignal.timeout(15_000),
@@ -74,8 +104,19 @@ export class GitHubLogin {
       {
         userCode: data.user_code,
         intervalSeconds: data.interval ?? 5,
+        expiresInSeconds: data.expires_in,
       },
     );
+  }
+
+  userCodeForCopy(displayedCode: unknown) {
+    if (
+      this.finished ||
+      Date.now() >= this.expires ||
+      this.challenge.userCode !== displayedCode
+    )
+      throw new GitHubLoginError("This sign-in code is no longer current.");
+    return this.challenge.userCode;
   }
 
   async check(): Promise<Extract<Credentials, { mode: "github" }> | null> {

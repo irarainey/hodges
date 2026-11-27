@@ -1,159 +1,335 @@
 <script setup lang="ts">
-import type { PullReport as Assessment } from "@workspace/core/contracts";
-import type { PullDetails } from "@workspace/core/pull-details";
-import { reviewEvidence } from "@workspace/core/pull-report";
 import {
-  type PullPage,
+  ArrowLeft,
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  FileDiff,
+  GitBranch,
+  GitCommitHorizontal,
+  GitPullRequest,
+  Layers,
+  Plus,
+  RefreshCw,
+  X,
+} from "@lucide/vue";
+import { useMediaQuery } from "@vueuse/core";
+import {
   type PullSummary,
   parseRepository,
+  pullPageSize,
   pullRequestUrl,
 } from "@workspace/core/repositories";
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
-import { useApiClient } from "../api/injection";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+} from "@/components/ui/resizable";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import ChangedFiles from "../components/ChangedFiles.vue";
-import PullReport from "../components/PullReport.vue";
+import MarkdownText from "../components/MarkdownText";
+import PullQueueRow from "../components/PullQueueRow.vue";
+import RemoveRepositoryButton from "../components/RemoveRepositoryButton.vue";
+import ReportCard from "../components/ReportCard.vue";
+import RepositoryPicker from "../components/RepositoryPicker.vue";
+import ReviewProgress from "../components/ReviewProgress.vue";
+import { usePullWorkspace } from "../review/pull-workspace";
 import { useSession } from "../stores/session";
-import { useWorkspace } from "../stores/workspace";
+import { queueWidth, useWorkspace } from "../stores/workspace";
 
-const api = useApiClient();
 const workspace = useWorkspace();
+const initialQueueWidth = workspace.readQueueWidth();
 const session = useSession();
-const repository = ref(workspace.repositories[0]);
+const { repository, selected, details, detailError, pullQueue, pullReviews, fileReviews, open, close } = usePullWorkspace();
+const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
+const fileActivity = computed(() => fileReviews.value?.activity.value);
+const awaitingFileResults = computed(() => selectedReview.value?.phase === "files");
 const page = ref(1);
-const refresh = ref(0);
-const result = ref<PullPage>();
-const selected = ref<PullSummary>();
+const items = computed(() => pullQueue.value?.items.value ?? []);
+const pageCount = computed(() => Math.max(1, Math.ceil(items.value.length / pullPageSize)));
+const pageItems = computed(() => items.value.slice((page.value - 1) * pullPageSize, page.value * pullPageSize));
+watch(pageCount, count => { if (page.value > count) page.value = count; });
+const refreshing = computed(() => pullQueue.value?.busy.value);
+const queueError = computed(() => pullQueue.value?.error.value);
 const detailPane = ref<HTMLElement>();
-const loading = ref(false);
-const error = ref("");
-const details = ref<PullDetails>();
-const reports = new Map<string, Assessment>();
-const reportKey = computed(() => details.value && selected.value
-  ? JSON.stringify([repository.value, selected.value.number, reviewEvidence(details.value)])
-  : "");
-const detailError = ref("");
-const retryDetails = ref(0);
-watch(
-  repository,
-  () => {
-    page.value = 1;
-  },
-  { flush: "sync" },
-);
-watch(
-  [repository, page, refresh, () => session.status?.mode],
-  async ([url, index], _, onCleanup) => {
-    let current = true;
-    onCleanup(() => {
-      current = false;
-    });
-    result.value = undefined;
-    reports.clear();
-    selected.value = undefined;
-    error.value = "";
-    loading.value = session.status?.mode !== "signed-out";
-    if (!loading.value) return;
-    try {
-      const data = await api.listPullRequests(url, index);
-      if (current) result.value = data;
-    } catch (cause) {
-      if (current)
-        error.value =
-          cause instanceof Error
-            ? cause.message
-            : "Could not load pull requests.";
-    } finally {
-      if (current) loading.value = false;
-    }
-  },
-  { immediate: true },
-);
-watch([repository, selected, retryDetails], async ([url, pr], _, onCleanup) => {
+const narrow = useMediaQuery("(max-width: 760px)");
+const tab = ref("overview");
+const selectedFile = ref<string>();
+watch(details, () => { selectedFile.value = undefined; });
+const queue = ref<HTMLElement>();
+const queuePanel = ref<{ resize(size: number): void; getSize(): number }>();
+let drag: { id: number; origin: number; size: number; width: number } | undefined;
+function startResize(event: PointerEvent) {
+  if (drag || !event.isPrimary || event.button !== 0 || !queuePanel.value) return;
+  const handle = event.currentTarget as HTMLElement;
+  const width = (handle.parentElement?.clientWidth ?? 0) - handle.offsetWidth;
+  if (width <= 0) return;
+  drag = { id: event.pointerId, origin: event.clientX, size: queuePanel.value.getSize(), width };
+  handle.setPointerCapture(event.pointerId);
+  handle.focus();
+  event.preventDefault();
+}
+function moveResize(event: PointerEvent) {
+  if (drag?.id === event.pointerId)
+    queuePanel.value?.resize(drag.size + (event.clientX - drag.origin) * 100 / drag.width);
+}
+async function returnToQueue() {
+  const row = queue.value?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
+  close();
+  await nextTick();
+  row?.focus();
+}
+function openDetails(pr: PullSummary) {
+  tab.value = "overview";
   detailPane.value?.scrollTo(0, 0);
-  let current = true;
-  onCleanup(() => {
-    current = false;
-  });
-  details.value = undefined;
-  detailError.value = "";
-  if (!pr) return;
-  try {
-    const data = await api.getPullDetails(url, pr.number);
-    if (current) details.value = data;
-  } catch (cause) {
-    if (current)
-      detailError.value = cause instanceof Error
-        ? cause.message
-        : "Could not load pull request details.";
-  }
-});
+  void open(pr);
+}
+function openPull(pr: PullSummary) {
+  openDetails(pr);
+  if (narrow.value) requestAnimationFrame(() => detailPane.value?.focus());
+}
+function goToPage(index: number) {
+  page.value = index;
+  close();
+}
 </script>
 
 <template>
-  <div class="workspace">
-    <aside aria-label="Pull request queue">
-      <h1>Pull Requests</h1>
-      <label>Repository
-        <select v-model="repository">
-          <option v-for="url in workspace.repositories" :key="url" :value="url">{{ parseRepository(url).label }}</option>
-        </select>
-      </label>
-      <p><RouterLink to="/setup">Add Repository</RouterLink></p>
-      <p v-if="session.status?.mode === 'signed-out'">Sign in again to read your saved repositories. <RouterLink :to="{path:'/setup',query:{repository}}">Reconnect</RouterLink></p>
-      <template v-else>
-        <button type="button" class="secondary" :disabled="loading" @click="refresh++">Refresh</button>
-        <p v-if="loading" role="status">Loading open pull requests…</p>
-        <div v-else-if="error"><p role="alert">{{ error }}</p><RouterLink :to="{path:'/setup',query:{repository}}">Reconnect Repository</RouterLink></div>
-        <template v-else-if="result">
-          <p v-if="!result.items.length">No open pull requests on this page.</p>
-          <ul v-else class="pull-list">
-            <li v-for="pr in result.items" :key="pr.number">
-              <button type="button" class="secondary" :aria-pressed="selected?.number === pr.number" @click="selected=pr">
-                <span>#{{ pr.number }}</span> {{ pr.title }}
-              </button>
-            </li>
-          </ul>
-          <div v-if="result.more || page > 1" class="actions">
-            <button type="button" class="secondary" :disabled="page===1" @click="page--">Previous</button>
-            <span>Page {{ page }}</span>
-            <button type="button" class="secondary" :disabled="!result.more" @click="page++">Next</button>
+  <ResizablePanelGroup
+    direction="horizontal"
+    class="workspace"
+    :data-queue="selected ? 'closed' : 'open'"
+  >
+    <ResizablePanel
+      ref="queuePanel"
+      id="review-queue"
+      class="queue-panel"
+      :default-size="initialQueueWidth"
+      :min-size="queueWidth.min"
+      :max-size="queueWidth.max"
+      @resize="(width, previous) => previous !== undefined && workspace.saveQueueWidth(width)"
+    >
+      <aside ref="queue" class="queue" aria-label="Pull request queue">
+        <header class="queue-head">
+          <h1>Pull requests</h1>
+          <div class="repo-tools">
+            <RepositoryPicker v-model="repository" :repositories="workspace.repositories" />
+            <Button as-child size="icon-sm" variant="ghost"
+              ><RouterLink
+                to="/setup"
+                aria-label="Add repository"
+                title="Add repository"
+                ><Plus /></RouterLink
+              ></Button
+            >
+            <RemoveRepositoryButton :url="repository" />
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Refresh all pull requests"
+              title="Check all open PRs for changes"
+              :disabled="!pullQueue || refreshing !== undefined"
+              @click="pullQueue?.refresh()"
+              ><RefreshCw :class="{ 'motion-safe:animate-spin': refreshing === 'all' }" /></Button
+            >
           </div>
-        </template>
-      </template>
-    </aside>
-    <section ref="detailPane" aria-label="Pull request details">
-      <template v-if="selected">
-        <p>{{ parseRepository(repository).label }} · #{{ selected.number }}</p>
-        <h2>{{ selected.title }}</h2>
-        <PullReport v-if="details" :key="reportKey" :repository="repository" :number="selected.number"
-          :previous="reports.get(reportKey)" @generated="reports.set(reportKey, $event)" />
-        <p>Opened by {{ selected.author }}</p>
-        <p><code>{{ selected.source }}</code> → <code>{{ selected.target }}</code></p>
-        <a :href="pullRequestUrl(repository, selected.number)" target="_blank" rel="noopener noreferrer">View on {{ parseRepository(repository).provider === "github" ? "GitHub" : "Azure DevOps" }}</a>
-        <div v-if="detailError">
-          <p role="alert">{{ detailError }}</p>
-          <button type="button" class="secondary" @click="retryDetails++">Retry Details</button>
-        </div>
-        <p v-else-if="!details" role="status">Loading pull request details…</p>
+        </header>
+        <p v-if="workspace.layoutNotice" class="notice" role="status">{{ workspace.layoutNotice }}</p>
+        <p v-if="session.status?.mode === 'signed-out'" class="notice">
+          Sign in again to read your saved repositories.
+          <RouterLink :to="{ path: '/setup', query: { repository } }"
+            >Reconnect</RouterLink
+          >
+        </p>
         <template v-else>
-          <h3>Description</h3>
-          <p v-if="details.description.trim()" class="pr-description">{{ details.description }}</p>
-          <p v-else>No description provided.</p>
-          <h3>Commits ({{ details.commits.items.length }}{{ details.commits.truncated ? "+" : "" }})</h3>
-          <ul v-if="details.commits.items.length" class="pr-items">
-            <li v-for="commit in details.commits.items" :key="commit.id"><code :title="commit.id">{{ commit.id.slice(0, 8) }}</code> {{ commit.message }}</li>
-          </ul>
-          <p v-else-if="!details.commits.truncated">No commits.</p>
-          <p v-if="details.commits.truncated">Only part of the commit list is shown. Open the pull request on the provider for the full list.</p>
-          <h3>Files changed ({{ details.files.items.length }}{{ details.files.truncated ? "+" : "" }})</h3>
-          <ChangedFiles v-if="details.files.items.length" :key="JSON.stringify([repository, selected.number])"
-            :repository="repository" :number="selected.number" :files="details.files.items" />
-          <p v-else-if="!details.files.truncated">No changed files.</p>
-          <p v-if="details.files.truncated">Only part of the file list is shown. Open the pull request on the provider for the full list.</p>
+          <p v-if="refreshing === 'all'" class="notice" role="status">
+            Checking open pull requests…
+          </p>
+          <div v-else-if="pullQueue?.notice.value" class="notice flex items-center justify-between gap-2">
+            <p role="status">{{ pullQueue.notice.value }}</p>
+            <Button type="button" size="icon-xs" variant="ghost" aria-label="Dismiss refresh result"
+              title="Dismiss refresh result" @click="pullQueue.dismissNotice()"><X aria-hidden="true" /></Button>
+          </div>
+          <div v-if="queueError" class="notice" role="alert">
+            {{ queueError.message }}
+            <RouterLink v-if="queueError.reconnect" :to="{ path: '/setup', query: { repository } }"
+              >Reconnect repository</RouterLink
+            >
+            <Button v-else size="sm" variant="outline" @click="pullQueue?.refresh(queueError.number)">Try refresh again</Button>
+          </div>
+          <template v-if="pullQueue">
+            <p v-if="!pageItems.length && !queueError && refreshing === undefined" class="notice">
+              No open pull requests.
+            </p>
+            <ul v-if="pageItems.length" class="pull-list">
+              <PullQueueRow v-for="pr in pageItems" :key="pr.number" :pr="pr"
+                :selected="selected?.number === pr.number" :state="pullReviews?.states.get(pr.number) ?? { level: pr.reviewLevel }"
+                :change="pullQueue.badges.value.get(pr.number)" :refreshing="refreshing === pr.number" :refresh-disabled="refreshing !== undefined"
+                :file-activity="selected?.number === pr.number ? fileActivity : undefined"
+                @open="openPull(pr)" @refresh="pullQueue.refresh(pr.number)" @review="pullReviews?.review(pr.number)" @cancel="pullReviews?.cancel(pr.number)" />
+            </ul>
+            <div v-if="pageCount > 1" class="pagination">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Previous page"
+                :disabled="page === 1"
+                @click="goToPage(page - 1)"
+                ><ChevronLeft /></Button
+              >
+              <span>Page {{ page }}</span>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Next page"
+                :disabled="page >= pageCount"
+                @click="goToPage(page + 1)"
+                ><ChevronRight /></Button
+              >
+            </div>
+          </template>
         </template>
-      </template>
-      <p v-else>Select a pull request to see its details.</p>
-    </section>
-  </div>
+      </aside>
+    </ResizablePanel>
+    <ResizableHandle
+      v-show="!narrow"
+      with-handle
+      class="workspace-grip"
+      title="Drag to resize the review queue"
+      aria-label="Resize the pull request queue"
+      @pointerdown="startResize"
+      @pointermove="moveResize"
+      @lostpointercapture="drag = undefined"
+    />
+    <ResizablePanel id="review-detail" class="detail-panel" :default-size="100 - initialQueueWidth">
+      <section
+        ref="detailPane"
+        tabindex="-1"
+        class="detail-pane"
+        aria-label="Pull request details"
+      >
+        <template v-if="selected">
+          <Button v-if="narrow" size="sm" variant="ghost" @click="returnToQueue"
+            ><ArrowLeft /> Pull requests</Button
+          >
+          <header class="pr-heading">
+            <div class="crumb">
+              <GitPullRequest aria-hidden="true" />
+              {{ parseRepository(repository).label }} <span>/</span> #{{
+                selected.number
+              }}
+            </div>
+            <h2>{{ selected.title }}</h2>
+            <div class="metadata">
+              <span>Opened by <strong>{{ selected.author }}</strong></span>
+              <span class="branches"
+                ><GitBranch aria-hidden="true" /><code>{{
+                  selected.source
+                }}</code><ArrowRight aria-hidden="true" /><code>{{
+                  selected.target
+                }}</code></span
+              >
+              <a
+                :href="pullRequestUrl(repository, selected.number)"
+                target="_blank"
+                rel="noopener noreferrer"
+                >View on
+                {{
+                  parseRepository(repository).provider === "github"
+                    ? "GitHub"
+                    : "Azure DevOps"
+                }}
+                <ExternalLink aria-hidden="true" /></a
+              >
+            </div>
+          </header>
+          <ReportCard
+            v-if="details"
+            :report="selectedReview?.report" :busy="!!selectedReview?.phase"
+            :waiting="selectedReview?.phase === 'queued'" :preparing="awaitingFileResults && !selectedReview?.fileCount" :error="selectedReview?.error"
+            @summarise="pullReviews?.review(selected.number)" @cancel="pullReviews?.cancel(selected.number)"
+          />
+          <div v-if="detailError" class="notice">
+            <p role="alert">{{ detailError }}</p>
+            <Button size="sm" variant="outline" @click="openDetails(selected)"
+              >Retry details</Button
+            >
+          </div>
+          <p v-else-if="!details" class="notice" role="status">
+            Loading pull request details…
+          </p>
+          <Tabs v-else v-model="tab" class="review-tabs">
+            <TabsList aria-label="Pull request sections">
+              <TabsTrigger value="overview"><Layers /> Overview</TabsTrigger>
+              <TabsTrigger value="files"
+                ><ReviewProgress v-if="fileActivity || awaitingFileResults" compact :preparing="awaitingFileResults" :queued="fileActivity?.phase === 'queued' && !awaitingFileResults" :label="!awaitingFileResults ? fileActivity?.label : undefined" :file-count="selectedReview?.fileCount" /><FileDiff v-else /> Files
+                <Badge variant="secondary">
+                  <template v-if="selectedReview?.fileCount">{{ selectedReview.fileCount.checked }}/{{ selectedReview.fileCount.total }}</template>
+                  <template v-else>{{ details.files.items.length }}{{ details.files.truncated ? "+" : "" }}</template>
+                </Badge></TabsTrigger
+              >
+              <TabsTrigger value="commits"
+                ><GitCommitHorizontal /> Commits
+                <Badge variant="secondary"
+                  >{{ details.commits.items.length }}{{
+                    details.commits.truncated ? "+" : ""
+                  }}</Badge
+                ></TabsTrigger
+              >
+            </TabsList>
+            <TabsContent value="overview" class="section-body">
+              <h3>Description</h3>
+              <MarkdownText v-if="details.description.trim()" :text="details.description" />
+              <p v-else class="muted">No description provided.</p>
+            </TabsContent>
+            <TabsContent value="commits" class="section-body">
+              <ul v-if="details.commits.items.length" class="commit-list">
+                <li v-for="commit in details.commits.items" :key="commit.id">
+                  <GitCommitHorizontal aria-hidden="true" />
+                  <code class="commit-sha" :title="commit.id">{{ commit.id.slice(0, 8) }}</code>
+                  <MarkdownText :text="commit.message" />
+                </li>
+              </ul>
+              <p v-else-if="!details.commits.truncated">No commits.</p>
+              <p v-if="details.commits.truncated" class="notice">
+                Only part of the commit list is shown. Open the pull request on
+                the provider for the full list.
+              </p>
+            </TabsContent>
+            <TabsContent value="files" class="section-body">
+              <ChangedFiles
+                v-if="fileReviews"
+                v-model:selected="selectedFile"
+                :reviews="fileReviews"
+                :files="details.files.items"
+                :host-files="selectedReview?.files"
+                :preparing="awaitingFileResults"
+                :revision="details.revision"
+                @cancel-pr="pullReviews?.cancel(selected.number)"
+              />
+              <p v-else-if="!details.files.truncated">No changed files.</p>
+              <p v-if="details.files.truncated" class="notice">
+                Only part of the file list is shown. Open the pull request on
+                the provider for the full list.
+              </p>
+            </TabsContent>
+          </Tabs>
+        </template>
+        <div v-else class="empty-pane">
+          <span class="empty-mark"><GitPullRequest /></span>
+          <p class="eyebrow">Review workspace</p>
+          <h2>Select a pull request</h2>
+          <p>
+            Choose a pull request from the queue to explore its description, commits
+            and changed files.
+          </p>
+        </div>
+      </section>
+    </ResizablePanel>
+  </ResizablePanelGroup>
 </template>

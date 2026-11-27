@@ -2,9 +2,21 @@ import type {
   ApiClient,
   Credentials,
   DesktopBridge,
+  RepositoryReply,
+  ReviewLength,
+  ReviewOptions,
+  ReviewProgress,
 } from "@workspace/core/contracts";
 import type { FileSelection } from "@workspace/core/file-change";
-import type { RepositoryInput } from "@workspace/core/repositories";
+import {
+  RepositoryAccessError,
+  type RepositoryInput,
+} from "@workspace/core/repositories";
+import {
+  checkCachedReviews,
+  isReviewProgress,
+  isReviewResult,
+} from "./review-payload";
 
 declare global {
   interface Window {
@@ -21,11 +33,55 @@ export class IpcApiClient implements ApiClient {
   connectRepository(input: RepositoryInput) {
     return this.bridge.connectRepository(input);
   }
-  listPullRequests(url: string, page: number) {
-    return this.bridge.listPullRequests(url, page);
+  removeRepository(url: string) {
+    return this.bridge.removeRepository(url);
   }
-  getPullDetails(url: string, number: number) {
-    return this.bridge.getPullDetails(url, number);
+  private async queueResult<T>(request: Promise<RepositoryReply<T>>) {
+    const reply = await request;
+    if ("value" in reply) return reply.value;
+    if (reply.reconnect) throw new RepositoryAccessError(reply.error);
+    throw new Error(reply.error);
+  }
+  listPullRequests(
+    url: string,
+    page: number,
+    model?: string,
+    length?: ReviewLength,
+  ) {
+    return this.queueResult(
+      this.bridge.listPullRequests(url, page, model, length),
+    );
+  }
+  listReviewModels() {
+    return this.bridge.listReviewModels();
+  }
+  getOpenPull(
+    url: string,
+    number: number,
+    model?: string,
+    length?: ReviewLength,
+  ) {
+    return this.queueResult(
+      this.bridge.getOpenPull(url, number, model, length),
+    );
+  }
+  setReviewConcurrency(value: number) {
+    return this.bridge.setReviewConcurrency(value);
+  }
+  async getPullDetails(
+    url: string,
+    number: number,
+    model?: string,
+    length?: ReviewLength,
+  ) {
+    const details = await this.bridge.getPullDetails(
+      url,
+      number,
+      model,
+      length,
+    );
+    checkCachedReviews(details.cached);
+    return details;
   }
   getFileChange(
     url: string,
@@ -37,15 +93,38 @@ export class IpcApiClient implements ApiClient {
       this.bridge.getFileChange(url, number, path, register),
     );
   }
-  summarisePull(
+  async summarisePull(
     url: string,
     number: number,
     signal: AbortSignal,
     file?: FileSelection,
+    model?: string,
+    length?: ReviewLength,
+    options?: ReviewOptions,
+    onProgress?: (event: ReviewProgress) => void,
   ) {
-    return this.cancellable(signal, (register) =>
-      this.bridge.summarisePull(url, number, register, file),
+    let invalidProgress = false;
+    const result = await this.cancellable(signal, (register) =>
+      this.bridge.summarisePull(
+        url,
+        number,
+        register,
+        file,
+        model,
+        length,
+        options,
+        onProgress &&
+          ((event) => {
+            if (signal.aborted || invalidProgress) return;
+            if (!isReviewProgress(event)) invalidProgress = true;
+            else onProgress(event);
+          }),
+      ),
     );
+    if (invalidProgress) throw new Error("Invalid review event.");
+    if (!isReviewResult(result, file ? "file" : "pull"))
+      throw new Error("Invalid review result.");
+    return result;
   }
 
   startGitHubSignIn() {

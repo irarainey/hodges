@@ -3,42 +3,43 @@ import {
   appName,
   displayName,
   githubDeviceUrl,
+  type RepositoryReply,
   validateCredentials,
 } from "@workspace/core/contracts";
 import { CopilotService } from "@workspace/core/copilot";
-import {
-  readFileChange,
-  summariseSelection,
-} from "@workspace/core/file-change";
 import {
   authStatus,
   GitHubLogin,
   GitHubLoginError,
   githubInstallationUrl,
 } from "@workspace/core/github-login";
-import { readPullDetails } from "@workspace/core/pull-details";
+import { ReviewFormatError } from "@workspace/core/pull-report";
 import {
   isPullRequestUrl,
-  parseRepository,
+  RepositoryAccessError,
   RepositoryError,
-  readPullPage,
-  validateGrant,
-  validatePage,
-  validatePullNumber,
 } from "@workspace/core/repositories";
 import {
   app,
   BrowserWindow,
+  clipboard,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
   ipcMain,
   protocol,
+  screen,
   session,
   shell,
 } from "electron";
 import { webAssets } from "./assets";
-import { channels, type RepositoryReply } from "./channels";
+import { channels } from "./channels";
+import {
+  type DesktopRequests,
+  type RegisterRepositoryHandler,
+  registerRepositoryHandlers,
+} from "./repository-handlers";
 import { Vault } from "./vault";
+import { loadWindowState, saveWindowState } from "./window-state";
 
 app.setName(appName);
 app.enableSandbox();
@@ -47,7 +48,12 @@ protocol.registerSchemesAsPrivileged([
 ]);
 const page = `app://${appName}/index.html`;
 let window: BrowserWindow | null = null;
-let active: { id: string; controller: AbortController } | undefined;
+const requests: DesktopRequests = { activeReviews: new Map() };
+
+function abortModelRequests() {
+  requests.connectionTest?.controller.abort();
+  for (const controller of requests.activeReviews.values()) controller.abort();
+}
 
 function trusted(event: IpcMainEvent | IpcMainInvokeEvent) {
   const frame = event.senderFrame;
@@ -63,13 +69,6 @@ function trusted(event: IpcMainEvent | IpcMainInvokeEvent) {
 
 function installApi() {
   let githubLogin: GitHubLogin | undefined;
-  let sourceLifetime = new AbortController();
-  let preview: typeof active;
-  function resetAccess() {
-    sourceLifetime.abort();
-    sourceLifetime = new AbortController();
-    active?.controller.abort();
-  }
   const vault = new Vault(join(app.getPath("userData"), "credentials.bin"));
   const service = new CopilotService({
     stateDirectory: join(app.getPath("userData"), "runtime"),
@@ -88,23 +87,44 @@ function installApi() {
     });
   }
   // Return expected access denials as UI feedback, not IPC failures.
-  function handleRepository<T>(
-    channel: string,
-    errorMessage: string,
-    fn: (input: unknown) => Promise<T>,
-  ) {
+  const handleRepository: RegisterRepositoryHandler = (
+    channel,
+    errorMessage,
+    fn,
+  ) => {
     handle(
       channel,
       errorMessage,
-      async (_, input): Promise<RepositoryReply<T>> => {
+      async (event, input): Promise<RepositoryReply<unknown>> => {
         try {
-          return { value: await fn(input) };
+          return {
+            value: await fn(input, (id, progress) => {
+              if (trusted(event))
+                event.senderFrame?.send(channels.progress, id, progress);
+            }),
+          };
         } catch (error) {
-          if (error instanceof RepositoryError) return { error: error.message };
+          if (error instanceof RepositoryAccessError)
+            return { error: error.message, reconnect: true };
+          if (
+            error instanceof RepositoryError ||
+            error instanceof ReviewFormatError
+          )
+            return { error: error.message };
           throw error;
         }
       },
     );
+  };
+  const resetRepositoryAccess = registerRepositoryHandlers(
+    handleRepository,
+    vault,
+    service,
+    requests,
+  );
+  function resetAccess() {
+    resetRepositoryAccess();
+    abortModelRequests();
   }
   handle(
     channels.windowControl,
@@ -118,6 +138,8 @@ function installApi() {
           return window.isMaximized() ? window.unmaximize() : window.maximize();
         case "close":
           return window.close();
+        case "quit":
+          return app.quit();
         default:
           throw new Error("Unknown window action");
       }
@@ -128,147 +150,19 @@ function installApi() {
     "Cannot read the OS-backed credential store",
     async () => authStatus(await vault.read()),
   );
-  handleRepository(
-    channels.connectRepository,
-    "Unable to save repository access",
-    async (input) => {
-      const signal = sourceLifetime.signal;
-      const grant = validateGrant(input);
-      const credentials = await vault.read();
-      if (!credentials) throw new RepositoryError("Sign in first.");
-      await readPullPage(grant, credentials, 1, signal);
-      signal.throwIfAborted();
-      await vault.saveRepository(grant);
-      return grant.url;
-    },
-  );
-  async function savedRepository(input: unknown) {
-    const signal = sourceLifetime.signal;
-    if (!input || typeof input !== "object" || !("url" in input))
-      throw new RepositoryError("Invalid repository request.");
-    const { url } = parseRepository(input.url);
-    const profile = await vault.profile();
-    const grant = profile?.repositories.find((item) => item.url === url);
-    if (!profile || !grant)
-      throw new RepositoryError("Reconnect this repository in Setup.");
-    signal.throwIfAborted();
-    return { grant, credentials: profile.credentials, signal };
-  }
-  handleRepository(
-    channels.listPullRequests,
-    "Unable to load pull requests",
-    async (input) => {
-      if (!input || typeof input !== "object" || !("page" in input))
-        throw new RepositoryError("Invalid repository request.");
-      const page = validatePage(input.page);
-      const { grant, credentials, signal } = await savedRepository(input);
-      const result = await readPullPage(grant, credentials, page, signal);
-      signal.throwIfAborted();
-      return result;
-    },
-  );
-  handleRepository(
-    channels.getPullDetails,
-    "Unable to load pull request details",
-    async (input) => {
-      if (!input || typeof input !== "object" || !("number" in input))
-        throw new RepositoryError("Invalid pull request number.");
-      const number = validatePullNumber(input.number);
-      const { grant, credentials, signal } = await savedRepository(input);
-      const result = await readPullDetails(grant, credentials, number, signal);
-      signal.throwIfAborted();
-      return result;
-    },
-  );
-  handleRepository(
-    channels.getFileChange,
-    "Could not load this file diff.",
-    async (input) => {
-      if (
-        !input ||
-        typeof input !== "object" ||
-        !("path" in input) ||
-        !("number" in input) ||
-        !("id" in input) ||
-        typeof input.id !== "string" ||
-        !/^[a-f0-9-]{36}$/.test(input.id)
-      )
-        throw new RepositoryError("Invalid file diff request.");
-      const number = validatePullNumber(input.number);
-      preview?.controller.abort();
-      const controller = new AbortController();
-      preview = { id: input.id, controller };
-      try {
-        const {
-          grant,
-          credentials,
-          signal: lifetime,
-        } = await savedRepository(input);
-        const signal = AbortSignal.any([lifetime, controller.signal]);
-        const result = await readFileChange(
-          grant,
-          credentials,
-          number,
-          input.path,
-          signal,
-        );
-        signal.throwIfAborted();
-        return result;
-      } finally {
-        if (preview?.controller === controller) preview = undefined;
-      }
-    },
-  );
-  handleRepository(
-    channels.summarisePull,
-    "Could not generate a summary and rating. Retry or check your model connection.",
-    async (input) => {
-      if (
-        !input ||
-        typeof input !== "object" ||
-        !("number" in input) ||
-        !("id" in input) ||
-        typeof input.id !== "string" ||
-        !/^[a-f0-9-]{36}$/.test(input.id)
-      )
-        throw new RepositoryError("Invalid summary request.");
-      if (active)
-        throw new RepositoryError(
-          "Another model request is running. Try again when it finishes.",
-        );
-      const number = validatePullNumber(input.number);
-      const controller = new AbortController();
-      active = { id: input.id, controller };
-      try {
-        const {
-          grant,
-          credentials,
-          signal: lifetime,
-        } = await savedRepository(input);
-        const signal = AbortSignal.any([
-          lifetime,
-          controller.signal,
-          AbortSignal.timeout(90_000),
-        ]);
-        const report = await summariseSelection(
-          service,
-          grant,
-          credentials,
-          number,
-          signal,
-          "file" in input ? input.file : undefined,
-        );
-        signal.throwIfAborted();
-        return report;
-      } finally {
-        active = undefined;
-      }
-    },
-  );
   handle(channels.startGitHub, "Could not start GitHub sign-in", async () => {
     githubLogin = await GitHubLogin.start();
     return githubLogin.challenge;
   });
+  handle(
+    channels.copyGitHubUserCode,
+    "Could not copy the sign-in code",
+    async (_, displayedCode) => {
+      if (!githubLogin)
+        throw new GitHubLoginError("No GitHub sign-in in progress.");
+      clipboard.writeText(githubLogin.userCodeForCopy(displayedCode));
+    },
+  );
   handle(channels.checkGitHub, "Could not finish GitHub sign-in", async () => {
     const login = githubLogin;
     if (!login) throw new GitHubLoginError("No GitHub sign-in in progress.");
@@ -300,10 +194,15 @@ function installApi() {
     channels.test,
     "Connection test did not complete",
     async (event, id) => {
-      if (active || typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id))
+      if (
+        requests.connectionTest ||
+        requests.activeReviews.size ||
+        typeof id !== "string" ||
+        !/^[a-f0-9-]{36}$/.test(id)
+      )
         throw new Error("Invalid or busy");
       const controller = new AbortController();
-      active = { id, controller };
+      requests.connectionTest = { id, controller };
       try {
         const credentials = await vault.read();
         if (!credentials) throw new Error("Not signed in");
@@ -319,23 +218,40 @@ function installApi() {
         );
         controller.signal.throwIfAborted();
       } finally {
-        active = undefined;
+        requests.connectionTest = undefined;
       }
     },
   );
   ipcMain.on(channels.cancel, (event, id: unknown) => {
     if (!trusted(event)) return;
-    if (active && active.id === id) active.controller.abort();
-    if (preview && preview.id === id) preview.controller.abort();
+    if (typeof id !== "string") return;
+    requests.activeReviews.get(id)?.abort();
+    if (requests.connectionTest?.id === id)
+      requests.connectionTest.controller.abort();
+    if (requests.preview?.id === id) requests.preview.controller.abort();
   });
 }
 
 async function openWindow() {
+  const placementPath = join(app.getPath("userData"), "window-state.json");
+  const primary = screen.getPrimaryDisplay();
+  const placement = loadWindowState(placementPath, [
+    primary.workArea,
+    ...screen
+      .getAllDisplays()
+      .filter((display) => display.id !== primary.id)
+      .map((display) => display.workArea),
+  ]);
   const view = new BrowserWindow({
-    width: 1080,
-    height: 760,
+    x: placement.x,
+    y: placement.y,
+    width: placement.width,
+    height: placement.height,
+    show: false,
+    resizable: true,
+    movable: true,
     title: displayName,
-    icon: join(app.getAppPath(), "web", "web-app-manifest-512x512.png"),
+    icon: join(app.getAppPath(), "web", "android-chrome-512x512.png"),
     frame: false,
     webPreferences: {
       preload: join(app.getAppPath(), "preload.cjs"),
@@ -347,6 +263,18 @@ async function openWindow() {
     },
   });
   window = view;
+  view.once("ready-to-show", () => {
+    if (placement.maximized) view.maximize();
+    if (placement.fullScreen) view.setFullScreen(true);
+    view.show();
+  });
+  view.on("close", () =>
+    saveWindowState(placementPath, {
+      ...view.getNormalBounds(),
+      maximized: view.isMaximized(),
+      fullScreen: view.isFullScreen(),
+    }),
+  );
   if (process.platform !== "darwin") view.removeMenu();
   view.webContents.setWindowOpenHandler(({ url }) => {
     if (
@@ -361,12 +289,12 @@ async function openWindow() {
   });
   view.webContents.on("will-navigate", (event) => event.preventDefault());
   view.webContents.on("will-attach-webview", (event) => event.preventDefault());
-  view.webContents.on("render-process-gone", () => active?.controller.abort());
+  view.webContents.on("render-process-gone", abortModelRequests);
   view.webContents.on("did-start-navigation", (_event, _url, sameDocument) => {
-    if (!sameDocument) active?.controller.abort();
+    if (!sameDocument) abortModelRequests();
   });
   view.on("closed", () => {
-    active?.controller.abort();
+    abortModelRequests();
     window = null;
   });
   await view.loadURL(page);

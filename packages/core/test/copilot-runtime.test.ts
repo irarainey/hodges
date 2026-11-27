@@ -1,0 +1,344 @@
+import { existsSync } from "node:fs";
+import { readdir, rm } from "node:fs/promises";
+import { resolve } from "node:path";
+import type { CopilotClientOptions } from "@github/copilot-sdk";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Credentials, PullAssessments } from "../src/contracts";
+import { CopilotService } from "../src/copilot";
+import type { FilePatch } from "../src/file-change";
+import { PreparedPulls } from "../src/pull-details";
+import { SessionReviewSlots } from "../src/review-scheduler";
+import { summariseSelection } from "../src/review-selection";
+import { fixtureScores } from "./risk-fixture";
+
+vi.mock("@github/copilot-sdk", async (loadOriginal) => ({
+  ...(await loadOriginal<typeof import("@github/copilot-sdk")>()),
+  get CopilotClient() {
+    return FakeClient;
+  },
+}));
+
+const response = {
+  data: {
+    content: JSON.stringify({
+      summary: "Updates a fixture.",
+      findings: [],
+      scores: fixtureScores(0),
+    }),
+  },
+};
+const clients: FakeClient[] = [];
+const send = vi.fn(async (_client: FakeClient, _prompt: string) => response);
+class FakeSession {
+  constructor(client: FakeClient) {
+    this.sendAndWait = vi.fn((prompt: string) => send(client, prompt));
+  }
+  readonly sendAndWait;
+  readonly on = vi.fn();
+  readonly disconnect = vi.fn(async () => {});
+}
+class FakeClient {
+  constructor(readonly options: CopilotClientOptions) {
+    clients.push(this);
+  }
+  readonly stopped = new AbortController();
+  readonly sessions: FakeSession[] = [];
+  readonly start = vi.fn(async () => {});
+  readonly forceStop = vi.fn(async () => this.stopped.abort());
+  readonly stop = vi.fn(async () => {
+    for (const session of this.sessions)
+      expect(session.disconnect).toHaveBeenCalledOnce();
+    return [];
+  });
+  readonly listModels = vi.fn(async () => []);
+  async createSession() {
+    const session = new FakeSession(this);
+    this.sessions.push(session);
+    return session;
+  }
+}
+const stateDirectory = resolve(`.review-test-${crypto.randomUUID()}`);
+const service = new CopilotService({ stateDirectory });
+const credentials: Credentials = { mode: "github", token: "fixture-a" };
+const patch: FilePatch = {
+  kind: "patch",
+  path: "a.ts",
+  status: "modified",
+  patch: "+a",
+  partial: false,
+  fingerprint: "fixture",
+};
+
+function gate() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { resolve, promise };
+}
+
+beforeEach(() => {
+  clients.length = 0;
+  send.mockReset().mockImplementation(async (_, prompt) =>
+    prompt.includes('"scope":"whole PR"')
+      ? {
+          data: {
+            content: JSON.stringify({
+              summary: "Updates fixtures.",
+              scores: fixtureScores(0),
+              rationale: "Only fixtures change.",
+            }),
+          },
+        }
+      : response,
+  );
+});
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await rm(stateDirectory, { recursive: true, force: true });
+});
+
+function mockPull(beforeHeader?: () => Promise<void>) {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
+    const url = new URL(String(address));
+    if (url.pathname.endsWith("/files"))
+      return Response.json(
+        ["one", "two", "three"].map((name) => ({
+          filename: `${name}.ts`,
+          status: "modified",
+          patch: `+${name}`,
+        })),
+      );
+    if (url.pathname.endsWith("/commits")) return Response.json([]);
+    if (url.pathname.endsWith("/1")) {
+      await beforeHeader?.();
+      return Response.json({
+        number: 1,
+        title: "Fixture",
+        body: "",
+        head: { sha: "tip" },
+        base: { sha: "base", ref: "main" },
+      });
+    }
+    throw Error("Unexpected fixture read");
+  });
+}
+
+it.each([false, true])(
+  "overlaps a ticket check with runtime startup only when a slot is free (busy: %s)",
+  async (busy) => {
+    const grant = {
+      url: "https://github.com/example/fixture",
+      auth: "github",
+    } as const;
+    const checking = gate(),
+      checked = gate(),
+      release = gate();
+    let opened = false;
+    mockPull(async () => {
+      if (opened) {
+        checking.resolve();
+        await checked.promise;
+      }
+    });
+    const signal = new AbortController().signal;
+    const prepared = new PreparedPulls();
+    const { snapshot } = await prepared.open(grant, credentials, 1, signal);
+    expect(clients).toHaveLength(0);
+    opened = true;
+    const slots = new SessionReviewSlots();
+    const blocker = busy ? slots.run(signal, () => release.promise) : undefined;
+    const queued = vi.spyOn(slots, "run");
+    const job = summariseSelection(service, {
+      grant,
+      number: 1,
+      signal,
+      credentials,
+      execution: { slots, concurrency: 1, prepared, snapshot },
+    });
+    try {
+      await checking.promise;
+      if (busy) {
+        expect(queued).not.toHaveBeenCalled();
+        expect(clients).toHaveLength(0);
+      } else {
+        await vi.waitFor(() =>
+          expect(clients[0]?.start).toHaveBeenCalledOnce(),
+        );
+        expect(clients[0].sessions).toHaveLength(0);
+      }
+      expect(send).not.toHaveBeenCalled();
+    } finally {
+      release.resolve();
+      checked.resolve();
+      await blocker;
+    }
+    expect((await job).coverage?.reviewed).toBe(3);
+    expect(clients).toHaveLength(1);
+    expect(clients[0].sessions).toHaveLength(4);
+  },
+);
+
+it("starts under a model slot, then shares one runtime across files and the final assessment, never a session", async () => {
+  mockPull();
+  const slots = new SessionReviewSlots();
+  const signal = new AbortController().signal;
+  const release = gate();
+  const blockers = [1, 2].map(() => slots.run(signal, () => release.promise));
+  const queued = vi.spyOn(slots, "run");
+  const job = summariseSelection(service, {
+    grant: { url: "https://github.com/example/fixture", auth: "github" },
+    number: 1,
+    signal,
+    credentials,
+    execution: { concurrency: 2, slots },
+  });
+  try {
+    await vi.waitFor(() => expect(queued).toHaveBeenCalledTimes(2));
+    expect(clients).toHaveLength(0);
+    expect(existsSync(stateDirectory)).toBe(false);
+  } finally {
+    release.resolve();
+    await Promise.all(blockers);
+  }
+  expect((await job).coverage?.reviewed).toBe(3);
+  expect(clients).toHaveLength(1);
+  const [client] = clients;
+  expect(client.start).toHaveBeenCalledOnce();
+  expect(client.sessions).toHaveLength(4);
+  for (const session of client.sessions) {
+    expect(session.sendAndWait).toHaveBeenCalledOnce();
+    expect(session.disconnect).toHaveBeenCalledOnce();
+  }
+  expect(client.stop).toHaveBeenCalledOnce();
+  expect(await readdir(stateDirectory)).toEqual([]);
+});
+
+it("aborting active sessions stops only their owning job; standalone and subsequent operations never borrow it", async () => {
+  const a = new AbortController();
+  const b = new AbortController();
+  const other: Credentials = { mode: "github", token: "fixture-b" };
+  const release = gate();
+  send.mockImplementation(async (client) => {
+    if (client.options.gitHubToken === credentials.token)
+      await new Promise<void>((_, reject) =>
+        client.stopped.signal.addEventListener(
+          "abort",
+          () => reject(Error("disconnected")),
+          { once: true },
+        ),
+      );
+    else await release.promise;
+    return response;
+  });
+  const cancelled = service.withPullReview(credentials, a.signal, (review) =>
+    Promise.all(
+      [patch, patch].map((file) =>
+        review.summariseFile(credentials, file, a.signal),
+      ),
+    ),
+  );
+  const rejected = expect(cancelled).rejects.toThrow("cancelled");
+  const survivor = service.withPullReview(other, b.signal, (review) =>
+    review.summariseFile(other, patch, b.signal),
+  );
+  try {
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(3));
+    a.abort(Error("cancelled"));
+    await rejected;
+    const first = clients.find(
+      (c) => c.options.gitHubToken === credentials.token,
+    );
+    expect(first?.forceStop).toHaveBeenCalledOnce();
+    expect(first?.sessions).toHaveLength(2);
+    for (const session of first?.sessions ?? [])
+      expect(session.disconnect).toHaveBeenCalledOnce();
+    expect(await readdir(stateDirectory)).toHaveLength(1);
+    await service.listReviewModels(other, b.signal);
+    expect(clients).toHaveLength(3);
+  } finally {
+    a.abort();
+    release.resolve();
+    await survivor;
+  }
+  await service.testConnection(other, vi.fn(), b.signal);
+  await service.summariseFile(other, patch, b.signal);
+  await service.withPullReview(other, b.signal, (review) =>
+    review.summariseFile(other, patch, b.signal),
+  );
+  expect(clients).toHaveLength(6);
+  expect(new Set(clients.map((c) => c.options.workingDirectory)).size).toBe(6);
+  expect(await readdir(stateDirectory)).toEqual([]);
+});
+
+it("a scoped assessor cannot start a runtime with a different account or after its PR has finished", async () => {
+  const signal = new AbortController().signal;
+  let retained!: PullAssessments;
+  await service.withPullReview(credentials, signal, async (review) => {
+    retained = review;
+    await expect(
+      review.summariseFile({ mode: "github", token: "other" }, patch, signal),
+    ).rejects.toThrow("different review");
+  });
+  await expect(
+    retained.summariseFile(credentials, patch, signal),
+  ).rejects.toThrow("closed");
+  expect(clients).toHaveLength(0);
+  expect(existsSync(stateDirectory)).toBe(false);
+});
+
+it("disconnects a session acquired across cancellation without sending it any evidence", async () => {
+  const create = FakeClient.prototype.createSession;
+  const creating = vi
+    .spyOn(FakeClient.prototype, "createSession")
+    .mockImplementation(async function (this: FakeClient) {
+      await new Promise<void>((resolve) =>
+        this.stopped.signal.addEventListener("abort", () => resolve(), {
+          once: true,
+        }),
+      );
+      return create.call(this);
+    });
+  const controller = new AbortController();
+  const job = service.withPullReview(credentials, controller.signal, (review) =>
+    review.summariseFile(credentials, patch, controller.signal),
+  );
+  const rejected = expect(job).rejects.toThrow("cancelled");
+  await vi.waitFor(() => expect(creating).toHaveBeenCalledOnce());
+  controller.abort(Error("cancelled"));
+  await rejected;
+  expect(send).not.toHaveBeenCalled();
+  expect(clients[0].sessions[0].disconnect).toHaveBeenCalledOnce();
+  expect(await readdir(stateDirectory)).toEqual([]);
+});
+
+it("retires a completed assessment's deadline and enforces a fresh 90 seconds on the next assessment", async () => {
+  const signal = new AbortController().signal;
+  const deadlines: AbortController[] = [];
+  vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    expect(ms).toBe(90_000);
+    const deadline = new AbortController();
+    deadlines.push(deadline);
+    return deadline.signal;
+  });
+  const job = service.withPullReview(credentials, signal, async (review) => {
+    await review.summariseFile(credentials, patch, signal);
+    deadlines[0].abort(Error("expired first assessment"));
+    send.mockImplementationOnce(async (client) => {
+      const stopped = new Promise<void>((resolve) =>
+        client.stopped.signal.addEventListener("abort", () => resolve(), {
+          once: true,
+        }),
+      );
+      deadlines[1].abort(Error("expired second assessment"));
+      await stopped;
+      return response;
+    });
+    return review.summariseFile(credentials, patch, signal);
+  });
+  await expect(job).rejects.toThrow("expired second assessment");
+  expect(clients).toHaveLength(1);
+  expect(clients[0].sessions).toHaveLength(2);
+  expect(clients[0].forceStop).toHaveBeenCalledOnce();
+  expect(await readdir(stateDirectory)).toEqual([]);
+});

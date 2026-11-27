@@ -1,10 +1,19 @@
 import type { Credentials } from "./contracts";
 import {
+  type QueueRating,
+  queueItem,
+  queueStamp,
   RepositoryError,
   type RepositoryGrant,
   repositoryReader,
   validatePullNumber,
 } from "./repositories";
+import { recordReviewMetric } from "./review-metrics";
+import {
+  deferredEntryReader,
+  type ProviderFile,
+  retainPatches,
+} from "./snapshot-patches";
 
 interface CommitSummary {
   id: string;
@@ -20,6 +29,8 @@ interface DetailList<T> {
   truncated: boolean;
 }
 export interface PullDetails {
+  queueStamp?: string;
+  revision?: string;
   title: string;
   description: string;
   commits: DetailList<CommitSummary>;
@@ -70,12 +81,14 @@ async function pullContext(
   credentials: Credentials,
   number: number,
   lifetime?: AbortSignal,
+  onRead = () => recordReviewMetric("sourceReads"),
 ) {
   validatePullNumber(number);
   const { github, get, request, pullsUrl } = repositoryReader(
     grant,
     credentials,
     lifetime,
+    onRead,
   );
   const root = await pullsUrl();
   const base = `${root.href}/${number}`;
@@ -98,53 +111,132 @@ async function pullContext(
 }
 type PullContext = Awaited<ReturnType<typeof pullContext>>;
 
-function pages<T>(
-  { read }: PullContext,
-  path: string,
-  project: (row: Record<string, unknown>) => T,
-  match?: (item: T) => boolean,
+export async function readOpenPull(
+  grant: RepositoryGrant,
+  credentials: Credentials,
+  number: number,
+  signal: AbortSignal,
+  rating: QueueRating,
 ) {
-  return collect(async (cursor) => {
-    const page = cursor || "1";
-    const { data, headers } = await read(path, { per_page: "100", page });
-    return {
-      items: list(data).map((row) => project(object(row))),
-      next: headers.get("link")?.includes('rel="next"')
-        ? String(Number(page) + 1)
-        : null,
-    };
-  }, match);
-}
-interface ProviderFile {
-  file: FileSummary;
-  row: Record<string, unknown>;
-  before?: unknown;
-  after?: unknown;
+  const { pr, github } = await pullContext(grant, credentials, number, signal);
+  signal.throwIfAborted();
+  const state = github ? pr.state : pr.status;
+  if (
+    github ? state === "closed" : state === "completed" || state === "abandoned"
+  )
+    return null;
+  if (state !== (github ? "open" : "active")) return invalid();
+  return queueItem(pr, github, rating);
 }
 
-async function changedFiles(ctx: PullContext, selected?: string) {
+async function pages<T>(
+  { read }: PullContext,
+  path: string,
+  project: (row: Record<string, unknown>, page: number) => T,
+  match?: (item: T) => boolean,
+) {
+  async function load(page: number) {
+    const { data, headers } = await read(path, {
+      per_page: "100",
+      page: String(page),
+    });
+    return {
+      items: list(data).map((row) => project(object(row), page)),
+      links: headers.get("link") ?? "",
+    };
+  }
+  const items: T[] = [];
+  let batch = [await load(1)];
+  let page = 0;
+  while (true) {
+    for (const result of batch) {
+      page++;
+      if (match) {
+        const found = result.items.find(match);
+        if (found !== undefined) return { items: [found], truncated: false };
+      } else items.push(...result.items);
+      if (!result.links.includes('rel="next"'))
+        return { items, truncated: false };
+      if (page === 30) return { items, truncated: true };
+    }
+    // GitHub's last-page hint lets us overlap a small window of reads.
+    // Only use the number, never a URL from the header. Keep lookups lazy.
+    const lastLink = batch
+      .at(-1)
+      ?.links.match(/<[^>]*[?&]page=(\d+)(?:&[^>]*)?>;\s*rel="last"/u);
+    const last = Number(lastLink?.[1]);
+    const count =
+      !match && Number.isSafeInteger(last) && last > page
+        ? Math.min(last - page, 30 - page, 3)
+        : 1;
+    batch = await Promise.all(
+      Array.from({ length: count }, (_, i) => load(page + i + 1)),
+    );
+  }
+}
+function githubFile(
+  row: Record<string, unknown>,
+  page: number,
+  patchChars?: number,
+): ProviderFile {
+  return {
+    githubPage: page,
+    row:
+      patchChars === undefined
+        ? {}
+        : {
+            patch:
+              typeof row.patch === "string"
+                ? row.patch.slice(0, patchChars + 1)
+                : undefined,
+            additions:
+              typeof row.additions === "number" ? row.additions : undefined,
+            deletions:
+              typeof row.deletions === "number" ? row.deletions : undefined,
+          },
+    file: {
+      path: text(row.filename),
+      status: text(row.status),
+      previousPath:
+        typeof row.previous_filename === "string"
+          ? row.previous_filename
+          : undefined,
+    },
+  };
+}
+
+// Use the source tip, not a commit message or the last row of a paginated list.
+// Include the comparison base so a retargeted PR cannot reuse old file ratings.
+function revision(head: unknown, base: unknown) {
+  return typeof head === "string" && head
+    ? JSON.stringify([head, typeof base === "string" ? base : null])
+    : undefined;
+}
+
+async function changedFiles(
+  ctx: PullContext,
+  selected?: string,
+  patchChars?: number,
+) {
   const { github, pr, root, read, get } = ctx;
   const match =
     selected === undefined
       ? undefined
       : (entry: ProviderFile) => entry.file.path === selected;
   if (github) {
-    return pages<ProviderFile>(
+    const files = await pages(
       ctx,
       "/files",
-      (row) => ({
-        row: selected === undefined ? {} : row,
-        file: {
-          path: text(row.filename),
-          status: text(row.status),
-          previousPath:
-            typeof row.previous_filename === "string"
-              ? row.previous_filename
-              : undefined,
-        },
-      }),
+      (row, page) => githubFile(row, page, patchChars),
       match,
     );
+    return {
+      ...files,
+      revision: revision(
+        isRecord(pr.head) && pr.head.sha,
+        isRecord(pr.base) && pr.base.sha,
+      ),
+    };
   }
   function fileEntries(rows: unknown[], before: unknown, after: unknown) {
     const items: ProviderFile[] = [];
@@ -172,7 +264,7 @@ async function changedFiles(ctx: PullContext, selected?: string) {
     // Older PRs have no iteration history. Compare their source tip to the merge base.
     const baseVersion = text(object(pr.lastMergeTargetCommit).commitId);
     const targetVersion = text(object(pr.lastMergeSourceCommit).commitId);
-    return collect(async (cursor) => {
+    const files = await collect(async (cursor) => {
       const url = new URL("diffs/commits", root);
       const skip = Number(cursor);
       url.search = new URLSearchParams({
@@ -197,6 +289,7 @@ async function changedFiles(ctx: PullContext, selected?: string) {
             : String(skip + changes.length),
       };
     }, match);
+    return { ...files, revision: revision(targetVersion, baseVersion) };
   }
   const iterations = list(object((await read("/iterations")).data).value);
   let latest = 0;
@@ -220,7 +313,7 @@ async function changedFiles(ctx: PullContext, selected?: string) {
     throw new RepositoryError(
       "Azure DevOps did not return an iteration for this pull request.",
     );
-  return collect(async (cursor) => {
+  const files = await collect(async (cursor) => {
     const data = object(
       (
         await read(`/iterations/${latest}/changes`, {
@@ -239,6 +332,10 @@ async function changedFiles(ctx: PullContext, selected?: string) {
       return invalid();
     return { items, next: skip ? String(skip) : null };
   }, match);
+  return {
+    ...files,
+    revision: revision(after, before) ?? JSON.stringify(["iteration", latest]),
+  };
 }
 
 export async function selectedFile(
@@ -256,25 +353,171 @@ export async function selectedFile(
   )
     throw new RepositoryError("Invalid changed file path.");
   const ctx = await pullContext(grant, credentials, number, signal);
-  const [entry] = (await changedFiles(ctx, path)).items;
+  const files = await changedFiles(ctx, path, reviewPatchChars);
+  const [entry] = files.items;
   if (!entry)
     throw new RepositoryError(
       "This file is not listed in the selected pull request. Refresh its details.",
     );
-  return { ctx, entry };
+  return { ctx, entry, revision: files.revision };
 }
 
-export async function readPullDetails(
+export const reviewPatchChars = 24_000;
+
+// Grant replacement must also cancel readers that have not reached the cache yet.
+export class RepositoryLifetimes {
+  private grants = new Map<string, AbortController>();
+  signal(url: string, lifetime: AbortSignal) {
+    let grant = this.grants.get(url);
+    if (!grant) {
+      grant = new AbortController();
+      this.grants.set(url, grant);
+    }
+    return AbortSignal.any([lifetime, grant.signal]);
+  }
+  revoke(url: string) {
+    this.grants.get(url)?.abort();
+    this.grants.delete(url);
+  }
+  clear() {
+    for (const grant of this.grants.values()) grant.abort();
+    this.grants.clear();
+  }
+}
+type PreparedSnapshot = {
+  details: PullDetails;
+  entries: ProviderFile[];
+  deferred: ReturnType<typeof retainPatches>;
+  root: string;
+  reads: number;
+};
+
+// A one-use handoff between details and review, never a long-lived diff cache.
+export class PreparedPulls {
+  private pending?: {
+    id: string;
+    url: string;
+    number: number;
+    expires: number;
+    data: PreparedSnapshot;
+  };
+  private expiry?: ReturnType<typeof setTimeout>;
+  clear() {
+    clearTimeout(this.expiry);
+    this.expiry = undefined;
+    this.pending = undefined;
+  }
+  async open(
+    grant: RepositoryGrant,
+    credentials: Credentials,
+    number: number,
+    signal: AbortSignal,
+  ) {
+    let reads = 0;
+    const { details, entries, ctx } = await readPullSnapshot(
+      grant,
+      credentials,
+      number,
+      signal,
+      reviewPatchChars,
+      undefined,
+      () => {
+        reads++;
+      },
+    );
+    signal.throwIfAborted();
+    const metadataChars = entries.reduce(
+      (sum, { file }) =>
+        sum +
+        file.path.length +
+        file.status.length +
+        (file.previousPath?.length ?? 0),
+      details.description.length +
+        details.title.length +
+        details.commits.items.reduce(
+          (sum, c) => sum + c.message.length + c.id.length,
+          0,
+        ),
+    );
+    const base = ctx.github ? ctx.pr.base : ctx.pr.lastMergeTargetCommit;
+    if (
+      !details.queueStamp ||
+      !isRecord(base) ||
+      typeof base[ctx.github ? "sha" : "commitId"] !== "string" ||
+      metadataChars > 2_000_000
+    )
+      return { details };
+    const deferred = retainPatches(entries, 2_000_000 - metadataChars);
+    this.clear();
+    const id = crypto.randomUUID();
+    this.pending = {
+      id,
+      url: grant.url,
+      number,
+      expires: Date.now() + 30_000,
+      data: { details, entries, deferred, root: ctx.root.href, reads },
+    };
+    this.expiry = setTimeout(() => this.clear(), 30_000);
+    this.expiry.unref();
+    return { details, snapshot: id };
+  }
+  take(url: string, number: number, id: unknown) {
+    const entry = this.pending;
+    if (
+      !entry ||
+      entry.id !== id ||
+      entry.url !== url ||
+      entry.number !== number
+    )
+      return;
+    this.clear();
+    if (entry.expires > Date.now()) return entry.data;
+  }
+}
+
+export async function readPullSnapshot(
   grant: RepositoryGrant,
   credentials: Credentials,
   number: number,
   lifetime?: AbortSignal,
-): Promise<PullDetails> {
-  const ctx = await pullContext(grant, credentials, number, lifetime);
+  patchChars?: number,
+  prepared?: PreparedSnapshot,
+  onRead?: () => void,
+) {
+  const stopReads = new AbortController();
+  const readSignal = lifetime
+    ? AbortSignal.any([lifetime, stopReads.signal])
+    : stopReads.signal;
+  const ctx = await pullContext(grant, credentials, number, readSignal, onRead);
   const { github, pr, read } = ctx;
   const body = github ? pr.body : pr.description;
-  const title = text(pr.title);
   const description = body == null ? "" : text(body);
+  const title = text(pr.title);
+  const stamp = queueStamp(pr, github);
+  if (
+    prepared &&
+    stamp &&
+    prepared.root === ctx.root.href &&
+    prepared.details.queueStamp === stamp &&
+    description === prepared.details.description
+  ) {
+    recordReviewMetric("snapshotHits");
+    recordReviewMetric("sourceReads", prepared.reads);
+    return {
+      ctx,
+      details: prepared.details,
+      entries: prepared.entries,
+      resolveEntry: deferredEntryReader(prepared.deferred, async (page) => {
+        const { data } = await read("/files", {
+          per_page: "100",
+          page: String(page),
+        });
+        return list(data).map((row) =>
+          githubFile(object(row), page, reviewPatchChars),
+        );
+      }),
+    };
+  }
   const [commits, entries] = await Promise.all([
     github
       ? pages(ctx, "/commits", (row) => ({
@@ -292,8 +535,11 @@ export async function readPullDetails(
           });
           return { items, next: headers.get("x-ms-continuationtoken") || null };
         }),
-    changedFiles(ctx),
-  ]);
+    changedFiles(ctx, undefined, patchChars),
+  ]).catch((error: unknown) => {
+    stopReads.abort();
+    throw error;
+  });
   const files = {
     items: entries.items.map(({ file }) => file),
     truncated: entries.truncated,
@@ -307,5 +553,22 @@ export async function readPullDetails(
     )
       files.truncated = true;
   }
-  return { title, description, commits, files };
+  const details: PullDetails = {
+    title,
+    description,
+    commits,
+    files,
+    revision: entries.revision,
+    queueStamp: stamp,
+  };
+  return { details, ctx, entries: entries.items };
+}
+
+export async function readPullDetails(
+  grant: RepositoryGrant,
+  credentials: Credentials,
+  number: number,
+  lifetime?: AbortSignal,
+): Promise<PullDetails> {
+  return (await readPullSnapshot(grant, credentials, number, lifetime)).details;
 }
