@@ -7,7 +7,11 @@ import type {
 } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
 import type { FileSummary } from "@workspace/core/pull-details";
-import { riskLevelsAscending } from "@workspace/core/risk";
+import {
+  type FileReviewProfile,
+  fileReviewProfile,
+  riskLevelsAscending,
+} from "@workspace/core/risk";
 import { computed, shallowReactive } from "vue";
 import { queueSummary } from "../api/summary-queue";
 
@@ -18,6 +22,20 @@ type State =
 export interface FileActivity {
   phase: "queued" | "running";
   label: string;
+}
+
+export function groupChangedFiles(files: readonly FileSummary[]) {
+  const groups: Record<
+    FileReviewProfile,
+    { label: string; files: FileSummary[] }
+  > = {
+    code: { label: "Code", files: [] },
+    configuration: { label: "Configuration", files: [] },
+    document: { label: "Documentation", files: [] },
+  };
+  for (const file of files)
+    groups[fileReviewProfile(file.path)].files.push(file);
+  return Object.values(groups).filter((group) => group.files.length > 0);
 }
 
 // Manual file reviews and the diff viewer share one preview per path.
@@ -54,8 +72,12 @@ export function createFileReviews(
         report: { ...cached.report, findings: [] },
       });
   }
-  function rankFiles(files: readonly FileSummary[]) {
-    return files
+  function rankFiles(
+    files: readonly FileSummary[],
+    selected?: string,
+    previous?: readonly { file: FileSummary }[],
+  ) {
+    const ranked = files
       .map((file) => {
         const report = completed.get(file.path)?.report;
         const rank =
@@ -65,6 +87,13 @@ export function createFileReviews(
         return { file, report, rank };
       })
       .sort((a, b) => b.rank - a.rank);
+    if (selected && previous) {
+      const slot = previous.findIndex(({ file }) => file.path === selected);
+      const index = ranked.findIndex(({ file }) => file.path === selected);
+      if (slot >= 0 && index >= 0 && slot !== index)
+        ranked.splice(slot, 0, ...ranked.splice(index, 1));
+    }
+    return ranked;
   }
   const lifetime = new AbortController();
   const previews = new Map<string, FileChange>();

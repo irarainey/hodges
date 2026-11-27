@@ -6,7 +6,10 @@ import {
 import type { FileChange } from "@workspace/core/file-change";
 import { expect, it, vi } from "vitest";
 import { fixtureScores } from "../../core/test/risk-fixture";
-import { createFileReviews } from "../src/review/file-reviews";
+import {
+  createFileReviews,
+  groupChangedFiles,
+} from "../src/review/file-reviews";
 
 const report: FileReport = {
   level: "low",
@@ -159,6 +162,25 @@ it("restores cached ratings without starting any requests", () => {
   expect(client.summarisePull).not.toHaveBeenCalled();
 });
 
+it("groups by review profile in reading order without losing files or showing empty groups", () => {
+  const files = [
+    ".dockerignore",
+    "settings.yml",
+    "feature.ts",
+    "README.md",
+    "requirements-dev.txt",
+    "Main.vue",
+  ].map((path) => ({ path, status: "modified" }));
+  expect(groupChangedFiles(files)).toEqual([
+    { label: "Code", files: [files[2], files[5]] },
+    { label: "Configuration", files: [files[1], files[4]] },
+    { label: "Documentation", files: [files[0], files[3]] },
+  ]);
+  expect(groupChangedFiles([files[0]])).toEqual([
+    { label: "Documentation", files: [files[0]] },
+  ]);
+});
+
 it("ranks new and cached reviews worst first without shuffling ties or unscored files", async () => {
   const client = api();
   client.summarisePull.mockResolvedValue({
@@ -197,7 +219,11 @@ it("ranks new and cached reviews worst first without shuffling ties or unscored 
     "unrated",
     "new",
   ]);
+  const previous = reviews.rankFiles(files);
   await reviews.review("new");
+  expect(
+    reviews.rankFiles(files, "second", previous).map(({ file }) => file.path),
+  ).toEqual(["new", "second", "first", "ok", "pending", "unrated"]);
   expect(order()).toEqual([
     "new",
     "first",
