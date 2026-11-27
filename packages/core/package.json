@@ -9,6 +9,7 @@
     "./copilot": "./src/copilot.ts",
     "./pull-requests": "./src/pull-requests.ts",
     "./pull-details": "./src/pull-details.ts",
+    "./pull-queue": "./src/pull-queue.ts",
     "./file-change": "./src/file-change.ts",
     "./diff-lines": "./src/diff-lines.ts",
     "./pull-report": "./src/pull-report.ts",

@@ -90,7 +90,7 @@ export const usePreferences = defineStore("preferences", () => {
   const session = useSession();
   const githubConnection = computed(() =>
     session.status?.mode === "github"
-      ? `github:${session.status.login ?? ""}`
+      ? `github:${session.status.login ?? ""}:${session.githubReconnects}`
       : undefined,
   );
   const models = ref<ReviewModel[]>([]);

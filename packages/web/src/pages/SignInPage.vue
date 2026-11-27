@@ -1,43 +1,17 @@
 <script setup lang="ts">
-import { ArrowRight, Copy, ExternalLink } from "@lucide/vue";
-import { type Credentials, githubDeviceUrl } from "@workspace/core/contracts";
+import { ArrowRight } from "@lucide/vue";
+import type { Credentials } from "@workspace/core/contracts";
 import { computed, ref, useId, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import GitHubDeviceChallenge from "../components/GitHubDeviceChallenge.vue";
 import { providerNames, useSession } from "../stores/session";
 
 defineProps<{ embedded?: boolean }>();
 const id = useId();
 const session = useSession();
 const mode = ref<Credentials["mode"]>("github");
-const codeElement = ref<HTMLElement>();
-const copyFailed = ref(false);
-watch(() => session.githubCode, () => { copyFailed.value = false; });
-async function copyCode() {
-  const element = codeElement.value;
-  const code = element?.textContent;
-  if (!element || !code || code !== session.currentGitHubCode()) {
-    copyFailed.value = true;
-    return;
-  }
-  try {
-    if (window.desktopApi) await window.desktopApi.copyGitHubUserCode(code);
-    else await navigator.clipboard.writeText(code);
-    if (code === session.currentGitHubCode()) copyFailed.value = false;
-  } catch {
-    if (code !== session.currentGitHubCode()) return;
-    const range = document.createRange();
-    range.selectNodeContents(element);
-    const selection = window.getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(range);
-    copyFailed.value = true;
-  }
-}
-function openGitHub(event: MouseEvent) {
-  if (!session.currentGitHubCode()) event.preventDefault();
-}
 const provider =
   ref<Extract<Credentials, { mode: "byok" }>["provider"]>("openai");
 const showAzureUrlHelp = computed(() => provider.value === "azure" && !window.desktopApi);
@@ -122,35 +96,7 @@ async function submit() {
       </template>
       <Button type="submit">{{ mode === "byok" ? "Connect provider" : "Sign in" }} <ArrowRight /></Button>
     </fieldset>
-    <div v-if="session.githubPending" class="form-card">
-      <template v-if="session.githubCode">
-        <strong>Enter this code on GitHub</strong>
-        <div class="device-code">
-          <code ref="codeElement">{{ session.githubCode.userCode }}</code
-          ><Button type="button" size="sm" variant="ghost" @click="copyCode"
-            :title="copyFailed ? 'Not copied. Copy the displayed code manually.' : undefined"
-            ><Copy />{{ copyFailed ? "Copy manually" : "Copy" }}</Button
-          >
-        </div>
-        <Button as-child
-          ><a :href="githubDeviceUrl" target="_blank" rel="noopener noreferrer" @click="openGitHub"
-            >Open GitHub <ExternalLink /></a
-          ></Button
-        >
-        <p class="muted" role="status">
-          Enter the code before {{ new Date(session.githubCode.expiresAt).toLocaleTimeString() }}. Waiting for approval.
-        </p>
-        <Button type="button" variant="outline" @click="session.startGitHubSignIn(true)">Get a new code</Button>
-      </template>
-      <p v-else role="status">Requesting a GitHub sign-in code…</p>
-      <Button
-        v-if="session.githubCode"
-        type="button"
-        variant="outline"
-        @click="session.signOut()"
-        >Cancel</Button
-      >
-    </div>
+    <GitHubDeviceChallenge v-if="session.githubPending" />
   </form>
   <p v-else>Already signed in.</p>
   <p v-if="!embedded" class="page-footer"><RouterLink to="/">Back</RouterLink></p>

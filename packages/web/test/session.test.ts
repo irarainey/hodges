@@ -17,10 +17,30 @@ function launch() {
   const status = vi.spyOn(api, "status").mockResolvedValue({ mode: "github" });
   const pinia = createPinia();
   createApp({}).provide(apiKey, api).use(pinia);
-  return { session: useSession(pinia), issue, check, status };
+  return { session: useSession(pinia), api, issue, check, status };
 }
 
 afterEach(() => vi.useRealTimers());
+
+it("can cancel a reconnect without signing out and reloads the workspace after same-account approval", async () => {
+  const { session, api, check, issue, status } = launch();
+  const cancel = vi.spyOn(api, "cancelGitHubSignIn").mockResolvedValue();
+  const signOut = vi.spyOn(api, "signOut");
+  status.mockResolvedValue({ mode: "github", login: "same" });
+  await session.refresh();
+  await session.startGitHubSignIn(true);
+  await session.cancelGitHubSignIn();
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(signOut).not.toHaveBeenCalled();
+  expect(session.githubReconnects).toBe(0);
+  expect(session.status?.login).toBe("same");
+  await session.startGitHubSignIn(true);
+  check.mockResolvedValueOnce(true);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(issue).toHaveBeenCalledTimes(2);
+  expect(session.githubReconnects).toBe(1);
+  expect(session.githubCode).toBeUndefined();
+});
 
 it("shares one pending challenge and ignores a late poll from a replaced code", async () => {
   const { session, issue, check, status } = launch();

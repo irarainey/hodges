@@ -130,6 +130,9 @@ export class IpcApiClient implements ApiClient {
   startGitHubSignIn() {
     return this.bridge.startGitHubSignIn();
   }
+  cancelGitHubSignIn() {
+    return this.bridge.cancelGitHubSignIn();
+  }
 
   checkGitHubSignIn() {
     return this.bridge.checkGitHubSignIn();

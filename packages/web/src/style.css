@@ -752,6 +752,34 @@
   color: var(--muted-foreground);
   font-size: 0.72rem;
 }
+.pull-row .queue-branches {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.queue-branches svg {
+  width: 0.8rem;
+  height: 0.8rem;
+  flex: none;
+}
+.queue-target,
+.queue-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+.queue-target {
+  min-width: 0;
+  gap: 0.25rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: 0.25rem;
+  color: var(--primary);
+  background: var(--accent);
+}
+.queue-count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
 .pagination {
   display: flex;
   justify-content: space-between;

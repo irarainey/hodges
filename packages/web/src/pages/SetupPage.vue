@@ -126,7 +126,7 @@ async function connect() {
     <SignInPage v-if="!signedIn" />
     <template v-else>
       <h1>Manage account connection</h1>
-      <p class="page-intro">To use a different GitHub account or API key, sign out first.</p>
+      <p class="page-intro">Reconnect GitHub for a fresh sign-in, or sign out to switch connection methods.</p>
       <div class="form-card">
         <LinkedAccounts />
         <Button type="button" :disabled="session.busy" @click="chooseStep('model')">Continue to review model <ArrowRight /></Button>

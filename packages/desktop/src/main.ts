@@ -68,7 +68,7 @@ function trusted(event: IpcMainEvent | IpcMainInvokeEvent) {
 }
 
 function installApi() {
-  let githubLogin: GitHubLogin | undefined;
+  let githubLogin: Promise<GitHubLogin> | undefined;
   const vault = new Vault(join(app.getPath("userData"), "credentials.bin"));
   const service = new CopilotService({
     stateDirectory: join(app.getPath("userData"), "runtime"),
@@ -151,8 +151,15 @@ function installApi() {
     async () => authStatus(await vault.read()),
   );
   handle(channels.startGitHub, "Could not start GitHub sign-in", async () => {
-    githubLogin = await GitHubLogin.start();
-    return githubLogin.challenge;
+    const attempt = GitHubLogin.start();
+    githubLogin = attempt;
+    const login = await attempt;
+    if (attempt !== githubLogin)
+      throw new GitHubLoginError("This sign-in code is no longer current.");
+    return login.challenge;
+  });
+  handle(channels.cancelGitHub, "Could not cancel GitHub sign-in", async () => {
+    githubLogin = undefined;
   });
   handle(
     channels.copyGitHubUserCode,
@@ -160,19 +167,19 @@ function installApi() {
     async (_, displayedCode) => {
       if (!githubLogin)
         throw new GitHubLoginError("No GitHub sign-in in progress.");
-      clipboard.writeText(githubLogin.userCodeForCopy(displayedCode));
+      clipboard.writeText((await githubLogin).userCodeForCopy(displayedCode));
     },
   );
   handle(channels.checkGitHub, "Could not finish GitHub sign-in", async () => {
     const login = githubLogin;
     if (!login) throw new GitHubLoginError("No GitHub sign-in in progress.");
-    const credentials = await login.check();
+    const credentials = await (await login).check();
     if (!credentials) return false;
     if (login !== githubLogin)
       throw new GitHubLoginError("GitHub sign-in was canceled.");
     githubLogin = undefined;
     resetAccess();
-    await vault.write(credentials);
+    await vault.finishGitHubSignIn(credentials);
     return true;
   });
   handle(

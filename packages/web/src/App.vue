@@ -20,6 +20,7 @@ const modelLabel = computed(() => settings.reviewModel ?? session.status?.model 
 const connectionLabel = computed(() => {
   const status = session.status;
   if (!status) return session.busy ? "Checking connection…" : "Connection unavailable";
+  if (status.needsReconnect) return "GitHub: reconnect needed";
   if (status.mode === "github") return `GitHub: ${status.login ? `@${status.login}` : "username unavailable"}`;
   if (status.mode === "byok") return `${status.provider ? providerNames[status.provider] : "Model provider"}: API key`;
   return "Not connected";

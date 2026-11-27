@@ -9,11 +9,11 @@ import {
   RepositoryLifetimes,
   readOpenPull,
 } from "@workspace/core/pull-details";
+import { readPullPage } from "@workspace/core/pull-queue";
 import {
   parseRepository,
   RepositoryAccessError,
   RepositoryError,
-  readPullPage,
   validateGrant,
   validatePage,
   validatePullNumber,
@@ -105,7 +105,7 @@ export function registerRepositoryHandlers(
       const grant = validateGrant(input);
       const credentials = await vault.read();
       if (!credentials) throw new RepositoryError("Sign in first.");
-      await readPullPage(grant, credentials, 1, signal);
+      await readPullPage(grant, credentials, 1, { signal, compare: false });
       signal.throwIfAborted();
       await vault.saveRepository(grant);
       sources.revoke(grant.url);
@@ -153,14 +153,11 @@ export function registerRepositoryHandlers(
         "model" in input ? input.model : undefined,
       );
       const { grant, credentials, signal } = await savedRepository(input);
-      const result = await readPullPage(
-        grant,
-        credentials,
-        page,
+      const result = await readPullPage(grant, credentials, page, {
         signal,
-        (number, stamp) =>
+        rating: (number, stamp) =>
           reviews.rating(grant.url, number, stamp, model, length),
-      );
+      });
       signal.throwIfAborted();
       return result;
     },

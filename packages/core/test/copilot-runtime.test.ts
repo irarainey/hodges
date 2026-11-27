@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Credentials, PullAssessments } from "../src/contracts";
 import { CopilotService } from "../src/copilot";
 import type { FilePatch } from "../src/file-change";
+import { GitHubConnection } from "../src/github-login";
 import { PreparedPulls } from "../src/pull-details";
 import { SessionReviewSlots } from "../src/review-scheduler";
 import { summariseSelection } from "../src/review-selection";
@@ -120,6 +121,27 @@ function mockPull(beforeHeader?: () => Promise<void>) {
         base: { sha: "base", ref: "main" },
       });
     }
+
+    it("starts a model runtime with the renewed access token, not the saved expired token", async () => {
+      const connection = new GitHubConnection({
+        mode: "github",
+        token: "expired",
+        refresh: {
+          token: "private-refresh",
+          clientId: "fixture",
+          accessExpiresAt: 1,
+        },
+      });
+      vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+        Response.json({
+          access_token: "renewed",
+          refresh_token: "next-refresh",
+        }),
+      );
+      await service.listReviewModels(connection, new AbortController().signal);
+      expect(clients[0]?.options.gitHubToken).toBe("renewed");
+      expect(JSON.stringify(clients[0]?.options)).not.toContain("refresh");
+    });
     throw Error("Unexpected fixture read");
   });
 }

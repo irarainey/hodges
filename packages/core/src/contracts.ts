@@ -33,6 +33,7 @@ export type AuthStatus = {
   mode: "signed-out" | Credentials["mode"];
   githubInstallationUrl?: string;
   login?: string;
+  needsReconnect?: true;
   provider?: Extract<Credentials, { mode: "byok" }>["provider"];
   model?: string;
 };
@@ -230,6 +231,7 @@ export interface ApiClient {
   status(): Promise<AuthStatus>;
   startGitHubSignIn(): Promise<GitHubChallenge>;
   checkGitHubSignIn(): Promise<boolean>;
+  cancelGitHubSignIn(): Promise<void>;
   signIn(credentials: Credentials): Promise<void>;
   signOut(): Promise<void>;
   testConnection(
