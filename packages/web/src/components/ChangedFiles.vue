@@ -72,7 +72,7 @@ const visibleGroups = computed(() => {
     const rows = ranked.slice(0, remaining).map(({ file, report: cached }) => {
       const excluded = !!excludedFileCategory(file.path);
       if (excluded) return { file, excluded };
-      const report = selected.value === file.path && change.value ? displayedReport.value : cached;
+      const report = cached;
       const progress = props.hostFiles?.get(file.path);
       const kind = progress?.revision === props.revision ? progress?.kind : undefined;
       const hostState = kind === "file-start" ? "running" : kind === "file-unavailable" ? "unavailable" : props.preparing && !report && !kind ? "queued" : undefined;
@@ -117,8 +117,8 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
       change.value = result;
       const previous = reviews.completed.get(path);
       if (previous && (result.kind !== "patch" || previous.fingerprint !== result.fingerprint)) {
-        reviews.invalidate(path);
-        if (prefs.autoSummarise) void reviews.review(path);
+        reviews.markPrevious(path);
+        if (prefs.autoSummarise && result.kind === "patch") void reviews.review(path, result);
       }
     }
   } catch (cause) {
@@ -160,7 +160,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
           <small v-if="excluded" class="muted">Excluded from review</small>
           <small v-else-if="state?.kind === 'error'" class="muted">Review failed</small>
           <small v-else-if="state?.kind === 'unavailable'" class="muted">Diff unavailable</small>
-          <RiskPill v-if="report" :level="report.level" />
+          <RiskPill v-if="report" :level="report.level" :qualifier="report.previous ? 'Previous review' : undefined" />
           <Badge variant="secondary" :data-change="file.status">{{
             file.status
           }}</Badge>
@@ -170,6 +170,17 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
           ref="expanded"
           :aria-label="`Changes to ${file.path}`"
         >
+          <ReportCard v-if="!excluded && (report || change?.kind === 'patch')" file
+            :report="report" :can-review="change?.kind === 'patch'"
+            :error="state?.kind === 'error' ? state.message : undefined"
+            :busy="state?.kind === 'queued' || state?.kind === 'running'"
+            :waiting="state?.kind === 'queued'"
+            :cancel-label="hostState ? 'Cancel PR review' : 'Cancel'"
+            @summarise="reviews.review(file.path, change)" @cancel="hostState ? $emit('cancelPr') : reviews.cancel(file.path)" />
+          <details v-if="report?.findings.length && (change || error) && !displayedReport" class="px-3 pb-3">
+            <summary>Notes from the previous diff</summary>
+            <ul><li v-for="finding in report.findings" :key="`${finding.side}:${finding.startLine}:${finding.comment}`">{{ finding.comment }}</li></ul>
+          </details>
           <template v-if="error">
             <p role="alert" class="notice">{{ error }}</p>
             <Button size="sm" variant="outline" @click="retry++"
@@ -178,13 +189,6 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
           </template>
           <ReviewProgress v-else-if="!change" label="Loading…" class="notice mx-3" />
           <template v-else>
-            <ReportCard v-if="!excluded && change.kind === 'patch'" file
-              :report="displayedReport"
-              :error="state?.kind === 'error' ? state.message : undefined"
-              :busy="state?.kind === 'queued' || state?.kind === 'running'"
-              :waiting="state?.kind === 'queued'"
-              :cancel-label="hostState ? 'Cancel PR review' : 'Cancel'"
-              @summarise="reviews.review(file.path, change)" @cancel="hostState ? $emit('cancelPr') : reviews.cancel(file.path)" />
             <p v-if="change.kind === 'patch' && change.partial" class="notice">
               Partial diff. Open the pull request on the provider for the full
               change.
@@ -196,12 +200,12 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
               </TabsList>
               <TabsContent value="diff">
                 <FileComparison v-if="change.kind === 'patch'" :key="change.fingerprint" :change="change"
-                  :report="state ? undefined : displayedReport" />
+                  :report="displayedReport" />
                 <p v-else class="notice">{{ change.reason }}</p>
               </TabsContent>
               <TabsContent v-if="!excluded" value="scores" class="px-3 pb-3">
-                <p v-if="change.kind === 'unavailable'" class="muted">This file cannot be scored without a text diff. {{ change.reason }}</p>
-                <RiskBreakdown v-else-if="displayedReport" :scores="displayedReport.scores" />
+                <RiskBreakdown v-if="report" :scores="report.scores" />
+                <p v-else-if="change.kind === 'unavailable'" class="muted">This file cannot be scored without a text diff. {{ change.reason }}</p>
                 <p v-else-if="state?.kind === 'queued' || state?.kind === 'running'" class="muted" role="status">Scores will appear when the file review finishes.</p>
                 <p v-else-if="state?.kind === 'error'" class="muted">No scores are available. Select Retry review above to try again.</p>
                 <p v-else class="muted">Select Review file above to see scores and reasons for this change.</p>

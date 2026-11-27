@@ -122,7 +122,7 @@ it("does not let late open details replace a refreshed revision or trigger a mod
   expect(summarise).not.toHaveBeenCalled();
 });
 
-it("keeps cached ratings but removes annotations only for the revision being re-reviewed", async () => {
+it("keeps the last completed file report and findings when a rerun is cancelled", async () => {
   const { controller, prefs, getDetails, summarise } = launch();
   prefs.autoSummarise = false;
   const cached: CachedFileReport = {
@@ -159,7 +159,7 @@ it("keeps cached ratings but removes annotations only for the revision being re-
   reviews?.cancel(pr.number);
   host.resolve(report);
   await reviewing;
-  expect(row()?.report).toEqual({ ...cached.report, findings: [] });
+  expect(row()?.report).toEqual(cached.report);
 });
 
 it("keeps an in-flight refresh metadata-only if automatic reviews become enabled", async () => {
@@ -447,7 +447,7 @@ it("reloads the selection for a model change but drops pending details when swit
 });
 
 it.each([false, true])(
-  "invalidates the cached PR report after a file review (automatic reviews: %s)",
+  "keeps the previous PR report visible after a file review (automatic reviews: %s)",
   async (enabled) => {
     const { controller, prefs, getDetails, summarise } = launch();
     prefs.autoSummarise = enabled;
@@ -474,9 +474,9 @@ it.each([false, true])(
       fingerprint: "a",
       partial: false,
     });
-    expect(
-      controller.pullReviews.value?.states.get(pr.number)?.report,
-    ).toBeUndefined();
+    expect(controller.pullReviews.value?.states.get(pr.number)?.report).toEqual(
+      { ...report, previous: true },
+    );
     expect(summarise.mock.calls.map((call) => call[3]?.path)).toEqual(
       enabled ? ["a.ts", undefined] : ["a.ts"],
     );

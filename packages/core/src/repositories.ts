@@ -60,6 +60,7 @@ export interface PullSummary {
   version?: string;
   reviewLevel?: PullReport["level"];
   reviewQualifier?: string;
+  partiallyReviewed?: true;
 }
 export const pullPageSize = 30;
 export interface PullPage {
@@ -254,7 +255,18 @@ export function queueStamp(row: unknown, github: boolean): string | undefined {
 export type QueueRating = (
   number: number,
   stamp?: string,
-) => PullReport | undefined;
+) => PullReport | "partial" | undefined;
+
+export function queueReview(report: ReturnType<QueueRating>) {
+  if (report === "partial") return { partiallyReviewed: true as const };
+  if (!report) return {};
+  return {
+    reviewLevel: report.level,
+    reviewQualifier: report.previous
+      ? "Previous review"
+      : queueRiskQualifier(report),
+  };
+}
 
 // Only send individual representation validators, never a wildcard, list,
 // malformed provider header, or an arbitrarily large value from storage.
@@ -323,10 +335,7 @@ export async function queueItem(
     target: target.replace(/^refs\/heads\//, ""),
     ...(typeof head === "string" && head && { headCommit: head }),
     ...(version && { version }),
-    ...(report && {
-      reviewLevel: report.level,
-      reviewQualifier: queueRiskQualifier(report),
-    }),
+    ...queueReview(report),
   };
 }
 

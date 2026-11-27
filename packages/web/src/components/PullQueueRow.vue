@@ -13,9 +13,10 @@ import RiskPill from "./RiskPill.vue";
 const props = defineProps<{ pr: PullSummary; selected: boolean; state?: PullReviewState; fileActivity?: FileActivity; commitCount?: ReviewCount; remainingCommits?: number; change?: string; refreshing: boolean; refreshDisabled: boolean }>();
 const emit = defineEmits<{ open: []; refresh: []; review: []; cancel: [] }>();
 const activity = computed(() => props.state?.phase ?? (props.commitCount ? "commits" : props.fileActivity?.phase));
-const qualifier = computed(() => props.state?.report ? queueRiskQualifier(props.state.report) : props.pr.reviewQualifier);
+const level = computed(() => props.state?.level ?? props.pr.reviewLevel);
+const qualifier = computed(() => props.state?.report?.previous ? "Previous review" : props.state?.report ? queueRiskQualifier(props.state.report) : props.pr.reviewQualifier);
 const cancellable = computed(() => !!props.state?.phase || !!props.remainingCommits);
-const action = computed(() => props.remainingCommits ? "Cancel commit reviews" : props.state?.phase ? "Cancel review" : props.state?.error ? "Retry review" : props.state?.level ? "Review again" : "Review PR");
+const action = computed(() => props.remainingCommits ? "Cancel commit reviews" : props.state?.phase ? "Cancel review" : props.state?.error ? "Retry review" : level.value ? "Review again" : "Review PR");
 const actionLabel = computed(() => `${action.value}${action.value === "Review PR" ? "" : " — PR"} #${props.pr.number}`);
 const branchLabel = computed(() => {
   const { target, comparison } = props.pr;
@@ -48,7 +49,7 @@ const branchLabel = computed(() => {
         <Button type="button" size="xs" variant="outline" :aria-label="actionLabel" :title="actionLabel"
           @click="cancellable ? emit('cancel') : emit('review')">
           <X v-if="cancellable" />
-          <Play v-else-if="!state?.level" />
+          <Play v-else-if="!level" />
           {{ action }}
         </Button>
       </div>
@@ -56,7 +57,8 @@ const branchLabel = computed(() => {
         <Badge v-if="change" variant="secondary">{{ change }}</Badge>
         <ReviewProgress v-if="activity === 'commits'" unit="Commits" :count="commitCount" />
         <ReviewProgress v-else-if="activity" :queued="activity === 'queued'" :preparing="activity === 'files'" :reviewing-pr="state?.phase === 'running'" :count="state?.fileCount" :label="!state?.phase ? fileActivity?.label : undefined" />
-        <RiskPill v-if="state?.level" :level="state.level" :qualifier="qualifier" />
+        <RiskPill v-if="level" :level="level" :qualifier="qualifier" />
+        <Badge v-else-if="pr.partiallyReviewed || state?.partial" variant="outline">Partially reviewed</Badge>
         <Badge v-else-if="!activity" variant="outline">Not reviewed</Badge>
       </div>
     </div>

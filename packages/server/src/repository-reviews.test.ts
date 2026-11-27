@@ -126,7 +126,7 @@ it("summarises only granted PRs on an explicit POST and does not expose model fa
   expect(failed.status).toBe(502);
   expect(await failed.text()).not.toContain("private SDK response");
   expect(await (await request(cookie)).json()).toMatchObject({
-    ...report,
+    level: "unrated",
     coverage: { reviewed: 0, listed: 0 },
   });
   expect(model).toHaveBeenLastCalledWith(
@@ -251,7 +251,10 @@ it("restores reviews for this session and head and reuses only verified files on
   expect(
     (await fileRequest(api, cookie, github, "guide.md", fingerprint)).ok,
   ).toBe(true);
-  expect((await open()).cached).toEqual({ files });
+  expect((await open()).cached).toEqual({
+    pull: { ...pull, coverage, previous: true },
+    files,
+  });
   expect(summarisePull).toHaveBeenCalledOnce();
   expect(summariseFile).toHaveBeenCalledTimes(2);
 
@@ -271,12 +274,16 @@ it("restores reviews for this session and head and reuses only verified files on
 
   const chosen = "other-model";
   expect((await generate(undefined, "huge")).status).toBe(400);
-  expect(
-    (await listed(cookie, undefined, "short")).reviewLevel,
-  ).toBeUndefined();
+  expect(await listed(cookie, undefined, "short")).toMatchObject({
+    reviewLevel: "ok",
+    reviewQualifier: "Previous review",
+  });
   const shortDetails = async () =>
     (await details(api, cookie, github, 7, undefined, "short")).json();
-  expect((await shortDetails()).cached).toBeUndefined();
+  expect((await shortDetails()).cached).toMatchObject({
+    pull: { ...updated, previous: true },
+    files: [{ path: "guide.md", report: { previous: true } }],
+  });
   const shortFile = { ...file, summary: "Short file review" };
   const shortPull = { ...pull, summary: "Short PR review" };
   summariseFile.mockResolvedValueOnce(shortFile);
@@ -306,10 +313,15 @@ it("restores reviews for this session and head and reuses only verified files on
     (await (await details(api, cookie, github, 7, undefined, "medium")).json())
       .cached,
   ).toEqual({ pull: { ...updated, coverage }, files });
-  expect((await listed(cookie, chosen)).reviewLevel).toBeUndefined();
+  expect((await listed(cookie, chosen)).reviewQualifier).toBe(
+    "Previous review",
+  );
   const forModel = async () =>
     (await details(api, cookie, github, 7, chosen)).json();
-  expect((await forModel()).cached).toBeUndefined();
+  expect((await forModel()).cached.pull).toMatchObject({
+    ...shortPull,
+    previous: true,
+  });
   expect((await generate("invalid model")).status).toBe(400);
   summarisePull.mockResolvedValueOnce(pull);
   expect((await generate(chosen)).ok).toBe(true);
@@ -341,21 +353,28 @@ it("restores reviews for this session and head and reuses only verified files on
   await running;
   // Same metadata, returned commit list and file patch; only the provider tip changes.
   head = "b".repeat(40);
-  expect((await listed()).reviewLevel).toBeUndefined();
-  expect((await open()).cached).toBeUndefined();
+  expect(await listed()).toMatchObject({
+    reviewLevel: "ok",
+    reviewQualifier: "Previous review",
+  });
+  const historical = (await open()).cached;
+  expect(historical).toMatchObject({
+    pull: { ...pull, previous: true },
+    files: [{ report: { previous: true } }],
+  });
   finish(pull);
   const stale = await oldReview;
   expect(stale.status).toBe(400);
   expect(await stale.text()).toContain("PR changed");
-  expect((await open()).cached).toBeUndefined();
+  expect((await open()).cached).toEqual(historical);
   const fileCalls = summariseFile.mock.calls.length;
   summarisePull.mockResolvedValueOnce(pull);
   expect((await generate()).ok).toBe(true);
   expect(summariseFile).toHaveBeenCalledTimes(fileCalls);
   expect((await open()).cached).toEqual({ pull: { ...pull, coverage }, files });
   head = "a".repeat(40);
-  expect((await open()).cached).toBeUndefined();
-  expect((await forModel()).cached).toBeUndefined();
+  expect((await open()).cached.pull.previous).toBe(true);
+  expect((await forModel()).cached.pull.previous).toBe(true);
 });
 
 it("does not publish a combined review after a file failure and reuses finished work on retry", async () => {

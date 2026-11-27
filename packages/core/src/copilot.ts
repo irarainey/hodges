@@ -22,6 +22,7 @@ import {
   parseFileReport,
   parsePullReport,
   ReviewFormatError,
+  supportedAggregate,
 } from "./pull-report";
 import type {
   CommentDraft,
@@ -113,10 +114,11 @@ export class CopilotService implements AnalysisEngine {
         maxOutputTokens: budget.maxOutputTokens,
         evidence,
       },
-      (content, model) => ({
-        ...parsePullReport(content, budget, evidence.profile),
-        model,
-      }),
+      (content, model) =>
+        supportedAggregate(
+          { ...parsePullReport(content, budget, evidence.profile), model },
+          evidence.highestFileScore,
+        ),
     );
   }
 

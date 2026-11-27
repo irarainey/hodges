@@ -15,6 +15,7 @@ export interface ReviewCount {
 }
 
 export interface PullReviewState {
+  partial?: boolean;
   level?: PullReport["level"];
   report?: PullReport;
   phase?: "files" | "queued" | "running";
@@ -80,6 +81,7 @@ export function createPullReviews(
               const path =
                 event.kind === "file-done" ? event.file.path : event.path;
               files.set(path, event);
+              if (event.kind === "file-done") update(number, { partial: true });
               if (event.kind !== "file-start") {
                 const count = states.get(number)?.fileCount;
                 if (count)

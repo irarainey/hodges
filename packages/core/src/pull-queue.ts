@@ -6,13 +6,13 @@ import {
   pullPageSize,
   type QueueRating,
   queueItem,
+  queueReview,
   queueStamp,
   RepositoryError,
   type RepositoryGrant,
   repositoryReader,
   validatePage,
 } from "./repositories";
-import { queueRiskQualifier } from "./risk";
 import type { CacheScope } from "./sqlite-store";
 
 type Reader = Pick<
@@ -179,13 +179,7 @@ export async function readQueueItem(
 
 function rated(row: QueueRow, rating?: QueueRating) {
   const report = rating?.(row.item.number, row.stamp);
-  return report
-    ? {
-        ...row.item,
-        reviewLevel: report.level,
-        reviewQualifier: queueRiskQualifier(report),
-      }
-    : row.item;
+  return { ...row.item, ...queueReview(report) };
 }
 
 async function compareRow(

@@ -185,7 +185,7 @@ export function registerRepositoryHandlers(
         signal,
         cache: store,
         rating: (number, stamp) =>
-          reviews.rating(grant.url, number, stamp, model, length),
+          reviews.displayRating(grant.url, number, stamp, model, length),
       });
       signal.throwIfAborted();
       return result;
@@ -211,7 +211,7 @@ export function registerRepositoryHandlers(
         number,
         signal,
         (number, stamp) =>
-          reviews.rating(grant.url, number, stamp, model, length),
+          reviews.displayRating(grant.url, number, stamp, model, length),
       );
       signal.throwIfAborted();
       return result;

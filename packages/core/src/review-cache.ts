@@ -12,7 +12,7 @@ import { reviewCorrection, reviewPrompt } from "./prompts";
 import type { PullDetails } from "./pull-details";
 import { reviewMetadata } from "./pull-report";
 import { RepositoryError } from "./repositories";
-import { type ReviewProfile, scorecards } from "./risk";
+import { excludedFileCategory, type ReviewProfile, scorecards } from "./risk";
 import type { CacheScope } from "./sqlite-store";
 
 interface Entry {
@@ -106,9 +106,90 @@ function invalidate(pull: Pull, revision?: string) {
 // assessments, never raw patches; an exact fingerprint is required to promote one.
 export class ReviewCache {
   private entries = new Map<string, Pull>();
+  private display = new Map<
+    string,
+    {
+      url: string;
+      pull?: PullReport;
+      files: Map<string, CachedFileReport>;
+      commits: Map<string, PullReport>;
+    }
+  >();
   private order = 0;
 
   constructor(private readonly sourceStore?: CacheScope) {}
+
+  private memoryDisplay(url: string, number: number) {
+    const key = JSON.stringify([url, number]);
+    let item = this.display.get(key);
+    if (!item) {
+      item = { url, files: new Map(), commits: new Map() };
+      retain(this.display, key, item, 24);
+    }
+    return item;
+  }
+
+  private lastPull(url: string, number: number) {
+    return (
+      this.sourceStore?.latest<{ report: PullReport }>(url, [
+        "review-pull",
+        `[${number},`,
+      ])[0]?.report ?? this.display.get(JSON.stringify([url, number]))?.pull
+    );
+  }
+
+  // A provider can omit revision information. Keep successes for display,
+  // never in a profile's reusable evidence, and detach writers on revocation.
+  private unversionedWriter(url: string, number: number) {
+    const memory = this.memoryDisplay(url, number);
+    const active = () =>
+      this.display.get(JSON.stringify([url, number])) === memory;
+    return {
+      saveFile: (file: CachedFileReport) => {
+        if (!active()) return;
+        if (this.sourceStore)
+          this.sourceStore.set(
+            url,
+            JSON.stringify(["review-history", number, null]),
+            file.path,
+            file,
+          );
+        else retain(memory.files, file.path, file, 128);
+      },
+      savePull: (report: PullReport) => {
+        if (!active()) return;
+        if (this.sourceStore)
+          this.sourceStore.set(
+            url,
+            "review-pull",
+            JSON.stringify([number, null]),
+            { report },
+          );
+        else memory.pull = report;
+      },
+    };
+  }
+
+  displayRating(
+    url: string,
+    number: number,
+    stamp?: string,
+    model?: string,
+    length?: ReviewLength,
+  ) {
+    const current = this.rating(url, number, stamp, model, length);
+    if (current) return current;
+    const last = this.lastPull(url, number);
+    if (last) return { ...last, previous: true as const };
+    const memory = this.display.get(JSON.stringify([url, number]));
+    if (
+      memory?.files.size ||
+      memory?.commits.size ||
+      this.sourceStore?.latest(url, [`["review-history",${number},`]).length ||
+      this.sourceStore?.latest(url, [`["review-commit",${number},`]).length
+    )
+      return "partial" as const;
+  }
 
   private load(url: string, number: number) {
     const key = JSON.stringify([url, number]);
@@ -138,11 +219,14 @@ export class ReviewCache {
   }
 
   clear() {
+    this.display.clear();
     this.entries.clear();
     this.sourceStore?.clear();
   }
 
   forget(url: string) {
+    for (const [key, item] of this.display)
+      if (item.url === url) this.display.delete(key);
     for (const [key, pull] of this.entries)
       if (pull.url === url) this.entries.delete(key);
     this.sourceStore?.forget(url);
@@ -237,6 +321,16 @@ export class ReviewCache {
     const history = JSON.stringify(["review-history", number, profile]);
     const pullKey = () =>
       JSON.stringify([number, profile, pull.pullGeneration]);
+    // Retire the aggregate from evidence reuse without destroying its last
+    // completed result or changing its original completion order.
+    const archivePull = () =>
+      store?.move(
+        url,
+        "review-pull",
+        pullKey(),
+        JSON.stringify([number, profile, "previous"]),
+      );
+    const memory = store ? undefined : this.memoryDisplay(url, number);
     return {
       entry,
       storedFiles: () => store?.values<CachedFileReport>(url, current),
@@ -246,15 +340,16 @@ export class ReviewCache {
         store?.get<CachedFileReport>(url, history, fingerprint),
       saveFile(file: CachedFileReport, order: number) {
         store?.transaction(() => {
-          store.delete(url, "review-pull", pullKey());
+          archivePull();
           store.set(url, current, file.path, file);
           store.set(url, history, file.fingerprint, file);
         });
         remember(entry, file, order);
+        if (memory) retain(memory.files, file.path, file, 128);
       },
       discardFile(path: string) {
         store?.transaction(() => {
-          store.delete(url, "review-pull", pullKey());
+          archivePull();
           store.delete(url, current, path);
         });
       },
@@ -262,6 +357,7 @@ export class ReviewCache {
         const saved = { stamp: details?.queueStamp, report };
         store?.set(url, "review-pull", pullKey(), saved);
         entry.pull = saved;
+        if (memory) memory.pull = report;
         entry.epoch++;
       },
       active: () =>
@@ -326,6 +422,72 @@ export class ReviewCache {
     return ids.filter((id) => saved.has(id));
   }
 
+  // Display fallbacks are deliberately separate from beginPull / reuseFile.
+  // Their paths and SHAs must still be present in the live provider listing.
+  restoreDisplayed(
+    url: string,
+    number: number,
+    details: PullDetails,
+    model?: string,
+    length?: ReviewLength,
+  ): ReviewedPullDetails {
+    const result = this.restore(url, number, details, model, length);
+    const memory = this.display.get(JSON.stringify([url, number]));
+    const files = new Map(
+      result.cached?.files.map((file) => [file.path, file]),
+    );
+    const commits = new Map(
+      result.cached?.commits?.map((commit) => [commit.id, commit]),
+    );
+    const paths = new Set(
+      details.files.items
+        .filter((file) => !excludedFileCategory(file.path))
+        .map((file) => file.path),
+    );
+    for (const path of files.keys()) if (!paths.has(path)) files.delete(path);
+    const ids = new Set(details.commits.items.map((commit) => commit.id));
+    if (files.size < paths.size) {
+      const previous =
+        this.sourceStore?.latest<CachedFileReport>(
+          url,
+          [`["review-history",${number},`],
+          "path",
+        ) ??
+        memory?.files.values() ??
+        [];
+      for (const file of previous)
+        if (paths.has(file.path) && !files.has(file.path))
+          files.set(file.path, {
+            ...file,
+            report: { ...file.report, previous: true },
+          });
+    }
+    if (commits.size < ids.size) {
+      const previous =
+        this.sourceStore?.latest<{ id: string; report: PullReport }>(
+          url,
+          [`["review-commit",${number},`],
+          "id",
+        ) ??
+        Array.from(memory?.commits ?? [], ([id, report]) => ({ id, report }));
+      for (const { id, report } of previous)
+        if (ids.has(id) && !commits.has(id))
+          commits.set(id, { id, report: { ...report, previous: true } });
+    }
+    const last = !result.cached?.pull && this.lastPull(url, number);
+    const pull =
+      result.cached?.pull ??
+      (last ? { ...last, previous: true as const } : undefined);
+    if (pull || files.size || commits.size)
+      result.cached = {
+        pull,
+        files: [...files.values()],
+        ...(commits.size && { commits: [...commits.values()] }),
+      };
+    else delete result.cached;
+    return result;
+  }
+
   saveCommit(
     url: string,
     number: number,
@@ -334,6 +496,8 @@ export class ReviewCache {
     model?: string,
     length?: ReviewLength,
   ) {
+    if (!this.sourceStore)
+      retain(this.memoryDisplay(url, number).commits, id, report, 256);
     this.sourceStore?.set(url, commitKind(number, model, length), id, {
       id,
       report,
@@ -356,6 +520,7 @@ export class ReviewCache {
       details,
     );
     const entry = slot?.entry;
+    const unversioned = slot ? undefined : this.unversionedWriter(url, number);
     // Keep the bounded warm candidates for this run: early cold misses in a
     // large PR must not evict later hits before their evidence can be checked.
     const candidates = new Map(entry?.history);
@@ -376,7 +541,7 @@ export class ReviewCache {
     const saveFile = (file: CachedFileReport) => {
       assertCurrent();
       files.set(file.path, file);
-      if (!entry) return;
+      if (!entry) return unversioned?.saveFile(file);
       slot?.saveFile(file, order);
       epoch = entry.epoch;
     };
@@ -391,7 +556,7 @@ export class ReviewCache {
         }
         if (current && entry) {
           // The provider returned different evidence even at this revision.
-          // A failed reassessment must not leave the disproven report visible.
+          // Keep the previous report for display only, never as verified evidence.
           files.delete(path);
           slot?.discardFile(path);
           entry.files.delete(path);
@@ -410,7 +575,7 @@ export class ReviewCache {
       saveFile,
       savePull(report: PullReport) {
         assertCurrent();
-        slot?.savePull(report);
+        (slot ?? unversioned)?.savePull(report);
       },
     };
   }
@@ -423,6 +588,7 @@ export class ReviewCache {
     length?: ReviewLength,
   ) {
     const slot = this.entry(url, number, revision, model, length);
+    if (!slot) return this.unversionedWriter(url, number).saveFile;
     const order = ++this.order;
     return (file: CachedFileReport) => {
       if (!slot?.active()) return;

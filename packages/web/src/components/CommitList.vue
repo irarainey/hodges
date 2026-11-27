@@ -31,8 +31,8 @@ const rows = computed(() => props.commits.map(({ id, message }) => ({
         <span class="flex-1 truncate text-sm">{{ subject }}</span>
         <ReviewProgress v-if="review?.phase" :queued="review.phase === 'queued'" />
         <small v-else-if="review?.error" class="muted">Review failed</small>
-        <RiskPill v-else-if="review?.report" :level="review.report.level" />
-        <small v-else class="muted">Not reviewed</small>
+        <RiskPill v-if="review?.report" :level="review.report.level" :qualifier="review.report.previous ? 'Previous review' : undefined" />
+        <small v-else-if="!review?.phase && !review?.error" class="muted">Not reviewed</small>
       </button>
       <section v-if="selected === id" class="grid min-w-0 gap-2 p-3 wrap-anywhere"
         :aria-label="`Details for commit ${id.slice(0, 8)}`">

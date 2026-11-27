@@ -14,7 +14,7 @@ import {
   registerRepositoryHandlers,
 } from "../src/repository-handlers";
 
-it("restores a desktop review across host restarts only for an accessible, unchanged PR", async () => {
+it("restores desktop reviews across restarts and identifies previous results after the head changes", async () => {
   const directory = mkdtempSync(join(tmpdir(), "hodges-desktop-"));
   const path = join(directory, "hodges.sqlite");
   let db = new SqliteStore(path);
@@ -125,6 +125,18 @@ it("restores a desktop review across host restarts only for an accessible, uncha
     },
   });
   expect(limited).not.toHaveProperty("cached.commits.0.report");
+  const olderProfile = await reopened(channels.getPullDetails, {
+    ...pr,
+    model: "new-model",
+  });
+  expect(olderProfile).toMatchObject({
+    cached: {
+      pull: { ...report, previous: true },
+      files: [{ path: "a.ts", report: { previous: true } }],
+      commits: [{ id: sha, error: expect.stringContaining("Contents") }],
+    },
+  });
+  expect(olderProfile).not.toHaveProperty("cached.commits.0.report");
   await expect(
     reopened(channels.summarisePull, { ...pr, id: randomUUID() }),
   ).resolves.toMatchObject({
@@ -136,7 +148,13 @@ it("restores a desktop review across host restarts only for an accessible, uncha
   revoked = false;
   sha = "b".repeat(40);
   const updated = await reopened(channels.getPullDetails, pr);
-  expect(updated).not.toHaveProperty("cached");
+  expect(updated).toMatchObject({
+    cached: {
+      pull: { ...report, previous: true },
+      files: [{ path: "a.ts", report: { previous: true } }],
+    },
+  });
+  expect(updated).not.toHaveProperty("cached.commits");
   expect(engine.summariseFile).toHaveBeenCalledTimes(2);
   expect(engine.summarisePull).toHaveBeenCalledTimes(3);
 });

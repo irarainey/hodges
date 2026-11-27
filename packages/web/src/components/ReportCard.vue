@@ -9,7 +9,7 @@ import ReviewProgress from "./ReviewProgress.vue";
 import RiskBreakdown from "./RiskBreakdown.vue";
 import RiskPill from "./RiskPill.vue";
 
-defineProps<{ file?: boolean; commit?: boolean; report?: ReviewReport; busy?: boolean; waiting?: boolean; preparing?: boolean; reviewingPr?: boolean; count?: ReviewCount; unit?: "Files" | "Commits"; error?: string; cancelLabel?: string }>();
+defineProps<{ file?: boolean; commit?: boolean; report?: ReviewReport; canReview?: boolean; busy?: boolean; waiting?: boolean; preparing?: boolean; reviewingPr?: boolean; count?: ReviewCount; unit?: "Files" | "Commits"; error?: string; cancelLabel?: string }>();
 defineEmits<{ summarise: []; cancel: [] }>();
 const expanded = ref(true);
 </script>
@@ -25,12 +25,13 @@ const expanded = ref(true);
         <ReviewProgress :compact="!count && !reviewingPr" :reviewing-pr="reviewingPr" :queued="waiting" :preparing="preparing" :count="count" :unit="unit" />
         <Button size="sm" variant="outline" @click="$emit('cancel')">{{ cancelLabel ?? "Cancel" }}</Button>
       </template>
-      <Button v-else size="sm" variant="outline" :class="{ 'summary-action': !report }" @click="$emit('summarise')">
+      <Button v-else-if="!file || canReview" size="sm" variant="outline" :class="{ 'summary-action': !report }" @click="$emit('summarise')">
         {{ error ? "Retry review" : report ? "Review again" : file ? "Review file" : commit ? "Review commit" : "Review PR" }}
       </Button>
-      <RiskPill v-if="report" class="ml-auto" :level="report.level" />
+      <RiskPill v-if="report" class="ml-auto" :level="report.level" :qualifier="report.previous ? 'Previous review' : undefined" />
     </div>
     <div v-if="report && expanded" class="report-body">
+      <small v-if="report.previous">Saved review; the changes or review settings may differ now.</small>
       <MarkdownText :text="report.summary" reflow />
       <details v-if="!report.findings && !(report.coverage?.excludedFiles && !report.coverage.listed)">
         <summary class="font-bold">Risk by area</summary>

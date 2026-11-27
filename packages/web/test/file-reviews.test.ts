@@ -246,18 +246,12 @@ it("ranks new and cached reviews worst first without shuffling ties or unscored 
     "pending",
     "unrated",
   ]);
-  reviews.invalidate("first");
-  expect(order()).toEqual([
-    "new",
-    "second",
-    "ok",
-    "pending",
-    "first",
-    "unrated",
-  ]);
+  reviews.markPrevious("first");
+  expect(reviews.completed.get("first")?.report.previous).toBe(true);
+  expect(order()[1]).toBe("first");
 });
 
-it("keeps cached ratings but removes the requested file's previous annotations even when its refresh fails", async () => {
+it("keeps cached ratings and findings until a file refresh succeeds", async () => {
   const client = api();
   const annotated: FileReport = {
     ...report,
@@ -295,10 +289,7 @@ it("keeps cached ratings but removes the requested file's previous annotations e
     kind: "error",
     message: "Model unavailable",
   });
-  expect(reviews.completed.get("first")).toEqual({
-    ...cached[0],
-    report: { ...annotated, findings: [] },
-  });
+  expect(reviews.completed.get("first")).toEqual(cached[0]);
 
   const updated = {
     ...report,

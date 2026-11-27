@@ -2,15 +2,23 @@ import { createHash } from "node:crypto";
 import type { FileReport, PullReport } from "./contracts";
 import { changedDiffLines } from "./diff-lines";
 import type { FileSummary, PullDetails } from "./pull-details";
-import { reviewMetadata } from "./pull-report";
-import { RepositoryError } from "./repositories";
+import {
+  reviewMetadata,
+  supportedAggregate,
+  UnsupportedAggregateRating,
+} from "./pull-report";
 import {
   fileReviewProfile,
   overallRisk,
+  overallRiskScore,
   type ReviewProfile,
   type RiskLevel,
+  type RiskScore,
+  type RiskScores,
+  riskLevelFor,
   riskLevelsAscending,
   scorecardAreas,
+  scorecards,
 } from "./risk";
 
 type Assessment = Pick<FileReport, "summary" | "scores" | "findings">;
@@ -38,6 +46,7 @@ export interface PullEvidence {
   partial: boolean;
   scope: "whole PR" | "commit";
   reviewedChangedLines: number;
+  highestFileScore: RiskScore | null;
   profile: ReviewProfile;
   changes: (ChangeEvidence | DigestFinding)[];
   coverage: Coverage;
@@ -228,6 +237,7 @@ function pullEvidence(
   changes: ChangeEvidence[],
   scope: PullEvidence["scope"],
   excludedFiles: number,
+  highestFileScore: RiskScore | null,
 ) {
   const metadata = reviewMetadata(details);
   const failed = changes.filter((change) => "reviewFailed" in change).length;
@@ -247,6 +257,7 @@ function pullEvidence(
     : undefined;
   const evidence: PullEvidence = {
     ...metadata,
+    highestFileScore,
     reviewedChangedLines: changes.reduce(
       (total, change) =>
         total + ("patch" in change ? changedDiffLines(change.patch).length : 0),
@@ -289,6 +300,72 @@ function pullEvidence(
   return evidence;
 }
 
+type RatedFile = { path: string; review: Assessment; score: RiskScore };
+
+function strongestFile(changes: ChangeEvidence[]) {
+  let best: RatedFile | undefined;
+  for (const change of changes) {
+    if (!("review" in change)) continue;
+    const score = overallRiskScore(change.review.scores);
+    if (
+      score !== null &&
+      (!best ||
+        score > best.score ||
+        (score === best.score && change.path < best.path))
+    )
+      best = { path: change.path, review: change.review, score };
+  }
+  return best;
+}
+
+function fileBasedFallback(
+  { profile, scope }: PullEvidence,
+  best: RatedFile | undefined,
+): PullReport {
+  const subject = scope === "commit" ? "commit" : "PR";
+  if (!best) {
+    const unknown = {
+      score: null,
+      reason: "No file in this scope has a rated assessment.",
+    };
+    return {
+      level: "unrated",
+      scores: Object.fromEntries(
+        Object.keys(scorecards[profile]).map((key) => [key, unknown]),
+      ) as RiskScores,
+      summary: `There is not enough file evidence to rate this ${subject}.\n\nThe description and commit messages alone do not establish the consequences of the change.`,
+    };
+  }
+  let scores = best.review.scores;
+  if (profile === "mixed") {
+    // Different rubrics are not interchangeable. Report the strongest observed
+    // file outcome; don't claim to have verified interactions across files.
+    const unknown = {
+      score: null,
+      reason: "No supported combined assessment for this area.",
+    };
+    const strongestArea = scorecardAreas(scores).sort(
+      (a, b) => (b.score ?? -1) - (a.score ?? -1) || b.weight - a.weight,
+    )[0];
+    const reason =
+      strongestArea.score === best.score
+        ? `File review: ${strongestArea.reason}`
+        : `The strongest reviewed file is ${riskLevelFor(best.score)} overall across its assessed areas.`;
+    scores = {
+      outcome: { score: best.score, reason: excerpt(reason, 160) },
+      alignment: unknown,
+      protection: unknown,
+      recovery: unknown,
+    };
+  }
+  const path = excerpt(best.path.replace(/\s+/gu, " "), 80);
+  return {
+    level: overallRisk(scores),
+    scores,
+    summary: `The combined ${subject} assessment exceeded the file evidence. This scorecard reflects the strongest reviewed file, ${path}.\n\nIts review reports: ${best.review.summary.replace(/\s+/gu, " ").trim()}`,
+  };
+}
+
 export async function synthesisePull(
   details: PullDetails,
   changes: ChangeEvidence[],
@@ -322,20 +399,31 @@ export async function synthesisePull(
       },
     };
   }
-  const evidence = pullEvidence(details, changes, scope, excludedFiles);
-  const report = await assess(evidence);
-  signal.throwIfAborted();
-  const { coverage } = evidence;
-  if (
-    report.level === "ok" &&
-    (coverage.listed > 0 || coverage.listTruncated) &&
-    !changes.some(
-      (change) =>
-        "review" in change && overallRisk(change.review.scores) !== "unrated",
-    )
-  )
-    throw new RepositoryError(
-      `There wasn’t enough file evidence to support an OK rating. No ${scope === "commit" ? "commit" : "PR"} review was saved.`,
-    );
-  return { ...report, coverage };
+  // The PR and each parent-relative commit supply distinct sets of changes.
+  // Take the ceiling from the complete set, not the sampled digest.
+  const best = strongestFile(changes);
+  const ceiling = best?.score ?? null;
+  const evidence = pullEvidence(
+    details,
+    changes,
+    scope,
+    excludedFiles,
+    ceiling,
+  );
+  try {
+    const report = await assess(evidence);
+    signal.throwIfAborted();
+    return {
+      ...supportedAggregate(report, ceiling),
+      coverage: evidence.coverage,
+    };
+  } catch (error) {
+    signal.throwIfAborted();
+    if (!(error instanceof UnsupportedAggregateRating)) throw error;
+    return {
+      ...fileBasedFallback(evidence, best),
+      ...(error.model && { model: error.model }),
+      coverage: evidence.coverage,
+    };
+  }
 }

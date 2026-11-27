@@ -50,6 +50,35 @@ function fixture(url: string) {
 
 it("reviews only the selected GitHub commit, including later pages, without replacing PR evidence", async () => {
   const { client, summariseFile, summarisePull } = fixture(github);
+  const tip = {
+    level: "medium",
+    scores: {
+      ...fixtureScores(null),
+      correctness: {
+        score: 2,
+        reason: "The import now requires a manual retry.",
+      },
+    },
+    summary:
+      "Interrupted imports must be retried.\n\nThe writer retains a copy for replay.",
+  } as const;
+  const original = {
+    level: "dangerous",
+    scores: {
+      ...fixtureScores(null),
+      correctness: {
+        score: 4,
+        reason: "Interrupted imports discard the only copy.",
+      },
+    },
+    summary:
+      "Interrupted imports lose records.\n\nThe original writer removes the input before saving it.",
+  } as const;
+  summariseFile.mockImplementation(async (_, change) => ({
+    ...(change.patch === "+PR tip" ? tip : original),
+    findings: [],
+  }));
+  summarisePull.mockResolvedValue(original);
   const commitReads = vi.fn();
   vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
     const { pathname, searchParams } = new URL(String(address));
@@ -85,9 +114,11 @@ it("reviews only the selected GitHub commit, including later pages, without repl
   });
   expect(await client.summarisePull(github, 7, signal())).toMatchObject({
     commitIds: [sha, parent],
+    level: "medium",
+    scores: tip.scores,
   });
   const { cached } = await client.getPullDetails(github, 7);
-  expect(cached?.pull?.summary).toBe("whole PR\n\nOnly the wording changes.");
+  expect(cached?.pull?.level).toBe("medium");
   expect(commitReads).not.toHaveBeenCalled();
 
   for (const commit of ["", "main", "c".repeat(40)])
@@ -106,13 +137,14 @@ it("reviews only the selected GitHub commit, including later pages, without repl
   );
   expect(result).toMatchObject({
     revision: sha,
-    summary: "commit\n\nOnly the wording changes.",
+    ...original,
     coverage: { reviewed: 1, listed: 1, excludedFiles: 1 },
   });
   expect(summariseFile.mock.lastCall?.[1].patch).toBe("+selected commit");
   expect(summarisePull.mock.lastCall?.slice(1)).toEqual([
     expect.objectContaining({
       scope: "commit",
+      highestFileScore: 4,
       description: "Only this commit",
       commits: [],
     }),
@@ -120,7 +152,18 @@ it("reviews only the selected GitHub commit, including later pages, without repl
     "chosen",
     "long",
   ]);
-  expect((await client.getPullDetails(github, 7)).cached).toEqual(cached);
+  expect((await client.getPullDetails(github, 7)).cached).toEqual({
+    ...cached,
+    commits: [
+      {
+        id: sha,
+        report: expect.objectContaining({
+          summary: result.summary,
+          previous: true,
+        }),
+      },
+    ],
+  });
 });
 
 it.each([false, true])(

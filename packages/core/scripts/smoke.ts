@@ -253,6 +253,7 @@ try {
                 ],
                 scope: "whole PR",
                 reviewedChangedLines: 16,
+                highestFileScore: 0,
                 profile: "document",
                 partial: false,
                 coverage: {

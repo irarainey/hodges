@@ -15,7 +15,10 @@ import {
   type FileReviewProfile,
   isRiskScores,
   overallRisk,
+  overallRiskScore,
   type ReviewProfile,
+  type RiskScore,
+  riskLevelFor,
   scorecards,
 } from "./risk";
 
@@ -42,6 +45,29 @@ export class ReviewFormatError extends Error {
       "The model returned a review Hodges couldn’t read. Try the review again.",
     );
   }
+}
+
+export class UnsupportedAggregateRating extends ReviewFormatError {
+  constructor(
+    ceiling: RiskScore | null,
+    readonly model?: string,
+  ) {
+    super(
+      ceiling === null
+        ? "There are no rated files in this scope. Use null in every area and explain the evidence gap."
+        : `The combined score exceeds the strongest individual file rating (${riskLevelFor(ceiling)}). Reassess the consequences against this scope's file evidence. Revise unsupported claims in the summary and reasons, not just the numbers.`,
+    );
+  }
+}
+
+export function supportedAggregate(
+  report: PullReport,
+  ceiling: RiskScore | null,
+) {
+  const score = overallRiskScore(report.scores);
+  if (score !== null && (ceiling === null || score > ceiling))
+    throw new UnsupportedAggregateRating(ceiling, report.model);
+  return { ...report, level: riskLevelFor(score) };
 }
 
 function parseData(content: string): Record<string, unknown> {

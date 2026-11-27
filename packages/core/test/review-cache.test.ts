@@ -176,6 +176,10 @@ it("reopens completed assessments beyond the memory window without trusting chan
     new ReviewCache(db.scope("two")).restore(url, 1, listed).cached,
   ).toBeUndefined();
   expect(cache.rating(url, 1, "new-stamp")).toBeUndefined();
+  expect(cache.displayRating(url, 1, "new-stamp")).toEqual({
+    ...report,
+    previous: true,
+  });
   cache = restart();
   const changed = {
     ...listed,
@@ -184,6 +188,11 @@ it("reopens completed assessments beyond the memory window without trusting chan
     commits: { items: [], truncated: false },
   };
   expect(cache.restore(url, 1, changed).cached).toBeUndefined();
+  const visible = cache.restoreDisplayed(url, 1, changed, "other-model").cached;
+  expect(visible?.pull).toEqual({ ...report, previous: true });
+  expect(visible?.files).toHaveLength(160);
+  expect(visible?.commits).toBeUndefined();
+  expect(cache.restoreDisplayed(url, 10, changed).cached).toBeUndefined();
   const next = cache.beginPull(url, 1, changed);
   expect(next.reuseFile("0.ts", "other-hash")).toBeUndefined();
   expect(next.reuseFile("0.ts", "hash:0.ts")?.report).toEqual(file.report);
@@ -192,10 +201,35 @@ it("reopens completed assessments beyond the memory window without trusting chan
   expect(retry.reuseFile("0.ts", "replaced")).toBeUndefined();
   cache = restart();
   expect(cache.restore(url, 1, changed).cached).toBeUndefined();
+  expect(cache.restoreDisplayed(url, 1, changed).cached?.pull).toEqual({
+    ...report,
+    previous: true,
+  });
   cache.forget(url);
   cache = restart();
   expect(cache.restore(url, 1, listed).cached).toBeUndefined();
+  expect(cache.restoreDisplayed(url, 1, listed).cached).toBeUndefined();
   expect(
     cache.beginPull(url, 1, listed).reuseFile("0.ts", "hash:0.ts"),
+  ).toBeUndefined();
+});
+
+it("shows partial work before synthesis and retains display-only results without a provider revision", () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const store = db.scope("desktop");
+  const cache = new ReviewCache(store);
+  const unstamped = { ...details, revision: undefined };
+  const run = cache.beginPull(url, 1, unstamped);
+  run.saveFile(file);
+  const reopened = new ReviewCache(store);
+  expect(reopened.displayRating(url, 1)).toBe("partial");
+  expect(reopened.restoreDisplayed(url, 1, unstamped).cached?.files).toEqual([
+    { ...file, report: { ...file.report, previous: true } },
+  ]);
+  run.savePull(report);
+  expect(reopened.displayRating(url, 1)).toEqual({ ...report, previous: true });
+  expect(
+    reopened.beginPull(url, 1, details).reuseFile(file.path, file.fingerprint),
   ).toBeUndefined();
 });

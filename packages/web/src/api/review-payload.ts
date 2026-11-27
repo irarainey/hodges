@@ -29,6 +29,7 @@ function report(
     isReviewNarrative(value.summary) &&
     !("rationale" in value) &&
     (value.model === undefined || typeof value.model === "string") &&
+    (value.previous === undefined || value.previous === true) &&
     (value.partialDiff === undefined || value.partialDiff === true) &&
     isRiskScores(value.scores) &&
     value.level === overallRisk(value.scores)

@@ -268,7 +268,7 @@ export function createApp(
       const model = validateReviewModel(c.req.query("model"));
       const length = validateReviewLength(c.req.query("length"));
       const rating = (number: number, stamp?: string) =>
-        session.reviews.rating(url, number, stamp, model, length);
+        session.reviews.displayRating(url, number, stamp, model, length);
       if (c.req.query("view") === "status") {
         const result = await readOpenPull(
           grant,

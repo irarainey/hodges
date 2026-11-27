@@ -64,7 +64,13 @@ export async function openReviewedPull(
     signal,
   );
   signal.throwIfAborted();
-  const restored = reviews.restore(grant.url, number, details, model, length);
+  const restored = reviews.restoreDisplayed(
+    grant.url,
+    number,
+    details,
+    model,
+    length,
+  );
   const commits = restored.cached?.commits;
   const repo = parseRepository(grant.url);
   if (restored.cached && commits?.length && repo.provider === "github") {

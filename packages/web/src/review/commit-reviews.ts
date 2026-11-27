@@ -92,9 +92,17 @@ export function createCommitReviews(
   }
   function reviewMissing(saved?: readonly string[]) {
     persisted.value = new Set(saved);
-    for (const commit of listed.value)
-      if (!states.has(commit) && !persisted.value.has(commit))
+    for (const commit of listed.value) {
+      const state = states.get(commit);
+      // On reopen show saved reports. A newly completed PR review can also
+      // replace display-only commit reports for the chosen review settings.
+      if (
+        (!state ||
+          (saved && state.report?.previous && !state.phase && !state.error)) &&
+        !persisted.value.has(commit)
+      )
         void review(commit, true);
+    }
   }
   function cancelAutomatic() {
     for (const commit of automatic) cancel(commit);

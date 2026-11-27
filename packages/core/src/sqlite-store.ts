@@ -8,6 +8,12 @@ export interface CacheScope {
   get<T>(repo: string, kind: string, key: string): T | undefined;
   keys(repo: string, kind: string): string[];
   values<T>(repo: string, kind: string): T[];
+  latest<T>(
+    repo: string,
+    prefix: [kindPrefix: string] | [kind: string, keyPrefix: string],
+    groupBy?: "path" | "id",
+  ): T[];
+  move(repo: string, kind: string, key: string, destination: string): void;
   set<T>(
     repo: string,
     kind: string,
@@ -115,6 +121,38 @@ export class SqliteStore {
         )
           .all(id, repo, kind, Date.now())
           .map((row) => read(row.value)),
+      latest: (repo, [kind, key], groupBy) => {
+        // Fixed JSON prefixes delimit the PR number. Use index ranges, not a
+        // scan of other repositories or a wildcard match on their identifiers.
+        const range =
+          "scope=? AND repo=? AND (kind,key) BETWEEN (?,?) AND (?,?) AND expires>?";
+        const args = [
+          id,
+          repo,
+          kind,
+          key ?? "",
+          key === undefined ? `${kind}\u{10ffff}` : kind,
+          `${key ?? ""}\u{10ffff}`,
+          Date.now(),
+        ];
+        const rows = groupBy
+          ? this.sql(
+              `SELECT value FROM (SELECT value, row_number() OVER (PARTITION BY json_extract(value, ?) ORDER BY written DESC,rowid DESC) rank FROM cache WHERE ${range}) WHERE rank=1`,
+            ).all(`$.${groupBy}`, ...args)
+          : this.sql(
+              `SELECT value FROM cache WHERE ${range} ORDER BY written DESC,rowid DESC LIMIT 1`,
+            ).all(...args);
+        return rows.map((row) => read(row.value));
+      },
+      move: (repo, kind, key, destination) => {
+        this.sql(`UPDATE OR REPLACE cache SET key=? WHERE ${predicate}`).run(
+          destination,
+          id,
+          repo,
+          kind,
+          key,
+        );
+      },
       set: (repo, kind, key, value, until) => {
         const now = Date.now();
         const expires = Math.min(

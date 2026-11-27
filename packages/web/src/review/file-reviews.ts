@@ -70,12 +70,12 @@ export function createFileReviews(
     };
   });
   const completed = shallowReactive(new Map(reports.map((r) => [r.path, r])));
-  function clearFindings(path: string) {
+  function markPrevious(path: string) {
     const cached = completed.get(path);
-    if (cached?.report.findings.length)
+    if (cached && !cached.report.previous)
       completed.set(path, {
         ...cached,
-        report: { ...cached.report, findings: [] },
+        report: { ...cached.report, previous: true },
       });
   }
   function rankFiles(
@@ -146,11 +146,6 @@ export function createFileReviews(
     states.delete(path);
   }
 
-  function invalidate(path: string) {
-    cancel(path);
-    completed.delete(path);
-  }
-
   function review(path: string, displayed?: FileChange) {
     const existing = jobs.get(path);
     if (existing) return existing.done;
@@ -169,13 +164,12 @@ export function createFileReviews(
     job: AbortController,
     displayed?: FileChange,
   ) {
-    clearFindings(path);
     states.set(path, { kind: "queued" });
     try {
       const change = displayed ?? (await preview(path));
       job.signal.throwIfAborted();
       if (change.kind === "unavailable") {
-        completed.delete(path);
+        markPrevious(path);
         states.set(path, { kind: "unavailable" });
         return;
       }
@@ -226,8 +220,7 @@ export function createFileReviews(
     preview,
     review,
     cancel,
-    clearFindings,
-    invalidate,
+    markPrevious,
     dispose,
   };
 }

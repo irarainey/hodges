@@ -145,7 +145,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-export function overallRisk(scores: RiskScores): RiskLevel | "unrated" {
+export function overallRiskScore(scores: RiskScores): RiskScore | null {
   let highest: RiskScore = 0;
   let weighted = 0;
   let assessedWeight = 0;
@@ -155,11 +155,18 @@ export function overallRisk(scores: RiskScores): RiskLevel | "unrated" {
     assessedWeight += weight;
     weighted += score * weight;
   }
-  if (!assessedWeight) return "unrated";
-  if (highest === 0 || highest >= 3) return levels[highest];
-  return riskLevelsAscending[
-    Math.max(1, Math.round(weighted / assessedWeight))
-  ];
+  if (!assessedWeight) return null;
+  if (highest === 0 || highest >= 3) return highest;
+  // Only 1 or 2 can result here; a real regression never rounds down to OK.
+  return weighted / assessedWeight >= 1.5 ? 2 : 1;
+}
+
+export function riskLevelFor(score: RiskScore | null): RiskLevel | "unrated" {
+  return score === null ? "unrated" : levels[score];
+}
+
+export function overallRisk(scores: RiskScores): RiskLevel | "unrated" {
+  return riskLevelFor(overallRiskScore(scores));
 }
 
 // Keep the badge compact; the report gives the full breakdown of evidence gaps.

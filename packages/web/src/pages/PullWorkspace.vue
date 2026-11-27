@@ -277,7 +277,7 @@ function goToPage(index: number) {
             <TabsList aria-label="Pull request sections" class="section-tabs h-auto max-w-full items-stretch">
               <TabsTrigger value="overview">
                 <Layers /> Overview
-                <RiskPill v-if="!selectedReview?.phase && selectedReview?.report" class="tab-risk" :level="selectedReview.report.level" title="Overall PR risk" />
+                <RiskPill v-if="selectedReview?.report" class="tab-risk" :level="selectedReview.report.level" title="Last completed PR review" />
               </TabsTrigger>
               <TabsTrigger value="files">
                 <ReviewProgress v-if="fileActivity || awaitingFileResults" compact :preparing="awaitingFileResults" :queued="fileActivity?.phase === 'queued' && !awaitingFileResults" :label="!awaitingFileResults ? fileActivity?.label : undefined" :count="selectedReview?.fileCount" /><FileDiff v-else /> Files
@@ -285,7 +285,7 @@ function goToPage(index: number) {
                   <template v-if="selectedReview?.fileCount">{{ selectedReview.fileCount.checked }}/{{ selectedReview.fileCount.total }}</template>
                   <template v-else>{{ details.files.items.length }}{{ details.files.truncated ? "+" : "" }}</template>
                 </Badge>
-                <RiskPill v-if="!fileActivity && !awaitingFileResults && fileRisk" class="tab-risk" :level="fileRisk" title="Highest risk among reviewed files" />
+                <RiskPill v-if="fileRisk" class="tab-risk" :level="fileRisk" title="Highest risk among reviewed files" />
               </TabsTrigger>
               <TabsTrigger value="commits">
                 <ReviewProgress v-if="commitReviews?.count" compact unit="Commits" :count="commitReviews.count" /><GitCommitHorizontal v-else /> Commits
@@ -293,7 +293,7 @@ function goToPage(index: number) {
                   <template v-if="commitReviews?.count">{{ commitReviews.count.checked }}/{{ commitReviews.count.total }}</template>
                   <template v-else>{{ details.commits.items.length }}{{ details.commits.truncated ? "+" : "" }}</template>
                 </Badge>
-                <RiskPill v-if="!commitReviews?.count && commitRisk" class="tab-risk" :level="commitRisk" title="Highest risk among reviewed commits" />
+                <RiskPill v-if="commitRisk" class="tab-risk" :level="commitRisk" title="Highest risk among reviewed commits" />
               </TabsTrigger>
             </TabsList>
             <TabsContent value="overview" class="section-body">

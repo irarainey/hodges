@@ -72,6 +72,7 @@ export function isReviewNarrative(value: unknown): value is string {
 }
 
 interface ReviewSummary {
+  previous?: true;
   model?: string;
   summary: string;
   scores: RiskScores;

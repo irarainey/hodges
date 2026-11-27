@@ -53,6 +53,7 @@ export function usePullWorkspace() {
         () => preferences.concurrentReviews,
         (report) => {
           session.reviewModel = report.model;
+          pullReviews.value?.update(number, { partial: true });
         },
       );
       commitsByPull.set(number, commits);
@@ -84,7 +85,7 @@ export function usePullWorkspace() {
   }
   onScopeDispose(close);
 
-  function maybeAutoReview() {
+  function maybeAutoReview(refreshOverview = false) {
     const number = selected.value?.number;
     const reviews = pullReviews.value;
     if (
@@ -96,7 +97,7 @@ export function usePullWorkspace() {
       return;
     const state = reviews.states.get(number);
     if (state?.phase) return;
-    if (state?.report) {
+    if (state?.report && !refreshOverview) {
       if (preferences.autoReviewCommits) commitReviews.value?.reviewMissing();
       return;
     }
@@ -122,7 +123,14 @@ export function usePullWorkspace() {
       // A manual review can finish while the cached details are in flight.
       if (reviews.states.get(number)?.report === previous) {
         const report = data.cached?.pull;
-        reviews.update(number, { report, level: report?.level });
+        reviews.update(number, {
+          report,
+          level: report?.level,
+          partial: !!(
+            data.cached?.files.length ||
+            data.cached?.commits?.some((c) => c.report)
+          ),
+        });
       }
       const cachedModel =
         data.cached?.pull?.model ?? data.cached?.files[0]?.report.model;
@@ -149,12 +157,15 @@ export function usePullWorkspace() {
           data.cached?.files ?? [],
           (report) => {
             session.reviewModel = report.model;
+            reviews.update(number, { partial: true });
             const state = reviews.states.get(number);
-            if (state?.report || state?.level) {
-              reviews.update(number, { report: undefined, level: undefined });
+            if (state?.report) {
+              reviews.update(number, {
+                report: { ...state.report, previous: true },
+              });
               if (!state.phase && preferences.autoSummarise) {
                 commitReviews.value?.cancelAutomatic();
-                maybeAutoReview();
+                maybeAutoReview(true);
               }
             }
           },
@@ -187,7 +198,7 @@ export function usePullWorkspace() {
     // The completed snapshot also supplies the commits for a review started in the queue.
     if (preferences.autoReviewCommits && result.commitIds?.length)
       commitsFor(number, result.commitIds).reviewMissing(
-        result.cachedCommitIds,
+        result.cachedCommitIds ?? [],
       );
   }
 
@@ -203,11 +214,12 @@ export function usePullWorkspace() {
       files.completed.set(event.file.path, event.file);
       files.states.delete(event.file.path);
     } else if ("path" in event) {
-      files.clearFindings(event.path);
       if (event.kind === "file-error")
         files.states.set(event.path, { kind: "error", message: event.message });
-      else if (event.kind === "file-unavailable")
+      else if (event.kind === "file-unavailable") {
+        files.markPrevious(event.path);
         files.states.set(event.path, { kind: "unavailable" });
+      }
     }
   }
 

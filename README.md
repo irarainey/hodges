@@ -45,7 +45,7 @@ Users do not need to register a GitHub App. If you publish a build or host an in
 
 Choose a repository to see its open PRs in the order returned by GitHub or Azure DevOps. Each card shows the merge target, **↑** commits ahead of it and **↓** commits behind it. Counts update when the queue loads or you refresh. A dash means the count is unknown, not zero; hover over the card for details. On private GitHub repositories, **Contents: Read-only** allows a full comparison. With only pull request access, Hodges shows the counts it can verify from the PR’s commits.
 
-The queue isn't filtered by assigned reviewer or sorted by risk. It shows each PR's rating for the selected model and review length.
+The queue isn't filtered by assigned reviewer or sorted by risk. It shows the saved PR rating, or **Partially reviewed** if only individual reviews have finished.
 
 **Before opening your first PR:** Automatic reviews are on by default. When a review is needed, opening a PR sends file changes (including document text), file paths, the PR title and description, and commit messages to your model provider. To browse without sending that material, turn off **Automatically review PRs and files** in **Preferences → General** first. In manual mode, **Review file** sends just that file's diff and path information; **Review PR** reviews the PR as a whole.
 
@@ -85,11 +85,13 @@ Each area is scored on the same consequence scale:
 
 Hodges weights only the scored areas and rounds their average to the nearest level. A real regression never rounds down to OK, and a 3 or 4 in any area always sets the overall rating to at least that level. A clear guide cannot average away an instruction that loses data. Expand an area to see its reason and weight; the explanation and the diff are there for you to check. OK is not a recommendation to merge.
 
+A PR or commit cannot rate higher than its highest-rated file. For a PR, that means the files in the PR diff; for a commit, it means the changes against its first parent, not the PR tip. A later fix can therefore leave an earlier commit rated higher than the PR. The combined review can rate lower when the files together resolve a concern. If the model still exceeds the ceiling after correction, Hodges identifies the strongest file and reports its evidence instead of attaching a lower score to an unsupported claim.
+
 **Not scored** means there isn't enough evidence for that area. Open **Risk by area** to see which areas were assessed. The PR report gives coverage details beneath the review, including unavailable diffs and shortened PR text. A gap does not raise or lower the score. If no area can be scored, the result is **Not rated**. **Not reviewed** means there's no current review for this model and length.
 
 **Review again** on a PR generates a new overall report. It can reuse file reviews when the evidence, model and review length still match. On a file, **Review again** reviews that file afresh and makes the overall report out of date. Automatic reviews update it; in manual mode, choose **Review PR** when you're ready. **Retry review** tries again after a failure.
 
-Hodges saves completed PR, file and commit reviews in SQLite, alongside PR details and diff previews. Reopen an unchanged PR after a restart and its saved ratings appear without another model call. This is not an offline archive: Hodges still checks repository access and the current revision with the provider. Changed evidence, a different model or review length, or **Review again** can require fresh work. In-progress jobs do not resume.
+Hodges saves each completed PR, file and commit review in SQLite, alongside PR details and diff previews. On reopen, it shows a matching review or, if the evidence or settings have changed, the last available result marked **Previous review**. Starting, cancelling or failing a rerun doesn't erase the last result. Previous reviews aren't reused as current evidence; line notes appear only on a matching diff. Hodges still checks repository access and lists only files and commits in the open PR. In-progress jobs do not resume.
 
 Desktop stores `hodges.sqlite` in the app’s user-data directory; credentials remain in the OS-protected vault. Desktop cache entries last up to 90 days and older entries can be evicted for space. The hosted service needs a persistent [data directory](docs/hosted-deployment.md#sessions-and-provider-endpoints); only the same browser session can restore its data, within its original one-hour lifetime. Removing a repository clears its cached data, and signing out clears the session’s cache. The database can contain private source and review text: protect the directory and its backups.
 
