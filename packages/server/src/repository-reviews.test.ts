@@ -366,7 +366,7 @@ it("does not publish a combined review after a file failure and reuses finished 
       "Changed an interface.\n\nCallers now get an ID instead of the object.",
     scores: {
       ...fixtureScores(null),
-      architecture: {
+      correctness: {
         score: 3,
         reason: "A caller uses the changed interface.",
       },

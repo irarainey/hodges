@@ -14,7 +14,7 @@ const review = {
   level: "risky",
   scores: {
     ...fixtureScores(null),
-    architecture: { score: 3, reason: "The return type changed." },
+    correctness: { score: 3, reason: "The return type changed." },
   },
 } as const;
 const details: PullDetails = {
@@ -72,7 +72,7 @@ it("provides available raw patches and original assessments when the entire payl
   );
   expect(evidence).toMatchObject({
     scope: "whole PR",
-    profile: "code",
+    profile: "mixed",
     partial: true,
     description: details.description,
     commits: ["Use record IDs"],
@@ -189,7 +189,7 @@ it("ranks findings across all files, interleaves directories and areas on ties, 
         startLine: 8,
         endLine: 8,
       },
-      { area: "architecture", score: 3, reason: "The return type changed." },
+      { area: "correctness", score: 3, reason: "The return type changed." },
     ],
   });
   expect(evidence.changes).toEqual(
@@ -260,7 +260,7 @@ it("bounds escaped JSON even for oversized metadata, fields and paths with ident
       summary: text,
       scores: {
         ...review.scores,
-        architecture: { score: 4 as const, reason: text },
+        correctness: { score: 4 as const, reason: text },
       },
     },
   }));
@@ -327,7 +327,7 @@ it("selects the profile before sampling, including unavailable files and an inco
     { ...missing, path: "docs/zzz.ts" },
   ]);
   expect(mixed.changes.map((row) => row.path)).not.toContain("docs/zzz.ts");
-  expect(mixed.profile).toBe("code");
+  expect(mixed.profile).toBe("mixed");
   expect(
     (
       await synthesise(docs, {
@@ -335,9 +335,33 @@ it("selects the profile before sampling, including unavailable files and an inco
         files: { items: [], truncated: true },
       })
     ).profile,
-  ).toBe("code");
-  expect((await synthesise([])).profile).toBe("code");
+  ).toBe("mixed");
+  expect((await synthesise([])).profile).toBe("mixed");
 });
+
+it.each(["commit", "whole PR"] as const)(
+  "uses the configuration rubric for a settings-only %s, and the combined rubric when guidance accompanies it",
+  async (scope) => {
+    const settings = { ...missing, path: "deploy.yml" };
+    const guide = { ...missing, path: ".dockerignore" };
+    for (const [changes, expected] of [
+      [[settings], "configuration"],
+      [[settings, guide], "mixed"],
+    ] as const) {
+      const assess = vi.fn(async (_: PullEvidence) => review);
+      await synthesisePull(
+        details,
+        [...changes],
+        assess,
+        new AbortController().signal,
+        scope,
+      );
+      expect(assess).toHaveBeenCalledWith(
+        expect.objectContaining({ scope, profile: expected }),
+      );
+    }
+  },
+);
 
 it("does not publish an OK rating when only unscored findings or unavailable diffs were supplied", async () => {
   const unscored = {

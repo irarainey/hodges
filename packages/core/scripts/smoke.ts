@@ -148,8 +148,7 @@ const provider = createServer(async (request, response) => {
         }),
       });
       frame(response, {}, "stop");
-    } else {
-      assert.equal(calls, 6);
+    } else if (calls === 6) {
       assert.match(
         JSON.stringify(body.messages.at(-1)?.content),
         /\+27: return false/,
@@ -160,11 +159,9 @@ const provider = createServer(async (request, response) => {
           summary:
             "Disables saving for every draft.\n\nThe check now returns false without reading the draft's validity.",
           scores: {
-            architecture: 0,
             security: 0,
             maintainability: 0,
             performance: 0,
-            complexity: 0,
             correctness: 3,
           },
           findings: [
@@ -175,6 +172,23 @@ const provider = createServer(async (request, response) => {
               comment: "Even a valid draft cannot be saved.",
             },
           ],
+        }),
+      });
+      frame(response, {}, "stop");
+    } else {
+      assert.equal(calls, 7);
+      assert.match(JSON.stringify(body.messages), /Consumer compatibility/);
+      assert.match(
+        JSON.stringify(body.messages.at(-1)?.content),
+        /deploy\.yaml/,
+      );
+      frame(response, {
+        role: "assistant",
+        content: JSON.stringify({
+          summary:
+            "Jobs have longer to finish.\n\nThe timeout increases from thirty seconds to a minute before an unfinished job is stopped.",
+          scores: 0,
+          findings: [],
         }),
       });
       frame(response, {}, "stop");
@@ -272,7 +286,10 @@ try {
           assert.equal(clean.summary, fileReport.summary);
           assert.deepEqual(clean.findings, []);
           assert(!("rationale" in clean));
-          assert.deepEqual(Object.keys(clean.scores), Object.keys(scores));
+          assert.deepEqual(
+            Object.keys(clean.scores).sort(),
+            Object.keys(scores).sort(),
+          );
           assert(Object.values(clean.scores).every(({ score }) => score === 0));
           const risky = await assessments.summariseFile(
             credentials,
@@ -298,10 +315,30 @@ try {
               comment: "Even a valid draft cannot be saved.",
             },
           ]);
+          const settings = await assessments.summariseFile(
+            credentials,
+            {
+              kind: "patch",
+              path: "deploy.yaml",
+              status: "modified",
+              fingerprint: "synthetic",
+              partial: false,
+              patch: "@@ -1 +1 @@\n-timeout_seconds: 30\n+timeout_seconds: 60",
+            },
+            lifetime,
+            reviewModel,
+          );
+          assert.equal(settings.level, "ok");
+          assert.deepEqual(Object.keys(settings.scores).sort(), [
+            "compatibility",
+            "exposure",
+            "operations",
+            "validity",
+          ]);
         }),
       (metrics) => {
         assert.equal(metrics.runtimeStarts, 1);
-        assert.equal(metrics.sdkSessions, 3);
+        assert.equal(metrics.sdkSessions, 4);
         assert.equal(metrics.formatRetries, 1);
       },
     );
@@ -309,7 +346,7 @@ try {
     throw providerFailure ?? error;
   }
   assert.ifError(providerFailure);
-  assert.equal(calls, 6);
+  assert.equal(calls, 7);
   assert(
     chunks.length >= 2,
     "Expected incremental SDK text deltas, not a final-message fallback.",

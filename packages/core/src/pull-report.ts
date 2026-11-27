@@ -12,11 +12,11 @@ import {
 } from "./file-findings";
 import type { PullDetails } from "./pull-details";
 import {
-  documentAreaLabels,
+  type FileReviewProfile,
   isRiskScores,
   overallRisk,
   type ReviewProfile,
-  riskAreaLabels,
+  scorecards,
 } from "./risk";
 
 export function reviewMetadata(details: PullDetails) {
@@ -118,10 +118,10 @@ export function parseFileReport(
   content: string,
   budget: ReviewBudget,
   patch: string,
-  profile: ReviewProfile = "code",
+  profile: FileReviewProfile = "code",
 ): FileReport {
   const data = parseData(content);
-  const areas = profile === "document" ? documentAreaLabels : riskAreaLabels;
+  const areas = scorecards[profile];
   if (!Array.isArray(data.findings) || data.findings.length > maxFileFindings) {
     throw new ReviewFormatError(
       `Return findings: [] or at most ${maxFileFindings} distinct serious findings.`,

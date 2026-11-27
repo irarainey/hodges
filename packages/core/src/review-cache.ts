@@ -12,6 +12,7 @@ import { reviewCorrection, reviewPrompt } from "./prompts";
 import type { PullDetails } from "./pull-details";
 import { reviewMetadata } from "./pull-report";
 import { RepositoryError } from "./repositories";
+import { type ReviewProfile, scorecards } from "./risk";
 
 interface Entry {
   pull?: { stamp?: string; report: PullReport };
@@ -38,10 +39,12 @@ const promptVersions = new Map(
   reviewLengths.map((length) => [
     length,
     digest([
-      ...(["code", "document"] as const).flatMap((profile) =>
-        (["file", "whole PR"] as const).map((scope) =>
-          reviewPrompt(scope, reviewBudget(scope, length), profile),
-        ),
+      ...(Object.keys(scorecards) as ReviewProfile[]).flatMap((profile) =>
+        (["file", "whole PR", "commit"] as const)
+          .filter((scope) => scope !== "file" || profile !== "mixed")
+          .map((scope) =>
+            reviewPrompt(scope, reviewBudget(scope, length), profile),
+          ),
       ),
       reviewCorrection("{{problem}}"),
     ]),

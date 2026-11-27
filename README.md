@@ -53,15 +53,21 @@ Open a PR to read its description in **Overview**, inspect diffs in **Files** or
 
 By default, Hodges reviews the changed files first, produces the overall PR report, then reviews individual commits. Each commit report appears in **Commits** and does not change PR or file ratings. To skip the last step, turn off **Preferences → General → Review commits after a PR review**. You can still select **Review commit** beside any SHA. On private GitHub repositories, commit reviews require **Contents: Read-only**.
 
-Code and configuration reviews score **architecture, security, maintainability, performance, complexity, and correctness and reliability**. Prose such as Markdown, plain text and READMEs uses four different areas: **accuracy, clarity, completeness, and safety of guidance**. A wrong command in a guide matters because a reader might follow it, not because the document executes it. Machine-read text such as dependency lists and build instructions still gets a code review.
+Hodges chooses the questions it asks by the kind of file. A command in a guide matters because someone may follow it; the same command in a workflow matters because a particular trigger can run it.
 
-A PR known to contain only documents uses the document scorecard. A mixed or incomplete file list uses the code scorecard for the combined impact, not an average of file ratings. Large PRs still get individual file reviews. The overall review gets a bounded digest that prioritises serious findings, reports coverage and says when individual details were omitted. Use **Files** for the underlying reports, sorted most serious first.
+| Content                                                                                    | What the review explains                                                                                  | Areas and weights                                                                                                   |
+| ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Code (`.py`, `.ts`, `.js`, `.cpp`, `.h`, `.vue`, `.tsx`, build scripts)                    | Follow an input, call or state change to the result a caller sees.                                        | Correctness and reliability 40%, security 25%, design and maintainability 20%, performance and resources 15%.       |
+| Documents (`.md`, `.txt`, README, `.gitignore`, `.dockerignore`)                           | Follow the reader's task or explain which files an ignore rule includes or excludes.                      | Accuracy 35%, safety of guidance 30%, completeness 25%, clarity 10%.                                                |
+| Configuration (`.json`, `.yml`, `.yaml`, `.ini`, `.toml`, env files, dependency manifests) | Trace a setting to its consumer, including the difference between a declared value and what takes effect. | Validity and effective settings 30%, access and exposure 30%, consumer compatibility 25%, rollout and recovery 15%. |
+
+A machine-read `requirements.txt` is configuration; `CMakeLists.txt` is a build script. Unrecognised text files use the code review without assuming they execute. A PR or commit containing only one category uses that scorecard. For a mixed or incomplete list, Hodges follows the combined change: end-to-end behaviour (35%), agreement across files (25%), safety and access (25%), and rollout and recovery (15%). It does not average file ratings. For large PRs, the overall review uses selected file evidence and tells you when details are omitted. The individual reviews remain available in **Files**.
 
 Expand a file under **Files** to read what changed. A moved import or documented migration belongs in the summary, not the risk score, unless the evidence shows what breaks. If a file review finds a serious problem, select its line number under **Local review notes** to jump to the change. Each note names the consequence, such as data loss or a wrong result. A file can have up to three notes or none at all. They stay in Hodges; they aren't posted to the PR.
 
 Select **Risk by area** to see each area's score out of four and its reason, or switch back to **Diff** to check the evidence. Neither action makes a model call. In the PR review, expand **Risk by area** to see the same meters.
 
-The highest area score sets the overall rating:
+Each area is scored on the same consequence scale:
 
 | Score | Rating    | What it means                                                                                  |
 | ----- | --------- | ---------------------------------------------------------------------------------------------- |
@@ -71,9 +77,9 @@ The highest area score sets the overall rating:
 | 3     | Risky     | An important task can fail with no practical workaround, or recovery takes substantial effort. |
 | 4     | Dangerous | The change creates a credible risk of severe harm, such as permanent data loss.                |
 
-When findings tie, the review explains security or correctness and reliability first. Read **Risk by area** for the evidence behind each score. OK is not a recommendation to merge.
+Hodges weights only the scored areas and rounds their average to the nearest level. A real regression never rounds down to OK, and a 3 or 4 in any area always sets the overall rating to at least that level. A clear guide cannot average away an instruction that loses data. Expand an area to see its reason and weight; the explanation and the diff are there for you to check. OK is not a recommendation to merge.
 
-**Not scored** means there isn't enough evidence for that area. A note beside the rating flags missing evidence, such as **1 of 6 areas scored** or **2 diffs unavailable**. A gap does not raise or lower the score. If no area can be scored, the result is **Not rated**. **Not reviewed** means there's no current review for this model and length.
+**Not scored** means there isn't enough evidence for that area. A note beside the rating flags missing evidence, such as **1 of 4 areas scored** or **2 diffs unavailable**. A gap does not raise or lower the score. If no area can be scored, the result is **Not rated**. **Not reviewed** means there's no current review for this model and length.
 
 **Review again** on a PR generates a new overall report. It can reuse file reviews when the evidence, model and review length still match. On a file, **Review again** reviews that file afresh and makes the overall report out of date. Automatic reviews update it; in manual mode, choose **Review PR** when you're ready. **Retry review** tries again after a failure.
 
@@ -140,7 +146,7 @@ bun run build
 
 ### Review prompts
 
-Start with the [PR prompt](packages/core/src/prompts/pull-request.md) or [file prompt](packages/core/src/prompts/file-review.md). Both use the [shared instructions](packages/core/src/prompts/review.md) and either the [code rubric](packages/core/src/prompts/risk-rubric.md) or the [document rubric](packages/core/src/prompts/document-rubric.md). The [scoring rule](packages/core/src/risk.ts), not the model, converts area scores to a rating. Reviews receive host-supplied evidence with the first request and have no tools. Only the [connection test](packages/core/src/prompts/connection-test.md) calls `get_pr_diff`, on a fixed sample. Restart the hosted server or rebuild the desktop app after editing prompts.
+Start with the [PR prompt](packages/core/src/prompts/pull-request.md) or [file prompt](packages/core/src/prompts/file-review.md). Both use the [shared instructions](packages/core/src/prompts/review.md) and the relevant rubric: [code](packages/core/src/prompts/risk-rubric.md), [document](packages/core/src/prompts/document-rubric.md), [configuration](packages/core/src/prompts/configuration-rubric.md) or [mixed changes](packages/core/src/prompts/mixed-rubric.md). The [scoring rule](packages/core/src/risk.ts), not the model, applies the weights and converts area scores to a rating. Reviews receive host-supplied evidence with the first request and have no tools. Only the [connection test](packages/core/src/prompts/connection-test.md) calls `get_pr_diff`, on a fixed sample. Restart the hosted server or rebuild the desktop app after editing prompts.
 
 ### Copilot runtime
 

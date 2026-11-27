@@ -10,6 +10,7 @@ import { CopilotService } from "../src/copilot";
 import type { FilePatch } from "../src/file-change";
 import { formatReviewInstructions } from "../src/prompts";
 import { parseFileReport, ReviewFormatError } from "../src/pull-report";
+import { fileReviewProfile } from "../src/risk";
 
 const template = readFileSync(
   new URL("./batch-review.md", import.meta.url),
@@ -31,6 +32,9 @@ export function batchEvidence(changes: readonly FilePatch[]) {
     new Set(changes.map((f) => f.path)).size !== changes.length
   )
     throw new Error("Expected one bounded batch of distinct files.");
+  const profile = fileReviewProfile(changes[0].path);
+  if (changes.some(({ path }) => fileReviewProfile(path) !== profile))
+    throw new Error("A batch must use one file review profile.");
   const files = changes.map(
     ({ path, previousPath, status, patch, partial }) => {
       if (
@@ -94,7 +98,12 @@ export function parseBatch(
       path: change.path,
       fingerprint: change.fingerprint,
       report: {
-        ...parseFileReport(JSON.stringify(row.report), budget, change.patch),
+        ...parseFileReport(
+          JSON.stringify(row.report),
+          budget,
+          change.patch,
+          fileReviewProfile(change.path),
+        ),
         model,
       },
     };
@@ -121,7 +130,11 @@ export class BatchExperiment extends CopilotService {
       {
         maxOutputTokens: budget.maxOutputTokens * changes.length + 256,
         evidence: batchEvidence(changes),
-        instruction: formatReviewInstructions(template, budget),
+        instruction: formatReviewInstructions(
+          template,
+          budget,
+          fileReviewProfile(changes[0].path),
+        ),
         prompt: "Review the independent file diffs in this JSON array.",
       },
       (content, model) => parseBatch(content, changes, budget, model),

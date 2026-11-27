@@ -12,6 +12,7 @@ import {
   overallRisk,
   type RiskScores,
   riskLevelsAscending,
+  scorecardProfile,
 } from "@workspace/core/risk";
 
 export type ReviewScope = "file" | "pull";
@@ -35,7 +36,8 @@ function report(
 }
 
 function fileReport(value: unknown): value is FileReport {
-  if (!report(value)) return false;
+  if (!report(value) || scorecardProfile(value.scores) === "mixed")
+    return false;
   const { findings, scores } = value;
   return (
     !(

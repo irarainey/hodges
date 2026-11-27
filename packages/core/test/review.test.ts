@@ -15,12 +15,11 @@ import type {
 } from "../src/pull-requests";
 import { ReviewSession } from "../src/review-session";
 import {
-  documentAreaLabels,
   fileReviewProfile,
   overallRisk,
-  riskAreaLabels,
   riskQualifier,
   scorecardAreas,
+  scorecards,
 } from "../src/risk";
 import { fixtureScores } from "./risk-fixture";
 
@@ -115,7 +114,7 @@ describe("drafting and review authority", () => {
     "uses the same severity for score %i in every area",
     (score, level) => {
       const paragraph = "Evidence for the change.";
-      for (const area of Object.keys(riskAreaLabels)) {
+      for (const area of Object.keys(scorecards.code)) {
         const scores = {
           ...fixtureScores(null),
           [area]: { score, reason: "Evidence for this finding." },
@@ -131,13 +130,29 @@ describe("drafting and review authority", () => {
     },
   );
 
-  it("takes the highest supported severity without adding tied findings together", () => {
+  it("weights assessed areas without averaging away a serious finding", () => {
     const scores = {
       ...fixtureScores(1),
-      security: { score: 2, reason: "A permission check moved." },
+      performance: { score: 2, reason: "Large imports time out." },
       correctness: { score: 2, reason: "A retry changes the result." },
     } as const;
     expect(overallRisk(scores)).toBe("medium");
+    expect(
+      overallRisk({
+        ...fixtureScores(1),
+        performance: scores.performance,
+        maintainability: {
+          score: 2,
+          reason: "The parser test now needs a live service.",
+        },
+      }),
+    ).toBe("low");
+    expect(
+      overallRisk({
+        ...fixtureScores(0),
+        correctness: { score: 1, reason: "A retry now needs one extra click." },
+      }),
+    ).toBe("low");
     expect(
       overallRisk({
         ...scores,
@@ -155,10 +170,10 @@ describe("drafting and review authority", () => {
     expect(riskQualifier(report)).toBeUndefined();
     const scores = {
       ...fixtureScores(null),
-      complexity: report.scores.complexity,
+      maintainability: report.scores.maintainability,
     };
     expect(overallRisk(scores)).toBe("ok");
-    expect(riskQualifier({ ...report, scores })).toBe("1 of 6 areas scored");
+    expect(riskQualifier({ ...report, scores })).toBe("1 of 4 areas scored");
     expect(riskQualifier({ ...report, scores }, "queue")).toBeUndefined();
     expect(riskQualifier({ ...report, scores, partialDiff: true })).toBe(
       "Partial diff",
@@ -201,6 +216,7 @@ describe("drafting and review authority", () => {
     const { correctness, ...missingArea } = report.scores;
     const invalid = [
       missingArea,
+      { ...report.scores, architecture: correctness, complexity: correctness },
       { ...report.scores, other: correctness },
       ...[-1, 5, 1.5, "0", "4", undefined].map((score) => ({
         ...report.scores,
@@ -283,29 +299,54 @@ describe("drafting and review authority", () => {
       }
     },
   );
-  it("scores prose by consequences for a reader without accepting a code scorecard in its place", () => {
+  it("routes source, guidance, ignore lists and machine-read settings to their own reviews", () => {
     for (const path of [
       "README",
       "Guides/SETUP.MD",
       "docs/guide.rst",
       "notes.txt",
+      "tools/.gitignore",
+      ".dockerignore",
+      "build.Dockerfile.dockerignore",
+      ".npmignore",
     ])
       expect(fileReviewProfile(path)).toBe("document");
     for (const path of [
       "README.ts",
-      "requirements-dev.txt",
-      "requirements/prod.txt",
       "CMakeLists.txt",
-      "config.yaml",
       "app.mdx",
+      "model.py",
+      "cli.js",
+      "worker.cpp",
+      "include/api.h",
+      "Card.vue",
+      "App.tsx",
+      "Makefile",
     ])
       expect(fileReviewProfile(path)).toBe("code");
+    for (const path of [
+      "package.json",
+      "tsconfig.jsonc",
+      "deploy.YML",
+      "config.yaml",
+      "service.ini",
+      "Cargo.toml",
+      "requirements-dev.txt",
+      "Requirements\\prod.TXT",
+      ".env.example",
+      ".editorconfig",
+      "Cargo.lock",
+    ])
+      expect(fileReviewProfile(path)).toBe("configuration");
+  });
+
+  it("scores prose by consequences for a reader without accepting a code scorecard in its place", () => {
     const budget = reviewBudget("file");
     const { instruction } = reviewPrompt("file", budget, "document");
     expect(instruction).toContain("Safety of guidance");
     expect(instruction).not.toContain('"performance"');
     const scores = Object.fromEntries(
-      Object.keys(documentAreaLabels).map((key) => [
+      Object.keys(scorecards.document).map((key) => [
         key,
         {
           score: null,
@@ -331,7 +372,7 @@ describe("drafting and review authority", () => {
     expect(result.level).toBe("risky");
     expect(riskQualifier(result)).toBe("1 of 4 areas scored");
     expect(scorecardAreas(result.scores).map((area) => area.label)).toEqual(
-      Object.values(documentAreaLabels),
+      Object.values(scorecards.document).map(({ label }) => label),
     );
     expect(() => parseFileReport(json, budget, patch, "code")).toThrow(
       ReviewFormatError,
@@ -348,6 +389,72 @@ describe("drafting and review authority", () => {
         "document",
       ),
     ).toThrow(ReviewFormatError);
+  });
+  it("reviews configuration against its consumer and anchors serious findings to settings", () => {
+    const budget = reviewBudget("file");
+    const profile = fileReviewProfile("service.yaml");
+    const { instruction } = reviewPrompt("file", budget, profile);
+    expect(instruction).toContain("effective settings");
+    expect(instruction).toContain("two connected paragraphs");
+    expect(instruction).not.toContain('"correctness"');
+    const patch = "@@ -1 +1 @@\n-auth: required\n+auth: disabled";
+    const report = {
+      summary:
+        "The service no longer requires sign-in.\n\nThe authentication setting changes from required to disabled.",
+      scores: { validity: 0, exposure: 4, compatibility: 0, operations: 0 },
+      findings: [
+        {
+          area: "exposure",
+          kind: "access",
+          line: "+1",
+          comment: "Unauthenticated callers can now read the private feed.",
+        },
+      ],
+    };
+    const read = (data: unknown) =>
+      parseFileReport(JSON.stringify(data), budget, patch, profile);
+    expect(read(report)).toMatchObject({
+      level: "dangerous",
+      findings: [{ area: "exposure", startLine: 1 }],
+    });
+    expect(
+      Object.keys(read({ ...report, scores: 0, findings: [] }).scores),
+    ).toEqual(Object.keys(scorecards.configuration));
+    expect(() =>
+      read({ ...report, scores: fixtureScores(0), findings: [] }),
+    ).toThrow(ReviewFormatError);
+    expect(() =>
+      read({
+        ...report,
+        findings: [{ ...report.findings[0], area: "security" }],
+      }),
+    ).toThrow(ReviewFormatError);
+  });
+
+  it("renormalises document and configuration weights over known areas only", () => {
+    const unknown = { score: null, reason: "The consumer isn't shown." };
+    const low = { score: 1, reason: "Easy to recover." } as const;
+    const medium = { score: 2, reason: "A workaround is needed." } as const;
+    const settings = {
+      validity: unknown,
+      compatibility: unknown,
+      exposure: medium,
+      operations: low,
+    };
+    expect(overallRisk(settings)).toBe("medium");
+    expect(
+      overallRisk({ ...settings, exposure: low, operations: medium }),
+    ).toBe("low");
+    const guide = {
+      accuracy: medium,
+      safety: unknown,
+      completeness: unknown,
+      clarity: low,
+    };
+    expect(overallRisk(guide)).toBe("medium");
+    expect(overallRisk({ ...guide, accuracy: low, clarity: medium })).toBe(
+      "low",
+    );
   });
   it("produces at most one grounded draft and none for OK or low risk", async () => {
     const engine = new CopilotService();

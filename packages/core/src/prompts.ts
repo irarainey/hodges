@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { ReviewBudget } from "./contracts";
 import { findingKindLabels } from "./file-findings";
-import { documentAreaLabels, type ReviewProfile, riskAreaLabels } from "./risk";
+import { type ReviewProfile, scorecards } from "./risk";
 
 function readPrompt(name: string) {
   return readFileSync(new URL(`./prompts/${name}.md`, import.meta.url), "utf8")
@@ -10,8 +10,12 @@ function readPrompt(name: string) {
 }
 
 const review = readPrompt("review");
-const riskRubric = readPrompt("risk-rubric");
-const documentRubric = readPrompt("document-rubric");
+const rubrics = {
+  code: readPrompt("risk-rubric"),
+  document: readPrompt("document-rubric"),
+  configuration: readPrompt("configuration-rubric"),
+  mixed: readPrompt("mixed-rubric"),
+} satisfies Record<ReviewProfile, string>;
 const request = readPrompt("review-request");
 const correction = readPrompt("review-correction");
 const scopes = {
@@ -29,16 +33,20 @@ export function formatReviewInstructions(
   { scope, length, summary, reasonChars }: ReviewBudget,
   profile: ReviewProfile = "code",
 ) {
-  const labels = profile === "document" ? documentAreaLabels : riskAreaLabels;
+  const areas = scorecards[profile];
   const scores = Object.fromEntries(
-    Object.keys(labels).map((key) => [
+    Object.keys(areas).map((key) => [
       key,
       scope === "file" ? 0 : { score: null, reason: "..." },
     ]),
   );
   return template
-    .replaceAll("{{riskRubric}}", () =>
-      profile === "document" ? documentRubric : riskRubric,
+    .replaceAll("{{riskRubric}}", () => rubrics[profile])
+    .replaceAll(
+      "{{weights}}",
+      Object.entries(areas)
+        .map(([key, { weight }]) => `${key} ${weight}%`)
+        .join(", "),
     )
     .replaceAll("{{scores}}", JSON.stringify(scores))
     .replaceAll("{{findingKinds}}", Object.keys(findingKindLabels).join(", "))

@@ -136,6 +136,54 @@ describe("review stream payloads", () => {
     ).resolves.toEqual(pull);
     expect(progress).toHaveBeenCalledExactlyOnceWith(fileDone(file));
   });
+  it("accepts a settings review inside a mixed PR but not a mixed scorecard as a file review", async () => {
+    const ok = { score: 0, reason: "No change to this behaviour." };
+    const config = {
+      ...file,
+      scores: {
+        validity: ok,
+        compatibility: ok,
+        exposure: {
+          score: 3,
+          reason: "The service now accepts anonymous requests.",
+        },
+        operations: ok,
+      },
+      findings: [
+        {
+          ...finding,
+          area: "exposure",
+          kind: "access",
+          comment: "The service now accepts anonymous requests.",
+        },
+      ],
+    };
+    const mixed = {
+      ...pull,
+      scores: {
+        outcome: ok,
+        alignment: ok,
+        protection: config.scores.exposure,
+        recovery: ok,
+      },
+    };
+    const progress = vi.fn();
+    const fileEvent = {
+      kind: "file-done",
+      file: { ...selection, path: "service.yaml", report: config },
+    };
+    await expect(
+      read(
+        event("progress", fileEvent) + event("done", mixed),
+        false,
+        progress,
+      ),
+    ).resolves.toEqual(mixed);
+    expect(progress).toHaveBeenCalledWith(fileEvent);
+    await expect(
+      read(event("done", { ...mixed, findings: [] }), true),
+    ).rejects.toThrow("Invalid review event");
+  });
   it("rejects a cached PR substituted for a file when reopening details", async () => {
     const client = new HttpApiClient(async () =>
       Response.json({
@@ -179,7 +227,7 @@ describe("review stream payloads", () => {
     [
       "finding on a low-scoring area",
       "done",
-      { ...file, findings: [{ ...finding, area: "complexity" }] },
+      { ...file, findings: [{ ...finding, area: "maintainability" }] },
       true,
     ],
     [
