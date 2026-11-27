@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   type CachedFileReport,
+  type CommitAuditEntry,
   defaultReviewLength,
   type PullReport,
   type ReviewedPullDetails,
@@ -31,6 +32,12 @@ interface StoredHead {
   fileGeneration: string;
   pullGeneration: string;
 }
+
+type CurrentCommit = CommitAuditEntry & {
+  revision?: string;
+  stamp?: string;
+  profile: string;
+};
 
 interface Pull extends StoredHead {
   url: string;
@@ -74,10 +81,6 @@ function retain<K, V>(map: Map<K, V>, key: K, value: V, limit: number) {
   return oldest[1];
 }
 
-function commitKind(number: number, model?: string, length?: ReviewLength) {
-  return JSON.stringify(["review-commit", number, profileKey(model, length)]);
-}
-
 function remember(entry: Entry, file: CachedFileReport, order: number) {
   const evicted = retain(entry.files, file.path, { file, order }, 128);
   if (evicted) entry.evictedOrder = Math.max(entry.evictedOrder, evicted.order);
@@ -112,18 +115,90 @@ export class ReviewCache {
       url: string;
       pull?: PullReport;
       files: Map<string, CachedFileReport>;
-      commits: Map<string, PullReport>;
+      currentCommit?: CurrentCommit;
+      audit: Map<string, CommitAuditEntry>;
     }
   >();
   private order = 0;
+  private readonly running = new Map<
+    string,
+    Map<AbortController, "pull" | "commit" | "file">
+  >();
 
   constructor(private readonly sourceStore?: CacheScope) {}
+
+  async runReview<T>(
+    url: string,
+    number: number,
+    scope: "pull" | "commit" | "file",
+    fresh: boolean,
+    signal: AbortSignal,
+    run: (signal: AbortSignal) => Promise<T>,
+  ) {
+    signal.throwIfAborted();
+    const key = JSON.stringify([url, number]);
+    const jobs =
+      this.running.get(key) ??
+      new Map<AbortController, "pull" | "commit" | "file">();
+    if (fresh) {
+      this.sourceStore?.clearReview(url, number);
+      this.entries.delete(key);
+      const audit = this.display.get(key)?.audit;
+      this.display.delete(key);
+      if (audit) this.memoryDisplay(url, number).audit = audit;
+    }
+    for (const [previous, kind] of jobs)
+      if (fresh || (scope !== "file" && kind === "commit")) previous.abort();
+    const job = new AbortController();
+    jobs.set(job, scope);
+    this.running.set(key, jobs);
+    try {
+      return await run(AbortSignal.any([signal, job.signal]));
+    } finally {
+      jobs.delete(job);
+      if (!jobs.size) this.running.delete(key);
+    }
+  }
+
+  reviewedTip(
+    url: string,
+    number: number,
+    stamp: string | undefined,
+    model?: string,
+    length?: ReviewLength,
+  ) {
+    const pull = this.load(url, number);
+    if (!stamp || !pull || pull.stamp !== stamp) return;
+    const profile = profileKey(model, length);
+    const entry = pull.profiles.get(profile);
+    const saved = entry?.pull ?? this.savedPull(pull, number, profile);
+    if (!saved || saved.stamp !== stamp) return;
+    return {
+      revision: pull.revision.id,
+      report: saved.report,
+      matchingFile: (path: string, fingerprint: string) => {
+        const file =
+          entry?.files.get(path)?.file ??
+          this.sourceStore?.get<CachedFileReport>(
+            url,
+            JSON.stringify([
+              "review-files",
+              number,
+              profile,
+              pull.fileGeneration,
+            ]),
+            path,
+          );
+        return file?.fingerprint === fingerprint ? file : undefined;
+      },
+    };
+  }
 
   private memoryDisplay(url: string, number: number) {
     const key = JSON.stringify([url, number]);
     let item = this.display.get(key);
     if (!item) {
-      item = { url, files: new Map(), commits: new Map() };
+      item = { url, files: new Map(), audit: new Map() };
       retain(this.display, key, item, 24);
     }
     return item;
@@ -184,9 +259,7 @@ export class ReviewCache {
     const memory = this.display.get(JSON.stringify([url, number]));
     if (
       memory?.files.size ||
-      memory?.commits.size ||
-      this.sourceStore?.latest(url, [`["review-history",${number},`]).length ||
-      this.sourceStore?.latest(url, [`["review-commit",${number},`]).length
+      this.sourceStore?.latest(url, [`["review-history",${number},`]).length
     )
       return "partial" as const;
   }
@@ -383,43 +456,48 @@ export class ReviewCache {
       details,
     );
     const { queueStamp: _stamp, ...result } = details;
-    const kind = commitKind(number, model, length);
-    const commits = details.commits.items.flatMap(({ id }) => {
-      const item = this.sourceStore?.get<{ id: string; report: PullReport }>(
-        url,
-        kind,
-        id,
-      );
-      return item ? [item] : [];
-    });
+    const head = this.currentCommit(url, number);
+    const commit =
+      head &&
+      head.profile === profileKey(model, length) &&
+      details.revision &&
+      head.revision === details.revision &&
+      head.id === details.headCommit &&
+      head.stamp === details.queueStamp
+        ? { id: head.id, report: head.report }
+        : undefined;
     const files = new Map(
       slot?.storedFiles()?.map((file) => [file.path, file]),
     );
     for (const { file } of slot?.entry.files.values() ?? [])
       files.set(file.path, file);
     const pull = slot?.entry.pull?.report;
-    if (!pull && !files.size && !commits.length) return result;
+    if (!pull && !files.size && !commit) return result;
     return {
       ...result,
       cached: {
         pull,
         files: [...files.values()],
-        ...(commits.length && { commits }),
+        ...(commit && { commits: [commit] }),
       },
     };
   }
 
-  cachedCommitIds(
-    url: string,
-    number: number,
-    ids: string[],
-    model?: string,
-    length?: ReviewLength,
-  ) {
-    const saved = new Set(
-      this.sourceStore?.keys(url, commitKind(number, model, length)),
+  private currentCommit(url: string, number: number) {
+    return (
+      this.sourceStore?.get<CurrentCommit>(
+        url,
+        "review-current-commit",
+        String(number),
+      ) ?? this.display.get(JSON.stringify([url, number]))?.currentCommit
     );
-    return ids.filter((id) => saved.has(id));
+  }
+
+  clearCurrentCommit(url: string, number: number, id?: string) {
+    if (id && this.currentCommit(url, number)?.id !== id) return;
+    this.sourceStore?.delete(url, "review-current-commit", String(number));
+    const memory = this.display.get(JSON.stringify([url, number]));
+    if (memory) delete memory.currentCommit;
   }
 
   // Display fallbacks are deliberately separate from beginPull / reuseFile.
@@ -436,16 +514,14 @@ export class ReviewCache {
     const files = new Map(
       result.cached?.files.map((file) => [file.path, file]),
     );
-    const commits = new Map(
-      result.cached?.commits?.map((commit) => [commit.id, commit]),
-    );
     const paths = new Set(
       details.files.items
         .filter((file) => !excludedFileCategory(file.path))
         .map((file) => file.path),
     );
     for (const path of files.keys()) if (!paths.has(path)) files.delete(path);
-    const ids = new Set(details.commits.items.map((commit) => commit.id));
+    const ids = new Set(details.commits.items.map(({ id }) => id));
+    if (details.headCommit) ids.add(details.headCommit);
     if (files.size < paths.size) {
       const previous =
         this.sourceStore?.latest<CachedFileReport>(
@@ -462,27 +538,26 @@ export class ReviewCache {
             report: { ...file.report, previous: true },
           });
     }
-    if (commits.size < ids.size) {
-      const previous =
-        this.sourceStore?.latest<{ id: string; report: PullReport }>(
-          url,
-          [`["review-commit",${number},`],
-          "id",
-        ) ??
-        Array.from(memory?.commits ?? [], ([id, report]) => ({ id, report }));
-      for (const { id, report } of previous)
-        if (ids.has(id) && !commits.has(id))
-          commits.set(id, { id, report: { ...report, previous: true } });
-    }
+    // Old installations saved a single report per SHA/profile. Those reports
+    // remain readable, but can never become the current head assessment.
+    const history = (
+      this.sourceStore
+        ?.history<CommitAuditEntry>(url, `["review-commit",${number},`)
+        .map(({ value, written }) => ({
+          ...value,
+          reviewedAt: value.reviewedAt ?? written,
+        })) ?? Array.from(memory?.audit.values() ?? []).reverse()
+    ).filter(({ id }) => ids.has(id));
     const last = !result.cached?.pull && this.lastPull(url, number);
     const pull =
       result.cached?.pull ??
       (last ? { ...last, previous: true as const } : undefined);
-    if (pull || files.size || commits.size)
+    if (pull || files.size || result.cached?.commits?.length || history.length)
       result.cached = {
         pull,
         files: [...files.values()],
-        ...(commits.size && { commits: [...commits.values()] }),
+        ...(result.cached?.commits && { commits: result.cached.commits }),
+        ...(history.length && { commitHistory: history }),
       };
     else delete result.cached;
     return result;
@@ -493,15 +568,36 @@ export class ReviewCache {
     number: number,
     id: string,
     report: PullReport,
+    revision: string | undefined,
+    stamp: string | undefined,
     model?: string,
     length?: ReviewLength,
   ) {
-    if (!this.sourceStore)
-      retain(this.memoryDisplay(url, number).commits, id, report, 256);
-    this.sourceStore?.set(url, commitKind(number, model, length), id, {
-      id,
-      report,
-    });
+    const item = { id, report, reviewedAt: Date.now() };
+    const key = randomUUID();
+    const current = {
+      ...item,
+      revision,
+      stamp,
+      profile: profileKey(model, length),
+    };
+    const store = this.sourceStore;
+    if (store)
+      store.transaction(() => {
+        store.set(
+          url,
+          JSON.stringify(["review-commit", number, "audit"]),
+          key,
+          item,
+        );
+        store.set(url, "review-current-commit", String(number), current);
+      });
+    else {
+      const memory = this.memoryDisplay(url, number);
+      retain(memory.audit, key, item, 256);
+      memory.currentCommit = current;
+    }
+    return item.reviewedAt;
   }
 
   beginPull(

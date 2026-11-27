@@ -112,9 +112,9 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
           <p v-if="preferences.error" class="notice" role="alert">{{ preferences.error }}</p>
           <label class="choice">
             <input v-model="draftCommits" type="checkbox" aria-describedby="commit-preference-help">
-            Review commits after a PR review
+            Review the head commit after a PR review
           </label>
-          <p id="commit-preference-help" class="muted">Review the changed files first, then the PR as a whole, then its commits. This also applies when you start a PR review manually.</p>
+          <p id="commit-preference-help" class="muted">Review only the current head commit after the overall PR review. Earlier commit ratings stay in the audit history.</p>
           <label for="review-length">Review length</label>
           <select id="review-length" v-model="draftLength" class="select-control" aria-describedby="review-length-help">
             <option v-for="length in reviewLengths" :key="length" :value="length">{{ length[0].toUpperCase() + length.slice(1) }}</option>

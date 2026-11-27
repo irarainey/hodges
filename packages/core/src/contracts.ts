@@ -165,6 +165,7 @@ export type ReviewProgress = { revision?: string } & (
 );
 
 export interface ReviewOptions {
+  fresh?: boolean;
   concurrency?: number;
   snapshot?: string;
 }
@@ -172,18 +173,25 @@ export interface ReviewOptions {
 export type ReviewSelection = FileSelection | { commit: string; path?: never };
 
 export interface PullReviewResult extends PullReport {
-  commitIds?: string[];
-  cachedCommitIds?: string[];
+  headCommit?: string;
+  reviewedAt?: number;
   fileReviews?: CachedFileReport[];
   revision?: string;
 }
 export type ReviewResult = FileReport | PullReviewResult;
+
+export interface CommitAuditEntry {
+  id: string;
+  report: PullReport;
+  reviewedAt?: number;
+}
 
 export interface ReviewedPullDetails extends PullDetails {
   snapshot?: string;
   cached?: {
     pull?: PullReport;
     files: CachedFileReport[];
+    commitHistory?: CommitAuditEntry[];
     commits?: (
       | { id: string; report: PullReport; error?: never }
       | { id: string; error: string; report?: never }

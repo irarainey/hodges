@@ -23,7 +23,7 @@ import {
 } from "./risk";
 
 export function reviewMetadata(details: PullDetails) {
-  let partial = details.commits.truncated || details.commits.items.length > 20;
+  let partial = false;
   function clip(text: string, limit: number) {
     if (text.length <= limit) return text;
     partial = true;
@@ -32,9 +32,6 @@ export function reviewMetadata(details: PullDetails) {
   return {
     title: clip(details.title, 256),
     description: clip(details.description, 3200),
-    commits: details.commits.items
-      .slice(0, 20)
-      .map((row) => clip(row.message, 240)),
     partial,
   };
 }
@@ -51,11 +48,14 @@ export class UnsupportedAggregateRating extends ReviewFormatError {
   constructor(
     ceiling: RiskScore | null,
     readonly model?: string,
+    tip = false,
   ) {
     super(
-      ceiling === null
-        ? "There are no rated files in this scope. Use null in every area and explain the evidence gap."
-        : `The combined score exceeds the strongest individual file rating (${riskLevelFor(ceiling)}). Reassess the consequences against this scope's file evidence. Revise unsupported claims in the summary and reasons, not just the numbers.`,
+      tip && ceiling !== null
+        ? `This is the reviewed PR tip. Reconcile the commit's parent-relative changes with the supplied ${riskLevelFor(ceiling)} final PR assessment. Correct unsupported claims and scores; use null where the evidence cannot be reconciled.`
+        : ceiling === null
+          ? "There are no rated files in this scope. Use null in every area and explain the evidence gap."
+          : `The combined score exceeds the strongest individual file rating (${riskLevelFor(ceiling)}). Reassess the consequences against this scope's file evidence. Revise unsupported claims in the summary and reasons, not just the numbers.`,
     );
   }
 }
@@ -63,8 +63,11 @@ export class UnsupportedAggregateRating extends ReviewFormatError {
 export function supportedAggregate(
   report: PullReport,
   ceiling: RiskScore | null,
+  tipScore?: RiskScore,
 ) {
   const score = overallRiskScore(report.scores);
+  if (score !== null && tipScore !== undefined && score > tipScore)
+    throw new UnsupportedAggregateRating(tipScore, report.model, true);
   if (score !== null && (ceiling === null || score > ceiling))
     throw new UnsupportedAggregateRating(ceiling, report.model);
   return { ...report, level: riskLevelFor(score) };

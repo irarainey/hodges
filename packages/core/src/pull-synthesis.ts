@@ -42,11 +42,11 @@ type DigestFinding = FileSummary & {
 export interface PullEvidence {
   title: string;
   description: string;
-  commits: string[];
   partial: boolean;
   scope: "whole PR" | "commit";
   reviewedChangedLines: number;
   highestFileScore: RiskScore | null;
+  reviewedTip?: { score: RiskScore; summary: string };
   profile: ReviewProfile;
   changes: (ChangeEvidence | DigestFinding)[];
   coverage: Coverage;
@@ -141,18 +141,13 @@ function digestRow(change: ChangeEvidence): DigestFinding {
 function digest(evidence: PullEvidence, changes: ChangeEvidence[]) {
   evidence.changes = [];
   evidence.partial = true;
-  const { title, description, commits } = evidence;
+  const { title, description } = evidence;
   // Leave room for findings even if nearly every metadata character expands
   // to a six-byte JSON escape.
-  if (jsonBytes([title, description, commits]) > 8_000) {
+  if (jsonBytes([title, description]) > 8_000) {
     evidence.title = excerpt(title, 128);
     evidence.description = excerpt(description, 720);
-    evidence.commits = commits.map((message) => excerpt(message, 64));
-    if (
-      title !== evidence.title ||
-      description !== evidence.description ||
-      commits.some((message, i) => message !== evidence.commits[i])
-    )
+    if (title !== evidence.title || description !== evidence.description)
       evidence.coverage.metadataPartial = true;
   }
   const counts: NonNullable<Coverage["digest"]> = {
@@ -238,6 +233,7 @@ function pullEvidence(
   scope: PullEvidence["scope"],
   excludedFiles: number,
   highestFileScore: RiskScore | null,
+  reviewedTip?: PullEvidence["reviewedTip"],
 ) {
   const metadata = reviewMetadata(details);
   const failed = changes.filter((change) => "reviewFailed" in change).length;
@@ -258,6 +254,7 @@ function pullEvidence(
   const evidence: PullEvidence = {
     ...metadata,
     highestFileScore,
+    ...(reviewedTip && { reviewedTip }),
     reviewedChangedLines: changes.reduce(
       (total, change) =>
         total + ("patch" in change ? changedDiffLines(change.patch).length : 0),
@@ -333,7 +330,7 @@ function fileBasedFallback(
       scores: Object.fromEntries(
         Object.keys(scorecards[profile]).map((key) => [key, unknown]),
       ) as RiskScores,
-      summary: `There is not enough file evidence to rate this ${subject}.\n\nThe description and commit messages alone do not establish the consequences of the change.`,
+      summary: `There is not enough file evidence to rate this ${subject}.\n\nThe description alone does not establish the consequences of the change.`,
     };
   }
   let scores = best.review.scores;
@@ -373,6 +370,7 @@ export async function synthesisePull(
   signal: AbortSignal,
   scope: PullEvidence["scope"] = "whole PR",
   excludedFiles = 0,
+  tipReport?: PullReport,
 ): Promise<PullReport> {
   signal.throwIfAborted();
   if (excludedFiles && !changes.length) {
@@ -403,23 +401,47 @@ export async function synthesisePull(
   // Take the ceiling from the complete set, not the sampled digest.
   const best = strongestFile(changes);
   const ceiling = best?.score ?? null;
+  const tipScore = tipReport && overallRiskScore(tipReport.scores);
+  const reviewedTip =
+    tipReport && tipScore != null
+      ? { score: tipScore, summary: excerpt(tipReport.summary, 600) }
+      : undefined;
   const evidence = pullEvidence(
     details,
     changes,
     scope,
     excludedFiles,
     ceiling,
+    reviewedTip,
   );
   try {
     const report = await assess(evidence);
     signal.throwIfAborted();
     return {
-      ...supportedAggregate(report, ceiling),
+      ...supportedAggregate(report, ceiling, reviewedTip?.score),
       coverage: evidence.coverage,
     };
   } catch (error) {
     signal.throwIfAborted();
     if (!(error instanceof UnsupportedAggregateRating)) throw error;
+    if (reviewedTip && best && best.score > reviewedTip.score) {
+      return {
+        level: "unrated",
+        scores: Object.fromEntries(
+          Object.keys(scorecards[evidence.profile]).map((key) => [
+            key,
+            {
+              score: null,
+              reason:
+                "The commit assessment could not be reconciled with the reviewed PR tip.",
+            },
+          ]),
+        ) as RiskScores,
+        summary: `The commit-only assessment could not be reconciled with the ${riskLevelFor(reviewedTip.score)} rating of the reviewed PR tip. No separate commit rating is assigned.\n\nThe PR review reports: ${reviewedTip.summary.replace(/\s+/gu, " ")}`,
+        ...(error.model && { model: error.model }),
+        coverage: evidence.coverage,
+      };
+    }
     return {
       ...fileBasedFallback(evidence, best),
       ...(error.model && { model: error.model }),

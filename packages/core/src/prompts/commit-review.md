@@ -6,5 +6,7 @@ Use the available patches and file assessments together. When coverage.digest is
 
 highestFileScore is the highest overall file rating for this commit's own parent-relative changes, on the same 0–4 scale. It is a ceiling on the combined rating, not a target for each area. Preserve serious file findings unless this commit's evidence resolves them. Do not turn an unconfirmed interaction into a more severe failure. If highestFileScore is null, no file supports a rating: leave every area unscored.
 
+When reviewedTip is present, this commit is also the tip of a reviewed PR. Use its verified final-state assessment to distinguish unresolved consequences from ones the resulting PR does not have. Keep the explanation about the commit's own patch. Its rating must not exceed either reviewedTip.score or highestFileScore; do not carry over an issue merely because an earlier commit had it.
+
 Return only JSON:
 {"summary":"First paragraph.\n\nSecond paragraph.","scores":{{scores}}}

@@ -73,19 +73,25 @@ export async function openReviewedPull(
   );
   const commits = restored.cached?.commits;
   const repo = parseRepository(grant.url);
-  if (restored.cached && commits?.length && repo.provider === "github") {
+  const ids = new Set(
+    [...(commits ?? []), ...(restored.cached?.commitHistory ?? [])].map(
+      ({ id }) => id,
+    ),
+  );
+  const [witness] = ids;
+  if (restored.cached && witness && repo.provider === "github") {
     // A live PR read establishes Pull requests permission, not Contents permission,
     // which was needed to read the parent-relative diffs behind these reports.
     const { get } = repositoryReader(grant, credentials, signal);
     try {
       const { data } = await get(
-        new URL(`${repo.endpoint}/git/commits/${commits[0].id}`),
+        new URL(`${repo.endpoint}/git/commits/${witness}`),
       );
       if (
         !data ||
         typeof data !== "object" ||
         !("sha" in data) ||
-        data.sha !== commits[0].id
+        data.sha !== witness
       )
         throw new RepositoryError(
           "GitHub did not confirm access to the reviewed commit.",
@@ -96,7 +102,8 @@ export async function openReviewedPull(
         (error.status !== 403 && error.status !== 404)
       )
         throw error;
-      restored.cached.commits = commits.map(({ id }) => ({
+      delete restored.cached.commitHistory;
+      restored.cached.commits = [...ids].map((id) => ({
         id,
         error:
           "Cannot restore this commit review. Check Contents: Read-only access on GitHub.",
@@ -130,7 +137,7 @@ export function summariseSelection(
   )
     throw new RepositoryError("Select a single commit from the pull request.");
   const sha = commit;
-  async function run(engine: PullAssessments) {
+  async function run(engine: PullAssessments, signal: AbortSignal) {
     const slots = execution.slots ?? new SessionReviewSlots();
     if (execution.concurrency !== undefined)
       slots.setLimit(execution.concurrency);
@@ -154,24 +161,24 @@ export function summariseSelection(
         : undefined;
       // An explicit review can start its private CLI while the host rechecks a
       // recent ticket. Never queue a warmup or open a model session for it.
-      const [{ details, ctx, entries: listed, resolveEntry }] =
-        await Promise.all([
-          sha
-            ? readCommitSnapshot(grant, credentials, number, sha, signal)
-            : readPullSnapshot(
-                grant,
-                credentials,
-                number,
-                signal,
-                reviewPatchChars,
-                prepared,
-              ),
-          engine.prepareRuntime &&
-          prepared?.entries.some(({ file }) => !excludedFileCategory(file.path))
-            ? slots.runIfAvailable(signal, engine.prepareRuntime)
-            : undefined,
-        ]);
+      const [read] = await Promise.all([
+        sha
+          ? readCommitSnapshot(grant, credentials, number, sha, signal)
+          : readPullSnapshot(
+              grant,
+              credentials,
+              number,
+              signal,
+              reviewPatchChars,
+              prepared,
+            ),
+        engine.prepareRuntime &&
+        prepared?.entries.some(({ file }) => !excludedFileCategory(file.path))
+          ? slots.runIfAvailable(signal, engine.prepareRuntime)
+          : undefined,
+      ]);
       signal.throwIfAborted();
+      const { details, ctx, entries: listed, resolveEntry } = read;
       const entries = listed.filter(
         ({ file }) => !excludedFileCategory(file.path),
       );
@@ -179,6 +186,21 @@ export function summariseSelection(
       const snapshot = sha
         ? undefined
         : cache?.beginPull(grant.url, number, details, model, length);
+      const reviewed =
+        sha &&
+        cache?.reviewedTip(
+          grant.url,
+          number,
+          queueStamp(ctx.pr, ctx.github),
+          model,
+          length,
+        );
+      const tip =
+        reviewed &&
+        "prRevision" in read &&
+        read.prRevision === reviewed.revision
+          ? reviewed
+          : undefined;
       const changes: ChangeEvidence[] = [];
       const fileResults: (CachedFileReport | undefined)[] = [];
       let next = 0;
@@ -201,7 +223,9 @@ export function summariseSelection(
           await progress({ kind: "file-unavailable", path: change.path });
           return;
         }
-        let file = snapshot?.reuseFile(change.path, change.fingerprint);
+        let file =
+          snapshot?.reuseFile(change.path, change.fingerprint) ??
+          tip?.matchingFile(change.path, change.fingerprint);
         if (!file) {
           const report = await slots.run(signal, async () => {
             await progress({ kind: "file-start", path: change.path });
@@ -298,6 +322,7 @@ export function summariseSelection(
         signal,
         sha ? "commit" : "whole PR",
         listed.length - entries.length,
+        tip?.report,
       );
       signal.throwIfAborted();
       if (details.queueStamp) {
@@ -314,20 +339,28 @@ export function summariseSelection(
           );
       }
       signal.throwIfAborted();
-      if (sha) cache?.saveCommit(grant.url, number, sha, report, model, length);
+      if ("verifyHead" in read) await read.verifyHead();
+      signal.throwIfAborted();
+      const reviewedAt =
+        sha && "prRevision" in read
+          ? cache?.saveCommit(
+              grant.url,
+              number,
+              sha,
+              report,
+              read.prRevision,
+              queueStamp(ctx.pr, ctx.github),
+              model,
+              length,
+            )
+          : undefined;
       snapshot?.savePull(report);
-      const commitIds = details.commits.items.map(({ id }) => id);
-      const cachedCommitIds =
-        !sha &&
-        commitIds.length &&
-        cache?.cachedCommitIds(grant.url, number, commitIds, model, length);
       // Streaming callers already received every file report.
       return {
         ...report,
         revision: details.revision,
-        ...(!sha && commitIds.length > 0 && { commitIds }),
-        ...(cachedCommitIds &&
-          cachedCommitIds.length > 0 && { cachedCommitIds }),
+        ...(!sha && details.headCommit && { headCommit: details.headCommit }),
+        ...(reviewedAt && { reviewedAt }),
         ...(!sha &&
           !execution.progress && {
             fileReviews: fileResults.filter(
@@ -375,11 +408,28 @@ export function summariseSelection(
     firstFileReady();
     return report;
   }
-  return measureReview(
-    () =>
-      selection === undefined && service.withPullReview
-        ? service.withPullReview(credentials, signal, run)
-        : run(service),
-    execution.metrics,
-  );
+  const fresh = execution.fresh === true && !sha && selection === undefined;
+  const execute = (signal: AbortSignal) => {
+    if (!fresh && selection === undefined)
+      cache?.clearCurrentCommit(grant.url, number, sha);
+    return measureReview(
+      () =>
+        selection === undefined && service.withPullReview
+          ? service.withPullReview(credentials, signal, (engine) =>
+              run(engine, signal),
+            )
+          : run(service, signal),
+      execution.metrics,
+    );
+  };
+  return cache
+    ? cache.runReview(
+        grant.url,
+        number,
+        sha ? "commit" : selection === undefined ? "pull" : "file",
+        fresh,
+        signal,
+        execute,
+      )
+    : execute(signal);
 }

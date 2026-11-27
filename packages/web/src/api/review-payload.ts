@@ -44,8 +44,8 @@ function fileReport(value: unknown): value is FileReport {
     !(
       "coverage" in value ||
       "revision" in value ||
-      "commitIds" in value ||
-      "cachedCommitIds" in value ||
+      "headCommit" in value ||
+      "reviewedAt" in value ||
       "fileReviews" in value
     ) &&
     Array.isArray(findings) &&
@@ -105,12 +105,10 @@ export function isReviewResult(
     !("findings" in value) &&
     (value.coverage === undefined || coverage(value.coverage)) &&
     (value.revision === undefined || typeof value.revision === "string") &&
-    (value.commitIds === undefined ||
-      (Array.isArray(value.commitIds) &&
-        value.commitIds.every((id) => typeof id === "string"))) &&
-    (value.cachedCommitIds === undefined ||
-      (Array.isArray(value.cachedCommitIds) &&
-        value.cachedCommitIds.every((id) => typeof id === "string"))) &&
+    (value.headCommit === undefined ||
+      (typeof value.headCommit === "string" &&
+        /^[a-f0-9]{40}$/i.test(value.headCommit))) &&
+    (value.reviewedAt === undefined || count(value.reviewedAt)) &&
     (value.fileReviews === undefined ||
       (Array.isArray(value.fileReviews) && value.fileReviews.every(cachedFile)))
   );
@@ -124,6 +122,16 @@ export function checkCachedReviews(cached: unknown) {
       (cached.pull === undefined || isReviewResult(cached.pull, "pull")) &&
       Array.isArray(cached.files) &&
       cached.files.every(cachedFile) &&
+      (cached.commitHistory === undefined ||
+        (Array.isArray(cached.commitHistory) &&
+          cached.commitHistory.every(
+            (item) =>
+              record(item) &&
+              typeof item.id === "string" &&
+              /^[a-f0-9]{40}$/i.test(item.id) &&
+              (item.reviewedAt === undefined || count(item.reviewedAt)) &&
+              isReviewResult(item.report, "pull"),
+          ))) &&
       (cached.commits === undefined ||
         (Array.isArray(cached.commits) &&
           cached.commits.every(

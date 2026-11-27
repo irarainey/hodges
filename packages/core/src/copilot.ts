@@ -117,6 +117,7 @@ export class CopilotService implements AnalysisEngine {
         supportedAggregate(
           { ...parsePullReport(content, budget, evidence.profile), model },
           evidence.highestFileScore,
+          evidence.reviewedTip?.score,
         ),
     );
   }

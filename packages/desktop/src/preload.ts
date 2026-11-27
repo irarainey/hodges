@@ -124,6 +124,7 @@ const bridge: DesktopBridge = {
           length,
           concurrency: options?.concurrency,
           snapshot: options?.snapshot,
+          ...(options?.fresh && { fresh: true }),
           ...(onProgress && { stream: true }),
         });
       } finally {

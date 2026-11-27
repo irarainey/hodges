@@ -1,9 +1,11 @@
 import type {
   ApiClient,
+  CommitAuditEntry,
   PullReport,
+  ReviewedPullDetails,
   ReviewLength,
 } from "@workspace/core/contracts";
-import { computed, shallowReactive, shallowRef } from "vue";
+import { shallowRef } from "vue";
 import { queueSummary } from "../api/summary-queue";
 
 interface CommitReviewState {
@@ -21,33 +23,38 @@ export function createCommitReviews(
   concurrency: () => number,
   generated: (report: PullReport) => void,
 ) {
-  const states = shallowReactive(new Map<string, CommitReviewState>());
-  const listed = shallowRef<readonly string[]>([]);
-  const persisted = shallowRef(new Set<string>());
-  const count = computed(() => {
-    let active = false;
-    let checked = 0;
-    for (const id of listed.value) {
-      const state = states.get(id);
-      if (state?.phase) active = true;
-      else if (state?.report || state?.error || persisted.value.has(id))
-        checked++;
-    }
-    return active ? { checked, total: listed.value.length } : undefined;
-  });
-  const jobs = new Map<string, AbortController>();
-  const automatic = shallowReactive(new Set<string>());
-  async function review(commit: string, auto = false) {
-    if (jobs.has(commit)) return;
-    const request = new AbortController();
-    const { signal } = request;
-    jobs.set(commit, request);
-    if (auto) automatic.add(commit);
-    const report = states.get(commit)?.report;
-    states.set(commit, { report, phase: "queued" });
+  const head = shallowRef<string>();
+  const current = shallowRef<CommitReviewState>({});
+  const history = shallowRef<CommitAuditEntry[]>([]);
+  const errors = shallowRef(new Map<string, string>());
+  let request: AbortController | undefined;
+  let automatic = false;
+
+  function cancel() {
+    request?.abort();
+    request = undefined;
+    automatic = false;
+    if (current.value.phase) current.value = {};
+  }
+  function reset() {
+    cancel();
+    current.value = {};
+  }
+  function setHead(id?: string) {
+    if (head.value !== id) reset();
+    head.value = id;
+  }
+  async function review(auto = false) {
+    const commit = head.value;
+    if (!commit || request) return;
+    const job = new AbortController();
+    request = job;
+    automatic = auto;
+    const { signal } = job;
+    current.value = { phase: "queued" };
     try {
       const result = await queueSummary(signal, () => {
-        states.set(commit, { report, phase: "running" });
+        current.value = { phase: "running" };
         return api.summarisePull(
           repository,
           number,
@@ -61,67 +68,67 @@ export function createCommitReviews(
       signal.throwIfAborted();
       if (result.findings || result.revision !== commit)
         throw new Error("The review did not match the selected commit.");
-      states.set(commit, { report: result });
-      generated(result);
+      const { revision: _, reviewedAt, ...report } = result;
+      current.value = { report };
+      history.value = [{ id: commit, report, reviewedAt }, ...history.value];
+      generated(report);
     } catch (error) {
       if (!signal.aborted)
-        states.set(commit, {
-          report,
+        current.value = {
           error:
             error instanceof Error
               ? error.message
               : "Could not review this commit.",
-        });
+        };
     } finally {
-      if (jobs.get(commit) === request) {
-        jobs.delete(commit);
-        automatic.delete(commit);
+      if (request === job) {
+        request = undefined;
+        automatic = false;
       }
     }
   }
-  function cancel(commit: string) {
-    jobs.get(commit)?.abort();
-    jobs.delete(commit);
-    automatic.delete(commit);
-    const report = states.get(commit)?.report;
-    if (report) states.set(commit, { report });
-    else states.delete(commit);
-  }
-  function dispose() {
-    for (const commit of jobs.keys()) cancel(commit);
-  }
-  function reviewMissing(saved?: readonly string[]) {
-    persisted.value = new Set(saved);
-    for (const commit of listed.value) {
-      const state = states.get(commit);
-      // On reopen show saved reports. A newly completed PR review can also
-      // replace display-only commit reports for the chosen review settings.
-      if (
-        (!state ||
-          (saved && state.report?.previous && !state.phase && !state.error)) &&
-        !persisted.value.has(commit)
-      )
-        void review(commit, true);
-    }
-  }
-  function cancelAutomatic() {
-    for (const commit of automatic) cancel(commit);
-  }
   return {
-    states,
-    setListed(ids: readonly string[]) {
-      listed.value = ids;
-    },
-    get count() {
-      return count.value;
-    },
+    setHead,
+    reset,
     review,
     cancel,
-    dispose,
-    reviewMissing,
-    cancelAutomatic,
+    get head() {
+      return head.value;
+    },
+    get current() {
+      return current.value;
+    },
+    get history() {
+      return history.value;
+    },
+    get errors() {
+      return errors.value;
+    },
+    get count() {
+      return current.value.phase ? { checked: 0, total: 1 } : undefined;
+    },
     get remaining() {
-      return automatic.size;
+      return current.value.phase && automatic ? 1 : 0;
+    },
+    restore(cached: ReviewedPullDetails["cached"], restoreCurrent: boolean) {
+      history.value = cached?.commitHistory ?? [];
+      errors.value = new Map(
+        cached?.commits?.flatMap(({ id, error }) =>
+          error ? [[id, error] as const] : [],
+        ),
+      );
+      const saved = cached?.commits?.find(({ id }) => id === head.value);
+      if (saved?.error) {
+        cancel();
+        current.value = { error: saved.error };
+      } else if (restoreCurrent && !request)
+        current.value = { report: saved?.report };
+    },
+    reviewMissing() {
+      if (!current.value.report && !current.value.error) void review(true);
+    },
+    cancelAutomatic() {
+      if (automatic) cancel();
     },
   };
 }

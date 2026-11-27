@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ChevronRight, GitCommitHorizontal } from "@lucide/vue";
+import type { CommitAuditEntry } from "@workspace/core/contracts";
 import type { PullDetails } from "@workspace/core/pull-details";
 import { computed } from "vue";
 import type { createCommitReviews } from "../review/commit-reviews";
@@ -11,34 +12,59 @@ import RiskPill from "./RiskPill.vue";
 const props = defineProps<{
   commits: PullDetails["commits"]["items"];
   reviews: ReturnType<typeof createCommitReviews>;
+  reviewingPr: boolean;
 }>();
 const selected = defineModel<string>("selected");
-const rows = computed(() => props.commits.map(({ id, message }) => ({
-  id, message,
-  subject: message.trimStart().split(/\r?\n/, 1)[0] || "No commit message",
-  review: props.reviews.states.get(id),
-})));
+const rows = computed(() => {
+  const history = new Map<string, CommitAuditEntry[]>();
+  for (const entry of props.reviews.history) {
+    const list = history.get(entry.id) ?? [];
+    list.push(entry);
+    history.set(entry.id, list);
+  }
+  const head = props.reviews.head;
+  const listed = head && !props.commits.some(c => c.id === head)
+    ? [{ id: head, message: "" }, ...props.commits] : props.commits;
+  return listed.map(({ id, message }) => ({
+    id, message, head: id === head,
+    subject: message.trimStart().split(/\r?\n/, 1)[0] || "No commit message",
+    review: id === head ? props.reviews.current : undefined,
+    history: history.get(id),
+    error: props.reviews.errors.get(id),
+  }));
+});
 </script>
 
 <template>
   <ul class="change-list" aria-label="Commits">
-    <li v-for="{ id, subject, message, review } in rows" :key="id">
+    <li v-for="{ id, subject, message, review, head, history, error } in rows" :key="id">
       <button type="button" class="change-toggle" :aria-expanded="selected === id"
         @click="selected = selected === id ? undefined : id">
         <ChevronRight class="disclosure-chevron" aria-hidden="true" />
         <GitCommitHorizontal aria-hidden="true" />
         <code class="commit-sha" :title="id">{{ id.slice(0, 8) }}</code>
         <span class="flex-1 truncate text-sm">{{ subject }}</span>
+        <small v-if="head" class="muted">Current head</small>
         <ReviewProgress v-if="review?.phase" :queued="review.phase === 'queued'" />
         <small v-else-if="review?.error" class="muted">Review failed</small>
-        <RiskPill v-if="review?.report" :level="review.report.level" :qualifier="review.report.previous ? 'Previous review' : undefined" />
-        <small v-else-if="!review?.phase && !review?.error" class="muted">Not reviewed</small>
+        <RiskPill v-if="review?.report" :level="review.report.level" />
+        <RiskPill v-else-if="!head && history?.length" :level="history[0].report.level" qualifier="Historical review" />
+        <small v-else-if="head && !review?.phase && !review?.error" class="muted">Not reviewed</small>
       </button>
       <section v-if="selected === id" class="grid min-w-0 gap-2 p-3 wrap-anywhere"
         :aria-label="`Details for commit ${id.slice(0, 8)}`">
-        <ReportCard commit :report="review?.report" :busy="!!review?.phase"
+        <ReportCard v-if="head" commit :read-only="reviewingPr" :report="review?.report" :busy="!!review?.phase"
           :waiting="review?.phase === 'queued'" :error="review?.error"
-          @summarise="reviews.review(id)" @cancel="reviews.cancel(id)" />
+          @summarise="reviews.review()" @cancel="reviews.cancel()" />
+        <p v-else-if="error" role="alert" class="notice">{{ error }}</p>
+        <details v-if="history?.length">
+          <summary>Review history ({{ history.length }})</summary>
+          <p class="muted">For audit only. These reviews do not affect the current rating.</p>
+          <div v-for="(entry, index) in history" :key="index" class="mt-2">
+            <small v-if="entry.reviewedAt">{{ new Date(entry.reviewedAt).toLocaleString() }}</small>
+            <ReportCard commit read-only :report="entry.report" />
+          </div>
+        </details>
         <MarkdownText v-if="message.trim()" :text="message" />
       </section>
     </li>

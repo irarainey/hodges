@@ -230,7 +230,6 @@ try {
               {
                 title: "Rename the guide",
                 description: "Move the review guide.",
-                commits: ["Rename the guide"],
                 changes: [
                   {
                     path: "review-guide.md",

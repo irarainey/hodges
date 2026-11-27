@@ -221,6 +221,11 @@ export function createFileReviews(
     review,
     cancel,
     markPrevious,
+    reset() {
+      for (const path of jobs.keys()) cancel(path);
+      completed.clear();
+      states.clear();
+    },
     dispose,
   };
 }

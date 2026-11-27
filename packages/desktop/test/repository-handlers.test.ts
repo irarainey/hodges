@@ -47,7 +47,7 @@ it("restores desktop reviews across restarts and identifies previous results aft
           ? Response.json({ sha })
           : new Response(null, { status: 403 });
       if (pathname.endsWith(`/commits/${sha}`))
-        return Response.json({ sha, files });
+        return Response.json({ sha, commit: { message: "Rename" }, files });
       if (pathname.endsWith("/files")) return Response.json(files);
       if (pathname.endsWith("/pulls/1"))
         return Response.json({
@@ -125,6 +125,7 @@ it("restores desktop reviews across restarts and identifies previous results aft
     },
   });
   expect(limited).not.toHaveProperty("cached.commits.0.report");
+  expect(limited).not.toHaveProperty("cached.commitHistory");
   const olderProfile = await reopened(channels.getPullDetails, {
     ...pr,
     model: "new-model",
@@ -140,8 +141,7 @@ it("restores desktop reviews across restarts and identifies previous results aft
   await expect(
     reopened(channels.summarisePull, { ...pr, id: randomUUID() }),
   ).resolves.toMatchObject({
-    commitIds: [sha],
-    cachedCommitIds: [sha],
+    headCommit: sha,
   });
   revoked = true;
   await expect(reopened(channels.getPullDetails, pr)).rejects.toThrow(/401/);
@@ -155,7 +155,7 @@ it("restores desktop reviews across restarts and identifies previous results aft
     },
   });
   expect(updated).not.toHaveProperty("cached.commits");
-  expect(engine.summariseFile).toHaveBeenCalledTimes(2);
+  expect(engine.summariseFile).toHaveBeenCalledTimes(1);
   expect(engine.summarisePull).toHaveBeenCalledTimes(3);
 });
 

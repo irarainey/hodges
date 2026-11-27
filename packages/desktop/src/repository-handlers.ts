@@ -339,6 +339,7 @@ export function registerRepositoryHandlers(
                 : undefined,
             slots,
             prepared,
+            fresh: "fresh" in input && input.fresh === true,
             snapshot:
               "snapshot" in input && typeof input.snapshot === "string"
                 ? input.snapshot

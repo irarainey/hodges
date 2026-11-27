@@ -48,7 +48,7 @@ function fixture(url: string) {
   return { client, summariseFile, summarisePull };
 }
 
-it("reviews only the selected GitHub commit, including later pages, without replacing PR evidence", async () => {
+it("reviews only the GitHub head and reconciles its parent-relative changes without replacing PR evidence", async () => {
   const { client, summariseFile, summarisePull } = fixture(github);
   const tip = {
     level: "medium",
@@ -87,22 +87,27 @@ it("reviews only the selected GitHub commit, including later pages, without repl
         number: 7,
         title: "Whole PR title",
         body: "Other PR context",
-        head: { sha: parent },
+        head: { sha },
         base: { sha: "base" },
       });
     if (pathname.endsWith("/pulls/7/commits"))
       return Response.json([
         { sha, commit: { message: "Only this commit" } },
-        { sha: parent, commit: { message: "Later work" } },
+        { sha: parent, commit: { message: "Obsolete dangerous change" } },
       ]);
     const row = { filename: "one.ts", status: "modified", patch: "+PR tip" };
     if (pathname.endsWith("/pulls/7/files")) return Response.json([row]);
+    if (pathname.endsWith(`/git/commits/${sha}`)) return Response.json({ sha });
     if (pathname.endsWith(`/commits/${sha}`)) {
       const page = searchParams.get("page");
       commitReads(page);
       return page === "1"
         ? Response.json(
-            { sha, files: [{ ...row, patch: "+selected commit" }] },
+            {
+              sha,
+              commit: { message: "Only this commit" },
+              files: [{ ...row, patch: "+selected commit" }],
+            },
             { headers: { link: '<ignored>; rel="next"' } },
           )
         : Response.json({
@@ -113,7 +118,7 @@ it("reviews only the selected GitHub commit, including later pages, without repl
     throw new Error(`Unexpected fixture read: ${pathname}`);
   });
   expect(await client.summarisePull(github, 7, signal())).toMatchObject({
-    commitIds: [sha, parent],
+    headCommit: sha,
     level: "medium",
     scores: tip.scores,
   });
@@ -121,23 +126,18 @@ it("reviews only the selected GitHub commit, including later pages, without repl
   expect(cached?.pull?.level).toBe("medium");
   expect(commitReads).not.toHaveBeenCalled();
 
-  for (const commit of ["", "main", "c".repeat(40)])
+  for (const commit of ["", "main", parent, "c".repeat(40)])
     await expect(
       client.summarisePull(github, 7, signal(), { commit }),
     ).rejects.toThrow(/commit/);
   expect(summarisePull).toHaveBeenCalledTimes(1);
   expect(commitReads).not.toHaveBeenCalled();
-  const result = await client.summarisePull(
-    github,
-    7,
-    signal(),
-    { commit: sha },
-    "chosen",
-    "long",
-  );
+  const result = await client.summarisePull(github, 7, signal(), {
+    commit: sha,
+  });
   expect(result).toMatchObject({
     revision: sha,
-    ...original,
+    level: "unrated",
     coverage: { reviewed: 1, listed: 1, excludedFiles: 1 },
   });
   expect(summariseFile.mock.lastCall?.[1].patch).toBe("+selected commit");
@@ -146,24 +146,27 @@ it("reviews only the selected GitHub commit, including later pages, without repl
       scope: "commit",
       highestFileScore: 4,
       description: "Only this commit",
-      commits: [],
+      reviewedTip: { score: 2, summary: cached?.pull?.summary },
     }),
     expect.any(AbortSignal),
-    "chosen",
-    "long",
+    undefined,
+    "medium",
   ]);
-  expect((await client.getPullDetails(github, 7)).cached).toEqual({
+  expect((await client.getPullDetails(github, 7)).cached).toMatchObject({
     ...cached,
     commits: [
       {
         id: sha,
         report: expect.objectContaining({
           summary: result.summary,
-          previous: true,
         }),
       },
     ],
+    commitHistory: [{ id: sha, report: { level: "unrated" } }],
   });
+  expect(
+    JSON.stringify(summarisePull.mock.calls.map((call) => call[1])),
+  ).not.toContain("Obsolete dangerous change");
 });
 
 it.each([false, true])(
@@ -176,7 +179,21 @@ it.each([false, true])(
       const { pathname, searchParams } = new URL(String(address));
       if (pathname.endsWith("/Changes")) return Response.json({ id });
       if (pathname.endsWith("/pullrequests/7"))
-        return Response.json({ pullRequestId: 7, repository: { id } });
+        return Response.json({
+          pullRequestId: 7,
+          repository: { id },
+          lastMergeSourceCommit: { commitId: sha },
+        });
+      if (pathname.endsWith("/iterations"))
+        return Response.json({
+          value: [
+            {
+              id: 1,
+              sourceRefCommit: { commitId: sha },
+              commonRefCommit: { commitId: parent },
+            },
+          ],
+        });
       if (pathname.endsWith("/pullrequests/7/commits"))
         return Response.json({ value: [{ commitId: sha, comment: "Commit" }] });
       if (pathname.endsWith(`/commits/${sha}`))
@@ -254,7 +271,7 @@ it("skips excluded-only PRs and commits without a model call, even for files wit
         return Response.json([{ sha, commit: { message: "Assets" } }]);
       if (pathname.endsWith("/pulls/7/files")) return Response.json(files);
       if (pathname.endsWith(`/commits/${sha}`))
-        return Response.json({ sha, files });
+        return Response.json({ sha, commit: { message: "Assets" }, files });
       throw new Error(`Unexpected fixture read: ${pathname}`);
     });
   const details = await client.getPullDetails(github, 7);

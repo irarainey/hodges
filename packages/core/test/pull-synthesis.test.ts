@@ -82,7 +82,6 @@ it("provides available raw patches and original assessments when the entire payl
     profile: "mixed",
     partial: true,
     description: details.description,
-    commits: ["Use record IDs"],
     changes: [
       {
         path: "writer.ts",
@@ -106,6 +105,7 @@ it("provides available raw patches and original assessments when the entire payl
     },
   });
   expect(evidence.changes[0]).not.toHaveProperty("review.level");
+  expect(evidence).not.toHaveProperty("commits");
   expect(evidence.coverage).not.toHaveProperty("digest");
 });
 
@@ -319,7 +319,7 @@ it("bounds escaped JSON even for oversized metadata, fields and paths with ident
     metadataPartial: true,
     digest: { omittedFileDetails: 0, bySeverity: { dangerous: 2 } },
   });
-  expect((await synthesise([], pr)).coverage.metadataPartial).toBe(true);
+  expect((await synthesise([], pr)).coverage.metadataPartial).toBeUndefined();
 });
 
 it("selects the profile before sampling, including unavailable files and an incomplete listing", async () => {

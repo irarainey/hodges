@@ -31,6 +31,7 @@ interface DetailList<T> {
   truncated: boolean;
 }
 export interface PullDetails {
+  headCommit?: string;
   queueStamp?: string;
   revision?: string;
   title: string;
@@ -610,20 +611,12 @@ export class PreparedPulls {
   }
 }
 
-function pullCommits(
-  ctx: PullContext,
-  match?: (commit: CommitSummary) => boolean,
-) {
+function pullCommits(ctx: PullContext) {
   if (ctx.github)
-    return pages(
-      ctx,
-      "/commits",
-      (row) => ({
-        id: text(row.sha),
-        message: text(object(row.commit).message),
-      }),
-      match,
-    );
+    return pages(ctx, "/commits", (row) => ({
+      id: text(row.sha),
+      message: text(object(row.commit).message),
+    }));
   return collect(async (cursor) => {
     const { data, headers } = await ctx.read("/commits", {
       $top: "100",
@@ -634,7 +627,7 @@ function pullCommits(
       return { id: text(row.commitId), message: text(row.comment) };
     });
     return { items, next: headers.get("x-ms-continuationtoken") || null };
-  }, match);
+  });
 }
 
 export async function readCommitSnapshot(
@@ -645,13 +638,13 @@ export async function readCommitSnapshot(
   signal: AbortSignal,
 ) {
   const ctx = await pullContext(grant, credentials, number, signal);
-  const [commit] = (await pullCommits(ctx, (row) => row.id === sha)).items;
-  if (!commit)
+  const source = await fileSource(ctx);
+  if (source.after !== sha)
     throw new RepositoryError(
-      "This commit is not listed in the selected pull request. Refresh its details.",
+      "Only the current head commit can be reviewed. Refresh the pull request details.",
     );
   const url = new URL(`commits/${sha}`, ctx.root);
-  let message = commit.message;
+  let message = "";
   let entries: DetailList<ProviderFile>;
   if (ctx.github) {
     entries = await collect(async (cursor) => {
@@ -672,6 +665,7 @@ export async function readCommitSnapshot(
       });
       const row = object(data);
       if (row.sha !== sha) return invalid();
+      if (page === 1) message = text(object(row.commit).message);
       return {
         items: list(row.files).map((file) =>
           githubFile(object(file), page, reviewPatchChars),
@@ -723,7 +717,26 @@ export async function readCommitSnapshot(
     },
     revision: sha,
   };
-  return { details, entries: entries.items, ctx, resolveEntry: undefined };
+  async function verifyHead() {
+    const current = { ...ctx, pr: object((await ctx.read("")).data) };
+    const now = await fileSource(current);
+    if (
+      now.after !== sha ||
+      now.revision !== source.revision ||
+      queueStamp(current.pr, ctx.github) !== queueStamp(ctx.pr, ctx.github)
+    )
+      throw new RepositoryError(
+        "The PR changed during the commit review. Refresh and review the new head.",
+      );
+  }
+  return {
+    details,
+    entries: entries.items,
+    ctx,
+    resolveEntry: undefined,
+    prRevision: source.revision,
+    verifyHead,
+  };
 }
 
 async function loadSnapshot(
@@ -746,8 +759,7 @@ async function loadSnapshot(
   const description = body == null ? "" : text(body);
   const title = text(pr.title);
   const stamp = queueStamp(pr, github);
-  const source =
-    cache || (prepared && !github) ? await fileSource(ctx) : undefined;
+  const source = await fileSource(ctx);
   readSignal.throwIfAborted();
   if (
     prepared &&
@@ -755,7 +767,7 @@ async function loadSnapshot(
     prepared.root === ctx.root.href &&
     prepared.details.queueStamp === stamp &&
     description === prepared.details.description &&
-    (github || prepared.details.revision === source?.revision)
+    prepared.details.revision === source.revision
   ) {
     recordReviewMetric("snapshotHits");
     recordReviewMetric("sourceReads", prepared.reads);
@@ -777,8 +789,8 @@ async function loadSnapshot(
   // Legacy Azure PRs expose last-merge tips but no independent iteration
   // witness for their mutable PR commits endpoint.
   const binding =
-    cache && source && (github || source.iteration) && sourceStamp(ctx, source);
-  const cacheKind = "pr-details-v1";
+    cache && (github || source.iteration) && sourceStamp(ctx, source);
+  const cacheKind = "pr-details-v2";
   const key = String(number);
   if (binding) {
     const hit = cache?.get<{ binding: string; details: PullDetails }>(
@@ -810,6 +822,8 @@ async function loadSnapshot(
       files.truncated = true;
   }
   const details: PullDetails = {
+    ...(typeof source.after === "string" &&
+      /^[a-f0-9]{40}$/i.test(source.after) && { headCommit: source.after }),
     title,
     description,
     commits,

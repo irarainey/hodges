@@ -55,9 +55,7 @@ const awaitingFileResults = computed(() => selectedReview.value?.phase === "file
 const fileRisk = computed(() => highestReviewLevel(
   details.value?.files.items.map(({ path }) => fileReviews.value?.completed.get(path)?.report.level) ?? [],
 ));
-const commitRisk = computed(() => highestReviewLevel(
-  details.value?.commits.items.map(({ id }) => commitReviews.value?.states.get(id)?.report?.level) ?? [],
-));
+const commitRisk = computed(() => commitReviews.value?.current.report?.level);
 const page = ref(1);
 const items = computed(() => pullQueue.value?.items.value ?? []);
 const pageCount = computed(() => Math.max(1, Math.ceil(items.value.length / pullPageSize)));
@@ -292,7 +290,7 @@ function goToPage(index: number) {
                   <template v-if="commitReviews?.count">{{ commitReviews.count.checked }}/{{ commitReviews.count.total }}</template>
                   <template v-else>{{ details.commits.items.length }}{{ details.commits.truncated ? "+" : "" }}</template>
                 </Badge>
-                <RiskPill v-if="commitRisk" class="tab-risk" :level="commitRisk" title="Highest risk among reviewed commits" />
+                <RiskPill v-if="commitRisk" class="tab-risk" :level="commitRisk" title="Latest review of the current head commit" />
               </TabsTrigger>
             </TabsList>
             <TabsContent value="overview" class="section-body">
@@ -310,7 +308,7 @@ function goToPage(index: number) {
             </TabsContent>
             <TabsContent value="commits" class="section-body">
               <CommitList v-if="commitReviews" v-model:selected="selectedCommit"
-                :commits="details.commits.items" :reviews="commitReviews" />
+                :commits="details.commits.items" :reviews="commitReviews" :reviewing-pr="!!selectedReview?.phase" />
               <p v-else-if="!details.commits.truncated">No commits.</p>
               <p v-if="details.commits.truncated" class="notice">
                 Only part of the commit list is shown. Open the pull request on

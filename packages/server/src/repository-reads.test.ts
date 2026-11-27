@@ -315,6 +315,7 @@ it.each([true, false])(
     ).toBe(true);
     expect(await (await details(api, cookie, azure)).json()).toEqual({
       snapshot: expect.any(String),
+      headCommit: after,
       revision: JSON.stringify([after, supportsIterations ? before : "base"]),
       description: "",
       title: "Update files",

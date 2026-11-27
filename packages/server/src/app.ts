@@ -388,6 +388,7 @@ export function createApp(
               progress,
               prepared: session.prepared,
               snapshot,
+              fresh: c.req.query("fresh") === "true",
               concurrency,
               slots: session.slots,
             },

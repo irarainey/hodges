@@ -6,7 +6,7 @@ import { DatabaseSync, type StatementSync } from "node:sqlite";
 // choose a scope: the host supplies it after resolving its own session/vault.
 export interface CacheScope {
   get<T>(repo: string, kind: string, key: string): T | undefined;
-  keys(repo: string, kind: string): string[];
+  history<T>(repo: string, kindPrefix: string): { value: T; written: number }[];
   values<T>(repo: string, kind: string): T[];
   latest<T>(
     repo: string,
@@ -22,6 +22,7 @@ export interface CacheScope {
     expiresAt?: number,
   ): void;
   delete(repo: string, kind: string, key: string): void;
+  clearReview(repo: string, number: number): void;
   forget(repo: string): void;
   clear(): void;
   transaction<T>(write: () => T): T;
@@ -109,12 +110,15 @@ export class SqliteStore {
         ).get(id, repo, kind, key, Date.now());
         return row && read(row.value);
       },
-      keys: (repo, kind) =>
+      history: (repo, prefix) =>
         this.sql(
-          "SELECT key FROM cache WHERE scope=? AND repo=? AND kind=? AND expires>?",
+          "SELECT value,written FROM cache WHERE scope=? AND repo=? AND kind BETWEEN ? AND ? AND expires>? ORDER BY written DESC,rowid DESC",
         )
-          .all(id, repo, kind, Date.now())
-          .map((row) => String(row.key)),
+          .all(id, repo, prefix, `${prefix}\u{10ffff}`, Date.now())
+          .map((row) => ({
+            value: read(row.value),
+            written: Number(row.written),
+          })),
       values: (repo, kind) =>
         this.sql(
           "SELECT value FROM cache WHERE scope=? AND repo=? AND kind=? AND expires>?",
@@ -187,6 +191,27 @@ export class SqliteStore {
           key,
         );
       },
+      clearReview: (repo, number) =>
+        this.transaction(() => {
+          for (const kind of ["review-head", "review-current-commit"])
+            this.sql(`DELETE FROM cache WHERE ${predicate}`).run(
+              id,
+              repo,
+              kind,
+              String(number),
+            );
+          const prefix = `[${number},`;
+          this.sql(
+            "DELETE FROM cache WHERE scope=? AND repo=? AND kind='review-pull' AND key BETWEEN ? AND ?",
+          ).run(id, repo, prefix, `${prefix}\u{10ffff}`);
+          const remove = this.sql(
+            "DELETE FROM cache WHERE scope=? AND repo=? AND kind BETWEEN ? AND ?",
+          );
+          for (const kind of ["review-files", "review-history"]) {
+            const prefix = `["${kind}",${number},`;
+            remove.run(id, repo, prefix, `${prefix}\u{10ffff}`);
+          }
+        }),
       forget: (repo) => {
         this.sql("DELETE FROM cache WHERE scope=? AND repo=?").run(id, repo);
       },
