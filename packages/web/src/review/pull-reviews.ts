@@ -9,7 +9,7 @@ import type {
 import { shallowReactive } from "vue";
 import { queueSummary } from "../api/summary-queue";
 
-export interface FileReviewCount {
+export interface ReviewCount {
   checked: number;
   total: number;
 }
@@ -19,7 +19,7 @@ export interface PullReviewState {
   report?: PullReport;
   phase?: "files" | "queued" | "running";
   files?: Map<string, ReviewProgress>;
-  fileCount?: FileReviewCount;
+  fileCount?: ReviewCount;
   error?: string;
 }
 

@@ -134,11 +134,11 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
       {{ group.label }}
       <Badge variant="secondary">{{ group.total }}<span class="sr-only"> {{ group.total === 1 ? "file" : "files" }}</span></Badge>
     </h3>
-    <TransitionGroup tag="ul" name="file-rank" class="file-list" :aria-label="group.label">
+    <TransitionGroup tag="ul" name="file-rank" class="change-list file-list" :aria-label="group.label">
       <li v-for="{ file, state, report, hostState } in group.rows" :key="file.path" :class="{ 'file-open': selected === file.path }">
         <button
           type="button"
-          class="file-toggle"
+          class="change-toggle"
           :aria-expanded="selected === file.path"
           @click="selected = selected === file.path ? undefined : file.path"
         >

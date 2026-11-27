@@ -16,6 +16,7 @@ import type {
 import { ReviewSession } from "../src/review-session";
 import {
   fileReviewProfile,
+  highestReviewLevel,
   overallRisk,
   queueRiskQualifier,
   scorecardAreas,
@@ -68,6 +69,15 @@ function setup() {
 }
 
 describe("drafting and review authority", () => {
+  it("shows the highest completed rating without treating missing or unrated reviews as OK", () => {
+    expect(highestReviewLevel([undefined])).toBeUndefined();
+    expect(highestReviewLevel(["unrated", undefined])).toBe("unrated");
+    expect(highestReviewLevel(["unrated", "ok"])).toBe("ok");
+    expect(highestReviewLevel(["medium", "risky", "low", undefined])).toBe(
+      "risky",
+    );
+  });
+
   it("bounds evidence, discloses omissions and never defaults an invalid response to low risk", () => {
     const evidence = reviewMetadata({
       title: "Change",

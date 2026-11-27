@@ -214,11 +214,13 @@ it("keeps commit assessments manual when only automatic commit reviews are disab
   summarise.mockReturnValueOnce(late.promise);
   const running = reviews.review(commit);
   await reviews.review(commit);
+  expect(reviews.count).toEqual({ checked: 0, total: 1 });
   expect(summarise).toHaveBeenCalledTimes(3);
   controller.close();
   expect(summarise.mock.lastCall?.[2].aborted).toBe(true);
   late.resolve({ ...result, summary: "Stale" });
   await running;
+  expect(reviews.count).toBeUndefined();
   expect(reviews.states.get(commit)?.report).toEqual(result);
 });
 
@@ -296,15 +298,56 @@ it("follows a manual queue review without opening the PR, and cancels its pendin
   await controller.pullReviews.value?.review(pr.number);
   const group = controller.commitsByPull.get(pr.number);
   expect(group?.remaining).toBe(commits.length);
+  expect(group?.count).toEqual({ checked: 0, total: commits.length });
   expect(summarise).toHaveBeenCalledTimes(1 + prefs.concurrentReviews);
   const requests = summarise.mock.calls.slice(1);
   prefs.autoReviewCommits = false;
   expect(group?.remaining).toBe(0);
+  expect(group?.count).toBeUndefined();
   expect(requests.every((call) => call[2].aborted)).toBe(true);
   pending.resolve({ ...report, revision: commits[0] });
   await nextTick();
   expect(summarise).toHaveBeenCalledTimes(1 + prefs.concurrentReviews);
   expect(group?.states.size).toBe(0);
+});
+
+it("counts checked commits from the current PR history, including failed attempts but not pending retries", async () => {
+  const { controller, prefs, getDetails, summarise } = launch();
+  prefs.autoSummarise = false;
+  const open = async (ids: string[]) => {
+    getDetails.mockResolvedValue({
+      ...data("tip"),
+      commits: {
+        items: ids.map((id) => ({ id, message: id })),
+        truncated: false,
+      },
+    });
+    await controller.open(pr);
+    const reviews = controller.commitReviews.value;
+    assert.isDefined(reviews);
+    return reviews;
+  };
+  const old = await open(["removed", "kept"]);
+  for (const revision of ["removed", "kept"]) {
+    summarise.mockResolvedValueOnce({ ...report, revision });
+    await old.review(revision);
+  }
+  const reviews = await open(["kept", "failing", "pending"]);
+  const pending = deferred<PullReviewResult>();
+  summarise.mockReturnValueOnce(pending.promise);
+  const running = reviews.review("pending");
+  expect(reviews.count).toEqual({ checked: 1, total: 3 });
+  summarise.mockRejectedValueOnce(new Error("Could not review"));
+  await reviews.review("failing");
+  expect(reviews.count).toEqual({ checked: 2, total: 3 });
+  summarise.mockResolvedValueOnce({ ...report, revision: "failing" });
+  const retry = reviews.review("failing");
+  expect(reviews.count).toEqual({ checked: 1, total: 3 });
+  await retry;
+  expect(reviews.count).toEqual({ checked: 2, total: 3 });
+  pending.resolve({ ...report, revision: "pending" });
+  await running;
+  expect(reviews.count).toBeUndefined();
 });
 
 it("keeps refresh metadata-only and never starts commits after a failed or cancelled PR review", async () => {

@@ -71,6 +71,17 @@ const levels = {
 export type RiskScore = keyof typeof levels;
 export type RiskLevel = (typeof levels)[RiskScore];
 export const riskLevelsAscending: readonly RiskLevel[] = Object.values(levels);
+export function highestReviewLevel(
+  levels: readonly (ReviewReport["level"] | undefined)[],
+) {
+  return (
+    [...riskLevelsAscending]
+      .reverse()
+      .find((level) => levels.includes(level)) ??
+    (levels.includes("unrated") ? "unrated" : undefined)
+  );
+}
+
 type AreaScore = { score: RiskScore | null; reason: string };
 type ScoresByProfile = {
   [P in ReviewProfile]: Record<keyof Cards[P], AreaScore>;

@@ -21,6 +21,7 @@ import {
   pullPageSize,
   pullRequestUrl,
 } from "@workspace/core/repositories";
+import { highestReviewLevel } from "@workspace/core/risk";
 import { computed, nextTick, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { Badge } from "@/components/ui/badge";
@@ -32,12 +33,14 @@ import {
 } from "@/components/ui/resizable";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import ChangedFiles from "../components/ChangedFiles.vue";
+import CommitList from "../components/CommitList.vue";
 import MarkdownText from "../components/MarkdownText";
 import PullQueueRow from "../components/PullQueueRow.vue";
 import RemoveRepositoryButton from "../components/RemoveRepositoryButton.vue";
 import ReportCard from "../components/ReportCard.vue";
 import RepositoryPicker from "../components/RepositoryPicker.vue";
 import ReviewProgress from "../components/ReviewProgress.vue";
+import RiskPill from "../components/RiskPill.vue";
 import { usePullWorkspace } from "../review/pull-workspace";
 import { useSession } from "../stores/session";
 import { queueWidth, useWorkspace } from "../stores/workspace";
@@ -47,11 +50,14 @@ const initialQueueWidth = workspace.readQueueWidth();
 const session = useSession();
 const { repository, selected, details, detailError, pullQueue, pullReviews, fileReviews, commitReviews, commitsByPull, cancelReview, open, close } = usePullWorkspace();
 const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
-const commits = computed(() => details.value?.commits.items.map(commit => ({
-  ...commit, review: commitReviews.value?.states.get(commit.id),
-})));
 const fileActivity = computed(() => fileReviews.value?.activity.value);
 const awaitingFileResults = computed(() => selectedReview.value?.phase === "files");
+const fileRisk = computed(() => highestReviewLevel(
+  details.value?.files.items.map(({ path }) => fileReviews.value?.completed.get(path)?.report.level) ?? [],
+));
+const commitRisk = computed(() => highestReviewLevel(
+  details.value?.commits.items.map(({ id }) => commitReviews.value?.states.get(id)?.report?.level) ?? [],
+));
 const page = ref(1);
 const items = computed(() => pullQueue.value?.items.value ?? []);
 const pageCount = computed(() => Math.max(1, Math.ceil(items.value.length / pullPageSize)));
@@ -63,7 +69,11 @@ const detailPane = ref<HTMLElement>();
 const narrow = useMediaQuery("(max-width: 760px)");
 const tab = ref("overview");
 const selectedFile = ref<string>();
-watch(details, () => { selectedFile.value = undefined; });
+const selectedCommit = ref<string>();
+watch(details, () => {
+  selectedFile.value = undefined;
+  selectedCommit.value = undefined;
+});
 const queue = ref<HTMLElement>();
 const queuePanel = ref<{ resize(size: number): void; getSize(): number }>();
 let drag: { id: number; origin: number; size: number; width: number } | undefined;
@@ -175,6 +185,7 @@ function goToPage(index: number) {
                 :selected="selected?.number === pr.number" :state="pullReviews?.states.get(pr.number) ?? { level: pr.reviewLevel }"
                 :change="pullQueue.badges.value.get(pr.number)" :refreshing="refreshing === pr.number" :refresh-disabled="refreshing !== undefined"
                 :file-activity="selected?.number === pr.number ? fileActivity : undefined"
+                :commit-count="commitsByPull.get(pr.number)?.count"
                 :remaining-commits="commitsByPull.get(pr.number)?.remaining"
                 @open="openPull(pr)" @refresh="pullQueue.refresh(pr.number)" @review="pullReviews?.review(pr.number)" @cancel="cancelReview(pr.number)" />
             </ul>
@@ -253,13 +264,6 @@ function goToPage(index: number) {
               >
             </div>
           </header>
-          <ReportCard
-            v-if="details"
-            :report="selectedReview?.report" :busy="!!selectedReview?.phase || !!commitReviews?.remaining"
-            :cancel-label="commitReviews?.remaining ? 'Cancel commit reviews' : undefined"
-            :waiting="selectedReview?.phase === 'queued'" :preparing="awaitingFileResults && !selectedReview?.fileCount" :error="selectedReview?.error"
-            @summarise="pullReviews?.review(selected.number)" @cancel="cancelReview(selected.number)"
-          />
           <div v-if="detailError" class="notice">
             <p role="alert">{{ detailError }}</p>
             <Button size="sm" variant="outline" @click="openDetails(selected)"
@@ -270,45 +274,44 @@ function goToPage(index: number) {
             Loading pull request details…
           </p>
           <Tabs v-else v-model="tab" class="review-tabs">
-            <TabsList aria-label="Pull request sections">
-              <TabsTrigger value="overview"><Layers /> Overview</TabsTrigger>
-              <TabsTrigger value="files"
-                ><ReviewProgress v-if="fileActivity || awaitingFileResults" compact :preparing="awaitingFileResults" :queued="fileActivity?.phase === 'queued' && !awaitingFileResults" :label="!awaitingFileResults ? fileActivity?.label : undefined" :file-count="selectedReview?.fileCount" /><FileDiff v-else /> Files
-                <Badge variant="secondary">
+            <TabsList aria-label="Pull request sections" class="section-tabs h-auto max-w-full items-stretch">
+              <TabsTrigger value="overview">
+                <Layers /> Overview
+                <RiskPill v-if="!selectedReview?.phase && selectedReview?.report" class="tab-risk" :level="selectedReview.report.level" title="Overall PR risk" />
+              </TabsTrigger>
+              <TabsTrigger value="files">
+                <ReviewProgress v-if="fileActivity || awaitingFileResults" compact :preparing="awaitingFileResults" :queued="fileActivity?.phase === 'queued' && !awaitingFileResults" :label="!awaitingFileResults ? fileActivity?.label : undefined" :count="selectedReview?.fileCount" /><FileDiff v-else /> Files
+                <Badge as="span" variant="outline" class="min-w-7 border-muted-foreground/60 bg-background tabular-nums">
                   <template v-if="selectedReview?.fileCount">{{ selectedReview.fileCount.checked }}/{{ selectedReview.fileCount.total }}</template>
                   <template v-else>{{ details.files.items.length }}{{ details.files.truncated ? "+" : "" }}</template>
-                </Badge></TabsTrigger
-              >
-              <TabsTrigger value="commits"
-                ><ReviewProgress v-if="commitReviews?.remaining" compact :label="`Commits left: ${commitReviews.remaining}`" /><GitCommitHorizontal v-else /> Commits
-                <Badge variant="secondary"
-                  >{{ details.commits.items.length }}{{
-                    details.commits.truncated ? "+" : ""
-                  }}</Badge
-                ></TabsTrigger
-              >
+                </Badge>
+                <RiskPill v-if="!fileActivity && !awaitingFileResults && fileRisk" class="tab-risk" :level="fileRisk" title="Highest risk among reviewed files" />
+              </TabsTrigger>
+              <TabsTrigger value="commits">
+                <ReviewProgress v-if="commitReviews?.count" compact unit="Commits" :count="commitReviews.count" /><GitCommitHorizontal v-else /> Commits
+                <Badge as="span" variant="outline" class="min-w-7 border-muted-foreground/60 bg-background tabular-nums">
+                  <template v-if="commitReviews?.count">{{ commitReviews.count.checked }}/{{ commitReviews.count.total }}</template>
+                  <template v-else>{{ details.commits.items.length }}{{ details.commits.truncated ? "+" : "" }}</template>
+                </Badge>
+                <RiskPill v-if="!commitReviews?.count && commitRisk" class="tab-risk" :level="commitRisk" title="Highest risk among reviewed commits" />
+              </TabsTrigger>
             </TabsList>
             <TabsContent value="overview" class="section-body">
+              <ReportCard class="mb-3"
+                :report="selectedReview?.report" :busy="!!selectedReview?.phase || !!commitReviews?.remaining"
+                :reviewing-pr="selectedReview?.phase === 'running'"
+                :cancel-label="commitReviews?.remaining ? 'Cancel commit reviews' : undefined"
+                :count="selectedReview?.phase ? selectedReview.fileCount : commitReviews?.count" :unit="selectedReview?.phase ? 'Files' : 'Commits'"
+                :waiting="selectedReview?.phase === 'queued'" :preparing="awaitingFileResults && !selectedReview?.fileCount" :error="selectedReview?.error"
+                @summarise="pullReviews?.review(selected.number)" @cancel="cancelReview(selected.number)"
+              />
               <h3>Description</h3>
               <MarkdownText v-if="details.description.trim()" :text="details.description" />
               <p v-else class="muted">No description provided.</p>
             </TabsContent>
             <TabsContent value="commits" class="section-body">
-              <ul v-if="commitReviews" class="commit-list">
-                <li v-for="commit in commits" :key="commit.id">
-                  <div class="commit-row">
-                    <GitCommitHorizontal aria-hidden="true" />
-                    <code class="commit-sha" :title="commit.id">{{ commit.id.slice(0, 8) }}</code>
-                    <MarkdownText :text="commit.message" />
-                    <Button v-if="!commit.review" size="sm" variant="outline"
-                      :aria-label="`Review commit ${commit.id.slice(0, 8)}`" @click="commitReviews.review(commit.id)">Review commit</Button>
-                  </div>
-                  <ReportCard v-if="commit.review" commit
-                    :report="commit.review.report" :busy="!!commit.review.phase"
-                    :waiting="commit.review.phase === 'queued'" :error="commit.review.error"
-                    @summarise="commitReviews.review(commit.id)" @cancel="commitReviews.cancel(commit.id)" />
-                </li>
-              </ul>
+              <CommitList v-if="commitReviews" v-model:selected="selectedCommit"
+                :commits="details.commits.items" :reviews="commitReviews" />
               <p v-else-if="!details.commits.truncated">No commits.</p>
               <p v-if="details.commits.truncated" class="notice">
                 Only part of the commit list is shown. Open the pull request on

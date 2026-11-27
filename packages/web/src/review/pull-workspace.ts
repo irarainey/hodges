@@ -41,7 +41,7 @@ export function usePullWorkspace() {
   let detailVersion = 0;
   let cancelAuto: (() => void) | undefined;
 
-  function commitsFor(number: number) {
+  function commitsFor(number: number, ids: readonly string[]) {
     let commits = commitsByPull.get(number);
     if (!commits) {
       commits = createCommitReviews(
@@ -57,6 +57,7 @@ export function usePullWorkspace() {
       );
       commitsByPull.set(number, commits);
     }
+    commits.setListed(ids);
     return commits;
   }
 
@@ -96,10 +97,7 @@ export function usePullWorkspace() {
     const state = reviews.states.get(number);
     if (state?.phase) return;
     if (state?.report) {
-      if (preferences.autoReviewCommits)
-        commitReviews.value?.reviewMissing(
-          details.value.commits.items.map(({ id }) => id),
-        );
+      if (preferences.autoReviewCommits) commitReviews.value?.reviewMissing();
       return;
     }
     const request = new AbortController();
@@ -130,7 +128,10 @@ export function usePullWorkspace() {
         data.cached?.pull?.model ?? data.cached?.files[0]?.report.model;
       if (cachedModel) session.reviewModel = cachedModel;
       if (data.commits.items.length) {
-        commitReviews.value = commitsFor(number);
+        commitReviews.value = commitsFor(
+          number,
+          data.commits.items.map(({ id }) => id),
+        );
       }
       if (data.files.items.length) {
         const files = createFileReviews(
@@ -177,7 +178,7 @@ export function usePullWorkspace() {
     }
     // The completed snapshot also supplies the commits for a review started in the queue.
     if (preferences.autoReviewCommits && result.commitIds?.length)
-      commitsFor(number).reviewMissing(result.commitIds);
+      commitsFor(number, result.commitIds).reviewMissing();
   }
 
   function progressed(number: number, event: ReviewProgress) {
