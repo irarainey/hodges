@@ -239,15 +239,18 @@ it("uses the reviewed blob as context without putting it in the preview or reusi
       }),
     ],
   });
-  expect(JSON.stringify(summarisePull.mock.lastCall?.[1])).not.toContain(
-    "n <= limit",
-  );
+  expect(summarisePull.mock.lastCall?.[1].postChangeFiles).toEqual([
+    { path, text },
+  ]);
   expect(summariseFile).toHaveBeenCalledTimes(2);
   denied = true;
   const restored = await client.getPullDetails(github, 7);
   expect(restored.cached?.files.map((file) => file.path)).toEqual(["old.ts"]);
   expect(restored.cached?.pull).toBeUndefined();
   expect((await review()).coverage?.contextualFiles).toBeUndefined();
+  expect(summarisePull.mock.lastCall?.[1]).not.toHaveProperty(
+    "postChangeFiles",
+  );
   expect(summariseFile).toHaveBeenCalledTimes(3);
   expect(summariseFile.mock.lastCall?.[1]).not.toHaveProperty("fileContext");
   denied = false;

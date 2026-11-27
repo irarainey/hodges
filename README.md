@@ -51,7 +51,7 @@ The queue isn't filtered by assigned reviewer or sorted by risk. Each card shows
 
 Hodges scores the diff, not the whole file. For edits and renames, it uses the resulting file at the reviewed revision to understand the changed lines when that text is available and fits the context budget. Otherwise the file review is labelled diff-only. On private GitHub repositories this additional context needs **Contents: Read-only**. Deletions are assessed for what was lost, not defects in code that no longer runs. Hodges does not search the repository for callers.
 
-Open a PR to see its overall review above the description in **Overview**, inspect diffs in **Files** or see its **Commits**. Overview rates the current net PR diff. Files shows the highest file rating; Commits shows only the latest completed review of the current head. A PR review starts with the changed text files, even if you stay on Overview. File ratings appear as they're ready. Each **Hodges says…** report gives you two plain-language paragraphs: what changes for a user, reader or caller, followed by a concrete example from the available evidence.
+Open a PR to see its overall review above the description in **Overview**, inspect diffs in **Files** or see its **Commits**. Overview explains what the PR is for, how the touched parts of the application work together, and what any unresolved Risky or Dangerous findings mean in practice. It compares the title and description with the file reviews and current net changes. It can also send your model provider full text or excerpts from the same post-change files used for file review; it does not fetch unrelated files. On large PRs it uses a bounded selection and reports omissions. Files shows the highest file rating; Commits shows only the latest completed review of the current head. A PR review starts with the changed text files, even if you stay on Overview. File ratings appear as they're ready.
 
 By default, Hodges reviews the changed files first, produces the overall PR report, then reviews only the head commit against its first parent. To skip that follow-up, turn off **Preferences → General → Review the head commit after a PR review**. You can still expand the current head and select **Review commit**. Expand a commit's **Review history** to read its past assessments. They are for audit only: they do not contribute findings, scores or status to a current review. On private GitHub repositories, commit reviews require **Contents: Read-only**.
 
@@ -105,13 +105,13 @@ The saved repository addresses, per-provider model choices, review length, concu
 
 In **Preferences → General**, choose the theme, automatic reviews, review length and **Concurrent reviews** (1–12, default 8). PR, file and commit reviews share that limit. A saved limit still applies. Lower it if memory is tight or the provider throttles requests; work already running finishes. Select **Save** to apply changes or **Cancel** to discard them.
 
-| Review length    | File review     | Small PR or commit review |
-| ---------------- | --------------- | ------------------------- |
-| Short            | Up to 80 words  | Up to 130 words           |
-| Medium (default) | Up to 140 words | Up to 200 words           |
-| Long             | Up to 200 words | Up to 300 words           |
+| Review length    | File review     | Small commit review | Small PR overview |
+| ---------------- | --------------- | ------------------- | ----------------- |
+| Short            | Up to 80 words  | Up to 130 words     | Up to 160 words   |
+| Medium (default) | Up to 140 words | Up to 200 words     | Up to 250 words   |
+| Long             | Up to 200 words | Up to 300 words     | Up to 380 words   |
 
-These limits cover both paragraphs together. For both PR and commit overviews, the limit grows by half at 8 reviewed files or 150 visible changed lines, and doubles at 25 files or 600 lines. On Medium, that gives an overview up to 200, 300 or 400 words. A commit's budget depends on its own changes, not the size of the surrounding PR. The size is measured before file details are condensed; unavailable diffs don't count. These are ceilings, not targets: a mechanical rename can still be brief. Scorecards and line notes are separate. API-key reviews set an output-token limit on the provider request. Both sign-in modes validate the response and allow one format correction. Invalid responses are not saved as file reviews.
+These limits cover both paragraphs together. For both PR and commit overviews, the limit grows by half at 8 reviewed files or 150 visible changed lines, and doubles at 25 files or 600 lines. On Medium, that gives a PR overview up to 250, 375 or 500 words. A commit's budget depends on its own changes, not the size of the surrounding PR. The size is measured before file details are condensed; unavailable diffs don't count. These are ceilings, not targets: a mechanical rename can still be brief. Scorecards and line notes are separate. API-key reviews set an output-token limit on the provider request. Both sign-in modes validate the response and allow one format correction. Invalid responses are not saved as file reviews.
 
 - **Change the review model:** Select **Review model** in the status bar to open **Preferences → Model**. The choice applies across repositories. With automatic reviews on, Hodges reviews the open PR if it has no matching review. Quitting with the dialog open also retains a valid model choice.
 - **Test the connection:** Under **Preferences → Account connection**, **Test connection** sends a sample diff, not your PR. It uses the connection's default model, not the review override, and may use your Copilot allowance or incur API charges.

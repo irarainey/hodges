@@ -83,6 +83,8 @@ function coverage(value: unknown) {
     count(value.listed) &&
     count(value.reviewed) &&
     (value.contextualFiles === undefined || count(value.contextualFiles)) &&
+    (value.overviewContextFiles === undefined ||
+      count(value.overviewContextFiles)) &&
     (value.excludedFiles === undefined || count(value.excludedFiles)) &&
     count(value.partialDiffs) &&
     (value.failedReviews === undefined || count(value.failedReviews)) &&
@@ -92,6 +94,8 @@ function coverage(value: unknown) {
     (digest === undefined ||
       (record(digest) &&
         count(digest.omittedFileDetails) &&
+        (digest.omittedSeriousFiles === undefined ||
+          count(digest.omittedSeriousFiles)) &&
         record(digest.bySeverity) &&
         Object.entries(digest.bySeverity).every(
           ([key, n]) => severities.has(key) && count(n),

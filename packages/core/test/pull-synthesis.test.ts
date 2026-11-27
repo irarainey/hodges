@@ -46,13 +46,22 @@ const missing = {
   unavailable: "No text diff.",
 };
 
-async function synthesise(changes: ChangeEvidence[], pr = details) {
+async function synthesise(
+  changes: ChangeEvidence[],
+  pr = details,
+  sources?: ReadonlyMap<string, string>,
+  scope: PullEvidence["scope"] = "whole PR",
+) {
   const assess = vi.fn(async (_: PullEvidence) => review);
   const report = await synthesisePull(
     pr,
     changes,
     assess,
     new AbortController().signal,
+    scope,
+    0,
+    undefined,
+    sources,
   );
   expect(assess).toHaveBeenCalledOnce();
   const evidence = assess.mock.calls[0][0];
@@ -124,6 +133,102 @@ it("switches from raw patches to a digest at the exact size of the serialized UT
   expect(over.changes[0]).not.toHaveProperty("patch");
 });
 
+it("connects PR intent and file findings with the resulting source, without widening the commit or diff-only scope", async () => {
+  const caller = {
+    ...writer,
+    path: "reader.ts",
+    review: { ...writer.review, context: "whole-file" as const },
+  };
+  const sources = new Map([
+    [
+      caller.path,
+      "import { write } from './writer';\nexport const label = () => write().name;",
+    ],
+    [writer.path, "not read for this diff-only assessment"],
+    ["unlisted.ts", "not in the PR"],
+  ]);
+  const changes = [writer, caller, missing];
+  const evidence = await synthesise(changes, details, sources);
+  expect(evidence).toMatchObject({
+    title: details.title,
+    description: details.description,
+    changes: [
+      { path: writer.path, patch: writer.patch, review: writer.review },
+      { path: caller.path },
+      missing,
+    ],
+    postChangeFiles: [{ path: caller.path, text: sources.get(caller.path) }],
+    coverage: { overviewContextFiles: 1 },
+  });
+  expect(
+    await synthesise(changes, details, sources, "commit"),
+  ).not.toHaveProperty("postChangeFiles");
+});
+
+it("keeps representative source and serious findings together in a bounded overview digest", async () => {
+  const changes = Array.from({ length: 80 }, (_, i) => ({
+    ...writer,
+    path: `${i === 79 ? "ui" : "service"}/${i}.ts`,
+    review: {
+      ...writer.review,
+      context: "whole-file" as const,
+      scores: i === 79 ? review.scores : fixtureScores(0),
+    },
+    patch: "x".repeat(900),
+  }));
+  const source = `import client from './client';\n${'"😀\\'.repeat(1000)}\nexport default client;`;
+  const sources = new Map(changes.map(({ path }) => [path, source]));
+  const evidence = await synthesise(changes, details, sources);
+  expect(evidence.coverage.digest).toBeDefined();
+  expect(evidence.changes).toContainEqual(
+    expect.objectContaining({
+      path: "ui/79.ts",
+      severity: "risky",
+      findings: [expect.objectContaining({ score: 3 })],
+    }),
+  );
+  expect(evidence.postChangeFiles).toContainEqual(
+    expect.objectContaining({
+      path: "ui/79.ts",
+      opening: expect.stringContaining("import client"),
+      ending: expect.stringContaining("export default client"),
+    }),
+  );
+  expect(
+    evidence.postChangeFiles?.some(({ path }) => path.startsWith("service/")),
+  ).toBe(true);
+  expect(evidence.coverage.overviewContextFiles).toBe(
+    evidence.postChangeFiles?.length,
+  );
+  expect(await synthesise(changes.reverse(), details, sources)).toEqual(
+    evidence,
+  );
+});
+
+it("shortens supplemental source rather than dropping complete assessments and patches that still fit", async () => {
+  const change = {
+    ...writer,
+    review: { ...writer.review, context: "whole-file" as const },
+  };
+  const changes = [
+    { ...change, patch: "x".repeat(14500) },
+    { ...change, path: "reader.ts", patch: "y".repeat(14500) },
+  ];
+  const sources = new Map([
+    [change.path, `header\n${"unchanged\n".repeat(1000)}footer\n`],
+  ]);
+  const evidence = await synthesise(changes, details, sources);
+  expect(evidence.coverage.digest).toBeUndefined();
+  expect(evidence.changes).toMatchObject(changes);
+  expect(evidence.postChangeFiles).toEqual([
+    {
+      path: change.path,
+      opening: expect.stringMatching(/^header\n/),
+      ending: expect.stringMatching(/footer\n$/),
+    },
+  ]);
+});
+
 it("sizes the overall narrative from reviewed changes before digest sampling, not from unavailable files", async () => {
   const unavailable = Array.from({ length: 600 }, (_, i) => ({
     ...missing,
@@ -139,7 +244,7 @@ it("sizes the overall narrative from reviewed changes before digest sampling, no
   ]);
   expect(expanded.coverage.digest?.omittedFileDetails).toBeGreaterThan(0);
   expect(expanded.reviewedChangedLines).toBe(150);
-  const summary = `${Array(75).fill("changed").join(" ")}\n\n${Array(75).fill("details").join(" ")}`;
+  const summary = `${Array(100).fill("changed").join(" ")}\n\n${Array(100).fill("details").join(" ")}`;
   const response = JSON.stringify({ scores: review.scores, summary });
   const parse = (evidence: PullEvidence) =>
     parsePullReport(response, reviewBudget("whole PR", "short", evidence));
@@ -245,6 +350,13 @@ it("ranks findings across all files, interleaves directories and areas on ties, 
     digest: {
       bySeverity: { risky: 1502, dangerous: 1, unavailable: 1, low: 1 },
       omittedFileDetails: 1505 - evidence.changes.length,
+      omittedSeriousFiles:
+        1503 -
+        evidence.changes.filter(
+          (row) =>
+            "severity" in row &&
+            (row.severity === "risky" || row.severity === "dangerous"),
+        ).length,
     },
   });
   expect(evidence.coverage.digest?.omittedFileDetails).toBeGreaterThan(0);

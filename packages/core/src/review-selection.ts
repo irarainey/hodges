@@ -225,6 +225,7 @@ export function summariseSelection(
           ? reviewed
           : undefined;
       const changes: ChangeEvidence[] = [];
+      const postChangeFiles = new Map<string, string>();
       const fileResults: (CachedFileReport | undefined)[] = [];
       let next = 0;
       let stopped = false;
@@ -296,6 +297,8 @@ export function summariseSelection(
           partial: change.partial,
           review: file.report,
         };
+        if (!sha && change.fileContext !== undefined)
+          postChangeFiles.set(change.path, change.fileContext);
       }
       async function worker() {
         while (!stopped && next < entries.length) {
@@ -355,6 +358,7 @@ export function summariseSelection(
         sha ? "commit" : "whole PR",
         listed.length - entries.length,
         tip?.report,
+        postChangeFiles,
       );
       signal.throwIfAborted();
       if (details.queueStamp) {

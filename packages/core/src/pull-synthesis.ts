@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { FileReport, PullReport } from "./contracts";
 import { changedDiffLines } from "./diff-lines";
+import { type OverviewSource, overviewContext } from "./overview-context";
 import type { FileSummary, PullDetails } from "./pull-details";
 import {
   reviewMetadata,
@@ -54,17 +55,18 @@ export interface PullEvidence {
   changes: (ChangeEvidence | DigestFinding)[];
   coverage: Coverage;
   largestFolders?: { folder: string; files: number }[];
+  postChangeFiles?: OverviewSource[];
 }
 
 // Bound the entire JSON payload (including escaping and multibyte paths), not
 // just the patch text. Count array separators as each row is admitted.
 export const maxPullEvidenceBytes = 32_000;
 const jsonBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
-function appendWithinBudget(evidence: PullEvidence) {
+function appendWithinBudget(evidence: PullEvidence, limit: number) {
   let bytes = jsonBytes(evidence);
   return (change: PullEvidence["changes"][number]) => {
     const extra = jsonBytes(change) + Number(evidence.changes.length > 0);
-    if (bytes + extra > maxPullEvidenceBytes) return false;
+    if (bytes + extra > limit) return false;
     evidence.changes.push(change);
     bytes += extra;
     return true;
@@ -141,7 +143,11 @@ function digestRow(change: ChangeEvidence): DigestFinding {
   };
 }
 
-function digest(evidence: PullEvidence, changes: ChangeEvidence[]) {
+function digest(
+  evidence: PullEvidence,
+  changes: ChangeEvidence[],
+  limit: number,
+) {
   evidence.changes = [];
   evidence.partial = true;
   const { title, description } = evidence;
@@ -213,12 +219,21 @@ function digest(evidence: PullEvidence, changes: ChangeEvidence[]) {
     folder: displayPath(folder),
     files,
   }));
-  const append = appendWithinBudget(evidence);
+  const seriousFiles =
+    (counts.bySeverity.risky ?? 0) + (counts.bySeverity.dangerous ?? 0);
+  if (evidence.scope === "whole PR" && seriousFiles)
+    counts.omittedSeriousFiles = seriousFiles;
+  const append = appendWithinBudget(evidence, limit);
   const included = new Set<DigestFinding>();
   function include(row: DigestFinding) {
     if (!included.has(row) && append(row)) {
       included.add(row);
       counts.omittedFileDetails--;
+      if (
+        counts.omittedSeriousFiles &&
+        (row.severity === "risky" || row.severity === "dangerous")
+      )
+        counts.omittedSeriousFiles--;
     }
   }
   // First give each observed severity a representative, then spend the
@@ -227,6 +242,7 @@ function digest(evidence: PullEvidence, changes: ChangeEvidence[]) {
   for (const { example } of largest) include(example);
   for (const bucket of ranked)
     for (let i = 1; i < bucket.length; i++) include(bucket[i].row);
+  if (!counts.omittedSeriousFiles) delete counts.omittedSeriousFiles;
   return evidence;
 }
 
@@ -236,6 +252,7 @@ function pullEvidence(
   scope: PullEvidence["scope"],
   excludedFiles: number,
   highestFileScore: RiskScore | null,
+  contextReserve: number,
   reviewedTip?: PullEvidence["reviewedTip"],
 ) {
   const metadata = reviewMetadata(details);
@@ -282,18 +299,21 @@ function pullEvidence(
     coverage,
     changes: [],
   };
-  if (jsonBytes(evidence) > maxPullEvidenceBytes)
-    return digest(evidence, changes);
-  const append = appendWithinBudget(evidence);
+  // Keep complete assessments and patches if they leave room for even a
+  // small source excerpt. A sampled digest can reserve more room for source.
+  const rawLimit = maxPullEvidenceBytes - Math.min(1024, contextReserve);
+  const digestLimit = maxPullEvidenceBytes - contextReserve;
+  if (jsonBytes(evidence) > rawLimit)
+    return digest(evidence, changes, digestLimit);
+  const append = appendWithinBudget(evidence, rawLimit);
   for (const change of changes) {
     // A single unbounded provider field cannot fit, even before JSON escaping.
     if (
       Object.values(change).some(
-        (value) =>
-          typeof value === "string" && value.length >= maxPullEvidenceBytes,
+        (value) => typeof value === "string" && value.length >= rawLimit,
       )
     )
-      return digest(evidence, changes);
+      return digest(evidence, changes, digestLimit);
     if ("review" in change) {
       const { summary, scores, findings, context } = change.review;
       if (
@@ -304,7 +324,7 @@ function pullEvidence(
       )
         continue;
     } else if (append(change)) continue;
-    return digest(evidence, changes);
+    return digest(evidence, changes, digestLimit);
   }
   return evidence;
 }
@@ -383,6 +403,7 @@ export async function synthesisePull(
   scope: PullEvidence["scope"] = "whole PR",
   excludedFiles = 0,
   tipReport?: PullReport,
+  postChangeFiles?: ReadonlyMap<string, string>,
 ): Promise<PullReport> {
   signal.throwIfAborted();
   if (excludedFiles && !changes.length) {
@@ -418,14 +439,20 @@ export async function synthesisePull(
     tipReport && tipScore != null
       ? { score: tipScore, summary: excerpt(tipReport.summary, 600) }
       : undefined;
+  const context =
+    scope === "whole PR"
+      ? overviewContext(changes, postChangeFiles)
+      : undefined;
   const evidence = pullEvidence(
     details,
     changes,
     scope,
     excludedFiles,
     ceiling,
+    context?.reserve ?? 0,
     reviewedTip,
   );
+  context?.attach(evidence, maxPullEvidenceBytes);
   try {
     const report = await assess(evidence);
     signal.throwIfAborted();
