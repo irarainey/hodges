@@ -7,7 +7,11 @@ const props = defineProps<{ label?: string; queued?: boolean; preparing?: boolea
 const status = computed(() => {
   if (props.label) return props.label;
   if (props.queued) return "Queued";
-  if (props.count) return `${props.unit ?? "Files"} reviewed: ${props.count.checked} of ${props.count.total}`;
+  if (props.count) {
+    const { checked, total, reused } = props.count;
+    return props.unit === "Commits" ? `Commits reviewed: ${checked} of ${total}`
+      : `Files checked: ${checked} of ${total}${reused ? ` (${reused} reused)` : ""}`;
+  }
   if (props.reviewingPr) return "Reviewing PR";
   return props.preparing ? "Loading review evidence…" : "Reviewing…";
 });

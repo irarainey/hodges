@@ -650,12 +650,12 @@ export class ReviewCache {
     guidance?: string,
   ) {
     if (fresh) {
-      // The queue can start a review without opening the PR. Decide from the
-      // provider's snapshot, not from the head the renderer last displayed.
+      // Only a confirmed rerun of a completed head discards file reviews.
+      // A failed or cancelled overview may have left valid file evidence.
       const lastHead = this.lastPull(url, number)?.reviewedHead;
       if (
-        !lastHead ||
-        !details.headCommit ||
+        lastHead &&
+        details.headCommit &&
         lastHead.toLowerCase() === details.headCommit.toLowerCase()
       ) {
         const key = JSON.stringify([url, number]);

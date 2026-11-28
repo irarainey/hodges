@@ -315,6 +315,7 @@ export function summariseSelection(
       const changes: ChangeEvidence[] = [];
       const postChangeFiles = new Map<string, string>();
       const fileResults: (CachedFileReport | undefined)[] = [];
+      let reusedFiles = 0;
       let next = 0;
       let stopped = false;
       let formatFailure: ReviewFormatError | undefined;
@@ -347,6 +348,7 @@ export function summariseSelection(
             change.fingerprint,
             reviewContext(change),
           );
+        const reused = !!file;
         if (!file) {
           const report = await slots.run(signal, async () => {
             await progress({ kind: "file-start", path: change.path });
@@ -382,6 +384,7 @@ export function summariseSelection(
           snapshot?.saveFile(file);
         } else {
           recordReviewMetric("fileCacheHits");
+          reusedFiles++;
           if (!sha && chats && !file.report.chatId) {
             file = {
               ...file,
@@ -401,7 +404,11 @@ export function summariseSelection(
         }
         if (!sha && !execution.progress) fileResults[index] = file;
         firstFileReady();
-        await progress({ kind: "file-done", file });
+        await progress({
+          kind: "file-done",
+          file,
+          ...(reused && { reused: true }),
+        });
         changes[index] = {
           ...entry.file,
           patch: change.patch,
@@ -488,6 +495,8 @@ export function summariseSelection(
         postChangeFiles,
       );
       signal.throwIfAborted();
+      if (assessment.coverage && reusedFiles)
+        assessment.coverage = { ...assessment.coverage, reusedFiles };
       if (details.queueStamp || (descriptionEvidence && details.revision))
         await verifyDescriptionSource(ctx, details, signal);
       signal.throwIfAborted();

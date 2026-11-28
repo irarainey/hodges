@@ -71,7 +71,7 @@ function cachedFile(value: unknown): value is CachedFileReport {
   );
 }
 
-function count(value: unknown) {
+function count(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
@@ -87,6 +87,8 @@ function coverage(value: unknown) {
   return (
     count(value.listed) &&
     count(value.reviewed) &&
+    (value.reusedFiles === undefined ||
+      (count(value.reusedFiles) && value.reusedFiles <= value.reviewed)) &&
     (value.contextualFiles === undefined || count(value.contextualFiles)) &&
     (value.overviewContextFiles === undefined ||
       count(value.overviewContextFiles)) &&
@@ -185,7 +187,9 @@ export function isReviewProgress(value: unknown): value is ReviewProgress {
         typeof value.total === "number" &&
         Number.isSafeInteger(value.total) &&
         value.total >= 0) ||
-      (value.kind === "file-done" && cachedFile(value.file)) ||
+      (value.kind === "file-done" &&
+        cachedFile(value.file) &&
+        (value.reused === undefined || value.reused === true)) ||
       (value.kind === "file-error" &&
         typeof value.path === "string" &&
         typeof value.message === "string") ||

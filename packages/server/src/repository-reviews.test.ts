@@ -262,8 +262,9 @@ it("restores reviews for this session and head and reuses only verified files on
 
   expect((await generate()).ok).toBe(true);
   expect((await generate()).ok).toBe(false);
+  const reusedCoverage = { ...coverage, reusedFiles: 1 };
   expect((await open()).cached).toEqual({
-    pull: { ...updated, coverage },
+    pull: { ...updated, coverage: reusedCoverage },
     files,
   });
   expect(summariseFile).toHaveBeenCalledTimes(2);
@@ -314,7 +315,7 @@ it("restores reviews for this session and head and reuses only verified files on
   expect(
     (await (await details(api, cookie, github, 7, undefined, "medium")).json())
       .cached,
-  ).toEqual({ pull: { ...updated, coverage }, files });
+  ).toEqual({ pull: { ...updated, coverage: reusedCoverage }, files });
   expect((await listed(cookie, chosen)).reviewQualifier).toBe(
     "Previous review",
   );
@@ -335,7 +336,7 @@ it("restores reviews for this session and head and reuses only verified files on
     files,
   });
   expect((await open()).cached).toEqual({
-    pull: { ...updated, coverage },
+    pull: { ...updated, coverage: reusedCoverage },
     files,
   });
 
@@ -374,7 +375,10 @@ it("restores reviews for this session and head and reuses only verified files on
   summarisePull.mockResolvedValueOnce(pull);
   expect((await generate()).ok).toBe(true);
   expect(summariseFile).toHaveBeenCalledTimes(fileCalls);
-  expect((await open()).cached).toEqual({ pull: { ...pull, coverage }, files });
+  expect((await open()).cached).toEqual({
+    pull: { ...pull, coverage: reusedCoverage },
+    files,
+  });
   head = "a".repeat(40);
   expect((await open()).cached.pull.previous).toBe(true);
   expect((await forModel()).cached.pull.previous).toBe(true);
@@ -446,6 +450,7 @@ it("does not publish a combined review after a file failure and reuses finished 
     listed: 2,
     excludedFiles: 1,
     reviewed: 2,
+    reusedFiles: 1,
     partialDiffs: 1,
     listTruncated: true,
   });

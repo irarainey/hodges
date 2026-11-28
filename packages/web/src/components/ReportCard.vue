@@ -54,7 +54,8 @@ const expanded = defineModel<boolean>("expanded", { default: true });
       </small>
       <small v-else-if="report.coverage">
         <template v-if="report.coverage.listed || !report.coverage.excludedFiles">
-          Individually reviewed {{ report.coverage.reviewed }} of {{ report.coverage.listed }} eligible {{ report.coverage.listed === 1 ? "file" : "files" }}.
+          <template v-if="report.coverage.reusedFiles">Reused {{ report.coverage.reusedFiles }} unchanged file {{ report.coverage.reusedFiles === 1 ? "review" : "reviews" }}; reviewed {{ report.coverage.reviewed - report.coverage.reusedFiles }} {{ report.coverage.reviewed - report.coverage.reusedFiles === 1 ? "file" : "files" }} this time.</template>
+          <template v-else>Individually reviewed {{ report.coverage.reviewed }} of {{ report.coverage.listed }} eligible {{ report.coverage.listed === 1 ? "file" : "files" }}.</template>
           <template v-if="report.coverage.digest">The overall review used {{ commit ? "the commit message" : "the PR title and description" }} and selected file summaries and findings, not raw diffs. File assessments omitted: {{ report.coverage.digest.omittedFileDetails }}.</template>
           <template v-else>The overall review used {{ commit ? "the commit message" : "the PR title and description" }}, file reviews and their diffs.</template>
           <template v-if="report.coverage.overviewContextFiles">It also used post-change text from {{ report.coverage.overviewContextFiles }} touched {{ report.coverage.overviewContextFiles === 1 ? "file" : "files" }}, in full or as excerpts.</template>

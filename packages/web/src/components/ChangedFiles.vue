@@ -70,7 +70,7 @@ const visibleGroups = computed(() => {
       const report = cached;
       const progress = props.hostFiles?.get(file.path);
       const kind = progress?.revision === props.revision ? progress?.kind : undefined;
-      const hostState = kind === "file-start" ? "running" : kind === "file-unavailable" ? "unavailable" : props.preparing && !report && !kind ? "queued" : undefined;
+      const hostState = kind === "file-start" ? "running" : kind === "file-unavailable" ? "unavailable" : undefined;
       return { file, excluded, report, discussionId: props.reviews.discussionId(file.path), hostState, state: props.reviews.states.get(file.path) ?? (hostState && {kind: hostState}) };
     });
     remaining -= rows.length;
@@ -157,7 +157,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
       const previous = reviews.completed.get(path);
       if (previous && (result.kind !== "patch" || previous.fingerprint !== result.fingerprint)) {
         reviews.markPrevious(path);
-        if (prefs.autoSummarise && result.kind === "patch") void reviews.review(path, result);
+        if (prefs.autoSummarise && !props.preparing && result.kind === "patch") void reviews.review(path, result);
       }
     }
   } catch (cause) {
@@ -210,7 +210,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
           :aria-label="`Changes to ${file.path}`"
         >
           <ReportCard v-if="!excluded && (report || change?.kind === 'patch')" v-model:expanded="reviewExpanded" file
-            :report="report" :can-review="change?.kind === 'patch'"
+            :report="report" :can-review="change?.kind === 'patch' && !preparing"
             :error="state?.kind === 'error' ? state.message : undefined"
             :busy="state?.kind === 'queued' || state?.kind === 'running'"
             :waiting="state?.kind === 'queued'"

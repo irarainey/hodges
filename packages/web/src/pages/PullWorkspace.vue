@@ -405,7 +405,7 @@ function goToPage(index: number) {
                 :files="details.files.items"
                 :ranked-groups="rankedGroups"
                 :host-files="selectedReview?.files"
-                :preparing="awaitingFileResults"
+                :preparing="awaitingFileResults || selectedReview?.phase === 'queued'"
                 :revision="details.revision"
                 @chat="openChat"
                 @cancel-pr="pullReviews?.cancel(selected.number)"

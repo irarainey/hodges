@@ -12,6 +12,7 @@ import { queueSummary } from "../api/summary-queue";
 export interface ReviewCount {
   checked: number;
   total: number;
+  reused?: number;
 }
 
 export interface PullReviewState {
@@ -75,9 +76,15 @@ export function createPullReviews(
   async function review(
     number: number,
     request = new AbortController(),
-    fresh = true,
+    forceFresh?: boolean,
   ) {
     if (jobs.has(number)) return;
+    const previous = states.get(number);
+    const fresh =
+      forceFresh ??
+      (!previous?.outdatedHead &&
+        !previous?.error &&
+        (!previous?.partial || !!previous.report));
     jobs.set(number, request);
     const files = shallowReactive(new Map<string, ReviewProgress>());
     update(number, {
@@ -126,7 +133,12 @@ export function createPullReviews(
                 const count = states.get(number)?.fileCount;
                 if (count)
                   update(number, {
-                    fileCount: { ...count, checked: count.checked + 1 },
+                    fileCount: {
+                      ...count,
+                      checked: count.checked + 1,
+                      ...(event.kind === "file-done" &&
+                        event.reused && { reused: (count.reused ?? 0) + 1 }),
+                    },
                   });
               }
             }

@@ -43,6 +43,7 @@ function fixture(
   if (!session) throw new Error("Expected fixture session");
   session.setGrant({ url: repo, auth: "github" });
   let version = 0;
+  let fileCount = count;
   let changedFile = 0;
   let description = "";
   const reads: string[] = [];
@@ -54,15 +55,15 @@ function fixture(
     if (url.pathname.endsWith("/files")) {
       const offset = 100 * (Number(url.searchParams.get("page") ?? 1) - 1);
       return Response.json(
-        Array.from({ length: Math.min(count - offset, 100) }, (_, i) => ({
+        Array.from({ length: Math.min(fileCount - offset, 100) }, (_, i) => ({
           filename: `f${i + offset}.ts`,
-          status: "modified",
+          status: i + offset >= count ? "added" : "modified",
           patch: `+${(version && i + offset === changedFile ? "b" : "a").repeat(chars - 1)}`,
         })),
-        offset + 100 < count
+        offset + 100 < fileCount
           ? {
               headers: {
-                link: `<fixture>; rel="next", <https://example.invalid/?page=${Math.ceil(count / 100)}>; rel="last"`,
+                link: `<fixture>; rel="next", <https://example.invalid/?page=${Math.ceil(fileCount / 100)}>; rel="last"`,
               },
             }
           : undefined,
@@ -74,8 +75,8 @@ function fixture(
         number: 1,
         title: "Fixture",
         body: description,
-        head: { sha: `tip${version}` },
-        base: { sha: "base", ref: "main" },
+        head: { sha: (version + 1).toString(16).padStart(40, "0") },
+        base: { sha: "f".repeat(40), ref: "main" },
       });
     throw Error("Unexpected fixture read");
   });
@@ -123,8 +124,9 @@ function fixture(
     },
     summarisePull,
     summariseFile,
-    push: (index = 0) => {
+    push: (index = 0, added = 0) => {
       changedFile = index;
+      fileCount += added;
       version++;
     },
   };
@@ -449,6 +451,52 @@ it("opens and reviews one snapshot, streams progress before completion, and veri
   expect(f.summariseFile).toHaveBeenCalledTimes(21);
   expect(f.summarisePull).toHaveBeenCalledTimes(2);
 });
+
+it.each([false, true])(
+  "reuses unchanged files across a push (previous overview failed: %s)",
+  async (failed) => {
+    const f = fixture(3, 80);
+    if (failed) {
+      f.summarisePull.mockRejectedValueOnce(new Error("Overview interrupted"));
+      await expect(f.client.summarisePull(repo, 1, signal())).rejects.toThrow();
+    } else {
+      await f.client.summarisePull(repo, 1, signal());
+    }
+    expect(f.summariseFile).toHaveBeenCalledTimes(3);
+    f.summariseFile.mockClear();
+    f.push(1, 1);
+    // The queue can start a review without opening details or knowing the old head.
+    const events: ReviewProgress[] = [];
+    const result = await f.client.summarisePull(
+      repo,
+      1,
+      signal(),
+      undefined,
+      undefined,
+      undefined,
+      { fresh: true },
+      (event) => events.push(event),
+    );
+    expect(
+      f.summariseFile.mock.calls.map(([, file]) => file.path).sort(),
+    ).toEqual(["f1.ts", "f3.ts"]);
+    expect(
+      events.flatMap((e) => (e.kind === "file-start" ? [e.path] : [])).sort(),
+    ).toEqual(["f1.ts", "f3.ts"]);
+    expect(
+      events
+        .flatMap((e) =>
+          e.kind === "file-done" && e.reused ? [e.file.path] : [],
+        )
+        .sort(),
+    ).toEqual(["f0.ts", "f2.ts"]);
+    expect(result.coverage).toMatchObject({
+      listed: 4,
+      reviewed: 4,
+      reusedFiles: 2,
+    });
+  },
+);
 
 it("runs queue reviews with bounded parallelism and regenerates only the final synthesis on a warm large PR", async () => {
   let active = 0,

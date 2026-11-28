@@ -103,6 +103,7 @@ export interface PullReport extends ReviewSummary {
   coverage?: {
     listed: number;
     reviewed: number;
+    reusedFiles?: number;
     contextualFiles?: number;
     overviewContextFiles?: number;
     excludedFiles?: number;
@@ -208,7 +209,7 @@ export type ReviewProgress = { revision?: string } & (
   | { kind: "files-listed"; total: number }
   | { kind: "file-start" | "file-unavailable"; path: string }
   | { kind: "file-error"; path: string; message: string }
-  | { kind: "file-done"; file: CachedFileReport }
+  | { kind: "file-done"; file: CachedFileReport; reused?: true }
   | { kind: "synthesis" }
   | { kind: "checking-description"; report: PullReport; key: string }
 );
