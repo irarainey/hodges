@@ -211,7 +211,7 @@ export function showHunk(
                     glyphMarginClassName: "codicon codicon-comment",
                     glyphMarginHoverMessage: {
                       value:
-                        "Click to comment on one line, or drag to select a range",
+                        "Comment on this line or selection on the PR website",
                     },
                   },
                 },
@@ -256,7 +256,6 @@ export function showHunk(
         });
       }
       const paneHost = pane.getContainerDomNode();
-      const highlight = pane.createDecorationsCollection();
       disposables.push(
         bindCommentDrag(
           paneHost,
@@ -279,31 +278,32 @@ export function showHunk(
               return;
             return lineAt(hit) || undefined;
           },
-          (first, last) => ({
-            side,
-            start: source.start + first - 1,
-            end: source.start + last - 1,
-          }),
-          (rows) =>
-            highlight.set(
-              rows
-                ? [
-                    {
-                      range: {
-                        startLineNumber: rows.first,
-                        endLineNumber: rows.last,
-                        startColumn: 1,
-                        endColumn: 1,
-                      },
-                      options: {
-                        isWholeLine: true,
-                        className: "comment-range",
-                      },
-                    },
-                  ]
-                : [],
-            ),
-          openLine,
+          (anchor, row) => {
+            if (row === undefined) {
+              pane.setPosition({ lineNumber: anchor, column: 1 });
+              return;
+            }
+            const model = pane.getModel();
+            if (!model) return;
+            const last = Math.max(anchor, row);
+            // Include the newline so a selected empty last line is counted, too.
+            const end = Math.min(last + 1, model.getLineCount());
+            pane.setSelection({
+              startLineNumber: Math.min(anchor, row),
+              startColumn: 1,
+              endLineNumber: end,
+              endColumn: end === last ? model.getLineMaxColumn(end) : 1,
+            });
+          },
+          (row) => {
+            const location = splitLocation(
+              side,
+              source,
+              row,
+              pane.getSelection(),
+            );
+            if (location) openLine(location);
+          },
         ),
         pane.onMouseMove(({ target }) => mark(lineAt(target))),
         pane.onMouseLeave(() => mark(0)),

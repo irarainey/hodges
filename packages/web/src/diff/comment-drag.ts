@@ -1,44 +1,53 @@
-import type { DiffLineRange } from "@workspace/core/repositories";
-
-/** Capture only drags starting on a comment icon; leave normal text selection alone. */
+/** Gutter drags make a selection; only a separate click may open the website. */
 export function bindCommentDrag(
   host: HTMLElement,
   rowAt: (event: PointerEvent, starting: boolean) => number | undefined,
-  rangeFor: (first: number, last: number) => DiffLineRange | undefined,
-  preview: (rows?: { first: number; last: number }) => void,
-  open: (range: DiffLineRange) => void,
+  select: (anchor: number, row: number | undefined) => void,
+  activate: (row: number) => void,
 ) {
   const listeners = new AbortController();
   const options = { capture: true, signal: listeners.signal };
-  let drag: { pointer: number; anchor: number } | undefined;
-  function clear() {
+  let drag:
+    | {
+        pointer: number;
+        anchor: number;
+        x: number;
+        y: number;
+        moved: boolean;
+        row?: number;
+      }
+    | undefined;
+  function release() {
     if (!drag) return;
     const { pointer } = drag;
     drag = undefined;
     if (host.hasPointerCapture(pointer)) host.releasePointerCapture(pointer);
     window.removeEventListener("keydown", cancelOnEscape, true);
-    window.removeEventListener("blur", clear);
-    preview();
+    window.removeEventListener("blur", cancel);
+  }
+  function cancel() {
+    if (drag?.moved) select(drag.anchor, undefined);
+    release();
   }
   function cancelOnEscape(event: KeyboardEvent) {
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      clear();
+      cancel();
     }
   }
   function update(event: PointerEvent) {
     if (!drag || drag.pointer !== event.pointerId) return;
     const row = rowAt(event, false);
-    if (row === undefined) {
-      preview();
+    if (
+      !drag.moved &&
+      row === drag.anchor &&
+      Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 4
+    )
       return;
-    }
-    const first = Math.min(drag.anchor, row),
-      last = Math.max(drag.anchor, row);
-    const range = rangeFor(first, last);
-    preview(range ? { first, last } : undefined);
-    return range;
+    if (!drag.moved || row !== drag.row) select(drag.anchor, row);
+    drag.moved = true;
+    drag.row = row;
   }
   host.addEventListener(
     "pointerdown",
@@ -48,11 +57,16 @@ export function bindCommentDrag(
       if (anchor === undefined) return;
       event.preventDefault();
       event.stopPropagation();
-      drag = { pointer: event.pointerId, anchor };
+      drag = {
+        pointer: event.pointerId,
+        anchor,
+        x: event.clientX,
+        y: event.clientY,
+        moved: false,
+      };
       host.setPointerCapture(event.pointerId);
       window.addEventListener("keydown", cancelOnEscape, true);
-      window.addEventListener("blur", clear);
-      update(event);
+      window.addEventListener("blur", cancel);
     },
     options,
   );
@@ -61,20 +75,21 @@ export function bindCommentDrag(
     "pointerup",
     (event) => {
       if (event.pointerId !== drag?.pointer || event.button !== 0) return;
-      const range = update(event);
-      clear();
-      if (range) open(range);
+      update(event);
+      const { moved, anchor } = drag;
+      release();
+      if (!moved) activate(anchor);
     },
     options,
   );
-  const cancel = (event: PointerEvent) => {
-    if (drag?.pointer === event.pointerId) clear();
+  const cancelPointer = (event: PointerEvent) => {
+    if (drag?.pointer === event.pointerId) cancel();
   };
-  host.addEventListener("pointercancel", cancel, options);
-  host.addEventListener("lostpointercapture", cancel, options);
+  host.addEventListener("pointercancel", cancelPointer, options);
+  host.addEventListener("lostpointercapture", cancelPointer, options);
   return {
     dispose() {
-      clear();
+      release();
       listeners.abort();
     },
   };

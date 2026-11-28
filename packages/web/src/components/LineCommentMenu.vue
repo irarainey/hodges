@@ -33,7 +33,7 @@ defineExpose({ open });
       <p class="px-2 text-xs text-muted-foreground">{{ request.location.side === "before" ? "Before" : "After" }} {{ request.location.start }}<template v-if="request.location.end !== request.location.start">–{{ request.location.end }}</template></p>
       <Button as-child size="sm" variant="ghost"><a :href="href ?? pull" target="_blank" rel="noopener noreferrer" @click="menu?.hidePopover()">Add comment on {{ provider }}…</a></Button>
       <p v-if="!href" class="px-2 text-xs">Line link unavailable. Find the file and lines on the PR.</p>
-      <p v-else-if="provider === 'Azure DevOps' && request.location.side === 'before'" class="px-2 text-xs">Opens the file. Select these Before lines on Azure DevOps.</p>
+      <p v-else-if="provider === 'Azure DevOps'" class="px-2 text-xs">Opens the PR file, not a comment box. Select the {{ request.location.side === "before" ? "Before" : "After" }} lines there and click the comment button.</p>
     </template>
   </div>
 </template>

@@ -23,11 +23,13 @@ const props = defineProps<{
 const menu = useTemplateRef<InstanceType<typeof LineCommentMenu>>("commentMenu");
 const coordinates = computed(() => sourceDiffLines(props.change.patch));
 const selectionNotice = ref("");
+const azure = computed(() => props.pullUrl.startsWith("https://dev.azure.com/"));
 const linkFor = shallowRef<(location: DiffLineRange) => string>();
 const linkError = ref("");
 watch(() => [props.pullUrl, props.change.path] as const, async ([pull, path], _, onCleanup) => {
   let current = true;
   onCleanup(() => { current = false; });
+  selectionNotice.value = "";
   linkFor.value = undefined;
   linkError.value = "";
   try {
@@ -44,17 +46,11 @@ function openLine(location: DiffLineRange) {
     return;
   }
   const lines = location.start === location.end ? `line ${location.start}` : `lines ${location.start}–${location.end}`;
-  selectionNotice.value = props.pullUrl.startsWith("https://dev.azure.com/") && location.side === "before"
-    ? `Select Before ${lines} in the file on Azure DevOps.` : "";
+  selectionNotice.value = azure.value
+    ? `On Azure DevOps, use the comment button beside ${location.side === "before" ? "Before" : "After"} ${lines}.` : "";
   window.open(linkFor.value?.(location) ?? props.pullUrl, "_blank", "noopener,noreferrer");
 }
-function openUnifiedLine(i: number) {
-  const location = unifiedLocation(coordinates.value, i, i);
-  if (location) openLine(location);
-}
-function unifiedMenu(event: MouseEvent) {
-  const line = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-patch-row]") : null;
-  if (!line) return;
+function selectedLocation(line: HTMLElement) {
   const clicked = Number(line.dataset.patchRow);
   if (!coordinates.value.has(clicked)) return;
   let first = clicked, last = clicked;
@@ -69,15 +65,28 @@ function unifiedMenu(event: MouseEvent) {
       first = index(range.startContainer);
       last = index(range.endContainer);
       if (range.endOffset === 0 && last > first) last--;
+      if (clicked > last) first = last = clicked;
     }
   }
   const location = unifiedLocation(coordinates.value, first, last);
-  event.preventDefault();
   if (!location) {
     selectionNotice.value = "Select lines on one side of a single change block to add a comment.";
     return;
   }
   selectionNotice.value = "";
+  return location;
+}
+function openUnifiedLine(row: number) {
+  const line = root.value?.querySelector<HTMLElement>(`[data-patch-row="${row}"]`);
+  const location = line && selectedLocation(line);
+  if (location) openLine(location);
+}
+function unifiedMenu(event: MouseEvent) {
+  const line = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-patch-row]") : null;
+  if (!line || !coordinates.value.has(Number(line.dataset.patchRow))) return;
+  event.preventDefault();
+  const location = selectedLocation(line);
+  if (!location) return;
   const rect = line.getBoundingClientRect();
   menu.value?.open({ location, x: event.clientX || rect.left, y: event.clientY || rect.bottom });
 }
@@ -101,7 +110,6 @@ const mode = computed(
 );
 const root = ref<HTMLElement>();
 useEventListener(root, "contextmenu", unifiedMenu);
-const highlighted = ref<{ first: number; last: number }>();
 watch(root, (element, _, cleanup) => {
   if (!element) return;
   const drag = bindCommentDrag(element, (event, starting) => {
@@ -109,7 +117,20 @@ watch(root, (element, _, cleanup) => {
     const row = hit?.closest<HTMLElement>("[data-patch-row]");
     if (!row || !element.contains(row) || (starting && !hit?.closest("button:enabled"))) return;
     return Number(row.dataset.patchRow);
-  }, (first, last) => unifiedLocation(coordinates.value, first, last), rows => { highlighted.value = rows; }, openLine);
+  }, (anchor, row) => {
+    const selection = window.getSelection();
+    if (!selection) return;
+    selection.removeAllRanges();
+    if (row === undefined) return;
+    const first = Math.min(anchor, row), last = Math.max(anchor, row);
+    const code = (i: number) => element.querySelector(`[data-patch-row="${i}"] pre code`);
+    const start = code(first), end = code(last);
+    if (!start || !end) return;
+    const range = document.createRange();
+    range.setStart(start, 0);
+    range.setEnd(end, end.childNodes.length);
+    selection.addRange(range);
+  }, openUnifiedLine);
   cleanup(drag.dispose);
 }, { flush: "post" });
 const editors = useTemplateRef<InstanceType<typeof SplitDiffBlock>[]>("editors");
@@ -156,6 +177,7 @@ function goTo(note: DiffAnnotation) {
         </button>
       </fieldset>
     </div>
+    <p class="muted text-xs">Drag to select lines, then click a comment icon.<template v-if="azure"> On Azure DevOps, click the comment button in the PR diff to start writing.</template></p>
     <nav v-if="notes.length" class="note-nav" aria-label="Local review notes">
       <strong>Local review notes</strong>
       <button v-for="note in notes" :key="note.id" type="button"
@@ -192,9 +214,8 @@ function goTo(note: DiffAnnotation) {
       <div v-else class="file-diff">
         <p v-if="split" class="muted">Unified excerpt</p>
         <template v-for="({ text, marked, notes: attached }, i) in rows.slice(block.offset, block.offset + block.length)" :key="i">
-          <div class="unified-row" :data-patch-row="block.offset + i"
-            :class="{ 'comment-range': highlighted && block.offset + i >= highlighted.first && block.offset + i <= highlighted.last }">
-            <button v-if="coordinates.has(block.offset + i)" type="button" :disabled="!linkFor && !linkError" aria-label="Add line comment on the PR website" title="Click to comment on one line, or drag to select a range" @click="$event.detail === 0 && openUnifiedLine(block.offset + i)"><MessageSquare aria-hidden="true" /></button>
+          <div class="unified-row" :data-patch-row="block.offset + i">
+            <button v-if="coordinates.has(block.offset + i)" type="button" :disabled="!linkFor && !linkError" aria-label="Comment on this line or selection on the PR website" title="Comment on this line or selection on the PR website" @click="$event.detail === 0 && openUnifiedLine(block.offset + i)"><MessageSquare aria-hidden="true" /></button>
             <pre :class="{ added: text.startsWith('+'), removed: text.startsWith('-'), hunk: text.startsWith('@@'), 'annotated-line': marked }"><code>{{ text || " " }}</code></pre>
           </div>
           <DiffNote v-for="note in attached" :key="note.id" :note="note" />
