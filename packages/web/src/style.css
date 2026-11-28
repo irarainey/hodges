@@ -1041,6 +1041,8 @@
   position: relative;
   z-index: 1;
   background: var(--background);
+  /* Cancel any move already in progress before measuring the open row. */
+  transition-property: none;
 }
 @media (prefers-reduced-motion: no-preference) {
   .file-rank-move:not(:has(> section)) {

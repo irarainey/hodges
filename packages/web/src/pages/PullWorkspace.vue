@@ -334,7 +334,7 @@ function goToPage(index: number) {
             <div class="flex w-full items-center gap-1 rounded-lg bg-muted p-0.75">
               <TabsList aria-label="Pull request sections" class="section-tabs h-auto min-w-0 items-stretch p-0">
                 <TabsTrigger value="overview">
-                  <Layers /> Overview
+                  <ReviewProgress v-if="selectedReview?.phase === 'running'" compact label="Generating PR overview…" /><Layers v-else /> Overview
                   <RiskPill v-if="selectedReview?.report" class="tab-risk" :level="selectedReview.report.level" title="Last completed PR review" />
                 </TabsTrigger>
                 <TabsTrigger value="files">

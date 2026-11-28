@@ -81,22 +81,34 @@ const visibleGroups = computed(() => {
 const expanded = useTemplateRef<HTMLElement[]>("expanded");
 const neighbours = computed(() => selected.value === undefined ? undefined :
   adjacentFileReviews(props.rankedGroups.flatMap(group => group.ranked), selected.value));
-async function navigateReview(direction: "previous" | "next") {
+let navigation: { path: string; direction: "previous" | "next" } | undefined;
+function navigateReview(direction: "previous" | "next") {
   const target = neighbours.value?.[direction];
   if (!target) return;
+  navigation = { path: target.path, direction };
   visibleCount.value = Math.max(visibleCount.value, target.index + 1);
   selected.value = target.path;
   reviewExpanded.value = true;
+}
+watch(selected, async (path, _, onCleanup) => {
+  const target = navigation;
+  navigation = undefined;
+  if (!target || path !== target.path) return;
   await nextTick();
-  if (selected.value !== target.path) return;
+  if (selected.value !== path) return;
   const row = expanded.value?.[0]?.parentElement;
   const pane = row?.closest<HTMLElement>(".detail-pane");
-  if (!row || !pane) return;
-  const focus = row.querySelector<HTMLButtonElement>(`[data-file-nav="${direction}"]:enabled`)
+  const panel = row?.closest<HTMLElement>('[role="tabpanel"]');
+  if (!row || !pane || !panel) return;
+  // A short or still-loading last diff otherwise clamps scrollTop before its header.
+  const offset = row.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+  panel.style.minHeight = `${offset + pane.clientHeight}px`;
+  onCleanup(() => panel.style.removeProperty("min-height"));
+  const focus = row.querySelector<HTMLButtonElement>(`[data-file-nav="${target.direction}"]:enabled`)
     ?? row.querySelector<HTMLButtonElement>(".file-disclosure");
   focus?.focus({ preventScroll: true });
   pane.scrollTop += row.getBoundingClientRect().top - pane.getBoundingClientRect().top;
-}
+});
 
 async function openFileChat(path: string, id: string, target: "review" | "diff") {
   selected.value = path;
