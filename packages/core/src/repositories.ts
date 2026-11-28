@@ -97,12 +97,14 @@ export function parsePullRequestUrl(url: string) {
   }
 }
 
-// Only open canonical provider PR and commit pages outside the desktop app.
+// Only open canonical repository, PR and commit pages outside the desktop app.
 export function isRepositoryPageUrl(url: string) {
-  const match = /^(https:\/\/.+)\/commit\/([a-fA-F0-9]{40})$/.exec(url);
-  if (!match) return !!parsePullRequestUrl(url);
+  if (parsePullRequestUrl(url)) return true;
+  const match = /^(https:\/\/[^/]+\/.+)\/commit\/([a-fA-F0-9]{40})$/.exec(url);
   try {
-    return commitUrl(match[1], match[2]) === url;
+    return match
+      ? commitUrl(match[1], match[2]) === url
+      : parseRepository(url).url === url;
   } catch (error) {
     if (error instanceof RepositoryError) return false;
     throw error;

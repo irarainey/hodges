@@ -56,6 +56,7 @@ const workspace = useWorkspace();
 const initialQueueWidth = workspace.readQueueWidth();
 const session = useSession();
 const { repository, selected, details, detailError, pullQueue, pullReviews, fileReviews, commitReviews, commitsByPull, currentChatIds, cancelReview, open, close } = usePullWorkspace();
+const repo = computed(() => parseRepository(repository.value));
 const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
 const descriptionStatus = computed(() => currentDescriptionStatus(selectedReview.value, details.value?.descriptionKey));
 const descriptionBadges = {
@@ -309,7 +310,8 @@ function goToPage(index: number) {
           <header class="pr-heading">
             <div class="crumb">
               <GitPullRequest aria-hidden="true" />
-              {{ parseRepository(repository).label }} <span>/</span> <RepositoryLink :repository="repository" :reference="selected.number" />
+              <a :href="repo.url" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">{{ repo.label }}</a>
+              <span>/</span> <RepositoryLink :repository="repository" :reference="selected.number" />
             </div>
             <h2>{{ details?.title ?? selected.title }}</h2>
             <div class="metadata">

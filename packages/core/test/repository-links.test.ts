@@ -5,6 +5,24 @@ import {
   pullRequestUrl,
 } from "../src/repositories";
 
+it.each([
+  "https://github.com/example/project",
+  "https://dev.azure.com/example/R%26D/_git/Project",
+])(
+  "opens the repository homepage at %s without allowing arbitrary links",
+  (url) => {
+    expect(isRepositoryPageUrl(url)).toBe(true);
+    for (const invalid of [
+      `${url}/settings`,
+      `${url}?redirect=elsewhere`,
+      `${url}#fragment`,
+      url.replace("https://", "https://user@"),
+      url.replace(".com/", ".com.example.test/"),
+    ])
+      expect(isRepositoryPageUrl(invalid)).toBe(false);
+  },
+);
+
 it("allows only canonical provider PR links to open outside the desktop app", () => {
   const github = "https://github.com/example/project";
   const azure = "https://dev.azure.com/example/R%26D/_git/Project";
