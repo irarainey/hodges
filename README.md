@@ -49,6 +49,8 @@ The queue isn't filtered by assigned reviewer or sorted by risk. Each card shows
 
 **Before opening your first PR:** Automatic reviews are on by default. When a review is needed, opening a PR sends file changes (including document text), file paths, and the PR title and description to your model provider. File reviews can also send the full post-change text of the same file, including unchanged lines. The optional head-commit review also sends that commit's message and changes. To browse without sending that material, turn off **Automatically review PRs and files** in **Preferences → General** first. In manual mode, **Review file** sends evidence only for the selected file; **Review PR** reviews the PR as a whole.
 
+Hodges reviews changes like a pair programmer: it explains what changes, how the pieces fit together, and why that matters. For example, instead of just calling a number “magic”, it explains what that number controls and why its meaning is hard to see. A design choice can be worth explaining without being a defect. Chat uses the same approach for follow-up questions.
+
 Hodges scores the diff, not the whole file. For edits and renames, it uses the resulting file at the reviewed revision to understand the changed lines when that text is available and fits the context budget. Otherwise the file review is labelled diff-only. On private GitHub repositories this additional context needs **Contents: Read-only**. Deletions are assessed for what was lost, not defects in code that no longer runs. Hodges does not search the repository for callers.
 
 Open a PR to see its overall review above the description in **Overview**, inspect diffs in **Files** or see its **Commits**. Overview explains what the PR is for, how the touched parts of the application work together, and what any unresolved Risky or Dangerous findings mean in practice. It compares the title and description with the file reviews and current net changes. It can also send your model provider full text or excerpts from the same post-change files used for file review; it does not fetch unrelated files. On large PRs it uses a bounded selection and reports omissions. Files shows the highest file rating; Commits shows only the latest completed review of the current head. A PR review starts with the changed text files, even if you stay on Overview. File ratings appear as they're ready.
@@ -169,6 +171,8 @@ bun run build
 ```
 
 ### Review prompts
+
+The [pair-programmer guidance](packages/core/src/prompts/pair-programmer.md) applies to file reviews, PR and commit overviews, and [review chat](packages/core/src/prompts/review-chat.md).
 
 Start with the [PR prompt](packages/core/src/prompts/pull-request.md) or [file prompt](packages/core/src/prompts/file-review.md). Both use the [shared instructions](packages/core/src/prompts/review.md) and the relevant rubric: [code](packages/core/src/prompts/risk-rubric.md), [document](packages/core/src/prompts/document-rubric.md), [configuration](packages/core/src/prompts/configuration-rubric.md) or [mixed changes](packages/core/src/prompts/mixed-rubric.md). The [scoring rule](packages/core/src/risk.ts), not the model, applies the weights and converts area scores to a rating. Reviews receive host-supplied evidence with the first request and have no tools. Only the [connection test](packages/core/src/prompts/connection-test.md) calls `get_pr_diff`, on a fixed sample. Restart the hosted server or rebuild the desktop app after editing prompts.
 

@@ -9,6 +9,7 @@ function readPrompt(name: string) {
     .trimEnd();
 }
 
+const pairProgrammer = readPrompt("pair-programmer");
 const review = readPrompt("review");
 const rubrics = {
   code: readPrompt("risk-rubric"),
@@ -40,7 +41,7 @@ export function formatReviewInstructions(
       scope === "file" ? 0 : { score: null, reason: "..." },
     ]),
   );
-  return template
+  return `${pairProgrammer}\n\n${template}`
     .replaceAll("{{riskRubric}}", () => rubrics[profile])
     .replaceAll(
       "{{weights}}",
@@ -79,7 +80,7 @@ export const connectionPrompt = {
 };
 
 export const chatPrompt = {
-  instruction: readPrompt("review-chat"),
+  instruction: `${pairProgrammer}\n\n${readPrompt("review-chat")}`,
   prompt:
     "Answer the last question in the context of this review. A short follow-up can refer to an earlier turn. Here is the data:",
 };

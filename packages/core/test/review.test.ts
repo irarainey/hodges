@@ -1,7 +1,8 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { reviewBudget } from "../src/contracts";
 import { CopilotService } from "../src/copilot";
-import { reviewPrompt } from "../src/prompts";
+import { chatPrompt, reviewPrompt } from "../src/prompts";
 import {
   parseFileReport,
   parsePullReport,
@@ -69,6 +70,21 @@ function setup() {
 }
 
 describe("drafting and review authority", () => {
+  it("uses the same pair-programmer guidance for file, commit and PR reviews and follow-up chat", () => {
+    const guidance = readFileSync(
+      new URL("../src/prompts/pair-programmer.md", import.meta.url),
+      "utf8",
+    )
+      .replaceAll("\r\n", "\n")
+      .trim();
+    for (const scope of ["file", "commit", "whole PR"] as const) {
+      expect(
+        reviewPrompt(scope, reviewBudget(scope, "medium")).instruction,
+      ).toContain(guidance);
+    }
+    expect(chatPrompt.instruction).toContain(guidance);
+  });
+
   it("shows the highest completed rating without treating missing or unrated reviews as OK", () => {
     expect(highestReviewLevel([undefined])).toBeUndefined();
     expect(highestReviewLevel(["unrated", undefined])).toBe("unrated");
