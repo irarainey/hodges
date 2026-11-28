@@ -14,7 +14,7 @@ const level = computed(() => props.state?.run ? props.state.level : props.state?
 const qualifier = computed(() => props.state?.outdatedHead ? "Review out of date: the PR head changed" : props.state?.report?.previous ? "Previous review" : props.state?.report ? queueRiskQualifier(props.state.report) : props.pr.reviewQualifier);
 const cancellable = computed(() => !!props.state?.phase || !!props.remainingCommits);
 const busy = computed(() => cancellable.value || props.reviewingItems);
-const cancelLabel = computed(() => `${props.remainingCommits ? "Cancel commit reviews for" : "Cancel review of"} PR #${props.pr.number}`);
+const cancelLabel = computed(() => `${props.remainingCommits && !props.state?.phase ? "Cancel commit reviews for" : "Cancel review of"} PR #${props.pr.number}`);
 const branchLabel = computed(() => {
   const { target, comparison } = props.pr;
   return `Merge target: ${target}. ${comparison?.ahead ?? "Unknown"} ahead, ${comparison?.behind ?? "unknown"} behind.${comparison?.unavailable ? ` ${comparison.unavailable}` : ""}`;

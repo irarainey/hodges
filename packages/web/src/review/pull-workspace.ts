@@ -225,11 +225,25 @@ export function usePullWorkspace() {
       for (const file of result.fileReviews ?? [])
         fileReviews.value?.completed.set(file.path, file);
     }
-    if (preferences.autoReviewCommits && result.headCommit)
-      void commitsFor(number, result.headCommit).review(true);
+    reviewHead(number, result.headCommit, result.revision);
+  }
+
+  function reviewHead(number: number, head?: string, revision?: string) {
+    if (!preferences.autoReviewCommits || !head) return;
+    if (
+      selected.value?.number === number &&
+      details.value &&
+      details.value.revision !== revision
+    )
+      return;
+    commitsFor(number, head).reviewAfterOverview();
   }
 
   function progressed(number: number, event: ReviewProgress) {
+    if (event.kind === "checking-description") {
+      reviewHead(number, event.headCommit, event.revision);
+      return;
+    }
     const files = fileReviews.value;
     if (
       !files ||

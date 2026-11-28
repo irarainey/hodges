@@ -70,12 +70,21 @@ function fixture(
       );
     }
     if (url.pathname.endsWith("/commits")) return Response.json([]);
+    const sha = (version + 1).toString(16).padStart(40, "0");
+    if (url.pathname.endsWith(`/git/commits/${sha}`))
+      return Response.json({ sha });
+    if (url.pathname.endsWith(`/commits/${sha}`))
+      return Response.json({
+        sha,
+        commit: { message: "Change restart handling" },
+        files: [{ filename: "head.ts", status: "added", patch: "+resume()" }],
+      });
     if (url.pathname.endsWith("/1"))
       return Response.json({
         number: 1,
         title: "Fixture",
         body: description,
-        head: { sha: (version + 1).toString(16).padStart(40, "0") },
+        head: { sha },
         base: { sha: "f".repeat(40), ref: "main" },
       });
     throw Error("Unexpected fixture read");
@@ -140,7 +149,7 @@ function gate() {
   return { promise, resolve };
 }
 
-it("publishes the finished overview before checking its description and restores the verdict with the same text", async () => {
+it("reviews the head while the description check is pending and retains both results", async () => {
   const release = gate();
   const check = vi.fn<NonNullable<AnalysisEngine["checkDescription"]>>(
     async () => {
@@ -171,6 +180,7 @@ it("publishes the finished overview before checking its description and restores
       expect(events.at(-1)).toMatchObject({
         kind: "checking-description",
         key: details.descriptionKey,
+        headCommit: details.headCommit,
         report,
       }),
     );
@@ -190,6 +200,10 @@ it("publishes the finished overview before checking its description and restores
     );
     expect(f.summarisePull.mock.lastCall?.at(-1)).toBe(guidance);
     expect(f.summariseFile.mock.lastCall?.at(-1)).toBe(guidance);
+    if (!details.headCommit) throw Error("Expected a head commit");
+    await expect(
+      f.client.summarisePull(repo, 1, signal(), { commit: details.headCommit }),
+    ).resolves.toMatchObject({ revision: details.headCommit });
     expect(
       (await f.client.getPullDetails(repo, 1)).cached?.pull?.descriptionCheck,
     ).toBeUndefined();
@@ -201,9 +215,10 @@ it("publishes the finished overview before checking its description and restores
     verdict: "Incorrect",
   };
   await expect(result).resolves.toMatchObject({ ...report, descriptionCheck });
-  expect(
-    (await f.client.getPullDetails(repo, 1)).cached?.pull?.descriptionCheck,
-  ).toEqual(descriptionCheck);
+  expect((await f.client.getPullDetails(repo, 1)).cached).toMatchObject({
+    pull: { descriptionCheck },
+    commits: [{ id: details.headCommit, report }],
+  });
   f.describe(`${prefix}Interrupted jobs can now be left unfinished.`);
   const edited = await f.client.getPullDetails(repo, 1);
   expect(edited.descriptionKey).not.toBe(details.descriptionKey);

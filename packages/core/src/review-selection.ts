@@ -535,7 +535,12 @@ export function summariseSelection(
         const check = engine.checkDescription.bind(engine);
         const evidence = descriptionEvidence;
         const key = descriptionKey(details);
-        await progress({ kind: "checking-description", key, report });
+        await progress({
+          kind: "checking-description",
+          key,
+          report,
+          headCommit: details.headCommit,
+        });
         const verdict = await slots
           .run(signal, () =>
             check(

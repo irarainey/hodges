@@ -212,7 +212,12 @@ export type ReviewProgress = { revision?: string } & (
   | { kind: "file-error"; path: string; message: string }
   | { kind: "file-done"; file: CachedFileReport; reused?: true }
   | { kind: "synthesis" }
-  | { kind: "checking-description"; report: PullReport; key: string }
+  | {
+      kind: "checking-description";
+      report: PullReport;
+      key: string;
+      headCommit?: string;
+    }
 );
 
 export interface ReviewOptions {

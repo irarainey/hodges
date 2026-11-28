@@ -29,6 +29,7 @@ export function createCommitReviews(
   const errors = shallowRef(new Map<string, string>());
   let request: AbortController | undefined;
   let automatic = false;
+  let followedOverview = false;
 
   function cancel() {
     request?.abort();
@@ -38,6 +39,7 @@ export function createCommitReviews(
   }
   function reset() {
     cancel();
+    followedOverview = false;
     current.value = {};
   }
   function setHead(id?: string) {
@@ -47,6 +49,7 @@ export function createCommitReviews(
   async function review(auto = false) {
     const commit = head.value;
     if (!commit || request) return;
+    followedOverview = true;
     const job = new AbortController();
     request = job;
     automatic = auto;
@@ -126,6 +129,11 @@ export function createCommitReviews(
     },
     reviewMissing() {
       if (!current.value.report && !current.value.error) void review(true);
+    },
+    reviewAfterOverview() {
+      // Description progress and the final result announce the same overview.
+      // A completed, failed or cancelled commit review must not be started twice.
+      if (!followedOverview) void review(true);
     },
     cancelAutomatic() {
       if (automatic) cancel();

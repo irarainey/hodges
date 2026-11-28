@@ -182,6 +182,9 @@ export function isReviewProgress(value: unknown): value is ReviewProgress {
     (value.kind === "synthesis" ||
       (value.kind === "checking-description" &&
         isDescriptionKey(value.key) &&
+        (value.headCommit === undefined ||
+          (typeof value.headCommit === "string" &&
+            /^[a-f0-9]{40}$/i.test(value.headCommit))) &&
         isReviewResult(value.report, "pull")) ||
       (value.kind === "files-listed" &&
         typeof value.total === "number" &&

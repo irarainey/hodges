@@ -543,6 +543,49 @@ it("follows a manual queue review without opening the PR, and cancels its head r
   expect(group?.current.report).toBeUndefined();
 });
 
+it.each([1, 2])(
+  "schedules the head at description-check start, respecting a concurrency limit of %i",
+  async (limit) => {
+    const { controller, prefs, summarise } = launch();
+    prefs.concurrentReviews = limit;
+    const head = "b".repeat(40);
+    const description = deferred<PullReviewResult>();
+    const commit = deferred<PullReviewResult>();
+    summarise
+      .mockReturnValueOnce(description.promise)
+      .mockReturnValueOnce(commit.promise);
+    const reviewing = controller.pullReviews.value?.review(pr.number);
+    const progress = summarise.mock.calls[0][7];
+    assert.isDefined(progress);
+    progress({
+      kind: "checking-description",
+      report,
+      key: "key",
+      headCommit: head,
+      revision: "tip",
+    });
+    const commits = controller.commitsByPull.get(pr.number);
+    expect(commits?.current.phase).toBe(limit === 1 ? "queued" : "running");
+    if (limit === 2) {
+      expect(summarise.mock.lastCall?.[3]).toEqual({ commit: head });
+      commit.resolve({ ...report, revision: head });
+      await vi.waitFor(() => expect(commits?.current.report).toEqual(report));
+      expect(controller.pullReviews.value?.states.get(pr.number)?.phase).toBe(
+        "description",
+      );
+    } else {
+      expect(summarise).toHaveBeenCalledOnce();
+    }
+    description.resolve({ ...report, revision: "tip", headCommit: head });
+    await reviewing;
+    expect(summarise.mock.calls.map((call) => call[3])).toEqual([
+      undefined,
+      { commit: head },
+    ]);
+    commit.resolve({ ...report, revision: head });
+  },
+);
+
 it("clears the commit tab rating immediately, never using audit ratings during or after a failed run", async () => {
   const { controller, prefs, getDetails, summarise } = launch();
   prefs.autoSummarise = false;
