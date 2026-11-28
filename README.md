@@ -141,7 +141,9 @@ Use **View → Zoom in** (`Ctrl` + `+`) or **Zoom out** (`Ctrl` + `-`) to resize
 
 ## Planned features
 
-**Posting comments to the PR is planned, not available.** Hodges can show findings in your local diff. It does not send them to GitHub or Azure DevOps. [Decision 0006](docs/adr/0006-human-sent-comments.md) describes the proposed human-controlled posting flow.
+**Comment on a diff:** Right-click a line or a selection on one side of a change block, or use its comment icon. Choose **Add comment on GitHub** or **Add comment on Azure DevOps** to open the PR's Files view. Check the location on the current PR, then use the website's inline comment control to write and post. On Azure DevOps, Before-side links open the file; select the indicated lines there. Hodges doesn't store a draft or mark a comment as posted.
+
+Hodges keeps its read-only access. Direct posting would require [Pull requests: Write on GitHub](https://docs.github.com/en/rest/pulls/comments#create-a-review-comment-for-a-pull-request) or [PR thread write access on Azure DevOps](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/pull-request-threads/create?view=azure-devops-rest-7.1). The website uses your browser sign-in, repository permissions and, where applicable, [Microsoft Entra Conditional Access](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/conditional-access-policies).
 
 ## Run locally
 

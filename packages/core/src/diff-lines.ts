@@ -9,8 +9,11 @@ export interface ChangedDiffLine {
 
 // Only lines with a source coordinate may receive a finding. A clipped final
 // hunk still has trustworthy coordinates for the lines actually shown.
-export function changedDiffLines(patch: string): ChangedDiffLine[] {
-  const result: ChangedDiffLine[] = [];
+export function sourceDiffLines(patch: string) {
+  const result = new Map<
+    number,
+    { hunk: number; before?: number; after?: number }
+  >();
   let old = 0,
     next = 0,
     oldLeft = 0,
@@ -36,14 +39,13 @@ export function changedDiffLines(patch: string): ChangedDiffLine[] {
         nextLeft = b;
       }
     } else if (text.startsWith("+") && nextLeft > 0) {
-      result.push({ side: "after", line: next++, hunk, patchIndex });
+      result.set(patchIndex, { after: next++, hunk });
       nextLeft--;
     } else if (text.startsWith("-") && oldLeft > 0) {
-      result.push({ side: "before", line: old++, hunk, patchIndex });
+      result.set(patchIndex, { before: old++, hunk });
       oldLeft--;
     } else if (text.startsWith(" ") && oldLeft > 0 && nextLeft > 0) {
-      old++;
-      next++;
+      result.set(patchIndex, { before: old++, after: next++, hunk });
       oldLeft--;
       nextLeft--;
     } else if (text.trimEnd() !== "\\ No newline at end of file") {
@@ -51,6 +53,17 @@ export function changedDiffLines(patch: string): ChangedDiffLine[] {
     }
   }
   return result;
+}
+
+export function changedDiffLines(patch: string): ChangedDiffLine[] {
+  const changed: ChangedDiffLine[] = [];
+  for (const [patchIndex, { before, after, hunk }] of sourceDiffLines(patch)) {
+    if (before === undefined && after !== undefined)
+      changed.push({ side: "after", line: after, patchIndex, hunk });
+    else if (after === undefined && before !== undefined)
+      changed.push({ side: "before", line: before, patchIndex, hunk });
+  }
+  return changed;
 }
 
 export function findingLines(

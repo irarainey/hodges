@@ -2,8 +2,50 @@ import { expect, it } from "vitest";
 import {
   commitUrl,
   isRepositoryPageUrl,
+  pullDiffLink,
   pullRequestUrl,
 } from "../src/repositories";
+
+it("links the correct GitHub diff side and range without including a comment body", async () => {
+  const pull = "https://github.com/example/project/pull/12";
+  const anchor = `${pull}/files#diff-fae7d8099965146f0813f06304bc1e14103bc5691fd288952be74f4ae2aa4f56`;
+  for (const [side, end, suffix] of [
+    ["before", 14, "L12-L14"],
+    ["after", 12, "R12"],
+  ] as const) {
+    const url = await pullDiffLink(pull, "src/test #1.ts", {
+      side,
+      start: 12,
+      end,
+    });
+    expect(url).toBe(anchor + suffix);
+    expect(isRepositoryPageUrl(url)).toBe(true);
+    expect(isRepositoryPageUrl(`${url}?next=elsewhere`)).toBe(false);
+    expect(
+      isRepositoryPageUrl(url.replace("github.com", "github.com.example.org")),
+    ).toBe(false);
+  }
+});
+
+it("encodes Azure filenames as data, and opens only the file for Before lines", async () => {
+  const pull =
+    "https://dev.azure.com/example/R%26D/_git/Project/pullrequest/23";
+  const path = "/src/R&D #3.ts";
+  for (const side of ["before", "after"] as const) {
+    const url = await pullDiffLink(pull, path, { side, start: 7, end: 9 });
+    const query = new URL(url).searchParams;
+    expect(query.get("path")).toBe(path);
+    expect(query.get("line")).toBe(side === "before" ? null : "7");
+    expect(query.get("lineEnd")).toBe(side === "before" ? null : "9");
+    expect(isRepositoryPageUrl(url)).toBe(true);
+    expect(isRepositoryPageUrl(`${url}&redirect=https://example.org`)).toBe(
+      false,
+    );
+    expect(isRepositoryPageUrl(url.replace("_a=files", "_a=settings"))).toBe(
+      false,
+    );
+  }
+});
 
 it.each([
   "https://github.com/example/project",

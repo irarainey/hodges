@@ -10,6 +10,7 @@ import DiffNote from "../components/DiffNote.vue";
 import { useUiZoom } from "../stores/ui-zoom";
 import type { DiffAnnotation } from "./annotations";
 import type { DiffHunk, DiffSide } from "./hunks";
+import { type CommentMenuRequest, splitLocation } from "./line-comments";
 
 globalThis.MonacoEnvironment = { getWorker: () => new EditorWorker() };
 jsonDefaults.setModeConfiguration({ tokens: true });
@@ -99,6 +100,7 @@ export function showHunk(
   hunk: DiffHunk,
   oldPath: string,
   newPath: string,
+  onMenu: (request: CommentMenuRequest) => void,
 ) {
   const zoom = useUiZoom();
   const theme = () =>
@@ -125,6 +127,7 @@ export function showHunk(
     folding: false,
     links: false,
     contextmenu: false,
+    glyphMargin: true,
     stickyScroll: { enabled: false },
     lineDecorationsWidth: 8,
     lineNumbersMinChars: 3,
@@ -183,6 +186,111 @@ export function showHunk(
       before: diff.getOriginalEditor(),
       after: diff.getModifiedEditor(),
     };
+    for (const side of ["before", "after"] as const) {
+      const pane = panes[side],
+        source = hunk[side];
+      const marker = pane.createDecorationsCollection();
+      let marked = 0;
+      function mark(line: number) {
+        if (marked === line) return;
+        marked = line;
+        marker.set(
+          line
+            ? [
+                {
+                  range: {
+                    startLineNumber: line,
+                    endLineNumber: line,
+                    startColumn: 1,
+                    endColumn: 1,
+                  },
+                  options: {
+                    glyphMarginClassName: "codicon codicon-comment",
+                    glyphMarginHoverMessage: {
+                      value: "Add comment on the PR website",
+                    },
+                  },
+                },
+              ]
+            : [],
+        );
+      }
+      function lineAt(target: editor.IMouseTarget) {
+        if (
+          target.type === editor.MouseTargetType.CONTENT_EMPTY &&
+          target.detail.isAfterLines
+        )
+          return 0;
+        if (
+          target.position &&
+          [
+            editor.MouseTargetType.CONTENT_TEXT,
+            editor.MouseTargetType.CONTENT_EMPTY,
+            editor.MouseTargetType.GUTTER_LINE_NUMBERS,
+            editor.MouseTargetType.GUTTER_GLYPH_MARGIN,
+            editor.MouseTargetType.GUTTER_LINE_DECORATIONS,
+          ].includes(target.type) &&
+          target.position.lineNumber <= source.count
+        )
+          return target.position.lineNumber;
+        return 0;
+      }
+      function mouseMenu({ event, target }: editor.IEditorMouseEvent) {
+        const location = splitLocation(
+          side,
+          source,
+          lineAt(target),
+          pane.getSelection(),
+        );
+        if (!location) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onMenu({
+          location,
+          x: event.browserEvent.clientX,
+          y: event.browserEvent.clientY,
+        });
+      }
+      disposables.push(
+        pane.onMouseMove(({ target }) => mark(lineAt(target))),
+        pane.onMouseLeave(() => mark(0)),
+        pane.onContextMenu(mouseMenu),
+        pane.onKeyDown((event) => {
+          if (
+            !(event.browserEvent.key === "F10" && event.shiftKey) &&
+            event.browserEvent.key !== "ContextMenu"
+          )
+            return;
+          const selection = pane.getSelection();
+          if (!selection) return;
+          const location = splitLocation(
+            side,
+            source,
+            selection.startLineNumber,
+            selection,
+          );
+          if (!location) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const rect = pane.getContainerDomNode().getBoundingClientRect();
+          const position = pane.getScrolledVisiblePosition(
+            selection.getStartPosition(),
+          );
+          onMenu({
+            location,
+            x: rect.left + (position?.left ?? 0) * zoom.factor,
+            y: rect.top + ((position?.top ?? 0) + 20) * zoom.factor,
+          });
+        }),
+        pane.onMouseDown((e) => {
+          if (
+            e.event.leftButton &&
+            e.target.type === editor.MouseTargetType.GUTTER_GLYPH_MARGIN
+          )
+            mouseMenu(e);
+        }),
+      );
+    }
     function fitContent() {
       frame = 0;
       host.style.height = `${Math.max(panes.before.getContentHeight(), panes.after.getContentHeight())}px`;

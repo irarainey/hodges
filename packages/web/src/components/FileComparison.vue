@@ -1,17 +1,55 @@
 <script setup lang="ts">
+import { MessageSquare } from "@lucide/vue";
+import { useEventListener } from "@vueuse/core";
 import type { FileReport } from "@workspace/core/contracts";
+import { sourceDiffLines } from "@workspace/core/diff-lines";
 import type { FilePatch } from "@workspace/core/file-change";
 import { computed, ref, useTemplateRef } from "vue";
 import { type DiffAnnotation, patchAnnotations } from "../diff/annotations";
 import { splitHunks } from "../diff/hunks";
+import { unifiedLocation } from "../diff/line-comments";
 import { useWorkspace } from "../stores/workspace";
 import DiffNote from "./DiffNote.vue";
+import LineCommentMenu from "./LineCommentMenu.vue";
 import SplitDiffBlock from "./SplitDiffBlock.vue";
 
 const props = defineProps<{
   change: FilePatch;
   report?: FileReport;
+  pullUrl: string;
 }>();
+const menu = useTemplateRef<InstanceType<typeof LineCommentMenu>>("commentMenu");
+const coordinates = computed(() => sourceDiffLines(props.change.patch));
+const selectionNotice = ref("");
+function unifiedMenu(event: MouseEvent) {
+  const line = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-patch-row]") : null;
+  if (!line) return;
+  const clicked = Number(line.dataset.patchRow);
+  if (!coordinates.value.has(clicked)) return;
+  let first = clicked, last = clicked;
+  const selection = window.getSelection();
+  if (selection?.rangeCount && !selection.isCollapsed) {
+    const range = selection.getRangeAt(0);
+    if (range.intersectsNode(line)) {
+      const index = (node: Node) => {
+        const row = (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>("[data-patch-row]");
+        return row && root.value?.contains(row) ? Number(row.dataset.patchRow) : NaN;
+      };
+      first = index(range.startContainer);
+      last = index(range.endContainer);
+      if (range.endOffset === 0 && last > first) last--;
+    }
+  }
+  const location = unifiedLocation(coordinates.value, first, last);
+  event.preventDefault();
+  if (!location) {
+    selectionNotice.value = "Select lines on one side of a single change block to add a comment.";
+    return;
+  }
+  selectionNotice.value = "";
+  const rect = line.getBoundingClientRect();
+  menu.value?.open({ location, x: event.clientX || rect.left, y: event.clientY || rect.bottom });
+}
 const parsed = computed(() => splitHunks(props.change.patch));
 const hasSplit = computed(() => parsed.value.some(block => block.hunk));
 const notes = computed(() => patchAnnotations(props.change.patch, props.report));
@@ -31,6 +69,7 @@ const mode = computed(
   () => preference.value ?? (workspace.narrow ? "unified" : "split"),
 );
 const root = ref<HTMLElement>();
+useEventListener(root, "contextmenu", unifiedMenu);
 const editors = useTemplateRef<InstanceType<typeof SplitDiffBlock>[]>("editors");
 const failed = ref(false);
 const split = computed(() => mode.value === "split" && hasSplit.value);
@@ -52,6 +91,7 @@ function goTo(note: DiffAnnotation) {
 
 <template>
   <div ref="root" class="file-comparison">
+    <LineCommentMenu ref="commentMenu" :pull="pullUrl" :path="change.path" />
     <div v-if="hasSplit" class="comparison-tools">
       <fieldset class="segmented">
         <legend class="sr-only">Comparison layout</legend>
@@ -82,6 +122,7 @@ function goTo(note: DiffAnnotation) {
         {{ note.location }} · {{ note.title }}
       </button>
     </nav>
+    <p v-if="selectionNotice" role="status" class="notice">{{ selectionNotice }}</p>
     <p v-if="failed" role="alert">
       The side-by-side editor could not load. Showing the unified diff instead.
     </p>
@@ -101,15 +142,27 @@ function goTo(note: DiffAnnotation) {
         :old-path="change.previousPath ?? change.path"
         :new-path="change.path"
         :notes="notes.filter(note => note.hunk === block.hunk?.id)"
+        @comment-menu="menu?.open($event)"
         @failed="showUnifiedOnFailure"
       />
       <div v-else class="file-diff">
         <p v-if="split" class="muted">Unified excerpt</p>
         <template v-for="({ text, marked, notes: attached }, i) in rows.slice(block.offset, block.offset + block.length)" :key="i">
-          <pre :class="{ added: text.startsWith('+'), removed: text.startsWith('-'), hunk: text.startsWith('@@'), 'annotated-line': marked }"><code>{{ text || " " }}</code></pre>
+          <div class="unified-row" :data-patch-row="block.offset + i">
+            <button v-if="coordinates.has(block.offset + i)" type="button" aria-label="Add line comment on the PR website" title="Add line comment on the PR website" @click="unifiedMenu"><MessageSquare aria-hidden="true" /></button>
+            <pre :class="{ added: text.startsWith('+'), removed: text.startsWith('-'), hunk: text.startsWith('@@'), 'annotated-line': marked }"><code>{{ text || " " }}</code></pre>
+          </div>
           <DiffNote v-for="note in attached" :key="note.id" :note="note" />
         </template>
+
       </div>
     </template>
   </div>
 </template>
+
+<style scoped>
+.unified-row { position: relative; padding-inline-start: 1.5rem; }
+.unified-row button { position: absolute; inset: 0 auto auto 0; opacity: 0; color: var(--primary); }
+.unified-row button svg { width: 1rem; height: 1rem; }
+.unified-row:hover button, .unified-row button:focus-visible { opacity: 1; }
+</style>

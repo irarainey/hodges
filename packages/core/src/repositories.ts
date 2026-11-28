@@ -140,9 +140,67 @@ export function parsePullRequestUrl(url: string) {
   }
 }
 
-// Only open canonical repository, PR and commit pages outside the desktop app.
+export interface DiffLineRange {
+  side: "before" | "after";
+  start: number;
+  end: number;
+}
+
+// The provider handles authentication and posting. Only navigate to the diff.
+export async function pullDiffLink(
+  pull: string,
+  path: string,
+  range: DiffLineRange,
+) {
+  const parsed = parsePullRequestUrl(pull);
+  if (
+    !parsed ||
+    !path ||
+    !Number.isSafeInteger(range.start) ||
+    !Number.isSafeInteger(range.end) ||
+    range.start < 1 ||
+    range.end < range.start
+  )
+    throw new RepositoryError("Invalid PR comment location.");
+  if (parseRepository(parsed.repository).provider === "github") {
+    const side = range.side === "before" ? "L" : "R";
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(path),
+    );
+    const hash = Array.from(new Uint8Array(digest), (byte) =>
+      byte.toString(16).padStart(2, "0"),
+    ).join("");
+    return `${pull}/files#diff-${hash}${side}${range.start}${range.start === range.end ? "" : `-${side}${range.end}`}`;
+  }
+  const params = new URLSearchParams({
+    _a: "files",
+    path: path.startsWith("/") ? path : `/${path}`,
+  });
+  // Azure's Files URL can identify a file, but cannot reliably select a deleted-side range.
+  if (range.side === "after") {
+    params.set("line", String(range.start));
+    params.set("lineEnd", String(range.end));
+    params.set("lineStartColumn", "1");
+    params.set("lineEndColumn", "2");
+    params.set("lineStyle", "plain");
+  }
+  return `${pull}?${params}`;
+}
+
+// Only open canonical repository, PR, diff and commit pages outside the desktop app.
 export function isRepositoryPageUrl(url: string) {
   if (parsePullRequestUrl(url)) return true;
+  const githubDiff =
+    /^(https:\/\/github\.com\/[^?#]+)\/files#diff-[a-f0-9]{64}([LR])[1-9]\d*(?:-\2[1-9]\d*)?$/.exec(
+      url,
+    );
+  if (githubDiff) return !!parsePullRequestUrl(githubDiff[1]);
+  const azureDiff =
+    /^(https:\/\/dev\.azure\.com\/[^?#]+)\?_a=files&path=%2F(?:%[0-9A-F]{2}|[\w.*+-])+(?:&line=[1-9]\d*&lineEnd=[1-9]\d*&lineStartColumn=1&lineEndColumn=2&lineStyle=plain)?$/.exec(
+      url,
+    );
+  if (azureDiff) return !!parsePullRequestUrl(azureDiff[1]);
   const match = /^(https:\/\/[^/]+\/.+)\/commit\/([a-fA-F0-9]{40})$/.exec(url);
   try {
     return match
