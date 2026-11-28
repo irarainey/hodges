@@ -4,7 +4,6 @@ import {
   ArrowRight,
   ChevronLeft,
   ChevronRight,
-  ExternalLink,
   FileDiff,
   GitBranch,
   GitCommitHorizontal,
@@ -23,11 +22,10 @@ import {
   type PullSummary,
   parseRepository,
   pullPageSize,
-  pullRequestUrl,
 } from "@workspace/core/repositories";
 import { highestReviewLevel, type RiskLevel } from "@workspace/core/risk";
 import type { SplitterPanel } from "reka-ui";
-import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, provide, ref, useTemplateRef, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -39,10 +37,11 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import ChangedFiles from "../components/ChangedFiles.vue";
 import CommitList from "../components/CommitList.vue";
-import MarkdownText from "../components/MarkdownText";
+import MarkdownText, { reviewReferences } from "../components/MarkdownText";
 import PullQueueRow from "../components/PullQueueRow.vue";
 import RemoveRepositoryButton from "../components/RemoveRepositoryButton.vue";
 import ReportCard from "../components/ReportCard.vue";
+import RepositoryLink from "../components/RepositoryLink.vue";
 import RepositoryPicker from "../components/RepositoryPicker.vue";
 import ReviewChatPanel from "../components/ReviewChatPanel.vue";
 import ReviewProgress from "../components/ReviewProgress.vue";
@@ -73,6 +72,14 @@ const fileRisk = computed(() => highestReviewLevel(
 const commitRisk = computed(() => commitReviews.value?.current.report?.level);
 const page = ref(1);
 const items = computed(() => pullQueue.value?.items.value ?? []);
+provide(reviewReferences, computed(() => ({
+  repository: repository.value,
+  pulls: new Set(items.value.map(pr => pr.number)),
+  commits: new Set([
+    ...(details.value?.commits.items.map(commit => commit.id) ?? []),
+    details.value?.headCommit, selectedReview.value?.outdatedHead,
+  ].filter((hash): hash is string => !!hash && /^[a-f0-9]{40}$/i.test(hash)).map(hash => hash.toLowerCase())),
+})));
 const pageCount = computed(() => Math.max(1, Math.ceil(items.value.length / pullPageSize)));
 const pageItems = computed(() => items.value.slice((page.value - 1) * pullPageSize, page.value * pullPageSize));
 watch(pageCount, count => { if (page.value > count) page.value = count; });
@@ -220,7 +227,7 @@ function goToPage(index: number) {
             Checking open pull requests…
           </p>
           <div v-else-if="pullQueue?.notice.value" class="notice flex items-center justify-between gap-2">
-            <p role="status">{{ pullQueue.notice.value }}</p>
+            <p role="status"><template v-if="pullQueue.notice.value.number">PR <RepositoryLink :repository="repository" :reference="pullQueue.notice.value.number" />: </template>{{ pullQueue.notice.value.text }}</p>
             <Button type="button" size="icon-xs" variant="ghost" aria-label="Dismiss refresh result"
               title="Dismiss refresh result" @click="pullQueue.dismissNotice()"><X aria-hidden="true" /></Button>
           </div>
@@ -237,7 +244,7 @@ function goToPage(index: number) {
               No open pull requests.
             </p>
             <ul v-if="pageItems.length" class="pull-list workspace-scroll">
-              <PullQueueRow v-for="pr in pageItems" :key="pr.number" :pr="pr"
+              <PullQueueRow v-for="pr in pageItems" :key="pr.number" :pr="pr" :repository="repository"
                 :selected="selected?.number === pr.number" :state="pullReviews?.states.get(pr.number)"
                 :change="pullQueue.badges.value.get(pr.number)" :refreshing="refreshing === pr.number" :refresh-disabled="refreshing !== undefined"
                 :reviewing-items="!!commitsByPull.get(pr.number)?.count || (selected?.number === pr.number && !!fileActivity)"
@@ -302,9 +309,7 @@ function goToPage(index: number) {
           <header class="pr-heading">
             <div class="crumb">
               <GitPullRequest aria-hidden="true" />
-              {{ parseRepository(repository).label }} <span>/</span> #{{
-                selected.number
-              }}
+              {{ parseRepository(repository).label }} <span>/</span> <RepositoryLink :repository="repository" :reference="selected.number" />
             </div>
             <h2>{{ details?.title ?? selected.title }}</h2>
             <div class="metadata">
@@ -315,18 +320,6 @@ function goToPage(index: number) {
                 }}</code><ArrowRight aria-hidden="true" /><code>{{
                   selected.target
                 }}</code></span
-              >
-              <a
-                :href="pullRequestUrl(repository, selected.number)"
-                target="_blank"
-                rel="noopener noreferrer"
-                >View on
-                {{
-                  parseRepository(repository).provider === "github"
-                    ? "GitHub"
-                    : "Azure DevOps"
-                }}
-                <ExternalLink aria-hidden="true" /></a
               >
             </div>
           </header>
@@ -370,7 +363,7 @@ function goToPage(index: number) {
             </div>
             <TabsContent value="overview" class="section-body">
               <ReportCard class="mb-3"
-                :outdated-head="selectedReview?.outdatedHead" :head-commit="details.headCommit"
+                :repository="repository" :outdated-head="selectedReview?.outdatedHead" :head-commit="details.headCommit"
                 :report="selectedReview?.report" :busy="!!selectedReview?.phase || !!commitReviews?.remaining"
                 :reviewing-pr="selectedReview?.phase === 'running'"
                 :cancel-label="commitReviews?.remaining ? 'Cancel commit reviews' : undefined"
@@ -394,7 +387,7 @@ function goToPage(index: number) {
               <p v-else class="muted">No description provided.</p>
             </TabsContent>
             <TabsContent value="commits" class="section-body">
-              <CommitList v-if="commitReviews" v-model:selected="selectedCommit"
+              <CommitList v-if="commitReviews" v-model:selected="selectedCommit" :repository="repository"
                 :commits="details.commits.items" :reviews="commitReviews" :reviewing-pr="!!selectedReview?.phase" @chat="openChat" />
               <p v-else-if="!details.commits.truncated">No commits.</p>
               <p v-if="details.commits.truncated" class="notice">

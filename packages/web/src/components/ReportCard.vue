@@ -5,11 +5,12 @@ import { Button } from "@/components/ui/button";
 import type { ReviewCount } from "../review/pull-reviews";
 import CopyButton from "./CopyButton.vue";
 import MarkdownText from "./MarkdownText";
+import RepositoryLink from "./RepositoryLink.vue";
 import ReviewProgress from "./ReviewProgress.vue";
 import RiskBreakdown from "./RiskBreakdown.vue";
 import RiskPill from "./RiskPill.vue";
 
-defineProps<{ file?: boolean; commit?: boolean; historical?: boolean; report?: ReviewReport; outdatedHead?: string; headCommit?: string; readOnly?: boolean; canReview?: boolean; busy?: boolean; waiting?: boolean; preparing?: boolean; reviewingPr?: boolean; count?: ReviewCount; unit?: "Files" | "Commits"; error?: string; cancelLabel?: string }>();
+defineProps<{ file?: boolean; commit?: boolean; historical?: boolean; report?: ReviewReport; repository?: string; outdatedHead?: string; headCommit?: string; readOnly?: boolean; canReview?: boolean; busy?: boolean; waiting?: boolean; preparing?: boolean; reviewingPr?: boolean; count?: ReviewCount; unit?: "Files" | "Commits"; error?: string; cancelLabel?: string }>();
 defineEmits<{ summarise: []; cancel: []; chat: [id: string] }>();
 const expanded = defineModel<boolean>("expanded", { default: true });
 </script>
@@ -36,8 +37,8 @@ const expanded = defineModel<boolean>("expanded", { default: true });
       <RiskPill v-if="report" class="ml-auto" :level="report.level" :qualifier="report.previous ? 'Previous review' : undefined" />
       <slot name="navigation" />
     </fieldset>
-    <p v-if="outdatedHead && headCommit" class="muted pt-[0.55rem] text-xs" role="status">
-      Review out of date. Last reviewed <code>{{ outdatedHead.slice(0, 7) }}</code>; current head <code>{{ headCommit.slice(0, 7) }}</code>.
+    <p v-if="repository && outdatedHead && headCommit" class="muted pt-[0.55rem] text-xs" role="status">
+      Review out of date. Last reviewed <RepositoryLink :repository="repository" :reference="outdatedHead" :length="7" />; current head <RepositoryLink :repository="repository" :reference="headCommit" :length="7" />.
     </p>
     <div v-if="report && expanded" class="report-body">
       <small v-if="report.previous && !outdatedHead">Saved review; the changes or review settings may differ now.</small>

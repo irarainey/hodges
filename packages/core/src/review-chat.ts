@@ -232,12 +232,23 @@ export class ReviewChats {
     const url = grant.url;
     const kind = chatKind(number);
     if (op.action === "list") {
-      // Only labels and dates, never source, messages, or model output.
+      // Only conversation metadata, never source, messages, or model output.
       return {
         threads: this.store
           .history<ReviewChatSummary>(url, indexKind(number))
           .map((row) => row.value)
-          .filter((thread) => this.store.has(url, kind, thread.id)),
+          .filter((thread) => this.store.has(url, kind, thread.id))
+          .map((thread) => {
+            if (thread.commit || !/^Commit [a-f0-9]{8}$/i.test(thread.label))
+              return thread;
+            // Older indexes have only the abbreviated label.
+            const commit = this.store.get<StoredChat>(
+              url,
+              kind,
+              thread.id,
+            )?.head;
+            return sha(commit) ? { ...thread, commit } : thread;
+          }),
       };
     }
     const chat = this.store.get<StoredChat>(url, kind, op.id);
@@ -274,6 +285,10 @@ export class ReviewChats {
     const summary: ReviewChatSummary = {
       id: op.id,
       label: chat.label,
+      ...(sha(chat.head) &&
+        chat.label === `Commit ${chat.head.slice(0, 8)}` && {
+          commit: chat.head,
+        }),
       updatedAt: chat.updatedAt,
     };
     const view = () => ({

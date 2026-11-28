@@ -6,10 +6,12 @@ import { computed } from "vue";
 import type { createCommitReviews } from "../review/commit-reviews";
 import MarkdownText from "./MarkdownText";
 import ReportCard from "./ReportCard.vue";
+import RepositoryLink from "./RepositoryLink.vue";
 import ReviewProgress from "./ReviewProgress.vue";
 import RiskPill from "./RiskPill.vue";
 
 const props = defineProps<{
+  repository: string;
   commits: PullDetails["commits"]["items"];
   reviews: ReturnType<typeof createCommitReviews>;
   reviewingPr: boolean;
@@ -39,11 +41,13 @@ const rows = computed(() => {
 <template>
   <ul class="change-list" aria-label="Commits">
     <li v-for="{ id, subject, message, review, head, history, error } in rows" :key="id">
-      <button type="button" class="change-toggle" :aria-expanded="selected === id"
-        @click="selected = selected === id ? undefined : id">
-        <ChevronRight class="disclosure-chevron" aria-hidden="true" />
-        <GitCommitHorizontal aria-hidden="true" />
-        <code class="commit-sha" :title="id">{{ id.slice(0, 8) }}</code>
+      <div class="change-toggle file-header" :class="{ 'is-open': selected === id }">
+        <button type="button" class="file-disclosure" :aria-expanded="selected === id" :aria-label="`Details for ${subject}`"
+          @click="selected = selected === id ? undefined : id">
+          <ChevronRight class="disclosure-chevron" aria-hidden="true" />
+          <GitCommitHorizontal aria-hidden="true" />
+        </button>
+        <RepositoryLink class="commit-sha relative" :repository="repository" :reference="id" />
         <span class="flex-1 truncate text-sm">{{ subject }}</span>
         <small v-if="head" class="muted">Current head</small>
         <ReviewProgress v-if="review?.phase" :queued="review.phase === 'queued'" />
@@ -51,7 +55,7 @@ const rows = computed(() => {
         <RiskPill v-if="review?.report" :level="review.report.level" />
         <RiskPill v-else-if="!head && history?.length" :level="history[0].report.level" qualifier="Historical review" />
         <small v-else-if="head && !review?.phase && !review?.error" class="muted">Not reviewed</small>
-      </button>
+      </div>
       <section v-if="selected === id" class="grid min-w-0 gap-2 p-3 wrap-anywhere"
         :aria-label="`Details for commit ${id.slice(0, 8)}`">
         <ReportCard v-if="head" commit :read-only="reviewingPr" :report="review?.report" :busy="!!review?.phase"

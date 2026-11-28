@@ -1,11 +1,15 @@
 import { expect, it } from "vitest";
-import { isPullRequestUrl, pullRequestUrl } from "../src/repositories";
+import {
+  commitUrl,
+  isRepositoryPageUrl,
+  pullRequestUrl,
+} from "../src/repositories";
 
 it("allows only canonical provider PR links to open outside the desktop app", () => {
   const github = "https://github.com/example/project";
   const azure = "https://dev.azure.com/example/R%26D/_git/Project";
-  expect(isPullRequestUrl(pullRequestUrl(github, 12))).toBe(true);
-  expect(isPullRequestUrl(pullRequestUrl(azure, 23))).toBe(true);
+  expect(isRepositoryPageUrl(pullRequestUrl(github, 12))).toBe(true);
+  expect(isRepositoryPageUrl(pullRequestUrl(azure, 23))).toBe(true);
   for (const url of [
     `${github}/pullrequest/12`,
     `${github}/pull/12?redirect=elsewhere`,
@@ -15,5 +19,28 @@ it("allows only canonical provider PR links to open outside the desktop app", ()
     "https://user@github.com/example/project/pull/12",
     "file:///example/project/pull/12",
   ])
-    expect(isPullRequestUrl(url)).toBe(false);
+    expect(isRepositoryPageUrl(url)).toBe(false);
 });
+
+it.each([
+  "https://github.com/example/project",
+  "https://dev.azure.com/example/R%26D/_git/Project",
+])(
+  "links full commit IDs on %s without allowing arbitrary navigation",
+  (repository) => {
+    const hash = "1234abcd".repeat(5);
+    const url = `${repository}/commit/${hash}`;
+    expect(commitUrl(repository, hash)).toBe(url);
+    expect(isRepositoryPageUrl(url)).toBe(true);
+    expect(commitUrl(repository, "main")).toBeUndefined();
+    for (const invalid of [
+      url.slice(0, -1),
+      `${url}?redirect=elsewhere`,
+      `${url}#fragment`,
+      `${url}/files`,
+      url.replace("https://", "https://user@"),
+      `https://example.test/a/b/commit/${hash}`,
+    ])
+      expect(isRepositoryPageUrl(invalid)).toBe(false);
+  },
+);

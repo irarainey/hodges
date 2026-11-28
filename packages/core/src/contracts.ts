@@ -134,6 +134,7 @@ export function isReviewChatId(value: unknown): value is string {
 export interface ReviewChatSummary {
   id: string;
   label: string;
+  commit?: string;
   updatedAt: number;
 }
 export type ReviewChatRequest =

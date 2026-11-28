@@ -15,7 +15,7 @@ import {
 } from "@workspace/core/github-login";
 import { ReviewFormatError } from "@workspace/core/pull-report";
 import {
-  isPullRequestUrl,
+  isRepositoryPageUrl,
   RepositoryAccessError,
   RepositoryError,
 } from "@workspace/core/repositories";
@@ -302,7 +302,7 @@ async function openWindow() {
     if (
       url === githubDeviceUrl ||
       url === githubInstallationUrl() ||
-      isPullRequestUrl(url)
+      isRepositoryPageUrl(url)
     )
       void shell.openExternal(url).catch(() => {
         console.error("Could not open the provider page");

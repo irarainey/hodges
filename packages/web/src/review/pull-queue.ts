@@ -44,7 +44,7 @@ export function createPullQueue(
   const items = shallowRef<PullSummary[]>([]);
   const badges = shallowRef(new Map<number, Change>());
   const busy = ref<"all" | number>();
-  const notice = ref("");
+  const notice = ref<{ text: string; number?: number }>();
   const error = ref<{ message: string; reconnect: boolean; number?: number }>();
   let disposed = false;
   let initialized = false;
@@ -53,7 +53,7 @@ export function createPullQueue(
   function dismissNotice() {
     clearTimeout(noticeTimer);
     noticeTimer = undefined;
-    notice.value = "";
+    notice.value = undefined;
   }
 
   async function refresh(number?: number) {
@@ -123,7 +123,9 @@ export function createPullQueue(
         }
         badges.value = labels;
         if (number === undefined) {
-          notice.value = `Refreshed all open PRs: ${added} new, ${updated} updated, ${closed} no longer open.`;
+          notice.value = {
+            text: `Refreshed all open PRs: ${added} new, ${updated} updated, ${closed} no longer open.`,
+          };
         } else {
           const status = closed
             ? "No longer open"
@@ -131,7 +133,7 @@ export function createPullQueue(
               (next.get(number)?.headCommit
                 ? "No changes"
                 : "Source commit unavailable"));
-          notice.value = `PR #${number}: ${status}.`;
+          notice.value = { number, text: `${status}.` };
         }
         noticeTimer = setTimeout(dismissNotice, 5_000);
       }

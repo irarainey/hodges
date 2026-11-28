@@ -745,7 +745,7 @@
   width: 100%;
   text-align: left;
 }
-.pull-row::after {
+.pull-select::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -758,7 +758,7 @@
   flex: none;
   color: var(--muted-foreground);
 }
-.pull-row:where([aria-pressed="true"]) > svg {
+:where(.is-selected) > .pull-row > svg {
   color: var(--primary);
 }
 .pull-row strong {
