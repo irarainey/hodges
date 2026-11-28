@@ -46,6 +46,15 @@ it("promotes previous revisions' reports only after matching the current patch, 
     cache.beginPull(url, 2, next),
     cache.beginPull(url, 1, next, "another-model"),
     cache.beginPull(url, 1, next, undefined, "short"),
+    cache.beginPull(
+      url,
+      1,
+      next,
+      undefined,
+      undefined,
+      false,
+      "Focus on compatibility.",
+    ),
     new ReviewCache().beginPull(url, 1, next),
   ]) {
     expect(scoped.reuseFile(file.path, file.fingerprint)).toBeUndefined();
@@ -66,6 +75,56 @@ it("drops the former aggregate immediately if the provider disproves a current f
   expect(retry.reuseFile(file.path, "new patch")).toBeUndefined();
   slow(file);
   expect(cache.restore(url, 1, details).cached).toBeUndefined();
+});
+
+it("keeps reviews made with other guidance as history, not current PR or commit evidence", () => {
+  const cache = new ReviewCache();
+  const pr = { ...details, headCommit: "abc", queueStamp: "stamp" };
+  const previous = cache.beginPull(
+    url,
+    1,
+    pr,
+    undefined,
+    "short",
+    false,
+    "Focus on upgrades.",
+  );
+  previous.saveFile(file);
+  previous.savePull(report);
+  cache.saveCommit(
+    url,
+    1,
+    pr.headCommit,
+    report,
+    pr.revision,
+    pr.queueStamp,
+    undefined,
+    "short",
+    "Focus on upgrades.",
+  );
+  const restored = (guidance: string) =>
+    cache.restoreDisplayed(url, 1, pr, undefined, "short", guidance).cached;
+  expect(restored("Focus on readers.")).toMatchObject({
+    pull: { previous: true },
+    files: [{ report: { previous: true } }],
+    commitHistory: [{ id: pr.headCommit }],
+  });
+  expect(restored("Focus on readers.")?.commits).toBeUndefined();
+  expect(
+    cache.reviewedTip(
+      url,
+      1,
+      pr.queueStamp,
+      undefined,
+      "short",
+      "Focus on readers.",
+    ),
+  ).toBeUndefined();
+  expect(restored("Focus on upgrades.")).toMatchObject({
+    pull: report,
+    files: [file],
+    commits: [{ id: pr.headCommit }],
+  });
 });
 
 it("rejects stale synthesis across metadata changes, even if metadata reverts", () => {

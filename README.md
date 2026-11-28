@@ -176,6 +176,8 @@ bun run build
 
 The [pair-programmer guidance](packages/core/src/prompts/pair-programmer.md) applies to file reviews, PR and commit overviews, and [review chat](packages/core/src/prompts/review-chat.md).
 
+In **Preferences → General → Additional user guidance**, you can ask Hodges to focus on something specific, such as compatibility, or explain a concept in simpler terms. The saved text (up to 2,000 characters) is sent to your model at the end of each file review, overview, description check, and chat request. Do not include secrets. This guidance cannot grant tools or replace Hodges' review rules. Reviews and chat explain changes rather than writing or running code. Changing the guidance does not rewrite existing reviews or conversations.
+
 Start with the [PR prompt](packages/core/src/prompts/pull-request.md) or [file prompt](packages/core/src/prompts/file-review.md). Both use the [shared instructions](packages/core/src/prompts/review.md) and the relevant rubric: [code](packages/core/src/prompts/risk-rubric.md), [document](packages/core/src/prompts/document-rubric.md), [configuration](packages/core/src/prompts/configuration-rubric.md) or [mixed changes](packages/core/src/prompts/mixed-rubric.md). The [scoring rule](packages/core/src/risk.ts), not the model, applies the weights and converts area scores to a rating. Reviews receive host-supplied evidence with the first request and have no tools. Only the [connection test](packages/core/src/prompts/connection-test.md) calls `get_pr_diff`, on a fixed sample. Restart the hosted server or rebuild the desktop app after editing prompts.
 
 ### Copilot runtime

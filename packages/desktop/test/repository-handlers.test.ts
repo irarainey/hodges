@@ -94,16 +94,19 @@ it("restores desktop reviews across restarts and identifies previous results aft
   }
   const pr = { url, number: 1 };
   const first = host();
+  const guidance = "Explain changes for existing callers.";
   const preference = {
     changes: {
       repository: { action: "add", url },
       autoSummarise: false,
+      reviewGuidance: guidance,
       models: { github: "desktop-model" },
     },
   };
   await first(channels.updatePreferences, preference);
   await first(channels.summarisePull, { ...pr, id: randomUUID() });
   await first(channels.summarisePull, { ...pr, id: randomUUID(), commit: sha });
+  expect(engine.summarisePull.mock.lastCall?.at(-1)).toBe(guidance);
   db.close();
   db = new SqliteStore(path);
   const reopened = host();
@@ -173,6 +176,7 @@ it("restores desktop reviews across restarts and identifies previous results aft
     ...pr,
     request: { action: "ask", id, question, expectedTurns: 0 },
   });
+  expect(answerReview.mock.lastCall?.at(-1)).toBe(guidance);
   db.close();
   db = new SqliteStore(path);
   const restarted = host(true);

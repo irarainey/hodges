@@ -272,6 +272,7 @@ export function usePullWorkspace() {
       account,
       () => preferences.reviewModel,
       () => preferences.reviewLength,
+      () => preferences.reviewGuidance,
     ],
     ([url, identity, model, length], [oldUrl, oldIdentity], onCleanup) => {
       if (url !== oldUrl || identity !== oldIdentity) close();

@@ -62,13 +62,23 @@ interface ReviewRequest {
   chats?: ReviewChats;
   model?: string;
   length?: ReviewLength;
+  guidance?: string;
   execution?: ReviewExecution;
 }
 
 export async function openReviewedPull(
   prepared: PreparedPulls,
   reviews: ReviewCache,
-  { grant, credentials, number, signal, model, length, chats }: ReviewRequest,
+  {
+    grant,
+    credentials,
+    number,
+    signal,
+    model,
+    length,
+    guidance,
+    chats,
+  }: ReviewRequest,
 ) {
   const { details, snapshot } = await prepared.open(
     grant,
@@ -83,6 +93,7 @@ export async function openReviewedPull(
     details,
     model,
     length,
+    guidance,
   );
   const cached = restored.cached;
   if (details.revision) restored.descriptionKey = descriptionKey(details);
@@ -165,6 +176,7 @@ export function summariseSelection(
     chats,
     model,
     length,
+    guidance,
     execution = {},
   }: ReviewRequest,
 ) {
@@ -228,6 +240,7 @@ export function summariseSelection(
         signal,
         model,
         length,
+        guidance,
       );
       const context = reviewContext(change);
       const assessed = {
@@ -274,7 +287,15 @@ export function summariseSelection(
       // Commit patches are parent-relative and must never seed PR or file ratings.
       const snapshot = sha
         ? undefined
-        : cache?.beginPull(grant.url, number, details, model, length, fresh);
+        : cache?.beginPull(
+            grant.url,
+            number,
+            details,
+            model,
+            length,
+            fresh,
+            guidance,
+          );
       const reviewed =
         sha &&
         cache?.reviewedTip(
@@ -283,6 +304,7 @@ export function summariseSelection(
           queueStamp(ctx.pr, ctx.github),
           model,
           length,
+          guidance,
         );
       const tip =
         reviewed &&
@@ -456,6 +478,7 @@ export function summariseSelection(
               signal,
               model,
               length,
+              guidance,
             );
           }),
         signal,
@@ -495,6 +518,7 @@ export function summariseSelection(
               queueStamp(ctx.pr, ctx.github),
               model,
               length,
+              guidance,
             )
           : undefined;
       snapshot?.savePull(report);
@@ -505,7 +529,14 @@ export function summariseSelection(
         await progress({ kind: "checking-description", key, report });
         const verdict = await slots
           .run(signal, () =>
-            check(credentials, evidence, assessment.summary, signal, model),
+            check(
+              credentials,
+              evidence,
+              assessment.summary,
+              signal,
+              model,
+              guidance,
+            ),
           )
           .catch(() => {
             // A failed optional check must not discard the completed risk review.
@@ -564,6 +595,7 @@ export function summariseSelection(
       change.revision,
       model,
       length,
+      guidance,
     );
     const tip = selected.ctx.pr.head;
     const head =

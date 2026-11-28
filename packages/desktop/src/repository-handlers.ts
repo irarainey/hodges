@@ -97,8 +97,9 @@ export function registerRepositoryHandlers(
   const reviewBusy = () =>
     requests.connectionTest || requests.activeReviews.size >= reviewConcurrency;
 
-  if (preferenceScope) {
-    const preferences = workspacePreferences(preferenceScope);
+  const preferences = preferenceScope && workspacePreferences(preferenceScope);
+  const reviewGuidance = () => preferences?.read()?.reviewGuidance;
+  if (preferences) {
     handleRepository(
       channels.getPreferences,
       "Cannot read workspace preferences.",
@@ -202,11 +203,19 @@ export function registerRepositoryHandlers(
         "model" in input ? input.model : undefined,
       );
       const { grant, credentials, signal } = await savedRepository(input);
+      const guidance = reviewGuidance();
       const result = await readPullPage(grant, credentials, page, {
         signal,
         cache: store,
         rating: (number, stamp) =>
-          reviews.displayRating(grant.url, number, stamp, model, length),
+          reviews.displayRating(
+            grant.url,
+            number,
+            stamp,
+            model,
+            length,
+            guidance,
+          ),
       });
       signal.throwIfAborted();
       return result;
@@ -226,13 +235,21 @@ export function registerRepositoryHandlers(
         "length" in input ? input.length : undefined,
       );
       const { grant, credentials, signal } = await savedRepository(input);
+      const guidance = reviewGuidance();
       const result = await readOpenPull(
         grant,
         credentials,
         number,
         signal,
         (number, stamp) =>
-          reviews.displayRating(grant.url, number, stamp, model, length),
+          reviews.displayRating(
+            grant.url,
+            number,
+            stamp,
+            model,
+            length,
+            guidance,
+          ),
       );
       signal.throwIfAborted();
       return result;
@@ -253,6 +270,7 @@ export function registerRepositoryHandlers(
       );
       const { grant, credentials, signal } = await savedRepository(input);
       return openReviewedPull(prepared, reviews, {
+        guidance: reviewGuidance(),
         grant,
         credentials,
         number,
@@ -350,6 +368,7 @@ export function registerRepositoryHandlers(
         const result = await reviewChats().request(
           engine,
           {
+            guidance: reviewGuidance(),
             grant,
             credentials,
             number,
@@ -399,6 +418,7 @@ export function registerRepositoryHandlers(
           AbortSignal.timeout("file" in input ? 90_000 : 30 * 60_000),
         ]);
         const report = await summariseSelection(engine, {
+          guidance: reviewGuidance(),
           grant,
           credentials,
           number,

@@ -152,6 +152,7 @@ it("reviews only the GitHub head and reconciles its parent-relative changes with
     expect.any(AbortSignal),
     undefined,
     "medium",
+    undefined,
   ]);
   expect((await client.getPullDetails(github, 7)).cached).toMatchObject({
     ...cached,

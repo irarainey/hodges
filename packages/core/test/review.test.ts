@@ -300,6 +300,10 @@ describe("drafting and review authority", () => {
           { summary: "First.\n\nSecond.\n\nThird." },
           { summary: "# Heading\n\nSecond." },
           { summary: "First.\n\n- Bullet" },
+          {
+            summary:
+              "The label changes.\n\nHere is the implementation: `print(1)`.",
+          },
           { summary: "What changed: a label.\n\nThe handler is unchanged." },
           {
             summary:
@@ -307,6 +311,12 @@ describe("drafting and review authority", () => {
           },
           { rationale: "A separate rating explanation." },
           { extra: "Additional findings" },
+          {
+            scores: {
+              ...report.scores,
+              security: { score: 1, reason: "const label = 1;" },
+            },
+          },
           {
             scores: {
               ...report.scores,
@@ -517,6 +527,12 @@ describe("drafting and review authority", () => {
     };
     const read = (data: unknown) =>
       parseFileReport(JSON.stringify(data), budget, patch, profile);
+    expect(() =>
+      read({
+        ...report,
+        findings: [{ ...report.findings[0], comment: "Run: echo example" }],
+      }),
+    ).toThrow(ReviewFormatError);
     expect(read(report)).toMatchObject({
       level: "dangerous",
       findings: [{ area: "exposure", startLine: 1 }],

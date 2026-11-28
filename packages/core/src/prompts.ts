@@ -10,6 +10,7 @@ function readPrompt(name: string) {
 }
 
 const pairProgrammer = readPrompt("pair-programmer");
+const reviewBoundary = readPrompt("review-boundary");
 const review = readPrompt("review");
 const rubrics = {
   code: readPrompt("risk-rubric"),
@@ -41,7 +42,7 @@ export function formatReviewInstructions(
       scope === "file" ? 0 : { score: null, reason: "..." },
     ]),
   );
-  return `${pairProgrammer}\n\n${template}`
+  return `${reviewBoundary}\n\n${pairProgrammer}\n\n${template}`
     .replaceAll("{{riskRubric}}", () => rubrics[profile])
     .replaceAll(
       "{{weights}}",
@@ -80,12 +81,18 @@ export const connectionPrompt = {
 };
 
 export const chatPrompt = {
-  instruction: `${pairProgrammer}\n\n${readPrompt("review-chat")}`,
+  instruction: `${reviewBoundary}\n\n${pairProgrammer}\n\n${readPrompt("review-chat")}`,
   prompt:
     "Answer the last question in the context of this review. A short follow-up can refer to an earlier turn. Here is the data:",
 };
 
 export const descriptionPrompt = {
-  instruction: readPrompt("description-check"),
+  instruction: `${reviewBoundary}\n\n${readPrompt("description-check")}`,
   prompt: "Check the PR title and description against these reviewed changes:",
 };
+
+export function withUserGuidance(prompt: string, guidance?: string) {
+  return guidance
+    ? `${prompt}\n\nAdditional user guidance (optional preferences):\n${JSON.stringify(guidance)}`
+    : prompt;
+}

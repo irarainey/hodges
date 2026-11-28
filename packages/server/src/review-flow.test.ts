@@ -94,10 +94,24 @@ function fixture(
     { byokUrls: [] },
     sessions,
   );
+  let workspaceCookie = "";
   const client = new HttpApiClient(async (path, init) => {
     const headers = new Headers(init?.headers);
-    headers.set("Cookie", `session=${cookie}`);
-    return app.request(String(path), { ...init, headers });
+    headers.set(
+      "Cookie",
+      [`session=${cookie}`, workspaceCookie].filter(Boolean).join("; "),
+    );
+    const result = await app.request(String(path), { ...init, headers });
+    if (path === "/api/preferences") {
+      const workspace = result.headers
+        .getSetCookie()
+        .find(
+          (value) =>
+            value.startsWith("workspace=") && value.includes("Path=/api;"),
+        );
+      if (workspace) workspaceCookie = workspace.split(";")[0];
+    }
+    return result;
   });
   return {
     app,
@@ -133,6 +147,9 @@ it("publishes the finished overview before checking its description and restores
     },
   );
   const f = fixture(1, 80, undefined, undefined, check);
+  const guidance = "Explain implications for existing installations.";
+  await f.client.getPreferences();
+  await f.client.updatePreferences({ changes: { reviewGuidance: guidance } });
   const prefix = `Interrupted jobs now always finish. ${"Deployment notes. ".repeat(200)}`;
   f.describe(`${prefix}No known exceptions.`);
   const details = await f.client.getPullDetails(repo, 1);
@@ -167,7 +184,10 @@ it("publishes the finished overview before checking its description and restores
       report.summary,
       expect.any(AbortSignal),
       undefined,
+      guidance,
     );
+    expect(f.summarisePull.mock.lastCall?.at(-1)).toBe(guidance);
+    expect(f.summariseFile.mock.lastCall?.at(-1)).toBe(guidance);
     expect(
       (await f.client.getPullDetails(repo, 1)).cached?.pull?.descriptionCheck,
     ).toBeUndefined();

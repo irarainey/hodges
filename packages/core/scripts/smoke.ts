@@ -4,13 +4,25 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { createServer, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { appName } from "../src/contracts";
+import { appName, reviewBudget } from "../src/contracts";
 import { CopilotService } from "../src/copilot";
 import { measureReview } from "../src/review-metrics";
 
 assert(process.versions.bun, "Run this runtime compatibility probe with Bun.");
 const model = "smoke-model";
 const reviewModel = "smoke-review-model";
+const guidance = "Explain the reader's upgrade path.";
+const fileBudget = reviewBudget("file", "medium");
+const coverage = {
+  listed: 8,
+  reviewed: 8,
+  partialDiffs: 0,
+  listTruncated: false,
+};
+const pullBudget = reviewBudget("whole PR", "short", {
+  coverage,
+  reviewedChangedLines: 16,
+});
 const chunks: string[] = [];
 const scores = {
   clarity: { score: 0, reason: "The greeting now identifies the guide." },
@@ -69,6 +81,19 @@ const provider = createServer(async (request, response) => {
     const names = body.tools?.map((tool) => tool.function.name);
     calls++;
     assert.deepEqual(names ?? [], calls <= 2 ? ["get_pr_diff"] : []);
+    assert.equal(
+      body.messages.some(
+        (m) =>
+          m.role === "user" && JSON.stringify(m.content).includes(guidance),
+      ),
+      calls > 2,
+    );
+    assert(
+      !body.messages.some(
+        (m) =>
+          m.role === "system" && JSON.stringify(m.content).includes(guidance),
+      ),
+    );
     response.writeHead(200, { "Content-Type": "text/event-stream" });
     if (calls === 1) {
       frame(response, {
@@ -97,10 +122,16 @@ const provider = createServer(async (request, response) => {
       frame(response, { content: "verified." });
       frame(response, {}, "stop");
     } else if (calls === 3) {
-      assert.equal(body.max_completion_tokens ?? body.max_tokens, 1440);
+      assert.equal(
+        body.max_completion_tokens ?? body.max_tokens,
+        pullBudget.maxOutputTokens,
+      );
       assert.match(
         JSON.stringify(body.messages),
-        /short review, summary: at most 240 words/i,
+        new RegExp(
+          `short review, summary: at most ${pullBudget.summary.max} words`,
+          "i",
+        ),
       );
       const evidence = JSON.stringify(
         body.messages.filter((m) => m.role === "user"),
@@ -112,10 +143,16 @@ const provider = createServer(async (request, response) => {
       frame(response, { role: "assistant", content: JSON.stringify(report) });
       frame(response, {}, "stop");
     } else if (calls === 4) {
-      assert.equal(body.max_completion_tokens ?? body.max_tokens, 896);
+      assert.equal(
+        body.max_completion_tokens ?? body.max_tokens,
+        fileBudget.maxOutputTokens,
+      );
       assert.match(
         JSON.stringify(body.messages),
-        /medium review, summary: at most 140 words/i,
+        new RegExp(
+          `medium review, summary: at most ${fileBudget.summary.max} words`,
+          "i",
+        ),
       );
       const evidence = JSON.stringify(
         body.messages.filter((m) => m.role === "user"),
@@ -137,7 +174,7 @@ const provider = createServer(async (request, response) => {
     } else if (calls === 5) {
       assert.match(
         JSON.stringify(body.messages.at(-1)?.content),
-        /at most 140 words/,
+        new RegExp(`at most ${fileBudget.summary.max} words`),
       );
       frame(response, {
         role: "assistant",
@@ -193,9 +230,12 @@ const provider = createServer(async (request, response) => {
     } else {
       assert.equal(calls, 8);
       assert.match(JSON.stringify(body.messages), /IN_SCOPE/);
-      frame(response, { role: "assistant", content: "IN_SCOPE\nThe guide " });
+      frame(response, {
+        role: "assistant",
+        content: "IN_SCOPE\nThe guide was renamed. ",
+      });
       await delay(150);
-      frame(response, { content: "was renamed." });
+      frame(response, { content: "The link follows its new name." });
       frame(response, {}, "stop");
     }
     response.end("data: [DONE]\n\n");
@@ -261,16 +301,12 @@ try {
                 highestFileScore: 0,
                 profile: "document",
                 partial: false,
-                coverage: {
-                  listed: 8,
-                  reviewed: 8,
-                  partialDiffs: 0,
-                  listTruncated: false,
-                },
+                coverage,
               },
               lifetime,
               reviewModel,
               "short",
+              guidance,
             ),
             { ...report, level: "ok", model: reviewModel },
           );
@@ -286,6 +322,8 @@ try {
             },
             lifetime,
             reviewModel,
+            "medium",
+            guidance,
           );
           assert.equal(clean.model, reviewModel);
           assert.equal(clean.level, "ok");
@@ -309,6 +347,8 @@ try {
             },
             lifetime,
             reviewModel,
+            "medium",
+            guidance,
           );
           assert.equal(risky.level, "risky");
           assert.deepEqual(risky.findings, [
@@ -333,6 +373,8 @@ try {
             },
             lifetime,
             reviewModel,
+            "medium",
+            guidance,
           );
           assert.equal(settings.level, "ok");
           assert.deepEqual(Object.keys(settings.scores).sort(), [
@@ -359,12 +401,16 @@ try {
       AbortSignal.timeout(60_000),
       reviewModel,
       (delta) => reply.push(delta),
+      guidance,
     );
     assert(
       reply.length >= 2,
       "Expected live chat text, not the final answer replayed.",
     );
-    assert.equal(reply.join(""), "The guide was renamed.");
+    assert.equal(
+      reply.join(""),
+      "The guide was renamed. The link follows its new name.",
+    );
     assert.equal(answer, reply.join(""));
   } catch (error) {
     throw providerFailure ?? error;

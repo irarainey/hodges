@@ -16,6 +16,7 @@ export const usePreferences = defineStore("preferences", () => {
     autoReviewCommits,
     concurrentReviews,
     reviewLength,
+    reviewGuidance,
   } = toRefs(profile.settings);
   watch(concurrentReviews, setQueueLimit, { immediate: true, flush: "sync" });
   const session = useSession();
@@ -112,6 +113,7 @@ export const usePreferences = defineStore("preferences", () => {
     autoReviewNewHead,
     autoReviewCommits,
     reviewLength,
+    reviewGuidance,
     concurrentReviews,
     reviewModel,
     savePreferences,

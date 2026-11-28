@@ -262,6 +262,7 @@ export interface AnalysisEngine {
     overview: string,
     signal: AbortSignal,
     model?: string,
+    guidance?: string,
   ): Promise<DescriptionVerdict>;
   answerReview(
     credentials: Credentials,
@@ -269,6 +270,7 @@ export interface AnalysisEngine {
     signal: AbortSignal,
     model?: string,
     onText?: (delta: string) => void,
+    guidance?: string,
   ): Promise<string>;
   withPullReview?<T>(
     credentials: Credentials,
@@ -285,6 +287,7 @@ export interface AnalysisEngine {
     signal: AbortSignal,
     model?: string,
     length?: ReviewLength,
+    guidance?: string,
   ): Promise<FileReport>;
   summarisePull(
     credentials: Credentials,
@@ -292,6 +295,7 @@ export interface AnalysisEngine {
     signal: AbortSignal,
     model?: string,
     length?: ReviewLength,
+    guidance?: string,
   ): Promise<PullReport>;
   draftComment(
     target: CommentTarget,

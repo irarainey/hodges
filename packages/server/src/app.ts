@@ -127,22 +127,26 @@ export function createApp(
   app.use("/api/repositories", bodyLimit({ maxSize: 16000 }));
   app.use("/api/repositories/chat", bodyLimit({ maxSize: 32 * 1024 }));
   app.use("/api/preferences", bodyLimit({ maxSize: 1024 * 1024 }));
+  const workspaceKey = (c: Context) =>
+    getSignedCookie(c, sessions.preferenceSigningKey, "workspace");
+  async function reviewGuidance(c: Context) {
+    const key = await workspaceKey(c);
+    return key ? sessions.preferences(key).read()?.reviewGuidance : undefined;
+  }
   app.on(["GET", "PUT"], "/api/preferences", async (c) => {
     // Identifies this browser's non-secret preferences only, never a login.
-    const path = "/api/preferences";
-    const key = await getSignedCookie(
-      c,
-      sessions.preferenceSigningKey,
-      "workspace",
-    );
-    const setKey = (id: string) =>
-      setSignedCookie(c, "workspace", id, sessions.preferenceSigningKey, {
+    const key = await workspaceKey(c);
+    const setKey = async (id: string) => {
+      await setSignedCookie(c, "workspace", id, sessions.preferenceSigningKey, {
         httpOnly: true,
         sameSite: "Strict",
-        path,
+        path: "/api",
         maxAge: preferenceSeconds,
         secure: (options.origin ?? c.req.url).startsWith("https:"),
       });
+      // Remove the old, narrower cookie so it cannot shadow this one.
+      if (key) deleteCookie(c, "workspace", { path: "/api/preferences" });
+    };
     if (c.req.method === "GET") {
       await setKey(key || randomUUID());
       const saved = key ? sessions.preferences(key).read(true) : null;
@@ -284,8 +288,16 @@ export function createApp(
       }
       const model = validateReviewModel(c.req.query("model"));
       const length = validateReviewLength(c.req.query("length"));
+      const guidance = await reviewGuidance(c);
       const rating = (number: number, stamp?: string) =>
-        session.reviews.displayRating(url, number, stamp, model, length);
+        session.reviews.displayRating(
+          url,
+          number,
+          stamp,
+          model,
+          length,
+          guidance,
+        );
       if (c.req.query("view") === "status") {
         const result = await readOpenPull(
           grant,
@@ -309,6 +321,7 @@ export function createApp(
             signal,
             model,
             length,
+            guidance,
             chats: engine.answerReview ? session.chats : undefined,
           },
         );
@@ -397,6 +410,7 @@ export function createApp(
           { error: "All review slots are busy. Try again shortly." },
           409,
         );
+      const guidance = ask ? await reviewGuidance(c) : undefined;
       const run = (onText?: (delta: string) => void) =>
         session.chats.request(
           engine,
@@ -406,6 +420,7 @@ export function createApp(
             number,
             signal,
             slots: session.slots,
+            guidance,
           },
           input,
           onText,
@@ -493,6 +508,7 @@ export function createApp(
       const model = validateReviewModel(c.req.query("model"));
       const length = validateReviewLength(c.req.query("length"));
       const snapshot = c.req.query("snapshot");
+      const guidance = await reviewGuidance(c);
       const disconnect = new AbortController();
       const signal = AbortSignal.any([
         session.sources.signal(url, session.lifetime.signal),
@@ -514,6 +530,7 @@ export function createApp(
             commit: c.req.query("commit"),
             cache: session.reviews,
             chats: engine.answerReview ? session.chats : undefined,
+            guidance,
             model,
             length,
             execution: {

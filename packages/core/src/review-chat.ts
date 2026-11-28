@@ -217,12 +217,14 @@ export class ReviewChats {
       number,
       signal,
       slots,
+      guidance,
     }: {
       grant: RepositoryGrant;
       credentials: Credentials;
       number: number;
       signal: AbortSignal;
       slots: SessionReviewSlots;
+      guidance?: string;
     },
     input: unknown,
     onText?: (delta: string) => void,
@@ -360,6 +362,7 @@ export class ReviewChats {
             ((delta) => {
               if (!signal.aborted) onText(delta);
             }),
+          guidance,
         ),
       );
       signal.throwIfAborted();

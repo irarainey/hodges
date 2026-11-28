@@ -138,6 +138,7 @@ it("summarises only granted PRs on an explicit POST and does not expose model fa
     expect.any(AbortSignal),
     undefined,
     "medium",
+    undefined,
   );
   expect(fetcher.mock.calls.every(([, init]) => init?.method === "GET")).toBe(
     true,
@@ -246,6 +247,7 @@ it("restores reviews for this session and head and reuses only verified files on
     expect.any(AbortSignal),
     undefined,
     "medium",
+    undefined,
   );
   expect(summariseFile).toHaveBeenCalledOnce();
   expect(
