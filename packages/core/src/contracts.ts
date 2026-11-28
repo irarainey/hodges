@@ -159,6 +159,7 @@ export interface ReviewChatInput {
 export interface ReviewModel {
   id: string;
   name: string;
+  provider?: string;
 }
 export const defaultReviewConcurrency = 8;
 export const reviewConcurrency = 12;

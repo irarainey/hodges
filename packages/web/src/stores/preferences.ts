@@ -66,6 +66,28 @@ export const usePreferences = defineStore("preferences", () => {
   const reviewModel = computed(() =>
     provider.value ? profile.settings.models[provider.value] : undefined,
   );
+  const activeModel = computed(
+    () =>
+      reviewModel.value ??
+      session.status?.model ??
+      (githubConnection.value ? session.reviewModel : undefined),
+  );
+  watch(
+    [githubConnection, activeModel],
+    ([github, id]) => {
+      if (github && id) void loadModels();
+    },
+    { immediate: true },
+  );
+  const modelLabel = computed(() => {
+    const id = activeModel.value;
+    if (!githubConnection.value) return id ?? "None";
+    return (
+      models.value.find((model) => model.id === id)?.name ??
+      id ??
+      "Copilot default"
+    );
+  });
   const modelError = ref("");
   const error = ref("");
   async function savePreferences(changes: PreferenceChanges, model?: string) {
@@ -116,6 +138,7 @@ export const usePreferences = defineStore("preferences", () => {
     reviewGuidance,
     concurrentReviews,
     reviewModel,
+    modelLabel,
     savePreferences,
     error,
     modelError,

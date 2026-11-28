@@ -18,7 +18,6 @@ const preferences = ref<InstanceType<typeof ApplicationPreferences>>();
 const about = ref<HTMLDialogElement>();
 const session = useSession();
 const settings = usePreferences();
-const modelLabel = computed(() => settings.reviewModel ?? session.status?.model ?? (session.status?.mode === "github" ? session.reviewModel ?? "Copilot default" : "None"));
 const connectionLabel = computed(() => {
   const status = session.status;
   if (!status) return session.busy ? "Checking connection…" : "Connection unavailable";
@@ -149,7 +148,7 @@ onMounted(() => {
     >
   </main>
   <footer class="status-bar">
-    <span>Review model: <button type="button" class="status-model" :disabled="!profile.ready" aria-haspopup="dialog" :aria-label="`Change review model: ${modelLabel}`" title="Change review model" @click="preferences?.open('model')">{{ modelLabel }}</button></span>
+    <span>Review model: <button type="button" class="status-model" :disabled="!profile.ready" aria-haspopup="dialog" :aria-label="`Change review model: ${settings.modelLabel}`" title="Change review model" @click="preferences?.open('model')">{{ settings.modelLabel }}</button></span>
     <span><span class="sr-only">Account connection: </span><strong>{{ connectionLabel }}</strong></span>
   </footer>
   <ApplicationPreferences ref="preferences" :theme="theme" :set-theme="setTheme" :theme-notice="themeNotice" />

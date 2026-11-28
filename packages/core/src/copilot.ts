@@ -320,7 +320,11 @@ export class CopilotService implements AnalysisEngine {
     return this.withClient(input, signal, async (client) =>
       (await client.listModels())
         .filter(({ policy }) => !policy || policy.state === "enabled")
-        .map(({ id, name }) => ({ id, name })),
+        .map(({ id, name, provider }) => ({
+          id,
+          name,
+          ...(provider?.label && { provider: provider.label }),
+        })),
     );
   }
 

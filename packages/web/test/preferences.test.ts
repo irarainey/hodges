@@ -5,7 +5,7 @@ import {
 } from "@workspace/core/workspace-preferences";
 import { createPinia } from "pinia";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
-import { createApp } from "vue";
+import { createApp, nextTick } from "vue";
 import { HttpApiClient } from "../src/api/http";
 import { apiKey } from "../src/api/injection";
 import { usePreferences } from "../src/stores/preferences";
@@ -159,6 +159,30 @@ it("shares discovery between model pickers and ignores a list from a disconnecte
   expect(list).toHaveBeenCalledTimes(3);
   expect(prefs.models).toEqual(options);
   expect(prefs.modelsError).toBe("");
+});
+
+it("resolves saved and automatically selected GitHub IDs to picker names before opening preferences", async () => {
+  const api = new HttpApiClient();
+  const catalog = [
+    { id: "gpt-5.2", name: "GPT-5.2" },
+    { id: "claude-sonnet-4.5", name: "Claude Sonnet 4.5" },
+  ];
+  const list = vi.spyOn(api, "listReviewModels").mockResolvedValue(catalog);
+  const { profile, prefs, session } = launch(api);
+  profile.settings.models.github = catalog[1].id;
+  session.status = { mode: "github" };
+  await nextTick();
+  expect(prefs.modelLabel).toBe(catalog[1].name);
+  expect(prefs.reviewModel).toBe(catalog[1].id);
+  delete profile.settings.models.github;
+  expect(prefs.modelLabel).toBe("Copilot default");
+  session.reviewModel = catalog[0].id;
+  expect(prefs.modelLabel).toBe(catalog[0].name);
+  profile.settings.models.github = "no-longer-listed";
+  expect(prefs.modelLabel).toBe("no-longer-listed");
+  session.status = { mode: "byok", provider: "azure", model: catalog[0].id };
+  expect(prefs.modelLabel).toBe(catalog[0].id);
+  expect(list).toHaveBeenCalledOnce();
 });
 
 it("does not enable the workspace when a legacy opt-out cannot be read", async () => {
