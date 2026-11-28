@@ -683,7 +683,7 @@ it("keeps an Azure Code: Read token on the host and pages active PRs without fol
   expect(
     await (
       await connect(api, cookie, {
-        url: azure,
+        url: azure.replace("https://", "https://acme@"),
         auth: "token",
         token: "azure-test-token",
       })

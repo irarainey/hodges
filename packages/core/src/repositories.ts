@@ -229,7 +229,6 @@ export function parseRepository(input: unknown) {
   if (
     url.protocol !== "https:" ||
     url.port ||
-    url.username ||
     url.password ||
     url.search ||
     url.hash
@@ -254,7 +253,7 @@ export function parseRepository(input: unknown) {
         throw invalid();
       return name;
     });
-  if (url.hostname === "github.com" && parts.length === 2) {
+  if (url.hostname === "github.com" && !url.username && parts.length === 2) {
     const [owner, repo] = parts.map((s) => s.toLowerCase());
     const name = repo.replace(/\.git$/, "");
     if (
@@ -277,6 +276,9 @@ export function parseRepository(input: unknown) {
     parts[2] === "_git"
   ) {
     const [org, project, , repo] = parts.map(encodeURIComponent);
+    // Azure's HTTPS clone URL repeats the organisation before the host.
+    if (url.username && url.username.toLowerCase() !== org.toLowerCase())
+      throw invalid();
     const base = `https://dev.azure.com/${org}/${project}`;
     return {
       provider: "azure" as const,

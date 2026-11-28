@@ -27,7 +27,7 @@ Using an Azure model on a hosted Hodges website? Its administrator must [allow y
 | Source                | Repository URL                                               | Read access                                                                                                                                                                              |
 | --------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | GitHub                | `https://github.com/owner/repository`                        | Use your GitHub sign-in if both your account and the Hodges GitHub App have access. Otherwise, use a fine-grained token restricted to this repository with **Pull requests: Read-only**. |
-| Azure DevOps Services | `https://dev.azure.com/organisation/project/_git/repository` | Use a personal access token with **Code: Read**. Enter the repository's web URL without embedded credentials.                                                                            |
+| Azure DevOps Services | `https://dev.azure.com/organisation/project/_git/repository` | Use a personal access token with **Code: Read**. The HTTPS clone URL with `organisation@dev.azure.com` also works. Enter the token separately.                                           |
 
 If you're still connected and have a saved repository, Hodges opens the workspace on your next launch.
 
