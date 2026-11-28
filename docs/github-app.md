@@ -2,6 +2,8 @@
 
 This guide is for publishers shipping GitHub sign-in with their own app registration. People signing in to an existing Hodges instance do not need to register an app. Connecting a model provider with an API key doesn't require one either.
 
+**Keep the registration read-only.** Hodges reads repository data to explain pull requests. Even the comment shortcut only opens GitHub in the user's browser; it needs no write permission.
+
 1. In GitHub, go to **Settings → Developer settings → GitHub Apps**. Register an app (or edit the existing registration) and enable **Device Flow**.
 2. Under **Permissions & events → Repository permissions**, set **Pull requests** to **Read-only**. On private repositories, also set **Contents** to **Read-only** for ahead/behind comparisons, head-commit reviews and whole-file context. PR file reviews can still use the diff without Contents access. Save without requesting write permissions. Owners of existing installations may need to accept the permission change.
 3. Before building the Windows app or Docker image, set `githubClientId` and `githubAppSlug` in [`app.config.json`](../app.config.json). Use the public **Client ID**, not the numeric App ID. The slug is the part after `/apps/` on the registration's **Public page**. Do not include a client secret in configuration or build artifacts.

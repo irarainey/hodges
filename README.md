@@ -6,6 +6,10 @@
 
 **Hodges is a PR understanding tool, not a PR review tool.** It helps you read a GitHub or Azure DevOps pull request (PR): what changed, how the changed files fit together, and what someone using the software would notice. Its explanations and risk ratings point you to lines worth reading. They are not a verdict on whether to merge.
 
+> **Read-only. Hodges cannot change your repository.** It needs only read permissions to explain a PR. It cannot edit files, push commits, post comments, approve a PR or merge it.
+>
+> **Highlight in Hodges, comment on the PR.** Drag across the lines you want to discuss, then click the comment icon beside the selection. Hodges [opens the PR diff on GitHub or Azure DevOps](#comment-on-selected-lines), where you can write and post the comment using your own account.
+
 ## Why the name?
 
 During the Second World War, Britain's Air Raid Precautions (ARP) wardens each looked after a patch of streets. On a blackout patrol, a warden who spotted light escaping around a curtain could point out the exact window and explain why it mattered. The name is an affectionate nod to Warden Hodges in _Dad's Army_; this project has no connection to the programme or its rights holders.
@@ -23,6 +27,8 @@ Open your Hodges website or Windows app and choose **Setup** beneath the logo. T
 3. **Repositories.** Enter the HTTPS repository URL. Hodges detects GitHub or Azure DevOps and asks for a repository token if needed. Select **Connect repository** to check read access and save the address. Add another repository or select **Open workspace**.
 
 Using an Azure model on a hosted Hodges website? Its administrator must [allow your Azure base URL](docs/hosted-deployment.md#sessions-and-provider-endpoints) before you can connect.
+
+Grant only the read permissions below. No Hodges feature needs a repository token with write access.
 
 | Source                | Repository URL                                               | Read access                                                                                                                                                                              |
 | --------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -139,11 +145,16 @@ Press `Ctrl` + `P` to open **Preferences**. In the desktop app, `Ctrl` + `E` exi
 
 Use **View → Zoom in** (`Ctrl` + `+`) or **Zoom out** (`Ctrl` + `-`) to resize the whole UI. When zoom differs from 100%, the status bar shows zoom controls. Click the percentage or press `Ctrl` + `0` to reset. Zoom is saved on this device.
 
-## Planned features
+## Comment on selected lines
 
-**Comment on a diff:** Drag across rows in the code or gutter, then release. The rows stay highlighted in Hodges. Click the comment icon beside a selected row to open the PR diff. Mixed selections in a unified diff target the new file's lines; removed-only rows target the old file. In Azure DevOps' **Files** tab, select the lines again if needed, then hover beside their line numbers and click the comment bubble to write and post. To see the exact highlight without commenting, right-click the selection in Hodges and choose **View highlighted lines only**. Hodges doesn't save or post a draft.
+For a single line, click its comment icon. For a range, drag across rows in the code or gutter and release. This only highlights the rows in Hodges. Click the comment icon beside a highlighted row when you're ready to open the PR in your browser.
 
-Hodges keeps its read-only access. Direct posting would require [Pull requests: Write on GitHub](https://docs.github.com/en/rest/pulls/comments#create-a-review-comment-for-a-pull-request) or [PR thread write access on Azure DevOps](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/pull-request-threads/create?view=azure-devops-rest-7.1). The website uses your browser sign-in, repository permissions and, where applicable, [Microsoft Entra Conditional Access](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/conditional-access-policies).
+- **GitHub:** The PR diff opens with the selected lines highlighted. Use GitHub's inline comment control to write and post your comment.
+- **Azure DevOps:** The PR opens to the file in the **Files** tab. If Azure DevOps doesn't retain the highlight, select the lines again, then click the comment bubble beside the line numbers. To see the exact range without commenting, right-click the selection in Hodges and choose **View highlighted lines only**.
+
+In a unified diff, a selection that includes both added and removed lines targets the new file. A selection containing only removed lines targets the old file.
+
+Opening the diff does not give Hodges permission to comment. If you post on the website, GitHub or Azure DevOps uses your browser sign-in and your repository permissions, including any [Microsoft Entra Conditional Access policies](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/conditional-access-policies).
 
 ## Run locally
 
