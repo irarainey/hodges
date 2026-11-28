@@ -263,9 +263,9 @@ describe("drafting and review authority", () => {
   });
 
   it.each([
-    ["short", 80, 130, 160],
-    ["medium", 140, 200, 250],
-    ["long", 200, 300, 380],
+    ["short", 96, 156, 192],
+    ["medium", 168, 240, 300],
+    ["long", 240, 360, 456],
   ] as const)(
     "requires two paragraphs within the combined %s budget at every scope",
     (length, fileMax, commitMax, prMax) => {

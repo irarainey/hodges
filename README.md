@@ -121,11 +121,11 @@ In **Preferences → General**, choose the theme, automatic reviews, review leng
 
 | Review length    | File review     | Small commit review | Small PR overview |
 | ---------------- | --------------- | ------------------- | ----------------- |
-| Short            | Up to 80 words  | Up to 130 words     | Up to 160 words   |
-| Medium (default) | Up to 140 words | Up to 200 words     | Up to 250 words   |
-| Long             | Up to 200 words | Up to 300 words     | Up to 380 words   |
+| Short            | Up to 96 words  | Up to 156 words     | Up to 192 words   |
+| Medium (default) | Up to 168 words | Up to 240 words     | Up to 300 words   |
+| Long             | Up to 240 words | Up to 360 words     | Up to 456 words   |
 
-These limits cover both paragraphs together. For both PR and commit overviews, the limit grows by half at 8 reviewed files or 150 visible changed lines, and doubles at 25 files or 600 lines. On Medium, that gives a PR overview up to 250, 375 or 500 words. A commit's budget depends on its own changes, not the size of the surrounding PR. The size is measured before file details are condensed; unavailable diffs don't count. These are ceilings, not targets: a mechanical rename can still be brief. Scorecards and line notes are separate. API-key reviews set an output-token limit on the provider request. Both sign-in modes validate the response and allow one format correction. Invalid responses are not saved as file reviews.
+These limits cover both paragraphs together. For both PR and commit overviews, the limit grows by half at 8 reviewed files or 150 visible changed lines, and doubles at 25 files or 600 lines. On Medium, that gives a PR overview up to 300, 450 or 600 words. A commit's budget depends on its own changes, not the size of the surrounding PR. The size is measured before file details are condensed; unavailable diffs don't count. These are ceilings, not targets: a mechanical rename can still be brief. Scorecards and line notes are separate. API-key reviews set an output-token limit on the provider request. Both sign-in modes validate the response and allow one format correction. Invalid responses are not saved as file reviews.
 
 - **Change the review model:** Select **Review model** in the status bar to open **Preferences → Model**. The choice applies across repositories. With automatic reviews on, Hodges reviews the open PR if it has no matching review. Quitting with the dialog open also retains a valid model choice.
 - **Test the connection:** Under **Preferences → Account connection**, **Test connection** sends a sample diff, not your PR. It uses the connection's default model, not the review override, and may use your Copilot allowance or incur API charges.

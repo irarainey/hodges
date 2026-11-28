@@ -164,9 +164,9 @@ export const reviewLengths = ["short", "medium", "long"] as const;
 export type ReviewLength = (typeof reviewLengths)[number];
 export const defaultReviewLength: ReviewLength = "medium";
 const reviewBudgets = {
-  file: { short: [80, 640], medium: [140, 896], long: [200, 1152] },
-  commit: { short: [130, 768], medium: [200, 1024], long: [300, 1536] },
-  "whole PR": { short: [160, 960], medium: [250, 1280], long: [380, 1920] },
+  file: { short: [96, 768], medium: [168, 1075], long: [240, 1382] },
+  commit: { short: [156, 922], medium: [240, 1230], long: [360, 1844] },
+  "whole PR": { short: [192, 1152], medium: [300, 1536], long: [456, 2304] },
 } as const;
 
 export function reviewBudget(
