@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowDown, ArrowUp, ChevronRight, FileCode, MessagesSquare } from "@lucide/vue";
+import { ArrowDown, ArrowUp, ChevronRight, MessagesSquare } from "@lucide/vue";
 import type { ReviewProgress as HostProgress } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
 import type { FileSummary } from "@workspace/core/pull-details";
@@ -12,6 +12,7 @@ import { adjacentFileReviews, type createFileReviews, type RankedGroup } from ".
 import { usePreferences } from "../stores/preferences";
 import CopyButton from "./CopyButton.vue";
 import FileComparison from "./FileComparison.vue";
+import FileTypeIcon from "./FileTypeIcon";
 import ReportCard from "./ReportCard.vue";
 import ReviewProgress from "./ReviewProgress.vue";
 import RiskBreakdown from "./RiskBreakdown.vue";
@@ -186,8 +187,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
             @click="selected = selected === file.path ? undefined : file.path"
           >
             <ChevronRight class="disclosure-chevron" aria-hidden="true" />
-            <ReviewProgress v-if="state?.kind === 'running' || state?.kind === 'queued'" compact :queued="state.kind === 'queued'" />
-            <FileCode v-else class="file-icon" aria-hidden="true" />
+            <FileTypeIcon :path="file.path" />
             <span class="file-path">
               <code>{{ file.path }}</code>
               <small v-if="file.previousPath">Previously {{ file.previousPath }}</small>
@@ -195,6 +195,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
           </button>
           <CopyButton class="copy-file-path" :text="file.path" :label="`Copy file path: ${file.path}`" />
           <span class="ml-auto"></span>
+          <ReviewProgress v-if="state?.kind === 'running' || state?.kind === 'queued'" compact :queued="state.kind === 'queued'" />
           <Button v-if="discussionId" type="button" class="relative" variant="ghost" size="icon-xs"
             aria-controls="review-chat-panel" :aria-label="`Open review and conversation for ${file.path}`" title="Open review and conversation"
             @click="openFileChat(file.path, discussionId)"><MessagesSquare aria-hidden="true" /></Button>
