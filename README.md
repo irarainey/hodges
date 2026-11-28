@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="images/logo-200.png" alt="Hodges, the code review warden">
+  <img src="images/logo-200.png" alt="Hodges logo">
 </p>
 
 # Hodges
 
-**Know your patch.** Hodges is a code review warden for GitHub and Azure DevOps pull requests (PRs). It helps you understand what changed, what else it touches and where to look first.
+**Hodges is a PR understanding tool, not a PR review tool.** It helps you read a GitHub or Azure DevOps pull request (PR): what changed, how the changed files fit together, and what someone using the software would notice. Its explanations and risk ratings point you to lines worth reading. They are not a verdict on whether to merge.
 
 ## Why the name?
 
@@ -41,11 +41,11 @@ Signing in connects your Copilot account; it doesn't install Hodges on a reposit
 
 Users do not need to register a GitHub App. If you publish a build or host an instance with your own registration, follow the [GitHub App publisher guide](docs/github-app.md).
 
-## Reviewing a pull request
+## Understanding a pull request
 
 Choose a repository to see its open PRs in the order returned by GitHub or Azure DevOps. Each card shows the merge target, **↑** commits ahead of it and **↓** commits behind it. Counts update when the queue loads or you refresh. A dash means the count is unknown, not zero; hover over the card for details. On private GitHub repositories, **Contents: Read-only** allows a full comparison. With only pull request access, Hodges shows the counts it can verify from the PR’s commits.
 
-The queue isn't filtered by assigned reviewer or sorted by risk. Each card shows the last completed PR rating, if there is one. Select **Review** to start or rerun a review. A spinner inside the button shows when work is in progress; the last rating stays in place.
+The queue isn't filtered by assigned reviewer or sorted by risk. Each card shows the last completed PR rating, if there is one. Select **Review** to generate or refresh Hodges' explanation. This button doesn't submit a review to GitHub or Azure DevOps. A spinner inside the button shows when work is in progress; the last rating stays in place.
 
 **Before opening your first PR:** Automatic reviews are on by default. When a review is needed, opening a PR sends file changes (including document text), file paths, and the PR title and description to your model provider. File reviews can also send the full post-change text of the same file, including unchanged lines. The optional head-commit review also sends that commit's message and changes. To browse without sending that material, turn off **Automatically review PRs and files** in **Preferences → General** first. In manual mode, **Review file** sends evidence only for the selected file; **Review PR** reviews the PR as a whole.
 
