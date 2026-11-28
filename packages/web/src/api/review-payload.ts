@@ -1,6 +1,7 @@
 import {
   type CachedFileReport,
   type FileReport,
+  isDescriptionVerdict,
   isFileFinding,
   isReviewChatId,
   isReviewNarrative,
@@ -45,6 +46,7 @@ function fileReport(value: unknown): value is FileReport {
   return (
     !(
       "coverage" in value ||
+      "descriptionCheck" in value ||
       "revision" in value ||
       "headCommit" in value ||
       "reviewedAt" in value ||
@@ -114,6 +116,11 @@ export function isReviewResult(
   return (
     report(value) &&
     !("findings" in value) &&
+    (value.descriptionCheck === undefined ||
+      (record(value.descriptionCheck) &&
+        isDescriptionKey(value.descriptionCheck.key) &&
+        (value.descriptionCheck.verdict === null ||
+          isDescriptionVerdict(value.descriptionCheck.verdict)))) &&
     (value.coverage === undefined || coverage(value.coverage)) &&
     (value.revision === undefined || typeof value.revision === "string") &&
     (value.headCommit === undefined ||
@@ -162,11 +169,18 @@ export function checkCachedReviews(cached: unknown) {
     throw new Error("Invalid cached review.");
 }
 
+function isDescriptionKey(key: unknown) {
+  return typeof key === "string" && /^[a-f0-9]{64}$/.test(key);
+}
+
 export function isReviewProgress(value: unknown): value is ReviewProgress {
   return (
     record(value) &&
     (value.revision === undefined || typeof value.revision === "string") &&
     (value.kind === "synthesis" ||
+      (value.kind === "checking-description" &&
+        isDescriptionKey(value.key) &&
+        isReviewResult(value.report, "pull")) ||
       (value.kind === "files-listed" &&
         typeof value.total === "number" &&
         Number.isSafeInteger(value.total) &&

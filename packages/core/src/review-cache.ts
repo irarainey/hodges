@@ -373,10 +373,12 @@ export class ReviewCache {
     }
     retain(this.entries, key, pull, 24);
     if (details) {
+      const metadata = reviewMetadata(details);
       const evidence = digest([
-        reviewMetadata(details),
+        metadata,
         details.files,
         details.queueStamp,
+        ...(metadata.partial ? [details.title, details.description] : []),
       ]);
       if (pull.evidence !== evidence) {
         invalidate(pull);
@@ -722,6 +724,7 @@ export class ReviewCache {
       savePull(report: PullReport) {
         assertCurrent();
         (slot ?? unversioned)?.savePull(report);
+        epoch = entry?.epoch;
       },
     };
   }

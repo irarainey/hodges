@@ -35,6 +35,7 @@ function fixture(
   chars: number,
   file: AnalysisEngine["summariseFile"] = async () => fileReport,
   beforeRead?: (url: URL) => Promise<void>,
+  checkDescription?: AnalysisEngine["checkDescription"],
 ) {
   const sessions = new Sessions();
   const cookie = sessions.create({ mode: "github", token: "fixture" });
@@ -88,6 +89,7 @@ function fixture(
       testConnection: vi.fn(),
       summariseFile,
       summarisePull,
+      checkDescription,
     },
     { byokUrls: [] },
     sessions,
@@ -121,6 +123,87 @@ function gate() {
   });
   return { promise, resolve };
 }
+
+it("publishes the finished overview before checking its description and restores the verdict with the same text", async () => {
+  const release = gate();
+  const check = vi.fn<NonNullable<AnalysisEngine["checkDescription"]>>(
+    async () => {
+      await release.promise;
+      return "Incorrect";
+    },
+  );
+  const f = fixture(1, 80, undefined, undefined, check);
+  const prefix = `Interrupted jobs now always finish. ${"Deployment notes. ".repeat(200)}`;
+  f.describe(`${prefix}No known exceptions.`);
+  const details = await f.client.getPullDetails(repo, 1);
+  const events: ReviewProgress[] = [];
+  const result = f.client.summarisePull(
+    repo,
+    1,
+    signal(),
+    undefined,
+    undefined,
+    undefined,
+    {},
+    (e) => events.push(e),
+  );
+  try {
+    await vi.waitFor(() =>
+      expect(events.at(-1)).toMatchObject({
+        kind: "checking-description",
+        key: details.descriptionKey,
+        report,
+      }),
+    );
+    expect(check).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      expect.objectContaining({
+        title: "Fixture",
+        description: expect.stringContaining(
+          "Interrupted jobs now always finish.",
+        ),
+        changes: [expect.objectContaining({ path: "f0.ts" })],
+      }),
+      report.summary,
+      expect.any(AbortSignal),
+      undefined,
+    );
+    expect(
+      (await f.client.getPullDetails(repo, 1)).cached?.pull?.descriptionCheck,
+    ).toBeUndefined();
+  } finally {
+    release.resolve();
+  }
+  const descriptionCheck = {
+    key: details.descriptionKey,
+    verdict: "Incorrect",
+  };
+  await expect(result).resolves.toMatchObject({ ...report, descriptionCheck });
+  expect(
+    (await f.client.getPullDetails(repo, 1)).cached?.pull?.descriptionCheck,
+  ).toEqual(descriptionCheck);
+  f.describe(`${prefix}Interrupted jobs can now be left unfinished.`);
+  const edited = await f.client.getPullDetails(repo, 1);
+  expect(edited.descriptionKey).not.toBe(details.descriptionKey);
+  expect(edited.cached?.pull?.previous).toBe(true);
+});
+
+it.each(["description", "head"])(
+  "does not save a verdict when the %s changes during the check",
+  async (change) => {
+    const f = fixture(1, 80, undefined, undefined, async () => {
+      if (change === "description") f.describe("Edited during the check.");
+      else f.push();
+      return "Good description";
+    });
+    await expect(f.client.summarisePull(repo, 1, signal())).rejects.toThrow(
+      "PR changed",
+    );
+    expect(
+      (await f.client.getPullDetails(repo, 1)).cached?.pull?.descriptionCheck,
+    ).toBeUndefined();
+  },
+);
 
 it("sends smaller, decodable repository JSON over HTTP without delaying the first review event", async () => {
   const fetchHttp = globalThis.fetch;

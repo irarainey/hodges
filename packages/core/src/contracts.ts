@@ -85,8 +85,21 @@ export interface FileReport extends ReviewSummary {
   findings: FileFinding[];
   coverage?: never;
 }
+export const descriptionVerdicts = [
+  "Clear",
+  "Good description",
+  "Misleading",
+  "Incorrect",
+] as const;
+export type DescriptionVerdict = (typeof descriptionVerdicts)[number];
+export function isDescriptionVerdict(
+  value: unknown,
+): value is DescriptionVerdict {
+  return descriptionVerdicts.some((verdict) => verdict === value);
+}
 export interface PullReport extends ReviewSummary {
   findings?: never;
+  descriptionCheck?: { key: string; verdict: DescriptionVerdict | null };
   coverage?: {
     listed: number;
     reviewed: number;
@@ -196,6 +209,7 @@ export type ReviewProgress = { revision?: string } & (
   | { kind: "file-error"; path: string; message: string }
   | { kind: "file-done"; file: CachedFileReport }
   | { kind: "synthesis" }
+  | { kind: "checking-description"; report: PullReport; key: string }
 );
 
 export interface ReviewOptions {
@@ -222,6 +236,7 @@ export interface CommitAuditEntry {
 
 export interface ReviewedPullDetails extends PullDetails {
   snapshot?: string;
+  descriptionKey?: string;
   cached?: {
     outdatedHead?: string;
     pull?: PullReport;
@@ -236,10 +251,17 @@ export interface ReviewedPullDetails extends PullDetails {
 
 export type PullAssessments = Pick<
   AnalysisEngine,
-  "summariseFile" | "summarisePull"
+  "summariseFile" | "summarisePull" | "checkDescription"
 > & { prepareRuntime?(): Promise<void> };
 
 export interface AnalysisEngine {
+  checkDescription?(
+    credentials: Credentials,
+    evidence: PullEvidence,
+    overview: string,
+    signal: AbortSignal,
+    model?: string,
+  ): Promise<DescriptionVerdict>;
   answerReview(
     credentials: Credentials,
     input: ReviewChatInput,

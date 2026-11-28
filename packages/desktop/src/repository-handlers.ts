@@ -64,7 +64,7 @@ export function registerRepositoryHandlers(
     AnalysisEngine,
     "listReviewModels" | "summariseFile" | "summarisePull"
   > &
-    Partial<Pick<AnalysisEngine, "answerReview">>,
+    Partial<Pick<AnalysisEngine, "answerReview" | "checkDescription">>,
   requests: DesktopRequests,
   store?: CacheScope,
   preferenceScope?: CacheScope,

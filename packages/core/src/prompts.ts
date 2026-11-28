@@ -84,3 +84,8 @@ export const chatPrompt = {
   prompt:
     "Answer the last question in the context of this review. A short follow-up can refer to an earlier turn. Here is the data:",
 };
+
+export const descriptionPrompt = {
+  instruction: readPrompt("description-check"),
+  prompt: "Check the PR title and description against these reviewed changes:",
+};

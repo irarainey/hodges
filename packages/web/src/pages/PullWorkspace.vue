@@ -18,13 +18,14 @@ import {
   X,
 } from "@lucide/vue";
 import { useElementSize } from "@vueuse/core";
+import type { DescriptionVerdict } from "@workspace/core/contracts";
 import {
   type PullSummary,
   parseRepository,
   pullPageSize,
   pullRequestUrl,
 } from "@workspace/core/repositories";
-import { highestReviewLevel } from "@workspace/core/risk";
+import { highestReviewLevel, type RiskLevel } from "@workspace/core/risk";
 import type { SplitterPanel } from "reka-ui";
 import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
 import { RouterLink } from "vue-router";
@@ -47,6 +48,7 @@ import ReviewChatPanel from "../components/ReviewChatPanel.vue";
 import ReviewProgress from "../components/ReviewProgress.vue";
 import RiskPill from "../components/RiskPill.vue";
 import { groupChangedFiles, nearbyPreviews, type RankedGroup } from "../review/file-reviews";
+import { currentDescriptionStatus } from "../review/pull-reviews";
 import { usePullWorkspace } from "../review/pull-workspace";
 import { useSession } from "../stores/session";
 import { queueWidth, useWorkspace } from "../stores/workspace";
@@ -56,6 +58,13 @@ const initialQueueWidth = workspace.readQueueWidth();
 const session = useSession();
 const { repository, selected, details, detailError, pullQueue, pullReviews, fileReviews, commitReviews, commitsByPull, currentChatIds, cancelReview, open, close } = usePullWorkspace();
 const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
+const descriptionStatus = computed(() => currentDescriptionStatus(selectedReview.value, details.value?.descriptionKey));
+const descriptionBadges = {
+  Clear: { level: "low", meaning: "The title and description tell you what changed." },
+  "Good description": { level: "ok", meaning: "The description tells you what changed and adds useful detail, like why it matters or who it affects." },
+  Misleading: { level: "risky", meaning: "The wording leaves out or downplays something important, so you might expect a different change." },
+  Incorrect: { level: "dangerous", meaning: "The title or description says something about the main change that the reviewed files show is not true." },
+} satisfies Record<DescriptionVerdict, { level: RiskLevel; meaning: string }>;
 const fileActivity = computed(() => fileReviews.value?.activity.value);
 const awaitingFileResults = computed(() => selectedReview.value?.phase === "files");
 const fileRisk = computed(() => highestReviewLevel(
@@ -297,7 +306,7 @@ function goToPage(index: number) {
                 selected.number
               }}
             </div>
-            <h2>{{ selected.title }}</h2>
+            <h2>{{ details?.title ?? selected.title }}</h2>
             <div class="metadata">
               <span>Opened by <strong>{{ selected.author }}</strong></span>
               <span class="branches"
@@ -369,7 +378,18 @@ function goToPage(index: number) {
                 :waiting="selectedReview?.phase === 'queued'" :preparing="awaitingFileResults && !selectedReview?.fileCount" :error="selectedReview?.error"
                 @chat="openChat" @summarise="pullReviews?.review(selected.number)" @cancel="cancelReview(selected.number)"
               />
-              <h3>Description</h3>
+              <div class="flex flex-wrap items-center gap-2">
+                <h3>Description</h3>
+                <span aria-live="polite">
+                  <ReviewProgress v-if="descriptionStatus === 'Checking'" label="Checking the PR title and description…" />
+                  <small v-else-if="descriptionStatus === 'Unavailable'" class="muted">Title and description check unavailable.</small>
+                  <Badge v-else-if="descriptionStatus" as="span" variant="secondary" class="risk-label"
+                    :data-level="descriptionBadges[descriptionStatus].level"
+                    :title="descriptionBadges[descriptionStatus].meaning">
+                    <span class="sr-only">Title and description: </span>{{ descriptionStatus }}
+                  </Badge>
+                </span>
+              </div>
               <MarkdownText v-if="details.description.trim()" :text="details.description" />
               <p v-else class="muted">No description provided.</p>
             </TabsContent>

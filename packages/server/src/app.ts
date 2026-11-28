@@ -52,7 +52,7 @@ export function createApp(
     AnalysisEngine,
     "testConnection" | "summarisePull" | "summariseFile" | "listReviewModels"
   > &
-    Partial<Pick<AnalysisEngine, "answerReview">>,
+    Partial<Pick<AnalysisEngine, "answerReview" | "checkDescription">>,
   options: { origin?: string; byokUrls: string[] },
   sessions = new Sessions(),
 ) {

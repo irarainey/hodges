@@ -3,6 +3,7 @@ import {
   type AnalysisEngine,
   type Credentials,
   type FileReport,
+  isDescriptionVerdict,
   type PullAssessments,
   type PullReport,
   type ReviewChatInput,
@@ -20,6 +21,7 @@ import { type ReviewPatch, reviewContext } from "./file-change";
 import {
   chatPrompt,
   connectionPrompt,
+  descriptionPrompt,
   reviewCorrection,
   reviewPrompt,
 } from "./prompts";
@@ -64,6 +66,7 @@ export class CopilotService implements AnalysisEngine {
           prepareRuntime: () => use(async () => undefined),
           summariseFile: scoped.summariseFile.bind(scoped),
           summarisePull: scoped.summarisePull.bind(scoped),
+          checkDescription: scoped.checkDescription.bind(scoped),
         });
       } finally {
         scoped.job = "closed";
@@ -125,6 +128,47 @@ export class CopilotService implements AnalysisEngine {
           evidence.highestFileScore,
           evidence.reviewedTip?.score,
         ),
+    );
+  }
+
+  async checkDescription(
+    input: Credentials,
+    evidence: PullEvidence,
+    overview: string,
+    signal: AbortSignal,
+    model?: string,
+  ) {
+    const { title, description, coverage, changes } = evidence;
+    return this.assessEvidence(
+      input,
+      signal,
+      {
+        model,
+        ...descriptionPrompt,
+        maxOutputTokens: 64,
+        evidence: {
+          title,
+          description,
+          overview,
+          coverage,
+          files: changes.map((change) => ({
+            path: change.path,
+            status: change.status,
+            summary:
+              "review" in change
+                ? change.review.summary
+                : "summary" in change
+                  ? change.summary
+                  : undefined,
+          })),
+        },
+      },
+      (content) => {
+        const verdict = content.trim();
+        if (!isDescriptionVerdict(verdict))
+          throw new Error("The model returned an invalid description verdict.");
+        return verdict;
+      },
     );
   }
 

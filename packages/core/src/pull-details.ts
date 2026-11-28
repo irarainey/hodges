@@ -335,6 +335,30 @@ async function fileSource({
   };
 }
 
+export function descriptionKey({ revision, title, description }: PullDetails) {
+  return createHash("sha256")
+    .update(JSON.stringify([revision, title, description]))
+    .digest("hex");
+}
+
+export async function verifyDescriptionSource(
+  ctx: PullContext,
+  details: PullDetails,
+  signal: AbortSignal,
+) {
+  const pr = object((await ctx.read("")).data);
+  if (
+    pr.title !== details.title ||
+    (pr[ctx.github ? "body" : "description"] ?? "") !== details.description ||
+    queueStamp(pr, ctx.github) !== details.queueStamp ||
+    (await fileSource({ ...ctx, pr })).revision !== details.revision
+  )
+    throw new RepositoryError(
+      "The PR changed while it was being reviewed. Refresh and review the new revision.",
+    );
+  signal.throwIfAborted();
+}
+
 // Do not bind durable data to a branch name, an incomplete revision, or an
 // Azure PR's possibly lagging lastMergeSourceCommit alone.
 function sourceStamp(ctx: PullContext, source: FileSource) {

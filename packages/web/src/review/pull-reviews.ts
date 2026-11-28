@@ -21,10 +21,23 @@ export interface PullReviewState {
   report?: PullReport;
   revision?: string;
   outdatedHead?: string;
-  phase?: "files" | "queued" | "running";
+  phase?: "files" | "queued" | "running" | "description";
+  checkingDescriptionKey?: string;
   files?: Map<string, ReviewProgress>;
   fileCount?: ReviewCount;
   error?: string;
+}
+
+export function currentDescriptionStatus(
+  state: PullReviewState | undefined,
+  key: string | undefined,
+) {
+  if (!key || !state?.report || state.report.previous || state.outdatedHead)
+    return;
+  if (state.phase === "description" && state.checkingDescriptionKey === key)
+    return "Checking";
+  const check = state.report.descriptionCheck;
+  if (check?.key === key) return check.verdict ?? "Unavailable";
 }
 
 // The queue and detail pane share requests for this repository and review profile.
@@ -95,6 +108,15 @@ export function createPullReviews(
               update(number, { fileCount: { checked: 0, total: event.total } });
             } else if (event.kind === "synthesis") {
               update(number, { phase: "running", fileCount: undefined });
+            } else if (event.kind === "checking-description") {
+              update(number, {
+                phase: "description",
+                checkingDescriptionKey: event.key,
+                revision: event.revision,
+                report: event.report,
+                level: event.report.level,
+                outdatedHead: undefined,
+              });
             } else {
               const path =
                 event.kind === "file-done" ? event.file.path : event.path;

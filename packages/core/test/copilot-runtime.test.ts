@@ -80,8 +80,10 @@ function gate() {
 
 beforeEach(() => {
   clients.length = 0;
-  send.mockReset().mockImplementation(async (_, prompt) =>
-    prompt.includes('"scope":"whole PR"')
+  send.mockReset().mockImplementation(async (_, prompt) => {
+    if (prompt.startsWith("Check the PR title and description"))
+      return { data: { content: "Clear" } };
+    return prompt.includes('"scope":"whole PR"')
       ? {
           data: {
             content: JSON.stringify({
@@ -91,8 +93,8 @@ beforeEach(() => {
             }),
           },
         }
-      : response,
-  );
+      : response;
+  });
 });
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -197,7 +199,7 @@ it.each([false, true])(
     }
     expect((await job).coverage?.reviewed).toBe(3);
     expect(clients).toHaveLength(1);
-    expect(clients[0].sessions).toHaveLength(4);
+    expect(clients[0].sessions).toHaveLength(5);
   },
 );
 
@@ -321,11 +323,19 @@ it("starts under a model slot, then shares one runtime across files and the fina
     release.resolve();
     await Promise.all(blockers);
   }
-  expect((await job).coverage?.reviewed).toBe(3);
+  expect(await job).toMatchObject({
+    coverage: { reviewed: 3 },
+    descriptionCheck: { verdict: "Clear" },
+  });
   expect(clients).toHaveLength(1);
   const [client] = clients;
   expect(client.start).toHaveBeenCalledOnce();
-  expect(client.sessions).toHaveLength(4);
+  expect(client.sessions).toHaveLength(5);
+  const prompt = send.mock.lastCall?.[1] ?? "";
+  expect(prompt).toContain('"overview":"Updates fixtures.');
+  expect(prompt).toContain('"summary":"Updates a fixture.');
+  expect(prompt).not.toContain('"patch":');
+  expect(prompt).not.toContain('"scores":');
   for (const session of client.sessions) {
     expect(session.sendAndWait).toHaveBeenCalledOnce();
     expect(session.disconnect).toHaveBeenCalledOnce();
@@ -359,7 +369,10 @@ it("gives an inflated synthesis one correction and keeps the supported cross-fil
     credentials,
   });
   expect(result).toMatchObject({ ...corrected, level: "ok" });
-  expect(clients[0].sessions.at(-1)?.sendAndWait).toHaveBeenCalledTimes(2);
+  expect(clients[0].sessions.at(-2)?.sendAndWait).toHaveBeenCalledTimes(2);
+  // The fake returned a full review instead of a label. Keep the overview
+  // but never display that prose, or invent a verdict.
+  expect(result).toMatchObject({ descriptionCheck: { verdict: null } });
 });
 
 it("aborting active sessions stops only their owning job; standalone and subsequent operations never borrow it", async () => {
