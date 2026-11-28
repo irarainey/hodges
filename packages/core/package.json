@@ -18,6 +18,7 @@
     "./review-scheduler": "./src/review-scheduler.ts",
     "./review-selection": "./src/review-selection.ts",
     "./review-cache": "./src/review-cache.ts",
+    "./review-chat": "./src/review-chat.ts",
     "./sqlite-store": "./src/sqlite-store.ts",
     "./workspace-preferences": "./src/workspace-preferences.ts"
   },

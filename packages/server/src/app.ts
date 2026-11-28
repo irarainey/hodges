@@ -51,13 +51,29 @@ export function createApp(
   engine: Pick<
     AnalysisEngine,
     "testConnection" | "summarisePull" | "summariseFile" | "listReviewModels"
-  >,
+  > &
+    Partial<Pick<AnalysisEngine, "answerReview">>,
   options: { origin?: string; byokUrls: string[] },
   sessions = new Sessions(),
 ) {
   const app = new Hono();
   const cookie = "session";
   let outstandingReviews = 0;
+  type Session = NonNullable<ReturnType<Sessions["get"]>>;
+  const reviewBusy = (session: Session) =>
+    session.testingConnection ||
+    session.activeReviews >= reviewConcurrency ||
+    outstandingReviews >= 2 * reviewConcurrency;
+  async function reviewJob<T>(session: Session, run: () => Promise<T>) {
+    session.activeReviews++;
+    outstandingReviews++;
+    try {
+      return await run();
+    } finally {
+      session.activeReviews--;
+      outstandingReviews--;
+    }
+  }
   function currentSession(c: Context) {
     const key = getCookie(c, cookie);
     const session = sessions.get(key);
@@ -109,6 +125,7 @@ export function createApp(
   });
   app.use("/api/auth", bodyLimit({ maxSize: 32000 }));
   app.use("/api/repositories", bodyLimit({ maxSize: 16000 }));
+  app.use("/api/repositories/chat", bodyLimit({ maxSize: 32 * 1024 }));
   app.use("/api/preferences", bodyLimit({ maxSize: 1024 * 1024 }));
   app.on(["GET", "PUT"], "/api/preferences", async (c) => {
     // Identifies this browser's non-secret preferences only, never a login.
@@ -285,7 +302,15 @@ export function createApp(
         const details = await openReviewedPull(
           session.prepared,
           session.reviews,
-          { grant, credentials, number: pull, signal, model, length },
+          {
+            grant,
+            credentials,
+            number: pull,
+            signal,
+            model,
+            length,
+            chats: engine.answerReview ? session.chats : undefined,
+          },
         );
         signal.throwIfAborted();
         return compressibleJson(c, details);
@@ -311,16 +336,126 @@ export function createApp(
       throw error;
     }
   });
+  app.post("/api/repositories/chat", async (c) => {
+    const session = currentSession(c);
+    const credentials = await session?.read();
+    if (!session || !credentials)
+      return c.json(
+        { error: "Sign in to open review chat.", reconnect: true },
+        401,
+      );
+    if (c.req.header("Content-Type")?.split(";")[0] !== "application/json")
+      return c.text("Expected JSON", 415);
+    let input: unknown;
+    try {
+      input = await c.req.json();
+    } catch {
+      return c.json({ error: "Invalid review chat request." }, 400);
+    }
+    const failure = (error: unknown) => {
+      if (session.lifetime.signal.aborted)
+        return {
+          error: "Your session ended. Sign in again.",
+          reconnect: true,
+          status: 401 as const,
+        };
+      if (error instanceof RepositoryError)
+        return {
+          error: error.message,
+          ...(error instanceof RepositoryAccessError && { reconnect: true }),
+          status: 400 as const,
+        };
+      return {
+        error:
+          "Could not load review chat. Check your connection and try again.",
+        status: 502 as const,
+      };
+    };
+    try {
+      const { url } = parseRepository(c.req.query("url"));
+      const number = validatePullNumber(Number(c.req.query("pull")));
+      const grant = session.grant(url);
+      if (!grant)
+        return c.json(
+          { error: "Reconnect this repository in Setup.", reconnect: true },
+          403,
+        );
+      const disconnect = new AbortController();
+      const signal = AbortSignal.any([
+        session.sources.signal(url, session.lifetime.signal),
+        c.req.raw.signal,
+        disconnect.signal,
+        AbortSignal.timeout(90_000),
+      ]);
+      const ask =
+        input &&
+        typeof input === "object" &&
+        "action" in input &&
+        input.action === "ask";
+      if (ask && reviewBusy(session))
+        return c.json(
+          { error: "All review slots are busy. Try again shortly." },
+          409,
+        );
+      const run = (onText?: (delta: string) => void) =>
+        session.chats.request(
+          engine,
+          {
+            grant,
+            credentials,
+            number,
+            signal,
+            slots: session.slots,
+          },
+          input,
+          onText,
+        );
+      c.header("Vary", "Accept", { append: true });
+      if (ask && c.req.header("Accept") === "text/event-stream")
+        return streamSSE(c, async (stream) => {
+          stream.onAbort(() => disconnect.abort());
+          let pending = Promise.resolve();
+          try {
+            const result = await reviewJob(session, () =>
+              run((delta) => {
+                pending = pending.then(async () => {
+                  if (!signal.aborted)
+                    await stream.writeSSE({
+                      event: "text",
+                      data: JSON.stringify(delta),
+                    });
+                });
+              }),
+            );
+            await pending;
+            signal.throwIfAborted();
+            await stream.writeSSE({
+              event: "done",
+              data: JSON.stringify(result),
+            });
+          } catch (error) {
+            await pending;
+            if (!stream.aborted)
+              await stream.writeSSE({
+                event: "error",
+                data: JSON.stringify(failure(error).error),
+              });
+          }
+        });
+      const result = await (ask ? reviewJob(session, run) : run());
+      signal.throwIfAborted();
+      return compressibleJson(c, result);
+    } catch (error) {
+      const { status, ...body } = failure(error);
+      return c.json(body, status);
+    }
+  });
   app.post("/api/repositories/summary", async (c) => {
     const session = currentSession(c);
     const credentials = await session?.read();
     if (!session || !credentials)
       return c.json({ error: "Sign in to review a pull request." }, 401);
-    if (
-      session.testingConnection ||
-      session.activeReviews >= reviewConcurrency ||
-      outstandingReviews >= 2 * reviewConcurrency
-    )
+    if (reviewBusy(session))
       return c.json(
         {
           error: "All review slots are busy. Try again shortly.",
@@ -365,12 +500,8 @@ export function createApp(
         disconnect.signal,
         AbortSignal.timeout(path === undefined ? 30 * 60_000 : 90_000),
       ]);
-      const run = async (
-        progress?: (event: ReviewProgress) => Promise<void>,
-      ) => {
-        session.activeReviews++;
-        outstandingReviews++;
-        try {
+      const run = (progress?: (event: ReviewProgress) => Promise<void>) =>
+        reviewJob(session, async () => {
           const report = await summariseSelection(engine, {
             grant,
             credentials,
@@ -382,6 +513,7 @@ export function createApp(
                 : { path, fingerprint: c.req.query("fingerprint") },
             commit: c.req.query("commit"),
             cache: session.reviews,
+            chats: engine.answerReview ? session.chats : undefined,
             model,
             length,
             execution: {
@@ -395,11 +527,7 @@ export function createApp(
           });
           signal.throwIfAborted();
           return report;
-        } finally {
-          session.activeReviews--;
-          outstandingReviews--;
-        }
-      };
+        });
       c.header("Vary", "Accept", { append: true });
       if (c.req.header("Accept") === "text/event-stream")
         return streamSSE(c, async (stream) => {

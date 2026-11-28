@@ -216,6 +216,7 @@ it("does not restore a stale commit pill when opening details races a new queue 
     headCommit,
     cached: { files: [], pull: report, commitHistory: stale.cached.commits },
   });
+
   const opening = controller.open(pr);
   summarise.mockResolvedValueOnce({ ...report, revision: "tip", headCommit });
   await controller.pullReviews.value?.review(pr.number);
@@ -226,6 +227,77 @@ it("does not restore a stale commit pill when opening details races a new queue 
   expect(controller.pullReviews.value?.states.get(pr.number)?.report).toEqual(
     report,
   );
+});
+
+it("lists conversations by current review identity, not the file path or original commit", async () => {
+  const { controller, prefs, getDetails } = launch();
+  prefs.autoSummarise = false;
+  const stable: CachedFileReport = {
+    path: "a.ts",
+    fingerprint: "unchanged",
+    report: {
+      level: "low",
+      scores: fixtureScores(1),
+      findings: [],
+      summary: "A",
+      chatId: "stable",
+    },
+  };
+  const changed = {
+    ...stable,
+    path: "b.ts",
+    report: { ...stable.report, chatId: "old-file" },
+  };
+  const first = {
+    ...data("a"),
+    headCommit: "a",
+    files: {
+      items: [stable, changed].map(({ path }) => ({
+        path,
+        status: "modified",
+      })),
+      truncated: false,
+    },
+    cached: {
+      files: [stable, changed],
+      pull: { ...report, chatId: "old-pr" },
+      commits: [{ id: "a", report: { ...report, chatId: "old-commit" } }],
+    },
+  };
+  getDetails.mockResolvedValueOnce(first);
+  await controller.open(pr);
+  expect(controller.currentChatIds.value).toEqual(
+    new Set(["stable", "old-file", "old-pr", "old-commit"]),
+  );
+  getDetails.mockResolvedValueOnce({
+    ...first,
+    revision: "b",
+    headCommit: "b",
+    cached: {
+      files: [
+        stable,
+        { ...changed, report: { ...changed.report, previous: true } },
+      ],
+      outdatedHead: "a",
+      pull: { ...report, previous: true, chatId: "old-pr" },
+      commitHistory: first.cached.commits,
+      commits: [{ id: "b", report: { ...report, chatId: "current-commit" } }],
+    },
+  });
+  await controller.open({ ...pr, headCommit: "b" });
+  expect(controller.currentChatIds.value).toEqual(
+    new Set(["stable", "current-commit"]),
+  );
+  controller.fileReviews.value?.completed.set(changed.path, {
+    ...changed,
+    fingerprint: "changed",
+    report: { ...changed.report, chatId: "new-file" },
+  });
+  expect(controller.currentChatIds.value).toEqual(
+    new Set(["stable", "new-file", "current-commit"]),
+  );
+  controller.close();
+  expect(controller.currentChatIds.value).toBeUndefined();
 });
 
 it("clears previous file results on a fresh review and ignores stale progress after cancellation", async () => {

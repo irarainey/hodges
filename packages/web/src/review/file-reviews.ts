@@ -15,6 +15,7 @@ import {
 } from "@workspace/core/risk";
 import { computed, shallowReactive } from "vue";
 import { queueSummary } from "../api/summary-queue";
+import { createFilePreviews } from "./file-previews";
 
 type State =
   | { kind: "queued" | "running" | "unavailable" }
@@ -23,6 +24,42 @@ type State =
 export interface FileActivity {
   phase: "queued" | "running";
   label: string;
+}
+
+type ReviewRow = { file: FileSummary; report?: FileReport };
+export type RankedGroup = { label: string; ranked: ReviewRow[] };
+
+export function nearbyPreviews(rows: readonly ReviewRow[], selected?: string) {
+  if (selected) {
+    const { next, previous } = adjacentFileReviews(rows, selected);
+    const further =
+      (next && adjacentFileReviews(rows, next.path).next) ??
+      (previous && adjacentFileReviews(rows, previous.path).previous);
+    return [next, previous, further].flatMap((row) => (row ? [row.path] : []));
+  }
+  const eligible = rows.filter(({ file }) => !excludedFileCategory(file.path));
+  return [
+    ...eligible.filter(({ report }) => report),
+    ...eligible.filter(({ report }) => !report),
+  ]
+    .slice(0, 3)
+    .map(({ file }) => file.path);
+}
+
+export function adjacentFileReviews(
+  rows: readonly ReviewRow[],
+  selected: string,
+) {
+  const index = rows.findIndex(({ file }) => file.path === selected);
+  function neighbour(step: -1 | 1) {
+    if (index < 0) return;
+    for (let i = index + step; i >= 0 && i < rows.length; i += step) {
+      const { file, report } = rows[i];
+      if (report && !excludedFileCategory(file.path))
+        return { path: file.path, index: i };
+    }
+  }
+  return { previous: neighbour(-1), next: neighbour(1) };
 }
 
 export function groupChangedFiles(files: readonly FileSummary[]) {
@@ -54,6 +91,7 @@ export function createFileReviews(
   model?: string,
   length?: ReviewLength,
   options?: () => ReviewOptions,
+  revision?: string,
 ) {
   const states = shallowReactive(new Map<string, State>());
   const activity = computed<FileActivity | undefined>(() => {
@@ -70,6 +108,13 @@ export function createFileReviews(
     };
   });
   const completed = shallowReactive(new Map(reports.map((r) => [r.path, r])));
+  const discussedChats = shallowReactive(new Set<string>());
+  function discussionId(path: string) {
+    const file = completed.get(path);
+    if (!file || file.report.previous) return;
+    const id = file.report.chatId;
+    if (id && (file.discussed || discussedChats.has(id))) return id;
+  }
   function markPrevious(path: string) {
     const cached = completed.get(path);
     if (cached && !cached.report.previous)
@@ -102,43 +147,15 @@ export function createFileReviews(
     return ranked;
   }
   const lifetime = new AbortController();
-  const previews = new Map<string, FileChange>();
-  const reading = new Map<string, Promise<FileChange>>();
-  let reads = Promise.resolve();
+  const { preview, preload, forget } = createFilePreviews(
+    (path, signal) => api.getFileChange(repository, number, path, signal),
+    lifetime.signal,
+    revision,
+  );
   const jobs = new Map<
     string,
     { controller: AbortController; done: Promise<void> }
   >();
-
-  function preview(path: string): Promise<FileChange> {
-    const cached = previews.get(path);
-    if (cached) return Promise.resolve(cached);
-    const pending = reading.get(path);
-    if (pending) return pending;
-    const request = reads
-      .then(async () => {
-        lifetime.signal.throwIfAborted();
-        const result = await api.getFileChange(
-          repository,
-          number,
-          path,
-          lifetime.signal,
-        );
-        lifetime.signal.throwIfAborted();
-        // Keep recent previews handy without retaining every patch of a large PR.
-        const oldest = previews.keys().next().value;
-        if (previews.size >= 8 && oldest !== undefined) previews.delete(oldest);
-        previews.set(path, result);
-        return result;
-      })
-      .finally(() => reading.delete(path));
-    reading.set(path, request);
-    reads = request.then(
-      () => {},
-      () => {},
-    );
-    return request;
-  }
 
   function cancel(path: string) {
     jobs.get(path)?.controller.abort();
@@ -196,7 +213,7 @@ export function createFileReviews(
       onReport(report);
     } catch (error) {
       if (!job.signal.aborted) {
-        previews.delete(path);
+        forget(path);
         states.set(path, {
           kind: "error",
           message:
@@ -216,8 +233,13 @@ export function createFileReviews(
     states,
     activity,
     completed,
+    discussionId,
+    noteDiscussion: (id: string) => {
+      discussedChats.add(id);
+    },
     rankFiles,
     preview,
+    preload,
     review,
     cancel,
     markPrevious,

@@ -10,11 +10,14 @@ import {
   GitCommitHorizontal,
   GitPullRequest,
   Layers,
+  MessagesSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   RefreshCw,
   X,
 } from "@lucide/vue";
-import { useMediaQuery } from "@vueuse/core";
+import { useElementSize } from "@vueuse/core";
 import {
   type PullSummary,
   parseRepository,
@@ -22,7 +25,8 @@ import {
   pullRequestUrl,
 } from "@workspace/core/repositories";
 import { highestReviewLevel } from "@workspace/core/risk";
-import { computed, nextTick, ref, watch } from "vue";
+import type { SplitterPanel } from "reka-ui";
+import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -39,8 +43,10 @@ import PullQueueRow from "../components/PullQueueRow.vue";
 import RemoveRepositoryButton from "../components/RemoveRepositoryButton.vue";
 import ReportCard from "../components/ReportCard.vue";
 import RepositoryPicker from "../components/RepositoryPicker.vue";
+import ReviewChatPanel from "../components/ReviewChatPanel.vue";
 import ReviewProgress from "../components/ReviewProgress.vue";
 import RiskPill from "../components/RiskPill.vue";
+import { groupChangedFiles, nearbyPreviews, type RankedGroup } from "../review/file-reviews";
 import { usePullWorkspace } from "../review/pull-workspace";
 import { useSession } from "../stores/session";
 import { queueWidth, useWorkspace } from "../stores/workspace";
@@ -48,7 +54,7 @@ import { queueWidth, useWorkspace } from "../stores/workspace";
 const workspace = useWorkspace();
 const initialQueueWidth = workspace.readQueueWidth();
 const session = useSession();
-const { repository, selected, details, detailError, pullQueue, pullReviews, fileReviews, commitReviews, commitsByPull, cancelReview, open, close } = usePullWorkspace();
+const { repository, selected, details, detailError, pullQueue, pullReviews, fileReviews, commitReviews, commitsByPull, currentChatIds, cancelReview, open, close } = usePullWorkspace();
 const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
 const fileActivity = computed(() => fileReviews.value?.activity.value);
 const awaitingFileResults = computed(() => selectedReview.value?.phase === "files");
@@ -64,16 +70,53 @@ watch(pageCount, count => { if (page.value > count) page.value = count; });
 const refreshing = computed(() => pullQueue.value?.busy.value);
 const queueError = computed(() => pullQueue.value?.error.value);
 const detailPane = ref<HTMLElement>();
-const narrow = useMediaQuery("(max-width: 760px)");
+const detailLayout = useTemplateRef<{ $el: HTMLElement }>("detailLayout");
+const { width: detailWidth } = useElementSize(() => detailLayout.value?.$el);
+const stackedChat = computed(() => detailWidth.value <= 736);
+const chatTarget = ref<{ id?: string }>();
+let chatTrigger: HTMLElement | null = null;
+function openChat(id?: string) {
+  chatTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  chatTarget.value = { id };
+}
+function restoreChatFocus() {
+  chatTarget.value = undefined;
+  const target = chatTrigger?.isConnected && chatTrigger.getClientRects().length ? chatTrigger : detailPane.value;
+  target?.focus({ preventScroll: true });
+  chatTrigger = null;
+}
+watch([repository, () => selected.value?.number], () => {
+  chatTarget.value = undefined;
+  chatTrigger = null;
+});
 const tab = ref("overview");
 const selectedFile = ref<string>();
+const fileGroups = computed(() => groupChangedFiles(details.value?.files.items ?? []));
+const rankedGroups = computed<RankedGroup[]>((previous) => {
+  const reviews = fileReviews.value;
+  return reviews ? fileGroups.value.map(({ label, files }) => ({
+    label,
+    ranked: reviews.rankFiles(files, selectedFile.value, previous?.find(group => group.label === label)?.ranked),
+  })) : [];
+});
+watch([fileReviews, () => nearbyPreviews(rankedGroups.value.flatMap(group => group.ranked), selectedFile.value)],
+  ([reviews, paths]) => reviews?.preload(paths), { flush: "post" });
 const selectedCommit = ref<string>();
 watch(details, () => {
   selectedFile.value = undefined;
   selectedCommit.value = undefined;
 });
 const queue = ref<HTMLElement>();
-const queuePanel = ref<{ resize(size: number): void; getSize(): number }>();
+const queuePanel = useTemplateRef<InstanceType<typeof SplitterPanel>>("queuePanel");
+watch(() => workspace.queueCollapsed, collapsed => {
+  if (collapsed) queuePanel.value?.collapse();
+  else queuePanel.value?.expand();
+});
+watch(() => selected.value?.number, number => { workspace.mobileQueueVisible = number === undefined; });
+onBeforeUnmount(() => {
+  workspace.queueCollapsed = false;
+  workspace.mobileQueueVisible = true;
+});
 let drag: { id: number; origin: number; size: number; width: number } | undefined;
 function startResize(event: PointerEvent) {
   if (drag || !event.isPrimary || event.button !== 0 || !queuePanel.value) return;
@@ -102,7 +145,8 @@ function openDetails(pr: PullSummary) {
 }
 function openPull(pr: PullSummary) {
   openDetails(pr);
-  if (narrow.value) requestAnimationFrame(() => detailPane.value?.focus());
+  workspace.mobileQueueVisible = false;
+  if (workspace.narrow) requestAnimationFrame(() => detailPane.value?.focus());
 }
 function goToPage(index: number) {
   page.value = index;
@@ -114,7 +158,7 @@ function goToPage(index: number) {
   <ResizablePanelGroup
     direction="horizontal"
     class="workspace"
-    :data-queue="selected ? 'closed' : 'open'"
+    :data-queue="workspace.mobileQueueVisible ? 'open' : 'closed'"
   >
     <ResizablePanel
       ref="queuePanel"
@@ -123,9 +167,12 @@ function goToPage(index: number) {
       :default-size="initialQueueWidth"
       :min-size="queueWidth.min"
       :max-size="queueWidth.max"
-      @resize="(width, previous) => previous !== undefined && workspace.saveQueueWidth(width)"
+      collapsible
+      @collapse="workspace.queueCollapsed = true"
+      @expand="workspace.queueCollapsed = false"
+      @resize="(width, previous) => previous !== undefined && width > 0 && workspace.saveQueueWidth(width)"
     >
-      <aside ref="queue" class="queue" aria-label="Pull request queue">
+      <aside ref="queue" class="queue workspace-scroll" aria-label="Pull request queue" :inert="!workspace.queueVisible">
         <header class="queue-head">
           <h1>Pull requests</h1>
           <div class="repo-tools">
@@ -158,7 +205,9 @@ function goToPage(index: number) {
           >
         </p>
         <template v-else>
-          <p v-if="refreshing === 'all'" class="notice" role="status">
+          <ReviewProgress v-if="refreshing === 'all' && !items.length"
+            class="flex-1 justify-center" label="Loading pull requests…" />
+          <p v-else-if="refreshing === 'all'" class="notice" role="status">
             Checking open pull requests…
           </p>
           <div v-else-if="pullQueue?.notice.value" class="notice flex items-center justify-between gap-2">
@@ -178,7 +227,7 @@ function goToPage(index: number) {
             <p v-if="!pageItems.length && !queueError && refreshing === undefined" class="notice">
               No open pull requests.
             </p>
-            <ul v-if="pageItems.length" class="pull-list">
+            <ul v-if="pageItems.length" class="pull-list workspace-scroll">
               <PullQueueRow v-for="pr in pageItems" :key="pr.number" :pr="pr"
                 :selected="selected?.number === pr.number" :state="pullReviews?.states.get(pr.number)"
                 :change="pullQueue.badges.value.get(pr.number)" :refreshing="refreshing === pr.number" :refresh-disabled="refreshing !== undefined"
@@ -209,8 +258,17 @@ function goToPage(index: number) {
         </template>
       </aside>
     </ResizablePanel>
+    <div v-if="!workspace.narrow" class="queue-edge" :class="{ 'is-collapsed': workspace.queueCollapsed }">
+      <Button type="button" size="icon-sm" variant="ghost" aria-controls="review-queue"
+        :aria-expanded="workspace.queueVisible" :aria-label="workspace.queueVisible ? 'Collapse pull request queue' : 'Expand pull request queue'"
+        :title="workspace.queueVisible ? 'Collapse pull request queue' : 'Expand pull request queue'"
+        @click="workspace.queueVisible = !workspace.queueVisible">
+        <PanelLeftClose v-if="workspace.queueVisible" /><PanelLeftOpen v-else />
+      </Button>
+    </div>
     <ResizableHandle
-      v-show="!narrow"
+      v-show="!workspace.narrow"
+      :disabled="workspace.narrow"
       with-handle
       class="workspace-grip"
       title="Drag to resize the review queue"
@@ -219,15 +277,17 @@ function goToPage(index: number) {
       @pointermove="moveResize"
       @lostpointercapture="drag = undefined"
     />
-    <ResizablePanel id="review-detail" class="detail-panel" :default-size="100 - initialQueueWidth">
+    <ResizablePanel ref="detailLayout" id="review-detail" class="detail-panel" :default-size="100 - initialQueueWidth">
+      <ResizablePanelGroup :direction="stackedChat ? 'vertical' : 'horizontal'" auto-save-id="hodges.review-chat">
+      <ResizablePanel id="review-content" :order="1">
       <section
         ref="detailPane"
         tabindex="-1"
-        class="detail-pane"
+        class="detail-pane workspace-scroll"
         aria-label="Pull request details"
       >
         <template v-if="selected">
-          <Button v-if="narrow" size="sm" variant="ghost" @click="returnToQueue"
+          <Button v-if="workspace.narrow" size="sm" variant="ghost" @click="returnToQueue"
             ><ArrowLeft /> Pull requests</Button
           >
           <header class="pr-heading">
@@ -267,32 +327,38 @@ function goToPage(index: number) {
               >Retry details</Button
             >
           </div>
-          <p v-else-if="!details" class="notice" role="status">
-            Loading pull request details…
+          <p v-else-if="!details" class="notice">
+            <ReviewProgress label="Loading pull request details…" />
           </p>
           <Tabs v-else v-model="tab" class="review-tabs">
-            <TabsList aria-label="Pull request sections" class="section-tabs h-auto max-w-full items-stretch">
-              <TabsTrigger value="overview">
-                <Layers /> Overview
-                <RiskPill v-if="selectedReview?.report" class="tab-risk" :level="selectedReview.report.level" title="Last completed PR review" />
-              </TabsTrigger>
-              <TabsTrigger value="files">
-                <ReviewProgress v-if="fileActivity || awaitingFileResults" compact :preparing="awaitingFileResults" :queued="fileActivity?.phase === 'queued' && !awaitingFileResults" :label="!awaitingFileResults ? fileActivity?.label : undefined" :count="selectedReview?.fileCount" /><FileDiff v-else /> Files
-                <Badge as="span" variant="outline" class="min-w-7 border-muted-foreground/60 bg-background tabular-nums">
-                  <template v-if="selectedReview?.fileCount">{{ selectedReview.fileCount.checked }}/{{ selectedReview.fileCount.total }}</template>
-                  <template v-else>{{ details.files.items.length }}{{ details.files.truncated ? "+" : "" }}</template>
-                </Badge>
-                <RiskPill v-if="fileRisk" class="tab-risk" :level="fileRisk" title="Highest risk among reviewed files" />
-              </TabsTrigger>
-              <TabsTrigger value="commits">
-                <ReviewProgress v-if="commitReviews?.count" compact unit="Commits" :count="commitReviews.count" /><GitCommitHorizontal v-else /> Commits
-                <Badge as="span" variant="outline" class="min-w-7 border-muted-foreground/60 bg-background tabular-nums">
-                  <template v-if="commitReviews?.count">{{ commitReviews.count.checked }}/{{ commitReviews.count.total }}</template>
-                  <template v-else>{{ details.commits.items.length }}{{ details.commits.truncated ? "+" : "" }}</template>
-                </Badge>
-                <RiskPill v-if="commitRisk" class="tab-risk" :level="commitRisk" title="Latest review of the current head commit" />
-              </TabsTrigger>
-            </TabsList>
+            <div class="flex w-full items-center gap-1 rounded-lg bg-muted p-0.75">
+              <TabsList aria-label="Pull request sections" class="section-tabs h-auto min-w-0 items-stretch p-0">
+                <TabsTrigger value="overview">
+                  <Layers /> Overview
+                  <RiskPill v-if="selectedReview?.report" class="tab-risk" :level="selectedReview.report.level" title="Last completed PR review" />
+                </TabsTrigger>
+                <TabsTrigger value="files">
+                  <ReviewProgress v-if="fileActivity || awaitingFileResults" compact :preparing="awaitingFileResults" :queued="fileActivity?.phase === 'queued' && !awaitingFileResults" :label="!awaitingFileResults ? fileActivity?.label : undefined" :count="selectedReview?.fileCount" /><FileDiff v-else /> Files
+                  <Badge as="span" variant="outline" class="min-w-7 border-muted-foreground/60 bg-background tabular-nums">
+                    <template v-if="selectedReview?.fileCount">{{ selectedReview.fileCount.checked }}/{{ selectedReview.fileCount.total }}</template>
+                    <template v-else>{{ details.files.items.length }}{{ details.files.truncated ? "+" : "" }}</template>
+                  </Badge>
+                  <RiskPill v-if="fileRisk" class="tab-risk" :level="fileRisk" title="Highest risk among reviewed files" />
+                </TabsTrigger>
+                <TabsTrigger value="commits">
+                  <ReviewProgress v-if="commitReviews?.count" compact unit="Commits" :count="commitReviews.count" /><GitCommitHorizontal v-else /> Commits
+                  <Badge as="span" variant="outline" class="min-w-7 border-muted-foreground/60 bg-background tabular-nums">
+                    <template v-if="commitReviews?.count">{{ commitReviews.count.checked }}/{{ commitReviews.count.total }}</template>
+                    <template v-else>{{ details.commits.items.length }}{{ details.commits.truncated ? "+" : "" }}</template>
+                  </Badge>
+                  <RiskPill v-if="commitRisk" class="tab-risk" :level="commitRisk" title="Latest review of the current head commit" />
+                </TabsTrigger>
+              </TabsList>
+              <Button type="button" size="xs" variant="ghost" class="ml-auto border border-transparent text-sm text-muted-foreground hover:border-muted-foreground/50"
+                aria-controls="review-chat-panel" aria-label="Current conversations" title="Current conversations" @click="openChat()">
+                <MessagesSquare aria-hidden="true" /><span class="hidden @min-[40rem]:inline">Conversations</span>
+              </Button>
+            </div>
             <TabsContent value="overview" class="section-body">
               <ReportCard class="mb-3"
                 :outdated-head="selectedReview?.outdatedHead" :head-commit="details.headCommit"
@@ -301,7 +367,7 @@ function goToPage(index: number) {
                 :cancel-label="commitReviews?.remaining ? 'Cancel commit reviews' : undefined"
                 :count="selectedReview?.phase ? selectedReview.fileCount : commitReviews?.count" :unit="selectedReview?.phase ? 'Files' : 'Commits'"
                 :waiting="selectedReview?.phase === 'queued'" :preparing="awaitingFileResults && !selectedReview?.fileCount" :error="selectedReview?.error"
-                @summarise="pullReviews?.review(selected.number)" @cancel="cancelReview(selected.number)"
+                @chat="openChat" @summarise="pullReviews?.review(selected.number)" @cancel="cancelReview(selected.number)"
               />
               <h3>Description</h3>
               <MarkdownText v-if="details.description.trim()" :text="details.description" />
@@ -309,7 +375,7 @@ function goToPage(index: number) {
             </TabsContent>
             <TabsContent value="commits" class="section-body">
               <CommitList v-if="commitReviews" v-model:selected="selectedCommit"
-                :commits="details.commits.items" :reviews="commitReviews" :reviewing-pr="!!selectedReview?.phase" />
+                :commits="details.commits.items" :reviews="commitReviews" :reviewing-pr="!!selectedReview?.phase" @chat="openChat" />
               <p v-else-if="!details.commits.truncated">No commits.</p>
               <p v-if="details.commits.truncated" class="notice">
                 Only part of the commit list is shown. Open the pull request on
@@ -322,9 +388,11 @@ function goToPage(index: number) {
                 v-model:selected="selectedFile"
                 :reviews="fileReviews"
                 :files="details.files.items"
+                :ranked-groups="rankedGroups"
                 :host-files="selectedReview?.files"
                 :preparing="awaitingFileResults"
                 :revision="details.revision"
+                @chat="openChat"
                 @cancel-pr="pullReviews?.cancel(selected.number)"
               />
               <p v-else-if="!details.files.truncated">No changed files.</p>
@@ -345,6 +413,13 @@ function goToPage(index: number) {
           </p>
         </div>
       </section>
+      </ResizablePanel>
+      <ResizableHandle v-show="chatTarget" :disabled="!chatTarget" with-handle class="workspace-grip"
+        title="Drag to resize chat" aria-label="Resize chat" />
+      <ResizablePanel v-if="selected && chatTarget" id="review-conversation" :order="2" :default-size="stackedChat ? 48 : 36" :min-size="30" :max-size="60">
+          <ReviewChatPanel :target="chatTarget" :repository="repository" :pull-number="selected.number" :current-ids="currentChatIds" :note-discussion="fileReviews?.noteDiscussion" @close="restoreChatFocus" />
+      </ResizablePanel>
+      </ResizablePanelGroup>
     </ResizablePanel>
   </ResizablePanelGroup>
 </template>

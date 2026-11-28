@@ -57,6 +57,37 @@ it("preserves the recovery action across the desktop queue bridge", async () => 
   await expect(api.getOpenPull("repo", 7)).resolves.toBeNull();
 });
 
+it("sends a chat question through the named bridge and unwraps safe host errors", async () => {
+  const api = new IpcApiClient(bridge);
+  const request = {
+    action: "ask",
+    id: crypto.randomUUID(),
+    question: "Why?",
+    expectedTurns: 0,
+  } as const;
+  const result = {
+    thread: {
+      id: request.id,
+      label: "PR review",
+      updatedAt: 1,
+      reviewSummary: "Changed a label.",
+      turns: [{ question: "Why?", answer: "For clarity." }],
+    },
+  };
+  mock.invoke
+    .mockResolvedValueOnce({ value: result })
+    .mockResolvedValueOnce({ error: "Review chat is unavailable." });
+  await expect(api.reviewChat("repo", 7, request)).resolves.toEqual(result);
+  expect(mock.invoke).toHaveBeenCalledWith(channels.reviewChat, {
+    url: "repo",
+    number: 7,
+    request,
+  });
+  await expect(api.reviewChat("repo", 7, request)).rejects.toThrow(
+    "Review chat is unavailable.",
+  );
+});
+
 it("handles a pre-aborted renderer signal without sending IPC", async () => {
   await expect(
     bridge.testConnection(vi.fn(), (abort) => abort()),
@@ -64,6 +95,29 @@ it("handles a pre-aborted renderer signal without sending IPC", async () => {
   expect(mock.invoke).not.toHaveBeenCalled();
   expect(mock.send).not.toHaveBeenCalled();
   expect(events.listenerCount(channels.text)).toBe(0);
+});
+
+it("routes chat deltas to their own request and removes the listener after an error", async () => {
+  const onText = vi.fn();
+  mock.invoke.mockImplementationOnce(async (_, { streamId }) => {
+    events.emit(channels.chatText, {}, "another request", "wrong reply");
+    events.emit(channels.chatText, {}, streamId, "A partial reply");
+    return { error: "Connection lost" };
+  });
+  const result = new IpcApiClient(bridge).reviewChat(
+    "repo",
+    7,
+    {
+      action: "ask",
+      id: crypto.randomUUID(),
+      question: "Why?",
+      expectedTurns: 0,
+    },
+    onText,
+  );
+  expect(onText).toHaveBeenCalledExactlyOnceWith("A partial reply");
+  await expect(result).rejects.toThrow("Connection lost");
+  expect(events.listenerCount(channels.chatText)).toBe(0);
 });
 
 it("sends an explicit commit selection through IPC and accepts its aggregate review", async () => {

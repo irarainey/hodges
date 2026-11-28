@@ -1,7 +1,8 @@
+import { useMediaQuery } from "@vueuse/core";
 import { appName } from "@workspace/core/contracts";
 import type { PullSummary } from "@workspace/core/repositories";
 import { defineStore } from "pinia";
-import { ref, toRef } from "vue";
+import { computed, ref, toRef } from "vue";
 import { useWorkspaceProfile } from "./workspace-profile";
 
 export const queueWidth = { min: 21, max: 43, initial: 28 } as const;
@@ -50,6 +51,17 @@ export const useWorkspace = defineStore("workspace", () => {
   }
   const repositories = toRef(profile.settings, "repositories");
   const selectedPull = ref<PullSummary>();
+  const narrow = useMediaQuery("(max-width: 760px)");
+  const queueCollapsed = ref(false);
+  const mobileQueueVisible = ref(true);
+  const queueVisible = computed({
+    get: () =>
+      narrow.value ? mobileQueueVisible.value : !queueCollapsed.value,
+    set: (visible: boolean) => {
+      if (narrow.value) mobileQueueVisible.value = visible;
+      else queueCollapsed.value = !visible;
+    },
+  });
   function remember(url: string) {
     return profile.update({ repository: { action: "add", url } });
   }
@@ -59,6 +71,10 @@ export const useWorkspace = defineStore("workspace", () => {
   return {
     repositories,
     selectedPull,
+    narrow,
+    queueCollapsed,
+    queueVisible,
+    mobileQueueVisible,
     remember,
     forget,
     layoutNotice,

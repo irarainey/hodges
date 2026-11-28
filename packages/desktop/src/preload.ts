@@ -1,6 +1,7 @@
 import type {
   DesktopBridge,
   RepositoryReply,
+  ReviewChatResult,
   ReviewedPullDetails,
   ReviewModel,
   ReviewProgress,
@@ -21,6 +22,7 @@ async function repositoryRequest<T>(
     | typeof channels.removeRepository
     | typeof channels.getPullDetails
     | typeof channels.getFileChange
+    | typeof channels.reviewChat
     | typeof channels.summarisePull,
   input: unknown,
 ): Promise<T> {
@@ -96,6 +98,24 @@ const bridge: DesktopBridge = {
         id,
       }),
     ),
+  async reviewChat(url, number, request, onText) {
+    const input = { url, number, request };
+    if (request.action !== "ask" || !onText)
+      return repositoryRequest<ReviewChatResult>(channels.reviewChat, input);
+    const streamId = crypto.randomUUID();
+    const receive = (_: unknown, id: unknown, delta: unknown) => {
+      if (id === streamId && typeof delta === "string") onText(delta);
+    };
+    ipcRenderer.on(channels.chatText, receive);
+    try {
+      return await repositoryRequest<ReviewChatResult>(channels.reviewChat, {
+        ...input,
+        streamId,
+      });
+    } finally {
+      ipcRenderer.removeListener(channels.chatText, receive);
+    }
+  },
   summarisePull: (
     url,
     number,

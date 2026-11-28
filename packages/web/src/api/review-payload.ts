@@ -2,6 +2,7 @@ import {
   type CachedFileReport,
   type FileReport,
   isFileFinding,
+  isReviewChatId,
   isReviewNarrative,
   maxFileFindings,
   type ReviewProgress,
@@ -27,6 +28,7 @@ function report(
   return (
     record(value) &&
     isReviewNarrative(value.summary) &&
+    (value.chatId === undefined || isReviewChatId(value.chatId)) &&
     !("rationale" in value) &&
     (value.model === undefined || typeof value.model === "string") &&
     (value.previous === undefined || value.previous === true) &&
@@ -62,6 +64,7 @@ function cachedFile(value: unknown): value is CachedFileReport {
     record(value) &&
     typeof value.path === "string" &&
     typeof value.fingerprint === "string" &&
+    (value.discussed === undefined || value.discussed === true) &&
     fileReport(value.report)
   );
 }

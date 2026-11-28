@@ -2,21 +2,29 @@ import type {
   AnalysisEngine,
   CachedFileReport,
   Credentials,
+  FileReport,
   PullAssessments,
   ReviewLength,
   ReviewOptions,
   ReviewProgress,
 } from "./contracts";
 import { type ReviewPatch, reviewContext, snapshotChange } from "./file-change";
+import { overviewContext } from "./overview-context";
 import {
+  type FileSummary,
   type PreparedPulls,
   readCommitSnapshot,
   readPullSnapshot,
   reviewPatchChars,
   selectedFile,
 } from "./pull-details";
-import { ReviewFormatError } from "./pull-report";
-import { type ChangeEvidence, synthesisePull } from "./pull-synthesis";
+import { ReviewFormatError, reviewMetadata } from "./pull-report";
+import {
+  type ChangeEvidence,
+  maxPullEvidenceBytes,
+  type PullEvidence,
+  synthesisePull,
+} from "./pull-synthesis";
 import {
   parseRepository,
   queueStamp,
@@ -25,6 +33,7 @@ import {
   repositoryReader,
 } from "./repositories";
 import type { ReviewCache } from "./review-cache";
+import type { ReviewChats } from "./review-chat";
 import {
   firstFileReady,
   measureReview,
@@ -48,6 +57,7 @@ interface ReviewRequest {
   selection?: unknown;
   commit?: unknown;
   cache?: ReviewCache;
+  chats?: ReviewChats;
   model?: string;
   length?: ReviewLength;
   execution?: ReviewExecution;
@@ -56,7 +66,7 @@ interface ReviewRequest {
 export async function openReviewedPull(
   prepared: PreparedPulls,
   reviews: ReviewCache,
-  { grant, credentials, number, signal, model, length }: ReviewRequest,
+  { grant, credentials, number, signal, model, length, chats }: ReviewRequest,
 ) {
   const { details, snapshot } = await prepared.open(
     grant,
@@ -75,7 +85,6 @@ export async function openReviewedPull(
   const cached = restored.cached;
   if (!cached) return { ...restored, snapshot };
   const repo = parseRepository(grant.url);
-  if (repo.provider !== "github") return { ...restored, snapshot };
   const ids = new Set(
     [...(cached.commits ?? []), ...(cached.commitHistory ?? [])].map(
       ({ id }) => id,
@@ -86,7 +95,7 @@ export async function openReviewedPull(
     cached.files.some((file) => file.report.context === "whole-file");
   const witness =
     ids.values().next().value ?? (contextual ? details.headCommit : undefined);
-  if (witness || contextual) {
+  if (repo.provider === "github" && (witness || contextual)) {
     // A live PR read establishes Pull requests permission, not Contents permission,
     // which was needed for commit diffs and whole-file context.
     const { get } = repositoryReader(grant, credentials, signal);
@@ -136,6 +145,7 @@ export async function openReviewedPull(
     }
     signal.throwIfAborted();
   }
+  chats?.restore(grant.url, number, restored);
   return { ...restored, snapshot };
 }
 
@@ -149,6 +159,7 @@ export function summariseSelection(
     selection,
     commit,
     cache,
+    chats,
     model,
     length,
     execution = {},
@@ -167,7 +178,46 @@ export function summariseSelection(
     if (execution.concurrency !== undefined)
       slots.setLimit(execution.concurrency);
     const concurrency = slots.capacity;
-    async function assessFile(change: ReviewPatch) {
+    function chatMetadata(ctx: {
+      github: boolean;
+      pr: Record<string, unknown>;
+    }) {
+      const description = ctx.pr[ctx.github ? "body" : "description"];
+      return reviewMetadata({
+        title: typeof ctx.pr.title === "string" ? ctx.pr.title : "",
+        description: typeof description === "string" ? description : "",
+      });
+    }
+    function fileConversation(
+      report: FileReport,
+      change: ReviewPatch,
+      ctx: { github: boolean; pr: Record<string, unknown> },
+      head?: string,
+      relatedFiles?: FileSummary[],
+      reuse?: { identity: string },
+    ) {
+      signal.throwIfAborted();
+      return !sha && chats
+        ? chats.capture(
+            grant.url,
+            number,
+            report,
+            {
+              label: `File: ${change.path}`,
+              head,
+              needsContents: change.fileContext !== undefined,
+              evidence: { pr: chatMetadata(ctx), change, relatedFiles },
+            },
+            reuse,
+          )
+        : report;
+    }
+    async function assessFile(
+      change: ReviewPatch,
+      ctx: { github: boolean; pr: Record<string, unknown> },
+      head?: string,
+      relatedFiles?: FileSummary[],
+    ) {
       recordReviewMetric("fileAssessments");
       const report = await engine.summariseFile(
         credentials,
@@ -177,11 +227,12 @@ export function summariseSelection(
         length,
       );
       const context = reviewContext(change);
-      return {
+      const assessed = {
         ...report,
         ...(context && { context }),
         ...(change.partial && { partialDiff: true as const }),
       };
+      return fileConversation(assessed, change, ctx, head, relatedFiles);
     }
     if (selection === undefined) {
       const prepared = !sha
@@ -210,10 +261,17 @@ export function summariseSelection(
       const entries = listed.filter(
         ({ file }) => !excludedFileCategory(file.path),
       );
+      const relatedFiles =
+        chats && !sha
+          ? entries.slice(0, 20).map(({ file }) => ({
+              path: file.path.slice(0, 256),
+              status: file.status.slice(0, 32),
+            }))
+          : undefined;
       // Commit patches are parent-relative and must never seed PR or file ratings.
       const snapshot = sha
         ? undefined
-        : cache?.beginPull(grant.url, number, details, model, length);
+        : cache?.beginPull(grant.url, number, details, model, length, fresh);
       const reviewed =
         sha &&
         cache?.reviewedTip(
@@ -269,7 +327,12 @@ export function summariseSelection(
             await progress({ kind: "file-start", path: change.path });
             signal.throwIfAborted();
             try {
-              return await assessFile(change);
+              return await assessFile(
+                change,
+                ctx,
+                details.headCommit,
+                relatedFiles,
+              );
             } catch (error) {
               if (!(error instanceof ReviewFormatError)) throw error;
               return error;
@@ -292,7 +355,25 @@ export function summariseSelection(
           }
           file = { path: change.path, fingerprint: change.fingerprint, report };
           snapshot?.saveFile(file);
-        } else recordReviewMetric("fileCacheHits");
+        } else {
+          recordReviewMetric("fileCacheHits");
+          if (!sha && chats && !file.report.chatId) {
+            file = {
+              ...file,
+              report: fileConversation(
+                file.report,
+                change,
+                ctx,
+                details.headCommit,
+                relatedFiles,
+                { identity: file.fingerprint },
+              ),
+            };
+            snapshot?.saveFile(file);
+          }
+          if (!sha && chats)
+            file = chats.withDiscussion(grant.url, number, file);
+        }
         if (!sha && !execution.progress) fileResults[index] = file;
         firstFileReady();
         await progress({ kind: "file-done", file });
@@ -302,7 +383,7 @@ export function summariseSelection(
           partial: change.partial,
           review: file.report,
         };
-        if (!sha && change.fileContext !== undefined)
+        if ((!sha || chats) && change.fileContext !== undefined)
           postChangeFiles.set(change.path, change.fileContext);
       }
       async function worker() {
@@ -345,12 +426,24 @@ export function summariseSelection(
         throw formatFailure;
       if (entries.length || !listed.length)
         await progress({ kind: "synthesis" });
-      const report = await synthesisePull(
+      let chatEvidence: PullEvidence | undefined;
+      const assessment = await synthesisePull(
         details,
         changes,
         (evidence) =>
           slots.run(signal, () => {
             recordReviewMetric("finalAssessments");
+            if (chats) {
+              chatEvidence = {
+                ...evidence,
+                coverage: { ...evidence.coverage },
+              };
+              if (sha)
+                overviewContext(changes, postChangeFiles)?.attach(
+                  chatEvidence,
+                  maxPullEvidenceBytes + 6000,
+                );
+            }
             return engine.summarisePull(
               credentials,
               evidence,
@@ -382,6 +475,20 @@ export function summariseSelection(
       signal.throwIfAborted();
       if ("verifyHead" in read) await read.verifyHead();
       signal.throwIfAborted();
+      const report = chats
+        ? chats.capture(grant.url, number, assessment, {
+            label: sha ? `Commit ${sha.slice(0, 8)}` : "PR review",
+            head: sha ?? details.headCommit,
+            needsContents: !!sha || !!assessment.coverage?.contextualFiles,
+            evidence: {
+              pr: chatMetadata(ctx),
+              reviewedChange: chatEvidence ?? {
+                scope: sha ? "commit" : "whole PR",
+                coverage: assessment.coverage,
+              },
+            },
+          })
+        : assessment;
       const reviewedAt =
         sha && "prRevision" in read
           ? cache?.saveCommit(
@@ -444,7 +551,18 @@ export function summariseSelection(
       model,
       length,
     );
-    const report = await slots.run(signal, () => assessFile(change));
+    const tip = selected.ctx.pr.head;
+    const head =
+      selected.ctx.github && tip && typeof tip === "object" && "sha" in tip
+        ? tip.sha
+        : selected.entry.after;
+    const report = await slots.run(signal, () =>
+      assessFile(
+        change,
+        selected.ctx,
+        typeof head === "string" ? head : undefined,
+      ),
+    );
     signal.throwIfAborted();
     save?.({ path: change.path, fingerprint: change.fingerprint, report });
     firstFileReady();
@@ -452,7 +570,7 @@ export function summariseSelection(
   }
   const fresh = execution.fresh === true && !sha && selection === undefined;
   const execute = (signal: AbortSignal) => {
-    if (!fresh && selection === undefined)
+    if (selection === undefined)
       cache?.clearCurrentCommit(grant.url, number, sha);
     return measureReview(
       () =>

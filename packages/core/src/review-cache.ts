@@ -147,13 +147,6 @@ export class ReviewCache {
     const jobs =
       this.running.get(key) ??
       new Map<AbortController, "pull" | "commit" | "file">();
-    if (fresh) {
-      this.sourceStore?.clearReview(url, number);
-      this.entries.delete(key);
-      const audit = this.display.get(key)?.audit;
-      this.display.delete(key);
-      if (audit) this.memoryDisplay(url, number).audit = audit;
-    }
     for (const [previous, kind] of jobs)
       if (fresh || (scope !== "file" && kind === "commit")) previous.abort();
     const job = new AbortController();
@@ -636,7 +629,25 @@ export class ReviewCache {
     details: PullDetails,
     model?: string,
     length?: ReviewLength,
+    fresh = false,
   ) {
+    if (fresh) {
+      // The queue can start a review without opening the PR. Decide from the
+      // provider's snapshot, not from the head the renderer last displayed.
+      const lastHead = this.lastPull(url, number)?.reviewedHead;
+      if (
+        !lastHead ||
+        !details.headCommit ||
+        lastHead.toLowerCase() === details.headCommit.toLowerCase()
+      ) {
+        const key = JSON.stringify([url, number]);
+        this.sourceStore?.clearReview(url, number);
+        this.entries.delete(key);
+        const audit = this.display.get(key)?.audit;
+        this.display.delete(key);
+        if (audit) this.memoryDisplay(url, number).audit = audit;
+      }
+    }
     const slot = this.entry(
       url,
       number,

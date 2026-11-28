@@ -19,6 +19,7 @@ export interface PullReviewState {
   partial?: boolean;
   level?: PullReport["level"];
   report?: PullReport;
+  revision?: string;
   outdatedHead?: string;
   phase?: "files" | "queued" | "running";
   files?: Map<string, ReviewProgress>;
@@ -114,7 +115,12 @@ export function createPullReviews(
       request.signal.throwIfAborted();
       if (result.findings) throw new Error("Expected a PR review.");
       const { fileReviews, revision, headCommit, ...report } = result;
-      update(number, { report, level: report.level, outdatedHead: undefined });
+      update(number, {
+        report,
+        revision,
+        level: report.level,
+        outdatedHead: undefined,
+      });
       generated(result, number);
     } catch (cause) {
       if (!request.signal.aborted)

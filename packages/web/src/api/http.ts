@@ -3,6 +3,8 @@ import type {
   AuthStatus,
   Credentials,
   GitHubChallenge,
+  ReviewChatRequest,
+  ReviewChatResult,
   ReviewedPullDetails,
   ReviewLength,
   ReviewModel,
@@ -23,7 +25,11 @@ import type {
   WorkspacePreferences,
 } from "@workspace/core/workspace-preferences";
 import { checkCachedReviews, isReviewResult } from "./review-payload";
-import { readConnectionStream, readReviewStream } from "./stream";
+import {
+  readChatStream,
+  readConnectionStream,
+  readReviewStream,
+} from "./stream";
 
 class HttpError extends Error {
   constructor(
@@ -138,6 +144,32 @@ export class HttpApiClient implements ApiClient {
 
   async listReviewModels(): Promise<ReviewModel[]> {
     return (await this.request("review-models", { cache: "no-store" })).json();
+  }
+  async reviewChat(
+    url: string,
+    number: number,
+    request: ReviewChatRequest,
+    onText?: (delta: string) => void,
+  ): Promise<ReviewChatResult> {
+    const stream = request.action === "ask" && onText;
+    const response = await this.request(
+      `repositories/chat?${new URLSearchParams({ url, pull: String(number) })}`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(stream && { Accept: "text/event-stream" }),
+        },
+        body: JSON.stringify(request),
+      },
+    );
+    if (!stream || request.action !== "ask") return response.json();
+    if (
+      !response.body ||
+      !response.headers.get("Content-Type")?.includes("text/event-stream")
+    )
+      throw new Error("Chat reply stream missing.");
+    return readChatStream(response.body, request.id, stream);
   }
   async setReviewConcurrency(value: number) {
     await this.request(`review-concurrency?limit=${value}`, { method: "PUT" });

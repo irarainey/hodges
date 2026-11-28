@@ -1,4 +1,8 @@
-import type { ReviewProgress, ReviewResult } from "@workspace/core/contracts";
+import type {
+  ReviewChatResult,
+  ReviewProgress,
+  ReviewResult,
+} from "@workspace/core/contracts";
 import {
   isReviewProgress,
   isReviewResult,
@@ -33,6 +37,61 @@ export function readConnectionStream(
     (event, data) => dispatch(event, data, onText),
     "Connection",
   );
+}
+
+function isChatReply(value: unknown, id: string): value is ReviewChatResult {
+  if (!value || typeof value !== "object" || !("thread" in value)) return false;
+  const thread = value.thread;
+  return (
+    !!thread &&
+    typeof thread === "object" &&
+    "id" in thread &&
+    thread.id === id &&
+    "label" in thread &&
+    typeof thread.label === "string" &&
+    "updatedAt" in thread &&
+    typeof thread.updatedAt === "number" &&
+    (!("head" in thread) || typeof thread.head === "string") &&
+    "reviewSummary" in thread &&
+    typeof thread.reviewSummary === "string" &&
+    "turns" in thread &&
+    Array.isArray(thread.turns) &&
+    thread.turns.every(
+      (turn) =>
+        turn &&
+        typeof turn.question === "string" &&
+        typeof turn.answer === "string",
+    )
+  );
+}
+
+export async function readChatStream(
+  body: ReadableStream<Uint8Array>,
+  id: string,
+  onText: (delta: string) => void,
+): Promise<ReviewChatResult> {
+  let result: ReviewChatResult | undefined;
+  await readEvents(
+    body,
+    (event, data) => {
+      if (!data.length) return "continue";
+      const value: unknown = JSON.parse(data.join("\n"));
+      if (event === "error" && typeof value === "string")
+        throw new Error(value);
+      if (event === "text" && typeof value === "string") {
+        onText(value);
+        return "continue";
+      }
+      if (event === "done" && isChatReply(value, id)) {
+        result = value;
+        return "done";
+      }
+      throw new Error("Invalid chat reply event.");
+    },
+    "Chat reply",
+  );
+  if (!result) throw new Error("Missing chat reply.");
+  return result;
 }
 
 export async function readReviewStream(

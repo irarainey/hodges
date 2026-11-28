@@ -2,6 +2,7 @@ import type {
   PullReviewResult,
   ReviewedPullDetails,
   ReviewProgress,
+  ReviewReport,
 } from "@workspace/core/contracts";
 import type { PullSummary } from "@workspace/core/repositories";
 import {
@@ -38,6 +39,22 @@ export function usePullWorkspace() {
   const commitsByPull = shallowReactive(
     new Map<number, ReturnType<typeof createCommitReviews>>(),
   );
+  const currentChatIds = computed(() => {
+    const data = details.value;
+    if (!selected.value || !data) return;
+    const ids = new Set<string>();
+    const include = (report?: ReviewReport) => {
+      if (report?.chatId && !report.previous) ids.add(report.chatId);
+    };
+    const pull = pullReviews.value?.states.get(selected.value.number);
+    if (pull && !pull.outdatedHead && pull.revision === data.revision)
+      include(pull.report);
+    if (commitReviews.value?.head === data.headCommit)
+      include(commitReviews.value?.current.report);
+    for (const file of fileReviews.value?.completed.values() ?? [])
+      include(file.report);
+    return ids;
+  });
   let detailVersion = 0;
   let cancelAuto: (() => void) | undefined;
 
@@ -145,6 +162,7 @@ export function usePullWorkspace() {
         const report = data.cached?.pull;
         reviews.update(number, {
           report,
+          revision: data.revision,
           outdatedHead: data.cached?.outdatedHead,
           level: report?.level,
           partial: !!data.cached?.files.length,
@@ -183,6 +201,7 @@ export function usePullWorkspace() {
           model,
           length,
           () => ({ concurrency: preferences.concurrentReviews }),
+          data.revision,
         );
         fileReviews.value = files;
         for (const event of reviews.states.get(number)?.files?.values() ?? [])
@@ -350,6 +369,7 @@ export function usePullWorkspace() {
     pullReviews,
     fileReviews,
     commitReviews,
+    currentChatIds,
     commitsByPull,
     cancelReview,
     open: (pr: PullSummary) => load(pr, "open"),

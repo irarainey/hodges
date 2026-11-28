@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import type { ReviewChatRequest } from "@workspace/core/contracts";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { fixtureScores } from "../../core/test/risk-fixture";
 import { createApp } from "./app";
@@ -30,7 +31,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-function fixture(byokUrls: string[] = []) {
+function fixture(byokUrls: string[] = [], chat = false) {
   const directory = join(process.cwd(), `.hodges-server-test-${randomUUID()}`);
   const report = {
     summary: "Changes a label.\n\nOnly its wording changes.",
@@ -38,6 +39,9 @@ function fixture(byokUrls: string[] = []) {
     scores: fixtureScores(0),
   };
   const engine = {
+    ...(chat && {
+      answerReview: vi.fn(async () => "Only its wording changed."),
+    }),
     listReviewModels: vi.fn(),
     testConnection: vi.fn(),
     summarisePull: vi.fn().mockResolvedValue(report),
@@ -165,7 +169,7 @@ it("restores browser-scoped preferences across restart and sign-out without rest
 });
 
 it("restores only the cookie's grants and completed reviews; forgetting and cold sign-out remove private data", async () => {
-  const f = fixture();
+  const f = fixture([], true);
   let denied = false;
   let fileLists = 0;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
@@ -199,7 +203,27 @@ it("restores only the cookie's grants and completed reviews; forgetting and cold
     `/api/repositories/summary?${new URLSearchParams({ url: github, pull: "7" })}`,
     { method: "POST", headers: { Cookie: a } },
   );
-  expect(await review.json()).toMatchObject(f.report);
+  const reviewed = await review.json();
+  expect(reviewed).toMatchObject(f.report);
+  const chat = (request: ReviewChatRequest) =>
+    f.api.request(
+      `/api/repositories/chat?${new URLSearchParams({ url: github, pull: "7" })}`,
+      {
+        method: "POST",
+        headers: { Cookie: a, "Content-Type": "application/json" },
+        body: JSON.stringify(request),
+      },
+    );
+  expect(
+    (
+      await chat({
+        action: "ask",
+        id: reviewed.chatId,
+        question: "What changed?",
+        expectedTurns: 0,
+      })
+    ).status,
+  ).toBe(200);
 
   const previousLists = fileLists;
   f.restart();
@@ -212,6 +236,15 @@ it("restores only the cookie's grants and completed reviews; forgetting and cold
   ])
     expect(file.includes(Buffer.from(secret))).toBe(false);
   expect((await queue(f.api, b, github)).status).toBe(403);
+  expect(
+    await (await chat({ action: "read", id: reviewed.chatId })).json(),
+  ).toMatchObject({
+    thread: {
+      turns: [
+        { question: "What changed?", answer: "Only its wording changed." },
+      ],
+    },
+  });
   expect(await (await details(f.api, a, github)).json()).toMatchObject({
     cached: { pull: f.report, files: [{ path: "one.ts", report: f.report }] },
   });
@@ -240,6 +273,9 @@ it("restores only the cookie's grants and completed reviews; forgetting and cold
   expect((await queue(f.api, a, github)).status).toBe(403);
   expect((await queue(f.api, b, github)).ok).toBe(true);
   expect((await connect(f.api, a, grant)).ok).toBe(true);
+  expect(await (await chat({ action: "list" })).json()).toEqual({
+    threads: [],
+  });
   expect(
     (await (await details(f.api, a, github)).json()).cached,
   ).toBeUndefined();

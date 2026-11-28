@@ -22,7 +22,9 @@ import {
   scorecards,
 } from "./risk";
 
-export function reviewMetadata(details: PullDetails) {
+export function reviewMetadata<
+  T extends Pick<PullDetails, "title" | "description">,
+>(details: T) {
   let partial = false;
   function clip(text: string, limit: number) {
     if (text.length <= limit) return text;

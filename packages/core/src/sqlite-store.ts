@@ -5,6 +5,7 @@ import { DatabaseSync, type StatementSync } from "node:sqlite";
 // Host-only. Neither credentials nor a caller-supplied URL are authority to
 // choose a scope: the host supplies it after resolving its own session/vault.
 export interface CacheScope {
+  has(repo: string, kind: string, key: string): boolean;
   get<T>(repo: string, kind: string, key: string): T | undefined;
   history<T>(repo: string, kindPrefix: string): { value: T; written: number }[];
   values<T>(repo: string, kind: string): T[];
@@ -129,6 +130,14 @@ export class SqliteStore {
       return JSON.parse(value);
     };
     return {
+      has: (repo, kind, key) =>
+        !!this.sql(`SELECT 1 FROM cache WHERE ${predicate} AND expires>?`).get(
+          id,
+          repo,
+          kind,
+          key,
+          Date.now(),
+        ),
       get: (repo, kind, key) => {
         const row = this.sql(
           `SELECT value FROM cache WHERE ${predicate} AND expires>?`,

@@ -1,0 +1,371 @@
+import { createHash, randomUUID } from "node:crypto";
+import type {
+  AnalysisEngine,
+  CachedFileReport,
+  Credentials,
+  ReviewChatRequest,
+  ReviewChatResult,
+  ReviewChatSummary,
+  ReviewChatTurn,
+  ReviewedPullDetails,
+  ReviewReport,
+} from "./contracts";
+import { isReviewChatId } from "./contracts";
+import { snapshotChange } from "./file-change";
+import { fileLookup, pullContext } from "./pull-details";
+import { reviewMetadata } from "./pull-report";
+import {
+  parseRepository,
+  RepositoryError,
+  type RepositoryGrant,
+} from "./repositories";
+import type { SessionReviewSlots } from "./review-scheduler";
+import type { CacheScope } from "./sqlite-store";
+
+interface ChatContext {
+  label: string;
+  head?: string;
+  needsContents: boolean;
+  evidence: object;
+  legacyFile?: { path: string; fingerprint: string; revision?: string };
+}
+interface StoredChat extends ChatContext {
+  report: ReviewReport;
+  updatedAt: number;
+  turns: ReviewChatTurn[];
+}
+const chatKind = (number: number) => JSON.stringify(["review-chat", number]);
+const indexKind = (number: number) => JSON.stringify(["chat-history", number]);
+const sha = (value: unknown): value is string =>
+  typeof value === "string" && /^[a-f0-9]{40}$/i.test(value);
+
+function request(input: unknown): ReviewChatRequest {
+  if (input && typeof input === "object" && "action" in input) {
+    if (input.action === "list") return { action: "list" };
+    if ("id" in input && isReviewChatId(input.id)) {
+      if (input.action === "read") return { action: "read", id: input.id };
+      if (
+        input.action === "ask" &&
+        "question" in input &&
+        typeof input.question === "string" &&
+        input.question.trim() &&
+        input.question.length <= 2000 &&
+        "expectedTurns" in input &&
+        typeof input.expectedTurns === "number" &&
+        Number.isSafeInteger(input.expectedTurns) &&
+        input.expectedTurns >= 0
+      )
+        return {
+          action: "ask",
+          id: input.id,
+          question: input.question.trim(),
+          expectedTurns: input.expectedTurns,
+        };
+    }
+  }
+  throw new RepositoryError(
+    "Invalid review chat request. Questions must be between 1 and 2,000 characters.",
+  );
+}
+
+export class ReviewChats {
+  private readonly pending = new Set<string>();
+  constructor(private readonly store: CacheScope) {}
+
+  capture<T extends ReviewReport>(
+    url: string,
+    number: number,
+    report: T,
+    context: ChatContext,
+    reuse?: { identity: unknown },
+  ): T {
+    let id: string;
+    if (reuse) {
+      const { chatId, previous, ...assessment } = report;
+      id =
+        chatId ??
+        createHash("sha256")
+          .update(JSON.stringify([context.label, reuse.identity, assessment]))
+          .digest("hex");
+      if (this.store.has(url, chatKind(number), id))
+        return chatId ? report : { ...report, chatId: id };
+      this.store.delete(url, indexKind(number), id);
+    } else id = randomUUID();
+    this.store.set<StoredChat>(url, chatKind(number), id, {
+      ...context,
+      report,
+      updatedAt: Date.now(),
+      turns: [],
+    });
+    return { ...report, chatId: id };
+  }
+
+  withDiscussion(
+    url: string,
+    number: number,
+    file: CachedFileReport,
+  ): CachedFileReport {
+    const id = file.report.chatId;
+    return id &&
+      this.store.has(url, indexKind(number), id) &&
+      this.store.has(url, chatKind(number), id)
+      ? { ...file, discussed: true }
+      : file;
+  }
+
+  // Older reviews had no conversation identity or immutable source snapshot.
+  // Use only their saved assessment unless we can verify the exact file diff.
+  restore(url: string, number: number, details: ReviewedPullDetails) {
+    const cached = details.cached;
+    if (!cached) return;
+    const bind = <T extends ReviewReport>(
+      report: T,
+      label: string,
+      identity: unknown,
+      head?: string,
+      legacyFile?: ChatContext["legacyFile"],
+    ) => {
+      const { previous } = report;
+      return this.capture(
+        url,
+        number,
+        report,
+        {
+          label,
+          head,
+          legacyFile,
+          needsContents:
+            label.startsWith("Commit ") ||
+            !!report.coverage?.contextualFiles ||
+            ("context" in report && report.context === "whole-file"),
+          evidence: {
+            savedReviewOnly: true,
+            ...(!previous && { pr: reviewMetadata(details) }),
+            ...(label === "PR review" &&
+              !previous && {
+                savedFileReviews: cached.files
+                  .filter(
+                    (file) =>
+                      !file.report.previous &&
+                      (file.report.context !== "whole-file" ||
+                        report.coverage?.contextualFiles),
+                  )
+                  .slice(0, 12)
+                  .map((file) => ({
+                    path: file.path.slice(0, 256),
+                    risk: file.report.level,
+                    summary: file.report.summary.slice(0, 500),
+                  })),
+              }),
+          },
+        },
+        { identity },
+      );
+    };
+    if (cached.pull)
+      cached.pull = bind(
+        cached.pull,
+        "PR review",
+        cached.outdatedHead ?? details.headCommit ?? details.revision,
+        cached.outdatedHead ?? details.headCommit,
+      );
+    cached.files = cached.files.map((file) =>
+      this.withDiscussion(url, number, {
+        ...file,
+        report: bind(
+          file.report,
+          `File: ${file.path}`,
+          file.fingerprint,
+          file.report.previous ? undefined : details.headCommit,
+          {
+            path: file.path,
+            fingerprint: file.fingerprint,
+            revision: details.revision,
+          },
+        ),
+      }),
+    );
+    cached.commitHistory = cached.commitHistory?.map((entry) => ({
+      ...entry,
+      report: bind(
+        entry.report,
+        `Commit ${entry.id.slice(0, 8)}`,
+        [entry.id, entry.reviewedAt],
+        entry.id,
+      ),
+    }));
+    cached.commits = cached.commits?.map((entry) => {
+      if (!entry.report) return entry;
+      const audit = cached.commitHistory?.find((item) => item.id === entry.id);
+      return {
+        id: entry.id,
+        report: bind(
+          entry.report,
+          `Commit ${entry.id.slice(0, 8)}`,
+          [entry.id, audit?.reviewedAt],
+          entry.id,
+        ),
+      };
+    });
+  }
+
+  async request(
+    engine: Partial<Pick<AnalysisEngine, "answerReview">>,
+    {
+      grant,
+      credentials,
+      number,
+      signal,
+      slots,
+    }: {
+      grant: RepositoryGrant;
+      credentials: Credentials;
+      number: number;
+      signal: AbortSignal;
+      slots: SessionReviewSlots;
+    },
+    input: unknown,
+    onText?: (delta: string) => void,
+  ): Promise<ReviewChatResult> {
+    const op = request(input);
+    const ctx = await pullContext(grant, credentials, number, signal);
+    const url = grant.url;
+    const kind = chatKind(number);
+    if (op.action === "list") {
+      // Only labels and dates, never source, messages, or model output.
+      return {
+        threads: this.store
+          .history<ReviewChatSummary>(url, indexKind(number))
+          .map((row) => row.value)
+          .filter((thread) => this.store.has(url, kind, thread.id)),
+      };
+    }
+    const chat = this.store.get<StoredChat>(url, kind, op.id);
+    if (!chat)
+      throw new RepositoryError(
+        "This review conversation is no longer available.",
+      );
+    if (!ctx.github || chat.needsContents) {
+      const current = ctx.pr[ctx.github ? "head" : "lastMergeSourceCommit"];
+      const witness =
+        chat.head ??
+        (current && typeof current === "object"
+          ? Reflect.get(current, ctx.github ? "sha" : "commitId")
+          : undefined);
+      if (!sha(witness))
+        throw new RepositoryError(
+          "Cannot verify read access to the reviewed commit.",
+        );
+      const commitUrl = ctx.github
+        ? new URL(`${parseRepository(url).endpoint}/git/commits/${witness}`)
+        : new URL(`commits/${witness}`, ctx.root);
+      if (!ctx.github) commitUrl.searchParams.set("api-version", "7.1");
+      const { data } = await ctx.get(commitUrl);
+      if (
+        !data ||
+        typeof data !== "object" ||
+        Reflect.get(data, ctx.github ? "sha" : "commitId") !== witness
+      )
+        throw new RepositoryError(
+          "Cannot verify read access to the reviewed commit.",
+        );
+    }
+    signal.throwIfAborted();
+    const summary: ReviewChatSummary = {
+      id: op.id,
+      label: chat.label,
+      updatedAt: chat.updatedAt,
+    };
+    const view = () => ({
+      thread: {
+        ...summary,
+        reviewSummary: chat.report.summary,
+        head: chat.head,
+        turns: chat.turns,
+      },
+    });
+    if (op.action === "read") return view();
+    if (!engine.answerReview)
+      throw new RepositoryError("Review chat is unavailable.");
+    const answerReview = engine.answerReview.bind(engine);
+    const key = JSON.stringify([url, number, op.id]);
+    if (this.pending.has(key) || op.expectedTurns !== chat.turns.length)
+      throw new RepositoryError(
+        "This conversation changed or is awaiting a reply. Reopen it before sending again.",
+      );
+    this.pending.add(key);
+    try {
+      if (chat.legacyFile && !chat.turns.length) {
+        const lookup = await fileLookup(
+          grant,
+          credentials,
+          number,
+          chat.legacyFile.path,
+          signal,
+          true,
+        );
+        // A removed/changed path is not a source for the older discussion.
+        if (
+          lookup.revision &&
+          lookup.revision === chat.legacyFile.revision &&
+          lookup.stamp
+        ) {
+          const entry = await lookup.locate();
+          const change = await snapshotChange(
+            { ctx: lookup.ctx, entry, revision: lookup.revision },
+            signal,
+            chat.needsContents,
+          );
+          if (
+            change.kind === "patch" &&
+            change.fingerprint === chat.legacyFile.fingerprint
+          ) {
+            await lookup.verify();
+            chat.evidence = { ...chat.evidence, verifiedChange: change };
+          }
+        }
+      }
+      const answer = await slots.run(signal, () =>
+        answerReview(
+          credentials,
+          {
+            evidence: {
+              prNumber: number,
+              scope: chat.label,
+              reviewedHead: chat.head,
+              report: chat.report,
+              context: chat.evidence,
+            },
+            recentTurns: chat.turns.slice(-6),
+            question: op.question,
+          },
+          signal,
+          chat.report.model,
+          onText &&
+            ((delta) => {
+              if (!signal.aborted) onText(delta);
+            }),
+        ),
+      );
+      signal.throwIfAborted();
+      if (!answer.trim() || answer.length > 4000)
+        throw new RepositoryError("The model returned an invalid chat answer.");
+      return this.store.transaction(() => {
+        if (
+          this.store.get<StoredChat>(url, kind, op.id)?.turns.length !==
+          op.expectedTurns
+        )
+          throw new RepositoryError(
+            "This conversation changed. Reopen it before sending again.",
+          );
+        chat.turns.push({ question: op.question, answer: answer.trim() });
+        chat.updatedAt = summary.updatedAt = Date.now();
+        this.store.set(url, kind, op.id, chat);
+        this.store.set(url, indexKind(number), op.id, summary);
+        return view();
+      });
+    } finally {
+      this.pending.delete(key);
+    }
+  }
+}

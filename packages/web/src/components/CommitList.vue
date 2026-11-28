@@ -14,6 +14,7 @@ const props = defineProps<{
   reviews: ReturnType<typeof createCommitReviews>;
   reviewingPr: boolean;
 }>();
+defineEmits<{ chat: [id: string] }>();
 const selected = defineModel<string>("selected");
 const rows = computed(() => {
   const history = new Map<string, CommitAuditEntry[]>();
@@ -55,14 +56,14 @@ const rows = computed(() => {
         :aria-label="`Details for commit ${id.slice(0, 8)}`">
         <ReportCard v-if="head" commit :read-only="reviewingPr" :report="review?.report" :busy="!!review?.phase"
           :waiting="review?.phase === 'queued'" :error="review?.error"
-          @summarise="reviews.review()" @cancel="reviews.cancel()" />
+          @chat="$emit('chat', $event)" @summarise="reviews.review()" @cancel="reviews.cancel()" />
         <p v-else-if="error" role="alert" class="notice">{{ error }}</p>
         <details v-if="history?.length">
           <summary>Review history ({{ history.length }})</summary>
           <p class="muted">For audit only. These reviews do not affect the current rating.</p>
           <div v-for="(entry, index) in history" :key="index" class="mt-2">
             <small v-if="entry.reviewedAt">{{ new Date(entry.reviewedAt).toLocaleString() }}</small>
-            <ReportCard commit read-only :report="entry.report" />
+            <ReportCard commit read-only historical :report="entry.report" />
           </div>
         </details>
         <MarkdownText v-if="message.trim()" :text="message" />

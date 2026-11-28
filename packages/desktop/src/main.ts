@@ -52,6 +52,8 @@ let window: BrowserWindow | null = null;
 const requests: DesktopRequests = { activeReviews: new Map() };
 
 function abortModelRequests() {
+  requests.chatReads?.abort();
+  requests.chatReads = undefined;
   requests.connectionTest?.controller.abort();
   for (const controller of requests.activeReviews.values()) controller.abort();
 }
@@ -105,7 +107,13 @@ function installApi() {
           return {
             value: await fn(input, (id, progress) => {
               if (trusted(event))
-                event.senderFrame?.send(channels.progress, id, progress);
+                event.senderFrame?.send(
+                  typeof progress === "string"
+                    ? channels.chatText
+                    : channels.progress,
+                  id,
+                  progress,
+                );
             }),
           };
         } catch (error) {

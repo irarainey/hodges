@@ -5,6 +5,7 @@ import {
   type FileReport,
   type PullAssessments,
   type PullReport,
+  type ReviewChatInput,
   type ReviewLength,
   type ReviewModel,
   reviewBudget,
@@ -16,7 +17,12 @@ import {
   withCopilotRuntime,
 } from "./copilot-runtime";
 import { type ReviewPatch, reviewContext } from "./file-change";
-import { connectionPrompt, reviewCorrection, reviewPrompt } from "./prompts";
+import {
+  chatPrompt,
+  connectionPrompt,
+  reviewCorrection,
+  reviewPrompt,
+} from "./prompts";
 import {
   parseFileReport,
   parsePullReport,
@@ -122,6 +128,55 @@ export class CopilotService implements AnalysisEngine {
     );
   }
 
+  async answerReview(
+    credentials: Credentials,
+    input: ReviewChatInput,
+    signal: AbortSignal,
+    model?: string,
+    onText?: (delta: string) => void,
+  ) {
+    const header = /^\s*IN_SCOPE[ \t]*\r?\n/;
+    let prefix = "";
+    let allowed = false;
+    let length = 0;
+    return this.assessEvidence(
+      credentials,
+      signal,
+      {
+        model,
+        evidence: input,
+        maxOutputTokens: 650,
+        ...chatPrompt,
+        onText:
+          onText &&
+          ((chunk) => {
+            // SDK deltas may split the scope line anywhere. Never forward the
+            // marker, unclassified output, or an out-of-scope answer.
+            if (!allowed) {
+              if (prefix.length > 64) return;
+              prefix += chunk;
+              const match = header.exec(prefix);
+              if (!match) return;
+              chunk = prefix.slice(match[0].length);
+              prefix = "";
+              allowed = true;
+            }
+            length += chunk.length;
+            if (chunk && length <= 4000) onText(chunk);
+          }),
+      },
+      (content) => {
+        if (/^OUT_OF_SCOPE(?:\r?\n|$)/.test(content.trim()))
+          return "I can only help explain this PR, its changes, and the risks in this review.";
+        const match = header.exec(content);
+        const answer = match && content.slice(match[0].length);
+        if (answer && answer.length <= 4000 && answer.trim())
+          return answer.trim();
+        throw new Error("The model returned an invalid chat response.");
+      },
+    );
+  }
+
   async summariseFile(
     input: Credentials,
     change: ReviewPatch,
@@ -164,6 +219,7 @@ export class CopilotService implements AnalysisEngine {
       instruction: string;
       prompt: string;
       maxOutputTokens: number;
+      onText?: (delta: string) => void;
     },
     parse: (content: string, model?: string) => T,
   ): Promise<T> {
@@ -171,6 +227,7 @@ export class CopilotService implements AnalysisEngine {
       model: task.model,
       maxOutputTokens: task.maxOutputTokens,
       instruction: task.instruction,
+      onText: task.onText,
       prompt: `${task.prompt}\n${JSON.stringify(task.evidence)}`,
       result: parse,
     });

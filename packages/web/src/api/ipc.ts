@@ -3,6 +3,7 @@ import type {
   Credentials,
   DesktopBridge,
   RepositoryReply,
+  ReviewChatRequest,
   ReviewLength,
   ReviewOptions,
   ReviewProgress,
@@ -74,6 +75,14 @@ export class IpcApiClient implements ApiClient {
   }
   setReviewConcurrency(value: number) {
     return this.bridge.setReviewConcurrency(value);
+  }
+  reviewChat(
+    url: string,
+    number: number,
+    request: ReviewChatRequest,
+    onText?: (delta: string) => void,
+  ) {
+    return this.bridge.reviewChat(url, number, request, onText);
   }
   async getPullDetails(
     url: string,

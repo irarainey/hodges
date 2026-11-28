@@ -13,6 +13,7 @@ import {
   type RepositoryGrant,
 } from "@workspace/core/repositories";
 import { ReviewCache } from "@workspace/core/review-cache";
+import { ReviewChats } from "@workspace/core/review-chat";
 import { SessionReviewSlots } from "@workspace/core/review-scheduler";
 import { type CacheScope, SqliteStore } from "@workspace/core/sqlite-store";
 import { workspacePreferences } from "@workspace/core/workspace-preferences";
@@ -36,6 +37,8 @@ class Session implements AuthProvider {
   readonly sources = new RepositoryLifetimes();
   readonly slots = new SessionReviewSlots();
   readonly scope?: CacheScope;
+  private chat?: ReviewChats;
+  private transientChats?: SqliteStore;
   readonly expires: number;
   private credentials: Credentials | null;
   private timer: ReturnType<typeof setTimeout>;
@@ -88,9 +91,22 @@ class Session implements AuthProvider {
   grant(url: string) {
     return this.repositories.find((grant) => grant.url === url);
   }
+  get chats() {
+    this.lifetime.signal.throwIfAborted();
+    if (!this.chat) {
+      let scope = this.scope;
+      if (!scope) {
+        this.transientChats = new SqliteStore(":memory:");
+        scope = this.transientChats.scope(this.id, this.expires);
+      }
+      this.chat = new ReviewChats(scope);
+    }
+    return this.chat;
+  }
   private clearRepository(url: string) {
     this.sources.revoke(url);
     this.reviews.forget(url);
+    this.transientChats?.scope(this.id).forget(url);
     this.prepared.clear();
   }
   async connect(
@@ -140,6 +156,9 @@ class Session implements AuthProvider {
     this.lifetime.abort();
     this.sources.clear();
     this.prepared.clear();
+    this.transientChats?.close();
+    this.transientChats = undefined;
+    this.chat = undefined;
     this.githubLogin = undefined;
     this.credentials = null;
     this.state = { expires: this.expires, credentials: null, repositories: [] };

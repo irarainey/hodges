@@ -118,7 +118,7 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
             <input v-model="draftNewHead" type="checkbox" :disabled="!draftAuto" aria-describedby="new-head-preference-help">
             Re-review when the PR head changes
           </label>
-          <p id="new-head-preference-help" class="muted">When you open a reviewed PR, start a new review if its head commit has changed. Turn this off to mark the saved review as out of date instead.</p>
+          <p id="new-head-preference-help" class="muted">When you open a PR with new commits, review changed files and update the overview. Unchanged files keep their reviews and chats. Turn this off to mark the saved review as out of date instead.</p>
           <label class="choice">
             <input v-model="draftCommits" type="checkbox" aria-describedby="commit-preference-help">
             Review the head commit after a PR review
