@@ -386,7 +386,7 @@ function goToPage(index: number) {
                   <Badge v-else-if="descriptionStatus" as="span" variant="secondary" class="risk-label"
                     :data-level="descriptionBadges[descriptionStatus].level"
                     :title="descriptionBadges[descriptionStatus].meaning">
-                    <span class="sr-only">Title and description: </span>{{ descriptionStatus }}
+                    <span class="sr-only">Title and description: </span>{{ descriptionStatus === "Good description" ? "Good" : descriptionStatus }}
                   </Badge>
                 </span>
               </div>
