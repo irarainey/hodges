@@ -1224,6 +1224,9 @@
 .annotated-gutter {
   border-inline-start: 3px solid var(--primary);
 }
+.comment-range {
+  background-color: color-mix(in srgb, var(--primary) 30%, transparent);
+}
 .monaco-comparison .glyph-margin {
   touch-action: none;
 }

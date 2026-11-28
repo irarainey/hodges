@@ -31,6 +31,7 @@ export type FilePatch = FileSummary & {
   patch: string;
   partial: boolean;
   fingerprint: string;
+  commits?: { before?: string; after?: string };
 };
 export type ReviewPatch = FilePatch & { fileContext?: string };
 export type FileChange = (
@@ -231,22 +232,30 @@ export async function readFileChange(
       }),
     );
     signal.throwIfAborted();
-    if (allowed.every(Boolean)) return hit.change;
+    if (allowed.every(Boolean))
+      return {
+        ...hit.change,
+        commits: { before: hit.before, after: hit.after },
+      };
   }
   const entry = await selected.locate();
   signal.throwIfAborted();
   const change = await snapshotChange({ ...selected, entry }, signal, false);
-  if (cache && stamp && change.kind === "patch") {
+  if (change.kind !== "patch") return change;
+  const commits = {
+    before: typeof entry.before === "string" ? entry.before : undefined,
+    after: typeof entry.after === "string" ? entry.after : undefined,
+  };
+  if (cache && stamp) {
     await selected.verify();
     signal.throwIfAborted();
     savePreview(cache, grant.url, number, {
       stamp,
       change,
-      before: typeof entry.before === "string" ? entry.before : undefined,
-      after: typeof entry.after === "string" ? entry.after : undefined,
+      ...commits,
     });
   }
-  return change;
+  return ctx.github ? change : { ...change, commits };
 }
 
 export async function snapshotChange(

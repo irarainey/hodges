@@ -1,60 +1,113 @@
 import { sourceDiffLines } from "@workspace/core/diff-lines";
+import { azureFileSelectionUrl } from "@workspace/core/repositories";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { bindCommentDrag } from "../src/diff/comment-drag";
-import { splitLocation, unifiedLocation } from "../src/diff/line-comments";
+import {
+  preferUpdatedContext,
+  splitLocation,
+  unifiedLocation,
+} from "../src/diff/line-comments";
 
-it("keeps a gutter drag as a selection until a separate click, and never opens a cancelled drag", () => {
-  vi.stubGlobal("window", new EventTarget());
-  vi.stubGlobal("HTMLElement", EventTarget);
-  onTestFinished(() => {
-    vi.unstubAllGlobals();
-  });
-  const host = Object.assign(new HTMLElement(), {
-    setPointerCapture() {},
-    hasPointerCapture: () => false,
-  });
-  const select = vi.fn();
-  const activate = vi.fn();
-  const binding = bindCommentDrag(host, (e) => e.clientY, select, activate);
-  onTestFinished(() => binding.dispose());
-  const pointer = (type: string, row: number) =>
-    host.dispatchEvent(
-      Object.assign(new Event(type), {
-        pointerId: 1,
-        isPrimary: true,
-        button: 0,
-        clientX: 0,
-        clientY: row,
-      }),
+it.each([false, true])(
+  "keeps an inclusive row range until a separate icon click (drag from icon: %s)",
+  (fromIcon) => {
+    vi.stubGlobal("window", new EventTarget());
+    vi.stubGlobal("HTMLElement", EventTarget);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const host = Object.assign(new HTMLElement(), {
+      setPointerCapture() {},
+      hasPointerCapture: () => false,
+    });
+    const select = vi.fn();
+    const file = {
+      path: "new.ts",
+      commits: { after: "b".repeat(40) },
+      patch: "@@ -8,2 +24,4 @@\n-old\n+one\n+two\n+three\r\n tail",
+    };
+    const lines = sourceDiffLines(file.patch);
+    const activate = vi.fn(
+      (row: number, rows?: { first: number; last: number }) => {
+        const loc = unifiedLocation(
+          lines,
+          rows?.first ?? row,
+          rows?.last ?? row,
+        );
+        expect.assert(loc);
+        const url = azureFileSelectionUrl(
+          "https://dev.azure.com/org/proj/_git/repo/pullrequest/1",
+          file,
+          loc,
+        );
+        expect.assert(url);
+        return new URL(url).searchParams;
+      },
     );
+    const binding = bindCommentDrag(
+      host,
+      (e) => ({ row: e.clientY, icon: e.clientX === 0 }),
+      select,
+      activate,
+    );
+    onTestFinished(() => binding.dispose());
+    const pointer = (type: string, row: number, icon = false) =>
+      (type === "pointerdown" ? host : window).dispatchEvent(
+        Object.assign(new Event(type), {
+          pointerId: 1,
+          isPrimary: true,
+          button: 0,
+          clientX: icon ? 0 : 20,
+          clientY: row,
+        }),
+      );
 
-  pointer("pointerdown", 4);
-  pointer("pointermove", 2);
-  pointer("pointerup", 2);
-  expect(select).toHaveBeenLastCalledWith(4, 2);
-  expect(activate).not.toHaveBeenCalled();
+    pointer("pointerdown", 4, fromIcon);
+    pointer("pointermove", 2);
+    pointer("pointerup", 2);
+    expect(select).toHaveBeenLastCalledWith({ first: 2, last: 4 });
+    expect(activate).not.toHaveBeenCalled();
 
-  select.mockClear();
-  pointer("pointerdown", 3);
-  pointer("pointerup", 3);
-  expect(select).not.toHaveBeenCalled();
-  expect(activate.mock.calls).toEqual([[3]]);
+    pointer("pointerdown", 3, true);
+    pointer("pointerup", 3, true);
+    expect(activate.mock.calls).toEqual([[3, { first: 2, last: 4 }]]);
+    expect(Object.fromEntries(activate.mock.results[0].value)).toMatchObject({
+      line: "24",
+      lineEnd: "26",
+      lineStartColumn: "1",
+      lineEndColumn: "6",
+    });
 
-  pointer("pointerdown", 1);
-  pointer("pointermove", 2);
-  pointer("pointercancel", 2);
-  pointer("pointerup", 2);
-  expect(select).toHaveBeenLastCalledWith(1, undefined);
-  expect(activate).toHaveBeenCalledTimes(1);
-});
+    pointer("pointerdown", 1);
+    pointer("pointermove", 2);
+    pointer("pointercancel", 2);
+    pointer("pointerup", 2);
+    expect(binding.selectionFor(3)).toEqual({ first: 2, last: 4 });
+    expect(activate).toHaveBeenCalledTimes(1);
+    pointer("pointerdown", 5, true);
+    pointer("pointerup", 5, true);
+    expect(activate).toHaveBeenLastCalledWith(5, { first: 5, last: 5 });
+    expect(binding.selectionFor(3)).toBeUndefined();
+  },
+);
 
 it("maps unified selections to one source side without crossing headers or missing lines", () => {
   const lines = sourceDiffLines(
     "@@ -7,3 +12,3 @@\n context\n-old\n+new\n tail\n@@ -21 +25,2 @@\n more\n+last\n",
   );
-  expect(unifiedLocation(lines, 1, 2)).toEqual({
+  expect(unifiedLocation(lines, 1, 4)).toEqual({
+    side: "after",
+    start: 12,
+    end: 14,
+  });
+  expect(unifiedLocation(lines, 2, 3)).toEqual({
+    side: "after",
+    start: 13,
+    end: 13,
+  });
+  expect(unifiedLocation(lines, 2, 2)).toEqual({
     side: "before",
-    start: 7,
+    start: 8,
     end: 8,
   });
   expect(unifiedLocation(lines, 3, 4)).toEqual({
@@ -68,12 +121,22 @@ it("maps unified selections to one source side without crossing headers or missi
     end: 25,
   });
   for (const [first, last] of [
-    [2, 3],
     [4, 6],
     [0, 0],
     [8, 8],
   ])
     expect(unifiedLocation(lines, first, last)).toBeUndefined();
+});
+
+it("links unchanged Before lines to their actual After coordinates, but never guesses replacements", () => {
+  const lines = sourceDiffLines(
+    "@@ -12,4 +25,4 @@\n-old\n+new\n same\n also same\n last",
+  );
+  expect(
+    preferUpdatedContext(lines, { side: "before", start: 13, end: 15 }),
+  ).toEqual({ side: "after", start: 26, end: 28 });
+  const removed = { side: "before", start: 12, end: 12 } as const;
+  expect(preferUpdatedContext(lines, removed)).toEqual(removed);
 });
 
 it("uses the clicked split side and ignores a trailing column-one endpoint or a selection elsewhere", () => {

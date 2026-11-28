@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  azureFileSelectionUrl,
   commitUrl,
   isRepositoryPageUrl,
   preparePullDiffLink,
@@ -9,7 +10,10 @@ import {
 it("links the correct GitHub diff side and range without including a comment body", async () => {
   const pull = "https://github.com/example/project/pull/12";
   const anchor = `${pull}/files#diff-fae7d8099965146f0813f06304bc1e14103bc5691fd288952be74f4ae2aa4f56`;
-  const link = await preparePullDiffLink(pull, "src/test #1.ts");
+  const link = await preparePullDiffLink(pull, {
+    path: "src/test #1.ts",
+    patch: "",
+  });
   for (const [side, end, suffix] of [
     ["before", 14, "L12-L14"],
     ["after", 12, "R12"],
@@ -32,13 +36,17 @@ it("encodes Azure filenames as data, and opens only the file for Before lines", 
   const pull =
     "https://dev.azure.com/example/R%26D/_git/Project/pullrequest/23";
   const path = "/src/R&D #3.ts";
-  const link = await preparePullDiffLink(pull, path);
+  const link = await preparePullDiffLink(pull, {
+    path,
+    patch: "@@ -7,3 +7,3 @@\n-old\n+new\n two\n three\r\n",
+  });
   for (const side of ["before", "after"] as const) {
     const url = link({ side, start: 7, end: 9 });
     const query = new URL(url).searchParams;
     expect(query.get("path")).toBe(path);
     expect(query.get("line")).toBe(side === "before" ? null : "7");
     expect(query.get("lineEnd")).toBe(side === "before" ? null : "9");
+    expect(query.get("lineEndColumn")).toBe(side === "before" ? null : "6");
     expect(isRepositoryPageUrl(url)).toBe(true);
     expect(isRepositoryPageUrl(`${url}&redirect=https://example.org`)).toBe(
       false,
@@ -47,6 +55,63 @@ it("encodes Azure filenames as data, and opens only the file for Before lines", 
       false,
     );
   }
+});
+
+it("links whole Azure file lines at the exact diff-side commit, including before a rename", () => {
+  const repo = "https://dev.azure.com/example/R%26D/_git/Project";
+  const pull = `${repo}/pullrequest/23`;
+  const file = {
+    path: "/src/New & improved#.ts",
+    previousPath: "src/Old name.ts",
+    commits: { before: "a".repeat(40), after: "b".repeat(40) },
+    patch:
+      "@@ -7 +7,3 @@\n-old\r\n+first\n+second\n+last \u{1f986}\n\\ No newline at end of file",
+  };
+  for (const [side, last, expectedPath] of [
+    ["before", 7, "/src/Old name.ts"],
+    ["after", 9, file.path],
+  ] as const) {
+    const url = azureFileSelectionUrl(pull, file, {
+      side,
+      start: 7,
+      end: last,
+    });
+    expect.assert(url);
+    const viewer = new URL(url);
+    expect(viewer.origin + viewer.pathname).toBe(repo);
+    expect(Object.fromEntries(viewer.searchParams)).toEqual({
+      _a: "contents",
+      path: expectedPath,
+      version: `GC${file.commits[side]}`,
+      line: "7",
+      lineEnd: String(last),
+      lineStartColumn: "1",
+      lineEndColumn: side === "before" ? "4" : "8",
+      lineStyle: "plain",
+    });
+    expect(isRepositoryPageUrl(viewer.href)).toBe(true);
+    for (const invalid of [
+      `${viewer.href}&redirect=elsewhere`,
+      viewer.href.replace("version=GC", "version=GB"),
+      viewer.href.replace("dev.azure.com", "dev.azure.com.example.org"),
+      viewer.href.replace("_git", "_apis"),
+    ])
+      expect(isRepositoryPageUrl(invalid)).toBe(false);
+  }
+  const range = { side: "after", start: 1, end: 1 } as const;
+  expect(
+    azureFileSelectionUrl(pull, { path: file.path, patch: file.patch }, range),
+  ).toBeUndefined();
+  expect(
+    azureFileSelectionUrl(pull, { ...file, commits: { after: "main" } }, range),
+  ).toBeUndefined();
+  expect(
+    azureFileSelectionUrl(
+      "https://github.com/example/repo/pull/23",
+      file,
+      range,
+    ),
+  ).toBeUndefined();
 });
 
 it.each([

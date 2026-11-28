@@ -10,7 +10,7 @@ import { h, render } from "vue";
 import DiffNote from "../components/DiffNote.vue";
 import { useUiZoom } from "../stores/ui-zoom";
 import type { DiffAnnotation } from "./annotations";
-import { bindCommentDrag } from "./comment-drag";
+import { bindCommentDrag, type SelectedRows } from "./comment-drag";
 import type { DiffHunk, DiffSide } from "./hunks";
 import { type CommentMenuRequest, splitLocation } from "./line-comments";
 
@@ -210,8 +210,7 @@ export function showHunk(
                   options: {
                     glyphMarginClassName: "codicon codicon-comment",
                     glyphMarginHoverMessage: {
-                      value:
-                        "Comment on this line or selection on the PR website",
+                      value: "Open the selected lines on the website",
                     },
                   },
                 },
@@ -239,13 +238,20 @@ export function showHunk(
           return target.position.lineNumber;
         return 0;
       }
+      function locationAt(
+        row: number,
+        rows: SelectedRows | undefined = binding.selectionFor(row),
+      ): DiffLineRange | undefined {
+        return rows
+          ? {
+              side,
+              start: source.start + rows.first - 1,
+              end: source.start + rows.last - 1,
+            }
+          : splitLocation(side, source, row, pane.getSelection());
+      }
       function mouseMenu({ event, target }: editor.IEditorMouseEvent) {
-        const location = splitLocation(
-          side,
-          source,
-          lineAt(target),
-          pane.getSelection(),
-        );
+        const location = locationAt(lineAt(target));
         if (!location) return;
         event.preventDefault();
         event.stopPropagation();
@@ -256,57 +262,53 @@ export function showHunk(
         });
       }
       const paneHost = pane.getContainerDomNode();
+      const highlight = pane.createDecorationsCollection();
+      let selectedRows: SelectedRows | undefined;
+      const binding = bindCommentDrag(
+        paneHost,
+        (event) => {
+          if (
+            !paneHost.contains(
+              document.elementFromPoint(event.clientX, event.clientY),
+            )
+          )
+            return;
+          const hit = pane.getTargetAtClientPoint(event.clientX, event.clientY);
+          const row = hit && lineAt(hit);
+          return row && hit
+            ? {
+                row,
+                icon: hit.type === editor.MouseTargetType.GUTTER_GLYPH_MARGIN,
+              }
+            : undefined;
+        },
+        (rows) => {
+          selectedRows = rows;
+          mark(rows?.last ?? 0);
+          if (!rows) return highlight.clear();
+          highlight.set([
+            {
+              range: {
+                startLineNumber: rows.first,
+                startColumn: 1,
+                endLineNumber: rows.last,
+                endColumn: 1,
+              },
+              options: { isWholeLine: true, className: "comment-range" },
+            },
+          ]);
+        },
+        (row, rows) => {
+          const location = locationAt(row, rows);
+          if (location) openLine(location);
+        },
+      );
       disposables.push(
-        bindCommentDrag(
-          paneHost,
-          (event, starting) => {
-            if (
-              !paneHost.contains(
-                document.elementFromPoint(event.clientX, event.clientY),
-              )
-            )
-              return;
-            const hit = pane.getTargetAtClientPoint(
-              event.clientX,
-              event.clientY,
-            );
-            if (
-              !hit ||
-              (starting &&
-                hit.type !== editor.MouseTargetType.GUTTER_GLYPH_MARGIN)
-            )
-              return;
-            return lineAt(hit) || undefined;
-          },
-          (anchor, row) => {
-            if (row === undefined) {
-              pane.setPosition({ lineNumber: anchor, column: 1 });
-              return;
-            }
-            const model = pane.getModel();
-            if (!model) return;
-            const last = Math.max(anchor, row);
-            // Include the newline so a selected empty last line is counted, too.
-            const end = Math.min(last + 1, model.getLineCount());
-            pane.setSelection({
-              startLineNumber: Math.min(anchor, row),
-              startColumn: 1,
-              endLineNumber: end,
-              endColumn: end === last ? model.getLineMaxColumn(end) : 1,
-            });
-          },
-          (row) => {
-            const location = splitLocation(
-              side,
-              source,
-              row,
-              pane.getSelection(),
-            );
-            if (location) openLine(location);
-          },
+        binding,
+        pane.onMouseMove(({ target }) =>
+          mark(lineAt(target) || selectedRows?.last || 0),
         ),
-        pane.onMouseMove(({ target }) => mark(lineAt(target))),
-        pane.onMouseLeave(() => mark(0)),
+        pane.onMouseLeave(() => mark(selectedRows?.last ?? 0)),
         pane.onContextMenu(mouseMenu),
         pane.onKeyDown((event) => {
           if (
@@ -316,11 +318,8 @@ export function showHunk(
             return;
           const selection = pane.getSelection();
           if (!selection) return;
-          const location = splitLocation(
-            side,
-            source,
-            selection.startLineNumber,
-            selection,
+          const location = locationAt(
+            selectedRows?.last ?? selection.startLineNumber,
           );
           if (!location) return;
           event.preventDefault();

@@ -187,6 +187,7 @@ it("checks Azure's latest iteration and item permissions before using a stored p
         db.scope("signed-in"),
       );
     const first = await preview();
+    expect(first).toMatchObject({ commits: { before: base, after: sha("c") } });
     expect(await preview()).toEqual(first);
     expect([contentReads, metadataReads]).toEqual([2, 2]);
     denied = true;

@@ -1,95 +1,165 @@
-/** Gutter drags make a selection; only a separate click may open the website. */
+export interface SelectedRows {
+  first: number;
+  last: number;
+}
+
+/** Row selection is inclusive and independent of the editor's text caret. */
 export function bindCommentDrag(
   host: HTMLElement,
-  rowAt: (event: PointerEvent, starting: boolean) => number | undefined,
-  select: (anchor: number, row: number | undefined) => void,
-  activate: (row: number) => void,
+  hitAt: (event: PointerEvent) => { row: number; icon: boolean } | undefined,
+  paint: (rows?: SelectedRows) => void,
+  open: (row: number, rows?: SelectedRows) => void,
 ) {
   const listeners = new AbortController();
-  const options = { capture: true, signal: listeners.signal };
-  let drag:
-    | {
-        pointer: number;
-        anchor: number;
-        x: number;
-        y: number;
-        moved: boolean;
-        row?: number;
-      }
-    | undefined;
-  function release() {
-    if (!drag) return;
-    const { pointer } = drag;
-    drag = undefined;
-    if (host.hasPointerCapture(pointer)) host.releasePointerCapture(pointer);
-    window.removeEventListener("keydown", cancelOnEscape, true);
-    window.removeEventListener("blur", cancel);
+  let selected: SelectedRows | undefined;
+  let selectionListeners: AbortController | undefined;
+  let stopGesture: (() => void) | undefined;
+
+  function remember(rows?: SelectedRows) {
+    selectionListeners?.abort();
+    selected = rows;
+    paint(rows);
+    if (!rows) return;
+    selectionListeners = new AbortController();
+    const options = { capture: true, signal: selectionListeners.signal };
+    window.addEventListener(
+      "pointerdown",
+      (e) => {
+        if (e.isPrimary && e.button === 0 && !hitAt(e)) remember();
+      },
+      options,
+    );
+    window.addEventListener(
+      "keydown",
+      (e) => {
+        if (e.key === "Escape" || /^(Arrow|Home|End|Page)/.test(e.key))
+          remember();
+      },
+      options,
+    );
   }
-  function cancel() {
-    if (drag?.moved) select(drag.anchor, undefined);
-    release();
+  function selectionFor(row: number) {
+    return selected && row >= selected.first && row <= selected.last
+      ? selected
+      : undefined;
   }
-  function cancelOnEscape(event: KeyboardEvent) {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      cancel();
-    }
-  }
-  function update(event: PointerEvent) {
-    if (!drag || drag.pointer !== event.pointerId) return;
-    const row = rowAt(event, false);
-    if (
-      !drag.moved &&
-      row === drag.anchor &&
-      Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 4
-    )
-      return;
-    if (!drag.moved || row !== drag.row) select(drag.anchor, row);
-    drag.moved = true;
-    drag.row = row;
-  }
+
   host.addEventListener(
     "pointerdown",
-    (event) => {
-      if (drag || !event.isPrimary || event.button !== 0) return;
-      const anchor = rowAt(event, true);
-      if (anchor === undefined) return;
-      event.preventDefault();
-      event.stopPropagation();
-      drag = {
-        pointer: event.pointerId,
-        anchor,
-        x: event.clientX,
-        y: event.clientY,
-        moved: false,
-      };
-      host.setPointerCapture(event.pointerId);
-      window.addEventListener("keydown", cancelOnEscape, true);
-      window.addEventListener("blur", cancel);
+    (down) => {
+      if (stopGesture || !down.isPrimary || down.button !== 0) return;
+      const hit = hitAt(down);
+      if (!hit) return;
+      const { row: anchor, icon } = hit;
+      if (
+        !icon &&
+        (down.shiftKey || down.ctrlKey || down.metaKey || down.altKey)
+      ) {
+        remember();
+        return;
+      }
+      if (icon) {
+        // Do not let focusing the icon collapse an existing text selection.
+        down.preventDefault();
+        down.stopPropagation();
+        host.setPointerCapture(down.pointerId);
+      }
+      const tracking = new AbortController();
+      const options = { capture: true, signal: tracking.signal };
+      let moved = false;
+      let last: number | undefined;
+      function finish() {
+        tracking.abort();
+        stopGesture = undefined;
+        if (icon && host.hasPointerCapture(down.pointerId))
+          host.releasePointerCapture(down.pointerId);
+      }
+      function cancel() {
+        finish();
+        paint(selected);
+      }
+      stopGesture = finish;
+      function update(e: PointerEvent) {
+        const row = hitAt(e)?.row;
+        if (
+          row !== anchor ||
+          Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) >= 4
+        )
+          moved = true;
+        if (moved && row !== last) {
+          paint(
+            row === undefined
+              ? undefined
+              : { first: Math.min(anchor, row), last: Math.max(anchor, row) },
+          );
+          last = row;
+        }
+        return row;
+      }
+      window.addEventListener(
+        "pointermove",
+        (e) => {
+          if (e.pointerId === down.pointerId) update(e);
+        },
+        options,
+      );
+      window.addEventListener(
+        "pointerup",
+        (e) => {
+          if (e.pointerId !== down.pointerId || e.button !== 0) return;
+          const row = update(e);
+          finish();
+          if (moved) {
+            remember(
+              row === undefined
+                ? undefined
+                : { first: Math.min(anchor, row), last: Math.max(anchor, row) },
+            );
+          } else if (icon) {
+            let range = selectionFor(anchor);
+            if (selected && !range) {
+              remember();
+              range = { first: anchor, last: anchor };
+            }
+            open(anchor, range);
+          } else {
+            remember();
+          }
+        },
+        options,
+      );
+      window.addEventListener(
+        "pointercancel",
+        (e) => {
+          if (e.pointerId === down.pointerId) cancel();
+        },
+        options,
+      );
+      if (icon)
+        host.addEventListener(
+          "lostpointercapture",
+          (e) => {
+            if (e.pointerId === down.pointerId) cancel();
+          },
+          options,
+        );
+      // Focusing Monaco blurs the previous control; only a window blur cancels.
+      window.addEventListener("blur", cancel, { signal: tracking.signal });
+      window.addEventListener(
+        "keydown",
+        (e) => {
+          if (e.key === "Escape") cancel();
+        },
+        options,
+      );
     },
-    options,
+    { capture: true, signal: listeners.signal },
   );
-  host.addEventListener("pointermove", update, options);
-  host.addEventListener(
-    "pointerup",
-    (event) => {
-      if (event.pointerId !== drag?.pointer || event.button !== 0) return;
-      update(event);
-      const { moved, anchor } = drag;
-      release();
-      if (!moved) activate(anchor);
-    },
-    options,
-  );
-  const cancelPointer = (event: PointerEvent) => {
-    if (drag?.pointer === event.pointerId) cancel();
-  };
-  host.addEventListener("pointercancel", cancelPointer, options);
-  host.addEventListener("lostpointercapture", cancelPointer, options);
   return {
+    selectionFor,
     dispose() {
-      release();
+      stopGesture?.();
+      selectionListeners?.abort();
       listeners.abort();
     },
   };
