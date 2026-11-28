@@ -97,10 +97,10 @@ const provider = createServer(async (request, response) => {
       frame(response, { content: "verified." });
       frame(response, {}, "stop");
     } else if (calls === 3) {
-      assert.equal(body.max_completion_tokens ?? body.max_tokens, 1152);
+      assert.equal(body.max_completion_tokens ?? body.max_tokens, 1440);
       assert.match(
         JSON.stringify(body.messages),
-        /short review, summary: at most 195 words/i,
+        /short review, summary: at most 240 words/i,
       );
       const evidence = JSON.stringify(
         body.messages.filter((m) => m.role === "user"),
@@ -174,8 +174,7 @@ const provider = createServer(async (request, response) => {
         }),
       });
       frame(response, {}, "stop");
-    } else {
-      assert.equal(calls, 7);
+    } else if (calls === 7) {
       assert.match(JSON.stringify(body.messages), /Consumer compatibility/);
       assert.match(
         JSON.stringify(body.messages.at(-1)?.content),
@@ -190,6 +189,13 @@ const provider = createServer(async (request, response) => {
           findings: [],
         }),
       });
+      frame(response, {}, "stop");
+    } else {
+      assert.equal(calls, 8);
+      assert.match(JSON.stringify(body.messages), /IN_SCOPE/);
+      frame(response, { role: "assistant", content: "IN_SCOPE\nThe guide " });
+      await delay(150);
+      frame(response, { content: "was renamed." });
       frame(response, {}, "stop");
     }
     response.end("data: [DONE]\n\n");
@@ -342,11 +348,29 @@ try {
         assert.equal(metrics.formatRetries, 1);
       },
     );
+    const reply: string[] = [];
+    const answer = await service.answerReview(
+      credentials,
+      {
+        evidence: report,
+        recentTurns: [],
+        question: "Why did the link change?",
+      },
+      AbortSignal.timeout(60_000),
+      reviewModel,
+      (delta) => reply.push(delta),
+    );
+    assert(
+      reply.length >= 2,
+      "Expected live chat text, not the final answer replayed.",
+    );
+    assert.equal(reply.join(""), "The guide was renamed.");
+    assert.equal(answer, reply.join(""));
   } catch (error) {
     throw providerFailure ?? error;
   }
   assert.ifError(providerFailure);
-  assert.equal(calls, 7);
+  assert.equal(calls, 8);
   assert(
     chunks.length >= 2,
     "Expected incremental SDK text deltas, not a final-message fallback.",
@@ -354,7 +378,7 @@ try {
   assert.equal(chunks.join(""), "Connection verified.");
   assert.deepEqual(await readdir(stateDirectory), []);
   console.log(
-    `Bun ${process.versions.bun}: real SDK/CLI, ${calls} local provider turns, connection probe and grounded PR and file summaries; isolated state removed.`,
+    `Bun ${process.versions.bun}: real SDK/CLI, ${calls} local provider turns, connection probe, PR and file summaries, and streamed review chat; isolated state removed.`,
   );
 } finally {
   provider.closeAllConnections();

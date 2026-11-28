@@ -97,6 +97,60 @@ it("rejects unauthorized and malformed chat requests before reading the provider
   expect(answer).not.toHaveBeenCalled();
 });
 
+it("delivers chat text before completion and saves only a finished turn", async () => {
+  const { browser, answer } = fixture();
+  const { client } = browser(true);
+  const { chatId: id } = await client.summarisePull(
+    github,
+    7,
+    new AbortController().signal,
+  );
+  expect.assert(id);
+  const read = () => client.reviewChat(github, 7, { action: "read", id });
+  const ask = {
+    action: "ask",
+    id,
+    question: "Why?",
+    expectedTurns: 0,
+  } as const;
+  const onText = vi.fn();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  answer.mockImplementationOnce(
+    async (_credentials, _input, _signal, _model, emit) => {
+      emit?.("Only its ");
+      await gate;
+      emit?.("wording.");
+      return "Only its wording.";
+    },
+  );
+  const pending = client.reviewChat(github, 7, ask, onText);
+  try {
+    await vi.waitFor(() => expect(onText).toHaveBeenCalledWith("Only its "));
+    expect((await read()).thread?.turns).toEqual([]);
+  } finally {
+    release();
+  }
+  const saved = await pending;
+  expect(onText.mock.calls.flat()).toEqual(["Only its ", "wording."]);
+  expect(saved.thread?.turns).toEqual([
+    { question: "Why?", answer: "Only its wording." },
+  ]);
+  answer.mockImplementationOnce(
+    async (_credentials, _input, _signal, _model, emit) => {
+      emit?.("Unfinished");
+      throw new Error("private provider error");
+    },
+  );
+  await expect(
+    client.reviewChat(github, 7, { ...ask, expectedTurns: 1 }, onText),
+  ).rejects.toThrow("Could not load review chat");
+  expect(onText).toHaveBeenLastCalledWith("Unfinished");
+  expect((await read()).thread?.turns).toEqual(saved.thread?.turns);
+});
+
 it("scopes chat history to its login, shares model admission, and discards late answers after repository revocation", async () => {
   const { app, browser, answer, credentials } = fixture();
   const { client, cookie } = browser(true);
@@ -122,6 +176,7 @@ it("scopes chat history to its login, shares model admission, and discards late 
       turns: [{ question: ask.question, answer: "Only its wording." }],
     },
   });
+
   expect(answer.mock.calls[0][0]).toEqual(credentials);
   const other = browser(true).client;
   expect(await other.reviewChat(github, 7, { action: "list" })).toEqual({

@@ -11,11 +11,13 @@ import {
   GitPullRequest,
   Layers,
   MessagesSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   RefreshCw,
   X,
 } from "@lucide/vue";
-import { useMediaQuery } from "@vueuse/core";
+import { useElementSize } from "@vueuse/core";
 import {
   type PullSummary,
   parseRepository,
@@ -23,7 +25,8 @@ import {
   pullRequestUrl,
 } from "@workspace/core/repositories";
 import { highestReviewLevel } from "@workspace/core/risk";
-import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
+import type { SplitterPanel } from "reka-ui";
+import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -40,7 +43,7 @@ import PullQueueRow from "../components/PullQueueRow.vue";
 import RemoveRepositoryButton from "../components/RemoveRepositoryButton.vue";
 import ReportCard from "../components/ReportCard.vue";
 import RepositoryPicker from "../components/RepositoryPicker.vue";
-import ReviewChatDialog from "../components/ReviewChatDialog.vue";
+import ReviewChatPanel from "../components/ReviewChatPanel.vue";
 import ReviewProgress from "../components/ReviewProgress.vue";
 import RiskPill from "../components/RiskPill.vue";
 import { usePullWorkspace } from "../review/pull-workspace";
@@ -66,8 +69,25 @@ watch(pageCount, count => { if (page.value > count) page.value = count; });
 const refreshing = computed(() => pullQueue.value?.busy.value);
 const queueError = computed(() => pullQueue.value?.error.value);
 const detailPane = ref<HTMLElement>();
-const chat = useTemplateRef("chat");
-const narrow = useMediaQuery("(max-width: 760px)");
+const detailLayout = useTemplateRef<{ $el: HTMLElement }>("detailLayout");
+const { width: detailWidth } = useElementSize(() => detailLayout.value?.$el);
+const stackedChat = computed(() => detailWidth.value <= 736);
+const chatTarget = ref<{ id?: string }>();
+let chatTrigger: HTMLElement | null = null;
+function openChat(id?: string) {
+  chatTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  chatTarget.value = { id };
+}
+function restoreChatFocus() {
+  chatTarget.value = undefined;
+  const target = chatTrigger?.isConnected && chatTrigger.getClientRects().length ? chatTrigger : detailPane.value;
+  target?.focus({ preventScroll: true });
+  chatTrigger = null;
+}
+watch([repository, () => selected.value?.number], () => {
+  chatTarget.value = undefined;
+  chatTrigger = null;
+});
 const tab = ref("overview");
 const selectedFile = ref<string>();
 const selectedCommit = ref<string>();
@@ -76,7 +96,16 @@ watch(details, () => {
   selectedCommit.value = undefined;
 });
 const queue = ref<HTMLElement>();
-const queuePanel = ref<{ resize(size: number): void; getSize(): number }>();
+const queuePanel = useTemplateRef<InstanceType<typeof SplitterPanel>>("queuePanel");
+watch(() => workspace.queueCollapsed, collapsed => {
+  if (collapsed) queuePanel.value?.collapse();
+  else queuePanel.value?.expand();
+});
+watch(() => selected.value?.number, number => { workspace.mobileQueueVisible = number === undefined; });
+onBeforeUnmount(() => {
+  workspace.queueCollapsed = false;
+  workspace.mobileQueueVisible = true;
+});
 let drag: { id: number; origin: number; size: number; width: number } | undefined;
 function startResize(event: PointerEvent) {
   if (drag || !event.isPrimary || event.button !== 0 || !queuePanel.value) return;
@@ -105,7 +134,8 @@ function openDetails(pr: PullSummary) {
 }
 function openPull(pr: PullSummary) {
   openDetails(pr);
-  if (narrow.value) requestAnimationFrame(() => detailPane.value?.focus());
+  workspace.mobileQueueVisible = false;
+  if (workspace.narrow) requestAnimationFrame(() => detailPane.value?.focus());
 }
 function goToPage(index: number) {
   page.value = index;
@@ -117,7 +147,7 @@ function goToPage(index: number) {
   <ResizablePanelGroup
     direction="horizontal"
     class="workspace"
-    :data-queue="selected ? 'closed' : 'open'"
+    :data-queue="workspace.mobileQueueVisible ? 'open' : 'closed'"
   >
     <ResizablePanel
       ref="queuePanel"
@@ -126,9 +156,12 @@ function goToPage(index: number) {
       :default-size="initialQueueWidth"
       :min-size="queueWidth.min"
       :max-size="queueWidth.max"
-      @resize="(width, previous) => previous !== undefined && workspace.saveQueueWidth(width)"
+      collapsible
+      @collapse="workspace.queueCollapsed = true"
+      @expand="workspace.queueCollapsed = false"
+      @resize="(width, previous) => previous !== undefined && width > 0 && workspace.saveQueueWidth(width)"
     >
-      <aside ref="queue" class="queue" aria-label="Pull request queue">
+      <aside ref="queue" class="queue workspace-scroll" aria-label="Pull request queue" :inert="!workspace.queueVisible">
         <header class="queue-head">
           <h1>Pull requests</h1>
           <div class="repo-tools">
@@ -181,7 +214,7 @@ function goToPage(index: number) {
             <p v-if="!pageItems.length && !queueError && refreshing === undefined" class="notice">
               No open pull requests.
             </p>
-            <ul v-if="pageItems.length" class="pull-list">
+            <ul v-if="pageItems.length" class="pull-list workspace-scroll">
               <PullQueueRow v-for="pr in pageItems" :key="pr.number" :pr="pr"
                 :selected="selected?.number === pr.number" :state="pullReviews?.states.get(pr.number)"
                 :change="pullQueue.badges.value.get(pr.number)" :refreshing="refreshing === pr.number" :refresh-disabled="refreshing !== undefined"
@@ -212,8 +245,17 @@ function goToPage(index: number) {
         </template>
       </aside>
     </ResizablePanel>
+    <div v-if="!workspace.narrow" class="queue-edge" :class="{ 'is-collapsed': workspace.queueCollapsed }">
+      <Button type="button" size="icon-sm" variant="ghost" aria-controls="review-queue"
+        :aria-expanded="workspace.queueVisible" :aria-label="workspace.queueVisible ? 'Collapse pull request queue' : 'Expand pull request queue'"
+        :title="workspace.queueVisible ? 'Collapse pull request queue' : 'Expand pull request queue'"
+        @click="workspace.queueVisible = !workspace.queueVisible">
+        <PanelLeftClose v-if="workspace.queueVisible" /><PanelLeftOpen v-else />
+      </Button>
+    </div>
     <ResizableHandle
-      v-show="!narrow"
+      v-show="!workspace.narrow"
+      :disabled="workspace.narrow"
       with-handle
       class="workspace-grip"
       title="Drag to resize the review queue"
@@ -222,15 +264,17 @@ function goToPage(index: number) {
       @pointermove="moveResize"
       @lostpointercapture="drag = undefined"
     />
-    <ResizablePanel id="review-detail" class="detail-panel" :default-size="100 - initialQueueWidth">
+    <ResizablePanel ref="detailLayout" id="review-detail" class="detail-panel" :default-size="100 - initialQueueWidth">
+      <ResizablePanelGroup :direction="stackedChat ? 'vertical' : 'horizontal'" auto-save-id="hodges.review-chat">
+      <ResizablePanel id="review-content" :order="1">
       <section
         ref="detailPane"
         tabindex="-1"
-        class="detail-pane"
+        class="detail-pane workspace-scroll"
         aria-label="Pull request details"
       >
         <template v-if="selected">
-          <Button v-if="narrow" size="sm" variant="ghost" @click="returnToQueue"
+          <Button v-if="workspace.narrow" size="sm" variant="ghost" @click="returnToQueue"
             ><ArrowLeft /> Pull requests</Button
           >
           <header class="pr-heading">
@@ -262,12 +306,11 @@ function goToPage(index: number) {
                 }}
                 <ExternalLink aria-hidden="true" /></a
               >
-              <Button type="button" size="sm" variant="outline" aria-haspopup="dialog" @click="chat?.open()">
+              <Button type="button" size="sm" variant="outline" aria-controls="review-chat-panel" @click="openChat()">
                 <MessagesSquare aria-hidden="true" /> Review conversations
               </Button>
             </div>
           </header>
-          <ReviewChatDialog ref="chat" :key="`${repository}:${selected.number}`" :repository="repository" :pull-number="selected.number" />
           <div v-if="detailError" class="notice">
             <p role="alert">{{ detailError }}</p>
             <Button size="sm" variant="outline" @click="openDetails(selected)"
@@ -308,7 +351,7 @@ function goToPage(index: number) {
                 :cancel-label="commitReviews?.remaining ? 'Cancel commit reviews' : undefined"
                 :count="selectedReview?.phase ? selectedReview.fileCount : commitReviews?.count" :unit="selectedReview?.phase ? 'Files' : 'Commits'"
                 :waiting="selectedReview?.phase === 'queued'" :preparing="awaitingFileResults && !selectedReview?.fileCount" :error="selectedReview?.error"
-                @chat="chat?.open($event)" @summarise="pullReviews?.review(selected.number)" @cancel="cancelReview(selected.number)"
+                @chat="openChat" @summarise="pullReviews?.review(selected.number)" @cancel="cancelReview(selected.number)"
               />
               <h3>Description</h3>
               <MarkdownText v-if="details.description.trim()" :text="details.description" />
@@ -316,7 +359,7 @@ function goToPage(index: number) {
             </TabsContent>
             <TabsContent value="commits" class="section-body">
               <CommitList v-if="commitReviews" v-model:selected="selectedCommit"
-                :commits="details.commits.items" :reviews="commitReviews" :reviewing-pr="!!selectedReview?.phase" @chat="chat?.open($event)" />
+                :commits="details.commits.items" :reviews="commitReviews" :reviewing-pr="!!selectedReview?.phase" @chat="openChat" />
               <p v-else-if="!details.commits.truncated">No commits.</p>
               <p v-if="details.commits.truncated" class="notice">
                 Only part of the commit list is shown. Open the pull request on
@@ -332,7 +375,7 @@ function goToPage(index: number) {
                 :host-files="selectedReview?.files"
                 :preparing="awaitingFileResults"
                 :revision="details.revision"
-                @chat="chat?.open($event)"
+                @chat="openChat"
                 @cancel-pr="pullReviews?.cancel(selected.number)"
               />
               <p v-else-if="!details.files.truncated">No changed files.</p>
@@ -353,6 +396,13 @@ function goToPage(index: number) {
           </p>
         </div>
       </section>
+      </ResizablePanel>
+      <ResizableHandle v-show="chatTarget" :disabled="!chatTarget" with-handle class="workspace-grip"
+        title="Drag to resize chat" aria-label="Resize chat" />
+      <ResizablePanel v-if="selected && chatTarget" id="review-conversation" :order="2" :default-size="stackedChat ? 48 : 36" :min-size="30" :max-size="60">
+          <ReviewChatPanel :target="chatTarget" :repository="repository" :pull-number="selected.number" :note-discussion="fileReviews?.noteDiscussion" @close="restoreChatFocus" />
+      </ResizablePanel>
+      </ResizablePanelGroup>
     </ResizablePanel>
   </ResizablePanelGroup>
 </template>

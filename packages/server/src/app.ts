@@ -352,6 +352,25 @@ export function createApp(
     } catch {
       return c.json({ error: "Invalid review chat request." }, 400);
     }
+    const failure = (error: unknown) => {
+      if (session.lifetime.signal.aborted)
+        return {
+          error: "Your session ended. Sign in again.",
+          reconnect: true,
+          status: 401 as const,
+        };
+      if (error instanceof RepositoryError)
+        return {
+          error: error.message,
+          ...(error instanceof RepositoryAccessError && { reconnect: true }),
+          status: 400 as const,
+        };
+      return {
+        error:
+          "Could not load review chat. Check your connection and try again.",
+        status: 502 as const,
+      };
+    };
     try {
       const { url } = parseRepository(c.req.query("url"));
       const number = validatePullNumber(Number(c.req.query("pull")));
@@ -361,9 +380,11 @@ export function createApp(
           { error: "Reconnect this repository in Setup.", reconnect: true },
           403,
         );
+      const disconnect = new AbortController();
       const signal = AbortSignal.any([
         session.sources.signal(url, session.lifetime.signal),
         c.req.raw.signal,
+        disconnect.signal,
         AbortSignal.timeout(90_000),
       ]);
       const ask =
@@ -376,7 +397,7 @@ export function createApp(
           { error: "All review slots are busy. Try again shortly." },
           409,
         );
-      const run = () =>
+      const run = (onText?: (delta: string) => void) =>
         session.chats.request(
           engine,
           {
@@ -387,27 +408,46 @@ export function createApp(
             slots: session.slots,
           },
           input,
+          onText,
         );
+      c.header("Vary", "Accept", { append: true });
+      if (ask && c.req.header("Accept") === "text/event-stream")
+        return streamSSE(c, async (stream) => {
+          stream.onAbort(() => disconnect.abort());
+          let pending = Promise.resolve();
+          try {
+            const result = await reviewJob(session, () =>
+              run((delta) => {
+                pending = pending.then(async () => {
+                  if (!signal.aborted)
+                    await stream.writeSSE({
+                      event: "text",
+                      data: JSON.stringify(delta),
+                    });
+                });
+              }),
+            );
+            await pending;
+            signal.throwIfAborted();
+            await stream.writeSSE({
+              event: "done",
+              data: JSON.stringify(result),
+            });
+          } catch (error) {
+            await pending;
+            if (!stream.aborted)
+              await stream.writeSSE({
+                event: "error",
+                data: JSON.stringify(failure(error).error),
+              });
+          }
+        });
       const result = await (ask ? reviewJob(session, run) : run());
       signal.throwIfAborted();
       return compressibleJson(c, result);
     } catch (error) {
-      if (session.lifetime.signal.aborted)
-        return c.json(
-          { error: "Your session ended. Sign in again.", reconnect: true },
-          401,
-        );
-      if (error instanceof RepositoryAccessError)
-        return c.json({ error: error.message, reconnect: true }, 400);
-      if (error instanceof RepositoryError)
-        return c.json({ error: error.message }, 400);
-      return c.json(
-        {
-          error:
-            "Could not load review chat. Check your connection and try again.",
-        },
-        502,
-      );
+      const { status, ...body } = failure(error);
+      return c.json(body, status);
     }
   });
   app.post("/api/repositories/summary", async (c) => {

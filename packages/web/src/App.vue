@@ -5,6 +5,7 @@ import { computed, onMounted, ref, watch, watchEffect } from "vue";
 import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 import { Button } from "@/components/ui/button";
 import { version } from "../../desktop/package.json";
+import ApplicationMenus from "./components/ApplicationMenus.vue";
 import ApplicationPreferences from "./components/ApplicationPreferences.vue";
 import DesktopTitleBar from "./components/DesktopTitleBar.vue";
 import { usePreferences } from "./stores/preferences";
@@ -107,6 +108,7 @@ onMounted(() => {
     >
     <span class="shell-context">Code review</span>
     <nav v-if="inWorkspace" class="bar-tools" aria-label="Application">
+      <ApplicationMenus />
       <Button
         type="button"
         size="icon-sm"

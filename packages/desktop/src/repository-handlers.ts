@@ -50,7 +50,7 @@ export type RegisterRepositoryHandler = (
   errorMessage: string,
   fn: (
     input: unknown,
-    sendProgress: (id: string, progress: ReviewProgress) => void,
+    sendProgress: (id: string, progress: ReviewProgress | string) => void,
   ) => Promise<unknown>,
 ) => void;
 
@@ -307,7 +307,7 @@ export function registerRepositoryHandlers(
   handleRepository(
     channels.reviewChat,
     "Could not load review chat. Check your connection and try again.",
-    async (input) => {
+    async (input, sendProgress) => {
       if (
         !input ||
         typeof input !== "object" ||
@@ -322,6 +322,14 @@ export function registerRepositoryHandlers(
         typeof request === "object" &&
         "action" in request &&
         request.action === "ask";
+      const streamId = "streamId" in input ? input.streamId : undefined;
+      if (
+        streamId !== undefined &&
+        (!ask ||
+          typeof streamId !== "string" ||
+          !/^[a-f0-9-]{36}$/.test(streamId))
+      )
+        throw new RepositoryError("Invalid chat stream ID.");
       if (ask && reviewBusy())
         throw new RepositoryError(
           "The review cannot start while the model is busy. Try again shortly.",
@@ -349,6 +357,7 @@ export function registerRepositoryHandlers(
             slots,
           },
           request,
+          streamId ? (delta) => sendProgress(streamId, delta) : undefined,
         );
         signal.throwIfAborted();
         return result;

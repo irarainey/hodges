@@ -25,6 +25,22 @@ export interface FileActivity {
   label: string;
 }
 
+export function adjacentFileReviews(
+  rows: readonly { file: FileSummary; report?: FileReport }[],
+  selected: string,
+) {
+  const index = rows.findIndex(({ file }) => file.path === selected);
+  function neighbour(step: -1 | 1) {
+    if (index < 0) return;
+    for (let i = index + step; i >= 0 && i < rows.length; i += step) {
+      const { file, report } = rows[i];
+      if (report && !excludedFileCategory(file.path))
+        return { path: file.path, index: i };
+    }
+  }
+  return { previous: neighbour(-1), next: neighbour(1) };
+}
+
 export function groupChangedFiles(files: readonly FileSummary[]) {
   const groups: Record<
     FileReviewProfile | NonNullable<ReturnType<typeof excludedFileCategory>>,
@@ -70,6 +86,12 @@ export function createFileReviews(
     };
   });
   const completed = shallowReactive(new Map(reports.map((r) => [r.path, r])));
+  const discussedChats = shallowReactive(new Set<string>());
+  function discussionId(path: string) {
+    const file = completed.get(path);
+    const id = file?.report.chatId;
+    if (id && (file.discussed || discussedChats.has(id))) return id;
+  }
   function markPrevious(path: string) {
     const cached = completed.get(path);
     if (cached && !cached.report.previous)
@@ -216,6 +238,10 @@ export function createFileReviews(
     states,
     activity,
     completed,
+    discussionId,
+    noteDiscussion: (id: string) => {
+      discussedChats.add(id);
+    },
     rankFiles,
     preview,
     review,

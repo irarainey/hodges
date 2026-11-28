@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { type DesktopBridge, displayName } from "@workspace/core/contracts";
+import type { DesktopBridge } from "@workspace/core/contracts";
 import { ref } from "vue";
+import ApplicationMenus from "./ApplicationMenus.vue";
 
 const props = defineProps<{
   caption: string;
@@ -10,24 +11,9 @@ const props = defineProps<{
   ) => Promise<void>;
 }>();
 const emit = defineEmits<{ preferences: []; about: [] }>();
-const fileMenu = ref<HTMLElement>();
-const helpMenu = ref<HTMLElement>();
 const notice = ref("");
 
-function switchOpenMenu(event: PointerEvent) {
-  const button = event.currentTarget;
-  if (
-    event.pointerType === "mouse" &&
-    button instanceof HTMLButtonElement &&
-    button.parentElement?.querySelector(":popover-open") &&
-    !button.popoverTargetElement?.matches(":popover-open")
-  ) {
-    button.click();
-  }
-}
-
 async function act(action: Parameters<DesktopBridge["controlWindow"]>[0]) {
-  fileMenu.value?.hidePopover();
   notice.value = "";
   try {
     await props.controlWindow(action);
@@ -47,30 +33,7 @@ async function act(action: Parameters<DesktopBridge["controlWindow"]>[0]) {
       draggable="false"
     >
     <nav v-if="showMenus" aria-label="Application">
-      <button
-        type="button"
-        popovertarget="titlebar-file"
-        @pointerenter="switchOpenMenu"
-      >
-        File
-      </button>
-      <div ref="fileMenu" id="titlebar-file" popover>
-        <button type="button" @click="fileMenu?.hidePopover(); emit('preferences')">
-          Preferences…
-        </button>
-        <hr>
-        <button type="button" @click="act('quit')">Exit</button>
-      </div>
-      <button
-        type="button"
-        popovertarget="titlebar-help"
-        @pointerenter="switchOpenMenu"
-      >
-        Help
-      </button>
-      <div ref="helpMenu" id="titlebar-help" popover>
-        <button type="button" @click="helpMenu?.hidePopover(); emit('about')">About {{ displayName }}…</button>
-      </div>
+      <ApplicationMenus desktop @preferences="emit('preferences')" @about="emit('about')" @quit="act('quit')" />
     </nav>
     <span class="caption" :title="caption">{{ caption }}</span>
     <div class="controls">
@@ -184,42 +147,5 @@ svg {
   fill: none;
   stroke: currentColor;
   stroke-width: 1.4;
-}
-[popovertarget="titlebar-file"] {
-  anchor-name: --file-trigger;
-}
-#titlebar-file {
-  position-anchor: --file-trigger;
-}
-[popovertarget="titlebar-help"] {
-  anchor-name: --help-trigger;
-}
-#titlebar-help {
-  position-anchor: --help-trigger;
-}
-[popover] {
-  inset: auto;
-  top: anchor(bottom);
-  left: anchor(left);
-  margin: 0;
-  padding: 4px 0;
-  min-width: 12rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--panel);
-  color: inherit;
-  box-shadow: 0 4px 12px #0004;
-}
-[popover] > button {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  padding: 6px 12px;
-  text-align: start;
-  text-decoration: none;
-}
-[popover] hr {
-  margin: 4px 0;
-  border-color: var(--border);
 }
 </style>

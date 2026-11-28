@@ -64,6 +64,7 @@ function cachedFile(value: unknown): value is CachedFileReport {
     record(value) &&
     typeof value.path === "string" &&
     typeof value.fingerprint === "string" &&
+    (value.discussed === undefined || value.discussed === true) &&
     fileReport(value.report)
   );
 }

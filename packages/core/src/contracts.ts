@@ -187,6 +187,7 @@ export interface CachedFileReport {
   path: string;
   fingerprint: string;
   report: FileReport;
+  discussed?: true;
 }
 
 export type ReviewProgress = { revision?: string } & (
@@ -244,6 +245,7 @@ export interface AnalysisEngine {
     input: ReviewChatInput,
     signal: AbortSignal,
     model?: string,
+    onText?: (delta: string) => void,
   ): Promise<string>;
   withPullReview?<T>(
     credentials: Credentials,
@@ -284,6 +286,7 @@ export interface ApiClient {
     url: string,
     number: number,
     request: ReviewChatRequest,
+    onText?: (delta: string) => void,
   ): Promise<ReviewChatResult>;
   getPreferences(): Promise<WorkspacePreferences | null>;
   updatePreferences(input: PreferenceUpdate): Promise<WorkspacePreferences>;

@@ -97,6 +97,29 @@ it("handles a pre-aborted renderer signal without sending IPC", async () => {
   expect(events.listenerCount(channels.text)).toBe(0);
 });
 
+it("routes chat deltas to their own request and removes the listener after an error", async () => {
+  const onText = vi.fn();
+  mock.invoke.mockImplementationOnce(async (_, { streamId }) => {
+    events.emit(channels.chatText, {}, "another request", "wrong reply");
+    events.emit(channels.chatText, {}, streamId, "A partial reply");
+    return { error: "Connection lost" };
+  });
+  const result = new IpcApiClient(bridge).reviewChat(
+    "repo",
+    7,
+    {
+      action: "ask",
+      id: crypto.randomUUID(),
+      question: "Why?",
+      expectedTurns: 0,
+    },
+    onText,
+  );
+  expect(onText).toHaveBeenCalledExactlyOnceWith("A partial reply");
+  await expect(result).rejects.toThrow("Connection lost");
+  expect(events.listenerCount(channels.chatText)).toBe(0);
+});
+
 it("sends an explicit commit selection through IPC and accepts its aggregate review", async () => {
   const commit = "e".repeat(40);
   const report = {

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type {
   AnalysisEngine,
+  CachedFileReport,
   Credentials,
   ReviewChatRequest,
   ReviewChatResult,
@@ -76,8 +77,20 @@ export class ReviewChats {
     number: number,
     report: T,
     context: ChatContext,
-    id: string = randomUUID(),
+    reuse?: { identity: unknown },
   ): T {
+    let id: string;
+    if (reuse) {
+      const { chatId, previous, ...assessment } = report;
+      id =
+        chatId ??
+        createHash("sha256")
+          .update(JSON.stringify([context.label, reuse.identity, assessment]))
+          .digest("hex");
+      if (this.store.has(url, chatKind(number), id))
+        return chatId ? report : { ...report, chatId: id };
+      this.store.delete(url, indexKind(number), id);
+    } else id = randomUUID();
     this.store.set<StoredChat>(url, chatKind(number), id, {
       ...context,
       report,
@@ -85,6 +98,19 @@ export class ReviewChats {
       turns: [],
     });
     return { ...report, chatId: id };
+  }
+
+  withDiscussion(
+    url: string,
+    number: number,
+    file: CachedFileReport,
+  ): CachedFileReport {
+    const id = file.report.chatId;
+    return id &&
+      this.store.has(url, indexKind(number), id) &&
+      this.store.has(url, chatKind(number), id)
+      ? { ...file, discussed: true }
+      : file;
   }
 
   // Older reviews had no conversation identity or immutable source snapshot.
@@ -99,14 +125,7 @@ export class ReviewChats {
       head?: string,
       legacyFile?: ChatContext["legacyFile"],
     ) => {
-      const { chatId, previous, ...assessment } = report;
-      const id =
-        chatId ??
-        createHash("sha256")
-          .update(JSON.stringify([label, identity, assessment]))
-          .digest("hex");
-      if (this.store.has(url, chatKind(number), id))
-        return chatId ? report : { ...report, chatId: id };
+      const { previous } = report;
       return this.capture(
         url,
         number,
@@ -140,7 +159,7 @@ export class ReviewChats {
               }),
           },
         },
-        id,
+        { identity },
       );
     };
     if (cached.pull)
@@ -150,20 +169,22 @@ export class ReviewChats {
         cached.outdatedHead ?? details.headCommit ?? details.revision,
         cached.outdatedHead ?? details.headCommit,
       );
-    cached.files = cached.files.map((file) => ({
-      ...file,
-      report: bind(
-        file.report,
-        `File: ${file.path}`,
-        file.fingerprint,
-        file.report.previous ? undefined : details.headCommit,
-        {
-          path: file.path,
-          fingerprint: file.fingerprint,
-          revision: details.revision,
-        },
-      ),
-    }));
+    cached.files = cached.files.map((file) =>
+      this.withDiscussion(url, number, {
+        ...file,
+        report: bind(
+          file.report,
+          `File: ${file.path}`,
+          file.fingerprint,
+          file.report.previous ? undefined : details.headCommit,
+          {
+            path: file.path,
+            fingerprint: file.fingerprint,
+            revision: details.revision,
+          },
+        ),
+      }),
+    );
     cached.commitHistory = cached.commitHistory?.map((entry) => ({
       ...entry,
       report: bind(
@@ -204,6 +225,7 @@ export class ReviewChats {
       slots: SessionReviewSlots;
     },
     input: unknown,
+    onText?: (delta: string) => void,
   ): Promise<ReviewChatResult> {
     const op = request(input);
     const ctx = await pullContext(grant, credentials, number, signal);
@@ -319,6 +341,10 @@ export class ReviewChats {
           },
           signal,
           chat.report.model,
+          onText &&
+            ((delta) => {
+              if (!signal.aborted) onText(delta);
+            }),
         ),
       );
       signal.throwIfAborted();

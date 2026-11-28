@@ -4,10 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, assert, expect, it, onTestFinished, vi } from "vitest";
 import type { AnalysisEngine, ReviewedPullDetails } from "../src/contracts";
+import { PreparedPulls } from "../src/pull-details";
 import { ReviewCache } from "../src/review-cache";
 import { ReviewChats } from "../src/review-chat";
 import { SessionReviewSlots } from "../src/review-scheduler";
-import { summariseSelection } from "../src/review-selection";
+import { openReviewedPull, summariseSelection } from "../src/review-selection";
 import { SqliteStore } from "../src/sqlite-store";
 import { fixtureScores } from "./risk-fixture";
 
@@ -189,6 +190,112 @@ it("keeps the original PR, file and parent-relative commit evidence and reopens 
   await expect(ask(old, "More?", 2)).rejects.toThrow(/403/);
   expect(engine.answerReview).toHaveBeenCalledTimes(4);
 });
+
+it.each([true, false])(
+  "reuses unchanged file conversations on a new head and rebuilds the overview (original review had chat: %s)",
+  async (hadChat) => {
+    const db = new SqliteStore(":memory:");
+    onTestFinished(() => db.close());
+    const store = db.scope("signed-in");
+    const chats = new ReviewChats(store);
+    const original = "a".repeat(40);
+    let head = original;
+    const largePatch = `+${"x".repeat(25_000)}`;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
+      const { pathname } = new URL(String(address));
+      if (pathname.endsWith("/pulls/1"))
+        return Response.json({
+          number: 1,
+          title: "Configure retries",
+          head: { sha: head },
+          base: { sha: "b".repeat(40) },
+        });
+      if (pathname.endsWith("/pulls/1/commits")) return Response.json([]);
+      if (pathname.endsWith("/pulls/1/files"))
+        return Response.json([
+          { filename: "retry.ts", status: "added", patch: "+retry()" },
+          // Only the part beyond the preview limit changes on the second head.
+          {
+            filename: "large.ts",
+            status: "added",
+            patch: largePatch + head,
+            sha: head,
+          },
+          {
+            filename: head === original ? "old.ts" : "new.ts",
+            status: "added",
+            patch: "+setup()",
+          },
+        ]);
+      throw Error(`Unexpected provider request: ${pathname}`);
+    });
+    const review = (withChat = true) =>
+      summariseSelection(engine, {
+        ...opts,
+        cache: new ReviewCache(store),
+        chats: withChat ? chats : undefined,
+        execution: { fresh: true },
+      });
+    await review(hadChat);
+    const prepared = new PreparedPulls();
+    onTestFinished(() => prepared.clear());
+    const first = (
+      await openReviewedPull(prepared, new ReviewCache(store), {
+        ...opts,
+        chats,
+      })
+    ).cached;
+    assert(first);
+    const unchanged = first.files.find((f) => f.path === "retry.ts");
+    const id = unchanged?.report.chatId;
+    assert(id);
+    expect(first.files.some((file) => file.discussed)).toBe(false);
+    await chats.request(engine, opts, {
+      action: "ask",
+      id,
+      question: "Why retry?",
+      expectedTurns: 0,
+    });
+
+    head = "c".repeat(40);
+    engine.summariseFile.mockClear();
+    const second = await review();
+    assert("fileReviews" in second);
+    expect(
+      engine.summariseFile.mock.calls.map(([, f]) => f.path).sort(),
+    ).toEqual(["large.ts", "new.ts"]);
+    expect(second.fileReviews?.find((f) => f.path === "retry.ts")).toEqual({
+      ...unchanged,
+      discussed: true,
+    });
+    const reopened = await openReviewedPull(prepared, new ReviewCache(store), {
+      ...opts,
+      chats: new ReviewChats(store),
+    });
+    expect(
+      reopened.cached?.files.filter((f) => f.discussed).map((f) => f.path),
+    ).toEqual(["retry.ts"]);
+    expect(
+      second.fileReviews?.find((f) => f.path === "large.ts")?.report.chatId,
+    ).not.toBe(first.files.find((f) => f.path === "large.ts")?.report.chatId);
+    expect(second.chatId).not.toBe(first.pull?.chatId);
+    expect(engine.summarisePull).toHaveBeenCalledTimes(2);
+    expect(
+      engine.summarisePull.mock.lastCall?.[1].changes.map((f) => f.path).sort(),
+    ).toEqual(["large.ts", "new.ts", "retry.ts"]);
+    expect(
+      (await chats.request(engine, opts, { action: "read", id })).thread?.turns,
+    ).toEqual([
+      { question: "Why retry?", answer: "It stops after three attempts." },
+    ]);
+    // An explicit rerun of an already-current review still starts fresh.
+    engine.summariseFile.mockClear();
+    const rerun = await review();
+    assert("fileReviews" in rerun);
+    expect(rerun.fileReviews?.some((f) => f.discussed)).toBe(false);
+    expect(engine.summariseFile).toHaveBeenCalledTimes(3);
+  },
+);
 
 it("keeps pre-chat reviews distinct by scope and rejects invalid, failed or revoked turns without storing them", async () => {
   const db = new SqliteStore(":memory:");

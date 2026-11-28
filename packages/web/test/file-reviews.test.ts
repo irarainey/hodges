@@ -7,6 +7,7 @@ import type { FileChange } from "@workspace/core/file-change";
 import { expect, it, vi } from "vitest";
 import { fixtureScores } from "../../core/test/risk-fixture";
 import {
+  adjacentFileReviews,
   createFileReviews,
   groupChangedFiles,
 } from "../src/review/file-reviews";
@@ -170,6 +171,37 @@ it("restores cached ratings without starting any requests", () => {
   expect(client.summarisePull).not.toHaveBeenCalled();
 });
 
+it("marks only the discussed file review, including after reuse or replacement", () => {
+  const first = {
+    path: "one.ts",
+    fingerprint: "one",
+    report: { ...report, chatId: "chat-one" },
+  };
+  const second = {
+    path: "two.ts",
+    fingerprint: "two",
+    report: { ...report, chatId: "chat-two" },
+  };
+  const reviews = createFileReviews(
+    api(),
+    "repo",
+    1,
+    [first, { ...second, discussed: true }],
+    vi.fn(),
+  );
+  expect(reviews.discussionId(first.path)).toBeUndefined();
+  expect(reviews.discussionId(second.path)).toBe(second.report.chatId);
+  reviews.noteDiscussion(first.report.chatId);
+  expect(reviews.discussionId(first.path)).toBe(first.report.chatId);
+  reviews.completed.set(first.path, {
+    ...first,
+    report: { ...report, chatId: "new-review" },
+  });
+  expect(reviews.discussionId(first.path)).toBeUndefined();
+  reviews.completed.set(first.path, first);
+  expect(reviews.discussionId(first.path)).toBe(first.report.chatId);
+});
+
 it("groups by review profile in reading order without losing files or showing empty groups", () => {
   const files = [
     ".dockerignore",
@@ -193,6 +225,25 @@ it("groups by review profile in reading order without losing files or showing em
   expect(groupChangedFiles([files[0]])).toEqual([
     { label: "Configuration", files: [files[0]] },
   ]);
+});
+
+it("navigates in displayed order, skipping missing and excluded reviews without wrapping", () => {
+  const rows = ["z.ts", "queue.ts", "a.ts", "logo.svg", "guide.md"].map(
+    (path) => ({
+      file: { path, status: "modified" },
+      report: path === "queue.ts" ? undefined : report,
+    }),
+  );
+  const first = { path: "z.ts", index: 0 };
+  const middle = { path: "a.ts", index: 2 };
+  const last = { path: "guide.md", index: 4 };
+  expect(adjacentFileReviews(rows, first.path)).toEqual({ next: middle });
+  expect(adjacentFileReviews(rows, middle.path)).toEqual({
+    previous: first,
+    next: last,
+  });
+  expect(adjacentFileReviews(rows, last.path)).toEqual({ previous: middle });
+  expect(adjacentFileReviews(rows.slice(0, 2), first.path)).toEqual({});
 });
 
 it("ranks new and cached reviews worst first without shuffling ties or unscored files", async () => {

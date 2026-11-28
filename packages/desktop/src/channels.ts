@@ -10,6 +10,7 @@ export const channels = {
   getFileChange: "desktop:get-file-change",
   summarisePull: "desktop:summarise-pull",
   reviewChat: "desktop:review-chat",
+  chatText: "desktop:chat-text",
   windowControl: "desktop:window-control",
   status: "desktop:status",
   signIn: "desktop:sign-in",

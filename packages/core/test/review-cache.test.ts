@@ -322,6 +322,7 @@ it("retains repeated commit reviews across fresh runs and restarts only as audit
     true,
     new AbortController().signal,
     async () => {
+      cache.beginPull(url, 1, current, undefined, undefined, true);
       expect(() => old.savePull(report)).toThrow();
     },
   );

@@ -194,15 +194,22 @@ export function summariseSelection(
       ctx: { github: boolean; pr: Record<string, unknown> },
       head?: string,
       relatedFiles?: FileSummary[],
+      reuse?: { identity: string },
     ) {
       signal.throwIfAborted();
       return !sha && chats
-        ? chats.capture(grant.url, number, report, {
-            label: `File: ${change.path}`,
-            head,
-            needsContents: change.fileContext !== undefined,
-            evidence: { pr: chatMetadata(ctx), change, relatedFiles },
-          })
+        ? chats.capture(
+            grant.url,
+            number,
+            report,
+            {
+              label: `File: ${change.path}`,
+              head,
+              needsContents: change.fileContext !== undefined,
+              evidence: { pr: chatMetadata(ctx), change, relatedFiles },
+            },
+            reuse,
+          )
         : report;
     }
     async function assessFile(
@@ -264,7 +271,7 @@ export function summariseSelection(
       // Commit patches are parent-relative and must never seed PR or file ratings.
       const snapshot = sha
         ? undefined
-        : cache?.beginPull(grant.url, number, details, model, length);
+        : cache?.beginPull(grant.url, number, details, model, length, fresh);
       const reviewed =
         sha &&
         cache?.reviewedTip(
@@ -359,10 +366,13 @@ export function summariseSelection(
                 ctx,
                 details.headCommit,
                 relatedFiles,
+                { identity: file.fingerprint },
               ),
             };
             snapshot?.saveFile(file);
           }
+          if (!sha && chats)
+            file = chats.withDiscussion(grant.url, number, file);
         }
         if (!sha && !execution.progress) fileResults[index] = file;
         firstFileReady();
@@ -560,7 +570,7 @@ export function summariseSelection(
   }
   const fresh = execution.fresh === true && !sha && selection === undefined;
   const execute = (signal: AbortSignal) => {
-    if (!fresh && selection === undefined)
+    if (selection === undefined)
       cache?.clearCurrentCommit(grant.url, number, sha);
     return measureReview(
       () =>

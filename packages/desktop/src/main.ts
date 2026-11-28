@@ -107,7 +107,13 @@ function installApi() {
           return {
             value: await fn(input, (id, progress) => {
               if (trusted(event))
-                event.senderFrame?.send(channels.progress, id, progress);
+                event.senderFrame?.send(
+                  typeof progress === "string"
+                    ? channels.chatText
+                    : channels.progress,
+                  id,
+                  progress,
+                );
             }),
           };
         } catch (error) {

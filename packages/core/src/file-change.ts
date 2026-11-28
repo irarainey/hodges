@@ -94,10 +94,17 @@ function boundedPatch(
   source: string,
   incomplete = false,
   contentId?: string,
+  partialId?: string,
 ): FilePatch {
   const lines = source.slice(0, reviewPatchChars).split("\n", maxLines);
   const patch = lines.join("\n");
   const partial = incomplete || patch.length < source.length;
+  // Matching prefixes alone cannot certify an unchanged large addition or deletion.
+  const identity =
+    contentId ??
+    (partial
+      ? (partialId ?? createHash("sha256").update(source).digest("hex"))
+      : undefined);
   const fingerprint = createHash("sha256")
     .update(
       JSON.stringify([
@@ -106,7 +113,7 @@ function boundedPatch(
         file.status,
         patch,
         partial,
-        ...(contentId ? [contentId] : []),
+        ...(identity ? [identity] : []),
       ]),
     )
     .digest("hex");
@@ -231,7 +238,7 @@ export async function readFileChange(
   );
   signal.throwIfAborted();
   const { ctx, stamp } = selected;
-  const kind = "file-preview-v2";
+  const kind = "file-preview-v3";
   const key = JSON.stringify([number, path]);
   const hit =
     stamp &&
@@ -306,9 +313,15 @@ export async function snapshotChange(
         (row.patch.match(/^-/gm)?.length ?? 0) < row.deletions);
     // The blob SHA comes from the same provider file entry as the patch.
     // Never use a mutable branch, renderer input, or a provider download URL.
-    const sha = modified && typeof row.sha === "string" ? row.sha : undefined;
-    const change = boundedPatch(file, row.patch, incomplete, sha);
-    return forReview && sha
+    const sha = typeof row.sha === "string" ? row.sha : undefined;
+    const change = boundedPatch(
+      file,
+      row.patch,
+      incomplete,
+      modified ? sha : undefined,
+      sha ?? revision,
+    );
+    return forReview && modified && sha
       ? githubReviewContext(ctx, sha, change, signal)
       : change;
   }
