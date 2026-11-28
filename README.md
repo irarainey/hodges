@@ -135,6 +135,8 @@ These limits cover both paragraphs together. For both PR and commit overviews, t
 
 Drag the queue divider to resize it; Hodges remembers the width. In the workspace, use **View → Hide PR panel** or **Show PR panel** without closing the current review or chat. Narrow windows show one pane at a time and default to the unified diff. Use **File → Exit** or **Help → About Hodges** on desktop, or **About Hodges** in the browser toolbar. Desktop also remembers the window's size and position.
 
+Press `Ctrl` + `P` to open **Preferences**. In the desktop app, `Ctrl` + `E` exits Hodges.
+
 Use **View → Zoom in** (`Ctrl` + `+`) or **Zoom out** (`Ctrl` + `-`) to resize the whole UI. When zoom differs from 100%, the status bar shows zoom controls. Click the percentage or press `Ctrl` + `0` to reset. Zoom is saved on this device.
 
 ## Planned features

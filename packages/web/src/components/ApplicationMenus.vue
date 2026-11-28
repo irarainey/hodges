@@ -1,12 +1,26 @@
 <script setup lang="ts">
+import { useEventListener } from "@vueuse/core";
 import { displayName } from "@workspace/core/contracts";
 import { useUiZoom } from "../stores/ui-zoom";
 import { useWorkspace } from "../stores/workspace";
+import { useWorkspaceProfile } from "../stores/workspace-profile";
 
-defineProps<{ desktop?: boolean; inWorkspace: boolean }>();
+const props = defineProps<{ desktop?: boolean; inWorkspace: boolean }>();
 const emit = defineEmits<{ preferences: []; about: []; quit: [] }>();
 const workspace = useWorkspace();
+const profile = useWorkspaceProfile();
 const zoom = useUiZoom();
+
+useEventListener(window, "keydown", (event) => {
+  if (!event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || event.isComposing) return;
+  const key = event.key.toLowerCase();
+  if (!(key === "p" && profile.ready) && !(key === "e" && props.desktop)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.repeat) return;
+  if (key === "e") emit("quit");
+  else if (!document.querySelector("dialog[open]")) emit("preferences");
+}, { capture: true });
 
 function switchOpenMenu(event: PointerEvent) {
   const button = event.currentTarget;
@@ -24,9 +38,9 @@ function switchOpenMenu(event: PointerEvent) {
     <template v-if="desktop && inWorkspace">
       <button type="button" popovertarget="titlebar-file" @pointerenter="switchOpenMenu">File</button>
       <div id="titlebar-file" popover>
-        <button type="button" popovertarget="titlebar-file" popovertargetaction="hide" @click="emit('preferences')">Preferences…</button>
+        <button type="button" popovertarget="titlebar-file" popovertargetaction="hide" aria-keyshortcuts="Control+P" @click="emit('preferences')">Preferences… <span class="shortcut"><kbd>Ctrl</kbd> + <kbd>P</kbd></span></button>
         <hr>
-        <button type="button" popovertarget="titlebar-file" popovertargetaction="hide" @click="emit('quit')">Exit</button>
+        <button type="button" popovertarget="titlebar-file" popovertargetaction="hide" aria-keyshortcuts="Control+E" @click="emit('quit')">Exit <span class="shortcut"><kbd>Ctrl</kbd> + <kbd>E</kbd></span></button>
       </div>
     </template>
     <button type="button" popovertarget="application-view" @pointerenter="switchOpenMenu">View</button>
@@ -34,9 +48,9 @@ function switchOpenMenu(event: PointerEvent) {
       <button v-if="inWorkspace" type="button" popovertarget="application-view" popovertargetaction="hide" aria-controls="review-queue"
         @click="workspace.queueVisible = !workspace.queueVisible">{{ workspace.queueVisible ? "Hide" : "Show" }} PR panel</button>
       <hr v-if="inWorkspace">
-      <button type="button" popovertarget="application-view" popovertargetaction="hide" :disabled="!zoom.canZoomIn" @click="zoom.zoomIn">Zoom in <kbd>Ctrl++</kbd></button>
-      <button type="button" popovertarget="application-view" popovertargetaction="hide" :disabled="!zoom.canZoomOut" @click="zoom.zoomOut">Zoom out <kbd>Ctrl+-</kbd></button>
-      <button type="button" popovertarget="application-view" popovertargetaction="hide" :disabled="zoom.percent === 100" @click="zoom.reset">Reset zoom <kbd>Ctrl+0</kbd></button>
+      <button type="button" popovertarget="application-view" popovertargetaction="hide" :disabled="!zoom.canZoomIn" @click="zoom.zoomIn">Zoom in <span class="shortcut"><kbd>Ctrl</kbd> + <kbd>+</kbd></span></button>
+      <button type="button" popovertarget="application-view" popovertargetaction="hide" :disabled="!zoom.canZoomOut" @click="zoom.zoomOut">Zoom out <span class="shortcut"><kbd>Ctrl</kbd> + <kbd>-</kbd></span></button>
+      <button type="button" popovertarget="application-view" popovertargetaction="hide" :disabled="zoom.percent === 100" @click="zoom.reset">Reset zoom <span class="shortcut"><kbd>Ctrl</kbd> + <kbd>0</kbd></span></button>
     </div>
     <template v-if="desktop && inWorkspace">
       <button type="button" popovertarget="titlebar-help" @pointerenter="switchOpenMenu">Help</button>
@@ -99,7 +113,15 @@ button:focus-visible {
   text-align: start;
 }
 button:disabled { opacity: 0.5; }
-kbd { color: var(--muted-foreground); font-size: 0.75em; }
+.shortcut { color: var(--muted-foreground); font-size: 0.8rem; white-space: nowrap; }
+kbd {
+  display: inline-block;
+  min-width: 1.3em;
+  padding-inline: 0.2em;
+  border: 1px solid var(--border);
+  border-radius: 0.2rem;
+  text-align: center;
+}
 hr {
   margin: 4px 0;
   border-color: var(--border);

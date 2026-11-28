@@ -2,6 +2,7 @@
 import { Info, Minus, Plus, SlidersHorizontal } from "@lucide/vue";
 import { useEventListener } from "@vueuse/core";
 import { appName, displayName } from "@workspace/core/contracts";
+import { TooltipContent, TooltipProvider, TooltipRoot, TooltipTrigger } from "reka-ui";
 import { computed, nextTick, onMounted, ref, watch, watchEffect } from "vue";
 import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 import { Button } from "@/components/ui/button";
@@ -120,14 +121,15 @@ onMounted(() => {
     >
     <span class="shell-context">Code review</span>
     <nav class="bar-tools" aria-label="Application">
-      <ApplicationMenus :in-workspace="inWorkspace" />
+      <ApplicationMenus :in-workspace="inWorkspace" @preferences="preferences?.open()" />
       <Button
         v-if="inWorkspace"
         type="button"
         size="icon-sm"
         variant="ghost"
         aria-label="Application preferences"
-        title="Application preferences"
+        aria-keyshortcuts="Control+P"
+        title="Application preferences (Ctrl + P)"
         @click="preferences?.open()"
       ><SlidersHorizontal /></Button>
       <Button
@@ -167,9 +169,18 @@ onMounted(() => {
     <span>{{ modelNoun }}: <button type="button" class="status-model" :disabled="!profile.ready" aria-haspopup="dialog" :aria-label="`Change review ${modelNoun.toLowerCase()}: ${settings.modelLabel}`" :title="`Change review ${modelNoun.toLowerCase()}`" @click="preferences?.open('model')">{{ settings.modelLabel }}</button></span>
     <fieldset v-if="zoom.percent !== 100" ref="zoomControls" class="status-zoom">
       <legend class="sr-only">UI zoom</legend>
-      <button type="button" aria-label="Zoom out" title="Zoom out (Ctrl+-)" :disabled="!zoom.canZoomOut" @click="zoom.zoomOut"><Minus aria-hidden="true" /></button>
-      <button type="button" :aria-label="`Zoom ${zoom.percent}%. Reset to 100%`" title="Reset zoom to 100% (Ctrl+0)" @click="zoom.reset">{{ zoom.percent }}%</button>
-      <button type="button" aria-label="Zoom in" title="Zoom in (Ctrl++)" :disabled="!zoom.canZoomIn" @click="zoom.zoomIn"><Plus aria-hidden="true" /></button>
+      <button type="button" aria-label="Zoom out" title="Zoom out (Ctrl + -)" :disabled="!zoom.canZoomOut" @click="zoom.zoomOut"><Minus aria-hidden="true" /></button>
+      <TooltipProvider :delay-duration="200">
+        <TooltipRoot>
+          <TooltipTrigger as-child>
+            <button type="button" :aria-label="`Zoom ${zoom.percent}%. Reset to 100%`" @click="zoom.reset">{{ zoom.percent }}%</button>
+          </TooltipTrigger>
+          <TooltipContent position-strategy="absolute" side="top" :side-offset="4" :collision-padding="8" class="rounded border bg-secondary px-2 py-1 text-xs text-foreground shadow-sm">
+            Reset zoom to 100% (Ctrl + 0)
+          </TooltipContent>
+        </TooltipRoot>
+      </TooltipProvider>
+      <button type="button" aria-label="Zoom in" title="Zoom in (Ctrl + +)" :disabled="!zoom.canZoomIn" @click="zoom.zoomIn"><Plus aria-hidden="true" /></button>
     </fieldset>
     <span><span class="sr-only">Account connection: </span><strong>{{ connectionLabel }}</strong></span>
   </footer>
