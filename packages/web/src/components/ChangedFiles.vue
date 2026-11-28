@@ -81,50 +81,47 @@ const visibleGroups = computed(() => {
 const expanded = useTemplateRef<HTMLElement[]>("expanded");
 const neighbours = computed(() => selected.value === undefined ? undefined :
   adjacentFileReviews(props.rankedGroups.flatMap(group => group.ranked), selected.value));
-let navigation: { path: string; direction: "previous" | "next" } | undefined;
+const alignment = ref<{ path: string; direction?: "previous" | "next" }>();
+function showReview(path: string, direction?: "previous" | "next") {
+  selected.value = path;
+  reviewExpanded.value = true;
+  alignment.value = { path, direction };
+}
 function navigateReview(direction: "previous" | "next") {
   const target = neighbours.value?.[direction];
   if (!target) return;
-  navigation = { path: target.path, direction };
   visibleCount.value = Math.max(visibleCount.value, target.index + 1);
-  selected.value = target.path;
-  reviewExpanded.value = true;
+  showReview(target.path, direction);
 }
-watch(selected, async (path, _, onCleanup) => {
-  const target = navigation;
-  navigation = undefined;
-  if (!target || path !== target.path) return;
-  await nextTick();
-  if (selected.value !== path) return;
-  const row = expanded.value?.[0]?.parentElement;
-  const pane = row?.closest<HTMLElement>(".detail-pane");
-  const panel = row?.closest<HTMLElement>('[role="tabpanel"]');
-  if (!row || !pane || !panel) return;
-  // A short or still-loading last diff otherwise clamps scrollTop before its header.
-  const offset = row.getBoundingClientRect().top - panel.getBoundingClientRect().top;
-  panel.style.minHeight = `${offset + pane.clientHeight}px`;
-  onCleanup(() => panel.style.removeProperty("min-height"));
-  const focus = row.querySelector<HTMLButtonElement>(`[data-file-nav="${target.direction}"]:enabled`)
-    ?? row.querySelector<HTMLButtonElement>(".file-disclosure");
-  focus?.focus({ preventScroll: true });
-  pane.scrollTop += row.getBoundingClientRect().top - pane.getBoundingClientRect().top;
-});
-
-async function openFileChat(path: string, id: string, target: "review" | "diff") {
-  selected.value = path;
-  reviewExpanded.value = true;
+function openFileChat(path: string, id: string) {
+  showReview(path);
   emit("chat", id);
-  await nextTick();
-  if (selected.value !== path || (target === "diff" && displayedReport.value?.chatId !== id)) return;
-  const section = expanded.value?.[0];
-  const anchor = target === "review" ? section?.querySelector(".hodges-report") : section?.querySelector(".file-comparison");
-  const pane = anchor?.closest<HTMLElement>(".detail-pane");
-  if (!pane || !anchor?.getClientRects().length) return;
-  const viewport = pane.getBoundingClientRect();
-  const bounds = anchor.getBoundingClientRect();
-  if (bounds.top > viewport.top + viewport.height / 2 || (target === "review" ? bounds.top < viewport.top : bounds.bottom <= viewport.top))
-    pane.scrollTop += bounds.top - viewport.top;
 }
+watch([selected, alignment], ([path, target], _, onCleanup) => {
+  if (!target) return;
+  if (path !== target.path) {
+    alignment.value = undefined;
+    return;
+  }
+  // Measure after the expanded row and any newly docked chat have laid out.
+  const frame = requestAnimationFrame(() => {
+    const row = expanded.value?.[0]?.parentElement;
+    const pane = row?.closest<HTMLElement>(".detail-pane");
+    const panel = row?.closest<HTMLElement>('[role="tabpanel"]');
+    if (!row || !pane || !panel) return;
+    // A short or still-loading last diff otherwise clamps scrollTop before its header.
+    const offset = row.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+    panel.style.minHeight = `${offset + pane.clientHeight}px`;
+    onCleanup(() => panel.style.removeProperty("min-height"));
+    if (target.direction) {
+      const focus = row.querySelector<HTMLButtonElement>(`[data-file-nav="${target.direction}"]:enabled`)
+        ?? row.querySelector<HTMLButtonElement>(".file-disclosure");
+      focus?.focus({ preventScroll: true });
+    }
+    pane.scrollTop += row.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+  });
+  onCleanup(() => cancelAnimationFrame(frame));
+}, { flush: "post" });
 watch(visibleGroups, async () => {
   const row = expanded.value?.[0]?.parentElement;
   const pane = row?.closest<HTMLElement>(".detail-pane");
@@ -200,7 +197,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
           <span class="ml-auto"></span>
           <Button v-if="discussionId" type="button" class="relative" variant="ghost" size="icon-xs"
             aria-controls="review-chat-panel" :aria-label="`Open review and conversation for ${file.path}`" title="Open review and conversation"
-            @click="openFileChat(file.path, discussionId, 'review')"><MessagesSquare aria-hidden="true" /></Button>
+            @click="openFileChat(file.path, discussionId)"><MessagesSquare aria-hidden="true" /></Button>
           <small v-if="excluded" class="muted">Excluded from review</small>
           <small v-else-if="state?.kind === 'error'" class="muted">Review failed</small>
           <small v-else-if="state?.kind === 'unavailable'" class="muted">Diff unavailable</small>
@@ -218,7 +215,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
             :busy="state?.kind === 'queued' || state?.kind === 'running'"
             :waiting="state?.kind === 'queued'"
             :cancel-label="hostState ? 'Cancel PR review' : 'Cancel'"
-            @chat="id => openFileChat(file.path, id, 'diff')"
+            @chat="id => openFileChat(file.path, id)"
             @summarise="reviews.review(file.path, change)" @cancel="hostState ? $emit('cancelPr') : reviews.cancel(file.path)">
             <template #navigation>
               <nav v-if="neighbours?.previous || neighbours?.next" aria-label="File review navigation"
