@@ -23,7 +23,6 @@ const props = defineProps<{
 const menu = useTemplateRef<InstanceType<typeof LineCommentMenu>>("commentMenu");
 const coordinates = computed(() => sourceDiffLines(props.change.patch));
 const selectionNotice = ref("");
-const commentHref = ref<string>();
 const azure = computed(() => props.pullUrl.startsWith("https://dev.azure.com/"));
 function highlightFor(location: DiffLineRange) {
   return azureFileSelectionUrl(props.pullUrl, props.change, location);
@@ -34,7 +33,6 @@ watch(() => [props.pullUrl, props.change] as const, async ([pull, file], _, onCl
   let current = true;
   onCleanup(() => { current = false; });
   selectionNotice.value = "";
-  commentHref.value = undefined;
   linkFor.value = undefined;
   linkError.value = "";
   try {
@@ -51,24 +49,14 @@ function openMenu(request: CommentMenuRequest) {
 function openLine(selected: DiffLineRange) {
   const location = preferUpdatedContext(coordinates.value, selected);
   const pr = linkFor.value?.(location);
-  commentHref.value = undefined;
   if (!pr) {
     selectionNotice.value = linkError.value || "The file link is loading. Try again in a moment.";
     return;
   }
-  if (azure.value) {
-    const url = highlightFor(location);
-    commentHref.value = pr;
-    const lines = location.start === location.end ? `line ${location.start}` : `lines ${location.start}–${location.end}`;
-    selectionNotice.value = `${location.side === "before" ? "Before" : "After"} ${lines}. ${url ? "To post a comment, use the PR diff." : "The commit for this selection is unavailable."}`;
-    if (url) window.open(url, "_blank", "noopener,noreferrer");
-  } else {
-    selectionNotice.value = "";
-    window.open(pr, "_blank", "noopener,noreferrer");
-  }
+  selectionNotice.value = "";
+  window.open(pr, "_blank", "noopener,noreferrer");
 }
 function selectedLocation(line: HTMLElement, saved?: SelectedRows) {
-  commentHref.value = undefined;
   const clicked = Number(line.dataset.patchRow);
   if (!coordinates.value.has(clicked)) return;
   const rows = saved ?? rowBinding?.selectionFor(clicked);
@@ -185,7 +173,7 @@ function goTo(note: DiffAnnotation) {
         </button>
       </fieldset>
     </div>
-    <p class="muted text-xs">Drag across rows to select them. Click the comment icon beside a selected row to open the range.<template v-if="azure"> Azure DevOps opens the highlighted file. To post a comment, open the PR diff.</template></p>
+    <p class="muted text-xs">Drag across rows to select them. Click the comment icon to open the PR diff.<template v-if="azure"> In Azure DevOps' Files tab, select the lines if needed, then click the comment bubble beside the line numbers.</template></p>
     <nav v-if="notes.length" class="note-nav" aria-label="Local review notes">
       <strong>Local review notes</strong>
       <button v-for="note in notes" :key="note.id" type="button"
@@ -194,9 +182,7 @@ function goTo(note: DiffAnnotation) {
         {{ note.location }} · {{ note.title }}
       </button>
     </nav>
-    <p v-if="selectionNotice" role="status" class="notice">{{ selectionNotice }}
-      <a v-if="commentHref" class="underline" :href="commentHref" target="_blank" rel="noopener noreferrer">Open PR diff to comment</a>
-    </p>
+    <p v-if="selectionNotice" role="status" class="notice">{{ selectionNotice }}</p>
     <p v-if="linkError" role="status" class="notice">{{ linkError }}</p>
     <p v-if="failed" role="alert">
       The side-by-side editor could not load. Showing the unified diff instead.
@@ -225,7 +211,7 @@ function goTo(note: DiffAnnotation) {
         <p v-if="split" class="muted">Unified excerpt</p>
         <template v-for="({ text, marked, notes: attached }, i) in rows.slice(block.offset, block.offset + block.length)" :key="i">
           <div class="unified-row" :data-patch-row="block.offset + i" :class="{ 'comment-range': selectedRows && block.offset + i >= selectedRows.first && block.offset + i <= selectedRows.last, 'comment-end': selectedRows?.last === block.offset + i }">
-            <button v-if="coordinates.has(block.offset + i)" type="button" :disabled="!linkFor" aria-label="Open this line or selection on the website" title="Open the selected lines on the website" @click="$event.detail === 0 && openUnifiedLine(block.offset + i)"><MessageSquare aria-hidden="true" /></button>
+            <button v-if="coordinates.has(block.offset + i)" type="button" :disabled="!linkFor" aria-label="Open the pull request to comment on these lines" title="Open the pull request to comment on these lines" @click="$event.detail === 0 && openUnifiedLine(block.offset + i)"><MessageSquare aria-hidden="true" /></button>
             <pre :class="{ added: text.startsWith('+'), removed: text.startsWith('-'), hunk: text.startsWith('@@'), 'annotated-line': marked }"><code>{{ text || " " }}</code></pre>
           </div>
           <DiffNote v-for="note in attached" :key="note.id" :note="note" />

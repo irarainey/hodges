@@ -1,5 +1,5 @@
 import { sourceDiffLines } from "@workspace/core/diff-lines";
-import { azureFileSelectionUrl } from "@workspace/core/repositories";
+import { preparePullDiffLink } from "@workspace/core/repositories";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { bindCommentDrag } from "../src/diff/comment-drag";
 import {
@@ -10,7 +10,7 @@ import {
 
 it.each([false, true])(
   "keeps an inclusive row range until a separate icon click (drag from icon: %s)",
-  (fromIcon) => {
+  async (fromIcon) => {
     vi.stubGlobal("window", new EventTarget());
     vi.stubGlobal("HTMLElement", EventTarget);
     onTestFinished(() => {
@@ -23,9 +23,10 @@ it.each([false, true])(
     const select = vi.fn();
     const file = {
       path: "new.ts",
-      commits: { after: "b".repeat(40) },
       patch: "@@ -8,2 +24,4 @@\n-old\n+one\n+two\n+three\r\n tail",
     };
+    const pull = "https://dev.azure.com/org/proj/_git/repo/pullrequest/1";
+    const linkFor = await preparePullDiffLink(pull, file);
     const lines = sourceDiffLines(file.patch);
     const activate = vi.fn(
       (row: number, rows?: { first: number; last: number }) => {
@@ -35,13 +36,7 @@ it.each([false, true])(
           rows?.last ?? row,
         );
         expect.assert(loc);
-        const url = azureFileSelectionUrl(
-          "https://dev.azure.com/org/proj/_git/repo/pullrequest/1",
-          file,
-          loc,
-        );
-        expect.assert(url);
-        return new URL(url).searchParams;
+        return new URL(linkFor(loc));
       },
     );
     const binding = bindCommentDrag(
@@ -71,7 +66,11 @@ it.each([false, true])(
     pointer("pointerdown", 3, true);
     pointer("pointerup", 3, true);
     expect(activate.mock.calls).toEqual([[3, { first: 2, last: 4 }]]);
-    expect(Object.fromEntries(activate.mock.results[0].value)).toMatchObject({
+    const destination = activate.mock.results[0].value;
+    expect(destination.origin + destination.pathname).toBe(pull);
+    expect(Object.fromEntries(destination.searchParams)).toMatchObject({
+      _a: "files",
+      path: "/new.ts",
       line: "24",
       lineEnd: "26",
       lineStartColumn: "1",

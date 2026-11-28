@@ -29,7 +29,7 @@ export function usePullWorkspace() {
   const session = useSession();
   const preferences = usePreferences();
   const reviewModel = toRef(preferences, "reviewModel");
-  const repository = ref(workspace.repositories[0]);
+  const repository = ref(workspace.selectedRepository);
   const selected = toRef(workspace, "selectedPull");
   const details = shallowRef<ReviewedPullDetails>();
   const detailError = ref("");
@@ -270,10 +270,9 @@ export function usePullWorkspace() {
   }
 
   watch(
-    () => workspace.repositories,
-    (urls) => {
-      if (urls.length && !urls.includes(repository.value))
-        repository.value = urls[0];
+    () => workspace.selectedRepository,
+    (url) => {
+      if (url) repository.value = url;
     },
   );
   const account = computed(() =>

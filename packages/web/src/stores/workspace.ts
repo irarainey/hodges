@@ -51,6 +51,21 @@ export const useWorkspace = defineStore("workspace", () => {
     }
   }
   const repositories = toRef(profile.settings, "repositories");
+  const selectedRepository = computed(
+    () => profile.settings.selectedRepository ?? repositories.value[0],
+  );
+  const repositoryNotice = ref("");
+  async function selectRepository(url: string) {
+    repositoryNotice.value = "";
+    try {
+      await profile.update({ selectedRepository: url });
+    } catch (cause) {
+      repositoryNotice.value =
+        cause instanceof Error
+          ? cause.message
+          : "Could not save the selected repository.";
+    }
+  }
   const selectedPull = ref<PullSummary>();
   const zoom = useUiZoom();
   const narrow = useMediaQuery(() => `(max-width: ${760 * zoom.factor}px)`);
@@ -72,6 +87,9 @@ export const useWorkspace = defineStore("workspace", () => {
   }
   return {
     repositories,
+    selectedRepository,
+    selectRepository,
+    repositoryNotice,
     selectedPull,
     narrow,
     queueCollapsed,

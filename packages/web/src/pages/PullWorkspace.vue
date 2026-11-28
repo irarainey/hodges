@@ -194,7 +194,7 @@ function goToPage(index: number) {
         <header class="queue-head">
           <h1>Pull requests</h1>
           <div class="repo-tools">
-            <RepositoryPicker v-model="repository" :repositories="workspace.repositories" />
+            <RepositoryPicker :model-value="repository" :repositories="workspace.repositories" @update:model-value="workspace.selectRepository" />
             <Button as-child size="icon-sm" variant="ghost"
               ><RouterLink
                 to="/setup"
@@ -216,6 +216,7 @@ function goToPage(index: number) {
           </div>
         </header>
         <p v-if="workspace.layoutNotice" class="notice" role="status">{{ workspace.layoutNotice }}</p>
+        <p v-if="workspace.repositoryNotice" class="notice" role="alert">{{ workspace.repositoryNotice }}</p>
         <p v-if="session.status?.mode === 'signed-out'" class="notice">
           Sign in again to read your saved repositories.
           <RouterLink :to="{ path: '/setup', query: { repository } }"

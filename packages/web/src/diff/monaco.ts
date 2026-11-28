@@ -210,7 +210,7 @@ export function showHunk(
                   options: {
                     glyphMarginClassName: "codicon codicon-comment",
                     glyphMarginHoverMessage: {
-                      value: "Open the selected lines on the website",
+                      value: "Open the pull request to comment on these lines",
                     },
                   },
                 },

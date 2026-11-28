@@ -32,10 +32,10 @@ defineExpose({ open });
   <div ref="menu" popover="auto" class="comment-menu">
     <template v-if="request">
       <p class="px-2 text-xs text-muted-foreground">{{ request.location.side === "before" ? "Before" : "After" }} {{ request.location.start }}<template v-if="request.location.end !== request.location.start">–{{ request.location.end }}</template></p>
-      <Button as-child size="sm" variant="ghost"><a :href="href ?? pull" target="_blank" rel="noopener noreferrer" @click="menu?.hidePopover()">Add comment on {{ provider }}…</a></Button>
-      <Button v-if="highlightHref" as-child size="sm" variant="ghost"><a :href="highlightHref" target="_blank" rel="noopener noreferrer" @click="menu?.hidePopover()">View highlighted lines</a></Button>
+      <Button as-child size="sm" variant="ghost"><a :href="href ?? pull" target="_blank" rel="noopener noreferrer" @click="menu?.hidePopover()">{{ provider === "Azure DevOps" ? "Comment in Azure DevOps PR" : "Add comment on GitHub…" }}</a></Button>
+      <Button v-if="highlightHref" as-child size="sm" variant="ghost"><a :href="highlightHref" target="_blank" rel="noopener noreferrer" @click="menu?.hidePopover()">View highlighted lines only</a></Button>
       <p v-if="!href" class="px-2 text-xs">Line link unavailable. Find the file and lines on the PR.</p>
-      <p v-else-if="provider === 'Azure DevOps'" class="px-2 text-xs">To comment, select the {{ request.location.side === "before" ? "Before" : "After" }} lines in the PR. The file viewer shows the highlight but does not post PR comments.</p>
+      <p v-else-if="provider === 'Azure DevOps'" class="px-2 text-xs">In the PR's Files tab, select the lines and click the comment bubble beside the line numbers. The file viewer is read-only.</p>
     </template>
   </div>
 </template>
