@@ -3,6 +3,7 @@ import { ChevronRight, GitCommitHorizontal } from "@lucide/vue";
 import type { CommitAuditEntry } from "@workspace/core/contracts";
 import type { PullDetails } from "@workspace/core/pull-details";
 import { computed } from "vue";
+import { Badge } from "@/components/ui/badge";
 import type { createCommitReviews } from "../review/commit-reviews";
 import MarkdownText from "./MarkdownText";
 import ReportCard from "./ReportCard.vue";
@@ -49,12 +50,12 @@ const rows = computed(() => {
         </button>
         <RepositoryLink class="commit-sha relative" :repository="repository" :reference="id" />
         <span class="flex-1 truncate text-sm">{{ subject }}</span>
-        <small v-if="head" class="muted">Current head</small>
+        <Badge v-if="head" as="span" variant="outline" title="Current head">HEAD</Badge>
         <ReviewProgress v-if="review?.phase" :queued="review.phase === 'queued'" />
         <small v-else-if="review?.error" class="muted">Review failed</small>
         <RiskPill v-if="review?.report" :level="review.report.level" />
         <RiskPill v-else-if="!head && history?.length" :level="history[0].report.level" qualifier="Historical review" />
-        <small v-else-if="head && !review?.phase && !review?.error" class="muted">Not reviewed</small>
+        <Badge v-else-if="!review?.phase && !review?.error" variant="secondary" class="risk-label">Not Reviewed</Badge>
       </div>
       <section v-if="selected === id" class="grid min-w-0 gap-2 p-3 wrap-anywhere"
         :aria-label="`Details for commit ${id.slice(0, 8)}`">
