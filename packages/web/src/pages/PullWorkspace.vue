@@ -46,6 +46,7 @@ import RepositoryPicker from "../components/RepositoryPicker.vue";
 import ReviewChatPanel from "../components/ReviewChatPanel.vue";
 import ReviewProgress from "../components/ReviewProgress.vue";
 import RiskPill from "../components/RiskPill.vue";
+import { groupChangedFiles, nearbyPreviews, type RankedGroup } from "../review/file-reviews";
 import { usePullWorkspace } from "../review/pull-workspace";
 import { useSession } from "../stores/session";
 import { queueWidth, useWorkspace } from "../stores/workspace";
@@ -90,6 +91,16 @@ watch([repository, () => selected.value?.number], () => {
 });
 const tab = ref("overview");
 const selectedFile = ref<string>();
+const fileGroups = computed(() => groupChangedFiles(details.value?.files.items ?? []));
+const rankedGroups = computed<RankedGroup[]>((previous) => {
+  const reviews = fileReviews.value;
+  return reviews ? fileGroups.value.map(({ label, files }) => ({
+    label,
+    ranked: reviews.rankFiles(files, selectedFile.value, previous?.find(group => group.label === label)?.ranked),
+  })) : [];
+});
+watch([fileReviews, () => nearbyPreviews(rankedGroups.value.flatMap(group => group.ranked), selectedFile.value)],
+  ([reviews, paths]) => reviews?.preload(paths), { flush: "post" });
 const selectedCommit = ref<string>();
 watch(details, () => {
   selectedFile.value = undefined;
@@ -372,6 +383,7 @@ function goToPage(index: number) {
                 v-model:selected="selectedFile"
                 :reviews="fileReviews"
                 :files="details.files.items"
+                :ranked-groups="rankedGroups"
                 :host-files="selectedReview?.files"
                 :preparing="awaitingFileResults"
                 :revision="details.revision"

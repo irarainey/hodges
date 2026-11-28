@@ -93,7 +93,7 @@ A PR or commit cannot rate higher than its highest-rated file. For a PR, that me
 
 **Review again** on a PR generates a new overall report. On a file, **Review again** reviews that file afresh and makes the overall report out of date. Automatic reviews update it; in manual mode, choose **Review PR** when you're ready. **Retry review** tries again after a failure.
 
-Use the arrows in a file review’s toolbar to move to the previous or next reviewed file in the list. Hodges closes the current file, expands the destination review and scrolls it into view. Files without a review are skipped.
+Use the arrows in a file review’s toolbar to move to the previous or next reviewed file in the list. Hodges closes the current file, expands the destination review and scrolls it into view. Files without a review are skipped. When you open a PR, Hodges starts loading the first few diffs in the background, even on Overview. As you navigate, it preloads nearby reviewed files for the same revision. Preloading does not call the model.
 
 Hodges saves each completed PR review with its head commit. When you reopen the PR, Hodges checks the provider’s current head. If it matches, the saved review stays in place and you can re-run it manually. If it differs, Hodges reviews new or changed files and rebuilds the overview from all current file reviews. Unchanged files keep their reviews and chats when the evidence and review settings still match. Turn off **Preferences → General → Re-review when the PR head changes** to keep the saved report with an **out of date** note until you run the review manually. Turning off automatic reviews also prevents this re-review. Refreshing the queue alone does not start reviews.
 

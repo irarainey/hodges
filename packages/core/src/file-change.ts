@@ -2,9 +2,17 @@ import { createHash } from "node:crypto";
 import { createTwoFilesPatch, OMIT_HEADERS } from "diff";
 import type { Credentials, FileReport } from "./contracts";
 import {
+  boundedPatch,
+  githubPreview,
+  modified,
+  previewKind,
+  removed,
+  type StoredPreview,
+  savePreview,
+} from "./file-preview";
+import {
   type FileSummary,
   fileLookup,
-  reviewPatchChars,
   type selectedFile,
 } from "./pull-details";
 import {
@@ -30,16 +38,9 @@ export type FileChange = (
   | (FileSummary & { kind: "unavailable"; reason: string })
 ) & { revision?: string };
 
-const maxLines = 800;
 const maxItemBytes = 256 * 1024;
 const maxContextBytes = 12_000;
 type Selection = Awaited<ReturnType<typeof selectedFile>>;
-
-function removed(status: string) {
-  return status
-    .split(",")
-    .some((flag) => /^(?:delete|deleted|removed)$/i.test(flag.trim()));
-}
 
 export function reviewContext(change: ReviewPatch): FileReport["context"] {
   if (removed(change.status)) return "deleted";
@@ -87,37 +88,6 @@ function sides(file: FileSummary, before: unknown, after: unknown) {
     },
     !flags.includes("delete") && { path: file.path, version: after },
   ] as const;
-}
-
-function boundedPatch(
-  file: FileSummary,
-  source: string,
-  incomplete = false,
-  contentId?: string,
-  partialId?: string,
-): FilePatch {
-  const lines = source.slice(0, reviewPatchChars).split("\n", maxLines);
-  const patch = lines.join("\n");
-  const partial = incomplete || patch.length < source.length;
-  // Matching prefixes alone cannot certify an unchanged large addition or deletion.
-  const identity =
-    contentId ??
-    (partial
-      ? (partialId ?? createHash("sha256").update(source).digest("hex"))
-      : undefined);
-  const fingerprint = createHash("sha256")
-    .update(
-      JSON.stringify([
-        file.path,
-        file.previousPath,
-        file.status,
-        patch,
-        partial,
-        ...(identity ? [identity] : []),
-      ]),
-    )
-    .digest("hex");
-  return { ...file, kind: "patch", patch, partial, fingerprint };
 }
 
 async function boundedBody(
@@ -238,16 +208,8 @@ export async function readFileChange(
   );
   signal.throwIfAborted();
   const { ctx, stamp } = selected;
-  const kind = "file-preview-v3";
   const key = JSON.stringify([number, path]);
-  const hit =
-    stamp &&
-    cache?.get<{
-      stamp: string;
-      change: FilePatch & { revision?: string };
-      before?: string;
-      after?: string;
-    }>(grant.url, kind, key);
+  const hit = stamp && cache?.get<StoredPreview>(grant.url, previewKind, key);
   if (hit && hit.stamp === stamp) {
     // GitHub's PR detail and files APIs use the same PR-read permission. An
     // Azure patch also used item reads: recheck those exact paths and commits
@@ -274,10 +236,10 @@ export async function readFileChange(
   const entry = await selected.locate();
   signal.throwIfAborted();
   const change = await snapshotChange({ ...selected, entry }, signal, false);
-  if (stamp && change.kind === "patch") {
+  if (cache && stamp && change.kind === "patch") {
     await selected.verify();
     signal.throwIfAborted();
-    cache?.set(grant.url, kind, key, {
+    savePreview(cache, grant.url, number, {
       stamp,
       change,
       before: typeof entry.before === "string" ? entry.before : undefined,
@@ -299,29 +261,13 @@ export async function snapshotChange(
     kind: "unavailable",
     reason,
   });
-  const modified =
-    !removed(file.status) && !/^(?:added|add)$/i.test(file.status);
+  const isModified = modified(file.status);
   if (ctx.github) {
-    if (typeof row.patch !== "string" || !row.patch)
-      return unavailable(
-        "GitHub supplied no text diff. The file may be binary, too large, or renamed without text changes.",
-      );
-    const incomplete =
-      (typeof row.additions === "number" &&
-        (row.patch.match(/^\+/gm)?.length ?? 0) < row.additions) ||
-      (typeof row.deletions === "number" &&
-        (row.patch.match(/^-/gm)?.length ?? 0) < row.deletions);
     // The blob SHA comes from the same provider file entry as the patch.
     // Never use a mutable branch, renderer input, or a provider download URL.
     const sha = typeof row.sha === "string" ? row.sha : undefined;
-    const change = boundedPatch(
-      file,
-      row.patch,
-      incomplete,
-      modified ? sha : undefined,
-      sha ?? revision,
-    );
-    return forReview && modified && sha
+    const change = githubPreview(entry, revision);
+    return forReview && change.kind === "patch" && isModified && sha
       ? githubReviewContext(ctx, sha, change, signal)
       : change;
   }
@@ -367,7 +313,7 @@ export async function snapshotChange(
     file,
     patch,
     false,
-    modified ? createHash("sha256").update(after).digest("hex") : undefined,
+    isModified ? createHash("sha256").update(after).digest("hex") : undefined,
   );
-  return forReview && modified ? withContext(change, after) : change;
+  return forReview && isModified ? withContext(change, after) : change;
 }

@@ -183,6 +183,7 @@ export function usePullWorkspace() {
           model,
           length,
           () => ({ concurrency: preferences.concurrentReviews }),
+          data.revision,
         );
         fileReviews.value = files;
         for (const event of reviews.states.get(number)?.files?.values() ?? [])

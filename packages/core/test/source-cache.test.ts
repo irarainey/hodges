@@ -51,7 +51,9 @@ it("reopens authorized details and previews from disk, without restoring a revie
       readFileChange(grant, credentials, 1, "one", signal, scope);
     const first = await open();
     expect(first.snapshot).toBeTruthy();
+    reads.length = 0;
     const change = await preview();
+    expect(reads).toEqual(["1"]); // The verified listing already supplied the patch.
     expect(change).toMatchObject({ kind: "patch", patch: `+${base}` });
     db.close();
     db = new SqliteStore(path);
@@ -62,8 +64,8 @@ it("reopens authorized details and previews from disk, without restoring a revie
     expect(reads).toEqual(["1", "1"]);
     expect(
       JSON.stringify([
-        ...scope.values(grant.url, "pr-details-v1"),
-        ...scope.values(grant.url, "file-preview-v2"),
+        ...scope.values(grant.url, "pr-details-v3"),
+        ...scope.values(grant.url, "file-preview-v3"),
       ]),
     ).not.toMatch(/not-persisted|snapshot|Authorization/);
     denied = true;
@@ -116,8 +118,8 @@ it("does not persist an aborted or moving PR read", async () => {
     await expect(
       readFileChange(grant, credentials, 1, "one", controller.signal, scope),
     ).rejects.toThrow();
-    expect(scope.values(grant.url, "pr-details-v1")).toEqual([]);
-    expect(scope.values(grant.url, "file-preview-v2")).toEqual([]);
+    expect(scope.values(grant.url, "pr-details-v3")).toEqual([]);
+    expect(scope.values(grant.url, "file-preview-v3")).toEqual([]);
   } finally {
     db.close();
   }

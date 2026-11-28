@@ -8,7 +8,7 @@ import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { adjacentFileReviews, type createFileReviews, groupChangedFiles } from "../review/file-reviews";
+import { adjacentFileReviews, type createFileReviews, type RankedGroup } from "../review/file-reviews";
 import { usePreferences } from "../stores/preferences";
 import CopyButton from "./CopyButton.vue";
 import FileComparison from "./FileComparison.vue";
@@ -19,6 +19,7 @@ import RiskPill from "./RiskPill.vue";
 
 const props = defineProps<{
   files: FileSummary[];
+  rankedGroups: RankedGroup[];
   reviews: ReturnType<typeof createFileReviews>;
   hostFiles?: Map<string, HostProgress>;
   preparing?: boolean;
@@ -43,15 +44,7 @@ watch(() => props.files, (files, _, onCleanup) => {
   }
   onCleanup(() => cancelAnimationFrame(frame));
 }, { immediate: true });
-const fileGroups = computed(() => groupChangedFiles(props.files));
-type RankedGroup = { label: string; ranked: ReturnType<typeof props.reviews.rankFiles> };
-const rankedGroups = computed<RankedGroup[]>((previous) =>
-  fileGroups.value.map(({ label, files }) => ({
-    label,
-    ranked: props.reviews.rankFiles(files, selected.value, previous?.find(group => group.label === label)?.ranked),
-  })),
-);
-watch(rankedGroups, async () => {
+watch(() => props.rankedGroups, async () => {
   const focused = document.activeElement;
   if (!(focused instanceof HTMLElement) || !focused.closest(".file-list")) return;
   await nextTick();
@@ -69,7 +62,7 @@ const displayedReport = computed(() => {
 });
 const visibleGroups = computed(() => {
   let remaining = visibleCount.value;
-  return rankedGroups.value.flatMap(({ label, ranked }) => {
+  return props.rankedGroups.flatMap(({ label, ranked }) => {
     if (!remaining) return [];
     const rows = ranked.slice(0, remaining).map(({ file, report: cached }) => {
       const excluded = !!excludedFileCategory(file.path);
@@ -87,7 +80,7 @@ const visibleGroups = computed(() => {
 
 const expanded = useTemplateRef<HTMLElement[]>("expanded");
 const neighbours = computed(() => selected.value === undefined ? undefined :
-  adjacentFileReviews(rankedGroups.value.flatMap(group => group.ranked), selected.value));
+  adjacentFileReviews(props.rankedGroups.flatMap(group => group.ranked), selected.value));
 async function navigateReview(direction: "previous" | "next") {
   const target = neighbours.value?.[direction];
   if (!target) return;

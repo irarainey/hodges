@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Credentials } from "./contracts";
+import { reviewPatchChars, seedGithubPreviews } from "./file-preview";
 import { githubLastPage, readQueueItem } from "./pull-queue";
 import {
   type QueueRating,
@@ -16,6 +17,8 @@ import {
   retainPatches,
 } from "./snapshot-patches";
 import type { CacheScope } from "./sqlite-store";
+
+export { reviewPatchChars };
 
 interface CommitSummary {
   id: string;
@@ -494,8 +497,6 @@ export async function selectedFile(
   };
 }
 
-export const reviewPatchChars = 24_000;
-
 // Grant replacement must also cancel readers that have not reached the cache yet.
 export class RepositoryLifetimes {
   private grants = new Map<string, AbortController>();
@@ -870,7 +871,18 @@ async function loadSnapshot(
     // label their output with a tip that moved while pages were in flight.
     await verifySource(ctx, binding, readSignal);
     readSignal.throwIfAborted();
-    cache?.set(grant.url, cacheKind, key, { binding, details });
+    cache?.transaction(() => {
+      cache.set(grant.url, cacheKind, key, { binding, details });
+      if (github && patchChars === reviewPatchChars)
+        seedGithubPreviews(
+          cache,
+          grant.url,
+          number,
+          binding,
+          details.revision,
+          entries.items,
+        );
+    });
   }
   return { details, ctx, entries: entries.items };
 }

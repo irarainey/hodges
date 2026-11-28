@@ -15,6 +15,7 @@ import {
 } from "@workspace/core/risk";
 import { computed, shallowReactive } from "vue";
 import { queueSummary } from "../api/summary-queue";
+import { createFilePreviews } from "./file-previews";
 
 type State =
   | { kind: "queued" | "running" | "unavailable" }
@@ -25,8 +26,28 @@ export interface FileActivity {
   label: string;
 }
 
+type ReviewRow = { file: FileSummary; report?: FileReport };
+export type RankedGroup = { label: string; ranked: ReviewRow[] };
+
+export function nearbyPreviews(rows: readonly ReviewRow[], selected?: string) {
+  if (selected) {
+    const { next, previous } = adjacentFileReviews(rows, selected);
+    const further =
+      (next && adjacentFileReviews(rows, next.path).next) ??
+      (previous && adjacentFileReviews(rows, previous.path).previous);
+    return [next, previous, further].flatMap((row) => (row ? [row.path] : []));
+  }
+  const eligible = rows.filter(({ file }) => !excludedFileCategory(file.path));
+  return [
+    ...eligible.filter(({ report }) => report),
+    ...eligible.filter(({ report }) => !report),
+  ]
+    .slice(0, 3)
+    .map(({ file }) => file.path);
+}
+
 export function adjacentFileReviews(
-  rows: readonly { file: FileSummary; report?: FileReport }[],
+  rows: readonly ReviewRow[],
   selected: string,
 ) {
   const index = rows.findIndex(({ file }) => file.path === selected);
@@ -70,6 +91,7 @@ export function createFileReviews(
   model?: string,
   length?: ReviewLength,
   options?: () => ReviewOptions,
+  revision?: string,
 ) {
   const states = shallowReactive(new Map<string, State>());
   const activity = computed<FileActivity | undefined>(() => {
@@ -124,43 +146,15 @@ export function createFileReviews(
     return ranked;
   }
   const lifetime = new AbortController();
-  const previews = new Map<string, FileChange>();
-  const reading = new Map<string, Promise<FileChange>>();
-  let reads = Promise.resolve();
+  const { preview, preload, forget } = createFilePreviews(
+    (path, signal) => api.getFileChange(repository, number, path, signal),
+    lifetime.signal,
+    revision,
+  );
   const jobs = new Map<
     string,
     { controller: AbortController; done: Promise<void> }
   >();
-
-  function preview(path: string): Promise<FileChange> {
-    const cached = previews.get(path);
-    if (cached) return Promise.resolve(cached);
-    const pending = reading.get(path);
-    if (pending) return pending;
-    const request = reads
-      .then(async () => {
-        lifetime.signal.throwIfAborted();
-        const result = await api.getFileChange(
-          repository,
-          number,
-          path,
-          lifetime.signal,
-        );
-        lifetime.signal.throwIfAborted();
-        // Keep recent previews handy without retaining every patch of a large PR.
-        const oldest = previews.keys().next().value;
-        if (previews.size >= 8 && oldest !== undefined) previews.delete(oldest);
-        previews.set(path, result);
-        return result;
-      })
-      .finally(() => reading.delete(path));
-    reading.set(path, request);
-    reads = request.then(
-      () => {},
-      () => {},
-    );
-    return request;
-  }
 
   function cancel(path: string) {
     jobs.get(path)?.controller.abort();
@@ -218,7 +212,7 @@ export function createFileReviews(
       onReport(report);
     } catch (error) {
       if (!job.signal.aborted) {
-        previews.delete(path);
+        forget(path);
         states.set(path, {
           kind: "error",
           message:
@@ -244,6 +238,7 @@ export function createFileReviews(
     },
     rankFiles,
     preview,
+    preload,
     review,
     cancel,
     markPrevious,

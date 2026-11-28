@@ -1,0 +1,117 @@
+import { createHash } from "node:crypto";
+import type { FileChange, FilePatch } from "./file-change";
+import type { FileSummary } from "./pull-details";
+import { excludedFileCategory } from "./risk";
+import type { ProviderFile } from "./snapshot-patches";
+import type { CacheScope } from "./sqlite-store";
+
+export const reviewPatchChars = 24_000;
+export const previewKind = "file-preview-v3";
+export interface StoredPreview {
+  stamp: string;
+  change: FilePatch & { revision?: string };
+  before?: string;
+  after?: string;
+}
+
+export function removed(status: string) {
+  return status
+    .split(",")
+    .some((flag) => /^(?:delete|deleted|removed)$/i.test(flag.trim()));
+}
+export function modified(status: string) {
+  return !removed(status) && !/^(?:added|add)$/i.test(status);
+}
+
+export function boundedPatch(
+  file: FileSummary & { revision?: string },
+  source: string,
+  incomplete = false,
+  contentId?: string,
+  partialId?: string,
+): FilePatch & { revision?: string } {
+  const patch = source.slice(0, reviewPatchChars).split("\n", 800).join("\n");
+  const partial = incomplete || patch.length < source.length;
+  // Matching prefixes alone cannot certify an unchanged large addition or deletion.
+  const identity =
+    contentId ??
+    (partial
+      ? (partialId ?? createHash("sha256").update(source).digest("hex"))
+      : undefined);
+  const fingerprint = createHash("sha256")
+    .update(
+      JSON.stringify([
+        file.path,
+        file.previousPath,
+        file.status,
+        patch,
+        partial,
+        ...(identity ? [identity] : []),
+      ]),
+    )
+    .digest("hex");
+  return { ...file, kind: "patch", patch, partial, fingerprint };
+}
+
+export function githubPreview(
+  entry: ProviderFile,
+  revision?: string,
+): FileChange {
+  const file = { ...entry.file, revision };
+  const { patch, additions, deletions, sha } = entry.row;
+  if (typeof patch !== "string" || !patch)
+    return {
+      ...file,
+      kind: "unavailable",
+      reason:
+        "GitHub supplied no text diff. The file may be binary, too large, or renamed without text changes.",
+    };
+  const incomplete =
+    (typeof additions === "number" &&
+      (patch.match(/^\+/gm)?.length ?? 0) < additions) ||
+    (typeof deletions === "number" &&
+      (patch.match(/^-/gm)?.length ?? 0) < deletions);
+  const blob = typeof sha === "string" ? sha : undefined;
+  return boundedPatch(
+    file,
+    patch,
+    incomplete,
+    modified(file.status) ? blob : undefined,
+    blob ?? revision,
+  );
+}
+
+export function savePreview(
+  store: CacheScope,
+  url: string,
+  number: number,
+  preview: StoredPreview,
+) {
+  store.set(
+    url,
+    previewKind,
+    JSON.stringify([number, preview.change.path]),
+    preview,
+  );
+}
+
+// Only called after the provider has confirmed the listing's head and base.
+export function seedGithubPreviews(
+  store: CacheScope,
+  url: string,
+  number: number,
+  stamp: string,
+  revision: string | undefined,
+  entries: ProviderFile[],
+) {
+  let count = 0,
+    bytes = 0;
+  for (const entry of entries) {
+    if (excludedFileCategory(entry.file.path) || !entry.row.patch) continue;
+    const change = githubPreview(entry, revision);
+    if (change.kind !== "patch") continue;
+    bytes += Buffer.byteLength(change.patch);
+    if (++count > 128 || bytes > 2_000_000) break;
+    savePreview(store, url, number, { stamp, change });
+  }
+}
