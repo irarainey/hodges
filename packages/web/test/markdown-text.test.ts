@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
-import { h } from "vue";
+import { computed, createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
-import MarkdownText from "../src/components/MarkdownText";
+import MarkdownText, { reviewReferences } from "../src/components/MarkdownText";
 
 function render(text: string, reflow = false) {
   return renderToString(h(MarkdownText, { text, reflow }));
@@ -11,6 +11,34 @@ it("preserves plain descriptions, including spacing and line breaks", async () =
   expect(await render("One  line.\nAnother line.")).toBe(
     '<p class="markdown-text">One  line.\nAnother line.</p>',
   );
+});
+
+it("links PRs and commit references in prose without rewriting code, existing links or ambiguous IDs", async () => {
+  const repository = "https://github.com/example/project";
+  const hash = "abcdef01".repeat(5);
+  const app = createSSRApp(() =>
+    h(MarkdownText, {
+      text: [
+        "See #12, PR #7 and `abcdef01`. Not #9, other/repo#12 or abcdef0.",
+        "[#12](https://example.org) and `git show abcdef01`.",
+        "```txt\nPR #7\n```",
+      ].join("\n\n"),
+    }),
+  );
+  app.provide(
+    reviewReferences,
+    computed(() => ({
+      repository,
+      pulls: new Set([12]),
+      commits: new Set([hash, "abcdef02".repeat(5)]),
+    })),
+  );
+  const html = await renderToString(app);
+  expect(html.match(/<a /g)).toHaveLength(4);
+  for (const path of ["pull/12", "pull/7", `commit/${hash}`])
+    expect(html).toContain(`href="${repository}/${path}"`);
+  expect(html).toContain('rel="noopener noreferrer">#12</a>');
+  expect(html).toContain("<code>git show abcdef01</code>");
 });
 
 it("reflows review prose while preserving paragraphs and intentional Markdown breaks", async () => {

@@ -85,11 +85,25 @@ export interface FileReport extends ReviewSummary {
   findings: FileFinding[];
   coverage?: never;
 }
+export const descriptionVerdicts = [
+  "Clear",
+  "Good description",
+  "Misleading",
+  "Incorrect",
+] as const;
+export type DescriptionVerdict = (typeof descriptionVerdicts)[number];
+export function isDescriptionVerdict(
+  value: unknown,
+): value is DescriptionVerdict {
+  return descriptionVerdicts.some((verdict) => verdict === value);
+}
 export interface PullReport extends ReviewSummary {
   findings?: never;
+  descriptionCheck?: { key: string; verdict: DescriptionVerdict | null };
   coverage?: {
     listed: number;
     reviewed: number;
+    reusedFiles?: number;
     contextualFiles?: number;
     overviewContextFiles?: number;
     excludedFiles?: number;
@@ -121,6 +135,7 @@ export function isReviewChatId(value: unknown): value is string {
 export interface ReviewChatSummary {
   id: string;
   label: string;
+  commit?: string;
   updatedAt: number;
 }
 export type ReviewChatRequest =
@@ -151,9 +166,9 @@ export const reviewLengths = ["short", "medium", "long"] as const;
 export type ReviewLength = (typeof reviewLengths)[number];
 export const defaultReviewLength: ReviewLength = "medium";
 const reviewBudgets = {
-  file: { short: [80, 640], medium: [140, 896], long: [200, 1152] },
-  commit: { short: [130, 768], medium: [200, 1024], long: [300, 1536] },
-  "whole PR": { short: [160, 960], medium: [250, 1280], long: [380, 1920] },
+  file: { short: [96, 768], medium: [168, 1075], long: [240, 1382] },
+  commit: { short: [156, 922], medium: [240, 1230], long: [360, 1844] },
+  "whole PR": { short: [192, 1152], medium: [300, 1536], long: [456, 2304] },
 } as const;
 
 export function reviewBudget(
@@ -194,8 +209,9 @@ export type ReviewProgress = { revision?: string } & (
   | { kind: "files-listed"; total: number }
   | { kind: "file-start" | "file-unavailable"; path: string }
   | { kind: "file-error"; path: string; message: string }
-  | { kind: "file-done"; file: CachedFileReport }
+  | { kind: "file-done"; file: CachedFileReport; reused?: true }
   | { kind: "synthesis" }
+  | { kind: "checking-description"; report: PullReport; key: string }
 );
 
 export interface ReviewOptions {
@@ -222,6 +238,7 @@ export interface CommitAuditEntry {
 
 export interface ReviewedPullDetails extends PullDetails {
   snapshot?: string;
+  descriptionKey?: string;
   cached?: {
     outdatedHead?: string;
     pull?: PullReport;
@@ -236,16 +253,25 @@ export interface ReviewedPullDetails extends PullDetails {
 
 export type PullAssessments = Pick<
   AnalysisEngine,
-  "summariseFile" | "summarisePull"
+  "summariseFile" | "summarisePull" | "checkDescription"
 > & { prepareRuntime?(): Promise<void> };
 
 export interface AnalysisEngine {
+  checkDescription?(
+    credentials: Credentials,
+    evidence: PullEvidence,
+    overview: string,
+    signal: AbortSignal,
+    model?: string,
+    guidance?: string,
+  ): Promise<DescriptionVerdict>;
   answerReview(
     credentials: Credentials,
     input: ReviewChatInput,
     signal: AbortSignal,
     model?: string,
     onText?: (delta: string) => void,
+    guidance?: string,
   ): Promise<string>;
   withPullReview?<T>(
     credentials: Credentials,
@@ -262,6 +288,7 @@ export interface AnalysisEngine {
     signal: AbortSignal,
     model?: string,
     length?: ReviewLength,
+    guidance?: string,
   ): Promise<FileReport>;
   summarisePull(
     credentials: Credentials,
@@ -269,6 +296,7 @@ export interface AnalysisEngine {
     signal: AbortSignal,
     model?: string,
     length?: ReviewLength,
+    guidance?: string,
   ): Promise<PullReport>;
   draftComment(
     target: CommentTarget,

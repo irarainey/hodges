@@ -26,11 +26,11 @@ const pr: PullSummary = {
   target: "main",
   headCommit: "a",
 };
-const report: PullReport = {
+const report = {
   level: "low",
   scores: fixtureScores(1),
   summary: "Updated text.\n\nOnly the wording changes.",
-};
+} satisfies PullReport;
 function data(revision: string): ReviewedPullDetails {
   return {
     title: pr.title,
@@ -139,7 +139,17 @@ it.each([
     getDetails.mockResolvedValue({
       ...data("new"),
       headCommit,
-      cached: { files: [], outdatedHead, pull: { ...report, previous: true } },
+      cached: {
+        files: [
+          {
+            path: "a.ts",
+            fingerprint: "saved",
+            report: { ...report, findings: [], previous: true },
+          },
+        ],
+        outdatedHead,
+        pull: { ...report, previous: true },
+      },
     });
     const reviewing = deferred<PullReviewResult>();
     summarise.mockReturnValueOnce(reviewing.promise);
@@ -152,9 +162,12 @@ it.each([
     }
     expect(summarise).toHaveBeenCalledTimes(1);
     expect(summarise.mock.lastCall?.[6]).toMatchObject({
-      fresh: true,
+      fresh: false,
       snapshot: "snapshot-new",
     });
+    expect(
+      controller.fileReviews.value?.completed.get("a.ts")?.report.previous,
+    ).toBe(true);
     expect(state()?.report).toBeUndefined();
     reviewing.resolve({ ...report, revision: "new", headCommit });
     await vi.waitFor(() => expect(state()?.report).toEqual(report));
@@ -322,7 +335,10 @@ it("clears previous file results on a fresh review and ignores stale progress af
       ],
     },
   };
-  getDetails.mockResolvedValue({ ...data("a"), cached: { files: [cached] } });
+  getDetails.mockResolvedValue({
+    ...data("a"),
+    cached: { pull: report, files: [cached] },
+  });
   await controller.open(pr);
   const host = deferred<PullReport>();
   summarise.mockReturnValueOnce(host.promise);

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowDown, ArrowUp, ChevronRight, FileCode, MessagesSquare } from "@lucide/vue";
+import { ArrowDown, ArrowUp, ChevronRight, MessagesSquare } from "@lucide/vue";
 import type { ReviewProgress as HostProgress } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
 import type { FileSummary } from "@workspace/core/pull-details";
@@ -12,6 +12,7 @@ import { adjacentFileReviews, type createFileReviews, type RankedGroup } from ".
 import { usePreferences } from "../stores/preferences";
 import CopyButton from "./CopyButton.vue";
 import FileComparison from "./FileComparison.vue";
+import FileTypeIcon from "./FileTypeIcon";
 import ReportCard from "./ReportCard.vue";
 import ReviewProgress from "./ReviewProgress.vue";
 import RiskBreakdown from "./RiskBreakdown.vue";
@@ -70,7 +71,7 @@ const visibleGroups = computed(() => {
       const report = cached;
       const progress = props.hostFiles?.get(file.path);
       const kind = progress?.revision === props.revision ? progress?.kind : undefined;
-      const hostState = kind === "file-start" ? "running" : kind === "file-unavailable" ? "unavailable" : props.preparing && !report && !kind ? "queued" : undefined;
+      const hostState = kind === "file-start" ? "running" : kind === "file-unavailable" ? "unavailable" : undefined;
       return { file, excluded, report, discussionId: props.reviews.discussionId(file.path), hostState, state: props.reviews.states.get(file.path) ?? (hostState && {kind: hostState}) };
     });
     remaining -= rows.length;
@@ -81,38 +82,47 @@ const visibleGroups = computed(() => {
 const expanded = useTemplateRef<HTMLElement[]>("expanded");
 const neighbours = computed(() => selected.value === undefined ? undefined :
   adjacentFileReviews(props.rankedGroups.flatMap(group => group.ranked), selected.value));
-async function navigateReview(direction: "previous" | "next") {
+const alignment = ref<{ path: string; direction?: "previous" | "next" }>();
+function showReview(path: string, direction?: "previous" | "next") {
+  selected.value = path;
+  reviewExpanded.value = true;
+  alignment.value = { path, direction };
+}
+function navigateReview(direction: "previous" | "next") {
   const target = neighbours.value?.[direction];
   if (!target) return;
   visibleCount.value = Math.max(visibleCount.value, target.index + 1);
-  selected.value = target.path;
-  reviewExpanded.value = true;
-  await nextTick();
-  if (selected.value !== target.path) return;
-  const row = expanded.value?.[0]?.parentElement;
-  const pane = row?.closest<HTMLElement>(".detail-pane");
-  if (!row || !pane) return;
-  const focus = row.querySelector<HTMLButtonElement>(`[data-file-nav="${direction}"]:enabled`)
-    ?? row.querySelector<HTMLButtonElement>(".file-disclosure");
-  focus?.focus({ preventScroll: true });
-  pane.scrollTop += row.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+  showReview(target.path, direction);
 }
-
-async function openFileChat(path: string, id: string, target: "review" | "diff") {
-  selected.value = path;
-  reviewExpanded.value = true;
+function openFileChat(path: string, id: string) {
+  showReview(path);
   emit("chat", id);
-  await nextTick();
-  if (selected.value !== path || (target === "diff" && displayedReport.value?.chatId !== id)) return;
-  const section = expanded.value?.[0];
-  const anchor = target === "review" ? section?.querySelector(".hodges-report") : section?.querySelector(".file-comparison");
-  const pane = anchor?.closest<HTMLElement>(".detail-pane");
-  if (!pane || !anchor?.getClientRects().length) return;
-  const viewport = pane.getBoundingClientRect();
-  const bounds = anchor.getBoundingClientRect();
-  if (bounds.top > viewport.top + viewport.height / 2 || (target === "review" ? bounds.top < viewport.top : bounds.bottom <= viewport.top))
-    pane.scrollTop += bounds.top - viewport.top;
 }
+watch([selected, alignment], ([path, target], _, onCleanup) => {
+  if (!target) return;
+  if (path !== target.path) {
+    alignment.value = undefined;
+    return;
+  }
+  // Measure after the expanded row and any newly docked chat have laid out.
+  const frame = requestAnimationFrame(() => {
+    const row = expanded.value?.[0]?.parentElement;
+    const pane = row?.closest<HTMLElement>(".detail-pane");
+    const panel = row?.closest<HTMLElement>('[role="tabpanel"]');
+    if (!row || !pane || !panel) return;
+    // A short or still-loading last diff otherwise clamps scrollTop before its header.
+    const offset = row.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+    panel.style.minHeight = `${offset + pane.clientHeight}px`;
+    onCleanup(() => panel.style.removeProperty("min-height"));
+    if (target.direction) {
+      const focus = row.querySelector<HTMLButtonElement>(`[data-file-nav="${target.direction}"]:enabled`)
+        ?? row.querySelector<HTMLButtonElement>(".file-disclosure");
+      focus?.focus({ preventScroll: true });
+    }
+    pane.scrollTop += row.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+  });
+  onCleanup(() => cancelAnimationFrame(frame));
+}, { flush: "post" });
 watch(visibleGroups, async () => {
   const row = expanded.value?.[0]?.parentElement;
   const pane = row?.closest<HTMLElement>(".detail-pane");
@@ -148,7 +158,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
       const previous = reviews.completed.get(path);
       if (previous && (result.kind !== "patch" || previous.fingerprint !== result.fingerprint)) {
         reviews.markPrevious(path);
-        if (prefs.autoSummarise && result.kind === "patch") void reviews.review(path, result);
+        if (prefs.autoSummarise && !props.preparing && result.kind === "patch") void reviews.review(path, result);
       }
     }
   } catch (cause) {
@@ -177,8 +187,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
             @click="selected = selected === file.path ? undefined : file.path"
           >
             <ChevronRight class="disclosure-chevron" aria-hidden="true" />
-            <ReviewProgress v-if="state?.kind === 'running' || state?.kind === 'queued'" compact :queued="state.kind === 'queued'" />
-            <FileCode v-else class="file-icon" aria-hidden="true" />
+            <FileTypeIcon :path="file.path" />
             <span class="file-path">
               <code>{{ file.path }}</code>
               <small v-if="file.previousPath">Previously {{ file.previousPath }}</small>
@@ -186,9 +195,10 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
           </button>
           <CopyButton class="copy-file-path" :text="file.path" :label="`Copy file path: ${file.path}`" />
           <span class="ml-auto"></span>
+          <ReviewProgress v-if="state?.kind === 'running' || state?.kind === 'queued'" compact :queued="state.kind === 'queued'" />
           <Button v-if="discussionId" type="button" class="relative" variant="ghost" size="icon-xs"
             aria-controls="review-chat-panel" :aria-label="`Open review and conversation for ${file.path}`" title="Open review and conversation"
-            @click="openFileChat(file.path, discussionId, 'review')"><MessagesSquare aria-hidden="true" /></Button>
+            @click="openFileChat(file.path, discussionId)"><MessagesSquare aria-hidden="true" /></Button>
           <small v-if="excluded" class="muted">Excluded from review</small>
           <small v-else-if="state?.kind === 'error'" class="muted">Review failed</small>
           <small v-else-if="state?.kind === 'unavailable'" class="muted">Diff unavailable</small>
@@ -201,12 +211,12 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
           :aria-label="`Changes to ${file.path}`"
         >
           <ReportCard v-if="!excluded && (report || change?.kind === 'patch')" v-model:expanded="reviewExpanded" file
-            :report="report" :can-review="change?.kind === 'patch'"
+            :report="report" :can-review="change?.kind === 'patch' && !preparing"
             :error="state?.kind === 'error' ? state.message : undefined"
             :busy="state?.kind === 'queued' || state?.kind === 'running'"
             :waiting="state?.kind === 'queued'"
             :cancel-label="hostState ? 'Cancel PR review' : 'Cancel'"
-            @chat="id => openFileChat(file.path, id, 'diff')"
+            @chat="id => openFileChat(file.path, id)"
             @summarise="reviews.review(file.path, change)" @cancel="hostState ? $emit('cancelPr') : reviews.cancel(file.path)">
             <template #navigation>
               <nav v-if="neighbours?.previous || neighbours?.next" aria-label="File review navigation"

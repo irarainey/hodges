@@ -121,7 +121,7 @@ export function usePullWorkspace() {
     }
     const request = new AbortController();
     cancelAuto = () => reviews.cancel(number, request);
-    void reviews.review(number, request, !refreshOverview);
+    void reviews.review(number, request, false);
   }
 
   async function load(pr: PullSummary, intent: "open" | "refresh") {
@@ -272,6 +272,7 @@ export function usePullWorkspace() {
       account,
       () => preferences.reviewModel,
       () => preferences.reviewLength,
+      () => preferences.reviewGuidance,
     ],
     ([url, identity, model, length], [oldUrl, oldIdentity], onCleanup) => {
       if (url !== oldUrl || identity !== oldIdentity) close();

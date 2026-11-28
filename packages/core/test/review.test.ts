@@ -1,7 +1,8 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { reviewBudget } from "../src/contracts";
 import { CopilotService } from "../src/copilot";
-import { reviewPrompt } from "../src/prompts";
+import { chatPrompt, reviewPrompt } from "../src/prompts";
 import {
   parseFileReport,
   parsePullReport,
@@ -69,6 +70,21 @@ function setup() {
 }
 
 describe("drafting and review authority", () => {
+  it("uses the same pair-programmer guidance for file, commit and PR reviews and follow-up chat", () => {
+    const guidance = readFileSync(
+      new URL("../src/prompts/pair-programmer.md", import.meta.url),
+      "utf8",
+    )
+      .replaceAll("\r\n", "\n")
+      .trim();
+    for (const scope of ["file", "commit", "whole PR"] as const) {
+      expect(
+        reviewPrompt(scope, reviewBudget(scope, "medium")).instruction,
+      ).toContain(guidance);
+    }
+    expect(chatPrompt.instruction).toContain(guidance);
+  });
+
   it("shows the highest completed rating without treating missing or unrated reviews as OK", () => {
     expect(highestReviewLevel([undefined])).toBeUndefined();
     expect(highestReviewLevel(["unrated", undefined])).toBe("unrated");
@@ -247,9 +263,9 @@ describe("drafting and review authority", () => {
   });
 
   it.each([
-    ["short", 80, 130, 160],
-    ["medium", 140, 200, 250],
-    ["long", 200, 300, 380],
+    ["short", 96, 156, 192],
+    ["medium", 168, 240, 300],
+    ["long", 240, 360, 456],
   ] as const)(
     "requires two paragraphs within the combined %s budget at every scope",
     (length, fileMax, commitMax, prMax) => {
@@ -284,6 +300,10 @@ describe("drafting and review authority", () => {
           { summary: "First.\n\nSecond.\n\nThird." },
           { summary: "# Heading\n\nSecond." },
           { summary: "First.\n\n- Bullet" },
+          {
+            summary:
+              "The label changes.\n\nHere is the implementation: `print(1)`.",
+          },
           { summary: "What changed: a label.\n\nThe handler is unchanged." },
           {
             summary:
@@ -291,6 +311,12 @@ describe("drafting and review authority", () => {
           },
           { rationale: "A separate rating explanation." },
           { extra: "Additional findings" },
+          {
+            scores: {
+              ...report.scores,
+              security: { score: 1, reason: "const label = 1;" },
+            },
+          },
           {
             scores: {
               ...report.scores,
@@ -501,6 +527,12 @@ describe("drafting and review authority", () => {
     };
     const read = (data: unknown) =>
       parseFileReport(JSON.stringify(data), budget, patch, profile);
+    expect(() =>
+      read({
+        ...report,
+        findings: [{ ...report.findings[0], comment: "Run: echo example" }],
+      }),
+    ).toThrow(ReviewFormatError);
     expect(read(report)).toMatchObject({
       level: "dangerous",
       findings: [{ area: "exposure", startLine: 1 }],

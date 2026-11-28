@@ -35,6 +35,7 @@ function fixture(
   chars: number,
   file: AnalysisEngine["summariseFile"] = async () => fileReport,
   beforeRead?: (url: URL) => Promise<void>,
+  checkDescription?: AnalysisEngine["checkDescription"],
 ) {
   const sessions = new Sessions();
   const cookie = sessions.create({ mode: "github", token: "fixture" });
@@ -42,6 +43,7 @@ function fixture(
   if (!session) throw new Error("Expected fixture session");
   session.setGrant({ url: repo, auth: "github" });
   let version = 0;
+  let fileCount = count;
   let changedFile = 0;
   let description = "";
   const reads: string[] = [];
@@ -53,15 +55,15 @@ function fixture(
     if (url.pathname.endsWith("/files")) {
       const offset = 100 * (Number(url.searchParams.get("page") ?? 1) - 1);
       return Response.json(
-        Array.from({ length: Math.min(count - offset, 100) }, (_, i) => ({
+        Array.from({ length: Math.min(fileCount - offset, 100) }, (_, i) => ({
           filename: `f${i + offset}.ts`,
-          status: "modified",
+          status: i + offset >= count ? "added" : "modified",
           patch: `+${(version && i + offset === changedFile ? "b" : "a").repeat(chars - 1)}`,
         })),
-        offset + 100 < count
+        offset + 100 < fileCount
           ? {
               headers: {
-                link: `<fixture>; rel="next", <https://example.invalid/?page=${Math.ceil(count / 100)}>; rel="last"`,
+                link: `<fixture>; rel="next", <https://example.invalid/?page=${Math.ceil(fileCount / 100)}>; rel="last"`,
               },
             }
           : undefined,
@@ -73,8 +75,8 @@ function fixture(
         number: 1,
         title: "Fixture",
         body: description,
-        head: { sha: `tip${version}` },
-        base: { sha: "base", ref: "main" },
+        head: { sha: (version + 1).toString(16).padStart(40, "0") },
+        base: { sha: "f".repeat(40), ref: "main" },
       });
     throw Error("Unexpected fixture read");
   });
@@ -88,14 +90,29 @@ function fixture(
       testConnection: vi.fn(),
       summariseFile,
       summarisePull,
+      checkDescription,
     },
     { byokUrls: [] },
     sessions,
   );
+  let workspaceCookie = "";
   const client = new HttpApiClient(async (path, init) => {
     const headers = new Headers(init?.headers);
-    headers.set("Cookie", `session=${cookie}`);
-    return app.request(String(path), { ...init, headers });
+    headers.set(
+      "Cookie",
+      [`session=${cookie}`, workspaceCookie].filter(Boolean).join("; "),
+    );
+    const result = await app.request(String(path), { ...init, headers });
+    if (path === "/api/preferences") {
+      const workspace = result.headers
+        .getSetCookie()
+        .find(
+          (value) =>
+            value.startsWith("workspace=") && value.includes("Path=/api;"),
+        );
+      if (workspace) workspaceCookie = workspace.split(";")[0];
+    }
+    return result;
   });
   return {
     app,
@@ -107,8 +124,9 @@ function fixture(
     },
     summarisePull,
     summariseFile,
-    push: (index = 0) => {
+    push: (index = 0, added = 0) => {
       changedFile = index;
+      fileCount += added;
       version++;
     },
   };
@@ -121,6 +139,93 @@ function gate() {
   });
   return { promise, resolve };
 }
+
+it("publishes the finished overview before checking its description and restores the verdict with the same text", async () => {
+  const release = gate();
+  const check = vi.fn<NonNullable<AnalysisEngine["checkDescription"]>>(
+    async () => {
+      await release.promise;
+      return "Incorrect";
+    },
+  );
+  const f = fixture(1, 80, undefined, undefined, check);
+  const guidance = "Explain implications for existing installations.";
+  await f.client.getPreferences();
+  await f.client.updatePreferences({ changes: { reviewGuidance: guidance } });
+  const prefix = `Interrupted jobs now always finish. ${"Deployment notes. ".repeat(200)}`;
+  f.describe(`${prefix}No known exceptions.`);
+  const details = await f.client.getPullDetails(repo, 1);
+  const events: ReviewProgress[] = [];
+  const result = f.client.summarisePull(
+    repo,
+    1,
+    signal(),
+    undefined,
+    undefined,
+    undefined,
+    {},
+    (e) => events.push(e),
+  );
+  try {
+    await vi.waitFor(() =>
+      expect(events.at(-1)).toMatchObject({
+        kind: "checking-description",
+        key: details.descriptionKey,
+        report,
+      }),
+    );
+    expect(check).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      expect.objectContaining({
+        title: "Fixture",
+        description: expect.stringContaining(
+          "Interrupted jobs now always finish.",
+        ),
+        changes: [expect.objectContaining({ path: "f0.ts" })],
+      }),
+      report.summary,
+      expect.any(AbortSignal),
+      undefined,
+      guidance,
+    );
+    expect(f.summarisePull.mock.lastCall?.at(-1)).toBe(guidance);
+    expect(f.summariseFile.mock.lastCall?.at(-1)).toBe(guidance);
+    expect(
+      (await f.client.getPullDetails(repo, 1)).cached?.pull?.descriptionCheck,
+    ).toBeUndefined();
+  } finally {
+    release.resolve();
+  }
+  const descriptionCheck = {
+    key: details.descriptionKey,
+    verdict: "Incorrect",
+  };
+  await expect(result).resolves.toMatchObject({ ...report, descriptionCheck });
+  expect(
+    (await f.client.getPullDetails(repo, 1)).cached?.pull?.descriptionCheck,
+  ).toEqual(descriptionCheck);
+  f.describe(`${prefix}Interrupted jobs can now be left unfinished.`);
+  const edited = await f.client.getPullDetails(repo, 1);
+  expect(edited.descriptionKey).not.toBe(details.descriptionKey);
+  expect(edited.cached?.pull?.previous).toBe(true);
+});
+
+it.each(["description", "head"])(
+  "does not save a verdict when the %s changes during the check",
+  async (change) => {
+    const f = fixture(1, 80, undefined, undefined, async () => {
+      if (change === "description") f.describe("Edited during the check.");
+      else f.push();
+      return "Good description";
+    });
+    await expect(f.client.summarisePull(repo, 1, signal())).rejects.toThrow(
+      "PR changed",
+    );
+    expect(
+      (await f.client.getPullDetails(repo, 1)).cached?.pull?.descriptionCheck,
+    ).toBeUndefined();
+  },
+);
 
 it("sends smaller, decodable repository JSON over HTTP without delaying the first review event", async () => {
   const fetchHttp = globalThis.fetch;
@@ -346,6 +451,52 @@ it("opens and reviews one snapshot, streams progress before completion, and veri
   expect(f.summariseFile).toHaveBeenCalledTimes(21);
   expect(f.summarisePull).toHaveBeenCalledTimes(2);
 });
+
+it.each([false, true])(
+  "reuses unchanged files across a push (previous overview failed: %s)",
+  async (failed) => {
+    const f = fixture(3, 80);
+    if (failed) {
+      f.summarisePull.mockRejectedValueOnce(new Error("Overview interrupted"));
+      await expect(f.client.summarisePull(repo, 1, signal())).rejects.toThrow();
+    } else {
+      await f.client.summarisePull(repo, 1, signal());
+    }
+    expect(f.summariseFile).toHaveBeenCalledTimes(3);
+    f.summariseFile.mockClear();
+    f.push(1, 1);
+    // The queue can start a review without opening details or knowing the old head.
+    const events: ReviewProgress[] = [];
+    const result = await f.client.summarisePull(
+      repo,
+      1,
+      signal(),
+      undefined,
+      undefined,
+      undefined,
+      { fresh: true },
+      (event) => events.push(event),
+    );
+    expect(
+      f.summariseFile.mock.calls.map(([, file]) => file.path).sort(),
+    ).toEqual(["f1.ts", "f3.ts"]);
+    expect(
+      events.flatMap((e) => (e.kind === "file-start" ? [e.path] : [])).sort(),
+    ).toEqual(["f1.ts", "f3.ts"]);
+    expect(
+      events
+        .flatMap((e) =>
+          e.kind === "file-done" && e.reused ? [e.file.path] : [],
+        )
+        .sort(),
+    ).toEqual(["f0.ts", "f2.ts"]);
+    expect(result.coverage).toMatchObject({
+      listed: 4,
+      reviewed: 4,
+      reusedFiles: 2,
+    });
+  },
+);
 
 it("runs queue reviews with bounded parallelism and regenerates only the final synthesis on a warm large PR", async () => {
   let active = 0,

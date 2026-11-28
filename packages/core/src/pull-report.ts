@@ -11,6 +11,7 @@ import {
   readFinding,
 } from "./file-findings";
 import type { PullDetails } from "./pull-details";
+import { isReviewProse } from "./review-prose";
 import {
   type FileReviewProfile,
   isRiskScores,
@@ -94,6 +95,7 @@ function narrative(value: unknown, budget: ReviewBudget) {
   const { max, chars } = budget.summary;
   const text =
     typeof value === "string" ? value.trim().replaceAll("\r\n", "\n") : "";
+  requireProse(text);
   if (
     !isReviewNarrative(text) ||
     text.length > chars ||
@@ -103,6 +105,13 @@ function narrative(value: unknown, budget: ReviewBudget) {
       `Return summary as two plain paragraphs separated by a blank line (\\n\\n in JSON), with at most ${max} words (${chars} characters) in total. Don't use headings or lists.`,
     );
   return text;
+}
+
+function requireProse(text: string) {
+  if (!isReviewProse(text))
+    throw new ReviewFormatError(
+      "Explain the change in prose, not code, patches or commands.",
+    );
 }
 
 function summaryFields(
@@ -130,6 +139,7 @@ function summaryFields(
       `Use every area in the ${profile} template and its specified score format. Reasons must be one line of at most ${budget.reasonChars} characters. Use 0 for no added risk and null for insufficient evidence.`,
     );
   }
+  for (const { reason } of Object.values(scores)) requireProse(reason);
   return {
     summary: narrative(data.summary, budget),
     scores,
@@ -166,6 +176,7 @@ export function parseFileReport(
       throw new ReviewFormatError(
         `Each finding needs area, kind, line (e.g. "+15" or "-18:19") and a comment of at most ${budget.reasonChars} characters. Use [] for no serious issues.`,
       );
+    requireProse(finding.comment);
     if (!findingLines(changed, finding).length)
       throw new ReviewFormatError(
         "Use the hunk header to locate changed lines on the added or removed side of one hunk. Omit the finding rather than guessing its location.",

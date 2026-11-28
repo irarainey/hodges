@@ -51,8 +51,13 @@ function fixture() {
       return Response.json([]);
     });
   onTestFinished(() => provider.mockRestore());
-  function browser(connected: boolean) {
-    const cookie = `session=${sessions.create(credentials, undefined, connected ? [grant] : [])}`;
+  function browser(connected: boolean, workspaceCookie?: string) {
+    const cookie = [
+      `session=${sessions.create(credentials, undefined, connected ? [grant] : [])}`,
+      workspaceCookie,
+    ]
+      .filter(Boolean)
+      .join("; ");
     const client = new HttpApiClient(async (path, init) => {
       const headers = new Headers(init?.headers);
       headers.set("Cookie", cookie);
@@ -98,14 +103,20 @@ it("rejects unauthorized and malformed chat requests before reading the provider
 });
 
 it("delivers chat text before completion and saves only a finished turn", async () => {
-  const { browser, answer } = fixture();
-  const { client } = browser(true);
+  const { app, browser, answer } = fixture();
+  const workspace = await app.request("/api/preferences");
+  const { client } = browser(
+    true,
+    workspace.headers.get("set-cookie")?.split(";")[0],
+  );
   const { chatId: id } = await client.summarisePull(
     github,
     7,
     new AbortController().signal,
   );
   expect.assert(id);
+  const guidance = "Explain effects on existing users.";
+  await client.updatePreferences({ changes: { reviewGuidance: guidance } });
   const read = () => client.reviewChat(github, 7, { action: "read", id });
   const ask = {
     action: "ask",
@@ -129,6 +140,7 @@ it("delivers chat text before completion and saves only a finished turn", async 
   const pending = client.reviewChat(github, 7, ask, onText);
   try {
     await vi.waitFor(() => expect(onText).toHaveBeenCalledWith("Only its "));
+    expect(answer.mock.lastCall?.at(-1)).toBe(guidance);
     expect((await read()).thread?.turns).toEqual([]);
   } finally {
     release();

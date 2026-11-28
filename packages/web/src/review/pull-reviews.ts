@@ -12,6 +12,7 @@ import { queueSummary } from "../api/summary-queue";
 export interface ReviewCount {
   checked: number;
   total: number;
+  reused?: number;
 }
 
 export interface PullReviewState {
@@ -21,10 +22,23 @@ export interface PullReviewState {
   report?: PullReport;
   revision?: string;
   outdatedHead?: string;
-  phase?: "files" | "queued" | "running";
+  phase?: "files" | "queued" | "running" | "description";
+  checkingDescriptionKey?: string;
   files?: Map<string, ReviewProgress>;
   fileCount?: ReviewCount;
   error?: string;
+}
+
+export function currentDescriptionStatus(
+  state: PullReviewState | undefined,
+  key: string | undefined,
+) {
+  if (!key || !state?.report || state.report.previous || state.outdatedHead)
+    return;
+  if (state.phase === "description" && state.checkingDescriptionKey === key)
+    return "Checking";
+  const check = state.report.descriptionCheck;
+  if (check?.key === key) return check.verdict ?? "Unavailable";
 }
 
 // The queue and detail pane share requests for this repository and review profile.
@@ -62,9 +76,15 @@ export function createPullReviews(
   async function review(
     number: number,
     request = new AbortController(),
-    fresh = true,
+    forceFresh?: boolean,
   ) {
     if (jobs.has(number)) return;
+    const previous = states.get(number);
+    const fresh =
+      forceFresh ??
+      (!previous?.outdatedHead &&
+        !previous?.error &&
+        (!previous?.partial || !!previous.report));
     jobs.set(number, request);
     const files = shallowReactive(new Map<string, ReviewProgress>());
     update(number, {
@@ -95,6 +115,15 @@ export function createPullReviews(
               update(number, { fileCount: { checked: 0, total: event.total } });
             } else if (event.kind === "synthesis") {
               update(number, { phase: "running", fileCount: undefined });
+            } else if (event.kind === "checking-description") {
+              update(number, {
+                phase: "description",
+                checkingDescriptionKey: event.key,
+                revision: event.revision,
+                report: event.report,
+                level: event.report.level,
+                outdatedHead: undefined,
+              });
             } else {
               const path =
                 event.kind === "file-done" ? event.file.path : event.path;
@@ -104,7 +133,12 @@ export function createPullReviews(
                 const count = states.get(number)?.fileCount;
                 if (count)
                   update(number, {
-                    fileCount: { ...count, checked: count.checked + 1 },
+                    fileCount: {
+                      ...count,
+                      checked: count.checked + 1,
+                      ...(event.kind === "file-done" &&
+                        event.reused && { reused: (count.reused ?? 0) + 1 }),
+                    },
                   });
               }
             }

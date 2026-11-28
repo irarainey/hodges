@@ -49,9 +49,13 @@ The queue isn't filtered by assigned reviewer or sorted by risk. Each card shows
 
 **Before opening your first PR:** Automatic reviews are on by default. When a review is needed, opening a PR sends file changes (including document text), file paths, and the PR title and description to your model provider. File reviews can also send the full post-change text of the same file, including unchanged lines. The optional head-commit review also sends that commit's message and changes. To browse without sending that material, turn off **Automatically review PRs and files** in **Preferences → General** first. In manual mode, **Review file** sends evidence only for the selected file; **Review PR** reviews the PR as a whole.
 
+Hodges reviews changes like a pair programmer: it explains what changes, how the pieces fit together, and why that matters. For example, instead of just calling a number “magic”, it explains what that number controls and why its meaning is hard to see. A design choice can be worth explaining without being a defect. Chat uses the same approach for follow-up questions.
+
 Hodges scores the diff, not the whole file. For edits and renames, it uses the resulting file at the reviewed revision to understand the changed lines when that text is available and fits the context budget. Otherwise the file review is labelled diff-only. On private GitHub repositories this additional context needs **Contents: Read-only**. Deletions are assessed for what was lost, not defects in code that no longer runs. Hodges does not search the repository for callers.
 
 Open a PR to see its overall review above the description in **Overview**, inspect diffs in **Files** or see its **Commits**. Overview explains what the PR is for, how the touched parts of the application work together, and what any unresolved Risky or Dangerous findings mean in practice. It compares the title and description with the file reviews and current net changes. It can also send your model provider full text or excerpts from the same post-change files used for file review; it does not fetch unrelated files. On large PRs it uses a bounded selection and reports omissions. Files shows the highest file rating; Commits shows only the latest completed review of the current head. A PR review starts with the changed text files, even if you stay on Overview. File ratings appear as they're ready.
+
+After the overview is ready, Hodges checks the PR title and description against the overview and reviewed file summaries. A badge beside **Description** shows **Clear**, **Good**, **Misleading**, or **Incorrect**. This check does not change the risk rating.
 
 By default, Hodges reviews the changed files first, produces the overall PR report, then reviews only the head commit against its first parent. To skip that follow-up, turn off **Preferences → General → Review the head commit after a PR review**. You can still expand the current head and select **Review commit**. Expand a commit's **Review history** to read its past assessments. They are for audit only: they do not contribute findings, scores or status to a current review. On private GitHub repositories, commit reviews require **Contents: Read-only**.
 
@@ -97,7 +101,7 @@ Use the arrows in a file review’s toolbar to move to the previous or next revi
 
 Hodges saves each completed PR review with its head commit. When you reopen the PR, Hodges checks the provider’s current head. If it matches, the saved review stays in place and you can re-run it manually. If it differs, Hodges reviews new or changed files and rebuilds the overview from all current file reviews. Unchanged files keep their reviews and chats when the evidence and review settings still match. Turn off **Preferences → General → Re-review when the PR head changes** to keep the saved report with an **out of date** note until you run the review manually. Turning off automatic reviews also prevents this re-review. Refreshing the queue alone does not start reviews.
 
-Starting a PR review clears the displayed ratings while Hodges checks the current files. An explicit rerun on the same head starts the file assessments afresh. The commit audit history is kept, and the commit tab rating stays empty until a new head review succeeds. Line notes appear only on a matching diff. Hodges still checks repository access and lists only files and commits in the open PR. In-progress jobs do not resume.
+When the head changes, saved file ratings stay visible as previous reviews until Hodges checks their evidence. The overview says how many file reviews were reused and how many files were reviewed this time. Finished file reviews can be reused even if the previous overview never finished. An explicit rerun of a completed review on the same head starts the file assessments afresh. The commit audit history is kept, and the commit tab rating stays empty until a new head review succeeds. Line notes appear only on a matching diff. Hodges still checks repository access and lists only files and commits in the open PR. In-progress jobs do not resume.
 
 **Follow-up questions.** Open chat on a PR, file, or commit review to ask questions such as “Why was this rated risky?” or “What would a user notice?” Replies appear as the model writes them. Hodges answers in plain language using that review, the changes it assessed, and available file context. It distinguishes possible effects from facts it can verify. It does not scan the rest of the repository, edit code, post comments, or change ratings.
 
@@ -117,11 +121,11 @@ In **Preferences → General**, choose the theme, automatic reviews, review leng
 
 | Review length    | File review     | Small commit review | Small PR overview |
 | ---------------- | --------------- | ------------------- | ----------------- |
-| Short            | Up to 80 words  | Up to 130 words     | Up to 160 words   |
-| Medium (default) | Up to 140 words | Up to 200 words     | Up to 250 words   |
-| Long             | Up to 200 words | Up to 300 words     | Up to 380 words   |
+| Short            | Up to 96 words  | Up to 156 words     | Up to 192 words   |
+| Medium (default) | Up to 168 words | Up to 240 words     | Up to 300 words   |
+| Long             | Up to 240 words | Up to 360 words     | Up to 456 words   |
 
-These limits cover both paragraphs together. For both PR and commit overviews, the limit grows by half at 8 reviewed files or 150 visible changed lines, and doubles at 25 files or 600 lines. On Medium, that gives a PR overview up to 250, 375 or 500 words. A commit's budget depends on its own changes, not the size of the surrounding PR. The size is measured before file details are condensed; unavailable diffs don't count. These are ceilings, not targets: a mechanical rename can still be brief. Scorecards and line notes are separate. API-key reviews set an output-token limit on the provider request. Both sign-in modes validate the response and allow one format correction. Invalid responses are not saved as file reviews.
+These limits cover both paragraphs together. For both PR and commit overviews, the limit grows by half at 8 reviewed files or 150 visible changed lines, and doubles at 25 files or 600 lines. On Medium, that gives a PR overview up to 300, 450 or 600 words. A commit's budget depends on its own changes, not the size of the surrounding PR. The size is measured before file details are condensed; unavailable diffs don't count. These are ceilings, not targets: a mechanical rename can still be brief. Scorecards and line notes are separate. API-key reviews set an output-token limit on the provider request. Both sign-in modes validate the response and allow one format correction. Invalid responses are not saved as file reviews.
 
 - **Change the review model:** Select **Review model** in the status bar to open **Preferences → Model**. The choice applies across repositories. With automatic reviews on, Hodges reviews the open PR if it has no matching review. Quitting with the dialog open also retains a valid model choice.
 - **Test the connection:** Under **Preferences → Account connection**, **Test connection** sends a sample diff, not your PR. It uses the connection's default model, not the review override, and may use your Copilot allowance or incur API charges.
@@ -169,6 +173,10 @@ bun run build
 ```
 
 ### Review prompts
+
+The [pair-programmer guidance](packages/core/src/prompts/pair-programmer.md) applies to file reviews, PR and commit overviews, and [review chat](packages/core/src/prompts/review-chat.md).
+
+In **Preferences → General → Additional user guidance**, you can ask Hodges to focus on something specific, such as compatibility, or explain a concept in simpler terms. The saved text (up to 2,000 characters) is sent to your model at the end of each file review, overview, description check, and chat request. Do not include secrets. This guidance cannot grant tools or replace Hodges' review rules. Reviews and chat explain changes rather than writing or running code. Changing the guidance does not rewrite existing reviews or conversations.
 
 Start with the [PR prompt](packages/core/src/prompts/pull-request.md) or [file prompt](packages/core/src/prompts/file-review.md). Both use the [shared instructions](packages/core/src/prompts/review.md) and the relevant rubric: [code](packages/core/src/prompts/risk-rubric.md), [document](packages/core/src/prompts/document-rubric.md), [configuration](packages/core/src/prompts/configuration-rubric.md) or [mixed changes](packages/core/src/prompts/mixed-rubric.md). The [scoring rule](packages/core/src/risk.ts), not the model, applies the weights and converts area scores to a rating. Reviews receive host-supplied evidence with the first request and have no tools. Only the [connection test](packages/core/src/prompts/connection-test.md) calls `get_pr_diff`, on a fixed sample. Restart the hosted server or rebuild the desktop app after editing prompts.
 

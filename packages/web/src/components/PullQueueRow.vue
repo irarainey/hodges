@@ -5,9 +5,10 @@ import { queueRiskQualifier } from "@workspace/core/risk";
 import { computed } from "vue";
 import { Button } from "@/components/ui/button";
 import type { PullReviewState } from "../review/pull-reviews";
+import RepositoryLink from "./RepositoryLink.vue";
 import RiskPill from "./RiskPill.vue";
 
-const props = defineProps<{ pr: PullSummary; selected: boolean; state?: PullReviewState; reviewingItems: boolean; remainingCommits?: number; change?: string; refreshing: boolean; refreshDisabled: boolean }>();
+const props = defineProps<{ repository: string; pr: PullSummary; selected: boolean; state?: PullReviewState; reviewingItems: boolean; remainingCommits?: number; change?: string; refreshing: boolean; refreshDisabled: boolean }>();
 const emit = defineEmits<{ open: []; refresh: []; review: []; cancel: [] }>();
 const level = computed(() => props.state?.run ? props.state.level : props.state?.level ?? props.pr.reviewLevel);
 const qualifier = computed(() => props.state?.outdatedHead ? "Review out of date: the PR head changed" : props.state?.report?.previous ? "Previous review" : props.state?.report ? queueRiskQualifier(props.state.report) : props.pr.reviewQualifier);
@@ -22,12 +23,11 @@ const branchLabel = computed(() => {
 
 <template>
   <li class="queue-item" :class="{ 'is-selected': selected }">
-    <button type="button" class="pull-row" :aria-pressed="selected" :aria-describedby="`queue-status-${pr.number}`"
-      :title="change ? `${change}. ${branchLabel}` : branchLabel" @click="emit('open')">
+    <div class="pull-row" :title="change ? `${change}. ${branchLabel}` : branchLabel">
       <GitPullRequest aria-hidden="true" />
       <span class="min-w-0">
-        <strong>{{ pr.title }}</strong>
-        <small>#{{ pr.number }} · {{ pr.author }}</small>
+        <button type="button" class="pull-select block text-left" :aria-pressed="selected" :aria-describedby="`queue-status-${pr.number}`" @click="emit('open')"><strong>{{ pr.title }}</strong></button>
+        <small><RepositoryLink class="relative" :repository="repository" :reference="pr.number" /> · {{ pr.author }}</small>
         <small class="queue-branches">
           <span class="sr-only">{{ branchLabel }}</span>
           <span class="queue-target" aria-hidden="true"><GitMerge /><code class="truncate">{{ pr.target }}</code></span>
@@ -35,7 +35,7 @@ const branchLabel = computed(() => {
           <span class="queue-count" aria-hidden="true"><ArrowDown />{{ pr.comparison?.behind ?? "—" }}</span>
         </small>
       </span>
-    </button>
+    </div>
     <div class="queue-footer">
       <div class="queue-actions">
         <Button type="button" size="icon-xs" variant="outline" :aria-label="`Refresh PR #${pr.number}`"

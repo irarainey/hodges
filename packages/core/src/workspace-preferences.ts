@@ -19,10 +19,12 @@ export const modelProviders = [
   "azure",
 ] as const;
 type ModelProvider = (typeof modelProviders)[number];
+export const maxReviewGuidanceChars = 2000;
 export interface WorkspacePreferences {
   repositories: string[];
   models: Partial<Record<ModelProvider, string>>;
   reviewLength: ReviewLength;
+  reviewGuidance: string;
   concurrentReviews: number;
   autoSummarise: boolean;
   autoReviewNewHead: boolean;
@@ -43,6 +45,7 @@ export function defaultPreferences(): WorkspacePreferences {
     repositories: [],
     models: {},
     reviewLength: defaultReviewLength,
+    reviewGuidance: "",
     concurrentReviews: defaultReviewConcurrency,
     autoSummarise: true,
     autoReviewNewHead: true,
@@ -73,6 +76,7 @@ function apply(
     !record(input, [
       "models",
       "reviewLength",
+      "reviewGuidance",
       "concurrentReviews",
       "autoSummarise",
       "autoReviewNewHead",
@@ -84,7 +88,10 @@ function apply(
   if (
     importing &&
     !Object.keys(current).every(
-      (key) => key === "autoReviewNewHead" || Object.hasOwn(input, key),
+      (key) =>
+        key === "autoReviewNewHead" ||
+        key === "reviewGuidance" ||
+        Object.hasOwn(input, key),
     )
   )
     return invalid();
@@ -121,6 +128,16 @@ function apply(
   }
   if ("reviewLength" in input)
     next.reviewLength = validateReviewLength(input.reviewLength);
+  if ("reviewGuidance" in input) {
+    if (
+      typeof input.reviewGuidance !== "string" ||
+      input.reviewGuidance.length > maxReviewGuidanceChars
+    )
+      throw new RepositoryError(
+        `Additional user guidance must be text of at most ${maxReviewGuidanceChars} characters.`,
+      );
+    next.reviewGuidance = input.reviewGuidance.trim();
+  }
   if ("concurrentReviews" in input) {
     next.concurrentReviews = validatedConcurrency(input.concurrentReviews);
   }

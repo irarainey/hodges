@@ -1,6 +1,67 @@
-import { isPullRequestUrl } from "@workspace/core/repositories";
+import {
+  commitUrl,
+  isRepositoryPageUrl,
+  pullRequestUrl,
+} from "@workspace/core/repositories";
 import MarkdownIt, { type Token } from "markdown-it";
-import { defineComponent, h, type VNodeChild } from "vue";
+import {
+  type ComputedRef,
+  defineComponent,
+  h,
+  type InjectionKey,
+  inject,
+  type VNodeChild,
+} from "vue";
+
+interface References {
+  repository: string;
+  pulls: ReadonlySet<number>;
+  commits: ReadonlySet<string>;
+}
+export const reviewReferences: InjectionKey<ComputedRef<References>> =
+  Symbol("review references");
+
+function linkedText(text: string, refs?: References): VNodeChild {
+  if (!refs) return text;
+  const parts: VNodeChild[] = [];
+  let end = 0;
+  for (const match of text.matchAll(
+    /(?<![\w/#-])(?:(?:(PR|pull request)\s+)?#([1-9]\d*)\b|([a-f0-9]{7,40})\b)/gi,
+  )) {
+    const [label, explicitPull, digits, hash] = match;
+    let href: string | undefined;
+    if (digits) {
+      const number = Number(digits);
+      if (
+        Number.isSafeInteger(number) &&
+        (explicitPull || refs.pulls.has(number))
+      )
+        href = pullRequestUrl(refs.repository, number);
+    } else {
+      const matches =
+        hash.length === 40
+          ? [hash]
+          : [...refs.commits].filter((id) => id.startsWith(hash.toLowerCase()));
+      if (matches.length === 1) href = commitUrl(refs.repository, matches[0]);
+    }
+    if (!href) continue;
+    parts.push(
+      text.slice(end, match.index),
+      h(
+        "a",
+        {
+          href,
+          target: "_blank",
+          rel: "noopener noreferrer",
+          class: "text-primary underline",
+        },
+        label,
+      ),
+    );
+    end = match.index + label.length;
+  }
+  return parts.length ? [...parts, text.slice(end)] : text;
+}
 
 const markdown = new MarkdownIt({ html: false, breaks: true });
 const containers = new Set([
@@ -39,21 +100,25 @@ function nodes(
   tokens: Token[],
   desktop: boolean,
   reflow: boolean,
+  refs?: References,
 ): VNodeChild[] {
   const root: VNodeChild[] = [];
   const stack = [root];
+  let inLink = false;
   for (const token of tokens) {
     if (token.hidden) continue;
     const parent = stack[stack.length - 1];
     if (token.nesting === -1) {
+      if (token.tag === "a") inLink = false;
       stack.pop();
     } else if (token.nesting === 1) {
+      if (token.tag === "a") inLink = true;
       const children: VNodeChild[] = [];
       const href = String(token.attrGet("href") ?? "");
       if (
         token.tag === "a" &&
         /^https?:\/\//i.test(href) &&
-        (!desktop || isPullRequestUrl(href))
+        (!desktop || isRepositoryPageUrl(href))
       ) {
         parent.push(
           h(
@@ -73,12 +138,18 @@ function nodes(
       }
       stack.push(children);
     } else if (token.type === "inline") {
-      for (const child of nodes(token.children ?? [], desktop, reflow))
+      for (const child of nodes(token.children ?? [], desktop, reflow, refs))
         parent.push(child);
     } else if (token.type === "fence" || token.type === "code_block") {
       parent.push(h("pre", [h("code", token.content)]));
     } else if (token.type === "code_inline") {
-      parent.push(h("code", token.content));
+      parent.push(
+        h("code", [
+          !inLink && /^(?:#[1-9]\d*|[a-f0-9]{7,40})$/i.test(token.content)
+            ? linkedText(token.content, refs)
+            : token.content,
+        ]),
+      );
     } else if (token.type === "softbreak") {
       parent.push(reflow ? " " : h("br"));
     } else if (token.type === "hardbreak") {
@@ -86,7 +157,11 @@ function nodes(
     } else if (token.type === "hr") {
       parent.push(h("hr"));
     } else {
-      parent.push(token.content);
+      parent.push(
+        token.type === "text" && !inLink
+          ? linkedText(token.content, refs)
+          : token.content,
+      );
     }
   }
   return root;
@@ -94,17 +169,30 @@ function nodes(
 
 export default defineComponent({
   name: "MarkdownText",
-  props: { text: { type: String, required: true }, reflow: Boolean },
+  props: {
+    text: { type: String, required: true },
+    reflow: Boolean,
+    plain: Boolean,
+  },
   setup(props) {
+    const refs = inject(reviewReferences, undefined);
     return () => {
+      if (props.plain) return h("p", [linkedText(props.text, refs?.value)]);
       const tokens = markdown.parse(props.text, {});
       return props.reflow || tokens.some(isFormatted)
         ? h(
             "div",
             { class: "markdown-text markdown" },
-            nodes(tokens, Boolean(globalThis.window?.desktopApi), props.reflow),
+            nodes(
+              tokens,
+              Boolean(globalThis.window?.desktopApi),
+              props.reflow,
+              refs?.value,
+            ),
           )
-        : h("p", { class: "markdown-text" }, props.text);
+        : h("p", { class: "markdown-text" }, [
+            linkedText(props.text, refs?.value),
+          ]);
     };
   },
 });

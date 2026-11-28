@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useApiClient } from "../api/injection";
 import ConversationList from "./ConversationList.vue";
 import MarkdownText from "./MarkdownText";
+import RepositoryLink from "./RepositoryLink.vue";
 
 const props = defineProps<{ repository: string; pullNumber: number; target: { id?: string }; currentIds?: ReadonlySet<string>; noteDiscussion?: (id: string) => void }>();
 const emit = defineEmits<{ close: [] }>();
@@ -17,6 +18,7 @@ const id = ref<string>();
 const threads = shallowRef<ReviewChatSummary[]>([]);
 const currentThreads = computed(() => threads.value.filter(item => props.currentIds?.has(item.id)));
 const earlierThreads = computed(() => threads.value.filter(item => !props.currentIds?.has(item.id)));
+const outdatedOpen = ref(false);
 const thread = shallowRef<ReviewChatResult["thread"]>();
 const currentThread = computed(() => !!thread.value && props.currentIds?.has(thread.value.id));
 const sending = ref("");
@@ -125,7 +127,18 @@ function open(reviewId?: string) {
   question.value = "";
   return load();
 }
-watch(() => props.target, target => open(target.id), { immediate: true });
+async function backToList() {
+  const previous = id.value;
+  if (previous && props.currentIds && !props.currentIds.has(previous)) outdatedOpen.value = true;
+  await open();
+  await nextTick();
+  if (previous && !id.value)
+    transcript.value?.querySelector<HTMLButtonElement>(`[data-chat-id="${CSS.escape(previous)}"]`)?.focus();
+}
+watch(() => props.target, target => {
+  outdatedOpen.value = false;
+  return open(target.id);
+}, { immediate: true });
 onBeforeUnmount(() => { version++; });
 function send() {
   const active = thread.value;
@@ -143,11 +156,14 @@ function composerKey(event: KeyboardEvent) {
 <template>
   <aside id="review-chat-panel" class="review-chat-panel" aria-labelledby="review-chat-title" @keydown.esc.stop.prevent="emit('close')">
       <header class="flex shrink-0 items-center gap-2 border-b px-4 py-3">
-        <Button v-if="id" type="button" size="icon-sm" variant="ghost" aria-label="Current conversations" title="Current conversations" @click="open()"><ArrowLeft aria-hidden="true" /></Button>
+        <Button v-if="id" type="button" size="icon-sm" variant="ghost" aria-label="Back to conversations" title="Back to conversations" @click="backToList"><ArrowLeft aria-hidden="true" /></Button>
         <img src="/favicon-32x32.png" alt="" width="32" height="32" class="shrink-0">
         <div class="min-w-0 flex-1">
-          <p class="muted text-xs">Hodges · Pull request #{{ pullNumber }}</p>
-          <h2 id="review-chat-title" ref="heading" tabindex="-1" class="truncate font-semibold" :title="thread?.label">{{ id ? thread?.label ?? "Review conversation" : "Current conversations" }}</h2>
+          <p class="muted text-xs">Hodges · Pull request <RepositoryLink :repository="repository" :reference="pullNumber" /></p>
+          <h2 id="review-chat-title" ref="heading" tabindex="-1" class="truncate font-semibold" :title="thread?.label">
+            <template v-if="thread?.commit">Commit <RepositoryLink :repository="repository" :reference="thread.commit" /></template>
+            <template v-else>{{ id ? thread?.label ?? "Review conversation" : "Current conversations" }}</template>
+          </h2>
         </div>
         <Button type="button" size="icon-sm" variant="ghost" aria-label="Close conversations" title="Close conversations" @click="emit('close')">
           <X aria-hidden="true" />
@@ -155,16 +171,16 @@ function composerKey(event: KeyboardEvent) {
       </header>
       <p v-if="!currentIds" role="status" class="muted shrink-0 border-b px-4 py-2 text-sm">Load the pull request details to see which reviews are current.</p>
       <p v-else-if="thread && !currentThread" role="note" class="shrink-0 border-b bg-muted px-4 py-2 text-sm">
-        <strong>Earlier review · Read only.</strong> These answers describe the changes as they were reviewed<template v-if="thread.head"> at <code>{{ thread.head.slice(0, 8) }}</code></template>. They may not apply to the current changes.
+        <strong>Earlier review · Read only.</strong> These answers describe the changes as they were reviewed<template v-if="thread.head"> at <RepositoryLink :repository="repository" :reference="thread.head" /></template>. They may not apply to the current changes.
       </p>
       <div ref="transcript" class="workspace-scroll min-h-0 flex-1" :class="{ 'bg-muted/40': thread }">
       <div v-if="!id && currentIds" class="px-6 py-4">
-        <ConversationList v-if="currentThreads.length" :threads="currentThreads" aria-label="Current conversations, most recent first" @open="open" />
+        <ConversationList v-if="currentThreads.length" :repository="repository" :threads="currentThreads" aria-label="Current conversations, most recent first" @open="open" />
         <p v-else-if="!busy && !error" class="text-sm">No conversations on current reviews. Choose “Ask Hodges” on a current review to start one.</p>
-        <details v-if="earlierThreads.length" class="mt-4 border-t pt-3 text-sm">
+        <details v-if="earlierThreads.length" :open="outdatedOpen" @toggle="outdatedOpen = ($event.currentTarget as HTMLDetailsElement).open" class="mt-4 border-t pt-3 text-sm">
           <summary class="cursor-pointer">Outdated conversations ({{ earlierThreads.length }})</summary>
           <p class="muted mt-2">These conversations belong to earlier reviews. The file, commit, or review may have changed since then.</p>
-          <ConversationList :threads="earlierThreads" aria-label="Outdated conversations, most recent first" @open="open" />
+          <ConversationList :repository="repository" :threads="earlierThreads" aria-label="Outdated conversations, most recent first" @open="open" />
         </details>
       </div>
       <div v-if="thread" class="px-4 py-4 text-sm sm:px-6">
@@ -173,11 +189,11 @@ function composerKey(event: KeyboardEvent) {
             :class="message.speaker === 'You' ? 'items-end self-end' : 'items-start self-start'">
             <div class="muted px-1 text-xs">
               <strong>{{ message.speaker }}</strong>
-              <span v-if="index === 0 && thread.head" class="ml-2">Review at <code>{{ thread.head.slice(0, 8) }}</code></span>
+              <span v-if="index === 0 && thread.head" class="ml-2">Review at <RepositoryLink :repository="repository" :reference="thread.head" /></span>
             </div>
             <div class="min-w-0 max-w-full rounded-xl border px-3 py-2 shadow-xs"
               :class="message.speaker === 'You' ? 'rounded-br-sm border-transparent bg-[var(--selected)]' : 'rounded-bl-sm bg-background'">
-              <p v-if="message.speaker === 'You'" class="whitespace-pre-wrap">{{ message.text }}</p>
+              <MarkdownText v-if="message.speaker === 'You'" plain class="whitespace-pre-wrap" :text="message.text" />
               <MarkdownText v-else :text="message.text" :reflow="index === 0" />
             </div>
           </li>

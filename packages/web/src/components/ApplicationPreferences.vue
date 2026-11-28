@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { useEventListener } from "@vueuse/core";
 import { reviewBudget, reviewConcurrency, reviewLengths } from "@workspace/core/contracts";
+import { maxReviewGuidanceChars } from "@workspace/core/workspace-preferences";
 import { computed, nextTick, ref, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
 import { usePreferences } from "../stores/preferences";
 import { useSession } from "../stores/session";
 import LinkedAccounts from "./LinkedAccounts.vue";
@@ -25,6 +27,7 @@ const draftNewHead = ref(preferences.autoReviewNewHead);
 const draftCommits = ref(preferences.autoReviewCommits);
 const draftLimit = ref(preferences.concurrentReviews);
 const draftLength = ref(preferences.reviewLength);
+const draftGuidance = ref(preferences.reviewGuidance);
 function totalWords(scope: "file" | "whole PR" | "commit") {
   return reviewBudget(scope, draftLength.value).summary.max;
 }
@@ -37,7 +40,8 @@ const newHeadChanged = computed(() => draftNewHead.value !== preferences.autoRev
 const commitsChanged = computed(() => draftCommits.value !== preferences.autoReviewCommits);
 const limitChanged = computed(() => draftLimit.value !== preferences.concurrentReviews);
 const lengthChanged = computed(() => draftLength.value !== preferences.reviewLength);
-const hasChanges = computed(() => modelChanged.value || autoChanged.value || newHeadChanged.value || commitsChanged.value || limitChanged.value || lengthChanged.value || draftTheme.value !== props.theme);
+const guidanceChanged = computed(() => draftGuidance.value.trim() !== preferences.reviewGuidance);
+const hasChanges = computed(() => modelChanged.value || autoChanged.value || newHeadChanged.value || commitsChanged.value || limitChanged.value || lengthChanged.value || guidanceChanged.value || draftTheme.value !== props.theme);
 watch([() => preferences.githubConnection, () => session.status?.provider, () => session.status?.mode], () => {
   draftModel.value = preferences.reviewModel ?? "";
 });
@@ -47,6 +51,7 @@ async function open(section: "general" | "model" | "accounts" = "general") {
   draftCommits.value = preferences.autoReviewCommits;
   draftLimit.value = preferences.concurrentReviews;
   draftLength.value = preferences.reviewLength;
+  draftGuidance.value = preferences.reviewGuidance;
   draftTheme.value = props.theme;
   draftModel.value = preferences.reviewModel ?? "";
   tab.value = section;
@@ -65,6 +70,7 @@ async function save() {
     ...(commitsChanged.value && { autoReviewCommits: draftCommits.value }),
     ...(limitChanged.value && { concurrentReviews: draftLimit.value }),
     ...(lengthChanged.value && { reviewLength: draftLength.value }),
+    ...(guidanceChanged.value && { reviewGuidance: draftGuidance.value.trim() }),
   };
   if (Object.keys(changes).length || modelChanged.value) {
     saving.value = true;
@@ -129,6 +135,10 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
             <option v-for="length in reviewLengths" :key="length" :value="length">{{ length[0].toUpperCase() + length.slice(1) }}</option>
           </select>
           <p id="review-length-help" class="muted">Up to {{ totalWords("whole PR") }} words for a small PR overview, {{ totalWords("commit") }} for a small commit, and {{ totalWords("file") }} for a file. PR and commit limits can double with the number of reviewed files or changed lines. Scorecards and line notes are separate.</p>
+          <label for="review-guidance">Additional user guidance</label>
+          <Textarea id="review-guidance" v-model="draftGuidance" :maxlength="maxReviewGuidanceChars" rows="3" aria-describedby="review-guidance-help"
+            placeholder="For example: explain how changes affect someone upgrading from the previous release." />
+          <p id="review-guidance-help" class="muted">Optional. Sent to your model with each review and chat. Describe what to focus on or how to explain it. Guidance cannot change review rules or enable tools. Do not include secrets.</p>
           <label for="review-limit">Concurrent reviews</label>
           <select id="review-limit" v-model="draftLimit" class="select-control" aria-describedby="review-limit-help">
             <option v-for="n in reviewConcurrency" :key="n" :value="n">{{ n }}</option>

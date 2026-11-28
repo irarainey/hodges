@@ -61,6 +61,7 @@ it("imports device preferences only once, does not drop them on failure, and pre
     autoReviewCommits: false,
     concurrentReviews: 2,
     reviewLength: "long",
+    reviewGuidance: "",
     models: { github: "fixture-model", azure: "deployment" },
     repositories: [url],
   });
@@ -69,7 +70,11 @@ it("imports device preferences only once, does not drop them on failure, and pre
   expect(prefs.reviewModel).toBe("fixture-model");
   expect(
     await prefs.savePreferences(
-      { autoReviewCommits: true, autoReviewNewHead: false },
+      {
+        autoReviewCommits: true,
+        autoReviewNewHead: false,
+        reviewGuidance: "  Explain compatibility.  ",
+      },
       "",
     ),
   ).toBe(true);
@@ -80,6 +85,7 @@ it("imports device preferences only once, does not drop them on failure, and pre
   expect(next.prefs.autoReviewCommits).toBe(true);
   expect(next.prefs.autoReviewNewHead).toBe(false);
   expect(next.prefs.autoSummarise).toBe(false);
+  expect(next.prefs.reviewGuidance).toBe("Explain compatibility.");
   next.session.status = { mode: "byok", provider: "azure" };
   expect(next.prefs.reviewModel).toBe("deployment");
   put.mockRejectedValueOnce(new Error("Could not save"));
@@ -94,16 +100,30 @@ it("defaults head-change reviews on for existing preferences without overriding 
   const db = new SqliteStore(":memory:");
   onTestFinished(() => db.close());
   const scope = db.scope("profile");
-  const { autoReviewNewHead: _, ...old } = defaultPreferences();
+  const {
+    autoReviewNewHead: _,
+    reviewGuidance: _guidance,
+    ...old
+  } = defaultPreferences();
   scope.set("workspace", "preferences", "v1", { ...old, autoSummarise: false });
   const prefs = workspacePreferences(scope);
   expect(prefs.read()).toMatchObject({
     autoSummarise: false,
     autoReviewNewHead: true,
+    reviewGuidance: "",
   });
   expect(() =>
     prefs.update({ changes: { autoReviewNewHead: "false" } }),
   ).toThrow("Invalid workspace preferences");
+  for (const reviewGuidance of [123, "x".repeat(2001)]) {
+    expect(() => prefs.update({ changes: { reviewGuidance } })).toThrow(
+      "Additional user guidance",
+    );
+  }
+  prefs.update({ changes: { reviewGuidance: "Explain compatibility." } });
+  expect(
+    prefs.update({ changes: { reviewGuidance: "  " } }).reviewGuidance,
+  ).toBe("");
 });
 
 it("shares discovery between model pickers and ignores a list from a disconnected account", async () => {

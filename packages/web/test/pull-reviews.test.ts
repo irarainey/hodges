@@ -5,7 +5,10 @@ import type {
 } from "@workspace/core/contracts";
 import { expect, it, vi } from "vitest";
 import { fixtureScores } from "../../core/test/risk-fixture";
-import { createPullReviews } from "../src/review/pull-reviews";
+import {
+  createPullReviews,
+  currentDescriptionStatus,
+} from "../src/review/pull-reviews";
 
 const report: PullReport = {
   level: "unrated",
@@ -84,8 +87,9 @@ it("tracks host file progress and ignores events arriving after cancellation", a
   progress({
     kind: "file-done",
     file: { path: "cached.ts", fingerprint: "cached", report: file },
+    reused: true,
   });
-  expect(count()).toEqual({ checked: 2, total: 4 });
+  expect(count()).toEqual({ checked: 2, total: 4, reused: 1 });
   progress({
     kind: "file-error",
     path: "failed.ts",
@@ -95,11 +99,22 @@ it("tracks host file progress and ignores events arriving after cancellation", a
     kind: "file-done",
     file: { path: "a.ts", fingerprint: "new", report: file },
   });
-  expect(count()).toEqual({ checked: 4, total: 4 });
+  expect(count()).toEqual({ checked: 4, total: 4, reused: 1 });
   progress({ kind: "synthesis" });
   expect(reviews.states.get(7)?.phase).toBe("running");
   expect(count()).toBeUndefined();
+  progress({ kind: "checking-description", key: "original", report });
+  expect(currentDescriptionStatus(reviews.states.get(7), "original")).toBe(
+    "Checking",
+  );
+  expect(
+    currentDescriptionStatus(reviews.states.get(7), "edited"),
+  ).toBeUndefined();
   reviews.cancel(7);
+  expect(reviews.states.get(7)?.report).toEqual(report);
+  expect(
+    currentDescriptionStatus(reviews.states.get(7), "original"),
+  ).toBeUndefined();
   progress({ kind: "file-start", path: "late.ts" });
   expect(reviews.states.get(7)?.files).toBeUndefined();
   finish(report);
@@ -111,6 +126,31 @@ it("tracks host file progress and ignores events arriving after cancellation", a
   await retry;
   expect(api.summarisePull).toHaveBeenCalledTimes(2);
   expect(generated).toHaveBeenCalledWith(report, 7);
+});
+
+it("shows only the verdict for the displayed PR text and current review", () => {
+  const checked = {
+    ...report,
+    descriptionCheck: { key: "original", verdict: "Misleading" as const },
+  };
+  expect(currentDescriptionStatus({ report: checked }, "original")).toBe(
+    "Misleading",
+  );
+  expect(
+    currentDescriptionStatus({ report: checked }, "edited"),
+  ).toBeUndefined();
+  expect(
+    currentDescriptionStatus(
+      { report: { ...checked, previous: true } },
+      "original",
+    ),
+  ).toBeUndefined();
+  expect(
+    currentDescriptionStatus(
+      { report: checked, outdatedHead: "old" },
+      "original",
+    ),
+  ).toBeUndefined();
 });
 
 it("keeps the rating clear on failure or cancellation and ignores a cancelled result", async () => {

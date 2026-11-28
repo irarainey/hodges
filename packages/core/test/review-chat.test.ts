@@ -147,15 +147,27 @@ it("keeps the original PR, file and parent-relative commit evidence and reopens 
     execution: { fresh: true },
   });
   expect(fresh.chatId).not.toBe(pr.chatId);
+  const index = JSON.stringify(["chat-history", opts.number]);
+  const listed = (await chats.request(engine, opts, { action: "list" }))
+    .threads;
+  const commitThread = listed?.find((item) => item.id === commit.chatId);
+  assert(commitThread?.commit === first);
+  // Simulate reopening an index saved before commit links were available.
+  scope.set(grant.url, index, commitThread.id, {
+    id: commitThread.id,
+    label: commitThread.label,
+    updatedAt: commitThread.updatedAt,
+  });
   db.close();
   db = new SqliteStore(path);
   scope = db.scope("signed-in");
   chats = new ReviewChats(scope);
-  expect(
-    (await chats.request(engine, opts, { action: "list" })).threads
-      ?.map((t) => t.id)
-      .sort(),
-  ).toEqual(ids.slice().sort());
+  const restored = (await chats.request(engine, opts, { action: "list" }))
+    .threads;
+  expect(restored?.map((t) => t.id).sort()).toEqual(ids.slice().sort());
+  expect(restored?.find((item) => item.id === commit.chatId)).toEqual(
+    commitThread,
+  );
   const old = ids[1];
   assert(typeof old === "string");
   const reply = await ask(old, "What happens after that?", 1);

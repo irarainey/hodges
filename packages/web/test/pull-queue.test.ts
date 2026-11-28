@@ -43,7 +43,9 @@ it("compares all pages by PR number and source commit, not page position", async
     [4, "New PR"],
   ]);
   expect(changed.mock.calls).toEqual([[2], [1, pr(1, "pushed")]]);
-  expect(queue.notice.value).toContain("1 new, 1 updated, 1 no longer open");
+  expect(queue.notice.value?.text).toContain(
+    "1 new, 1 updated, 1 no longer open",
+  );
   expect(api.getOpenPull).not.toHaveBeenCalled();
 });
 
@@ -63,7 +65,7 @@ it("checks just one PR and distinguishes a rename, unchanged head and closure", 
   expect(api.getOpenPull).toHaveBeenCalledWith("repo", 2, "model", "medium");
   expect(queue.badges.value.get(2)).toBe("Updated");
   await queue.refresh(2);
-  expect(queue.notice.value).toContain("No changes");
+  expect(queue.notice.value).toEqual({ number: 2, text: "No changes." });
   expect(changed).toHaveBeenCalledTimes(1);
   await queue.refresh(2);
   expect(queue.items.value).toEqual([pr(1)]);
@@ -161,12 +163,12 @@ it("gives each refresh result five seconds without clearing change badges", asyn
   await queue.refresh();
   await queue.refresh(1);
   vi.advanceTimersByTime(4_000);
-  expect(queue.notice.value).toContain("No changes");
+  expect(queue.notice.value?.text).toContain("No changes");
   await queue.refresh(1);
   vi.advanceTimersByTime(4_999);
-  expect(queue.notice.value).toContain("New commits");
+  expect(queue.notice.value?.text).toContain("New commits");
   vi.advanceTimersByTime(1);
-  expect(queue.notice.value).toBe("");
+  expect(queue.notice.value).toBeUndefined();
   expect(queue.badges.value.get(1)).toBe("New commits");
 });
 
@@ -181,9 +183,9 @@ it("cancels the timer when a notice is dismissed or the queue is disposed", asyn
   api.listPullRequests.mockResolvedValue({ items: [], more: false });
   await queue.refresh();
   await queue.refresh();
-  expect(queue.notice.value).toContain("Refreshed all open PRs");
+  expect(queue.notice.value?.text).toContain("Refreshed all open PRs");
   queue.dismissNotice();
-  expect(queue.notice.value).toBe("");
+  expect(queue.notice.value).toBeUndefined();
   expect(vi.getTimerCount()).toBe(0);
   await queue.refresh();
   queue.dispose();

@@ -3,6 +3,7 @@ import {
   type AnalysisEngine,
   type Credentials,
   type FileReport,
+  isDescriptionVerdict,
   type PullAssessments,
   type PullReport,
   type ReviewChatInput,
@@ -20,8 +21,10 @@ import { type ReviewPatch, reviewContext } from "./file-change";
 import {
   chatPrompt,
   connectionPrompt,
+  descriptionPrompt,
   reviewCorrection,
   reviewPrompt,
+  withUserGuidance,
 } from "./prompts";
 import {
   parseFileReport,
@@ -36,6 +39,7 @@ import type {
 } from "./pull-requests";
 import type { PullEvidence } from "./pull-synthesis";
 import { recordReviewMetric } from "./review-metrics";
+import { isReviewProse } from "./review-prose";
 import { fileReviewProfile } from "./risk";
 
 const mockDiff = defineTool("get_pr_diff", {
@@ -64,6 +68,7 @@ export class CopilotService implements AnalysisEngine {
           prepareRuntime: () => use(async () => undefined),
           summariseFile: scoped.summariseFile.bind(scoped),
           summarisePull: scoped.summarisePull.bind(scoped),
+          checkDescription: scoped.checkDescription.bind(scoped),
         });
       } finally {
         scoped.job = "closed";
@@ -108,6 +113,7 @@ export class CopilotService implements AnalysisEngine {
     signal: AbortSignal,
     model?: string,
     length?: ReviewLength,
+    guidance?: string,
   ): Promise<PullReport> {
     const budget = reviewBudget(evidence.scope, length, evidence);
     return this.assessEvidence(
@@ -116,6 +122,7 @@ export class CopilotService implements AnalysisEngine {
       {
         model,
         ...reviewPrompt(evidence.scope, budget, evidence.profile),
+        guidance,
         maxOutputTokens: budget.maxOutputTokens,
         evidence,
       },
@@ -128,17 +135,65 @@ export class CopilotService implements AnalysisEngine {
     );
   }
 
+  async checkDescription(
+    input: Credentials,
+    evidence: PullEvidence,
+    overview: string,
+    signal: AbortSignal,
+    model?: string,
+    guidance?: string,
+  ) {
+    const { title, description, coverage, changes } = evidence;
+    return this.assessEvidence(
+      input,
+      signal,
+      {
+        model,
+        ...descriptionPrompt,
+        guidance,
+        maxOutputTokens: 64,
+        evidence: {
+          title,
+          description,
+          overview,
+          coverage,
+          files: changes.map((change) => ({
+            path: change.path,
+            status: change.status,
+            summary:
+              "review" in change
+                ? change.review.summary
+                : "summary" in change
+                  ? change.summary
+                  : undefined,
+          })),
+        },
+      },
+      (content) => {
+        const verdict = content.trim();
+        if (!isDescriptionVerdict(verdict))
+          throw new Error("The model returned an invalid description verdict.");
+        return verdict;
+      },
+    );
+  }
+
   async answerReview(
     credentials: Credentials,
     input: ReviewChatInput,
     signal: AbortSignal,
     model?: string,
     onText?: (delta: string) => void,
+    guidance?: string,
   ) {
     const header = /^\s*IN_SCOPE[ \t]*\r?\n/;
     let prefix = "";
     let allowed = false;
-    let length = 0;
+    let received = "";
+    let emitted = 0;
+    let blocked = false;
+    const scopeReminder =
+      "I can only help explain this PR, its changes, and the risks in this review.";
     return this.assessEvidence(
       credentials,
       signal,
@@ -147,9 +202,11 @@ export class CopilotService implements AnalysisEngine {
         evidence: input,
         maxOutputTokens: 650,
         ...chatPrompt,
+        guidance,
         onText:
           onText &&
           ((chunk) => {
+            if (blocked) return;
             // SDK deltas may split the scope line anywhere. Never forward the
             // marker, unclassified output, or an out-of-scope answer.
             if (!allowed) {
@@ -161,17 +218,35 @@ export class CopilotService implements AnalysisEngine {
               prefix = "";
               allowed = true;
             }
-            length += chunk.length;
-            if (chunk && length <= 4000) onText(chunk);
+            received += chunk;
+            if (received.length > 4000) {
+              blocked = true;
+              return;
+            }
+            // Screen complete sentences/lines, not arbitrary token fragments.
+            const ready = received
+              .slice(emitted)
+              .match(/^[\s\S]*(?:\n|[.!?]\s+)/)?.[0];
+            if (ready && (ready.match(/`/g)?.length ?? 0) % 2 === 0) {
+              if (!isReviewProse(received.slice(0, emitted) + ready)) {
+                blocked = true;
+                return;
+              }
+              emitted += ready.length;
+              onText(ready);
+            }
           }),
       },
       (content) => {
         if (/^OUT_OF_SCOPE(?:\r?\n|$)/.test(content.trim()))
-          return "I can only help explain this PR, its changes, and the risks in this review.";
+          return scopeReminder;
         const match = header.exec(content);
         const answer = match && content.slice(match[0].length);
-        if (answer && answer.length <= 4000 && answer.trim())
+        if (answer && answer.length <= 4000 && answer.trim()) {
+          if (blocked || !isReviewProse(answer)) return scopeReminder;
+          if (onText && answer.length > emitted) onText(answer.slice(emitted));
           return answer.trim();
+        }
         throw new Error("The model returned an invalid chat response.");
       },
     );
@@ -183,6 +258,7 @@ export class CopilotService implements AnalysisEngine {
     signal: AbortSignal,
     model?: string,
     length?: ReviewLength,
+    guidance?: string,
   ): Promise<FileReport> {
     const budget = reviewBudget("file", length);
     const profile = fileReviewProfile(change.path);
@@ -192,6 +268,7 @@ export class CopilotService implements AnalysisEngine {
       {
         model,
         ...reviewPrompt("file", budget, profile),
+        guidance,
         maxOutputTokens: budget.maxOutputTokens,
         evidence: {
           path: change.path,
@@ -216,6 +293,7 @@ export class CopilotService implements AnalysisEngine {
     task: {
       model?: string;
       evidence: object;
+      guidance?: string;
       instruction: string;
       prompt: string;
       maxOutputTokens: number;
@@ -228,6 +306,7 @@ export class CopilotService implements AnalysisEngine {
       maxOutputTokens: task.maxOutputTokens,
       instruction: task.instruction,
       onText: task.onText,
+      guidance: task.guidance,
       prompt: `${task.prompt}\n${JSON.stringify(task.evidence)}`,
       result: parse,
     });
@@ -266,6 +345,7 @@ export class CopilotService implements AnalysisEngine {
     task: {
       model?: string;
       tool?: typeof mockDiff;
+      guidance?: string;
       maxOutputTokens?: number;
       instruction: string;
       prompt: string;
@@ -340,7 +420,10 @@ export class CopilotService implements AnalysisEngine {
           let prompt = task.prompt;
           for (let attempt = 0; ; attempt++) {
             recordReviewMetric("sdkSends");
-            const result = await session.sendAndWait(prompt, 60_000);
+            const result = await session.sendAndWait(
+              withUserGuidance(prompt, task.guidance),
+              60_000,
+            );
             lifetime.throwIfAborted();
             if (task.onText && !streamed) {
               if (!result?.data.content)

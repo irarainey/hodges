@@ -11,12 +11,14 @@ import type {
 import { type ReviewPatch, reviewContext, snapshotChange } from "./file-change";
 import { overviewContext } from "./overview-context";
 import {
+  descriptionKey,
   type FileSummary,
   type PreparedPulls,
   readCommitSnapshot,
   readPullSnapshot,
   reviewPatchChars,
   selectedFile,
+  verifyDescriptionSource,
 } from "./pull-details";
 import { ReviewFormatError, reviewMetadata } from "./pull-report";
 import {
@@ -60,13 +62,23 @@ interface ReviewRequest {
   chats?: ReviewChats;
   model?: string;
   length?: ReviewLength;
+  guidance?: string;
   execution?: ReviewExecution;
 }
 
 export async function openReviewedPull(
   prepared: PreparedPulls,
   reviews: ReviewCache,
-  { grant, credentials, number, signal, model, length, chats }: ReviewRequest,
+  {
+    grant,
+    credentials,
+    number,
+    signal,
+    model,
+    length,
+    guidance,
+    chats,
+  }: ReviewRequest,
 ) {
   const { details, snapshot } = await prepared.open(
     grant,
@@ -81,8 +93,10 @@ export async function openReviewedPull(
     details,
     model,
     length,
+    guidance,
   );
   const cached = restored.cached;
+  if (details.revision) restored.descriptionKey = descriptionKey(details);
   if (!cached) return { ...restored, snapshot };
   const repo = parseRepository(grant.url);
   const ids = new Set(
@@ -162,6 +176,7 @@ export function summariseSelection(
     chats,
     model,
     length,
+    guidance,
     execution = {},
   }: ReviewRequest,
 ) {
@@ -225,6 +240,7 @@ export function summariseSelection(
         signal,
         model,
         length,
+        guidance,
       );
       const context = reviewContext(change);
       const assessed = {
@@ -271,7 +287,15 @@ export function summariseSelection(
       // Commit patches are parent-relative and must never seed PR or file ratings.
       const snapshot = sha
         ? undefined
-        : cache?.beginPull(grant.url, number, details, model, length, fresh);
+        : cache?.beginPull(
+            grant.url,
+            number,
+            details,
+            model,
+            length,
+            fresh,
+            guidance,
+          );
       const reviewed =
         sha &&
         cache?.reviewedTip(
@@ -280,6 +304,7 @@ export function summariseSelection(
           queueStamp(ctx.pr, ctx.github),
           model,
           length,
+          guidance,
         );
       const tip =
         reviewed &&
@@ -290,6 +315,7 @@ export function summariseSelection(
       const changes: ChangeEvidence[] = [];
       const postChangeFiles = new Map<string, string>();
       const fileResults: (CachedFileReport | undefined)[] = [];
+      let reusedFiles = 0;
       let next = 0;
       let stopped = false;
       let formatFailure: ReviewFormatError | undefined;
@@ -322,6 +348,7 @@ export function summariseSelection(
             change.fingerprint,
             reviewContext(change),
           );
+        const reused = !!file;
         if (!file) {
           const report = await slots.run(signal, async () => {
             await progress({ kind: "file-start", path: change.path });
@@ -357,6 +384,7 @@ export function summariseSelection(
           snapshot?.saveFile(file);
         } else {
           recordReviewMetric("fileCacheHits");
+          reusedFiles++;
           if (!sha && chats && !file.report.chatId) {
             file = {
               ...file,
@@ -376,7 +404,11 @@ export function summariseSelection(
         }
         if (!sha && !execution.progress) fileResults[index] = file;
         firstFileReady();
-        await progress({ kind: "file-done", file });
+        await progress({
+          kind: "file-done",
+          file,
+          ...(reused && { reused: true }),
+        });
         changes[index] = {
           ...entry.file,
           patch: change.patch,
@@ -427,12 +459,15 @@ export function summariseSelection(
       if (entries.length || !listed.length)
         await progress({ kind: "synthesis" });
       let chatEvidence: PullEvidence | undefined;
+      let descriptionEvidence: PullEvidence | undefined;
       const assessment = await synthesisePull(
         details,
         changes,
         (evidence) =>
           slots.run(signal, () => {
             recordReviewMetric("finalAssessments");
+            if (!sha && engine.checkDescription && evidence.coverage.reviewed)
+              descriptionEvidence = evidence;
             if (chats) {
               chatEvidence = {
                 ...evidence,
@@ -450,6 +485,7 @@ export function summariseSelection(
               signal,
               model,
               length,
+              guidance,
             );
           }),
         signal,
@@ -459,23 +495,14 @@ export function summariseSelection(
         postChangeFiles,
       );
       signal.throwIfAborted();
-      if (details.queueStamp) {
-        const { data } = await ctx.read("");
-        const bodyKey = ctx.github ? "body" : "description";
-        if (
-          queueStamp(data, ctx.github) !== details.queueStamp ||
-          !data ||
-          typeof data !== "object" ||
-          (Reflect.get(data, bodyKey) ?? "") !== details.description
-        )
-          throw new RepositoryError(
-            "The PR changed while it was being reviewed. Refresh and review the new revision.",
-          );
-      }
+      if (assessment.coverage && reusedFiles)
+        assessment.coverage = { ...assessment.coverage, reusedFiles };
+      if (details.queueStamp || (descriptionEvidence && details.revision))
+        await verifyDescriptionSource(ctx, details, signal);
       signal.throwIfAborted();
       if ("verifyHead" in read) await read.verifyHead();
       signal.throwIfAborted();
-      const report = chats
+      let report = chats
         ? chats.capture(grant.url, number, assessment, {
             label: sha ? `Commit ${sha.slice(0, 8)}` : "PR review",
             head: sha ?? details.headCommit,
@@ -500,9 +527,36 @@ export function summariseSelection(
               queueStamp(ctx.pr, ctx.github),
               model,
               length,
+              guidance,
             )
           : undefined;
       snapshot?.savePull(report);
+      if (engine.checkDescription && descriptionEvidence && details.revision) {
+        const check = engine.checkDescription.bind(engine);
+        const evidence = descriptionEvidence;
+        const key = descriptionKey(details);
+        await progress({ kind: "checking-description", key, report });
+        const verdict = await slots
+          .run(signal, () =>
+            check(
+              credentials,
+              evidence,
+              assessment.summary,
+              signal,
+              model,
+              guidance,
+            ),
+          )
+          .catch(() => {
+            // A failed optional check must not discard the completed risk review.
+            signal.throwIfAborted();
+            return null;
+          });
+        signal.throwIfAborted();
+        await verifyDescriptionSource(ctx, details, signal);
+        report = { ...report, descriptionCheck: { key, verdict } };
+        snapshot?.savePull(report);
+      }
       // Streaming callers already received every file report.
       return {
         ...report,
@@ -550,6 +604,7 @@ export function summariseSelection(
       change.revision,
       model,
       length,
+      guidance,
     );
     const tip = selected.ctx.pr.head;
     const head =

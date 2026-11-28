@@ -80,12 +80,31 @@ export function pullRequestUrl(repository: string, number: number) {
   return `${repo.url}/${repo.provider === "github" ? "pull" : "pullrequest"}/${number}`;
 }
 
-// Only open canonical provider PR pages, never a URL from a provider response.
-export function isPullRequestUrl(url: string) {
+export function commitUrl(repository: string, hash: string) {
+  if (!/^[a-f0-9]{40}$/i.test(hash)) return;
+  return `${parseRepository(repository).url}/commit/${hash}`;
+}
+
+export function parsePullRequestUrl(url: string) {
   const match = /^(https:\/\/.+)\/(?:pull|pullrequest)\/([1-9]\d*)$/.exec(url);
-  if (!match) return false;
+  if (!match) return;
   try {
-    return pullRequestUrl(match[1], Number(match[2])) === url;
+    const number = Number(match[2]);
+    if (pullRequestUrl(match[1], number) === url)
+      return { repository: match[1], number };
+  } catch (error) {
+    if (!(error instanceof RepositoryError)) throw error;
+  }
+}
+
+// Only open canonical repository, PR and commit pages outside the desktop app.
+export function isRepositoryPageUrl(url: string) {
+  if (parsePullRequestUrl(url)) return true;
+  const match = /^(https:\/\/[^/]+\/.+)\/commit\/([a-fA-F0-9]{40})$/.exec(url);
+  try {
+    return match
+      ? commitUrl(match[1], match[2]) === url
+      : parseRepository(url).url === url;
   } catch (error) {
     if (error instanceof RepositoryError) return false;
     throw error;

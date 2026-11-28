@@ -10,7 +10,7 @@ import {
   reviewBudget,
   reviewLengths,
 } from "./contracts";
-import { reviewCorrection, reviewPrompt } from "./prompts";
+import { descriptionPrompt, reviewCorrection, reviewPrompt } from "./prompts";
 import type { PullDetails } from "./pull-details";
 import { reviewMetadata } from "./pull-report";
 import { RepositoryError } from "./repositories";
@@ -67,6 +67,7 @@ const promptVersions = new Map(
           ),
       ),
       reviewCorrection("{{problem}}"),
+      descriptionPrompt,
     ]),
   ]),
 );
@@ -74,8 +75,14 @@ const promptVersions = new Map(
 function profileKey(
   model?: string,
   length: ReviewLength = defaultReviewLength,
+  guidance?: string,
 ) {
-  return JSON.stringify([model, length, promptVersions.get(length)]);
+  return JSON.stringify([
+    model,
+    length,
+    promptVersions.get(length),
+    ...(guidance ? [digest(guidance)] : []),
+  ]);
 }
 
 function retain<K, V>(map: Map<K, V>, key: K, value: V, limit: number) {
@@ -166,10 +173,11 @@ export class ReviewCache {
     stamp: string | undefined,
     model?: string,
     length?: ReviewLength,
+    guidance?: string,
   ) {
     const pull = this.load(url, number);
     if (!stamp || !pull || pull.stamp !== stamp) return;
-    const profile = profileKey(model, length);
+    const profile = profileKey(model, length, guidance);
     const entry = pull.profiles.get(profile);
     const saved = entry?.pull ?? this.savedPull(pull, number, profile);
     if (!saved || saved.stamp !== stamp) return;
@@ -263,8 +271,9 @@ export class ReviewCache {
     stamp?: string,
     model?: string,
     length?: ReviewLength,
+    guidance?: string,
   ) {
-    const current = this.rating(url, number, stamp, model, length);
+    const current = this.rating(url, number, stamp, model, length, guidance);
     if (current) return current;
     const last = this.lastPull(url, number);
     if (last) return { ...last.report, previous: true as const };
@@ -323,6 +332,7 @@ export class ReviewCache {
     stamp?: string,
     model?: string,
     length?: ReviewLength,
+    guidance?: string,
   ) {
     if (!stamp) return;
     const pull = this.load(url, number);
@@ -336,7 +346,7 @@ export class ReviewCache {
       pull.stamp = stamp;
       this.saveHead(pull, number);
     }
-    const profile = profileKey(model, length);
+    const profile = profileKey(model, length, guidance);
     const result =
       pull.profiles.get(profile)?.pull ?? this.savedPull(pull, number, profile);
     return result?.stamp === stamp ? result.report : undefined;
@@ -348,6 +358,7 @@ export class ReviewCache {
     revision?: string,
     model?: string,
     length?: ReviewLength,
+    guidance?: string,
     details?: PullDetails,
   ) {
     const key = JSON.stringify([url, number]);
@@ -373,10 +384,12 @@ export class ReviewCache {
     }
     retain(this.entries, key, pull, 24);
     if (details) {
+      const metadata = reviewMetadata(details);
       const evidence = digest([
-        reviewMetadata(details),
+        metadata,
         details.files,
         details.queueStamp,
+        ...(metadata.partial ? [details.title, details.description] : []),
       ]);
       if (pull.evidence !== evidence) {
         invalidate(pull);
@@ -386,7 +399,7 @@ export class ReviewCache {
       pull.stamp = details.queueStamp;
     }
     if (changed) this.saveHead(pull, number);
-    const profile = profileKey(model, length);
+    const profile = profileKey(model, length, guidance);
     const entry: Entry = pull.profiles.get(profile) ?? {
       pull: this.savedPull(pull, number, profile),
       files: new Map(),
@@ -462,6 +475,7 @@ export class ReviewCache {
     details: PullDetails,
     model?: string,
     length?: ReviewLength,
+    guidance?: string,
   ): ReviewedPullDetails {
     const slot = this.entry(
       url,
@@ -469,13 +483,14 @@ export class ReviewCache {
       details.revision,
       model,
       length,
+      guidance,
       details,
     );
     const { queueStamp: _stamp, ...result } = details;
     const head = this.currentCommit(url, number);
     const commit =
       head &&
-      head.profile === profileKey(model, length) &&
+      head.profile === profileKey(model, length, guidance) &&
       details.revision &&
       head.revision === details.revision &&
       head.id === details.headCommit &&
@@ -524,8 +539,9 @@ export class ReviewCache {
     details: PullDetails,
     model?: string,
     length?: ReviewLength,
+    guidance?: string,
   ): ReviewedPullDetails {
-    const result = this.restore(url, number, details, model, length);
+    const result = this.restore(url, number, details, model, length, guidance);
     const memory = this.display.get(JSON.stringify([url, number]));
     const files = new Map(
       result.cached?.files.map((file) => [file.path, file]),
@@ -595,6 +611,7 @@ export class ReviewCache {
     stamp: string | undefined,
     model?: string,
     length?: ReviewLength,
+    guidance?: string,
   ) {
     const item = { id, report, reviewedAt: Date.now() };
     const key = randomUUID();
@@ -602,7 +619,7 @@ export class ReviewCache {
       ...item,
       revision,
       stamp,
-      profile: profileKey(model, length),
+      profile: profileKey(model, length, guidance),
     };
     const store = this.sourceStore;
     if (store)
@@ -630,14 +647,15 @@ export class ReviewCache {
     model?: string,
     length?: ReviewLength,
     fresh = false,
+    guidance?: string,
   ) {
     if (fresh) {
-      // The queue can start a review without opening the PR. Decide from the
-      // provider's snapshot, not from the head the renderer last displayed.
+      // Only a confirmed rerun of a completed head discards file reviews.
+      // A failed or cancelled overview may have left valid file evidence.
       const lastHead = this.lastPull(url, number)?.reviewedHead;
       if (
-        !lastHead ||
-        !details.headCommit ||
+        lastHead &&
+        details.headCommit &&
         lastHead.toLowerCase() === details.headCommit.toLowerCase()
       ) {
         const key = JSON.stringify([url, number]);
@@ -654,6 +672,7 @@ export class ReviewCache {
       details.revision,
       model,
       length,
+      guidance,
       details,
     );
     const entry = slot?.entry;
@@ -722,6 +741,7 @@ export class ReviewCache {
       savePull(report: PullReport) {
         assertCurrent();
         (slot ?? unversioned)?.savePull(report);
+        epoch = entry?.epoch;
       },
     };
   }
@@ -732,8 +752,9 @@ export class ReviewCache {
     revision?: string,
     model?: string,
     length?: ReviewLength,
+    guidance?: string,
   ) {
-    const slot = this.entry(url, number, revision, model, length);
+    const slot = this.entry(url, number, revision, model, length, guidance);
     if (!slot) return this.unversionedWriter(url, number).saveFile;
     const order = ++this.order;
     return (file: CachedFileReport) => {
