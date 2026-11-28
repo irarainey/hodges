@@ -1,3 +1,4 @@
+import type { DiffLineRange } from "@workspace/core/repositories";
 import { editor, Uri } from "monaco-editor/editor";
 import EditorWorker from "monaco-editor/editor/editor.worker.js?worker";
 import "monaco-editor/features/diffEditor/register";
@@ -9,6 +10,7 @@ import { h, render } from "vue";
 import DiffNote from "../components/DiffNote.vue";
 import { useUiZoom } from "../stores/ui-zoom";
 import type { DiffAnnotation } from "./annotations";
+import { bindCommentDrag } from "./comment-drag";
 import type { DiffHunk, DiffSide } from "./hunks";
 import { type CommentMenuRequest, splitLocation } from "./line-comments";
 
@@ -101,6 +103,7 @@ export function showHunk(
   oldPath: string,
   newPath: string,
   onMenu: (request: CommentMenuRequest) => void,
+  openLine: (location: DiffLineRange) => void,
 ) {
   const zoom = useUiZoom();
   const theme = () =>
@@ -207,7 +210,8 @@ export function showHunk(
                   options: {
                     glyphMarginClassName: "codicon codicon-comment",
                     glyphMarginHoverMessage: {
-                      value: "Add comment on the PR website",
+                      value:
+                        "Click to comment on one line, or drag to select a range",
                     },
                   },
                 },
@@ -251,7 +255,56 @@ export function showHunk(
           y: event.browserEvent.clientY,
         });
       }
+      const paneHost = pane.getContainerDomNode();
+      const highlight = pane.createDecorationsCollection();
       disposables.push(
+        bindCommentDrag(
+          paneHost,
+          (event, starting) => {
+            if (
+              !paneHost.contains(
+                document.elementFromPoint(event.clientX, event.clientY),
+              )
+            )
+              return;
+            const hit = pane.getTargetAtClientPoint(
+              event.clientX,
+              event.clientY,
+            );
+            if (
+              !hit ||
+              (starting &&
+                hit.type !== editor.MouseTargetType.GUTTER_GLYPH_MARGIN)
+            )
+              return;
+            return lineAt(hit) || undefined;
+          },
+          (first, last) => ({
+            side,
+            start: source.start + first - 1,
+            end: source.start + last - 1,
+          }),
+          (rows) =>
+            highlight.set(
+              rows
+                ? [
+                    {
+                      range: {
+                        startLineNumber: rows.first,
+                        endLineNumber: rows.last,
+                        startColumn: 1,
+                        endColumn: 1,
+                      },
+                      options: {
+                        isWholeLine: true,
+                        className: "comment-range",
+                      },
+                    },
+                  ]
+                : [],
+            ),
+          openLine,
+        ),
         pane.onMouseMove(({ target }) => mark(lineAt(target))),
         pane.onMouseLeave(() => mark(0)),
         pane.onContextMenu(mouseMenu),
@@ -281,13 +334,6 @@ export function showHunk(
             x: rect.left + (position?.left ?? 0) * zoom.factor,
             y: rect.top + ((position?.top ?? 0) + 20) * zoom.factor,
           });
-        }),
-        pane.onMouseDown((e) => {
-          if (
-            e.event.leftButton &&
-            e.target.type === editor.MouseTargetType.GUTTER_GLYPH_MARGIN
-          )
-            mouseMenu(e);
         }),
       );
     }

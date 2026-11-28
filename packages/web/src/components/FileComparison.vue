@@ -4,8 +4,10 @@ import { useEventListener } from "@vueuse/core";
 import type { FileReport } from "@workspace/core/contracts";
 import { sourceDiffLines } from "@workspace/core/diff-lines";
 import type { FilePatch } from "@workspace/core/file-change";
-import { computed, ref, useTemplateRef } from "vue";
+import { type DiffLineRange, preparePullDiffLink } from "@workspace/core/repositories";
+import { computed, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { type DiffAnnotation, patchAnnotations } from "../diff/annotations";
+import { bindCommentDrag } from "../diff/comment-drag";
 import { splitHunks } from "../diff/hunks";
 import { unifiedLocation } from "../diff/line-comments";
 import { useWorkspace } from "../stores/workspace";
@@ -21,6 +23,35 @@ const props = defineProps<{
 const menu = useTemplateRef<InstanceType<typeof LineCommentMenu>>("commentMenu");
 const coordinates = computed(() => sourceDiffLines(props.change.patch));
 const selectionNotice = ref("");
+const linkFor = shallowRef<(location: DiffLineRange) => string>();
+const linkError = ref("");
+watch(() => [props.pullUrl, props.change.path] as const, async ([pull, path], _, onCleanup) => {
+  let current = true;
+  onCleanup(() => { current = false; });
+  linkFor.value = undefined;
+  linkError.value = "";
+  try {
+    // Prepare the file hash before a click so opening the website keeps browser user activation.
+    const link = await preparePullDiffLink(pull, path);
+    if (current) linkFor.value = link;
+  } catch {
+    if (current) linkError.value = "Line link unavailable. Find the file and lines on the PR.";
+  }
+}, { immediate: true, flush: "sync" });
+function openLine(location: DiffLineRange) {
+  if (!linkFor.value && !linkError.value) {
+    selectionNotice.value = "The file link is loading. Try again in a moment.";
+    return;
+  }
+  const lines = location.start === location.end ? `line ${location.start}` : `lines ${location.start}–${location.end}`;
+  selectionNotice.value = props.pullUrl.startsWith("https://dev.azure.com/") && location.side === "before"
+    ? `Select Before ${lines} in the file on Azure DevOps.` : "";
+  window.open(linkFor.value?.(location) ?? props.pullUrl, "_blank", "noopener,noreferrer");
+}
+function openUnifiedLine(i: number) {
+  const location = unifiedLocation(coordinates.value, i, i);
+  if (location) openLine(location);
+}
 function unifiedMenu(event: MouseEvent) {
   const line = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-patch-row]") : null;
   if (!line) return;
@@ -70,6 +101,17 @@ const mode = computed(
 );
 const root = ref<HTMLElement>();
 useEventListener(root, "contextmenu", unifiedMenu);
+const highlighted = ref<{ first: number; last: number }>();
+watch(root, (element, _, cleanup) => {
+  if (!element) return;
+  const drag = bindCommentDrag(element, (event, starting) => {
+    const hit = document.elementFromPoint(event.clientX, event.clientY);
+    const row = hit?.closest<HTMLElement>("[data-patch-row]");
+    if (!row || !element.contains(row) || (starting && !hit?.closest("button:enabled"))) return;
+    return Number(row.dataset.patchRow);
+  }, (first, last) => unifiedLocation(coordinates.value, first, last), rows => { highlighted.value = rows; }, openLine);
+  cleanup(drag.dispose);
+}, { flush: "post" });
 const editors = useTemplateRef<InstanceType<typeof SplitDiffBlock>[]>("editors");
 const failed = ref(false);
 const split = computed(() => mode.value === "split" && hasSplit.value);
@@ -91,7 +133,7 @@ function goTo(note: DiffAnnotation) {
 
 <template>
   <div ref="root" class="file-comparison">
-    <LineCommentMenu ref="commentMenu" :pull="pullUrl" :path="change.path" />
+    <LineCommentMenu ref="commentMenu" :pull="pullUrl" :link-for="linkFor" />
     <div v-if="hasSplit" class="comparison-tools">
       <fieldset class="segmented">
         <legend class="sr-only">Comparison layout</legend>
@@ -123,6 +165,7 @@ function goTo(note: DiffAnnotation) {
       </button>
     </nav>
     <p v-if="selectionNotice" role="status" class="notice">{{ selectionNotice }}</p>
+    <p v-if="linkError" role="status" class="notice">{{ linkError }}</p>
     <p v-if="failed" role="alert">
       The side-by-side editor could not load. Showing the unified diff instead.
     </p>
@@ -143,13 +186,15 @@ function goTo(note: DiffAnnotation) {
         :new-path="change.path"
         :notes="notes.filter(note => note.hunk === block.hunk?.id)"
         @comment-menu="menu?.open($event)"
+        @open-line="openLine"
         @failed="showUnifiedOnFailure"
       />
       <div v-else class="file-diff">
         <p v-if="split" class="muted">Unified excerpt</p>
         <template v-for="({ text, marked, notes: attached }, i) in rows.slice(block.offset, block.offset + block.length)" :key="i">
-          <div class="unified-row" :data-patch-row="block.offset + i">
-            <button v-if="coordinates.has(block.offset + i)" type="button" aria-label="Add line comment on the PR website" title="Add line comment on the PR website" @click="unifiedMenu"><MessageSquare aria-hidden="true" /></button>
+          <div class="unified-row" :data-patch-row="block.offset + i"
+            :class="{ 'comment-range': highlighted && block.offset + i >= highlighted.first && block.offset + i <= highlighted.last }">
+            <button v-if="coordinates.has(block.offset + i)" type="button" :disabled="!linkFor && !linkError" aria-label="Add line comment on the PR website" title="Click to comment on one line, or drag to select a range" @click="$event.detail === 0 && openUnifiedLine(block.offset + i)"><MessageSquare aria-hidden="true" /></button>
             <pre :class="{ added: text.startsWith('+'), removed: text.startsWith('-'), hunk: text.startsWith('@@'), 'annotated-line': marked }"><code>{{ text || " " }}</code></pre>
           </div>
           <DiffNote v-for="note in attached" :key="note.id" :note="note" />
@@ -162,7 +207,7 @@ function goTo(note: DiffAnnotation) {
 
 <style scoped>
 .unified-row { position: relative; padding-inline-start: 1.5rem; }
-.unified-row button { position: absolute; inset: 0 auto auto 0; opacity: 0; color: var(--primary); }
+.unified-row button { position: absolute; inset: 0 auto auto 0; opacity: 0; color: var(--primary); touch-action: none; }
 .unified-row button svg { width: 1rem; height: 1rem; }
 .unified-row:hover button, .unified-row button:focus-visible { opacity: 1; }
 </style>

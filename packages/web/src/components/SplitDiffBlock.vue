@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useIntersectionObserver } from "@vueuse/core";
+import type { DiffLineRange } from "@workspace/core/repositories";
 import { computed, ref, shallowRef, watch } from "vue";
 import type { DiffAnnotation } from "../diff/annotations";
 import type { DiffHunk } from "../diff/hunks";
@@ -12,7 +13,7 @@ const props = defineProps<{
   newPath: string;
   notes: DiffAnnotation[];
 }>();
-const emit = defineEmits<{ failed: []; commentMenu: [request: CommentMenuRequest] }>();
+const emit = defineEmits<{ failed: []; commentMenu: [request: CommentMenuRequest]; openLine: [location: DiffLineRange] }>();
 const host = ref<HTMLElement>();
 const nearby = ref(false);
 const editor = shallowRef<ReturnType<typeof showHunk>>();
@@ -36,7 +37,7 @@ watch([host, nearby, () => props.hunk], async ([element, active, hunk], _, onCle
   try {
     const { showHunk } = await import("../diff/monaco");
     if (current) editor.value = showHunk(element, hunk, props.oldPath, props.newPath,
-      request => emit("commentMenu", request));
+      request => emit("commentMenu", request), location => emit("openLine", location));
   } catch {
     if (current) emit("failed");
   }

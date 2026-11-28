@@ -147,23 +147,12 @@ export interface DiffLineRange {
 }
 
 // The provider handles authentication and posting. Only navigate to the diff.
-export async function pullDiffLink(
-  pull: string,
-  path: string,
-  range: DiffLineRange,
-) {
+export async function preparePullDiffLink(pull: string, path: string) {
   const parsed = parsePullRequestUrl(pull);
-  if (
-    !parsed ||
-    !path ||
-    !Number.isSafeInteger(range.start) ||
-    !Number.isSafeInteger(range.end) ||
-    range.start < 1 ||
-    range.end < range.start
-  )
+  if (!parsed || !path)
     throw new RepositoryError("Invalid PR comment location.");
+  let githubAnchor: string | undefined;
   if (parseRepository(parsed.repository).provider === "github") {
-    const side = range.side === "before" ? "L" : "R";
     const digest = await crypto.subtle.digest(
       "SHA-256",
       new TextEncoder().encode(path),
@@ -171,21 +160,34 @@ export async function pullDiffLink(
     const hash = Array.from(new Uint8Array(digest), (byte) =>
       byte.toString(16).padStart(2, "0"),
     ).join("");
-    return `${pull}/files#diff-${hash}${side}${range.start}${range.start === range.end ? "" : `-${side}${range.end}`}`;
+    githubAnchor = `${pull}/files#diff-${hash}`;
   }
-  const params = new URLSearchParams({
-    _a: "files",
-    path: path.startsWith("/") ? path : `/${path}`,
-  });
-  // Azure's Files URL can identify a file, but cannot reliably select a deleted-side range.
-  if (range.side === "after") {
-    params.set("line", String(range.start));
-    params.set("lineEnd", String(range.end));
-    params.set("lineStartColumn", "1");
-    params.set("lineEndColumn", "2");
-    params.set("lineStyle", "plain");
-  }
-  return `${pull}?${params}`;
+  return (range: DiffLineRange) => {
+    if (
+      !Number.isSafeInteger(range.start) ||
+      !Number.isSafeInteger(range.end) ||
+      range.start < 1 ||
+      range.end < range.start
+    )
+      throw new RepositoryError("Invalid PR comment location.");
+    if (githubAnchor) {
+      const side = range.side === "before" ? "L" : "R";
+      return `${githubAnchor}${side}${range.start}${range.start === range.end ? "" : `-${side}${range.end}`}`;
+    }
+    const params = new URLSearchParams({
+      _a: "files",
+      path: path.startsWith("/") ? path : `/${path}`,
+    });
+    // Azure's Files URL can identify a file, but cannot reliably select a deleted-side range.
+    if (range.side === "after") {
+      params.set("line", String(range.start));
+      params.set("lineEnd", String(range.end));
+      params.set("lineStartColumn", "1");
+      params.set("lineEndColumn", "2");
+      params.set("lineStyle", "plain");
+    }
+    return `${pull}?${params}`;
+  };
 }
 
 // Only open canonical repository, PR, diff and commit pages outside the desktop app.
