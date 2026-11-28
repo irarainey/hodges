@@ -20,6 +20,7 @@ import RiskBreakdown from "./RiskBreakdown.vue";
 import RiskPill from "./RiskPill.vue";
 
 const props = defineProps<{
+  pullUrl: string;
   files: FileSummary[];
   rankedGroups: RankedGroup[];
   reviews: ReturnType<typeof createFileReviews>;
@@ -254,7 +255,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
                 <TabsTrigger v-if="!excluded" value="scores">Risk by area</TabsTrigger>
               </TabsList>
               <TabsContent value="diff">
-                <FileComparison v-if="change.kind === 'patch'" :key="change.fingerprint" :change="change"
+                <FileComparison v-if="change.kind === 'patch'" :key="`${pullUrl}:${change.fingerprint}`" :change="change" :pull-url="pullUrl"
                   :report="displayedReport" />
                 <p v-else class="notice">{{ change.reason }}</p>
               </TabsContent>

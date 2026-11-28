@@ -22,6 +22,7 @@ import {
   type PullSummary,
   parseRepository,
   pullPageSize,
+  pullRequestUrl,
 } from "@workspace/core/repositories";
 import { highestReviewLevel, type RiskLevel } from "@workspace/core/risk";
 import type { SplitterPanel } from "reka-ui";
@@ -400,6 +401,7 @@ function goToPage(index: number) {
             <TabsContent value="files" class="section-body">
               <ChangedFiles
                 v-if="fileReviews"
+                :pull-url="pullRequestUrl(repository, selected.number)"
                 v-model:selected="selectedFile"
                 :reviews="fileReviews"
                 :files="details.files.items"
