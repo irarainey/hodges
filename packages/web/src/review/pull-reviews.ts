@@ -1,12 +1,13 @@
 import type {
   ApiClient,
+  CachedFileReport,
   PullReport,
   PullReviewResult,
   ReviewLength,
   ReviewOptions,
   ReviewProgress,
 } from "@workspace/core/contracts";
-import { shallowReactive } from "vue";
+import { type MaybeRefOrGetter, shallowReactive, toValue } from "vue";
 import { queueSummary } from "../api/summary-queue";
 
 export interface ReviewCount {
@@ -17,6 +18,7 @@ export interface ReviewCount {
 
 export interface PullReviewState {
   run?: symbol;
+  model?: string;
   partial?: boolean;
   level?: PullReport["level"];
   report?: PullReport;
@@ -41,11 +43,11 @@ export function currentDescriptionStatus(
   if (check?.key === key) return check.verdict ?? "Unavailable";
 }
 
-// The queue and detail pane share requests for this repository and review profile.
+// The queue and detail pane share requests for this repository.
 export function createPullReviews(
   api: Pick<ApiClient, "summarisePull">,
   repository: string,
-  model: string | undefined,
+  model: MaybeRefOrGetter<string | undefined>,
   generated: (result: PullReviewResult, number: number) => void,
   length?: ReviewLength,
   options?: (number: number) => ReviewOptions,
@@ -58,9 +60,9 @@ export function createPullReviews(
   function update(number: number, patch: PullReviewState) {
     states.set(number, { ...states.get(number), ...patch });
   }
-  function loadPage() {
+  function loadPage(keep?: number) {
     for (const number of states.keys()) {
-      if (!jobs.has(number)) states.delete(number);
+      if (number !== keep && !jobs.has(number)) states.delete(number);
     }
   }
   function cancel(number: number, request = jobs.get(number)) {
@@ -79,6 +81,11 @@ export function createPullReviews(
     forceFresh?: boolean,
   ) {
     if (jobs.has(number)) return;
+    const requestedModel = toValue(model);
+    const displayFile = (file: CachedFileReport): CachedFileReport =>
+      requestedModel === toValue(model)
+        ? file
+        : { ...file, report: { ...file.report, previous: true } };
     const previous = states.get(number);
     const fresh =
       forceFresh ??
@@ -92,6 +99,7 @@ export function createPullReviews(
       files,
       error: undefined,
       run: Symbol(),
+      model: requestedModel,
       report: undefined,
       level: undefined,
       partial: false,
@@ -106,11 +114,18 @@ export function createPullReviews(
           number,
           request.signal,
           undefined,
-          model,
+          requestedModel,
           length,
           { ...options?.(number), fresh },
           (event) => {
             if (request.signal.aborted) return;
+            if (
+              event.kind === "checking-description" &&
+              requestedModel !== toValue(model)
+            )
+              event = { ...event, report: { ...event.report, previous: true } };
+            if (event.kind === "file-done")
+              event = { ...event, file: displayFile(event.file) };
             if (event.kind === "files-listed") {
               update(number, { fileCount: { checked: 0, total: event.total } });
             } else if (event.kind === "synthesis") {
@@ -149,13 +164,21 @@ export function createPullReviews(
       request.signal.throwIfAborted();
       if (result.findings) throw new Error("Expected a PR review.");
       const { fileReviews, revision, headCommit, ...report } = result;
+      if (requestedModel !== toValue(model)) report.previous = true;
       update(number, {
         report,
         revision,
         level: report.level,
         outdatedHead: undefined,
       });
-      generated(result, number);
+      generated(
+        {
+          ...result,
+          ...report,
+          ...(fileReviews && { fileReviews: fileReviews.map(displayFile) }),
+        },
+        number,
+      );
     } catch (cause) {
       if (!request.signal.aborted)
         update(number, {

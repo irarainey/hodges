@@ -13,7 +13,7 @@ import {
   fileReviewProfile,
   riskLevelsAscending,
 } from "@workspace/core/risk";
-import { computed, shallowReactive } from "vue";
+import { computed, type MaybeRefOrGetter, shallowReactive, toValue } from "vue";
 import { queueSummary } from "../api/summary-queue";
 import { createFilePreviews } from "./file-previews";
 
@@ -88,7 +88,7 @@ export function createFileReviews(
   number: number,
   reports: CachedFileReport[],
   onReport: (report: FileReport) => void,
-  model?: string,
+  model?: MaybeRefOrGetter<string | undefined>,
   length?: ReviewLength,
   options?: () => ReviewOptions,
   revision?: string,
@@ -181,6 +181,7 @@ export function createFileReviews(
     job: AbortController,
     displayed?: FileChange,
   ) {
+    const requestedModel = toValue(model);
     states.set(path, { kind: "queued" });
     try {
       const change = displayed ?? (await preview(path));
@@ -201,16 +202,20 @@ export function createFileReviews(
             path,
             fingerprint,
           },
-          model,
+          requestedModel,
           length,
           options?.(),
         );
       });
       job.signal.throwIfAborted();
       if (!report.findings) throw new Error("Expected a file review.");
-      completed.set(path, { path, report, fingerprint });
+      const displayedReport =
+        requestedModel === toValue(model)
+          ? report
+          : { ...report, previous: true as const };
+      completed.set(path, { path, report: displayedReport, fingerprint });
       states.delete(path);
-      onReport(report);
+      onReport(displayedReport);
     } catch (error) {
       if (!job.signal.aborted) {
         forget(path);
