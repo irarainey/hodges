@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { useMediaQuery } from "@vueuse/core";
 import type { FileReport } from "@workspace/core/contracts";
 import type { FilePatch } from "@workspace/core/file-change";
 import { computed, ref, useTemplateRef } from "vue";
 import { type DiffAnnotation, patchAnnotations } from "../diff/annotations";
 import { splitHunks } from "../diff/hunks";
+import { useWorkspace } from "../stores/workspace";
 import DiffNote from "./DiffNote.vue";
 import SplitDiffBlock from "./SplitDiffBlock.vue";
 
@@ -25,10 +25,10 @@ const rows = computed(() => {
   }
   return lines;
 });
-const narrow = useMediaQuery("(max-width: 760px)");
+const workspace = useWorkspace();
 const preference = ref<"split" | "unified">();
 const mode = computed(
-  () => preference.value ?? (narrow.value ? "unified" : "split"),
+  () => preference.value ?? (workspace.narrow ? "unified" : "split"),
 );
 const root = ref<HTMLElement>();
 const editors = useTemplateRef<InstanceType<typeof SplitDiffBlock>[]>("editors");

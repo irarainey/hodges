@@ -19,6 +19,9 @@
 }
 
 :root {
+  --ui-zoom: 1;
+  --ui-height: calc(100dvh / var(--ui-zoom));
+  zoom: var(--ui-zoom);
   color-scheme: dark;
   --background: light-dark(#ffffff, #121519);
   --panel: light-dark(#f6f7f9, #181c21);
@@ -65,13 +68,14 @@
   }
 }
 #app {
-  min-height: 100dvh;
+  container: app / inline-size;
+  min-height: var(--ui-height);
   display: flex;
   flex-direction: column;
 }
 #app:has(.workspace-shell),
 #app:has(> .titlebar) {
-  height: 100dvh;
+  height: var(--ui-height);
 }
 :root:has(.titlebar) {
   overflow: clip;
@@ -261,8 +265,8 @@
 .preferences-dialog,
 .compact-dialog {
   margin: auto;
-  width: min(45rem, 94vw);
-  max-height: 90dvh;
+  width: min(45rem, calc(94vw / var(--ui-zoom)));
+  max-height: calc(var(--ui-height) * 0.9);
   overflow: hidden;
   padding: 0;
   color: var(--foreground);
@@ -272,7 +276,7 @@
   box-shadow: 0 1.25rem 4rem #0005;
 }
 .compact-dialog {
-  width: min(23rem, 94vw);
+  width: min(23rem, calc(94vw / var(--ui-zoom)));
 }
 .about-details {
   display: flex;
@@ -288,7 +292,7 @@
 .preferences-form {
   display: flex;
   flex-direction: column;
-  max-height: calc(90dvh - 2px);
+  max-height: calc(var(--ui-height) * 0.9 - 2px);
 }
 .preferences-header {
   border-bottom: 1px solid var(--border);
@@ -301,7 +305,7 @@
   display: grid;
   grid-template-columns: clamp(6rem, 23vw, 10rem) minmax(0, 1fr);
   gap: 0;
-  height: 70dvh;
+  height: calc(var(--ui-height) * 0.7);
   min-height: 0;
 }
 .preferences-tabs {
@@ -609,6 +613,7 @@
   flex: none;
   margin-top: auto;
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 0.15rem 1rem;
@@ -622,6 +627,29 @@
 .status-bar strong {
   font-weight: 550;
   color: var(--foreground);
+}
+.status-zoom {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.status-zoom button {
+  display: grid;
+  place-items: center;
+  padding: 0.125rem 0.3rem;
+  border-radius: 0.2rem;
+}
+.status-zoom button:where(:enabled:hover, :focus-visible) {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.status-zoom button:where(:disabled) {
+  opacity: 0.5;
+}
+.status-zoom svg {
+  width: 0.85rem;
+  height: 0.85rem;
 }
 .status-model {
   color: var(--foreground);
@@ -685,7 +713,7 @@
   letter-spacing: -0.025em;
   margin-bottom: 0.35rem;
 }
-@media (min-width: 761px) {
+@container app (width > 760px) {
   .queue-head h1 {
     padding-inline-end: 2rem;
   }
@@ -840,11 +868,21 @@
   animation-delay: -0.8s;
 }
 @keyframes thinking-pulse {
-  0%, 60%, 100% { opacity: 0.35; scale: var(--thinking-dot-min-scale, 0.7); }
-  30% { opacity: 1; scale: 1; }
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    scale: var(--thinking-dot-min-scale, 0.7);
+  }
+  30% {
+    opacity: 1;
+    scale: 1;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .thinking-dot { --thinking-dot-min-scale: 1; }
+  .thinking-dot {
+    --thinking-dot-min-scale: 1;
+  }
 }
 .pr-heading {
   display: grid;
@@ -1223,7 +1261,7 @@
 .file-diff .hunk {
   color: var(--primary);
 }
-@media (max-width: 760px) {
+@container app (max-width: 760px) {
   .workspace[data-queue="open"] .queue-panel {
     /* A queue collapsed on desktop still occupies the mobile queue screen. */
     min-width: 100%;
@@ -1231,11 +1269,6 @@
   .workspace[data-queue="open"] .detail-panel,
   .workspace[data-queue="closed"] .queue-panel {
     display: none;
-  }
-  @media (max-width: 420px) {
-    .review-tabs [role="tab"] > svg {
-      display: none;
-    }
   }
   .app-bar {
     padding-inline: 0.75rem;
@@ -1249,5 +1282,10 @@
   }
   .pr-heading {
     margin-bottom: 0.8rem;
+  }
+}
+@container app (max-width: 420px) {
+  .review-tabs [role="tab"] > svg {
+    display: none;
   }
 }

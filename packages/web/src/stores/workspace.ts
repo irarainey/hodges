@@ -3,6 +3,7 @@ import { appName } from "@workspace/core/contracts";
 import type { PullSummary } from "@workspace/core/repositories";
 import { defineStore } from "pinia";
 import { computed, ref, toRef } from "vue";
+import { useUiZoom } from "./ui-zoom";
 import { useWorkspaceProfile } from "./workspace-profile";
 
 export const queueWidth = { min: 21, max: 43, initial: 28 } as const;
@@ -51,7 +52,8 @@ export const useWorkspace = defineStore("workspace", () => {
   }
   const repositories = toRef(profile.settings, "repositories");
   const selectedPull = ref<PullSummary>();
-  const narrow = useMediaQuery("(max-width: 760px)");
+  const zoom = useUiZoom();
+  const narrow = useMediaQuery(() => `(max-width: ${760 * zoom.factor}px)`);
   const queueCollapsed = ref(false);
   const mobileQueueVisible = ref(true);
   const queueVisible = computed({

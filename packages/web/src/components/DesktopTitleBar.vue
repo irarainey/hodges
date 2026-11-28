@@ -32,8 +32,8 @@ async function act(action: Parameters<DesktopBridge["controlWindow"]>[0]) {
       height="16"
       draggable="false"
     >
-    <nav v-if="showMenus" aria-label="Application">
-      <ApplicationMenus desktop @preferences="emit('preferences')" @about="emit('about')" @quit="act('quit')" />
+    <nav aria-label="Application">
+      <ApplicationMenus desktop :in-workspace="showMenus" @preferences="emit('preferences')" @about="emit('about')" @quit="act('quit')" />
     </nav>
     <span class="caption" :title="caption">{{ caption }}</span>
     <div class="controls">
