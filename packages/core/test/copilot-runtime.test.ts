@@ -1,15 +1,20 @@
 import { existsSync } from "node:fs";
 import { readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
-import type { CopilotClientOptions } from "@github/copilot-sdk";
+import type { CopilotClientOptions, SessionConfig } from "@github/copilot-sdk";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { Credentials, PullAssessments } from "../src/contracts";
+import type {
+  Credentials,
+  FileReport,
+  PullAssessments,
+} from "../src/contracts";
 import { CopilotService } from "../src/copilot";
 import type { FilePatch } from "../src/file-change";
 import { GitHubConnection } from "../src/github-login";
 import { PreparedPulls } from "../src/pull-details";
 import { SessionReviewSlots } from "../src/review-scheduler";
 import { summariseSelection } from "../src/review-selection";
+import { reviewWithModels } from "../src/rubberduck";
 import { fixtureScores } from "./risk-fixture";
 
 vi.mock("@github/copilot-sdk", async (loadOriginal) => ({
@@ -31,7 +36,10 @@ const response = {
 const clients: FakeClient[] = [];
 const send = vi.fn(async (_client: FakeClient, _prompt: string) => response);
 class FakeSession {
-  constructor(client: FakeClient) {
+  constructor(
+    client: FakeClient,
+    readonly config: SessionConfig,
+  ) {
     this.sendAndWait = vi.fn((prompt: string) => send(client, prompt));
   }
   readonly sendAndWait;
@@ -52,8 +60,8 @@ class FakeClient {
     return [];
   });
   readonly listModels = vi.fn(async () => []);
-  async createSession() {
-    const session = new FakeSession(this);
+  async createSession(config: SessionConfig) {
+    const session = new FakeSession(this, config);
     this.sessions.push(session);
     return session;
   }
@@ -400,6 +408,147 @@ it("starts under a model slot, then shares one runtime across files and the fina
   expect(await readdir(stateDirectory)).toEqual([]);
 });
 
+it("runs independent tool-free panel sessions under the shared limit, then reconciles on the lead", async () => {
+  mockPull();
+  const release = gate();
+  const respond = send.getMockImplementation();
+  expect.assert(respond);
+  let running = 0,
+    peak = 0;
+  send.mockImplementation(async (client, prompt) => {
+    peak = Math.max(peak, ++running);
+    try {
+      await release.promise;
+      return await respond(client, prompt);
+    } finally {
+      running--;
+    }
+  });
+  const job = summariseSelection(service, {
+    grant: { url: "https://github.com/example/fixture", auth: "github" },
+    number: 1,
+    signal: new AbortController().signal,
+    credentials,
+    model: "lead,second,third",
+    execution: { concurrency: 2 },
+  });
+  try {
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(
+      clients.flatMap((c) => c.sessions.map((s) => s.config.model)).sort(),
+    ).toEqual(["lead", "second"]);
+  } finally {
+    release.resolve();
+  }
+  expect(await job).toMatchObject({
+    model: "lead",
+    coverage: { reviewed: 3 },
+    descriptionCheck: { verdict: "Clear" },
+  });
+  expect(peak).toBe(2);
+  expect(clients).toHaveLength(2);
+  const sessions = clients.flatMap((c) => c.sessions);
+  // Three files, one overview and one description check, each with three
+  // independent sessions plus one reconciliation session.
+  expect(sessions).toHaveLength(20);
+  const finals = sessions.filter((s) =>
+    s.sendAndWait.mock.calls[0][0].includes(
+      "Independent reviewer drafts (data):",
+    ),
+  );
+  expect(finals).toHaveLength(5);
+  for (const s of finals) {
+    expect(s.config.model).toBe("lead");
+    const drafts = JSON.parse(
+      s.sendAndWait.mock.calls[0][0].split(
+        "Independent reviewer drafts (data):\n",
+      )[1],
+    );
+    expect(drafts).toHaveLength(3);
+    if (typeof drafts[0] !== "string")
+      expect(drafts.map((d: { model: string }) => d.model)).toEqual([
+        "lead",
+        "second",
+        "third",
+      ]);
+  }
+  for (const s of sessions)
+    expect(s.config).toMatchObject({
+      tools: [],
+      availableTools: [],
+      excludedTools: ["builtin:*", "mcp:*"],
+      enableConfigDiscovery: false,
+    });
+});
+
+it("keeps a peer's finished review when the other panel runtime hits its extended deadline", async () => {
+  const signal = new AbortController().signal;
+  const deadlines: AbortController[] = [];
+  vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    expect(ms).toBe(180_000);
+    const deadline = new AbortController();
+    deadlines.push(deadline);
+    return deadline.signal;
+  });
+  const slots = new SessionReviewSlots();
+  slots.setLimit(2);
+  const ready = send.getMockImplementation();
+  expect.assert(ready);
+  send.mockImplementation(async (client, prompt) => {
+    if (client.sessions[0].config.model === "lead" && deadlines.length <= 2) {
+      await new Promise<void>((done) =>
+        client.stopped.signal.addEventListener("abort", () => done(), {
+          once: true,
+        }),
+      );
+    }
+    return ready(client, prompt);
+  });
+  const job = service.withPullReview(
+    credentials,
+    signal,
+    (engine) =>
+      reviewWithModels<FileReport>(
+        ["lead", "peer"],
+        slots,
+        signal,
+        (model, ...drafts) =>
+          engine.summariseFile(
+            credentials,
+            patch,
+            signal,
+            model,
+            undefined,
+            undefined,
+            ...drafts,
+          ),
+      ),
+    true,
+  );
+  try {
+    await vi.waitFor(() =>
+      expect(
+        clients.find((c) => c.sessions[0]?.config.model === "peer")?.sessions[0]
+          .disconnect,
+      ).toHaveBeenCalledOnce(),
+    );
+  } finally {
+    deadlines[0].abort(new DOMException("Deadline expired", "TimeoutError"));
+  }
+  await expect(job).resolves.toMatchObject({
+    value: { model: "peer" },
+    panelCoverage: { used: 1, selected: 2, reason: "timeout" },
+  });
+  expect(clients.filter((c) => c.stopped.signal.aborted)).toHaveLength(1);
+  expect(send).toHaveBeenCalledTimes(2);
+  for (const c of clients)
+    expect(c.sessions[0].sendAndWait).toHaveBeenCalledWith(
+      expect.any(String),
+      120_000,
+    );
+  expect(await readdir(stateDirectory)).toEqual([]);
+});
+
 it("gives an inflated synthesis one correction and keeps the supported cross-file explanation", async () => {
   mockPull();
   const guidance = "Focus on terminology.";
@@ -516,13 +665,13 @@ it("disconnects a session acquired across cancellation without sending it any ev
   const create = FakeClient.prototype.createSession;
   const creating = vi
     .spyOn(FakeClient.prototype, "createSession")
-    .mockImplementation(async function (this: FakeClient) {
+    .mockImplementation(async function (this: FakeClient, config) {
       await new Promise<void>((resolve) =>
         this.stopped.signal.addEventListener("abort", () => resolve(), {
           once: true,
         }),
       );
-      return create.call(this);
+      return create.call(this, config);
     });
   const controller = new AbortController();
   const job = service.withPullReview(credentials, controller.signal, (review) =>

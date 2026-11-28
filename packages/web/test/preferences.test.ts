@@ -75,7 +75,7 @@ it("imports device preferences only once, does not drop them on failure, and pre
         autoReviewNewHead: false,
         reviewGuidance: "  Explain compatibility.  ",
       },
-      "",
+      [""],
     ),
   ).toBe(true);
   expect(prefs.reviewModel).toBeUndefined();
@@ -199,4 +199,48 @@ it("does not enable the workspace when a legacy opt-out cannot be read", async (
   expect(profile.ready).toBe(false);
   expect(profile.migrationFailed).toBe(true);
   expect(write).not.toHaveBeenCalled();
+});
+
+it("persists one to three distinct models per connection and displays their catalog names in lead order", async () => {
+  vi.stubGlobal("localStorage", { getItem: () => null, removeItem: vi.fn() });
+  const api = new HttpApiClient();
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const saved = workspacePreferences(db.scope("panel-profile"));
+  vi.spyOn(api, "getPreferences").mockImplementation(async () => saved.read());
+  vi.spyOn(api, "updatePreferences").mockImplementation(async (input) =>
+    saved.update(input),
+  );
+  vi.spyOn(api, "listReviewModels").mockResolvedValue([
+    { id: "a", name: "Alpha" },
+    { id: "b", name: "Beta" },
+    { id: "c", name: "Gamma" },
+  ]);
+  const { prefs, profile, session } = launch(api);
+  await profile.load();
+  session.status = { mode: "github" };
+  expect(prefs.selectedModels).toEqual([""]);
+  expect(await prefs.savePreferences({}, ["b", "a", "c"])).toBe(true);
+  await nextTick();
+  expect(prefs.modelLabel).toBe("Beta / Alpha / Gamma");
+  for (const invalid of [
+    [],
+    ["a", ""],
+    ["a", "a"],
+    ["a", "b", "c", "d"],
+    ["a,b"],
+  ])
+    expect(await prefs.savePreferences({}, invalid)).toBe(false);
+  const reopened = launch(api);
+  await reopened.profile.load();
+  reopened.session.status = { mode: "github" };
+  expect(reopened.prefs.selectedModels).toEqual(["b", "a", "c"]);
+  reopened.session.status = {
+    mode: "byok",
+    provider: "azure",
+    model: "my-deployment",
+  };
+  expect(reopened.prefs.modelLabel).toBe("my-deployment");
+  expect(await prefs.savePreferences({}, ["a"])).toBe(true);
+  expect(prefs.modelLabel).toBe("Alpha");
 });

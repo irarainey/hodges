@@ -32,9 +32,9 @@ function totalWords(scope: "file" | "whole PR" | "commit") {
   return reviewBudget(scope, draftLength.value).summary.max;
 }
 const draftTheme = ref<Theme>(props.theme);
-const draftModel = ref("");
+const draftModels = ref<string[]>([""]);
 const signedIn = computed(() => !!session.status && session.status.mode !== "signed-out");
-const modelChanged = computed(() => signedIn.value && draftModel.value.trim() !== (preferences.reviewModel ?? ""));
+const modelChanged = computed(() => signedIn.value && preferences.modelsChanged(draftModels.value));
 const autoChanged = computed(() => draftAuto.value !== preferences.autoSummarise);
 const newHeadChanged = computed(() => draftNewHead.value !== preferences.autoReviewNewHead);
 const commitsChanged = computed(() => draftCommits.value !== preferences.autoReviewCommits);
@@ -43,7 +43,7 @@ const lengthChanged = computed(() => draftLength.value !== preferences.reviewLen
 const guidanceChanged = computed(() => draftGuidance.value.trim() !== preferences.reviewGuidance);
 const hasChanges = computed(() => modelChanged.value || autoChanged.value || newHeadChanged.value || commitsChanged.value || limitChanged.value || lengthChanged.value || guidanceChanged.value || draftTheme.value !== props.theme);
 watch([() => preferences.githubConnection, () => session.status?.provider, () => session.status?.mode], () => {
-  draftModel.value = preferences.reviewModel ?? "";
+  draftModels.value = [...preferences.selectedModels];
 });
 async function open(section: "general" | "model" | "accounts" = "general") {
   draftAuto.value = preferences.autoSummarise;
@@ -53,7 +53,7 @@ async function open(section: "general" | "model" | "accounts" = "general") {
   draftLength.value = preferences.reviewLength;
   draftGuidance.value = preferences.reviewGuidance;
   draftTheme.value = props.theme;
-  draftModel.value = preferences.reviewModel ?? "";
+  draftModels.value = [...preferences.selectedModels];
   tab.value = section;
   showing.value = true;
   await nextTick();
@@ -74,7 +74,7 @@ async function save() {
   };
   if (Object.keys(changes).length || modelChanged.value) {
     saving.value = true;
-    const saved = await preferences.savePreferences(changes, modelChanged.value ? draftModel.value : undefined);
+    const saved = await preferences.savePreferences(changes, modelChanged.value ? draftModels.value : undefined);
     saving.value = false;
     if (!saved) {
       tab.value = preferences.modelError ? "model" : "general";
@@ -89,7 +89,7 @@ async function save() {
 }
 // A normal app quit retains the selected model; Cancel and Escape close the dialog first.
 useEventListener(window, "pagehide", () => {
-  if (dialog.value?.open && modelChanged.value && !saving.value) void preferences.savePreferences({}, draftModel.value);
+  if (dialog.value?.open && modelChanged.value && !saving.value) void preferences.savePreferences({}, draftModels.value);
 });
 defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.value?.open });
 </script>
@@ -101,8 +101,8 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
       <Tabs v-model="tab" orientation="vertical" class="preferences-body">
         <TabsList class="preferences-tabs" aria-label="Preferences sections">
           <TabsTrigger value="general">General</TabsTrigger>
-          <TabsTrigger value="model">Model</TabsTrigger>
-          <TabsTrigger value="accounts">Account connection</TabsTrigger>
+          <TabsTrigger value="model">Models</TabsTrigger>
+          <TabsTrigger value="accounts">Account</TabsTrigger>
         </TabsList>
         <TabsContent value="general" class="preferences-panel">
           <fieldset>
@@ -146,9 +146,8 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
           <p id="review-limit-help" class="muted">Shared by PR, file and commit reviews. Choose a lower limit if memory is tight or your provider throttles requests. Reviews already running will finish.</p>
         </TabsContent>
         <TabsContent as="form" value="model" class="preferences-panel" @submit.prevent="save">
-          <h3 class="eyebrow">Review model</h3>
-          <ReviewModelPicker v-if="signedIn" id="review-model" v-model="draftModel" :active="showing && tab === 'model'">
-            If automatic reviews are on, Hodges reuses a matching review or starts one with the selected model.
+          <ReviewModelPicker v-if="signedIn" id="review-model" v-model="draftModels" :active="showing && tab === 'model'">
+            With automatic reviews on, Hodges reuses a matching review or starts one with these models.
           </ReviewModelPicker>
           <p v-else class="muted">Sign in to choose a review model.</p>
         </TabsContent>

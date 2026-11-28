@@ -33,9 +33,9 @@ const step = computed<Step>(() => signedIn.value
   ? steps.find(({ key }) => key === route.query.step)?.key ?? initialStep
   : "connection");
 const stepNumber = computed(() => steps.findIndex(({ key }) => key === step.value) + 1);
-const draftModel = ref(preferences.reviewModel ?? "");
+const draftModels = ref([...preferences.selectedModels]);
 watch([step, () => preferences.reviewModel], () => {
-  draftModel.value = preferences.reviewModel ?? "";
+  draftModels.value = [...preferences.selectedModels];
 });
 function showStep(next: Step) {
   return router.replace({ path: "/setup", query: { ...route.query, step: next } });
@@ -49,7 +49,7 @@ async function chooseStep(next: Step) {
     if (step.value !== "model") return;
     pending.value = true;
     try {
-      if (draftModel.value.trim() !== (preferences.reviewModel ?? "") && !(await preferences.savePreferences({}, draftModel.value))) return;
+      if (preferences.modelsChanged(draftModels.value) && !(await preferences.savePreferences({}, draftModels.value))) return;
     } finally {
       pending.value = false;
     }
@@ -143,14 +143,14 @@ async function connect() {
     </template>
   </template>
   <template v-else-if="step === 'model'">
-    <h1>Choose a review model</h1>
+    <h1>Choose review models</h1>
     <p class="page-intro">
       Reviews send file changes and PR details to your model provider. A file review can also include unchanged text from the same file.
       <template v-if="preferences.autoSummarise">Automatic reviews are on. To browse without sending code, turn them off in Preferences → General before opening a PR.</template>
       <template v-else>Automatic reviews are off. Opening a PR won't start a review.</template>
     </p>
     <form class="form-card" @submit.prevent="chooseStep('repositories')">
-      <ReviewModelPicker id="setup-review-model" v-model="draftModel" active>
+      <ReviewModelPicker id="setup-review-model" v-model="draftModels" active>
         You can change this later in Preferences.
       </ReviewModelPicker>
       <Button type="submit" :disabled="pending || session.busy">Continue to repositories <ArrowRight /></Button>

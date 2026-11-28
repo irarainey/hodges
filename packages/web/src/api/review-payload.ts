@@ -23,11 +23,30 @@ function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+function validPanelCoverage(value: unknown) {
+  return (
+    value === undefined ||
+    (record(value) &&
+      count(value.used) &&
+      count(value.selected) &&
+      value.used >= 1 &&
+      value.used < value.selected &&
+      value.selected <= 3 &&
+      [
+        "timeout",
+        "unavailable",
+        "reconciliation-timeout",
+        "reconciliation-failed",
+      ].some((reason) => reason === value.reason))
+  );
+}
+
 function report(
   value: unknown,
 ): value is Record<string, unknown> & { scores: RiskScores } {
   return (
     record(value) &&
+    validPanelCoverage(value.panelCoverage) &&
     isReviewNarrative(value.summary) &&
     (value.chatId === undefined || isReviewChatId(value.chatId)) &&
     !("rationale" in value) &&
@@ -120,6 +139,7 @@ export function isReviewResult(
     !("findings" in value) &&
     (value.descriptionCheck === undefined ||
       (record(value.descriptionCheck) &&
+        validPanelCoverage(value.descriptionCheck.panelCoverage) &&
         isDescriptionKey(value.descriptionCheck.key) &&
         (value.descriptionCheck.verdict === null ||
           isDescriptionVerdict(value.descriptionCheck.verdict)))) &&

@@ -7,7 +7,7 @@ import {
   parseRepository,
   RepositoryError,
   validateReviewLength,
-  validateReviewModel,
+  validateReviewModelProfile,
 } from "./repositories";
 import { validatedConcurrency } from "./review-scheduler";
 import type { CacheScope } from "./sqlite-store";
@@ -122,7 +122,7 @@ function apply(
       const model = input.models[provider];
       if (model === null) delete next.models[provider];
       else if (typeof model === "string")
-        next.models[provider] = validateReviewModel(model);
+        next.models[provider] = validateReviewModelProfile(model);
       else return invalid();
     }
   }

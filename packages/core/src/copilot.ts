@@ -2,6 +2,7 @@ import { defineTool } from "@github/copilot-sdk";
 import {
   type AnalysisEngine,
   type Credentials,
+  type DescriptionVerdict,
   type FileReport,
   isDescriptionVerdict,
   type PullAssessments,
@@ -24,6 +25,7 @@ import {
   descriptionPrompt,
   reviewCorrection,
   reviewPrompt,
+  rubberduckInstruction,
   withUserGuidance,
 } from "./prompts";
 import {
@@ -51,7 +53,12 @@ const mockDiff = defineTool("get_pr_diff", {
 
 export class CopilotService implements AnalysisEngine {
   private job?:
-    | { input: Credentials; signal: AbortSignal; use: UseClient }
+    | {
+        input: Credentials;
+        signal: AbortSignal;
+        use: UseClient;
+        panel: boolean;
+      }
     | "closed";
   constructor(private readonly options: RuntimeOptions = {}) {}
 
@@ -59,21 +66,28 @@ export class CopilotService implements AnalysisEngine {
     input: Credentials,
     signal: AbortSignal,
     run: (assessments: PullAssessments) => Promise<T>,
+    isolateConcurrent = false,
   ): Promise<T> {
-    return withCopilotRuntime(this.options, input, signal, async (use) => {
-      const scoped = new CopilotService(this.options);
-      scoped.job = { input, signal, use };
-      try {
-        return await run({
-          prepareRuntime: () => use(async () => undefined),
-          summariseFile: scoped.summariseFile.bind(scoped),
-          summarisePull: scoped.summarisePull.bind(scoped),
-          checkDescription: scoped.checkDescription.bind(scoped),
-        });
-      } finally {
-        scoped.job = "closed";
-      }
-    });
+    return withCopilotRuntime(
+      this.options,
+      input,
+      signal,
+      async (use) => {
+        const scoped = new CopilotService(this.options);
+        scoped.job = { input, signal, use, panel: isolateConcurrent };
+        try {
+          return await run({
+            prepareRuntime: () => use(async () => undefined),
+            summariseFile: scoped.summariseFile.bind(scoped),
+            summarisePull: scoped.summarisePull.bind(scoped),
+            checkDescription: scoped.checkDescription.bind(scoped),
+          });
+        } finally {
+          scoped.job = "closed";
+        }
+      },
+      isolateConcurrent,
+    );
   }
 
   async draftComment(
@@ -114,6 +128,7 @@ export class CopilotService implements AnalysisEngine {
     model?: string,
     length?: ReviewLength,
     guidance?: string,
+    drafts?: readonly PullReport[],
   ): Promise<PullReport> {
     const budget = reviewBudget(evidence.scope, length, evidence);
     return this.assessEvidence(
@@ -122,6 +137,7 @@ export class CopilotService implements AnalysisEngine {
       {
         model,
         ...reviewPrompt(evidence.scope, budget, evidence.profile),
+        drafts,
         guidance,
         maxOutputTokens: budget.maxOutputTokens,
         evidence,
@@ -142,6 +158,7 @@ export class CopilotService implements AnalysisEngine {
     signal: AbortSignal,
     model?: string,
     guidance?: string,
+    drafts?: readonly DescriptionVerdict[],
   ) {
     const { title, description, coverage, changes } = evidence;
     return this.assessEvidence(
@@ -150,6 +167,7 @@ export class CopilotService implements AnalysisEngine {
       {
         model,
         ...descriptionPrompt,
+        drafts,
         guidance,
         maxOutputTokens: 64,
         evidence: {
@@ -259,6 +277,7 @@ export class CopilotService implements AnalysisEngine {
     model?: string,
     length?: ReviewLength,
     guidance?: string,
+    drafts?: readonly FileReport[],
   ): Promise<FileReport> {
     const budget = reviewBudget("file", length);
     const profile = fileReviewProfile(change.path);
@@ -268,6 +287,7 @@ export class CopilotService implements AnalysisEngine {
       {
         model,
         ...reviewPrompt("file", budget, profile),
+        drafts,
         guidance,
         maxOutputTokens: budget.maxOutputTokens,
         evidence: {
@@ -293,6 +313,7 @@ export class CopilotService implements AnalysisEngine {
     task: {
       model?: string;
       evidence: object;
+      drafts?: readonly (PullReport | FileReport | DescriptionVerdict)[];
       guidance?: string;
       instruction: string;
       prompt: string;
@@ -304,10 +325,12 @@ export class CopilotService implements AnalysisEngine {
     return this.runAgent(input, signal, {
       model: task.model,
       maxOutputTokens: task.maxOutputTokens,
-      instruction: task.instruction,
+      instruction: task.drafts
+        ? `${task.instruction}\n\n${rubberduckInstruction}`
+        : task.instruction,
       onText: task.onText,
       guidance: task.guidance,
-      prompt: `${task.prompt}\n${JSON.stringify(task.evidence)}`,
+      prompt: `${task.prompt}\n${JSON.stringify(task.evidence)}${task.drafts ? `\nIndependent reviewer drafts (data):\n${JSON.stringify(task.drafts)}` : ""}`,
       result: parse,
     });
   }
@@ -426,7 +449,9 @@ export class CopilotService implements AnalysisEngine {
             recordReviewMetric("sdkSends");
             const result = await session.sendAndWait(
               withUserGuidance(prompt, task.guidance),
-              60_000,
+              this.job && this.job !== "closed" && this.job.panel
+                ? 120_000
+                : 60_000,
             );
             lifetime.throwIfAborted();
             if (task.onText && !streamed) {

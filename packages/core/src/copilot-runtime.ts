@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { CopilotClient, RuntimeConnection } from "@github/copilot-sdk";
 import { appName, type Credentials, validateCredentials } from "./contracts";
 import { GitHubConnection } from "./github-login";
+import { assessmentTimeoutMs, panelAssessmentTimeoutMs } from "./repositories";
 import { recordReviewMetric } from "./review-metrics";
 
 export interface RuntimeOptions {
@@ -54,6 +55,7 @@ export async function withCopilotRuntime<T>(
   input: Credentials,
   signal: AbortSignal,
   work: (use: UseClient) => Promise<T>,
+  isolateConcurrent = false,
 ): Promise<T> {
   signal.throwIfAborted();
   const credentials = validateCredentials(
@@ -61,9 +63,54 @@ export async function withCopilotRuntime<T>(
       ? { mode: "github", token: await input.currentToken() }
       : input,
   );
+  const runtimes = new Set<ReturnType<typeof reviewRuntime>>();
+  let closed = false;
+  async function use<R>(task: ClientTask<R>) {
+    if (closed) throw new Error("This review runtime is closed.");
+    signal.throwIfAborted();
+    // Panel attempts must not share a process concurrently: a hard deadline
+    // force-stops that process, including any other sessions it owns.
+    let runtime = Array.from(runtimes).find(
+      (r) => !isolateConcurrent || (!r.busy && !r.lifetime.aborted),
+    );
+    if (!runtime) {
+      runtime = reviewRuntime(
+        options,
+        credentials,
+        signal,
+        isolateConcurrent ? panelAssessmentTimeoutMs : assessmentTimeoutMs,
+      );
+      runtimes.add(runtime);
+    }
+    try {
+      return await runtime.use(task);
+    } finally {
+      if (isolateConcurrent && runtime.lifetime.aborted) {
+        await runtime.close();
+        runtimes.delete(runtime);
+      }
+    }
+  }
+  let result: T;
+  try {
+    result = await work(use);
+  } finally {
+    closed = true;
+    await Promise.all(Array.from(runtimes, (r) => r.close()));
+  }
+  signal.throwIfAborted();
+  for (const runtime of runtimes) runtime.lifetime.throwIfAborted();
+  return result;
+}
+
+function reviewRuntime(
+  options: RuntimeOptions,
+  credentials: Credentials,
+  signal: AbortSignal,
+  timeoutMs: number,
+) {
   const cancel = new AbortController();
   const lifetime = AbortSignal.any([signal, cancel.signal]);
-  let closed = false;
   let home: string | undefined;
   let client: CopilotClient | undefined;
   let starting: ReturnType<typeof start> | undefined;
@@ -143,13 +190,14 @@ export async function withCopilotRuntime<T>(
 
   async function assess<R>(task: ClientTask<R>) {
     lifetime.throwIfAborted();
-    // A timed-out assessment fails this PR job. Terminating its private
-    // runtime also unblocks pending SDK creates, sends and disconnects.
-    const deadline = AbortSignal.timeout(90_000);
+    const deadline = AbortSignal.timeout(timeoutMs);
     const timeout = () => cancel.abort(deadline.reason);
     deadline.addEventListener("abort", timeout, { once: true });
     try {
-      starting ??= start();
+      starting ??= start().catch((error) => {
+        cancel.abort(error);
+        throw error;
+      });
       const ready = await starting;
       lifetime.throwIfAborted();
       const result = await task(
@@ -169,7 +217,6 @@ export async function withCopilotRuntime<T>(
   }
 
   async function use<R>(task: ClientTask<R>) {
-    if (closed) throw new Error("This review runtime is closed.");
     const assessment = assess(task);
     active.add(assessment);
     try {
@@ -180,11 +227,7 @@ export async function withCopilotRuntime<T>(
   }
 
   lifetime.addEventListener("abort", forceStop, { once: true });
-  let result: T;
-  try {
-    result = await work(use);
-  } finally {
-    closed = true;
+  async function close() {
     if (active.size) {
       cancel.abort();
       await Promise.allSettled(active);
@@ -205,6 +248,13 @@ export async function withCopilotRuntime<T>(
         });
     }
   }
-  lifetime.throwIfAborted();
-  return result;
+  let closing: Promise<void> | undefined;
+  return {
+    lifetime,
+    get busy() {
+      return active.size > 0;
+    },
+    use,
+    close: () => (closing ??= close()),
+  };
 }

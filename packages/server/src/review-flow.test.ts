@@ -149,6 +149,87 @@ function gate() {
   return { promise, resolve };
 }
 
+it("never reuses file reviews from a different panel and rubberducks parent-relative commit evidence", async () => {
+  const f = fixture(1, 80);
+  const review = (model: string) =>
+    f.client.summarisePull(repo, 1, signal(), undefined, model);
+  await review("lead");
+  f.summariseFile.mockClear();
+  await review("lead,peer");
+  expect(f.summariseFile.mock.calls.map((call) => call[3])).toEqual([
+    "lead",
+    "peer",
+    "lead",
+  ]);
+  f.summariseFile.mockClear();
+  await review("lead,peer");
+  expect(f.summariseFile).not.toHaveBeenCalled();
+  const { headCommit } = await f.client.getPullDetails(repo, 1, "lead,peer");
+  if (!headCommit) throw Error("Expected current head");
+  f.summarisePull.mockClear();
+  await f.client.summarisePull(
+    repo,
+    1,
+    signal(),
+    { commit: headCommit },
+    "lead,peer",
+  );
+  expect(
+    f.summarisePull.mock.calls.map((call) => [call[1].scope, call[3]]),
+  ).toEqual([
+    ["commit", "lead"],
+    ["commit", "peer"],
+    ["commit", "lead"],
+  ]);
+  expect(f.summarisePull.mock.lastCall?.[6]).toHaveLength(2);
+  await expect(review("lead,peer,third,fourth")).rejects.toThrow(
+    "one to three",
+  );
+});
+
+it("streams a finished file, not a failure, and restores the timeout notice with the review", async () => {
+  const timeout = new DOMException("Deadline expired", "TimeoutError");
+  const f = fixture(
+    1,
+    80,
+    async (_, __, ___, model) => {
+      if (model === "lead") throw timeout;
+      return { ...fileReport, model };
+    },
+    undefined,
+    async (_, __, ___, ____, model) => {
+      if (model === "lead") throw timeout;
+      return "Clear";
+    },
+  );
+  const profile = "lead,second,third";
+  const panelCoverage = { used: 2, selected: 3, reason: "timeout" };
+  const events: ReviewProgress[] = [];
+  const result = await f.client.summarisePull(
+    repo,
+    1,
+    signal(),
+    undefined,
+    profile,
+    undefined,
+    {},
+    (event) => events.push(event),
+  );
+  expect(result).toMatchObject({
+    descriptionCheck: { verdict: "Clear", panelCoverage },
+  });
+  expect(events.filter(({ kind }) => kind === "file-error")).toHaveLength(0);
+  expect(events.filter(({ kind }) => kind === "file-done")).toMatchObject([
+    { file: { report: { model: "second", panelCoverage } } },
+  ]);
+  expect(
+    (await f.client.getPullDetails(repo, 1, profile)).cached,
+  ).toMatchObject({
+    files: [{ report: { model: "second", panelCoverage } }],
+    pull: { descriptionCheck: { verdict: "Clear", panelCoverage } },
+  });
+});
+
 it("reviews the head while the description check is pending and retains both results", async () => {
   const release = gate();
   const check = vi.fn<NonNullable<AnalysisEngine["checkDescription"]>>(

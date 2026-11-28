@@ -71,7 +71,18 @@ export function isReviewNarrative(value: unknown): value is string {
   );
 }
 
+export interface PanelCoverage {
+  used: number;
+  selected: number;
+  reason:
+    | "timeout"
+    | "unavailable"
+    | "reconciliation-timeout"
+    | "reconciliation-failed";
+}
+
 interface ReviewSummary {
+  panelCoverage?: PanelCoverage;
   chatId?: string;
   previous?: true;
   model?: string;
@@ -99,7 +110,11 @@ export function isDescriptionVerdict(
 }
 export interface PullReport extends ReviewSummary {
   findings?: never;
-  descriptionCheck?: { key: string; verdict: DescriptionVerdict | null };
+  descriptionCheck?: {
+    key: string;
+    verdict: DescriptionVerdict | null;
+    panelCoverage?: PanelCoverage;
+  };
   coverage?: {
     listed: number;
     reviewed: number;
@@ -270,6 +285,7 @@ export interface AnalysisEngine {
     signal: AbortSignal,
     model?: string,
     guidance?: string,
+    drafts?: readonly DescriptionVerdict[],
   ): Promise<DescriptionVerdict>;
   answerReview(
     credentials: Credentials,
@@ -283,6 +299,7 @@ export interface AnalysisEngine {
     credentials: Credentials,
     signal: AbortSignal,
     run: (assessments: PullAssessments) => Promise<T>,
+    isolateConcurrent?: boolean,
   ): Promise<T>;
   listReviewModels(
     credentials: Credentials,
@@ -295,6 +312,7 @@ export interface AnalysisEngine {
     model?: string,
     length?: ReviewLength,
     guidance?: string,
+    drafts?: readonly FileReport[],
   ): Promise<FileReport>;
   summarisePull(
     credentials: Credentials,
@@ -303,6 +321,7 @@ export interface AnalysisEngine {
     model?: string,
     length?: ReviewLength,
     guidance?: string,
+    drafts?: readonly PullReport[],
   ): Promise<PullReport>;
   draftComment(
     target: CommentTarget,

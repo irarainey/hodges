@@ -13,17 +13,18 @@ import {
 } from "@workspace/core/github-login";
 import { readOpenPull } from "@workspace/core/pull-details";
 import { readPullPage } from "@workspace/core/pull-queue";
-import { ReviewFormatError } from "@workspace/core/pull-report";
+import { ReviewError } from "@workspace/core/pull-report";
 import {
   parseRepository,
   RepositoryAccessError,
   RepositoryError,
   type RepositoryGrant,
+  reviewRequestTimeout,
   validateGrant,
   validatePage,
   validatePullNumber,
   validateReviewLength,
-  validateReviewModel,
+  validateReviewModelProfile,
 } from "@workspace/core/repositories";
 import {
   hostModelSlots,
@@ -286,7 +287,7 @@ export function createApp(
         signal.throwIfAborted();
         return compressibleJson(c, change);
       }
-      const model = validateReviewModel(c.req.query("model"));
+      const model = validateReviewModelProfile(c.req.query("model"));
       const length = validateReviewLength(c.req.query("length"));
       const guidance = await reviewGuidance(c);
       const rating = (number: number, stamp?: string) =>
@@ -487,7 +488,7 @@ export function createApp(
         return { message: error.message, status: 400 as const };
       return {
         message:
-          error instanceof ReviewFormatError
+          error instanceof ReviewError
             ? error.message
             : "Could not generate the review. Retry or check your account connection.",
         status: 502 as const,
@@ -505,7 +506,7 @@ export function createApp(
         rawLimit === undefined
           ? undefined
           : validatedConcurrency(Number(rawLimit));
-      const model = validateReviewModel(c.req.query("model"));
+      const model = validateReviewModelProfile(c.req.query("model"));
       const length = validateReviewLength(c.req.query("length"));
       const snapshot = c.req.query("snapshot");
       const guidance = await reviewGuidance(c);
@@ -514,7 +515,7 @@ export function createApp(
         session.sources.signal(url, session.lifetime.signal),
         c.req.raw.signal,
         disconnect.signal,
-        AbortSignal.timeout(path === undefined ? 30 * 60_000 : 90_000),
+        AbortSignal.timeout(reviewRequestTimeout(model, path !== undefined)),
       ]);
       const run = (progress?: (event: ReviewProgress) => Promise<void>) =>
         reviewJob(session, async () => {

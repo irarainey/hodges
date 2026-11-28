@@ -13,7 +13,7 @@ import {
   GitHubLoginError,
   githubInstallationUrl,
 } from "@workspace/core/github-login";
-import { ReviewFormatError } from "@workspace/core/pull-report";
+import { ReviewError } from "@workspace/core/pull-report";
 import {
   isRepositoryPageUrl,
   RepositoryAccessError,
@@ -119,10 +119,7 @@ function installApi() {
         } catch (error) {
           if (error instanceof RepositoryAccessError)
             return { error: error.message, reconnect: true };
-          if (
-            error instanceof RepositoryError ||
-            error instanceof ReviewFormatError
-          )
+          if (error instanceof RepositoryError || error instanceof ReviewError)
             return { error: error.message };
           throw error;
         }

@@ -234,7 +234,7 @@ function goToPage(index: number) {
           </div>
           <div v-if="queueError" class="notice" role="alert">
             {{ queueError.message }}
-            <RouterLink v-if="queueError.reconnect && session.status?.mode === 'github'" :to="{ query: { preferences: 'accounts' } }">Account connection</RouterLink>
+            <RouterLink v-if="queueError.reconnect && session.status?.mode === 'github'" :to="{ query: { preferences: 'accounts' } }">Account</RouterLink>
             <RouterLink v-if="queueError.reconnect" :to="{ path: '/setup', query: { repository } }"
               >Reconnect repository</RouterLink
             >
