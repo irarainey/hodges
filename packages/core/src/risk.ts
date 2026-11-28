@@ -41,7 +41,7 @@ export function excludedFileCategory(path: string) {
 
 const sourceExtensions = new Set(
   [
-    "js jsx mjs cjs ts tsx mts cts vue svelte astro mdx htm scss less",
+    "js jsx mjs ts tsx mts cts vue svelte astro mdx htm scss less",
     "c h cc hh cpp hpp cxx hxx m mm zig kts scala groovy",
     "csx fs fsi fsx py pyi pyw erb rake pl pm lua r jl dart",
     "bash zsh fish psm1 cmd mk cmake gradle bzl asm s",
@@ -61,7 +61,7 @@ export function fileReviewProfile(path: string): FileReviewProfile {
     /^(?:cmakelists\.txt|(?:gnu|bsd)?makefile|rakefile|gemfile|jenkinsfile|gradlew|mvnw)$/u.test(
       name,
     ) ||
-    /\.(?:html|css|sass|php|sh|ps1|bat|java|class|kt|cs|vb|vbs|go|rs|rb|swift|sql)$/u.test(
+    /\.(?:html|css|sass|php|sh|ps1|bat|java|class|kt|cs|vb|vbs|go|rs|rb|swift|sql|cjs)$/u.test(
       name,
     )
   )

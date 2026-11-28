@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { displayName } from "@workspace/core/contracts";
+import { useUiZoom } from "../stores/ui-zoom";
 import { useWorkspace } from "../stores/workspace";
 
-defineProps<{ desktop?: boolean }>();
+defineProps<{ desktop?: boolean; inWorkspace: boolean }>();
 const emit = defineEmits<{ preferences: []; about: []; quit: [] }>();
 const workspace = useWorkspace();
+const zoom = useUiZoom();
 
 function switchOpenMenu(event: PointerEvent) {
   const button = event.currentTarget;
@@ -19,7 +21,7 @@ function switchOpenMenu(event: PointerEvent) {
 
 <template>
   <div class="application-menus" :class="{ 'browser-menus': !desktop }">
-    <template v-if="desktop">
+    <template v-if="desktop && inWorkspace">
       <button type="button" popovertarget="titlebar-file" @pointerenter="switchOpenMenu">File</button>
       <div id="titlebar-file" popover>
         <button type="button" popovertarget="titlebar-file" popovertargetaction="hide" @click="emit('preferences')">Preferences…</button>
@@ -29,10 +31,14 @@ function switchOpenMenu(event: PointerEvent) {
     </template>
     <button type="button" popovertarget="application-view" @pointerenter="switchOpenMenu">View</button>
     <div id="application-view" popover>
-      <button type="button" popovertarget="application-view" popovertargetaction="hide" aria-controls="review-queue"
+      <button v-if="inWorkspace" type="button" popovertarget="application-view" popovertargetaction="hide" aria-controls="review-queue"
         @click="workspace.queueVisible = !workspace.queueVisible">{{ workspace.queueVisible ? "Hide" : "Show" }} PR panel</button>
+      <hr v-if="inWorkspace">
+      <button type="button" popovertarget="application-view" popovertargetaction="hide" :disabled="!zoom.canZoomIn" @click="zoom.zoomIn">Zoom in <kbd>Ctrl++</kbd></button>
+      <button type="button" popovertarget="application-view" popovertargetaction="hide" :disabled="!zoom.canZoomOut" @click="zoom.zoomOut">Zoom out <kbd>Ctrl+-</kbd></button>
+      <button type="button" popovertarget="application-view" popovertargetaction="hide" :disabled="zoom.percent === 100" @click="zoom.reset">Reset zoom <kbd>Ctrl+0</kbd></button>
     </div>
-    <template v-if="desktop">
+    <template v-if="desktop && inWorkspace">
       <button type="button" popovertarget="titlebar-help" @pointerenter="switchOpenMenu">Help</button>
       <div id="titlebar-help" popover>
         <button type="button" popovertarget="titlebar-help" popovertargetaction="hide" @click="emit('about')">About {{ displayName }}…</button>
@@ -84,11 +90,16 @@ button:focus-visible {
   right: anchor(right);
 }
 [popover] > button {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
   width: 100%;
   padding: 6px 12px;
   text-align: start;
 }
+button:disabled { opacity: 0.5; }
+kbd { color: var(--muted-foreground); font-size: 0.75em; }
 hr {
   margin: 4px 0;
   border-color: var(--border);

@@ -138,7 +138,7 @@ let drag: { id: number; origin: number; size: number; width: number } | undefine
 function startResize(event: PointerEvent) {
   if (drag || !event.isPrimary || event.button !== 0 || !queuePanel.value) return;
   const handle = event.currentTarget as HTMLElement;
-  const width = (handle.parentElement?.clientWidth ?? 0) - handle.offsetWidth;
+  const width = (handle.parentElement?.getBoundingClientRect().width ?? 0) - handle.getBoundingClientRect().width;
   if (width <= 0) return;
   drag = { id: event.pointerId, origin: event.clientX, size: queuePanel.value.getSize(), width };
   handle.setPointerCapture(event.pointerId);

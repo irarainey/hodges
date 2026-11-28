@@ -410,6 +410,9 @@ describe("drafting and review authority", () => {
       "Sources/App.swift",
       "migrations/001_create_tables.sql",
       "fixtures/Dockerfile.SQL",
+      "scripts/prepare.cjs",
+      "fixtures/Dockerfile.CJS",
+      "scripts/.env.setup.cjs",
     ])
       expect(fileReviewProfile(path)).toBe("code");
     for (const path of [

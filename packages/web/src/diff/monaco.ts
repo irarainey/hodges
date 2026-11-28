@@ -7,6 +7,7 @@ import "monaco-editor/basic-languages/monaco.contribution";
 import { jsonDefaults } from "monaco-editor/languages/features/json/register";
 import { h, render } from "vue";
 import DiffNote from "../components/DiffNote.vue";
+import { useUiZoom } from "../stores/ui-zoom";
 import type { DiffAnnotation } from "./annotations";
 import type { DiffHunk, DiffSide } from "./hunks";
 
@@ -99,6 +100,7 @@ export function showHunk(
   oldPath: string,
   newPath: string,
 ) {
+  const zoom = useUiZoom();
   const theme = () =>
     document.documentElement.dataset.theme === "light" ? "vs" : "vs-dark";
   const diff = editor.createDiffEditor(host, {
@@ -228,9 +230,11 @@ export function showHunk(
         if (viewport && element) {
           const bounds = element.getBoundingClientRect();
           viewport.scrollTop +=
-            bounds.top -
-            viewport.getBoundingClientRect().top +
-            (bounds.height - viewport.clientHeight) / 2;
+            (bounds.top -
+              viewport.getBoundingClientRect().top +
+              bounds.height / 2) /
+              zoom.factor -
+            viewport.clientHeight / 2;
         } else element?.scrollIntoView({ block: "center" });
       },
     };

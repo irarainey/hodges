@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { Info, SlidersHorizontal } from "@lucide/vue";
+import { Info, Minus, Plus, SlidersHorizontal } from "@lucide/vue";
+import { useEventListener } from "@vueuse/core";
 import { appName, displayName } from "@workspace/core/contracts";
-import { computed, onMounted, ref, watch, watchEffect } from "vue";
+import { computed, nextTick, onMounted, ref, watch, watchEffect } from "vue";
 import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 import { Button } from "@/components/ui/button";
 import { version } from "../../desktop/package.json";
@@ -10,10 +11,21 @@ import ApplicationPreferences from "./components/ApplicationPreferences.vue";
 import DesktopTitleBar from "./components/DesktopTitleBar.vue";
 import { usePreferences } from "./stores/preferences";
 import { providerNames, useSession } from "./stores/session";
+import { useUiZoom } from "./stores/ui-zoom";
 import { useWorkspace } from "./stores/workspace";
 import { useWorkspaceProfile } from "./stores/workspace-profile";
 
 const desktop = window.desktopApi;
+const zoom = useUiZoom();
+zoom.restore();
+watchEffect(() => document.documentElement.style.setProperty("--ui-zoom", String(zoom.factor)));
+useEventListener(window, "keydown", zoom.shortcut, { capture: true });
+const zoomControls = ref<HTMLElement>();
+watch(() => zoom.percent, async (percent) => {
+  if (percent !== 100 || !zoomControls.value?.contains(document.activeElement)) return;
+  await nextTick();
+  document.querySelector<HTMLButtonElement>('[popovertarget="application-view"]')?.focus();
+});
 const preferences = ref<InstanceType<typeof ApplicationPreferences>>();
 const about = ref<HTMLDialogElement>();
 const session = useSession();
@@ -107,9 +119,10 @@ onMounted(() => {
       }}</RouterLink
     >
     <span class="shell-context">Code review</span>
-    <nav v-if="inWorkspace" class="bar-tools" aria-label="Application">
-      <ApplicationMenus />
+    <nav class="bar-tools" aria-label="Application">
+      <ApplicationMenus :in-workspace="inWorkspace" />
       <Button
+        v-if="inWorkspace"
         type="button"
         size="icon-sm"
         variant="ghost"
@@ -118,6 +131,7 @@ onMounted(() => {
         @click="preferences?.open()"
       ><SlidersHorizontal /></Button>
       <Button
+        v-if="inWorkspace"
         type="button"
         size="icon-sm"
         variant="ghost"
@@ -129,6 +143,7 @@ onMounted(() => {
     </nav>
   </header>
   <main :class="homeLayout ?? 'form-page'">
+    <p v-if="zoom.notice" class="notice" role="status">{{ zoom.notice }}</p>
     <p v-if="themeNotice" class="notice" role="status">{{ themeNotice }}</p>
     <p v-if="session.error" class="notice" role="alert">{{ session.error }}</p>
     <p v-if="profile.notice" class="notice" role="status">{{ profile.notice }}</p>
@@ -150,6 +165,12 @@ onMounted(() => {
   </main>
   <footer class="status-bar">
     <span>{{ modelNoun }}: <button type="button" class="status-model" :disabled="!profile.ready" aria-haspopup="dialog" :aria-label="`Change review ${modelNoun.toLowerCase()}: ${settings.modelLabel}`" :title="`Change review ${modelNoun.toLowerCase()}`" @click="preferences?.open('model')">{{ settings.modelLabel }}</button></span>
+    <fieldset v-if="zoom.percent !== 100" ref="zoomControls" class="status-zoom">
+      <legend class="sr-only">UI zoom</legend>
+      <button type="button" aria-label="Zoom out" title="Zoom out (Ctrl+-)" :disabled="!zoom.canZoomOut" @click="zoom.zoomOut"><Minus aria-hidden="true" /></button>
+      <button type="button" :aria-label="`Zoom ${zoom.percent}%. Reset to 100%`" title="Reset zoom to 100% (Ctrl+0)" @click="zoom.reset">{{ zoom.percent }}%</button>
+      <button type="button" aria-label="Zoom in" title="Zoom in (Ctrl++)" :disabled="!zoom.canZoomIn" @click="zoom.zoomIn"><Plus aria-hidden="true" /></button>
+    </fieldset>
     <span><span class="sr-only">Account connection: </span><strong>{{ connectionLabel }}</strong></span>
   </footer>
   <ApplicationPreferences ref="preferences" :theme="theme" :set-theme="setTheme" :theme-notice="themeNotice" />

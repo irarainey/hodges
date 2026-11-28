@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { adjacentFileReviews, type createFileReviews, type RankedGroup } from "../review/file-reviews";
 import { usePreferences } from "../stores/preferences";
+import { useUiZoom } from "../stores/ui-zoom";
 import CopyButton from "./CopyButton.vue";
 import FileComparison from "./FileComparison.vue";
 import FileTypeIcon from "./FileTypeIcon";
@@ -28,6 +29,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ cancelPr: []; chat: [id: string] }>();
 const prefs = usePreferences();
+const zoom = useUiZoom();
 const selected = defineModel<string>("selected");
 const reviewExpanded = ref(true);
 const retry = ref(0);
@@ -112,14 +114,14 @@ watch([selected, alignment], ([path, target], _, onCleanup) => {
     if (!row || !pane || !panel) return;
     // A short or still-loading last diff otherwise clamps scrollTop before its header.
     const offset = row.getBoundingClientRect().top - panel.getBoundingClientRect().top;
-    panel.style.minHeight = `${offset + pane.clientHeight}px`;
+    panel.style.minHeight = `${offset / zoom.factor + pane.clientHeight}px`;
     onCleanup(() => panel.style.removeProperty("min-height"));
     if (target.direction) {
       const focus = row.querySelector<HTMLButtonElement>(`[data-file-nav="${target.direction}"]:enabled`)
         ?? row.querySelector<HTMLButtonElement>(".file-disclosure");
       focus?.focus({ preventScroll: true });
     }
-    pane.scrollTop += row.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+    pane.scrollTop += (row.getBoundingClientRect().top - pane.getBoundingClientRect().top) / zoom.factor;
   });
   onCleanup(() => cancelAnimationFrame(frame));
 }, { flush: "post" });
@@ -139,9 +141,9 @@ watch(visibleGroups, async () => {
   const rowTop = bounds.top;
   await nextTick();
   if (expanded.value?.[0]?.parentElement !== row) return;
-  pane.scrollTop += anchor.isConnected
+  pane.scrollTop += (anchor.isConnected
     ? anchor.getBoundingClientRect().top - top
-    : row.getBoundingClientRect().top - rowTop;
+    : row.getBoundingClientRect().top - rowTop) / zoom.factor;
 });
 
 watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCleanup) => {
