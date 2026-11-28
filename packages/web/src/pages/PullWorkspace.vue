@@ -205,7 +205,9 @@ function goToPage(index: number) {
           >
         </p>
         <template v-else>
-          <p v-if="refreshing === 'all'" class="notice" role="status">
+          <ReviewProgress v-if="refreshing === 'all' && !items.length"
+            class="flex-1 justify-center" label="Loading pull requests…" />
+          <p v-else-if="refreshing === 'all'" class="notice" role="status">
             Checking open pull requests…
           </p>
           <div v-else-if="pullQueue?.notice.value" class="notice flex items-center justify-between gap-2">
