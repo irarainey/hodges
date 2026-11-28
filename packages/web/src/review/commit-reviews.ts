@@ -5,7 +5,7 @@ import type {
   ReviewedPullDetails,
   ReviewLength,
 } from "@workspace/core/contracts";
-import { shallowRef } from "vue";
+import { type MaybeRefOrGetter, shallowRef, toValue } from "vue";
 import { queueSummary } from "../api/summary-queue";
 
 interface CommitReviewState {
@@ -18,7 +18,7 @@ export function createCommitReviews(
   api: Pick<ApiClient, "summarisePull">,
   repository: string,
   number: number,
-  model: string | undefined,
+  model: MaybeRefOrGetter<string | undefined>,
   length: ReviewLength,
   concurrency: () => number,
   generated: (report: PullReport) => void,
@@ -29,6 +29,7 @@ export function createCommitReviews(
   const errors = shallowRef(new Map<string, string>());
   let request: AbortController | undefined;
   let automatic = false;
+  let followedOverview = false;
 
   function cancel() {
     request?.abort();
@@ -38,15 +39,17 @@ export function createCommitReviews(
   }
   function reset() {
     cancel();
+    followedOverview = false;
     current.value = {};
   }
   function setHead(id?: string) {
     if (head.value !== id) reset();
     head.value = id;
   }
-  async function review(auto = false) {
+  async function review(requestedModel: string | undefined, auto: boolean) {
     const commit = head.value;
     if (!commit || request) return;
+    followedOverview = true;
     const job = new AbortController();
     request = job;
     automatic = auto;
@@ -60,7 +63,7 @@ export function createCommitReviews(
           number,
           signal,
           { commit },
-          model,
+          requestedModel,
           length,
           { concurrency: concurrency() },
         );
@@ -69,9 +72,13 @@ export function createCommitReviews(
       if (result.findings || result.revision !== commit)
         throw new Error("The review did not match the selected commit.");
       const { revision: _, reviewedAt, ...report } = result;
-      current.value = { report };
+      const displayed =
+        requestedModel === toValue(model)
+          ? report
+          : { ...report, previous: true as const };
+      current.value = { report: displayed };
       history.value = [{ id: commit, report, reviewedAt }, ...history.value];
-      generated(report);
+      generated(displayed);
     } catch (error) {
       if (!signal.aborted)
         current.value = {
@@ -90,7 +97,7 @@ export function createCommitReviews(
   return {
     setHead,
     reset,
-    review,
+    review: () => review(toValue(model), false),
     cancel,
     get head() {
       return head.value;
@@ -110,6 +117,10 @@ export function createCommitReviews(
     get remaining() {
       return current.value.phase && automatic ? 1 : 0;
     },
+    markPrevious() {
+      if (current.value.report)
+        current.value = { report: { ...current.value.report, previous: true } };
+    },
     restore(cached: ReviewedPullDetails["cached"], restoreCurrent: boolean) {
       history.value = cached?.commitHistory ?? [];
       errors.value = new Map(
@@ -125,7 +136,13 @@ export function createCommitReviews(
         current.value = { report: saved?.report };
     },
     reviewMissing() {
-      if (!current.value.report && !current.value.error) void review(true);
+      if (!current.value.report && !current.value.error)
+        void review(toValue(model), true);
+    },
+    reviewAfterOverview(requestedModel: string | undefined) {
+      // Description progress and the final result announce the same overview.
+      // A completed, failed or cancelled commit review must not be started twice.
+      if (!followedOverview) void review(requestedModel, true);
     },
     cancelAutomatic() {
       if (automatic) cancel();

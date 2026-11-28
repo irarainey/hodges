@@ -543,6 +543,49 @@ it("follows a manual queue review without opening the PR, and cancels its head r
   expect(group?.current.report).toBeUndefined();
 });
 
+it.each([1, 2])(
+  "schedules the head at description-check start, respecting a concurrency limit of %i",
+  async (limit) => {
+    const { controller, prefs, summarise } = launch();
+    prefs.concurrentReviews = limit;
+    const head = "b".repeat(40);
+    const description = deferred<PullReviewResult>();
+    const commit = deferred<PullReviewResult>();
+    summarise
+      .mockReturnValueOnce(description.promise)
+      .mockReturnValueOnce(commit.promise);
+    const reviewing = controller.pullReviews.value?.review(pr.number);
+    const progress = summarise.mock.calls[0][7];
+    assert.isDefined(progress);
+    progress({
+      kind: "checking-description",
+      report,
+      key: "key",
+      headCommit: head,
+      revision: "tip",
+    });
+    const commits = controller.commitsByPull.get(pr.number);
+    expect(commits?.current.phase).toBe(limit === 1 ? "queued" : "running");
+    if (limit === 2) {
+      expect(summarise.mock.lastCall?.[3]).toEqual({ commit: head });
+      commit.resolve({ ...report, revision: head });
+      await vi.waitFor(() => expect(commits?.current.report).toEqual(report));
+      expect(controller.pullReviews.value?.states.get(pr.number)?.phase).toBe(
+        "description",
+      );
+    } else {
+      expect(summarise).toHaveBeenCalledOnce();
+    }
+    description.resolve({ ...report, revision: "tip", headCommit: head });
+    await reviewing;
+    expect(summarise.mock.calls.map((call) => call[3])).toEqual([
+      undefined,
+      { commit: head },
+    ]);
+    commit.resolve({ ...report, revision: head });
+  },
+);
+
 it("clears the commit tab rating immediately, never using audit ratings during or after a failed run", async () => {
   const { controller, prefs, getDetails, summarise } = launch();
   prefs.autoSummarise = false;
@@ -631,10 +674,108 @@ it("keeps refresh metadata-only and never starts commits after a failed or cance
   ]);
 });
 
-it("reloads the selection for a model change but drops pending details when switching repository", async () => {
-  const { controller, session, getDetails, summarise } = launch();
-  const active = deferred<PullReport>();
-  summarise.mockReturnValueOnce(active.promise);
+it("keeps a running PR and its queued head follow-up on their original models when preferences change", async () => {
+  const { controller, prefs, getDetails, summarise } = launch();
+  prefs.concurrentReviews = 1;
+  const models = useWorkspaceProfile().settings.models;
+  const head = "b".repeat(40);
+  getDetails.mockResolvedValue({ ...data("tip"), headCommit: head });
+  const overall = deferred<PullReviewResult>();
+  const commit = deferred<PullReviewResult>();
+  summarise
+    .mockReturnValueOnce(overall.promise)
+    .mockReturnValueOnce(commit.promise);
+  await controller.open(pr);
+  const first = summarise.mock.calls[0];
+  models.github = "lead,second";
+  expect(controller.pullReviews.value?.states.get(pr.number)?.phase).toBe(
+    "files",
+  );
+  expect(first[2].aborted).toBe(false);
+  first[7]?.({
+    kind: "checking-description",
+    report,
+    key: "key",
+    headCommit: head,
+    revision: "tip",
+  });
+  expect(controller.commitReviews.value?.current.phase).toBe("queued");
+  overall.resolve({ ...report, revision: "tip", headCommit: head });
+  await vi.waitFor(() =>
+    expect(controller.commitReviews.value?.current.phase).toBe("running"),
+  );
+  models.github = "third";
+  expect(
+    summarise.mock.calls.map((call) => [call[3], call[4], call[2].aborted]),
+  ).toEqual([
+    [undefined, undefined, false],
+    [{ commit: head }, undefined, false],
+  ]);
+  expect(getDetails).toHaveBeenCalledOnce();
+  commit.resolve({ ...report, revision: head });
+  await vi.waitFor(() =>
+    expect(controller.commitReviews.value?.current.report).toMatchObject({
+      ...report,
+      previous: true,
+    }),
+  );
+  expect(
+    controller.pullReviews.value?.states.get(pr.number)?.report,
+  ).toMatchObject({ ...report, previous: true });
+  await controller.pullReviews.value?.review(pr.number);
+  expect(summarise.mock.calls.map((c) => c[4])).toEqual([
+    undefined,
+    undefined,
+    "third",
+  ]);
+});
+
+it("keeps manual file work and queued PRs, and captures the new panel for subsequent reviews", async () => {
+  const { controller, prefs, summarise } = launch();
+  prefs.autoSummarise = false;
+  prefs.concurrentReviews = 1;
+  const models = useWorkspaceProfile().settings.models;
+  models.github = "original";
+  await controller.open(pr);
+  const change = {
+    kind: "patch",
+    path: "a.ts",
+    status: "modified",
+    patch: "+a",
+    fingerprint: "a",
+    partial: false,
+  } as const;
+  const file = { ...report, findings: [] };
+  const pending = deferred<typeof file>();
+  summarise.mockReturnValueOnce(pending.promise);
+  const files = controller.fileReviews.value;
+  assert.isDefined(files);
+  const running = files.review(change.path, change);
+  const queued = controller.pullReviews.value?.review(8);
+  models.github = "new,peer";
+  expect(controller.fileReviews.value).toBe(files);
+  expect(summarise.mock.calls[0][2].aborted).toBe(false);
+  const next = controller.pullReviews.value?.review(9);
+  pending.resolve(file);
+  await Promise.all([running, queued, next]);
+  expect(files.completed.get(change.path)?.report).toEqual({
+    ...file,
+    previous: true,
+  });
+  expect(summarise.mock.calls.map((c) => [c[1], c[4]])).toEqual([
+    [7, "original"],
+    [8, "original"],
+    [9, "new,peer"],
+  ]);
+  summarise.mockResolvedValueOnce(file);
+  await files.review(change.path, change);
+  expect(summarise.mock.lastCall?.[4]).toBe("new,peer");
+  expect(files.completed.get(change.path)?.report.previous).toBeUndefined();
+});
+
+it("reloads idle details for a model change but still drops pending work when switching repository", async () => {
+  const { controller, prefs, session, getDetails, summarise } = launch();
+  prefs.autoSummarise = false;
   await controller.open(pr);
   const late = deferred<ReviewedPullDetails>();
   getDetails.mockReturnValueOnce(late.promise);
@@ -647,12 +788,14 @@ it("reloads the selection for a model change but drops pending details when swit
     "medium",
   );
   expect(controller.selected.value?.number).toBe(pr.number);
-  expect(summarise.mock.calls[0][2].aborted).toBe(true);
-
+  const active = deferred<PullReport>();
+  summarise.mockReturnValueOnce(active.promise);
+  const running = controller.pullReviews.value?.review(pr.number);
   controller.repository.value = "https://github.com/example/second";
+  expect(summarise.mock.calls[0][2].aborted).toBe(true);
   late.resolve(data("old-repo"));
   active.resolve({ ...report, model: "stale" });
-  await nextTick();
+  await running;
   expect(controller.selected.value).toBeUndefined();
   expect(controller.details.value).toBeUndefined();
   expect(session.reviewModel).toBeUndefined();

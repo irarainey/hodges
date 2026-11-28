@@ -28,6 +28,7 @@ export function usePullWorkspace() {
   const workspace = useWorkspace();
   const session = useSession();
   const preferences = usePreferences();
+  const reviewModel = toRef(preferences, "reviewModel");
   const repository = ref(workspace.repositories[0]);
   const selected = toRef(workspace, "selectedPull");
   const details = shallowRef<ReviewedPullDetails>();
@@ -65,11 +66,11 @@ export function usePullWorkspace() {
         api,
         repository.value,
         number,
-        preferences.reviewModel,
+        reviewModel,
         preferences.reviewLength,
         () => preferences.concurrentReviews,
         (report) => {
-          session.reviewModel = report.model;
+          if (!report.previous) session.reviewModel = report.model;
         },
       );
       commitsByPull.set(number, commits);
@@ -170,7 +171,8 @@ export function usePullWorkspace() {
       }
       const cachedModel =
         data.cached?.pull?.model ?? data.cached?.files[0]?.report.model;
-      if (cachedModel) session.reviewModel = cachedModel;
+      if (cachedModel && model === reviewModel.value)
+        session.reviewModel = cachedModel;
       if (data.commits.items.length || data.headCommit) {
         commitReviews.value = commitsFor(number, data.headCommit);
         commitReviews.value.restore(
@@ -185,8 +187,9 @@ export function usePullWorkspace() {
           number,
           restoreCurrent ? (data.cached?.files ?? []) : [],
           (report) => {
-            session.reviewModel = report.model;
             reviews.update(number, { partial: true });
+            if (report.previous) return;
+            session.reviewModel = report.model;
             const state = reviews.states.get(number);
             if (state?.report) {
               reviews.update(number, {
@@ -198,7 +201,7 @@ export function usePullWorkspace() {
               }
             }
           },
-          model,
+          reviewModel,
           length,
           () => ({ concurrency: preferences.concurrentReviews }),
           data.revision,
@@ -219,17 +222,33 @@ export function usePullWorkspace() {
   }
 
   function generated(result: PullReviewResult, number: number) {
-    session.reviewModel = result.model;
+    if (!result.previous) session.reviewModel = result.model;
     if (selected.value?.number === number && details.value) {
       if (details.value.revision !== result.revision) return;
       for (const file of result.fileReviews ?? [])
         fileReviews.value?.completed.set(file.path, file);
     }
-    if (preferences.autoReviewCommits && result.headCommit)
-      void commitsFor(number, result.headCommit).review(true);
+    reviewHead(number, result.headCommit, result.revision);
+  }
+
+  function reviewHead(number: number, head?: string, revision?: string) {
+    if (!preferences.autoReviewCommits || !head) return;
+    if (
+      selected.value?.number === number &&
+      details.value &&
+      details.value.revision !== revision
+    )
+      return;
+    commitsFor(number, head).reviewAfterOverview(
+      pullReviews.value?.states.get(number)?.model,
+    );
   }
 
   function progressed(number: number, event: ReviewProgress) {
+    if (event.kind === "checking-description") {
+      reviewHead(number, event.headCommit, event.revision);
+      return;
+    }
     const files = fileReviews.value;
     if (
       !files ||
@@ -270,17 +289,16 @@ export function usePullWorkspace() {
     [
       repository,
       account,
-      () => preferences.reviewModel,
       () => preferences.reviewLength,
       () => preferences.reviewGuidance,
     ],
-    ([url, identity, model, length], [oldUrl, oldIdentity], onCleanup) => {
+    ([url, identity, length], [oldUrl, oldIdentity], onCleanup) => {
       if (url !== oldUrl || identity !== oldIdentity) close();
       if (!session.status || session.status.mode === "signed-out") return;
       const reviews = createPullReviews(
         api,
         url,
-        model,
+        reviewModel,
         generated,
         length,
         (number) => ({
@@ -297,11 +315,25 @@ export function usePullWorkspace() {
             fileReviews.value?.reset();
         },
       );
+      pullReviews.value = reviews;
+      onCleanup(() => {
+        reviews.dispose();
+        for (const commits of commitsByPull.values()) commits.cancel();
+        commitsByPull.clear();
+        pullReviews.value = undefined;
+      });
+    },
+    { immediate: true, flush: "sync" },
+  );
+  watch(
+    [pullReviews, reviewModel],
+    ([reviews, model], [oldReviews], onCleanup) => {
+      if (!reviews) return;
       const list = createPullQueue(
         api,
-        url,
+        repository.value,
         model,
-        length,
+        preferences.reviewLength,
         (number, current) => {
           reviews.cancel(number);
           reviews.states.delete(number);
@@ -312,18 +344,35 @@ export function usePullWorkspace() {
           else close();
         },
       );
-      pullReviews.value = reviews;
       pullQueue.value = list;
       onCleanup(() => {
         list.dispose();
-        reviews.dispose();
-        for (const commits of commitsByPull.values()) commits.cancel();
-        commitsByPull.clear();
         pullQueue.value = undefined;
-        pullReviews.value = undefined;
       });
       void list.refresh();
-      if (selected.value) void load(selected.value, "open");
+      const pr = selected.value;
+      const state = pr && reviews.states.get(pr.number);
+      // Reload cached ratings for the new model, but never tear down a live review to do it.
+      const keep =
+        reviews === oldReviews &&
+        pr &&
+        (state?.phase ||
+          fileReviews.value?.activity.value ||
+          commitsByPull.get(pr.number)?.current.phase);
+      reviews.loadPage(keep ? pr.number : undefined);
+      if (keep) {
+        if (state?.report)
+          reviews.update(pr.number, {
+            report: { ...state.report, previous: true },
+          });
+        for (const path of fileReviews.value?.completed.keys() ?? [])
+          fileReviews.value?.markPrevious(path);
+        commitReviews.value?.markPrevious();
+      } else if (pr)
+        void load(
+          pr,
+          reviews === oldReviews && details.value ? "refresh" : "open",
+        );
     },
     { immediate: true, flush: "sync" },
   );

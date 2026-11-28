@@ -234,7 +234,7 @@ function goToPage(index: number) {
           </div>
           <div v-if="queueError" class="notice" role="alert">
             {{ queueError.message }}
-            <RouterLink v-if="queueError.reconnect && session.status?.mode === 'github'" :to="{ query: { preferences: 'accounts' } }">Account connection</RouterLink>
+            <RouterLink v-if="queueError.reconnect && session.status?.mode === 'github'" :to="{ query: { preferences: 'accounts' } }">Account</RouterLink>
             <RouterLink v-if="queueError.reconnect" :to="{ path: '/setup', query: { repository } }"
               >Reconnect repository</RouterLink
             >
@@ -368,7 +368,7 @@ function goToPage(index: number) {
                 :repository="repository" :outdated-head="selectedReview?.outdatedHead" :head-commit="details.headCommit"
                 :report="selectedReview?.report" :busy="!!selectedReview?.phase || !!commitReviews?.remaining"
                 :reviewing-pr="selectedReview?.phase === 'running'"
-                :cancel-label="commitReviews?.remaining ? 'Cancel commit reviews' : undefined"
+                :cancel-label="commitReviews?.remaining && !selectedReview?.phase ? 'Cancel commit reviews' : undefined"
                 :count="selectedReview?.phase ? selectedReview.fileCount : commitReviews?.count" :unit="selectedReview?.phase ? 'Files' : 'Commits'"
                 :waiting="selectedReview?.phase === 'queued'" :preparing="awaitingFileResults && !selectedReview?.fileCount" :error="selectedReview?.error"
                 @chat="openChat" @summarise="pullReviews?.review(selected.number)" @cancel="cancelReview(selected.number)"
@@ -390,7 +390,7 @@ function goToPage(index: number) {
             </TabsContent>
             <TabsContent value="commits" class="section-body">
               <CommitList v-if="commitReviews" v-model:selected="selectedCommit" :repository="repository"
-                :commits="details.commits.items" :reviews="commitReviews" :reviewing-pr="!!selectedReview?.phase" @chat="openChat" />
+                :commits="details.commits.items" :reviews="commitReviews" :reviewing-pr="!!selectedReview?.phase && selectedReview.phase !== 'description'" @chat="openChat" />
               <p v-else-if="!details.commits.truncated">No commits.</p>
               <p v-if="details.commits.truncated" class="notice">
                 Only part of the commit list is shown. Open the pull request on

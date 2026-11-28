@@ -43,6 +43,49 @@ export function validateReviewModel(model: unknown): string | undefined {
   return model;
 }
 
+export const maxReviewModels = 3;
+export const maxRubberduckRetries = 3;
+export const assessmentTimeoutMs = 90_000;
+export const panelAssessmentTimeoutMs = 180_000;
+
+// Commas cannot occur in a model ID. Single-model preference, API and cache
+// keys therefore stay unchanged, while a panel keeps its lead model and order.
+export function reviewModelProfile(ids: readonly string[]): string | undefined {
+  if (ids.length === 1 && ids[0] === "") return undefined;
+  if (!ids.length || ids.length > maxReviewModels || ids.some((id) => !id))
+    throw new RepositoryError("Choose one to three models for Rubberduck.");
+  if (new Set(ids).size !== ids.length)
+    throw new RepositoryError(
+      "Choose a different model for each Rubberduck reviewer.",
+    );
+  ids.forEach(validateReviewModel);
+  return ids.join(",");
+}
+
+export function validateReviewModelProfile(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (
+    typeof value !== "string" ||
+    !value ||
+    value.length > maxReviewModels * 201 - 1
+  )
+    throw new RepositoryError("Invalid review model selection.");
+  return reviewModelProfile(value.split(","));
+}
+
+export function reviewRequestTimeout(
+  profile: string | undefined,
+  file: boolean,
+) {
+  const count = profile?.split(",").length ?? 1;
+  if (!file) return (count === 1 ? 30 : 60) * 60_000;
+  // With one available slot the reviewers and reconciliation run serially.
+  return count === 1
+    ? assessmentTimeoutMs
+    : (count + 1) * (maxRubberduckRetries + 1) * panelAssessmentTimeoutMs +
+        30_000;
+}
+
 export type RepositoryInput =
   | { url: string; auth: "github" }
   | { url: string; auth: "token"; token: string };

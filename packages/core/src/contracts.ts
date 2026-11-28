@@ -71,7 +71,18 @@ export function isReviewNarrative(value: unknown): value is string {
   );
 }
 
+export interface PanelCoverage {
+  used: number;
+  selected: number;
+  reason:
+    | "timeout"
+    | "unavailable"
+    | "reconciliation-timeout"
+    | "reconciliation-failed";
+}
+
 interface ReviewSummary {
+  panelCoverage?: PanelCoverage;
   chatId?: string;
   previous?: true;
   model?: string;
@@ -99,7 +110,11 @@ export function isDescriptionVerdict(
 }
 export interface PullReport extends ReviewSummary {
   findings?: never;
-  descriptionCheck?: { key: string; verdict: DescriptionVerdict | null };
+  descriptionCheck?: {
+    key: string;
+    verdict: DescriptionVerdict | null;
+    panelCoverage?: PanelCoverage;
+  };
   coverage?: {
     listed: number;
     reviewed: number;
@@ -159,6 +174,7 @@ export interface ReviewChatInput {
 export interface ReviewModel {
   id: string;
   name: string;
+  provider?: string;
 }
 export const defaultReviewConcurrency = 8;
 export const reviewConcurrency = 12;
@@ -211,7 +227,12 @@ export type ReviewProgress = { revision?: string } & (
   | { kind: "file-error"; path: string; message: string }
   | { kind: "file-done"; file: CachedFileReport; reused?: true }
   | { kind: "synthesis" }
-  | { kind: "checking-description"; report: PullReport; key: string }
+  | {
+      kind: "checking-description";
+      report: PullReport;
+      key: string;
+      headCommit?: string;
+    }
 );
 
 export interface ReviewOptions {
@@ -264,6 +285,7 @@ export interface AnalysisEngine {
     signal: AbortSignal,
     model?: string,
     guidance?: string,
+    drafts?: readonly DescriptionVerdict[],
   ): Promise<DescriptionVerdict>;
   answerReview(
     credentials: Credentials,
@@ -277,6 +299,7 @@ export interface AnalysisEngine {
     credentials: Credentials,
     signal: AbortSignal,
     run: (assessments: PullAssessments) => Promise<T>,
+    isolateConcurrent?: boolean,
   ): Promise<T>;
   listReviewModels(
     credentials: Credentials,
@@ -289,6 +312,7 @@ export interface AnalysisEngine {
     model?: string,
     length?: ReviewLength,
     guidance?: string,
+    drafts?: readonly FileReport[],
   ): Promise<FileReport>;
   summarisePull(
     credentials: Credentials,
@@ -297,6 +321,7 @@ export interface AnalysisEngine {
     model?: string,
     length?: ReviewLength,
     guidance?: string,
+    drafts?: readonly PullReport[],
   ): Promise<PullReport>;
   draftComment(
     target: CommentTarget,

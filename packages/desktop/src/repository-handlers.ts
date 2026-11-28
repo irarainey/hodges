@@ -15,11 +15,12 @@ import {
   parseRepository,
   RepositoryAccessError,
   RepositoryError,
+  reviewRequestTimeout,
   validateGrant,
   validatePage,
   validatePullNumber,
   validateReviewLength,
-  validateReviewModel,
+  validateReviewModelProfile,
 } from "@workspace/core/repositories";
 import { ReviewCache } from "@workspace/core/review-cache";
 import { ReviewChats } from "@workspace/core/review-chat";
@@ -199,7 +200,7 @@ export function registerRepositoryHandlers(
       const length = validateReviewLength(
         "length" in input ? input.length : undefined,
       );
-      const model = validateReviewModel(
+      const model = validateReviewModelProfile(
         "model" in input ? input.model : undefined,
       );
       const { grant, credentials, signal } = await savedRepository(input);
@@ -228,7 +229,7 @@ export function registerRepositoryHandlers(
       if (!input || typeof input !== "object" || !("number" in input))
         throw new RepositoryError("Invalid pull request number.");
       const number = validatePullNumber(input.number);
-      const model = validateReviewModel(
+      const model = validateReviewModelProfile(
         "model" in input ? input.model : undefined,
       );
       const length = validateReviewLength(
@@ -265,7 +266,7 @@ export function registerRepositoryHandlers(
       const length = validateReviewLength(
         "length" in input ? input.length : undefined,
       );
-      const model = validateReviewModel(
+      const model = validateReviewModelProfile(
         "model" in input ? input.model : undefined,
       );
       const { grant, credentials, signal } = await savedRepository(input);
@@ -412,10 +413,13 @@ export function registerRepositoryHandlers(
           credentials,
           signal: lifetime,
         } = await savedRepository(input);
+        const model = validateReviewModelProfile(
+          "model" in input ? input.model : undefined,
+        );
         const signal = AbortSignal.any([
           lifetime,
           controller.signal,
-          AbortSignal.timeout("file" in input ? 90_000 : 30 * 60_000),
+          AbortSignal.timeout(reviewRequestTimeout(model, "file" in input)),
         ]);
         const report = await summariseSelection(engine, {
           guidance: reviewGuidance(),
@@ -427,9 +431,7 @@ export function registerRepositoryHandlers(
           commit: "commit" in input ? input.commit : undefined,
           cache: reviews,
           chats: engine.answerReview ? reviewChats() : undefined,
-          model: validateReviewModel(
-            "model" in input ? input.model : undefined,
-          ),
+          model,
           length: validateReviewLength(
             "length" in input ? input.length : undefined,
           ),

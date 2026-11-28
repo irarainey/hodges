@@ -10,7 +10,12 @@ import {
   reviewBudget,
   reviewLengths,
 } from "./contracts";
-import { descriptionPrompt, reviewCorrection, reviewPrompt } from "./prompts";
+import {
+  descriptionPrompt,
+  reviewCorrection,
+  reviewPrompt,
+  rubberduckInstruction,
+} from "./prompts";
 import type { PullDetails } from "./pull-details";
 import { reviewMetadata } from "./pull-report";
 import { RepositoryError } from "./repositories";
@@ -71,6 +76,7 @@ const promptVersions = new Map(
     ]),
   ]),
 );
+const rubberduckVersion = digest(rubberduckInstruction);
 
 function profileKey(
   model?: string,
@@ -81,6 +87,7 @@ function profileKey(
     model,
     length,
     promptVersions.get(length),
+    ...(model?.includes(",") ? [rubberduckVersion] : []),
     ...(guidance ? [digest(guidance)] : []),
   ]);
 }

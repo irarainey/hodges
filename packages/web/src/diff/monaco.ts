@@ -113,6 +113,7 @@ export function showHunk(
     originalAriaLabel: `Before: ${oldPath}`,
     modifiedAriaLabel: `After: ${newPath}`,
     ignoreTrimWhitespace: false,
+    fontSize: editor.EditorOptions.fontSize.defaultValue - 1,
     lineHeight: 20,
     minimap: { enabled: false },
     scrollBeyondLastLine: false,

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ChevronDown, MessageCircle, RefreshCw } from "@lucide/vue";
-import type { ReviewReport } from "@workspace/core/contracts";
+import type { PanelCoverage, ReviewReport } from "@workspace/core/contracts";
 import { Button } from "@/components/ui/button";
 import type { ReviewCount } from "../review/pull-reviews";
 import CopyButton from "./CopyButton.vue";
@@ -13,6 +13,15 @@ import RiskPill from "./RiskPill.vue";
 defineProps<{ file?: boolean; commit?: boolean; historical?: boolean; report?: ReviewReport; repository?: string; outdatedHead?: string; headCommit?: string; readOnly?: boolean; canReview?: boolean; busy?: boolean; waiting?: boolean; preparing?: boolean; reviewingPr?: boolean; count?: ReviewCount; unit?: "Files" | "Commits"; error?: string; cancelLabel?: string }>();
 defineEmits<{ summarise: []; cancel: []; chat: [id: string] }>();
 const expanded = defineModel<boolean>("expanded", { default: true });
+function panelNote(panel: PanelCoverage, subject: string) {
+  const reason = {
+    timeout: "A reviewer timed out",
+    unavailable: "Not every reviewer returned a usable result",
+    "reconciliation-timeout": "Combining the reviews timed out",
+    "reconciliation-failed": "The reviews could not be combined",
+  }[panel.reason];
+  return `${reason}. ${subject} used ${panel.used} of ${panel.selected} selected models.`;
+}
 </script>
 
 <template>
@@ -68,6 +77,8 @@ const expanded = defineModel<boolean>("expanded", { default: true });
         <template v-if="report.coverage.listTruncated">The provider’s file list is incomplete.</template>
         <template v-if="report.coverage.metadataPartial">{{ commit ? "The commit message was shortened." : "Some PR text was shortened." }}</template>
       </small>
+      <small v-if="report.panelCoverage" class="muted">{{ panelNote(report.panelCoverage, "This review") }}</small>
+      <small v-if="!report.findings && report.descriptionCheck?.panelCoverage" class="muted">{{ panelNote(report.descriptionCheck.panelCoverage, "The description check") }}</small>
     </div>
     <p v-if="error" role="alert" class="notice">{{ error }}</p>
   </section>

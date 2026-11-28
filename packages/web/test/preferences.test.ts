@@ -5,7 +5,7 @@ import {
 } from "@workspace/core/workspace-preferences";
 import { createPinia } from "pinia";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
-import { createApp } from "vue";
+import { createApp, nextTick } from "vue";
 import { HttpApiClient } from "../src/api/http";
 import { apiKey } from "../src/api/injection";
 import { usePreferences } from "../src/stores/preferences";
@@ -75,7 +75,7 @@ it("imports device preferences only once, does not drop them on failure, and pre
         autoReviewNewHead: false,
         reviewGuidance: "  Explain compatibility.  ",
       },
-      "",
+      [""],
     ),
   ).toBe(true);
   expect(prefs.reviewModel).toBeUndefined();
@@ -161,6 +161,30 @@ it("shares discovery between model pickers and ignores a list from a disconnecte
   expect(prefs.modelsError).toBe("");
 });
 
+it("resolves saved and automatically selected GitHub IDs to picker names before opening preferences", async () => {
+  const api = new HttpApiClient();
+  const catalog = [
+    { id: "gpt-5.2", name: "GPT-5.2" },
+    { id: "claude-sonnet-4.5", name: "Claude Sonnet 4.5" },
+  ];
+  const list = vi.spyOn(api, "listReviewModels").mockResolvedValue(catalog);
+  const { profile, prefs, session } = launch(api);
+  profile.settings.models.github = catalog[1].id;
+  session.status = { mode: "github" };
+  await nextTick();
+  expect(prefs.modelLabel).toBe(catalog[1].name);
+  expect(prefs.reviewModel).toBe(catalog[1].id);
+  delete profile.settings.models.github;
+  expect(prefs.modelLabel).toBe("Copilot default");
+  session.reviewModel = catalog[0].id;
+  expect(prefs.modelLabel).toBe(catalog[0].name);
+  profile.settings.models.github = "no-longer-listed";
+  expect(prefs.modelLabel).toBe("no-longer-listed");
+  session.status = { mode: "byok", provider: "azure", model: catalog[0].id };
+  expect(prefs.modelLabel).toBe(catalog[0].id);
+  expect(list).toHaveBeenCalledOnce();
+});
+
 it("does not enable the workspace when a legacy opt-out cannot be read", async () => {
   const api = new HttpApiClient();
   vi.spyOn(api, "getPreferences").mockResolvedValue(null);
@@ -175,4 +199,48 @@ it("does not enable the workspace when a legacy opt-out cannot be read", async (
   expect(profile.ready).toBe(false);
   expect(profile.migrationFailed).toBe(true);
   expect(write).not.toHaveBeenCalled();
+});
+
+it("persists one to three distinct models per connection and displays their catalog names in lead order", async () => {
+  vi.stubGlobal("localStorage", { getItem: () => null, removeItem: vi.fn() });
+  const api = new HttpApiClient();
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const saved = workspacePreferences(db.scope("panel-profile"));
+  vi.spyOn(api, "getPreferences").mockImplementation(async () => saved.read());
+  vi.spyOn(api, "updatePreferences").mockImplementation(async (input) =>
+    saved.update(input),
+  );
+  vi.spyOn(api, "listReviewModels").mockResolvedValue([
+    { id: "a", name: "Alpha" },
+    { id: "b", name: "Beta" },
+    { id: "c", name: "Gamma" },
+  ]);
+  const { prefs, profile, session } = launch(api);
+  await profile.load();
+  session.status = { mode: "github" };
+  expect(prefs.selectedModels).toEqual([""]);
+  expect(await prefs.savePreferences({}, ["b", "a", "c"])).toBe(true);
+  await nextTick();
+  expect(prefs.modelLabel).toBe("Beta / Alpha / Gamma");
+  for (const invalid of [
+    [],
+    ["a", ""],
+    ["a", "a"],
+    ["a", "b", "c", "d"],
+    ["a,b"],
+  ])
+    expect(await prefs.savePreferences({}, invalid)).toBe(false);
+  const reopened = launch(api);
+  await reopened.profile.load();
+  reopened.session.status = { mode: "github" };
+  expect(reopened.prefs.selectedModels).toEqual(["b", "a", "c"]);
+  reopened.session.status = {
+    mode: "byok",
+    provider: "azure",
+    model: "my-deployment",
+  };
+  expect(reopened.prefs.modelLabel).toBe("my-deployment");
+  expect(await prefs.savePreferences({}, ["a"])).toBe(true);
+  expect(prefs.modelLabel).toBe("Alpha");
 });

@@ -2,8 +2,10 @@ import type {
   AnalysisEngine,
   CachedFileReport,
   Credentials,
+  DescriptionVerdict,
   FileReport,
   PullAssessments,
+  PullReport,
   ReviewLength,
   ReviewOptions,
   ReviewProgress,
@@ -20,7 +22,7 @@ import {
   selectedFile,
   verifyDescriptionSource,
 } from "./pull-details";
-import { ReviewFormatError, reviewMetadata } from "./pull-report";
+import { ReviewError, reviewMetadata } from "./pull-report";
 import {
   type ChangeEvidence,
   maxPullEvidenceBytes,
@@ -33,6 +35,7 @@ import {
   RepositoryError,
   type RepositoryGrant,
   repositoryReader,
+  validateReviewModelProfile,
 } from "./repositories";
 import type { ReviewCache } from "./review-cache";
 import type { ReviewChats } from "./review-chat";
@@ -43,6 +46,7 @@ import {
 } from "./review-metrics";
 import { SessionReviewSlots } from "./review-scheduler";
 import { excludedFileCategory, overallRisk } from "./risk";
+import { isReviewInterruption, reviewWithModels } from "./rubberduck";
 
 interface ReviewExecution extends ReviewOptions {
   slots?: SessionReviewSlots;
@@ -188,6 +192,7 @@ export function summariseSelection(
   )
     throw new RepositoryError("Select a single commit from the pull request.");
   const sha = commit;
+  const models = validateReviewModelProfile(model)?.split(",") ?? [];
   async function run(engine: PullAssessments, signal: AbortSignal) {
     const slots = execution.slots ?? new SessionReviewSlots();
     if (execution.concurrency !== undefined)
@@ -232,19 +237,29 @@ export function summariseSelection(
       ctx: { github: boolean; pr: Record<string, unknown> },
       head?: string,
       relatedFiles?: FileSummary[],
+      onStart?: () => Promise<void>,
     ) {
       recordReviewMetric("fileAssessments");
-      const report = await engine.summariseFile(
-        credentials,
-        change,
+      const { value: report, ...panel } = await reviewWithModels<FileReport>(
+        models,
+        slots,
         signal,
-        model,
-        length,
-        guidance,
+        (id, ...drafts) =>
+          engine.summariseFile(
+            credentials,
+            change,
+            signal,
+            id,
+            length,
+            guidance,
+            ...drafts,
+          ),
+        onStart,
       );
       const context = reviewContext(change);
       const assessed = {
         ...report,
+        ...panel,
         ...(context && { context }),
         ...(change.partial && { partialDiff: true as const }),
       };
@@ -267,6 +282,7 @@ export function summariseSelection(
               reviewPatchChars,
               prepared,
             ),
+        models.length <= 1 &&
         engine.prepareRuntime &&
         prepared?.entries.some(({ file }) => !excludedFileCategory(file.path))
           ? slots.runIfAvailable(signal, engine.prepareRuntime)
@@ -318,7 +334,7 @@ export function summariseSelection(
       let reusedFiles = 0;
       let next = 0;
       let stopped = false;
-      let formatFailure: ReviewFormatError | undefined;
+      let reviewFailure: ReviewError | undefined;
       const progress = async (event: ReviewProgress) => {
         signal.throwIfAborted();
         await execution.progress?.({ ...event, revision: details.revision });
@@ -350,24 +366,19 @@ export function summariseSelection(
           );
         const reused = !!file;
         if (!file) {
-          const report = await slots.run(signal, async () => {
-            await progress({ kind: "file-start", path: change.path });
-            signal.throwIfAborted();
-            try {
-              return await assessFile(
-                change,
-                ctx,
-                details.headCommit,
-                relatedFiles,
-              );
-            } catch (error) {
-              if (!(error instanceof ReviewFormatError)) throw error;
-              return error;
-            }
+          const report = await assessFile(
+            change,
+            ctx,
+            details.headCommit,
+            relatedFiles,
+            () => progress({ kind: "file-start", path: change.path }),
+          ).catch((error: unknown) => {
+            if (!(error instanceof ReviewError)) throw error;
+            return error;
           });
           signal.throwIfAborted();
-          if (report instanceof ReviewFormatError) {
-            formatFailure ??= report;
+          if (report instanceof ReviewError) {
+            reviewFailure ??= report;
             changes[index] = {
               ...entry.file,
               reviewFailed: true,
@@ -432,7 +443,7 @@ export function summariseSelection(
                 path: entries[index].file.path,
                 message:
                   error instanceof RepositoryError ||
-                  error instanceof ReviewFormatError
+                  error instanceof ReviewError
                     ? error.message
                     : "Could not review this file.",
               });
@@ -448,14 +459,14 @@ export function summariseSelection(
       for (const job of workers)
         if (job.status === "rejected") throw job.reason;
       if (
-        formatFailure &&
+        reviewFailure &&
         !changes.some(
           (change) =>
             "review" in change &&
             overallRisk(change.review.scores) !== "unrated",
         )
       )
-        throw formatFailure;
+        throw reviewFailure;
       if (entries.length || !listed.length)
         await progress({ kind: "synthesis" });
       let chatEvidence: PullEvidence | undefined;
@@ -463,31 +474,39 @@ export function summariseSelection(
       const assessment = await synthesisePull(
         details,
         changes,
-        (evidence) =>
-          slots.run(signal, () => {
-            recordReviewMetric("finalAssessments");
-            if (!sha && engine.checkDescription && evidence.coverage.reviewed)
-              descriptionEvidence = evidence;
-            if (chats) {
-              chatEvidence = {
-                ...evidence,
-                coverage: { ...evidence.coverage },
-              };
-              if (sha)
-                overviewContext(changes, postChangeFiles)?.attach(
-                  chatEvidence,
-                  maxPullEvidenceBytes + 6000,
-                );
-            }
-            return engine.summarisePull(
-              credentials,
-              evidence,
+        async (evidence) => {
+          recordReviewMetric("finalAssessments");
+          if (!sha && engine.checkDescription && evidence.coverage.reviewed)
+            descriptionEvidence = evidence;
+          if (chats) {
+            chatEvidence = {
+              ...evidence,
+              coverage: { ...evidence.coverage },
+            };
+            if (sha)
+              overviewContext(changes, postChangeFiles)?.attach(
+                chatEvidence,
+                maxPullEvidenceBytes + 6000,
+              );
+          }
+          const { value: report, ...panel } =
+            await reviewWithModels<PullReport>(
+              models,
+              slots,
               signal,
-              model,
-              length,
-              guidance,
+              (id, ...drafts) =>
+                engine.summarisePull(
+                  credentials,
+                  evidence,
+                  signal,
+                  id,
+                  length,
+                  guidance,
+                  ...drafts,
+                ),
             );
-          }),
+          return { ...report, ...panel };
+        },
         signal,
         sha ? "commit" : "whole PR",
         listed.length - entries.length,
@@ -535,26 +554,36 @@ export function summariseSelection(
         const check = engine.checkDescription.bind(engine);
         const evidence = descriptionEvidence;
         const key = descriptionKey(details);
-        await progress({ kind: "checking-description", key, report });
-        const verdict = await slots
-          .run(signal, () =>
-            check(
-              credentials,
-              evidence,
-              assessment.summary,
-              signal,
-              model,
-              guidance,
-            ),
-          )
-          .catch(() => {
+        await progress({
+          kind: "checking-description",
+          key,
+          report,
+          headCommit: details.headCommit,
+        });
+        const { value: verdict, ...panel } =
+          await reviewWithModels<DescriptionVerdict>(
+            models,
+            slots,
+            signal,
+            (id, ...drafts) =>
+              check(
+                credentials,
+                evidence,
+                assessment.summary,
+                signal,
+                id,
+                guidance,
+                ...drafts,
+              ),
+          ).catch((error: unknown) => {
             // A failed optional check must not discard the completed risk review.
             signal.throwIfAborted();
-            return null;
+            if (isReviewInterruption(error)) throw error;
+            return { value: null };
           });
         signal.throwIfAborted();
         await verifyDescriptionSource(ctx, details, signal);
-        report = { ...report, descriptionCheck: { key, verdict } };
+        report = { ...report, descriptionCheck: { key, verdict, ...panel } };
         snapshot?.savePull(report);
       }
       // Streaming callers already received every file report.
@@ -611,12 +640,10 @@ export function summariseSelection(
       selected.ctx.github && tip && typeof tip === "object" && "sha" in tip
         ? tip.sha
         : selected.entry.after;
-    const report = await slots.run(signal, () =>
-      assessFile(
-        change,
-        selected.ctx,
-        typeof head === "string" ? head : undefined,
-      ),
+    const report = await assessFile(
+      change,
+      selected.ctx,
+      typeof head === "string" ? head : undefined,
     );
     signal.throwIfAborted();
     save?.({ path: change.path, fingerprint: change.fingerprint, report });
@@ -629,9 +656,12 @@ export function summariseSelection(
       cache?.clearCurrentCommit(grant.url, number, sha);
     return measureReview(
       () =>
-        selection === undefined && service.withPullReview
-          ? service.withPullReview(credentials, signal, (engine) =>
-              run(engine, signal),
+        (selection === undefined || models.length > 1) && service.withPullReview
+          ? service.withPullReview(
+              credentials,
+              signal,
+              (engine) => run(engine, signal),
+              models.length > 1,
             )
           : run(service, signal),
       execution.metrics,
