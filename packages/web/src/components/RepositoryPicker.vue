@@ -18,14 +18,16 @@ const selected = defineModel<string>({ required: true });
       <ChevronDown aria-hidden="true" class="ml-auto size-4 shrink-0" />
     </SelectTrigger>
     <SelectPortal>
-      <SelectContent position="popper" align="start" :side-offset="4" :collision-padding="6" class="repo-options" aria-label="Repositories">
-        <SelectViewport>
-          <SelectItem v-for="url in repositories" :key="url" :value="url" :text-value="parseRepository(url).label" class="repo-option">
-            <SelectItemText class="min-w-0"><RepositoryLabel :url="url" show-provider /></SelectItemText>
-            <SelectItemIndicator class="ml-auto"><Check aria-hidden="true" class="size-4" /></SelectItemIndicator>
-          </SelectItem>
-        </SelectViewport>
-      </SelectContent>
+      <div class="repo-picker-layer">
+        <SelectContent position="popper" position-strategy="absolute" align="start" :side-offset="4" :collision-padding="6" class="repo-options" aria-label="Repositories">
+          <SelectViewport>
+            <SelectItem v-for="url in repositories" :key="url" :value="url" :text-value="parseRepository(url).label" class="repo-option">
+              <SelectItemText class="min-w-0"><RepositoryLabel :url="url" show-provider /></SelectItemText>
+              <SelectItemIndicator class="ml-auto"><Check aria-hidden="true" class="size-4" /></SelectItemIndicator>
+            </SelectItem>
+          </SelectViewport>
+        </SelectContent>
+      </div>
     </SelectPortal>
   </SelectRoot>
 </template>
@@ -42,8 +44,15 @@ const selected = defineModel<string>({ required: true });
   flex: 1;
   min-width: 0;
 }
-.repo-options {
+.repo-picker-layer {
+  /* Give the portalled popup a positioning parent that shares the UI zoom. */
+  position: absolute;
+  inset: 0;
   z-index: 10;
+  pointer-events: none;
+}
+.repo-picker-layer :deep(.repo-options) {
+  pointer-events: auto;
   min-width: var(--reka-select-trigger-width);
   max-width: var(--reka-select-content-available-width);
   max-height: var(--reka-select-content-available-height);

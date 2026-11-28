@@ -108,7 +108,10 @@ function apply(
     if (!record(change, ["action", "url"])) return invalid();
     const url = parseRepository(change.url).url;
     if (change.action === "add")
-      next.repositories = [...new Set([...current.repositories, url])];
+      // The workspace opens the first saved repository.
+      next.repositories = current.repositories.includes(url)
+        ? current.repositories
+        : [url, ...current.repositories];
     else if (change.action === "remove")
       next.repositories = current.repositories.filter((item) => item !== url);
     else return invalid();

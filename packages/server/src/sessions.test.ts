@@ -119,6 +119,10 @@ it("restores browser-scoped preferences across restart and sign-out without rest
   const cookie = first.headers.get("set-cookie")?.split(";")[0] ?? "";
   const auth = await login(f.api);
   const signedIn = `${auth}; ${cookie}`;
+  const previous = "https://github.com/acme/previous";
+  await put(signedIn, {
+    changes: { repository: { action: "add", url: previous } },
+  });
   const changed = await put(signedIn, {
     changes: {
       repository: { action: "add", url: github },
@@ -132,11 +136,15 @@ it("restores browser-scoped preferences across restart and sign-out without rest
   expect(f.sessions.get(auth.slice("session=".length))?.slots.capacity).toBe(2);
   const expected = await changed.json();
   expect(expected).toMatchObject({
-    repositories: [github],
+    repositories: [github, previous],
     autoSummarise: false,
     models: { github: "chosen" },
     autoReviewCommits: true,
   });
+  const reconnected = await put(signedIn, {
+    changes: { repository: { action: "add", url: previous } },
+  });
+  expect(await reconnected.json()).toEqual(expected);
   expect((await queue(f.api, signedIn, github)).status).toBe(403);
   expect(
     (await put(cookie, { changes: { apiKey: "unexpected" } })).status,
