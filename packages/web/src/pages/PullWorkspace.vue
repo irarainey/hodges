@@ -54,7 +54,7 @@ import { queueWidth, useWorkspace } from "../stores/workspace";
 const workspace = useWorkspace();
 const initialQueueWidth = workspace.readQueueWidth();
 const session = useSession();
-const { repository, selected, details, detailError, pullQueue, pullReviews, fileReviews, commitReviews, commitsByPull, cancelReview, open, close } = usePullWorkspace();
+const { repository, selected, details, detailError, pullQueue, pullReviews, fileReviews, commitReviews, commitsByPull, currentChatIds, cancelReview, open, close } = usePullWorkspace();
 const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
 const fileActivity = computed(() => fileReviews.value?.activity.value);
 const awaitingFileResults = computed(() => selectedReview.value?.phase === "files");
@@ -319,9 +319,6 @@ function goToPage(index: number) {
                 }}
                 <ExternalLink aria-hidden="true" /></a
               >
-              <Button type="button" size="sm" variant="outline" aria-controls="review-chat-panel" @click="openChat()">
-                <MessagesSquare aria-hidden="true" /> Review conversations
-              </Button>
             </div>
           </header>
           <div v-if="detailError" class="notice">
@@ -330,32 +327,38 @@ function goToPage(index: number) {
               >Retry details</Button
             >
           </div>
-          <p v-else-if="!details" class="notice" role="status">
-            Loading pull request details…
+          <p v-else-if="!details" class="notice">
+            <ReviewProgress label="Loading pull request details…" />
           </p>
           <Tabs v-else v-model="tab" class="review-tabs">
-            <TabsList aria-label="Pull request sections" class="section-tabs h-auto max-w-full items-stretch">
-              <TabsTrigger value="overview">
-                <Layers /> Overview
-                <RiskPill v-if="selectedReview?.report" class="tab-risk" :level="selectedReview.report.level" title="Last completed PR review" />
-              </TabsTrigger>
-              <TabsTrigger value="files">
-                <ReviewProgress v-if="fileActivity || awaitingFileResults" compact :preparing="awaitingFileResults" :queued="fileActivity?.phase === 'queued' && !awaitingFileResults" :label="!awaitingFileResults ? fileActivity?.label : undefined" :count="selectedReview?.fileCount" /><FileDiff v-else /> Files
-                <Badge as="span" variant="outline" class="min-w-7 border-muted-foreground/60 bg-background tabular-nums">
-                  <template v-if="selectedReview?.fileCount">{{ selectedReview.fileCount.checked }}/{{ selectedReview.fileCount.total }}</template>
-                  <template v-else>{{ details.files.items.length }}{{ details.files.truncated ? "+" : "" }}</template>
-                </Badge>
-                <RiskPill v-if="fileRisk" class="tab-risk" :level="fileRisk" title="Highest risk among reviewed files" />
-              </TabsTrigger>
-              <TabsTrigger value="commits">
-                <ReviewProgress v-if="commitReviews?.count" compact unit="Commits" :count="commitReviews.count" /><GitCommitHorizontal v-else /> Commits
-                <Badge as="span" variant="outline" class="min-w-7 border-muted-foreground/60 bg-background tabular-nums">
-                  <template v-if="commitReviews?.count">{{ commitReviews.count.checked }}/{{ commitReviews.count.total }}</template>
-                  <template v-else>{{ details.commits.items.length }}{{ details.commits.truncated ? "+" : "" }}</template>
-                </Badge>
-                <RiskPill v-if="commitRisk" class="tab-risk" :level="commitRisk" title="Latest review of the current head commit" />
-              </TabsTrigger>
-            </TabsList>
+            <div class="flex w-full items-center gap-1 rounded-lg bg-muted p-0.75">
+              <TabsList aria-label="Pull request sections" class="section-tabs h-auto min-w-0 items-stretch p-0">
+                <TabsTrigger value="overview">
+                  <Layers /> Overview
+                  <RiskPill v-if="selectedReview?.report" class="tab-risk" :level="selectedReview.report.level" title="Last completed PR review" />
+                </TabsTrigger>
+                <TabsTrigger value="files">
+                  <ReviewProgress v-if="fileActivity || awaitingFileResults" compact :preparing="awaitingFileResults" :queued="fileActivity?.phase === 'queued' && !awaitingFileResults" :label="!awaitingFileResults ? fileActivity?.label : undefined" :count="selectedReview?.fileCount" /><FileDiff v-else /> Files
+                  <Badge as="span" variant="outline" class="min-w-7 border-muted-foreground/60 bg-background tabular-nums">
+                    <template v-if="selectedReview?.fileCount">{{ selectedReview.fileCount.checked }}/{{ selectedReview.fileCount.total }}</template>
+                    <template v-else>{{ details.files.items.length }}{{ details.files.truncated ? "+" : "" }}</template>
+                  </Badge>
+                  <RiskPill v-if="fileRisk" class="tab-risk" :level="fileRisk" title="Highest risk among reviewed files" />
+                </TabsTrigger>
+                <TabsTrigger value="commits">
+                  <ReviewProgress v-if="commitReviews?.count" compact unit="Commits" :count="commitReviews.count" /><GitCommitHorizontal v-else /> Commits
+                  <Badge as="span" variant="outline" class="min-w-7 border-muted-foreground/60 bg-background tabular-nums">
+                    <template v-if="commitReviews?.count">{{ commitReviews.count.checked }}/{{ commitReviews.count.total }}</template>
+                    <template v-else>{{ details.commits.items.length }}{{ details.commits.truncated ? "+" : "" }}</template>
+                  </Badge>
+                  <RiskPill v-if="commitRisk" class="tab-risk" :level="commitRisk" title="Latest review of the current head commit" />
+                </TabsTrigger>
+              </TabsList>
+              <Button type="button" size="xs" variant="ghost" class="ml-auto border border-transparent text-sm text-muted-foreground hover:border-muted-foreground/50"
+                aria-controls="review-chat-panel" aria-label="Current conversations" title="Current conversations" @click="openChat()">
+                <MessagesSquare aria-hidden="true" /><span class="hidden @min-[40rem]:inline">Conversations</span>
+              </Button>
+            </div>
             <TabsContent value="overview" class="section-body">
               <ReportCard class="mb-3"
                 :outdated-head="selectedReview?.outdatedHead" :head-commit="details.headCommit"
@@ -414,7 +417,7 @@ function goToPage(index: number) {
       <ResizableHandle v-show="chatTarget" :disabled="!chatTarget" with-handle class="workspace-grip"
         title="Drag to resize chat" aria-label="Resize chat" />
       <ResizablePanel v-if="selected && chatTarget" id="review-conversation" :order="2" :default-size="stackedChat ? 48 : 36" :min-size="30" :max-size="60">
-          <ReviewChatPanel :target="chatTarget" :repository="repository" :pull-number="selected.number" :note-discussion="fileReviews?.noteDiscussion" @close="restoreChatFocus" />
+          <ReviewChatPanel :target="chatTarget" :repository="repository" :pull-number="selected.number" :current-ids="currentChatIds" :note-discussion="fileReviews?.noteDiscussion" @close="restoreChatFocus" />
       </ResizablePanel>
       </ResizablePanelGroup>
     </ResizablePanel>

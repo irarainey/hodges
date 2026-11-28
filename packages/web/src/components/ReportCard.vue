@@ -9,7 +9,7 @@ import ReviewProgress from "./ReviewProgress.vue";
 import RiskBreakdown from "./RiskBreakdown.vue";
 import RiskPill from "./RiskPill.vue";
 
-defineProps<{ file?: boolean; commit?: boolean; report?: ReviewReport; outdatedHead?: string; headCommit?: string; readOnly?: boolean; canReview?: boolean; busy?: boolean; waiting?: boolean; preparing?: boolean; reviewingPr?: boolean; count?: ReviewCount; unit?: "Files" | "Commits"; error?: string; cancelLabel?: string }>();
+defineProps<{ file?: boolean; commit?: boolean; historical?: boolean; report?: ReviewReport; outdatedHead?: string; headCommit?: string; readOnly?: boolean; canReview?: boolean; busy?: boolean; waiting?: boolean; preparing?: boolean; reviewingPr?: boolean; count?: ReviewCount; unit?: "Files" | "Commits"; error?: string; cancelLabel?: string }>();
 defineEmits<{ summarise: []; cancel: []; chat: [id: string] }>();
 const expanded = defineModel<boolean>("expanded", { default: true });
 </script>
@@ -22,7 +22,7 @@ const expanded = defineModel<boolean>("expanded", { default: true });
         {{ expanded ? "Hide" : "Show" }} review details <ChevronDown aria-hidden="true" :class="{ 'rotate-180': expanded }" />
       </Button>
       <CopyButton v-if="report" :text="report.summary" label="Copy review body" />
-      <Button v-if="report?.chatId" type="button" size="xs" variant="ghost" aria-controls="review-chat-panel" @click="$emit('chat', report.chatId)">
+      <Button v-if="report?.chatId && !report.previous && !outdatedHead && !historical" type="button" size="xs" variant="ghost" aria-controls="review-chat-panel" @click="$emit('chat', report.chatId)">
         <MessageCircle aria-hidden="true" /> Ask Hodges
       </Button>
       <template v-if="busy">

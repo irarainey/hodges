@@ -111,7 +111,8 @@ export function createFileReviews(
   const discussedChats = shallowReactive(new Set<string>());
   function discussionId(path: string) {
     const file = completed.get(path);
-    const id = file?.report.chatId;
+    if (!file || file.report.previous) return;
+    const id = file.report.chatId;
     if (id && (file.discussed || discussedChats.has(id))) return id;
   }
   function markPrevious(path: string) {

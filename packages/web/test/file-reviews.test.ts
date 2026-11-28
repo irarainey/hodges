@@ -202,6 +202,8 @@ it("marks only the discussed file review, including after reuse or replacement",
   expect(reviews.discussionId(first.path)).toBeUndefined();
   reviews.completed.set(first.path, first);
   expect(reviews.discussionId(first.path)).toBe(first.report.chatId);
+  reviews.markPrevious(first.path);
+  expect(reviews.discussionId(first.path)).toBeUndefined();
 });
 
 it("groups by review profile in reading order without losing files or showing empty groups", () => {

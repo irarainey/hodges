@@ -5,16 +5,20 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, w
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useApiClient } from "../api/injection";
+import ConversationList from "./ConversationList.vue";
 import MarkdownText from "./MarkdownText";
 
-const props = defineProps<{ repository: string; pullNumber: number; target: { id?: string }; noteDiscussion?: (id: string) => void }>();
+const props = defineProps<{ repository: string; pullNumber: number; target: { id?: string }; currentIds?: ReadonlySet<string>; noteDiscussion?: (id: string) => void }>();
 const emit = defineEmits<{ close: [] }>();
 const api = useApiClient();
 const heading = useTemplateRef<HTMLElement>("heading");
 const transcript = useTemplateRef<HTMLElement>("transcript");
 const id = ref<string>();
 const threads = shallowRef<ReviewChatSummary[]>([]);
+const currentThreads = computed(() => threads.value.filter(item => props.currentIds?.has(item.id)));
+const earlierThreads = computed(() => threads.value.filter(item => !props.currentIds?.has(item.id)));
 const thread = shallowRef<ReviewChatResult["thread"]>();
+const currentThread = computed(() => !!thread.value && props.currentIds?.has(thread.value.id));
 const sending = ref("");
 const partialReply = ref("");
 const thinking = computed(() => !!sending.value && !partialReply.value);
@@ -126,7 +130,7 @@ onBeforeUnmount(() => { version++; });
 function send() {
   const active = thread.value;
   const text = question.value.trim();
-  if (!active || busy.value || error.value || !text || question.value.length > limit) return;
+  if (!active || !currentThread.value || busy.value || error.value || !text || question.value.length > limit) return;
   return request({ action: "ask", id: active.id, question: text, expectedTurns: active.turns.length });
 }
 function composerKey(event: KeyboardEvent) {
@@ -139,28 +143,29 @@ function composerKey(event: KeyboardEvent) {
 <template>
   <aside id="review-chat-panel" class="review-chat-panel" aria-labelledby="review-chat-title" @keydown.esc.stop.prevent="emit('close')">
       <header class="flex shrink-0 items-center gap-2 border-b px-4 py-3">
-        <Button v-if="id" type="button" size="icon-sm" variant="ghost" aria-label="All conversations" title="All conversations" @click="open()"><ArrowLeft aria-hidden="true" /></Button>
+        <Button v-if="id" type="button" size="icon-sm" variant="ghost" aria-label="Current conversations" title="Current conversations" @click="open()"><ArrowLeft aria-hidden="true" /></Button>
         <img src="/favicon-32x32.png" alt="" width="32" height="32" class="shrink-0">
         <div class="min-w-0 flex-1">
           <p class="muted text-xs">Hodges · Pull request #{{ pullNumber }}</p>
-          <h2 id="review-chat-title" ref="heading" tabindex="-1" class="truncate font-semibold" :title="thread?.label">{{ id ? thread?.label ?? "Review conversation" : "Review conversations" }}</h2>
+          <h2 id="review-chat-title" ref="heading" tabindex="-1" class="truncate font-semibold" :title="thread?.label">{{ id ? thread?.label ?? "Review conversation" : "Current conversations" }}</h2>
         </div>
         <Button type="button" size="icon-sm" variant="ghost" aria-label="Close conversations" title="Close conversations" @click="emit('close')">
           <X aria-hidden="true" />
         </Button>
       </header>
+      <p v-if="!currentIds" role="status" class="muted shrink-0 border-b px-4 py-2 text-sm">Load the pull request details to see which reviews are current.</p>
+      <p v-else-if="thread && !currentThread" role="note" class="shrink-0 border-b bg-muted px-4 py-2 text-sm">
+        <strong>Earlier review · Read only.</strong> These answers describe the changes as they were reviewed<template v-if="thread.head"> at <code>{{ thread.head.slice(0, 8) }}</code></template>. They may not apply to the current changes.
+      </p>
       <div ref="transcript" class="workspace-scroll min-h-0 flex-1" :class="{ 'bg-muted/40': thread }">
-      <div v-if="!id" class="px-6 py-4">
-        <p class="muted text-sm">Reopen a conversation about this pull request, a file, or a commit, including earlier reviews.</p>
-        <ul v-if="threads.length" aria-label="Conversations, most recent first" class="mt-3 grid gap-2">
-          <li v-for="item in threads" :key="item.id">
-            <Button type="button" size="sm" variant="outline" class="h-auto w-full flex-wrap justify-between gap-x-3 whitespace-normal py-2 text-left" @click="open(item.id)">
-              <span class="min-w-0 wrap-anywhere">{{ item.label }}</span>
-              <time class="muted font-normal" :datetime="new Date(item.updatedAt).toISOString()">{{ new Date(item.updatedAt).toLocaleString() }}</time>
-            </Button>
-          </li>
-        </ul>
-        <p v-else-if="!busy && !error" class="mt-3 text-sm">No conversations yet. Choose “Ask Hodges” on a review to start one.</p>
+      <div v-if="!id && currentIds" class="px-6 py-4">
+        <ConversationList v-if="currentThreads.length" :threads="currentThreads" aria-label="Current conversations, most recent first" @open="open" />
+        <p v-else-if="!busy && !error" class="text-sm">No conversations on current reviews. Choose “Ask Hodges” on a current review to start one.</p>
+        <details v-if="earlierThreads.length" class="mt-4 border-t pt-3 text-sm">
+          <summary class="cursor-pointer">Outdated conversations ({{ earlierThreads.length }})</summary>
+          <p class="muted mt-2">These conversations belong to earlier reviews. The file, commit, or review may have changed since then.</p>
+          <ConversationList :threads="earlierThreads" aria-label="Outdated conversations, most recent first" @open="open" />
+        </details>
       </div>
       <div v-if="thread" class="px-4 py-4 text-sm sm:px-6">
         <ol aria-label="Conversation, oldest first" class="flex flex-col gap-3">
@@ -191,7 +196,7 @@ function composerKey(event: KeyboardEvent) {
         </Button>
       </div>
       </div>
-      <form v-if="thread" class="grid shrink-0 gap-1 border-t px-4 pb-1.5" :class="thinking ? 'pt-2' : 'pt-3'" @submit.prevent="send">
+      <form v-if="currentThread" class="grid shrink-0 gap-1 border-t px-4 pb-1.5" :class="thinking ? 'pt-2' : 'pt-3'" @submit.prevent="send">
         <p v-if="thinking" role="status" class="mb-1 flex items-center gap-2 text-xs font-normal text-primary">
           Hodges is thinking
           <span aria-hidden="true" class="inline-flex items-center gap-1.5">

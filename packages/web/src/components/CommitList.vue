@@ -63,7 +63,7 @@ const rows = computed(() => {
           <p class="muted">For audit only. These reviews do not affect the current rating.</p>
           <div v-for="(entry, index) in history" :key="index" class="mt-2">
             <small v-if="entry.reviewedAt">{{ new Date(entry.reviewedAt).toLocaleString() }}</small>
-            <ReportCard commit read-only :report="entry.report" @chat="$emit('chat', $event)" />
+            <ReportCard commit read-only historical :report="entry.report" />
           </div>
         </details>
         <MarkdownText v-if="message.trim()" :text="message" />
