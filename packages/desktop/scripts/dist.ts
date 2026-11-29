@@ -9,7 +9,7 @@ const { build } = createRequire(import.meta.url)(
   "electron-builder",
 ) as typeof import("electron-builder");
 const desktop = resolve(import.meta.dirname, "..");
-const release = join(desktop, "release");
+const release = resolve(desktop, "..", "..", "dist");
 const artifact = `${displayName}-${manifest.version}-${process.arch}`;
 const mode = process.argv[2] ?? "local";
 if ((mode !== "local" && mode !== "zip") || process.argv.length > 3)

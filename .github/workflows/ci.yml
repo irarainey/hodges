@@ -19,6 +19,9 @@ jobs:
           - name: Lint
             runner: ubuntu-latest
             script: lint
+          - name: Build
+            runner: ubuntu-latest
+            script: build
           - name: Tests (Linux)
             runner: ubuntu-latest
             script: test
