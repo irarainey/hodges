@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  pull_request:
+    types: [opened]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Lint
+            runner: ubuntu-latest
+            script: lint
+          - name: Tests (Linux)
+            runner: ubuntu-latest
+            script: test
+          - name: Tests (Windows)
+            runner: windows-latest
+            script: test
+          - name: SDK smoke test
+            runner: ubuntu-latest
+            script: sdk:smoke
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: bun run ${{ matrix.script }}
