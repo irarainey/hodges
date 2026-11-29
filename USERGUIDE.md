@@ -1,6 +1,8 @@
 # Hodges user guide
 
-Hodges helps you understand a GitHub or Azure DevOps pull request (PR). Start in your Hodges website or Windows app and choose **Set up Hodges** beneath the logo. If you need to start Hodges from source, see [Run locally](README.md#run-locally).
+Use Hodges when you need to understand a GitHub or Azure DevOps pull request (PR), especially when a coding agent has changed many files you didn't write. Start with the behaviour you care about, follow it across the changed files, and check the explanation against the diff. The review decision stays with you.
+
+To get started, open the Hodges website or Windows app and choose **Set up Hodges** beneath the logo. If you need to start Hodges from source, see [Run locally](README.md#run-locally).
 
 [Connect to GitHub Copilot](#connect-to-github-copilot) → [Choose a review model](#choose-a-review-model) → [Connect a repository](#connect-a-repository) → [Open a pull request](#open-a-pull-request) → [Read the results](#read-the-results)
 
@@ -15,6 +17,8 @@ To check either connection, use **Preferences → Account → Test connection**.
 ## Choose a review model
 
 In **Setup → Review model**, keep the connection's default or choose a primary model. With GitHub, choose from your account's Copilot models. With an API key, enter a model or deployment ID from that connection. Select **Continue to repositories**.
+
+Choose a model your team permits for the repository's contents. A single model is enough for a routine explanation. Use more than one when a second interpretation would help you investigate a trade-off, not to collect votes on whether to merge.
 
 **Rubberduck** is optional. Add up to two other models to have them independently assess the same evidence for file reviews, PR overviews, head commits and description checks. The primary model combines their results, or the first successful reviewer does if the primary is unavailable. Temporary failures get up to three retries; successful reviewers don't repeat their work. If only one succeeds or the results can't be combined, Hodges uses the first validated review in preference order. Review details show when fewer models contributed. Follow-up questions go to the model recorded on the report, not the whole panel. You can change this later in **Preferences → Models**.
 
@@ -41,6 +45,8 @@ Signing in to Copilot does not install Hodges on a repository. GitHub may return
 
 **Before opening your first PR:** Automatic reviews are on by default. To browse without sending code to your model provider, turn off **Preferences → General → Automatically review PRs and files** first. A review sends paths, file changes (including documents), and the PR title and description. File reviews can include unchanged text from the same file and related source excerpts to check a serious finding. The overview can include text from reviewed files. A head-commit review also sends that commit's message and changes. Manual reviews use the same evidence rules.
 
+If that material contains credentials or sensitive customer data, leave model reviews off and inspect the diff yourself. Don't paste those details into a follow-up question either.
+
 Choose a repository in the workspace. Its queue lists open PRs in the order GitHub or Azure DevOps returns them, not by risk or assigned reviewer. Each card shows the merge target, commits ahead (**↑**) and behind (**↓**), and the last completed rating if available. A dash means the count is unknown, not zero; hover over the card for details. With only pull request access on a private GitHub repository, Hodges shows the counts it can verify from the PR's commits.
 
 Open a PR to see its details. If automatic reviews are off, select **Review PR** in **Overview** or on the queue card when you're ready. Both show **Review again** after a completed review and **Retry review** after a failure. These actions ask Hodges for an explanation; they do not submit a review to GitHub or Azure DevOps.
@@ -49,7 +55,13 @@ Open a PR to see its details. If automatic reviews are off, select **Review PR**
 
 ## Read the results
 
-Hodges explains the changed files first, then uses those reviews to write the overview. The checks run whichever tab you have open. A useful reading order is to start with the overview, follow a finding into a file, and check the head commit if you want to understand the latest update.
+Hodges explains the changed files first, then uses those reviews to write the overview. The checks run whichever tab you have open. You don't have to read in that order.
+
+Here's a [Human-First Engineering](https://humanfirstengineering.dev/framework) way to read a large PR. Suppose a coding agent changed the editor, storage layer and tests, and the description says a failed save now keeps the user's draft:
+
+1. **Start with your expectation.** What should happen to the draft if the save times out? Read the description and the changed lines in **Files** before comparing your answer with **Overview**.
+2. **Check the explanation.** Trace one save from the editor into storage and back. When storage returns an error, does the editor still clear the draft? Use **Explain these lines** if a step is unfamiliar. If the relevant caller or test isn't in the supplied diff, open the repository to check it; another model's agreement isn't that evidence.
+3. **Make your own decision.** A typo may need only a quick read. For possible data loss, check the failure case with a test before relying on the claim. If something still doesn't add up, ask the author why the change works. Write any PR comment in your own words.
 
 ### Overview: understand the change
 
@@ -100,7 +112,7 @@ A PR cannot rate higher than its highest-rated file, but the combined changes ca
 
 ## Ask follow-up questions
 
-Choose **Ask Hodges** on a PR, file or commit report. Try “Why was this rated risky?” or “What would a user notice?” The reply streams beside the review, or below it in a narrow pane. Chat uses the review, the changes it assessed and available file context. It doesn't scan the rest of the repository, edit code, post comments or change the rating.
+Choose **Ask Hodges** on a PR, file or commit report. Try a question you can check: “I think the draft survives because the error path returns early. Which changed lines support or contradict that?” The reply streams beside the review, or below it in a narrow pane. Chat uses the review, the changes it assessed and available file context. It doesn't scan the rest of the repository, run tests, edit code, post comments or change the rating.
 
 For a question about specific lines, right-click one line in **Files**, or drag across rows and right-click the selection. Highlighting alone sends nothing. Choosing **Explain these lines** sends the selected lines and nearby diff context to the primary model, even without a file review. The reply uses **Before** or **After** line numbers. If the conversation already has an answer, Hodges reopens it without another model call.
 

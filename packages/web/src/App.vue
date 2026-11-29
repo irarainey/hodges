@@ -191,6 +191,7 @@ onMounted(() => {
       <img src="/android-chrome-192x192.png" alt="" width="48" height="48">
       <div><strong>{{ displayName }}</strong><p>Version {{ version }}</p></div>
     </div>
+    <p class="px-6 pb-4 text-sm">{{ displayName }} helps you understand pull requests, especially large changes written by coding agents. It doesn't post review comments. You check the evidence and decide what to raise.</p>
     <form method="dialog" class="preferences-footer">
       <Button type="submit" size="sm">OK</Button>
     </form>

@@ -4,7 +4,9 @@
 
 # Hodges
 
-**Hodges is a PR understanding tool, not a PR review tool.** It helps you read a GitHub or Azure DevOps pull request (PR): what changed, how the changed files fit together, and what someone using the software would notice. Its explanations and risk ratings point you to lines worth reading. They are not a verdict on whether to merge.
+**Hodges helps engineers understand pull requests (PRs), especially large changes written by coding agents.** An agent can change dozens of files before you have finished reading the first one. As more of a codebase is built this way, the bottleneck shifts from writing code to reviewing it: can you explain what will happen when this change reaches a user?
+
+Hodges is not a PR review bot. It doesn't draft comments or post them on GitHub or Azure DevOps. Its explanations stay in your workspace, where you can follow a change across files and check it against the diff. You decide whether anything needs raising and, if it does, write the comment yourself.
 
 > **Read-only. Hodges cannot change your repository.** It needs only read permissions to explain a PR. It cannot edit files, push commits, post comments, approve a PR or merge it.
 
@@ -14,13 +16,17 @@
 
 To run the website or desktop app from source, see [Run locally](#run-locally).
 
+## Human-First Engineering
+
+Hodges follows [Human-First Engineering](https://humanfirstengineering.dev/): use AI to get better at reading and reasoning about changes, not to hand that work over. Start with what you expect the PR to do. Use Hodges to follow an unfamiliar path or question an assumption, then check its explanation against the diff. If the change could lose data or expose it to the wrong person, trace that path yourself and verify it with a test. Neither an OK rating nor agreement between models settles the question.
+
+The person responsible for the change still needs to explain why it works. The [framework](https://humanfirstengineering.dev/framework) explains the principles; the [user guide](USERGUIDE.md#read-the-results) shows what they look like when reviewing a PR.
+
 ## Why the name?
 
 During the Second World War, Britain's Air Raid Precautions (ARP) wardens each looked after a patch of streets. On a blackout patrol, a warden who spotted light escaping around a curtain could point out the exact window and explain why it mattered. The name is an affectionate nod to Warden Hodges in _Dad's Army_; this project has no connection to the programme or its rights holders.
 
 In a review, your patch is the change in front of you. A hundred renamed imports might need a sentence of explanation and no warning. One line that lets a failed save erase someone's draft deserves a closer look. Hodges shows you that line and explains the consequence. If it finds nothing worth flagging, it says so.
-
-That's the [Human-First Engineering](https://humanfirstengineering.dev/) idea: use the tool to understand the change, not to outsource your judgement. When a coding agent opens a PR that changes dozens of files, Hodges helps you follow the behaviour across those files and find the lines worth reading yourself. You decide what to raise and whether to merge. Hodges doesn't draft or post PR comments, approve, merge or vote.
 
 ## Run locally
 

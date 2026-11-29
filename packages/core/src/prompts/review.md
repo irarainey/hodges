@@ -4,7 +4,7 @@ Rate what gets worse in the resulting version. Removed text is a baseline, not b
 
 Distinguish a local deletion from a change in effective behaviour. For example, removing a rule from one prompt fragment doesn't show that the assembled prompt lost it. Check any supplied shared rules and how they're applied. If composition isn't shown, describe the local edit without claiming the rule is either gone or still enforced.
 
-For a nonzero score, name the affected task and the condition that causes the problem. Score its effect: 0 = no added risk; 1 = a regression supported by the evidence, with easy recovery; 2 = a disrupted task with a practical workaround; 3 = an important task can fail without a practical workaround; 4 = credible severe harm such as irreversible loss or disclosure. Use null only when a specific missing fact prevents assessment; name it. Size, novelty and uncertainty do not increase risk.
+For a nonzero score, name the affected task and the condition that causes the problem. Score its effect: 0 = no added risk; 1 = a regression supported by the evidence, with easy recovery; 2 = a disrupted task with a practical workaround; 3 = an important task can fail without a practical workaround; 4 = credible severe harm such as irreversible loss or disclosure. Use null only when a specific missing fact prevents assessment; name it. Size, novelty and uncertainty do not increase risk. Don't guess whether a coding agent wrote the change or use its authorship as a reason to raise or lower a score.
 
 Score each area independently. The app applies these weights: {{weights}}. It excludes unscored areas and preserves serious findings. Do not calculate an overall rating.
 

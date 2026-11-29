@@ -20,7 +20,7 @@ watch([() => workspace.repositories.length, () => session.status?.mode], ([count
 <template>
   <div v-if="session.status?.mode === 'signed-out'" class="welcome">
     <img :src="logo" :alt="displayName">
-    <p class="px-4 text-center text-muted-foreground">Understand what changed in a pull request. Hodges only needs read access.</p>
+    <p class="max-w-prose px-4 text-center text-muted-foreground">Understand a pull request, even when a coding agent changes dozens of files. Explanations stay here, not in PR comments. Only read access is needed.</p>
     <Button as-child size="lg"
       ><RouterLink to="/setup">Set up Hodges</RouterLink></Button
     >
