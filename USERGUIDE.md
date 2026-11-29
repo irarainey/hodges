@@ -22,10 +22,10 @@ In **Setup → Review model**, keep the connection's default or choose a primary
 
 Enter the repository's HTTPS URL in **Setup → Repositories**. Hodges detects the service. **Grant read access only:** no feature requires a repository token with write access.
 
-| Source | Repository URL | Access to grant |
-| --- | --- | --- |
-| GitHub | `https://github.com/owner/repository` | Use your GitHub sign-in if both your account and the Hodges GitHub App can read this repository. Otherwise use a fine-grained token restricted to it. **Pull requests: Read-only** is enough for PR diffs. For private repositories, also grant **Contents: Read-only** for head-commit reviews, full branch comparisons and whole-file context. |
-| Azure DevOps Services | `https://dev.azure.com/organisation/project/_git/repository` | Enter a personal access token with **Code: Read** separately from the URL. The HTTPS clone URL with `organisation@dev.azure.com` also works. |
+| Source                | Repository URL                                               | Access to grant                                                                                                                                                                                                                                                                                                                                  |
+| --------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| GitHub                | `https://github.com/owner/repository`                        | Use your GitHub sign-in if both your account and the Hodges GitHub App can read this repository. Otherwise use a fine-grained token restricted to it. **Pull requests: Read-only** is enough for PR diffs. For private repositories, also grant **Contents: Read-only** for head-commit reviews, full branch comparisons and whole-file context. |
+| Azure DevOps Services | `https://dev.azure.com/organisation/project/_git/repository` | Enter a personal access token with **Code: Read** separately from the URL. The HTTPS clone URL with `organisation@dev.azure.com` also works.                                                                                                                                                                                                     |
 
 Select **Connect repository** to check access and save the address. Add another repository or select **Open workspace**. If you're still connected and have a saved repository, Hodges opens the workspace on your next launch.
 
@@ -61,9 +61,9 @@ The **Description** badge compares the PR title and description with the overvie
 
 **Files** shows ratings as they become available. Its tab displays the highest file rating. The list groups files into **Code**, **Configuration** and **Documentation**, with higher risks first within each group. Images (including SVGs), data files (`.csv`, `.tsv`, `.avro`, `.parquet`) and PDFs are listed separately and excluded from file, commit and PR reviews. If every file is excluded, no model review runs and the result is unrated.
 
-Expand a file to read its explanation alongside the diff. Choose **Risk by area** for each area's score out of four and its reason, then switch back to **Diff** to check the evidence. Neither action calls the model. Hover over or focus a file header to copy its path. Use the arrows in the file review toolbar to open the previous or next *reviewed file*; files without reviews are skipped. Hodges preloads nearby diffs without calling the model.
+Expand a file to read its explanation alongside the diff. Choose **Risk by area** for each area's score out of four and its reason, then switch back to **Diff** to check the evidence. Neither action calls the model. Hover over or focus a file header to copy its path. Use the arrows in the file review toolbar to open the previous or next _reviewed file_; files without reviews are skipped. Hodges preloads nearby diffs without calling the model.
 
-**Local review notes** point to the lines behind Risky or Dangerous findings. Jump to the first note from the top of the diff; the arrows *on the note* move between findings in that file. A replacement is annotated on the added line. A note on a deletion explains what breaks because the line is gone, not a defect in code that no longer runs. A file without serious findings has no notes. The usual limit is three, or four if each scorecard area has a distinct serious finding. You can copy a note or an entire file, PR or commit report. Notes stay in Hodges unless you choose to share them.
+**Local review notes** point to the lines behind Risky or Dangerous findings. Jump to the first note from the top of the diff; the arrows _on the note_ move between findings in that file. A replacement is annotated on the added line. A note on a deletion explains what breaks because the line is gone, not a defect in code that no longer runs. A file without serious findings has no notes. The usual limit is three, or four if each scorecard area has a distinct serious finding. You can copy a note or an entire file, PR or commit report. Notes stay in Hodges unless you choose to share them.
 
 ### Commits: check the latest update
 
@@ -71,24 +71,24 @@ By default, Hodges reviews the current head commit against its first parent afte
 
 ### Interpret a rating
 
-| Score | Rating | What it means |
-| --- | --- | --- |
-| 0 | OK | No added risk was found. Correcting a typo can be OK. |
-| 1 | Low | A regression is easy to recover from, such as a stale preview that clears on refresh. |
-| 2 | Medium | A task can be disrupted, but there's a practical workaround. |
-| 3 | Risky | An important task can fail without a practical workaround, or recovery takes substantial effort. |
-| 4 | Dangerous | The change creates a credible risk of severe harm, such as permanent data loss. |
+| Score | Rating    | What it means                                                                                    |
+| ----- | --------- | ------------------------------------------------------------------------------------------------ |
+| 0     | OK        | No added risk was found. Correcting a typo can be OK.                                            |
+| 1     | Low       | A regression is easy to recover from, such as a stale preview that clears on refresh.            |
+| 2     | Medium    | A task can be disrupted, but there's a practical workaround.                                     |
+| 3     | Risky     | An important task can fail without a practical workaround, or recovery takes substantial effort. |
+| 4     | Dangerous | The change creates a credible risk of severe harm, such as permanent data loss.                  |
 
 **Not scored** means there isn't enough evidence for one area. A gap does not raise or lower the score. **Not rated** means there is no overall rating; read the explanation for missing evidence or an unconfirmed serious risk. **Not reviewed** means there's no current review for this model and length. **OK** is not a recommendation to merge.
 
 Hodges scores what the diff changes, not pre-existing problems in the whole file. For edits and renames it uses the resulting file when available. Before reporting a Risky or Dangerous file finding, a fresh review tries to disprove it using the diff and up to three related excerpts at the reviewed commit. Those can be changed callers, tests or directly imported local modules. This isn't a repository-wide search, and missing context is not proof of harm.
 
-| Content | What to look for | Areas and weights |
-| --- | --- | --- |
-| Code | Follow an input, call or state change to the result a caller sees. | Correctness and reliability 40%, security 25%, design and maintainability 20%, performance and resources 15%. |
-| Documentation | Follow the reader's task. Is the resulting guidance safe, complete and clear? | Safety of guidance 40%, completeness and consistency 35%, clarity 25%. |
-| Configuration | Follow a setting to its consumer. Does the declared value actually take effect? | Validity and effective settings 30%, access and exposure 30%, consumer compatibility 25%, rollout and recovery 15%. |
-| Mixed or incomplete PR or commit | Follow the combined change across files rather than averaging their ratings. | End-to-end behaviour 35%, agreement across files 25%, safety and access 25%, rollout and recovery 15%. |
+| Content                          | What to look for                                                                | Areas and weights                                                                                                   |
+| -------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Code                             | Follow an input, call or state change to the result a caller sees.              | Correctness and reliability 40%, security 25%, design and maintainability 20%, performance and resources 15%.       |
+| Documentation                    | Follow the reader's task. Is the resulting guidance safe, complete and clear?   | Safety of guidance 40%, completeness and consistency 35%, clarity 25%.                                              |
+| Configuration                    | Follow a setting to its consumer. Does the declared value actually take effect? | Validity and effective settings 30%, access and exposure 30%, consumer compatibility 25%, rollout and recovery 15%. |
+| Mixed or incomplete PR or commit | Follow the combined change across files rather than averaging their ratings.    | End-to-end behaviour 35%, agreement across files 25%, safety and access 25%, rollout and recovery 15%.              |
 
 Code includes application source, styles, shell, PowerShell and batch scripts, and build scripts such as `CMakeLists.txt` and `Makefile`. JVM `.class` files are grouped with code even when no text diff is available. Documents include Markdown, README files, text and logs. Configuration includes Dockerfiles, Compose and workflow YAML, ignore files, manifests, `requirements.txt` and lockfiles. Unrecognised names or extensions default to Configuration. A PR or commit containing only one category uses that scorecard.
 
@@ -127,11 +127,11 @@ On a changed head, earlier file ratings show as previous reviews until checked. 
 
 Press `Ctrl` + `P` for **Preferences**. Under **General**, set the theme, automatic reviews, review length and **Concurrent reviews** (1–12, default 8). PR, file, commit and Rubberduck reviews share that limit. Lower it if memory is tight or the provider throttles requests; work already running finishes. Select **Save** to apply changes or **Cancel** to discard them.
 
-| Review length | File review | Small commit review | Small PR overview |
-| --- | --- | --- | --- |
-| Short | Up to 96 words | Up to 156 words | Up to 192 words |
-| Medium (default) | Up to 168 words | Up to 240 words | Up to 300 words |
-| Long | Up to 240 words | Up to 360 words | Up to 456 words |
+| Review length    | File review     | Small commit review | Small PR overview |
+| ---------------- | --------------- | ------------------- | ----------------- |
+| Short            | Up to 96 words  | Up to 156 words     | Up to 192 words   |
+| Medium (default) | Up to 168 words | Up to 240 words     | Up to 300 words   |
+| Long             | Up to 240 words | Up to 360 words     | Up to 456 words   |
 
 These are ceilings for the two summary paragraphs, not targets. For PR and commit overviews they grow by half at 8 reviewed files or 150 visible changed lines, and double at 25 files or 600 lines. A commit's budget depends on its own changes. Size is measured before condensation and excludes unavailable diffs. Scorecards and notes are separate. API-key reviews also set an output-token limit. Both sign-in modes allow one format correction; invalid responses aren't saved as file reviews.
 

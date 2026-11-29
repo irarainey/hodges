@@ -1,5 +1,6 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
+  "markdown": { "parser": { "frontmatter": true } },
   "html": { "experimentalFullSupportEnabled": true },
   "css": { "parser": { "tailwindDirectives": true } },
   "files": {
@@ -12,6 +13,6 @@
       "!bun.lock"
     ]
   },
-  "formatter": { "enabled": true, "indentStyle": "space" },
+  "formatter": { "enabled": true, "useEditorconfig": true },
   "linter": { "enabled": true }
 }
