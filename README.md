@@ -27,7 +27,7 @@ docker pull ghcr.io/irarainey/hodges:latest
 docker run -d --rm --name hodges -p 127.0.0.1:3000:3000 -v hodges-data:/var/lib/hodges ghcr.io/irarainey/hodges:latest
 ```
 
-Use `latest` for the latest release. To pin a particular release, replace `latest` in **both** commands with its exact release tag (for example, `1.2.3`).
+Publishing a GitHub release builds the image and tags it with both `latest` and the release tag. To pin a particular release, replace `latest` in **both** commands with its release tag (for example, `1.2.3`). Maintainers can also run **Build and Publish Docker Image** manually from the Actions tab to update only `latest`. After the first publish, set the `hodges` container package's visibility to **Public** in its GitHub package settings so users can pull without signing in.
 
 **Build from source.** You can use this option before the first image release or to run your own changes. From the directory containing the `Dockerfile`:
 
