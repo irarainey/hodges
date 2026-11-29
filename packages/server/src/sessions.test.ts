@@ -105,6 +105,8 @@ function expectNoPrivateRows(path: string) {
 
 it.runIf(process.platform === "win32").each(["directory", "key"] as const)(
   "refuses to open hosted storage with a public Windows %s ACL",
+  // Checking the directory and key can each start a 10-second PowerShell probe.
+  { timeout: 30_000 },
   (location) => {
     const root = privateTestRoot();
     const directory = join(root, "hosted [test]");
