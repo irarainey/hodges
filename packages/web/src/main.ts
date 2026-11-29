@@ -5,15 +5,13 @@ import App from "./App.vue";
 import { HttpApiClient } from "./api/http";
 import { apiKey } from "./api/injection";
 import { IpcApiClient } from "./api/ipc";
-import HomePage from "./pages/HomePage.vue";
-import SetupPage from "./pages/SetupPage.vue";
 import "./style.css";
 
 const router = createRouter({
   history: createWebHashHistory(),
   routes: [
-    { path: "/", component: HomePage },
-    { path: "/setup", component: SetupPage },
+    { path: "/", component: () => import("./pages/HomePage.vue") },
+    { path: "/setup", component: () => import("./pages/SetupPage.vue") },
     { path: "/sign-in", redirect: "/setup" },
     {
       path: "/connection",

@@ -7,6 +7,35 @@ export default defineConfig({
   base: "./",
   plugins: [vue(), tailwindcss()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          // Split the lazy diff editor at dependency roots so Rollup keeps each
+          // subsystem with its prerequisites, without loading Monaco at startup.
+          "editor-options": [
+            "monaco-editor/editor/common/config/editorOptions",
+          ],
+          "editor-model": ["monaco-editor/editor/common/model/textModel"],
+          "editor-pointer": [
+            "monaco-editor/editor/browser/controller/pointerHandler",
+          ],
+          "editor-commands": ["monaco-editor/editor/browser/coreCommands"],
+          "editor-view": ["monaco-editor/editor/browser/view"],
+          "editor-widget": [
+            "monaco-editor/editor/browser/widget/codeEditor/codeEditorWidget",
+          ],
+          "editor-tree": ["monaco-editor/base/browser/ui/tree/objectTree"],
+          "editor-quick-input": [
+            "monaco-editor/platform/quickinput/browser/quickInputController",
+          ],
+          "editor-services": [
+            "monaco-editor/editor/standalone/browser/standaloneServices",
+          ],
+        },
+      },
+    },
+  },
   server: {
     proxy: {
       "/api": {
