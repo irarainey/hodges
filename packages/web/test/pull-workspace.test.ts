@@ -5,6 +5,7 @@ import type {
   ReviewedPullDetails,
 } from "@workspace/core/contracts";
 import type { PullSummary } from "@workspace/core/repositories";
+import { StaleFileDiffError } from "@workspace/core/repositories";
 import { createPinia, disposePinia } from "pinia";
 import { assert, expect, it, onTestFinished, vi } from "vitest";
 import { createApp, effectScope, nextTick } from "vue";
@@ -76,8 +77,145 @@ function launch() {
   });
   const controller = scope.run(() => app.runWithContext(usePullWorkspace));
   assert.isDefined(controller);
-  return { controller, prefs, session, getDetails, summarise };
+  return { controller, prefs, session, getDetails, summarise, api };
 }
+
+it("withholds progress and results for a newer revision until matching details are loaded", async () => {
+  const { controller, getDetails, summarise } = launch();
+  const finished = deferred<PullReviewResult>();
+  const refreshed = deferred<ReviewedPullDetails>();
+  getDetails
+    .mockResolvedValueOnce(data("a"))
+    .mockReturnValueOnce(refreshed.promise);
+  summarise.mockReturnValueOnce(finished.promise);
+  await controller.open(pr);
+  const state = () => controller.pullReviews.value?.states.get(pr.number);
+  const file = {
+    path: "a.ts",
+    fingerprint: "b",
+    report: { ...report, findings: [] },
+  };
+  const progress = summarise.mock.calls[0][7];
+  assert.isDefined(progress);
+  progress({ kind: "file-done", file, revision: "b" });
+  progress({
+    kind: "checking-description",
+    report,
+    revision: "b",
+    headCommit: "b",
+    key: "key",
+  });
+  expect(controller.details.value?.revision).toBe("a");
+  expect(state()?.report).toBeUndefined();
+  expect(controller.fileReviews.value?.completed.size).toBe(0);
+  finished.resolve({
+    ...report,
+    revision: "b",
+    headCommit: "b",
+    fileReviews: [file],
+  });
+  await vi.waitFor(() => expect(getDetails).toHaveBeenCalledTimes(2));
+  expect(state()?.report).toBeUndefined();
+  refreshed.resolve({
+    ...data("b"),
+    headCommit: "b",
+    cached: { pull: report, files: [file] },
+  });
+  await vi.waitFor(() => expect(controller.details.value?.revision).toBe("b"));
+  expect(state()?.report).toEqual(report);
+  expect(controller.fileReviews.value?.completed.get("a.ts")).toEqual(file);
+  expect(summarise).toHaveBeenCalledTimes(1);
+});
+
+it("does not reassess a changed file on opening it when new-head reviews are disabled", async () => {
+  const { controller, prefs, getDetails, summarise } = launch();
+  prefs.autoReviewNewHead = false;
+  const file = {
+    path: "a.ts",
+    fingerprint: "old",
+    report: { ...report, findings: [] },
+  };
+  getDetails.mockResolvedValue({
+    ...data("b"),
+    cached: { outdatedHead: "a", files: [file] },
+  });
+  await controller.open(pr);
+  const reviews = controller.fileReviews.value;
+  assert.isDefined(reviews);
+  const change = {
+    path: file.path,
+    kind: "patch",
+    patch: "+new",
+    partial: false,
+    fingerprint: "new",
+    status: "modified",
+  } as const;
+  reviews.displayed(change);
+  expect(reviews.completed.get(file.path)?.report.previous).toBe(true);
+  expect(summarise).not.toHaveBeenCalled();
+  summarise.mockResolvedValueOnce(file.report);
+  await reviews.review(file.path, change);
+  expect(summarise.mock.calls.map((call) => call[3])).toEqual([
+    { path: file.path, fingerprint: "new" },
+  ]);
+});
+
+it("reloads stale file evidence without resubmitting it or automatically reviewing the new diff", async () => {
+  const { controller, api, getDetails, summarise } = launch();
+  const path = "a.ts";
+  const saved = {
+    path,
+    fingerprint: "old",
+    report: { ...report, findings: [] },
+  };
+  const old = {
+    path,
+    kind: "patch",
+    patch: "+old",
+    fingerprint: "old",
+    status: "modified",
+    partial: false,
+    revision: "a",
+  } as const;
+  const latest = { ...old, patch: "+new", fingerprint: "new", revision: "b" };
+  const preview = vi
+    .spyOn(api, "getFileChange")
+    .mockResolvedValueOnce(old)
+    .mockResolvedValueOnce(latest);
+  getDetails
+    .mockResolvedValueOnce({
+      ...data("a"),
+      cached: { pull: report, files: [saved] },
+    })
+    .mockRejectedValueOnce(new Error("Provider unavailable"))
+    .mockResolvedValueOnce({ ...data("b"), cached: { files: [saved] } });
+  await controller.open(pr);
+  const files = controller.fileReviews.value;
+  assert.isDefined(files);
+  const displayed = await files.preview(path);
+  summarise.mockRejectedValueOnce(new StaleFileDiffError());
+  await files.review(path, displayed);
+  expect(files.states.get(path)?.kind).toBe("stale");
+  expect(files.completed.get(path)?.report.previous).toBe(true);
+  await files.review(path, displayed);
+  await controller.refreshDetails(path);
+  expect(controller.detailError.value).toBe("Provider unavailable");
+  await controller.retryDetails();
+  expect(controller.selectedFile.value).toBe(path);
+  const current = controller.fileReviews.value;
+  assert.isDefined(current);
+  const updated = await current.preview(path);
+  expect(updated).toEqual(latest);
+  current.displayed(updated);
+  expect(preview).toHaveBeenCalledTimes(2);
+  expect(summarise).toHaveBeenCalledOnce();
+  summarise.mockResolvedValueOnce(saved.report);
+  await current.review(path, updated);
+  expect(summarise.mock.calls.map((call) => call[3])).toEqual([
+    { path, fingerprint: "old" },
+    { path, fingerprint: "new" },
+  ]);
+});
 
 it("refreshes changed metadata without reviewing, but reviews on an explicit reopen with auto enabled", async () => {
   const { controller, prefs, getDetails, summarise } = launch();
@@ -240,6 +378,36 @@ it("does not restore a stale commit pill when opening details races a new queue 
   expect(controller.pullReviews.value?.states.get(pr.number)?.report).toEqual(
     report,
   );
+});
+
+it("does not cancel a running commit retry when delayed details contain its earlier error", async () => {
+  const { controller, getDetails, summarise, prefs } = launch();
+  prefs.autoSummarise = false;
+  const head = "e".repeat(40);
+  summarise
+    .mockResolvedValueOnce({ ...report, revision: "tip", headCommit: head })
+    .mockRejectedValueOnce(new Error("Earlier failure"));
+  await controller.pullReviews.value?.review(pr.number);
+  const commits = controller.commitsByPull.get(pr.number);
+  assert.isDefined(commits);
+  await vi.waitFor(() => expect(commits.current.error).toBe("Earlier failure"));
+  const stale = deferred<ReviewedPullDetails>();
+  getDetails.mockReturnValueOnce(stale.promise);
+  const opening = controller.open(pr);
+  const pending = deferred<PullReviewResult>();
+  summarise.mockReturnValueOnce(pending.promise);
+  const retry = commits.review();
+  stale.resolve({
+    ...data("tip"),
+    headCommit: head,
+    cached: { files: [], commits: [{ id: head, error: "Earlier failure" }] },
+  });
+  await opening;
+  expect(commits.current.phase).toBe("running");
+  expect(summarise.mock.lastCall?.[2].aborted).toBe(false);
+  pending.resolve({ ...report, revision: head });
+  await retry;
+  expect(commits.current.report).toEqual(report);
 });
 
 it("lists conversations by current review identity, not the file path or original commit", async () => {

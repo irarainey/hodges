@@ -7,6 +7,11 @@ export interface ChangedDiffLine {
   hunk: number;
 }
 
+// Git can suppress the leading space on an empty context line.
+export function diffLinePrefix(text: string) {
+  return text === "" || text === "\r" ? " " : text[0];
+}
+
 // Only lines with a source coordinate may receive a finding. A clipped final
 // hunk still has trustworthy coordinates for the lines actually shown.
 export function sourceDiffLines(patch: string) {
@@ -19,7 +24,9 @@ export function sourceDiffLines(patch: string) {
     oldLeft = 0,
     nextLeft = 0,
     hunk = -1;
-  for (const [patchIndex, text] of patch.split("\n").entries()) {
+  const rows = patch.split("\n");
+  if (rows.at(-1) === "") rows.pop();
+  for (const [patchIndex, text] of rows.entries()) {
     if (text.startsWith("@@")) {
       oldLeft = nextLeft = 0;
       const m = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(text);
@@ -44,7 +51,7 @@ export function sourceDiffLines(patch: string) {
     } else if (text.startsWith("-") && oldLeft > 0) {
       result.set(patchIndex, { before: old++, hunk });
       oldLeft--;
-    } else if (text.startsWith(" ") && oldLeft > 0 && nextLeft > 0) {
+    } else if (diffLinePrefix(text) === " " && oldLeft > 0 && nextLeft > 0) {
       result.set(patchIndex, { before: old++, after: next++, hunk });
       oldLeft--;
       nextLeft--;

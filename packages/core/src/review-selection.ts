@@ -35,6 +35,7 @@ import {
   RepositoryError,
   type RepositoryGrant,
   repositoryReader,
+  StaleFileDiffError,
   validateReviewModelProfile,
 } from "./repositories";
 import type { ReviewCache } from "./review-cache";
@@ -623,9 +624,7 @@ export function summariseSelection(
     );
     const change = await snapshotChange(selected, signal, true);
     if (change.kind !== "patch" || change.fingerprint !== selection.fingerprint)
-      throw new RepositoryError(
-        "The file diff has changed. Reopen the file, then select Review file.",
-      );
+      throw new StaleFileDiffError();
     signal.throwIfAborted();
     const save = cache?.fileWriter(
       grant.url,

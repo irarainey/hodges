@@ -174,7 +174,7 @@ it("loads only the selected file's bounded patch and checks it again before call
   expect((await fileRequest(api, cookie, github, "")).status).toBe(400);
   expect(provider).not.toHaveBeenCalled();
   expect((await fileRequest(api, cookie, github, "not-listed")).status).toBe(
-    400,
+    412,
   );
   const preview = await (await fileRequest(api, cookie, github, path)).json();
   expect(preview).toMatchObject({
@@ -214,7 +214,7 @@ it("loads only the selected file's bounded patch and checks it again before call
   patch = "+newer revision";
   expect(
     (await fileRequest(api, cookie, github, path, preview.fingerprint)).status,
-  ).toBe(400);
+  ).toBe(412);
   expect(summariseFile).toHaveBeenCalledTimes(1);
 });
 
@@ -380,7 +380,7 @@ it.each([true, false])(
       },
     });
     expect((await fileRequest(api, cookie, azure, "/unlisted")).status).toBe(
-      400,
+      412,
     );
     expect(itemReads).toHaveLength(0);
     expect(

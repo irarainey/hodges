@@ -405,7 +405,7 @@ export interface ApiClient {
 // Structured replies preserve recovery information across Electron's context bridge.
 export type RepositoryReply<T> =
   | { value: T }
-  | { error: string; reconnect?: true };
+  | { error: string; reconnect?: true; staleFileDiff?: true };
 
 // Electron can proxy callbacks across contextBridge, but not AbortSignal.
 export interface DesktopBridge
@@ -428,7 +428,7 @@ export interface DesktopBridge
     number: number,
     path: string,
     registerCancel: (cancel: () => void) => void,
-  ): Promise<FileChange>;
+  ): Promise<RepositoryReply<FileChange>>;
   summarisePull(
     url: string,
     number: number,
@@ -438,7 +438,7 @@ export interface DesktopBridge
     length?: ReviewLength,
     options?: ReviewOptions,
     onProgress?: (event: ReviewProgress) => void,
-  ): Promise<ReviewResult>;
+  ): Promise<RepositoryReply<ReviewResult>>;
   controlWindow(
     action: "minimize" | "toggle-maximize" | "close" | "quit",
   ): Promise<void>;

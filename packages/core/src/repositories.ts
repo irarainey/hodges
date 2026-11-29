@@ -24,6 +24,13 @@ export class RepositoryError extends Error {
   }
 }
 export class RepositoryAccessError extends RepositoryError {}
+export class StaleFileDiffError extends RepositoryError {
+  constructor(
+    message = "The file diff has changed. Refresh the PR details before reviewing it.",
+  ) {
+    super(message);
+  }
+}
 
 export function validateReviewLength(value: unknown): ReviewLength {
   if (value === undefined) return defaultReviewLength;
@@ -172,7 +179,7 @@ function azureLineParams(patch: string, range: DiffLineRange) {
     line: String(range.start),
     lineEnd: String(range.end),
     lineStartColumn: "1",
-    lineEndColumn: String(endColumn),
+    lineEndColumn: String(Math.max(1, endColumn)),
     lineStyle: "plain",
   };
 }
@@ -419,7 +426,7 @@ export function queueStamp(row: unknown, github: boolean): string | undefined {
     commit(github ? "base" : "lastMergeTargetCommit"),
     github ? field(field(row, "base"), "ref") : field(row, "targetRefName"),
     field(row, "title"),
-    typeof body === "string" ? body.slice(0, github ? 3200 : 400) : "",
+    typeof body === "string" ? (github ? body : body.slice(0, 400)) : "",
   ]);
 }
 

@@ -18,6 +18,7 @@ import {
   isRepositoryPageUrl,
   RepositoryAccessError,
   RepositoryError,
+  StaleFileDiffError,
 } from "@workspace/core/repositories";
 import { SqliteStore } from "@workspace/core/sqlite-store";
 import {
@@ -119,6 +120,8 @@ function installApi() {
         } catch (error) {
           if (error instanceof RepositoryAccessError)
             return { error: error.message, reconnect: true };
+          if (error instanceof StaleFileDiffError)
+            return { error: error.message, staleFileDiff: true };
           if (error instanceof RepositoryError || error instanceof ReviewError)
             return { error: error.message };
           throw error;

@@ -830,7 +830,7 @@ it("does not reuse a revoked grant's in-flight snapshot after reconnection", asy
   expect((await f.client.getPullDetails(repo, 1)).cached).toBeUndefined();
 });
 
-it("rejects a changed description even when the provider's queue stamp prefix is unchanged", async () => {
+it("rejects a late edit to a long description during a review", async () => {
   const prefix = "a".repeat(3200);
   const f = fixture(1, 80, async () => {
     f.describe(`${prefix}new intent`);

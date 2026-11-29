@@ -1,6 +1,9 @@
 import { EventEmitter } from "node:events";
 import type { DesktopBridge } from "@workspace/core/contracts";
-import { RepositoryAccessError } from "@workspace/core/repositories";
+import {
+  RepositoryAccessError,
+  StaleFileDiffError,
+} from "@workspace/core/repositories";
 import { afterEach, expect, it, vi } from "vitest";
 import { fixtureScores } from "../../core/test/risk-fixture";
 import { IpcApiClient } from "../../web/src/api/ipc";
@@ -55,6 +58,21 @@ it("preserves the recovery action across the desktop queue bridge", async () => 
     RepositoryAccessError,
   );
   await expect(api.getOpenPull("repo", 7)).resolves.toBeNull();
+});
+
+it("preserves stale-file recovery across desktop preview and review requests", async () => {
+  const api = new IpcApiClient(bridge);
+  const signal = new AbortController().signal;
+  mock.invoke.mockResolvedValue({ error: "Diff changed", staleFileDiff: true });
+  await expect(
+    api.getFileChange("repo", 7, "file.ts", signal),
+  ).rejects.toBeInstanceOf(StaleFileDiffError);
+  await expect(
+    api.summarisePull("repo", 7, signal, {
+      path: "file.ts",
+      fingerprint: "old",
+    }),
+  ).rejects.toBeInstanceOf(StaleFileDiffError);
 });
 
 it("sends a chat question through the named bridge and unwraps safe host errors", async () => {

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { AnalysisEngine } from "@workspace/core/contracts";
+import { StaleFileDiffError } from "@workspace/core/repositories";
 import { afterEach, expect, it, vi } from "vitest";
 import { fixtureScores } from "../../core/test/risk-fixture";
 import { HttpApiClient } from "../../web/src/api/http";
@@ -267,9 +268,19 @@ it("uses the reviewed blob as context without putting it in the preview or reusi
   expect(summariseFile.mock.lastCall?.[1]).not.toHaveProperty("fileContext");
   denied = false;
   text += "// unchanged surrounding line\n";
-  await expect(
-    client.summarisePull(github, 7, signal(), selection),
-  ).rejects.toThrow("diff has changed");
+  for (const progress of [undefined, vi.fn()])
+    await expect(
+      client.summarisePull(
+        github,
+        7,
+        signal(),
+        selection,
+        undefined,
+        undefined,
+        undefined,
+        progress,
+      ),
+    ).rejects.toBeInstanceOf(StaleFileDiffError);
   expect((await review()).coverage?.contextualFiles).toBe(1);
   expect(summariseFile.mock.lastCall?.[1].fileContext).toBe(text);
   text += "x".repeat(30000);

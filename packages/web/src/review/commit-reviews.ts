@@ -129,11 +129,10 @@ export function createCommitReviews(
         ),
       );
       const saved = cached?.commits?.find(({ id }) => id === head.value);
-      if (saved?.error) {
-        cancel();
-        current.value = { error: saved.error };
-      } else if (restoreCurrent && !request)
-        current.value = { report: saved?.report };
+      if (restoreCurrent && !request)
+        current.value = saved?.error
+          ? { error: saved.error }
+          : { report: saved?.report };
     },
     reviewMissing() {
       if (!current.value.report && !current.value.error)

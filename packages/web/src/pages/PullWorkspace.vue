@@ -56,7 +56,7 @@ import { queueWidth, useWorkspace } from "../stores/workspace";
 const workspace = useWorkspace();
 const initialQueueWidth = workspace.readQueueWidth();
 const session = useSession();
-const { repository, selected, details, detailError, pullQueue, pullReviews, fileReviews, commitReviews, commitsByPull, currentChatIds, cancelReview, open, close } = usePullWorkspace();
+const { repository, selected, selectedFile, details, detailError, pullQueue, pullReviews, fileReviews, commitReviews, commitsByPull, currentChatIds, cancelReview, open, refreshDetails, retryDetails, close } = usePullWorkspace();
 const repo = computed(() => parseRepository(repository.value));
 const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
 const descriptionStatus = computed(() => currentDescriptionStatus(selectedReview.value, details.value?.descriptionKey));
@@ -108,7 +108,6 @@ watch([repository, () => selected.value?.number], () => {
   chatTrigger = null;
 });
 const tab = ref("overview");
-const selectedFile = ref<string>();
 const fileGroups = computed(() => groupChangedFiles(details.value?.files.items ?? []));
 const rankedGroups = computed<RankedGroup[]>((previous) => {
   const reviews = fileReviews.value;
@@ -121,7 +120,6 @@ watch([fileReviews, () => nearbyPreviews(rankedGroups.value.flatMap(group => gro
   ([reviews, paths]) => reviews?.preload(paths), { flush: "post" });
 const selectedCommit = ref<string>();
 watch(details, () => {
-  selectedFile.value = undefined;
   selectedCommit.value = undefined;
 });
 const queue = ref<HTMLElement>();
@@ -329,7 +327,7 @@ function goToPage(index: number) {
           </header>
           <div v-if="detailError" class="notice">
             <p role="alert">{{ detailError }}</p>
-            <Button size="sm" variant="outline" @click="openDetails(selected)"
+            <Button size="sm" variant="outline" @click="retryDetails()"
               >Retry details</Button
             >
           </div>
@@ -413,6 +411,7 @@ function goToPage(index: number) {
                 @chat="openChat"
                 @explain="openChat(undefined, $event)"
                 @cancel-pr="pullReviews?.cancel(selected.number)"
+                @refresh="refreshDetails"
               />
               <p v-else-if="!details.files.truncated">No changed files.</p>
               <p v-if="details.files.truncated" class="notice">

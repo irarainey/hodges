@@ -1,4 +1,5 @@
 import type { FileChange } from "@workspace/core/file-change";
+import { StaleFileDiffError } from "@workspace/core/repositories";
 
 // Desktop accepts one preview read at a time. Queue explicit reads, but never
 // make one wait for an unrelated speculative download to finish.
@@ -59,7 +60,7 @@ export function createFilePreviews(
         const change = await load(path, signal);
         signal.throwIfAborted();
         if (revision !== undefined && change.revision !== revision)
-          throw new Error(
+          throw new StaleFileDiffError(
             "The PR changed. Refresh its details to see this diff.",
           );
         cached.set(path, change);

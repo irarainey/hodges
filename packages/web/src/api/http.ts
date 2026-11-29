@@ -19,6 +19,7 @@ import {
   type PullSummary,
   RepositoryAccessError,
   type RepositoryInput,
+  StaleFileDiffError,
 } from "@workspace/core/repositories";
 import type {
   PreferenceUpdate,
@@ -53,6 +54,8 @@ export class HttpApiClient implements ApiClient {
       if (response.headers.get("Content-Type")?.includes("application/json")) {
         const detail = await response.json();
         if (typeof detail?.error === "string") {
+          if (response.status === 412)
+            throw new StaleFileDiffError(detail.error);
           if (detail.reconnect === true)
             throw new RepositoryAccessError(detail.error);
           throw new HttpError(response.status, detail.error);

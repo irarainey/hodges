@@ -21,7 +21,7 @@ import { useWorkspace } from "../stores/workspace";
 import { createCommitReviews } from "./commit-reviews";
 import { createFileReviews } from "./file-reviews";
 import { createPullQueue } from "./pull-queue";
-import { createPullReviews } from "./pull-reviews";
+import { createPullReviews, type PullReviewState } from "./pull-reviews";
 
 export function usePullWorkspace() {
   const api = useApiClient();
@@ -31,6 +31,7 @@ export function usePullWorkspace() {
   const reviewModel = toRef(preferences, "reviewModel");
   const repository = ref(workspace.selectedRepository);
   const selected = toRef(workspace, "selectedPull");
+  const selectedFile = ref<string>();
   const details = shallowRef<ReviewedPullDetails>();
   const detailError = ref("");
   const pullQueue = shallowRef<ReturnType<typeof createPullQueue>>();
@@ -57,6 +58,7 @@ export function usePullWorkspace() {
     return ids;
   });
   let detailVersion = 0;
+  let retryLoad: (() => Promise<void>) | undefined;
   let cancelAuto: (() => void) | undefined;
 
   function commitsFor(number: number, head?: string) {
@@ -86,6 +88,8 @@ export function usePullWorkspace() {
 
   function clearDetails() {
     ++detailVersion;
+    retryLoad = undefined;
+    selectedFile.value = undefined;
     cancelAuto?.();
     cancelAuto = undefined;
     fileReviews.value?.dispose();
@@ -102,19 +106,19 @@ export function usePullWorkspace() {
   }
   onScopeDispose(close);
 
+  function autoReviewEnabled(state?: PullReviewState) {
+    return (
+      preferences.autoSummarise &&
+      (!state?.outdatedHead || preferences.autoReviewNewHead)
+    );
+  }
+
   function maybeAutoReview(refreshOverview = false) {
     const number = selected.value?.number;
     const reviews = pullReviews.value;
-    if (
-      !preferences.autoSummarise ||
-      !details.value ||
-      !reviews ||
-      number === undefined
-    )
-      return;
+    if (!details.value || !reviews || number === undefined) return;
     const state = reviews.states.get(number);
-    if (state?.phase) return;
-    if (state?.outdatedHead && !preferences.autoReviewNewHead) return;
+    if (state?.phase || !autoReviewEnabled(state)) return;
     if (state?.report && !refreshOverview && !state.outdatedHead) {
       if (!state.report.previous && preferences.autoReviewCommits)
         commitReviews.value?.reviewMissing();
@@ -125,7 +129,11 @@ export function usePullWorkspace() {
     void reviews.review(number, request, false);
   }
 
-  async function load(pr: PullSummary, intent: "open" | "refresh") {
+  async function load(
+    pr: PullSummary,
+    intent: "open" | "refresh",
+    manualFile?: string,
+  ) {
     clearDetails();
     selected.value = pr;
     const version = detailVersion;
@@ -168,6 +176,10 @@ export function usePullWorkspace() {
           level: report?.level,
           partial: !!data.cached?.files.length,
         });
+      } else {
+        const live = reviews.states.get(number);
+        if (live?.report && live.revision !== data.revision)
+          reviews.update(number, { report: undefined, level: undefined });
       }
       const cachedModel =
         data.cached?.pull?.model ?? data.cached?.files[0]?.report.model;
@@ -205,14 +217,29 @@ export function usePullWorkspace() {
           length,
           () => ({ concurrency: preferences.concurrentReviews }),
           data.revision,
+          (path) => {
+            const state = reviews.states.get(number);
+            return (
+              path !== manualFile &&
+              state?.phase !== "queued" &&
+              state?.phase !== "files" &&
+              autoReviewEnabled(state)
+            );
+          },
         );
         fileReviews.value = files;
         for (const event of reviews.states.get(number)?.files?.values() ?? [])
           progressed(number, event);
       }
+      if (
+        manualFile &&
+        data.files.items.some((file) => file.path === manualFile)
+      )
+        selectedFile.value = manualFile;
       if (intent === "open") maybeAutoReview();
     } catch (cause) {
       if (version === detailVersion) {
+        retryLoad = () => load(pr, intent, manualFile);
         detailError.value =
           cause instanceof Error
             ? cause.message
@@ -222,12 +249,15 @@ export function usePullWorkspace() {
   }
 
   function generated(result: PullReviewResult, number: number) {
-    if (!result.previous) session.reviewModel = result.model;
     if (selected.value?.number === number && details.value) {
-      if (details.value.revision !== result.revision) return;
+      if (details.value.revision !== result.revision) {
+        void load(selected.value, "refresh");
+        return;
+      }
       for (const file of result.fileReviews ?? [])
         fileReviews.value?.completed.set(file.path, file);
     }
+    if (!result.previous) session.reviewModel = result.model;
     reviewHead(number, result.headCommit, result.revision);
   }
 
@@ -313,6 +343,10 @@ export function usePullWorkspace() {
           if (fresh && selected.value?.number === number)
             fileReviews.value?.reset();
         },
+        (number, revision) =>
+          selected.value?.number !== number ||
+          !details.value ||
+          details.value.revision === revision,
       );
       pullReviews.value = reviews;
       onCleanup(() => {
@@ -412,6 +446,7 @@ export function usePullWorkspace() {
   return {
     repository,
     selected,
+    selectedFile,
     details,
     detailError,
     pullQueue,
@@ -422,6 +457,9 @@ export function usePullWorkspace() {
     commitsByPull,
     cancelReview,
     open: (pr: PullSummary) => load(pr, "open"),
+    refreshDetails: (manualFile?: string) =>
+      selected.value && load(selected.value, "refresh", manualFile),
+    retryDetails: () => retryLoad?.(),
     close,
   };
 }

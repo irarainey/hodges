@@ -8,6 +8,7 @@ import {
   RepositoryError,
   type RepositoryGrant,
   repositoryReader,
+  StaleFileDiffError,
   validatePullNumber,
 } from "./repositories";
 import { recordReviewMetric } from "./review-metrics";
@@ -491,7 +492,7 @@ export async function fileLookup(
       const files = await changedFiles(ctx, path, reviewPatchChars, source);
       const [entry] = files.items;
       if (!entry)
-        throw new RepositoryError(
+        throw new StaleFileDiffError(
           "This file is not listed in the selected pull request. Refresh its details.",
         );
       return entry;
