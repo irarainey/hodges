@@ -45,7 +45,7 @@ async function remove() {
   <dialog ref="dialog" class="compact-dialog" :aria-labelledby="titleId" @cancel="pending && $event.preventDefault()">
     <header class="preferences-header"><h2 :id="titleId">Remove repository?</h2></header>
     <div class="px-6 py-4">
-      <p>Remove <strong class="wrap-anywhere">{{ repo.label }}</strong> and its saved access from Hodges? The repository on {{ repo.provider === "github" ? "GitHub" : "Azure DevOps" }} will not change.</p>
+      <p>This clears saved access, reviews and conversations for <strong class="wrap-anywhere">{{ repo.label }}</strong> from this workspace. The repository on {{ repo.provider === "github" ? "GitHub" : "Azure DevOps" }} will not change.</p>
       <p v-if="error" class="notice" role="alert">{{ error }}</p>
     </div>
     <footer class="preferences-footer">

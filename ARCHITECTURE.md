@@ -9,7 +9,7 @@ The Vue application runs in a browser or an Electron renderer. At startup it sel
 | Hosted server | Hono routes, session lifetime, provider endpoint policy and SSE                     | [Entry point](packages/server/src/main.ts), [routes](packages/server/src/app.ts), [sessions](packages/server/src/sessions.ts), [deployment](docs/hosted-deployment.md) |
 | Desktop       | Window and sender trust, privileged operations, credential vault and preload bridge | [Main](packages/desktop/src/main.ts), [preload](packages/desktop/src/preload.ts), [vault](packages/desktop/src/vault.ts), [packaging](docs/windows-packaging.md)       |
 
-The [shared API contract](packages/core/src/contracts.ts) serves both hosts. Neither exposes a PR write operation. The diff opens a [provider link](packages/core/src/repositories.ts) for commenting, as specified in [ADR 0007](docs/adr/0007-read-only-comment-handoff.md).
+The [shared API contract](packages/core/src/contracts.ts) serves both hosts. It returns an explanation, its evidence coverage and any line findings, not an approval decision. A reader can inspect the diff without starting a model review when automatic reviews are off. Neither host exposes a PR write operation. The diff opens a [provider link](packages/core/src/repositories.ts) for commenting, as specified in [ADR 0007](docs/adr/0007-read-only-comment-handoff.md).
 
 ## Follow one connection test
 

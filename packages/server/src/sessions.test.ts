@@ -1,5 +1,4 @@
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -8,6 +7,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { ReviewChatRequest } from "@workspace/core/contracts";
@@ -31,8 +31,37 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+function windowsTool(name: string) {
+  const windows = process.env.SystemRoot;
+  if (!windows) throw new Error("Missing Windows system directory.");
+  return join(windows, "System32", name);
+}
+
+function privateTestRoot() {
+  const root = mkdtempSync(join(tmpdir(), "hodges-server-test-"));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  if (process.platform === "win32") {
+    // The runner's temp directory may grant access to users other than the test account.
+    const identity = execFileSync(windowsTool("whoami.exe"), [
+      "/user",
+      "/fo",
+      "csv",
+      "/nh",
+    ]).toString();
+    const sid = /"(S-1-[\d-]+)"$/.exec(identity.trim())?.[1];
+    if (!sid) throw new Error("Could not determine the Windows test user SID.");
+    execFileSync(windowsTool("icacls.exe"), [
+      root,
+      "/inheritance:r",
+      "/grant:r",
+      `*${sid}:(OI)(CI)F`,
+    ]);
+  }
+  return root;
+}
+
 function fixture(byokUrls: string[] = [], chat = false) {
-  const directory = join(process.cwd(), `.hodges-server-test-${randomUUID()}`);
+  const directory = join(privateTestRoot(), "hosted");
   const report = {
     summary: "Changes a label.\n\nOnly its wording changes.",
     level: "ok" as const,
@@ -61,10 +90,7 @@ function fixture(byokUrls: string[] = [], chat = false) {
     engine,
     report,
   };
-  onTestFinished(() => {
-    f.sessions.close();
-    rmSync(directory, { recursive: true, force: true });
-  });
+  onTestFinished(() => f.sessions.close());
   return f;
 }
 
@@ -80,13 +106,10 @@ function expectNoPrivateRows(path: string) {
 it.runIf(process.platform === "win32").each(["directory", "key"] as const)(
   "refuses to open hosted storage with a public Windows %s ACL",
   (location) => {
-    const root = mkdtempSync(join(process.cwd(), ".hodges-server-test-"));
-    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const root = privateTestRoot();
     const directory = join(root, "hosted [test]");
     const key = join(directory, "session.key");
-    const windows = process.env.SystemRoot;
-    if (!windows) throw new Error("Missing Windows system directory.");
-    const icacls = join(windows, "System32", "icacls.exe");
+    const icacls = windowsTool("icacls.exe");
     if (location === "directory") {
       // The storage directory will inherit this grant from its parent.
       execFileSync(icacls, [root, "/grant", "*S-1-1-0:(OI)(CI)(R)"]);

@@ -48,7 +48,7 @@ async function act(action: Parameters<DesktopBridge["controlWindow"]>[0]) {
       <button
         type="button"
         aria-label="Maximise or restore"
-        title="Maximise / Restore"
+        title="Maximise or restore"
         @click="act('toggle-maximize')"
       >
         <svg viewBox="0 0 16 16" aria-hidden="true">

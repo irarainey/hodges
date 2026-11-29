@@ -16,6 +16,15 @@ export interface ReviewCount {
   reused?: number;
 }
 
+export function reviewActionLabel(
+  target: "PR" | "file" | "commit",
+  hasReview: boolean,
+  error?: string,
+) {
+  if (error) return "Retry review";
+  return hasReview ? "Review again" : `Review ${target}`;
+}
+
 export interface PullReviewState {
   run?: symbol;
   model?: string;

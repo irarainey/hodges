@@ -2,12 +2,12 @@
 
 Build from the repository root on Windows x64 or ARM64, matching the target architecture. Install the [local prerequisites and dependencies](../README.md#run-locally). For a locally signed build, install the Windows 10/11 SDK Signing Tools.
 
-| Command | Output in `packages/desktop/release` |
-| --- | --- |
-| `bun run dist:win` | Signed `Hodges-<version>-<arch>.appx`, portable `Hodges-<version>-<arch>.zip` and public `Hodges-Local.cer`. |
-| `bun run dist:zip` | Portable ZIP with the locally signed executable. |
-| `bun run dist:store` | Unsigned `Hodges-<version>-<arch>-store.appx` for Partner Center. |
-| `bun run dist:release` | Both APPX variants and the ZIP from one frontend build. |
+| Command                | Output in `packages/desktop/release`                                                                         |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `bun run dist:win`     | Signed `Hodges-<version>-<arch>.appx`, portable `Hodges-<version>-<arch>.zip` and public `Hodges-Local.cer`. |
+| `bun run dist:zip`     | Portable ZIP with the locally signed executable.                                                             |
+| `bun run dist:store`   | Unsigned `Hodges-<version>-<arch>-store.appx` for Partner Center.                                            |
+| `bun run dist:release` | Both APPX variants and the ZIP from one frontend build.                                                      |
 
 All formats ship the native Copilot runtime outside the app archive. The executable and window use artwork from `packages/web/public`; APPX tiles live in `packages/desktop/resources/appx`. The build does not install the app, trust a certificate or publish a release.
 

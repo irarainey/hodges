@@ -20,7 +20,7 @@ defineEmits<{ navigate: [id: number] }>();
           <Button type="button" variant="ghost" size="icon-xs" aria-label="Next review note" title="Next review note"
             :disabled="note.id + 1 === note.total" @click="$emit('navigate', note.id + 1)"><ArrowDown aria-hidden="true" /></Button>
         </template>
-        <CopyButton :text="note.comment" :label="`Copy comment at ${note.location}`" />
+        <CopyButton :text="note.comment" :label="`Copy review note at ${note.location}`" />
       </div>
     </div>
     <p class="cursor-text select-text">{{ note.comment }}</p>

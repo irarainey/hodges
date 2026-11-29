@@ -40,7 +40,7 @@ watch(() => [props.pullUrl, props.change] as const, async ([pull, file], _, onCl
     const link = await preparePullDiffLink(pull, file);
     if (current) linkFor.value = link;
   } catch {
-    if (current) linkError.value = "Line link unavailable. Find the file and lines on the PR.";
+    if (current) linkError.value = "No direct link to these lines. Open the PR and find the file there.";
   }
 }, { immediate: true, flush: "sync" });
 function openMenu(request: CommentMenuRequest, rows?: SelectedRows) {
@@ -191,7 +191,7 @@ function goTo(id: number) {
         </button>
       </fieldset>
     </div>
-    <p class="muted text-xs">Drag across rows to select them. <template v-if="canExplain">Right-click and choose <strong>Explain these lines</strong> to ask Hodges. </template>Click the comment icon to open the PR diff.</p>
+    <p class="muted text-xs">Drag to select lines. Use the comment icon to open the PR in your browser.<span v-if="canExplain"> To ask Hodges instead, right-click and choose <strong>Explain these lines</strong>.</span></p>
     <nav v-if="notes.length" class="note-nav" aria-label="Local review notes">
       <strong>{{ notes.length }} local review {{ notes.length === 1 ? "note" : "notes" }}</strong>
       <button type="button" @click="goTo(0)">
@@ -229,7 +229,7 @@ function goTo(id: number) {
         <p v-if="split" class="muted">Unified excerpt</p>
         <template v-for="({ text, marked, notes: attached }, i) in rows.slice(block.offset, block.offset + block.length)" :key="i">
           <div class="unified-row" :data-patch-row="block.offset + i" :class="{ 'comment-range': selectedRows && block.offset + i >= selectedRows.first && block.offset + i <= selectedRows.last, 'comment-end': selectedRows?.last === block.offset + i }">
-            <button v-if="coordinates.has(block.offset + i)" type="button" :disabled="!linkFor" aria-label="Open the pull request to comment on these lines" title="Open the pull request to comment on these lines" @click="$event.detail === 0 && openUnifiedLine(block.offset + i)"><MessageSquare aria-hidden="true" /></button>
+            <button v-if="coordinates.has(block.offset + i)" type="button" :disabled="!linkFor" aria-label="Comment on PR (opens in browser)" title="Comment on PR (opens in browser)" @click="$event.detail === 0 && openUnifiedLine(block.offset + i)"><MessageSquare aria-hidden="true" /></button>
             <pre :class="{ added: text.startsWith('+'), removed: text.startsWith('-'), hunk: text.startsWith('@@'), 'annotated-line': marked }"><code>{{ text || " " }}</code></pre>
           </div>
           <DiffNote v-for="note in attached" :key="note.id" :note="note" @navigate="goTo" />

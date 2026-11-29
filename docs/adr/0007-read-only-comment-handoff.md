@@ -4,4 +4,4 @@
 
 **Why.** A reader can discuss a change without letting Hodges act as them. GitHub or Azure DevOps already provides the comment editor and applies the user's permissions when they post.
 
-**Consequence.** Dragging across diff rows selects them locally. The comment icon and **Add Comment** open a [provider PR link](../../packages/core/src/repositories.ts) without a comment body. The selection stays in Hodges. **Explain these lines** uses the configured model to explain the selection in Hodges; it does not start a PR comment. Do not connect the historical posting prototype to HTTP or IPC.
+**Consequence.** Dragging across diff rows selects them locally. The comment icon and **Comment on PR** open a [provider PR link](../../packages/core/src/repositories.ts) without a comment body. The selection stays in Hodges. **Explain these lines** uses the configured model to explain the selection in Hodges; it does not start a PR comment. Do not connect the historical posting prototype to HTTP or IPC.

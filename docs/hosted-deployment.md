@@ -39,6 +39,8 @@ To back up, stop the server and copy the whole directory, including its key and 
 
 The host allows API-key connections to `https://api.openai.com/v1` and `https://api.anthropic.com` by default. To allow another trusted endpoint, such as an Azure deployment, add its exact base URL to `BYOK_BASE_URLS` (comma-separated). Do not allow arbitrary user-supplied destinations.
 
+Before inviting people to use the instance, tell them which model providers your team permits for private source. A permitted endpoint is not consent to send every repository there. Share the [first-PR instructions](../USERGUIDE.md#open-a-pull-request) so readers know what a review sends and how to browse without starting one.
+
 With Docker, setting variables in your shell is not enough. After setting `PUBLIC_ORIGIN` and, if needed, `BYOK_BASE_URLS` in your shell environment, pass them into the container instead of using the local-only example above:
 
 ```sh

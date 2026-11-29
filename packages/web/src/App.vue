@@ -35,10 +35,10 @@ const modelNoun = computed(() => settings.selectedModels.length > 1 ? "Models" :
 const connectionLabel = computed(() => {
   const status = session.status;
   if (!status) return session.busy ? "Checking connection…" : "Connection unavailable";
-  if (status.needsReconnect) return "GitHub: reconnect needed";
+  if (status.needsReconnect) return "GitHub: sign in again";
   if (status.mode === "github") return `GitHub: ${status.login ? `@${status.login}` : "username unavailable"}`;
   if (status.mode === "byok") return `${status.provider ? providerNames[status.provider] : "Model provider"}: API key`;
-  return "Not connected";
+  return "Signed out";
 });
 const workspace = useWorkspace();
 const profile = useWorkspaceProfile();
@@ -119,7 +119,7 @@ onMounted(() => {
         displayName
       }}</RouterLink
     >
-    <span class="shell-context">Code review</span>
+    <span class="shell-context">Pull requests</span>
     <nav class="bar-tools" aria-label="Application">
       <ApplicationMenus :in-workspace="inWorkspace" @preferences="preferences?.open()" />
       <Button
@@ -127,9 +127,9 @@ onMounted(() => {
         type="button"
         size="icon-sm"
         variant="ghost"
-        aria-label="Application preferences"
+        aria-label="Preferences"
         aria-keyshortcuts="Control+P"
-        title="Application preferences (Ctrl + P)"
+        title="Preferences (Ctrl + P)"
         @click="preferences?.open()"
       ><SlidersHorizontal /></Button>
       <Button
@@ -152,17 +152,17 @@ onMounted(() => {
     <div v-if="profile.error" class="notice">
       <p role="alert">{{ profile.error }}</p>
       <Button size="sm" variant="outline" @click="profile.load()"
-        >Retry storage check</Button
+        >Retry loading preferences</Button
       >
       <Button v-if="profile.migrationFailed" size="sm" variant="outline" @click="profile.load(true)">Use default workspace settings</Button>
     </div>
     <p v-else-if="!profile.ready" class="notice" role="status">Loading workspace preferences…</p>
     <RouterView v-else-if="session.status" />
     <p v-else-if="session.busy" class="notice" role="status">
-      Checking sign-in status…
+      Checking account…
     </p>
     <Button v-else variant="outline" @click="session.refresh()"
-      >Retry status check</Button
+      >Retry account check</Button
     >
   </main>
   <footer class="status-bar">
@@ -191,6 +191,7 @@ onMounted(() => {
       <img src="/android-chrome-192x192.png" alt="" width="48" height="48">
       <div><strong>{{ displayName }}</strong><p>Version {{ version }}</p></div>
     </div>
+    <p class="px-6 pb-4 text-sm">{{ displayName }} helps you understand pull requests, especially large changes written by coding agents. It doesn't post review comments. You check the evidence and decide what to raise.</p>
     <form method="dialog" class="preferences-footer">
       <Button type="submit" size="sm">OK</Button>
     </form>

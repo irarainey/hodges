@@ -37,8 +37,8 @@ defineExpose({ open });
   <div ref="menu" popover="auto" class="comment-menu">
     <template v-if="request">
       <Button v-if="request.selection" type="button" size="sm" variant="ghost" class="justify-start" aria-controls="review-chat-panel" @click="explain">Explain these lines</Button>
-      <Button as-child size="sm" variant="ghost" class="justify-start"><a :href="href ?? pull" target="_blank" rel="noopener noreferrer" @click="menu?.hidePopover()">Add Comment</a></Button>
-      <p v-if="!href" class="px-2 text-xs">Line link unavailable. Find the file and lines on the PR.</p>
+      <Button as-child size="sm" variant="ghost" class="justify-start"><a :href="href ?? pull" target="_blank" rel="noopener noreferrer" @click="menu?.hidePopover()">Comment on PR</a></Button>
+      <p v-if="!href" class="px-2 text-xs">No direct link to these lines. Open the PR and find the file there.</p>
     </template>
   </div>
 </template>

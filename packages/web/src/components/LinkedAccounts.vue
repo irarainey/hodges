@@ -29,11 +29,11 @@ async function test() {
     await api.testConnection((text) => {
       output.value += text;
     }, request.signal);
-    result.value = "Connection successful.";
+    result.value = "Connection test passed.";
   } catch (cause) {
     failed.value = !request.signal.aborted;
     result.value = request.signal.aborted
-      ? "Test canceled."
+      ? "Connection test cancelled."
       : cause instanceof Error
         ? cause.message
         : "Connection failed.";
@@ -68,7 +68,7 @@ onBeforeUnmount(() => controller?.abort());
         variant="secondary"
         :class="{ positive: session.status.mode === 'byok' || !!session.status.login }"
         >{{
-          session.status.needsReconnect ? "Reconnect needed" : session.status.mode === "signed-out" ? "Signed out" : session.status.mode === "github" && !session.status.login ? "Not verified" : "Connected"
+          session.status.needsReconnect ? "Sign in again" : session.status.mode === "signed-out" ? "Signed out" : session.status.mode === "github" && !session.status.login ? "Not verified" : "Connected"
         }}</Badge
       >
     </div>
@@ -78,11 +78,11 @@ onBeforeUnmount(() => controller?.abort());
     <GitHubDeviceChallenge v-else-if="session.githubPending" />
     <template v-else>
       <p>
-        <template v-if="session.status.needsReconnect">GitHub rejected this sign-in. Reconnect to authorize Hodges with a new device code.</template>
+        <template v-if="session.status.needsReconnect">GitHub no longer accepts this sign-in. Choose Reconnect GitHub to get a new code.</template>
         <template v-else-if="session.status.mode === 'github'">{{ session.status.login ? `Signed in as @${session.status.login}.` : "GitHub sign-in saved; account could not be verified." }}</template>
         <template v-else>Connected with your API key<span v-if="session.status.model"> ({{ session.status.model }})</span>.</template>
       </p>
-      <p :id="testHelp" class="muted">Testing sends a sample diff, not your code, to your connection’s default model. It may use your Copilot allowance or incur API charges.</p>
+      <p :id="testHelp" class="muted">The test sends a sample diff to your default model, not your code. It may use your Copilot allowance or incur API charges.</p>
       <div class="action-row">
         <Button v-if="session.status.mode === 'github'" type="button" :disabled="running || session.busy"
           @click="reconnect">Reconnect GitHub</Button>

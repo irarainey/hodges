@@ -214,7 +214,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
             :error="state?.kind === 'error' ? state.message : undefined"
             :busy="state?.kind === 'queued' || state?.kind === 'running'"
             :waiting="state?.kind === 'queued'"
-            :cancel-label="hostState ? 'Cancel PR review' : 'Cancel'"
+            :cancel-label="hostState ? 'Cancel PR review' : 'Cancel file review'"
             @chat="id => openFileChat(file.path, id)"
             @summarise="reviews.review(file.path, change)" @cancel="hostState ? $emit('cancelPr') : reviews.cancel(file.path)">
             <template #navigation>
@@ -240,14 +240,13 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
           <template v-else-if="error">
             <p role="alert" class="notice">{{ error.message }}</p>
             <Button size="sm" variant="outline" @click="retry++"
-              >Retry diff</Button
+              >Retry loading diff</Button
             >
           </template>
-          <ReviewProgress v-else-if="!change" label="Loading…" class="notice mx-3" />
+          <ReviewProgress v-else-if="!change" label="Loading diff…" class="notice mx-3" />
           <template v-else>
             <p v-if="change.kind === 'patch' && change.partial" class="notice">
-              Partial diff. Open the pull request on the provider for the full
-              change.
+              Only part of the diff is shown. <a :href="pullUrl" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">Open the PR</a> to see the full change.
             </p>
             <Tabs default-value="diff" :unmount-on-hide="false">
               <TabsList :aria-label="`Views for ${file.path}`" class="mx-3 mt-2">
@@ -263,8 +262,9 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
                 <RiskBreakdown v-if="report" :scores="report.scores" />
                 <p v-else-if="change.kind === 'unavailable'" class="muted">This file cannot be scored without a text diff. {{ change.reason }}</p>
                 <p v-else-if="state?.kind === 'queued' || state?.kind === 'running'" class="muted" role="status">Scores will appear when the file review finishes.</p>
-                <p v-else-if="state?.kind === 'error'" class="muted">No scores are available. Select Retry review above to try again.</p>
-                <p v-else class="muted">Select Review file above to see scores and reasons for this change.</p>
+                <p v-else-if="preparing" class="muted">The PR review is in progress.</p>
+                <p v-else-if="state?.kind === 'error'" class="muted">The file review failed. Choose <strong>Retry review</strong> to try again.</p>
+                <p v-else class="muted">Choose <strong>Review file</strong> to see the scores for this change.</p>
               </TabsContent>
             </Tabs>
           </template>

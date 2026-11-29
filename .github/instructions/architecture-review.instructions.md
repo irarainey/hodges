@@ -1,5 +1,4 @@
 ---
-
 description: "Review Hodges changes for clear ownership, simple design and justified complexity"
 applyTo: "packages/**/*"
 ---

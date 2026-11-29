@@ -118,7 +118,7 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
             <input v-model="draftAuto" type="checkbox" aria-describedby="summary-preference-help">
             Automatically review PRs and files
           </label>
-          <p id="summary-preference-help" class="muted">Review the PR and its changed files when you open it. File reviews can send unchanged text and related-file excerpts to your model provider to check serious findings. Turn this off to start reviews manually.</p>
+          <p id="summary-preference-help" class="muted">Opening a PR starts a review when needed. Your model provider receives the PR details and changes. File reviews can include unchanged text from the file and, to check a serious finding, excerpts from related files. Turn this off to start reviews manually.</p>
           <p v-if="preferences.error" class="notice" role="alert">{{ preferences.error }}</p>
           <label class="choice">
             <input v-model="draftNewHead" type="checkbox" :disabled="!draftAuto" aria-describedby="new-head-preference-help">
@@ -129,21 +129,21 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
             <input v-model="draftCommits" type="checkbox" aria-describedby="commit-preference-help">
             Review the head commit after a PR review
           </label>
-          <p id="commit-preference-help" class="muted">Review only the current head commit after the overall PR review. Earlier commit ratings stay in the audit history.</p>
+          <p id="commit-preference-help" class="muted">Review the latest commit on the PR branch after the overview is ready. Earlier ratings stay in Review history.</p>
           <label for="review-length">Review length</label>
           <select id="review-length" v-model="draftLength" class="select-control" aria-describedby="review-length-help">
             <option v-for="length in reviewLengths" :key="length" :value="length">{{ length[0].toUpperCase() + length.slice(1) }}</option>
           </select>
           <p id="review-length-help" class="muted">Up to {{ totalWords("whole PR") }} words for a small PR overview, {{ totalWords("commit") }} for a small commit, and {{ totalWords("file") }} for a file. PR and commit limits can double with the number of reviewed files or changed lines. Scorecards and line notes are separate.</p>
-          <label for="review-guidance">Additional user guidance</label>
+          <label for="review-guidance">Review guidance</label>
           <Textarea id="review-guidance" v-model="draftGuidance" :maxlength="maxReviewGuidanceChars" rows="3" aria-describedby="review-guidance-help"
             placeholder="For example: explain how changes affect someone upgrading from the previous release." />
-          <p id="review-guidance-help" class="muted">Optional. Sent to your model with each review and chat. Describe what to focus on or how to explain it. Guidance cannot change review rules or enable tools. Do not include secrets.</p>
+          <p id="review-guidance-help" class="muted">Tell Hodges what to focus on or how to explain it. This is optional and goes to your model with each review and chat. It cannot change the review rules or enable tools. Do not include secrets.</p>
           <label for="review-limit">Concurrent reviews</label>
           <select id="review-limit" v-model="draftLimit" class="select-control" aria-describedby="review-limit-help">
             <option v-for="n in reviewConcurrency" :key="n" :value="n">{{ n }}</option>
           </select>
-          <p id="review-limit-help" class="muted">Shared by PR, file and commit reviews. Choose a lower limit if memory is tight or your provider throttles requests. Reviews already running will finish.</p>
+          <p id="review-limit-help" class="muted">How many PR, file and commit reviews can run at once. Lower this if memory is low or your model provider limits requests. Reviews already running will finish.</p>
         </TabsContent>
         <TabsContent as="form" value="model" class="preferences-panel" @submit.prevent="save">
           <ReviewModelPicker v-if="signedIn" id="review-model" v-model="draftModels" :active="showing && tab === 'model'">
@@ -157,7 +157,7 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
       </Tabs>
       <footer class="preferences-footer">
         <Button type="button" size="sm" variant="outline" :disabled="saving" @click="dialog?.close()">Cancel</Button>
-        <Button type="button" size="sm" :disabled="!hasChanges || saving" @click="save">Save</Button>
+        <Button type="button" size="sm" :disabled="!hasChanges || saving" @click="save">{{ saving ? "Saving…" : "Save" }}</Button>
       </footer>
     </div>
   </dialog>
