@@ -82,7 +82,12 @@ export class IpcApiClient implements ApiClient {
     request: ReviewChatRequest,
     onText?: (delta: string) => void,
   ) {
-    return this.bridge.reviewChat(url, number, request, onText);
+    // Electron cannot clone Vue's reactive selection across the desktop bridge.
+    const payload =
+      request.action === "lines"
+        ? { ...request, selection: { ...request.selection } }
+        : request;
+    return this.bridge.reviewChat(url, number, payload, onText);
   }
   async getPullDetails(
     url: string,

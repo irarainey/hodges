@@ -97,6 +97,48 @@ it("handles a pre-aborted renderer signal without sending IPC", async () => {
   expect(events.listenerCount(channels.text)).toBe(0);
 });
 
+it("sends a cloneable line selection on both the initial desktop request and retry", async () => {
+  const api = new IpcApiClient(bridge);
+  const lines = {
+    path: "label.ts",
+    revision: "revision",
+    fingerprint: "a".repeat(64),
+    side: "unified",
+    start: 2,
+    end: 4,
+  } as const;
+  const request = {
+    action: "lines",
+    selection: new Proxy(lines, {}),
+    model: "primary",
+  } as const;
+  const thread = {
+    id: crypto.randomUUID(),
+    lineRevision: lines.revision,
+    label: "label.ts",
+    updatedAt: 1,
+    reviewSummary: "Selected lines",
+    turns: [],
+  };
+  let attempts = 0;
+  mock.invoke.mockImplementation(async (channel, payload) => {
+    const cloned = structuredClone(payload);
+    expect(channel).toBe(channels.reviewChat);
+    expect(cloned.request).toEqual({
+      action: "lines",
+      selection: lines,
+      model: "primary",
+    });
+    return ++attempts === 1
+      ? { error: "Temporarily offline" }
+      : { value: { thread } };
+  });
+  await expect(api.reviewChat("repo", 7, request)).rejects.toThrow(
+    "Temporarily offline",
+  );
+  await expect(api.reviewChat("repo", 7, request)).resolves.toEqual({ thread });
+});
+
 it("routes chat deltas to their own request and removes the listener after an error", async () => {
   const onText = vi.fn();
   mock.invoke.mockImplementationOnce(async (_, { streamId }) => {

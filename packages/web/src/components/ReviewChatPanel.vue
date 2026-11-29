@@ -1,26 +1,32 @@
 <script setup lang="ts">
 import { ArrowLeft, ArrowUp, X } from "@lucide/vue";
-import type { ReviewChatRequest, ReviewChatResult, ReviewChatSummary } from "@workspace/core/contracts";
+import { isReviewChatId, type LineChatSelection, type ReviewChatRequest, type ReviewChatResult, type ReviewChatSummary } from "@workspace/core/contracts";
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useApiClient } from "../api/injection";
+import { usePreferences } from "../stores/preferences";
 import ConversationList from "./ConversationList.vue";
 import MarkdownText from "./MarkdownText";
 import RepositoryLink from "./RepositoryLink.vue";
 
-const props = defineProps<{ repository: string; pullNumber: number; target: { id?: string }; currentIds?: ReadonlySet<string>; noteDiscussion?: (id: string) => void }>();
+const props = defineProps<{ repository: string; pullNumber: number; target: { id?: string; lines?: LineChatSelection }; revision?: string; currentIds?: ReadonlySet<string>; noteDiscussion?: (id: string) => void }>();
 const emit = defineEmits<{ close: [] }>();
 const api = useApiClient();
+const prefs = usePreferences();
 const heading = useTemplateRef<HTMLElement>("heading");
 const transcript = useTemplateRef<HTMLElement>("transcript");
 const id = ref<string>();
 const threads = shallowRef<ReviewChatSummary[]>([]);
-const currentThreads = computed(() => threads.value.filter(item => props.currentIds?.has(item.id)));
-const earlierThreads = computed(() => threads.value.filter(item => !props.currentIds?.has(item.id)));
+function isCurrent(item: ReviewChatSummary) {
+  return item.lineRevision ? item.lineRevision === props.revision : !!props.currentIds?.has(item.id);
+}
+const currentThreads = computed(() => threads.value.filter(isCurrent));
+const earlierThreads = computed(() => threads.value.filter(item => !isCurrent(item)));
 const outdatedOpen = ref(false);
 const thread = shallowRef<ReviewChatResult["thread"]>();
-const currentThread = computed(() => !!thread.value && props.currentIds?.has(thread.value.id));
+const currentThread = computed(() => !!thread.value && isCurrent(thread.value));
+const initialLines = shallowRef<LineChatSelection>();
 const sending = ref("");
 const partialReply = ref("");
 const thinking = computed(() => !!sending.value && !partialReply.value);
@@ -46,7 +52,7 @@ function nearLatest() {
   return !pane || pane.scrollHeight - pane.clientHeight - pane.scrollTop < 32;
 }
 
-async function request(action: ReviewChatRequest) {
+async function request(action: ReviewChatRequest): Promise<void> {
   const run = ++version;
   const current = () => run === version;
   const noteDiscussion = props.noteDiscussion;
@@ -75,17 +81,26 @@ async function request(action: ReviewChatRequest) {
       threads.value = [...result.threads].sort((a, b) => b.updatedAt - a.updatedAt);
       return;
     }
-    if (!result.thread || result.thread.id !== action.id)
+    if (!result.thread || (action.action === "lines"
+      ? !isReviewChatId(result.thread.id) || result.thread.lineRevision !== action.selection.revision
+      : result.thread.id !== action.id))
       throw new Error("This conversation wasn't available.");
     if (action.action === "ask" && result.thread.turns[action.expectedTurns]?.question !== action.question)
       throw new Error("The new reply wasn't in the conversation.");
     // A reply may finish after the user closes chat or opens another thread.
-    if (result.thread.turns.length) noteDiscussion?.(result.thread.id);
+    if (result.thread.turns.length && !result.thread.lineRevision) noteDiscussion?.(result.thread.id);
     if (!current()) return;
     const follow = action.action !== "ask" || nearLatest();
     thread.value = result.thread;
     partialReply.value = "";
     sending.value = "";
+    if (action.action === "lines") {
+      id.value = result.thread.id;
+      initialLines.value = undefined;
+      if (currentThread.value && !result.thread.turns.length)
+        return request({ action: "ask", id: result.thread.id, expectedTurns: 0,
+          question: "Explain these lines. What behavior do they change, and why does it matter?" });
+    }
     if (action.action === "ask") {
       notice.value = "Hodges replied.";
     } else if (unconfirmed) {
@@ -115,11 +130,13 @@ async function request(action: ReviewChatRequest) {
 }
 
 function load() {
-  return request(id.value ? { action: "read", id: id.value } : { action: "list" });
+  return request(id.value ? { action: "read", id: id.value } : initialLines.value
+    ? { action: "lines", selection: initialLines.value, model: prefs.selectedModels[0] || undefined } : { action: "list" });
 }
-function open(reviewId?: string) {
+function open(reviewId?: string, lines?: LineChatSelection) {
   void nextTick().then(() => heading.value?.focus({ preventScroll: true }));
-  if (version && id.value === reviewId) return;
+  if (version && !lines && !initialLines.value && id.value === reviewId) return;
+  initialLines.value = lines;
   id.value = reviewId;
   threads.value = [];
   thread.value = undefined;
@@ -129,7 +146,7 @@ function open(reviewId?: string) {
 }
 async function backToList() {
   const previous = id.value;
-  if (previous && props.currentIds && !props.currentIds.has(previous)) outdatedOpen.value = true;
+  if (thread.value && !isCurrent(thread.value)) outdatedOpen.value = true;
   await open();
   await nextTick();
   if (previous && !id.value)
@@ -137,7 +154,7 @@ async function backToList() {
 }
 watch(() => props.target, target => {
   outdatedOpen.value = false;
-  return open(target.id);
+  return open(target.id, target.lines);
 }, { immediate: true });
 onBeforeUnmount(() => { version++; });
 function send() {
@@ -162,7 +179,7 @@ function composerKey(event: KeyboardEvent) {
           <p class="muted text-xs">Hodges · Pull request <RepositoryLink :repository="repository" :reference="pullNumber" /></p>
           <h2 id="review-chat-title" ref="heading" tabindex="-1" class="truncate font-semibold" :title="thread?.label">
             <template v-if="thread?.commit">Commit <RepositoryLink :repository="repository" :reference="thread.commit" /></template>
-            <template v-else>{{ id ? thread?.label ?? "Review conversation" : "Current conversations" }}</template>
+            <template v-else>{{ thread?.label ?? (initialLines ? "Explain these lines" : id ? "Review conversation" : "Current conversations") }}</template>
           </h2>
         </div>
         <Button type="button" size="icon-sm" variant="ghost" aria-label="Close conversations" title="Close conversations" @click="emit('close')">
@@ -174,7 +191,7 @@ function composerKey(event: KeyboardEvent) {
         <strong>Earlier review · Read only.</strong> These answers describe the changes as they were reviewed<template v-if="thread.head"> at <RepositoryLink :repository="repository" :reference="thread.head" /></template>. They may not apply to the current changes.
       </p>
       <div ref="transcript" class="workspace-scroll min-h-0 flex-1" :class="{ 'bg-muted/40': thread }">
-      <div v-if="!id && currentIds" class="px-6 py-4">
+      <div v-if="!id && !initialLines && currentIds" class="px-6 py-4">
         <ConversationList v-if="currentThreads.length" :repository="repository" :threads="currentThreads" aria-label="Current conversations, most recent first" @open="open" />
         <p v-else-if="!busy && !error" class="text-sm">No conversations on current reviews. Choose “Ask Hodges” on a current review to start one.</p>
         <details v-if="earlierThreads.length" :open="outdatedOpen" @toggle="outdatedOpen = ($event.currentTarget as HTMLDetailsElement).open" class="mt-4 border-t pt-3 text-sm">

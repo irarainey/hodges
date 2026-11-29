@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { MessageSquare } from "@lucide/vue";
 import { useEventListener } from "@vueuse/core";
-import type { FileReport } from "@workspace/core/contracts";
+import type { FileReport, LineChatSelection } from "@workspace/core/contracts";
 import { sourceDiffLines } from "@workspace/core/diff-lines";
 import type { FilePatch } from "@workspace/core/file-change";
-import { azureFileSelectionUrl, type DiffLineRange, preparePullDiffLink } from "@workspace/core/repositories";
+import { type DiffLineRange, preparePullDiffLink } from "@workspace/core/repositories";
+import { excludedFileCategory } from "@workspace/core/risk";
 import { computed, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { type DiffAnnotation, patchAnnotations } from "../diff/annotations";
-import { bindCommentDrag, type SelectedRows } from "../diff/comment-drag";
+import { bindCommentDrag, createDiffSelection, type SelectedRows } from "../diff/comment-drag";
 import { splitHunks } from "../diff/hunks";
 import { type CommentMenuRequest, preferUpdatedContext, unifiedLocation } from "../diff/line-comments";
 import { useWorkspace } from "../stores/workspace";
@@ -19,14 +20,13 @@ const props = defineProps<{
   change: FilePatch;
   report?: FileReport;
   pullUrl: string;
+  revision?: string;
 }>();
+defineEmits<{ explain: [selection: LineChatSelection] }>();
+const canExplain = computed(() => !!props.revision && !excludedFileCategory(props.change.path));
 const menu = useTemplateRef<InstanceType<typeof LineCommentMenu>>("commentMenu");
 const coordinates = computed(() => sourceDiffLines(props.change.patch));
 const selectionNotice = ref("");
-const azure = computed(() => props.pullUrl.startsWith("https://dev.azure.com/"));
-function highlightFor(location: DiffLineRange) {
-  return azureFileSelectionUrl(props.pullUrl, props.change, location);
-}
 const linkFor = shallowRef<(location: DiffLineRange) => string>();
 const linkError = ref("");
 watch(() => [props.pullUrl, props.change] as const, async ([pull, file], _, onCleanup) => {
@@ -43,8 +43,14 @@ watch(() => [props.pullUrl, props.change] as const, async ([pull, file], _, onCl
     if (current) linkError.value = "Line link unavailable. Find the file and lines on the PR.";
   }
 }, { immediate: true, flush: "sync" });
-function openMenu(request: CommentMenuRequest) {
-  menu.value?.open({ ...request, location: preferUpdatedContext(coordinates.value, request.location) });
+function openMenu(request: CommentMenuRequest, rows?: SelectedRows) {
+  const range = rows ? { side: "unified" as const, start: rows.first, end: rows.last } : request.location;
+  menu.value?.open({
+    ...request, location: preferUpdatedContext(coordinates.value, request.location),
+    selection: canExplain.value && props.revision ? {
+      ...range, path: props.change.path, fingerprint: props.change.fingerprint, revision: props.revision,
+    } : undefined,
+  });
 }
 function openLine(selected: DiffLineRange) {
   const location = preferUpdatedContext(coordinates.value, selected);
@@ -81,21 +87,25 @@ function selectedLocation(line: HTMLElement, saved?: SelectedRows) {
     return;
   }
   selectionNotice.value = "";
-  return location;
+  return { location, rows: { first, last } };
 }
 function openUnifiedLine(row: number, saved?: SelectedRows) {
   const line = root.value?.querySelector<HTMLElement>(`[data-patch-row="${row}"]`);
-  const location = line && selectedLocation(line, saved);
-  if (location) openLine(location);
+  const target = line && selectedLocation(line, saved);
+  if (target) {
+    rowBinding?.remember(target.rows);
+    openLine(target.location);
+  }
 }
 function unifiedMenu(event: MouseEvent) {
   const line = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-patch-row]") : null;
   if (!line || !coordinates.value.has(Number(line.dataset.patchRow))) return;
   event.preventDefault();
-  const location = selectedLocation(line);
-  if (!location) return;
+  const target = selectedLocation(line);
+  if (!target) return;
+  rowBinding?.remember(target.rows);
   const rect = line.getBoundingClientRect();
-  openMenu({ location, x: event.clientX || rect.left, y: event.clientY || rect.bottom });
+  openMenu({ location: target.location, x: event.clientX || rect.left, y: event.clientY || rect.bottom }, target.rows);
 }
 const parsed = computed(() => splitHunks(props.change.patch));
 const hasSplit = computed(() => parsed.value.some(block => block.hunk));
@@ -116,12 +126,18 @@ const mode = computed(
   () => preference.value ?? (workspace.narrow ? "unified" : "split"),
 );
 const root = ref<HTMLElement>();
+const selection = createDiffSelection();
 const selectedRows = ref<SelectedRows>();
 let rowBinding: ReturnType<typeof bindCommentDrag> | undefined;
 useEventListener(root, "contextmenu", unifiedMenu);
+useEventListener(root, "keydown", (event) => {
+  if ((event.key === "Escape" || /^(Arrow|Home|End|Page)/.test(event.key))
+    && event.target instanceof Element && event.target.closest(".unified-row, .monaco-comparison"))
+    selection.active = undefined;
+}, { capture: true });
 watch(root, (element, _, cleanup) => {
   if (!element) return;
-  rowBinding = bindCommentDrag(element, (event) => {
+  rowBinding = bindCommentDrag(element, selection, "unified", (event) => {
     const hit = document.elementFromPoint(event.clientX, event.clientY);
     const row = hit?.closest<HTMLElement>("[data-patch-row]");
     if (!row || !element.contains(row) || !coordinates.value.has(Number(row.dataset.patchRow))) return;
@@ -150,7 +166,7 @@ function goTo(note: DiffAnnotation) {
 
 <template>
   <div ref="root" class="file-comparison">
-    <LineCommentMenu ref="commentMenu" :pull="pullUrl" :link-for="linkFor" :highlight-for="highlightFor" />
+    <LineCommentMenu ref="commentMenu" :pull="pullUrl" :link-for="linkFor" @explain="$emit('explain', $event)" />
     <div v-if="hasSplit" class="comparison-tools">
       <fieldset class="segmented">
         <legend class="sr-only">Comparison layout</legend>
@@ -173,7 +189,7 @@ function goTo(note: DiffAnnotation) {
         </button>
       </fieldset>
     </div>
-    <p class="muted text-xs">Drag across rows to select them. Click the comment icon to open the PR diff.<template v-if="azure"> In Azure DevOps' Files tab, select the lines if needed, then click the comment bubble beside the line numbers.</template></p>
+    <p class="muted text-xs">Drag across rows to select them. <template v-if="canExplain">Right-click and choose <strong>Explain these lines</strong> to ask Hodges. </template>Click the comment icon to open the PR diff.</p>
     <nav v-if="notes.length" class="note-nav" aria-label="Local review notes">
       <strong>Local review notes</strong>
       <button v-for="note in notes" :key="note.id" type="button"
@@ -200,6 +216,7 @@ function goTo(note: DiffAnnotation) {
         v-if="block.hunk"
         ref="editors"
         :hunk="block.hunk"
+        :selection="selection"
         :old-path="change.previousPath ?? change.path"
         :new-path="change.path"
         :notes="notes.filter(note => note.hunk === block.hunk?.id)"

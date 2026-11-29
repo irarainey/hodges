@@ -1,7 +1,7 @@
 import { sourceDiffLines } from "@workspace/core/diff-lines";
 import { preparePullDiffLink } from "@workspace/core/repositories";
 import { expect, it, onTestFinished, vi } from "vitest";
-import { bindCommentDrag } from "../src/diff/comment-drag";
+import { bindCommentDrag, createDiffSelection } from "../src/diff/comment-drag";
 import {
   preferUpdatedContext,
   splitLocation,
@@ -41,6 +41,8 @@ it.each([false, true])(
     );
     const binding = bindCommentDrag(
       host,
+      createDiffSelection(),
+      "unified",
       (e) => ({ row: e.clientY, icon: e.clientX === 0 }),
       select,
       activate,
@@ -89,6 +91,48 @@ it.each([false, true])(
     expect(binding.selectionFor(3)).toBeUndefined();
   },
 );
+
+it("retains a range across menu and chat input and restores it when its pane remounts", () => {
+  vi.stubGlobal("window", new EventTarget());
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const selection = createDiffSelection();
+  vi.stubGlobal("HTMLElement", EventTarget);
+  const bind = (pane: string, paint = vi.fn()) =>
+    bindCommentDrag(
+      new HTMLElement(),
+      selection,
+      pane,
+      () => undefined,
+      paint,
+      vi.fn(),
+    );
+  const firstPane = bind("0:before");
+  const range = { first: 3, last: 6 };
+  firstPane.remember(range);
+  window.dispatchEvent(
+    Object.assign(new Event("pointerdown"), { isPrimary: true, button: 0 }),
+  );
+  window.dispatchEvent(new Event("blur"));
+  window.dispatchEvent(
+    Object.assign(new Event("keydown"), { key: "ArrowLeft" }),
+  );
+  expect(firstPane.selectionFor(5)).toEqual(range);
+  firstPane.dispose();
+  const paint = vi.fn();
+  const remounted = bind("0:before", paint);
+  const other = bind("0:after");
+  onTestFinished(() => {
+    remounted.dispose();
+    other.dispose();
+  });
+  expect(paint).toHaveBeenLastCalledWith(range);
+  other.remember({ first: 1, last: 2 });
+  expect(remounted.selectionFor(5)).toBeUndefined();
+  expect(paint).toHaveBeenLastCalledWith(undefined);
+  expect(other.selectionFor(1)).toEqual({ first: 1, last: 2 });
+});
 
 it("maps unified selections to one source side without crossing headers or missing lines", () => {
   const lines = sourceDiffLines(

@@ -52,6 +52,7 @@ function isChatReply(value: unknown, id: string): value is ReviewChatResult {
     "updatedAt" in thread &&
     typeof thread.updatedAt === "number" &&
     (!("head" in thread) || typeof thread.head === "string") &&
+    (!("lineRevision" in thread) || typeof thread.lineRevision === "string") &&
     "reviewSummary" in thread &&
     typeof thread.reviewSummary === "string" &&
     "turns" in thread &&

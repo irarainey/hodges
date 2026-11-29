@@ -10,7 +10,11 @@ import { h, render } from "vue";
 import DiffNote from "../components/DiffNote.vue";
 import { useUiZoom } from "../stores/ui-zoom";
 import type { DiffAnnotation } from "./annotations";
-import { bindCommentDrag, type SelectedRows } from "./comment-drag";
+import {
+  bindCommentDrag,
+  type createDiffSelection,
+  type SelectedRows,
+} from "./comment-drag";
 import type { DiffHunk, DiffSide } from "./hunks";
 import { type CommentMenuRequest, splitLocation } from "./line-comments";
 
@@ -102,6 +106,7 @@ export function showHunk(
   hunk: DiffHunk,
   oldPath: string,
   newPath: string,
+  selection: ReturnType<typeof createDiffSelection>,
   onMenu: (request: CommentMenuRequest) => void,
   openLine: (location: DiffLineRange) => void,
 ) {
@@ -242,13 +247,19 @@ export function showHunk(
         row: number,
         rows: SelectedRows | undefined = binding.selectionFor(row),
       ): DiffLineRange | undefined {
-        return rows
+        const location = rows
           ? {
               side,
               start: source.start + rows.first - 1,
               end: source.start + rows.last - 1,
             }
           : splitLocation(side, source, row, pane.getSelection());
+        if (location)
+          binding.remember({
+            first: location.start - source.start + 1,
+            last: location.end - source.start + 1,
+          });
+        return location;
       }
       function mouseMenu({ event, target }: editor.IEditorMouseEvent) {
         const location = locationAt(lineAt(target));
@@ -266,6 +277,8 @@ export function showHunk(
       let selectedRows: SelectedRows | undefined;
       const binding = bindCommentDrag(
         paneHost,
+        selection,
+        `${hunk.id}:${side}`,
         (event) => {
           if (
             !paneHost.contains(

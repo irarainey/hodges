@@ -291,7 +291,7 @@ interface FileSource {
   revision?: string;
 }
 
-async function fileSource({
+export async function fileSource({
   github,
   pr,
   read,

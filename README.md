@@ -111,6 +111,8 @@ When the head changes, saved file ratings stay visible as previous reviews until
 
 **Follow-up questions.** Open chat on a PR, file, or commit review to ask questions such as “Why was this rated risky?” or “What would a user notice?” Replies appear as the model writes them. Hodges answers in plain language using that review, the changes it assessed, and available file context. It distinguishes possible effects from facts it can verify. It does not scan the rest of the repository, edit code, post comments, or change ratings.
 
+**Explain these lines.** In **Files**, right-click a line, or drag across several rows and right-click the selection. Choose **Explain these lines** to open Ask Hodges without running a file review. Hodges sends the selected lines and nearby diff context to your primary model. The answer refers to Before or After line numbers, and you can ask follow-up questions in the same conversation. Selecting lines alone sends nothing. The comment icon is separate: it opens the PR on the provider's website.
+
 Choose **Ask Hodges** to open chat beside the review, or below it in a narrow pane. Once a current file review has a saved exchange, a speech bubble appears on its file row. Select it to reopen the review and its conversation together. Drag the divider to resize chat, or collapse the pull request queue for more reading space. You can scroll the diff and conversation independently or switch files without closing chat.
 
 **Current conversations** shows discussions attached to the current reviews. When a new commit reuses an unchanged file review, its conversation stays current. Expand **Outdated conversations** to read discussions from earlier reviews; their answers may no longer apply. Opening a conversation does not call the model. Sending a question shares it, recent turns, and the saved review evidence with the configured model provider. Completed exchanges are saved in SQLite under the same access and retention rules as reviews. Reviews saved before chat was introduced may have less source context.
@@ -147,10 +149,10 @@ Use **View → Zoom in** (`Ctrl` + `+`) or **Zoom out** (`Ctrl` + `-`) to resize
 
 ## Comment on selected lines
 
-For a single line, click its comment icon. For a range, drag across rows in the code or gutter and release. This only highlights the rows in Hodges. Click the comment icon beside a highlighted row when you're ready to open the PR in your browser.
+For a single line, click its comment icon. For a range, drag across rows in the code or gutter and release. This only highlights the rows in Hodges. Click the comment icon beside a highlighted row when you're ready to open the PR in your browser. The range stays highlighted in Hodges while you use the website or ask for an explanation. Select other lines to replace it, or press Escape with focus in the diff to clear it.
 
 - **GitHub:** The PR diff opens with the selected lines highlighted. Use GitHub's inline comment control to write and post your comment.
-- **Azure DevOps:** The PR opens to the file in the **Files** tab. If Azure DevOps doesn't retain the highlight, select the lines again, then click the comment bubble beside the line numbers. To see the exact range without commenting, right-click the selection in Hodges and choose **View highlighted lines only**.
+- **Azure DevOps:** The PR opens to the file in the **Files** tab. If Azure DevOps doesn't retain the highlight, select the lines again, then click the comment bubble beside the line numbers.
 
 In a unified diff, a selection that includes both added and removed lines targets the new file. A selection containing only removed lines targets the old file.
 

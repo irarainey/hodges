@@ -151,10 +151,19 @@ export interface ReviewChatSummary {
   id: string;
   label: string;
   commit?: string;
+  lineRevision?: string;
   updatedAt: number;
+}
+export interface LineChatSelection extends FileSelection {
+  revision: string;
+  // Unified ranges use patch row indices; split ranges use source line numbers.
+  side: "unified" | "before" | "after";
+  start: number;
+  end: number;
 }
 export type ReviewChatRequest =
   | { action: "list" }
+  | { action: "lines"; selection: LineChatSelection; model?: string }
   | { action: "read"; id: string }
   | { action: "ask"; id: string; question: string; expectedTurns: number };
 export interface ReviewChatResult {

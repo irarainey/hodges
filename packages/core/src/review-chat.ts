@@ -11,13 +11,15 @@ import type {
   ReviewReport,
 } from "./contracts";
 import { isReviewChatId } from "./contracts";
-import { snapshotChange } from "./file-change";
-import { fileLookup, pullContext } from "./pull-details";
+import { readFileChange, snapshotChange } from "./file-change";
+import { isLineSelection, lineEvidence } from "./line-explanation";
+import { fileLookup, fileSource, pullContext } from "./pull-details";
 import { reviewMetadata } from "./pull-report";
 import {
   parseRepository,
   RepositoryError,
   type RepositoryGrant,
+  validateReviewModel,
 } from "./repositories";
 import type { SessionReviewSlots } from "./review-scheduler";
 import type { CacheScope } from "./sqlite-store";
@@ -29,19 +31,63 @@ interface ChatContext {
   evidence: object;
   legacyFile?: { path: string; fingerprint: string; revision?: string };
 }
-interface StoredChat extends ChatContext {
-  report: ReviewReport;
-  updatedAt: number;
-  turns: ReviewChatTurn[];
-}
+type StoredChat = ChatContext &
+  (
+    | {
+        report: ReviewReport;
+        lineRevision?: never;
+      }
+    | {
+        lineRevision: string;
+        model?: string;
+        report?: never;
+      }
+  ) & {
+    updatedAt: number;
+    turns: ReviewChatTurn[];
+  };
 const chatKind = (number: number) => JSON.stringify(["review-chat", number]);
 const indexKind = (number: number) => JSON.stringify(["chat-history", number]);
 const sha = (value: unknown): value is string =>
   typeof value === "string" && /^[a-f0-9]{40}$/i.test(value);
 
+function summary(id: string, chat: StoredChat): ReviewChatSummary {
+  return {
+    id,
+    label: chat.label,
+    updatedAt: chat.updatedAt,
+    lineRevision: chat.lineRevision,
+    ...(sha(chat.head) &&
+      chat.label === `Commit ${chat.head.slice(0, 8)}` && {
+        commit: chat.head,
+      }),
+  };
+}
+function view(id: string, chat: StoredChat): ReviewChatResult {
+  return {
+    thread: {
+      ...summary(id, chat),
+      reviewSummary: chat.report?.summary ?? `Selected lines: ${chat.label}`,
+      head: chat.head,
+      turns: chat.turns,
+    },
+  };
+}
+
 function request(input: unknown): ReviewChatRequest {
   if (input && typeof input === "object" && "action" in input) {
     if (input.action === "list") return { action: "list" };
+    if (input.action === "lines") {
+      if (!("selection" in input) || !isLineSelection(input.selection))
+        throw new RepositoryError(
+          "Select a valid range in a reviewable text diff.",
+        );
+      return {
+        action: "lines",
+        selection: input.selection,
+        model: validateReviewModel("model" in input ? input.model : undefined),
+      };
+    }
     if ("id" in input && isReviewChatId(input.id)) {
       if (input.action === "read") return { action: "read", id: input.id };
       if (
@@ -230,9 +276,58 @@ export class ReviewChats {
     onText?: (delta: string) => void,
   ): Promise<ReviewChatResult> {
     const op = request(input);
-    const ctx = await pullContext(grant, credentials, number, signal);
     const url = grant.url;
     const kind = chatKind(number);
+    if (op.action === "lines") {
+      const { path, revision, fingerprint, side, start, end } = op.selection;
+      const file = await readFileChange(
+        grant,
+        credentials,
+        number,
+        path,
+        signal,
+        this.store,
+      );
+      if (
+        file.kind !== "patch" ||
+        file.fingerprint !== fingerprint ||
+        file.revision !== revision
+      )
+        throw new RepositoryError(
+          "The diff has changed. Refresh the PR and select the lines again.",
+        );
+      const { label, evidence } = lineEvidence(file, op.selection);
+      const id = createHash("sha256")
+        .update(
+          JSON.stringify([
+            "lines",
+            path,
+            revision,
+            fingerprint,
+            side,
+            start,
+            end,
+            op.model,
+          ]),
+        )
+        .digest("hex");
+      signal.throwIfAborted();
+      const saved = this.store.get<StoredChat>(url, kind, id);
+      if (saved) return view(id, saved);
+      const chat: StoredChat = {
+        label,
+        evidence,
+        lineRevision: revision,
+        model: op.model,
+        head: file.commits?.after,
+        needsContents: false,
+        updatedAt: Date.now(),
+        turns: [],
+      };
+      this.store.set(url, kind, id, chat);
+      return view(id, chat);
+    }
+    const ctx = await pullContext(grant, credentials, number, signal);
     if (op.action === "list") {
       // Only conversation metadata, never source, messages, or model output.
       return {
@@ -284,24 +379,14 @@ export class ReviewChats {
         );
     }
     signal.throwIfAborted();
-    const summary: ReviewChatSummary = {
-      id: op.id,
-      label: chat.label,
-      ...(sha(chat.head) &&
-        chat.label === `Commit ${chat.head.slice(0, 8)}` && {
-          commit: chat.head,
-        }),
-      updatedAt: chat.updatedAt,
-    };
-    const view = () => ({
-      thread: {
-        ...summary,
-        reviewSummary: chat.report.summary,
-        head: chat.head,
-        turns: chat.turns,
-      },
-    });
-    if (op.action === "read") return view();
+    if (op.action === "read") return view(op.id, chat);
+    if (
+      chat.lineRevision &&
+      (await fileSource(ctx)).revision !== chat.lineRevision
+    )
+      throw new RepositoryError(
+        "The PR changed. Select lines from the current diff to ask a new question.",
+      );
     if (!engine.answerReview)
       throw new RepositoryError("Review chat is unavailable.");
     const answerReview = engine.answerReview.bind(engine);
@@ -357,7 +442,7 @@ export class ReviewChats {
             question: op.question,
           },
           signal,
-          chat.report.model,
+          chat.report ? chat.report.model : chat.model,
           onText &&
             ((delta) => {
               if (!signal.aborted) onText(delta);
@@ -377,10 +462,10 @@ export class ReviewChats {
             "This conversation changed. Reopen it before sending again.",
           );
         chat.turns.push({ question: op.question, answer: answer.trim() });
-        chat.updatedAt = summary.updatedAt = Date.now();
+        chat.updatedAt = Date.now();
         this.store.set(url, kind, op.id, chat);
-        this.store.set(url, indexKind(number), op.id, summary);
-        return view();
+        this.store.set(url, indexKind(number), op.id, summary(op.id, chat));
+        return view(op.id, chat);
       });
     } finally {
       this.pending.delete(key);

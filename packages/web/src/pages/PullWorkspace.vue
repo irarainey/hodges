@@ -17,7 +17,7 @@ import {
   X,
 } from "@lucide/vue";
 import { useElementSize } from "@vueuse/core";
-import type { DescriptionVerdict } from "@workspace/core/contracts";
+import type { DescriptionVerdict, LineChatSelection } from "@workspace/core/contracts";
 import {
   type PullSummary,
   parseRepository,
@@ -91,11 +91,11 @@ const detailPane = ref<HTMLElement>();
 const detailLayout = useTemplateRef<{ $el: HTMLElement }>("detailLayout");
 const { width: detailWidth } = useElementSize(() => detailLayout.value?.$el);
 const stackedChat = computed(() => detailWidth.value <= 736);
-const chatTarget = ref<{ id?: string }>();
+const chatTarget = ref<{ id?: string; lines?: LineChatSelection }>();
 let chatTrigger: HTMLElement | null = null;
-function openChat(id?: string) {
+function openChat(id?: string, lines?: LineChatSelection) {
   chatTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  chatTarget.value = { id };
+  chatTarget.value = { id, lines };
 }
 function restoreChatFocus() {
   chatTarget.value = undefined;
@@ -411,6 +411,7 @@ function goToPage(index: number) {
                 :preparing="awaitingFileResults || selectedReview?.phase === 'queued'"
                 :revision="details.revision"
                 @chat="openChat"
+                @explain="openChat(undefined, $event)"
                 @cancel-pr="pullReviews?.cancel(selected.number)"
               />
               <p v-else-if="!details.files.truncated">No changed files.</p>
@@ -435,7 +436,7 @@ function goToPage(index: number) {
       <ResizableHandle v-show="chatTarget" :disabled="!chatTarget" with-handle class="workspace-grip"
         title="Drag to resize chat" aria-label="Resize chat" />
       <ResizablePanel v-if="selected && chatTarget" id="review-conversation" :order="2" :default-size="stackedChat ? 48 : 36" :min-size="30" :max-size="60">
-          <ReviewChatPanel :target="chatTarget" :repository="repository" :pull-number="selected.number" :current-ids="currentChatIds" :note-discussion="fileReviews?.noteDiscussion" @close="restoreChatFocus" />
+          <ReviewChatPanel :target="chatTarget" :repository="repository" :pull-number="selected.number" :revision="details?.revision" :current-ids="currentChatIds" :note-discussion="fileReviews?.noteDiscussion" @close="restoreChatFocus" />
       </ResizablePanel>
       </ResizablePanelGroup>
     </ResizablePanel>

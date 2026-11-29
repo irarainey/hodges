@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ArrowDown, ArrowUp, ChevronRight, MessagesSquare } from "@lucide/vue";
-import type { ReviewProgress as HostProgress } from "@workspace/core/contracts";
+import type { ReviewProgress as HostProgress, LineChatSelection } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
 import type { FileSummary } from "@workspace/core/pull-details";
 import { excludedFileCategory } from "@workspace/core/risk";
@@ -28,7 +28,7 @@ const props = defineProps<{
   preparing?: boolean;
   revision?: string;
 }>();
-const emit = defineEmits<{ cancelPr: []; chat: [id: string] }>();
+const emit = defineEmits<{ cancelPr: []; chat: [id: string]; explain: [selection: LineChatSelection] }>();
 const prefs = usePreferences();
 const zoom = useUiZoom();
 const selected = defineModel<string>("selected");
@@ -256,7 +256,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
               </TabsList>
               <TabsContent value="diff">
                 <FileComparison v-if="change.kind === 'patch'" :key="`${pullUrl}:${change.fingerprint}`" :change="change" :pull-url="pullUrl"
-                  :report="displayedReport" />
+                  :report="displayedReport" :revision="change.revision" @explain="emit('explain', $event)" />
                 <p v-else class="notice">{{ change.reason }}</p>
               </TabsContent>
               <TabsContent v-if="!excluded" value="scores" class="px-3 pb-3">

@@ -3,12 +3,14 @@ import { useIntersectionObserver } from "@vueuse/core";
 import type { DiffLineRange } from "@workspace/core/repositories";
 import { computed, ref, shallowRef, watch } from "vue";
 import type { DiffAnnotation } from "../diff/annotations";
+import type { createDiffSelection } from "../diff/comment-drag";
 import type { DiffHunk } from "../diff/hunks";
 import type { CommentMenuRequest } from "../diff/line-comments";
 import type { showHunk } from "../diff/monaco";
 
 const props = defineProps<{
   hunk: DiffHunk;
+  selection: ReturnType<typeof createDiffSelection>;
   oldPath: string;
   newPath: string;
   notes: DiffAnnotation[];
@@ -36,7 +38,7 @@ watch([host, nearby, () => props.hunk], async ([element, active, hunk], _, onCle
   });
   try {
     const { showHunk } = await import("../diff/monaco");
-    if (current) editor.value = showHunk(element, hunk, props.oldPath, props.newPath,
+    if (current) editor.value = showHunk(element, hunk, props.oldPath, props.newPath, props.selection,
       request => emit("commentMenu", request), location => emit("openLine", location));
   } catch {
     if (current) emit("failed");
