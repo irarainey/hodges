@@ -171,18 +171,20 @@ async function connect() {
         </label>
         <template v-if="canReuse">
           <aside v-if="!separateToken" class="guide">
-            <strong>Using your GitHub sign-in</strong>
+            <strong>Install the Hodges GitHub App to use your GitHub sign-in</strong>
             <p>
-              If the Hodges GitHub App doesn't have access to this repository,
-              grant access on GitHub before connecting. An organisation owner
-              may need to approve access.
+              Signing in doesn't give Hodges access to your repository. Install the app
+              on the personal account or organisation that owns this repository, then
+              select the repository you want to connect. If the app is already installed,
+              make sure this repository is included. An organisation owner may need to
+              approve your request.
             </p>
             <a
               v-if="session.status?.githubInstallationUrl"
               :href="session.status.githubInstallationUrl"
               target="_blank"
               rel="noopener noreferrer"
-              >Manage repository access on GitHub <ExternalLink /></a
+              >Install or configure the GitHub App <ExternalLink /></a
             >
             <p v-else role="alert">
               The GitHub App setup link isn’t available. Use a separate repository

@@ -32,7 +32,9 @@ In **Setup → Repositories**, paste the repository's HTTPS URL. Hodges recognis
 
 ### GitHub: reuse your sign-in or use a fine-grained PAT
 
-Use a URL like `https://github.com/OWNER/REPOSITORY`. If you signed in with GitHub and both you and the Hodges GitHub App can read this repository, just select **Connect repository**. No PAT is needed. To give the app access to this repository, select **Manage repository access on GitHub**. An organisation owner may need to approve it.
+Use a URL like `https://github.com/OWNER/REPOSITORY`. Signing in tells Hodges who you are; it doesn't install the Hodges GitHub App. To connect without a PAT, you need to be able to read the repository, and the app needs access to it too.
+
+Select **Install or configure the GitHub App**. On GitHub, choose the personal account or organisation that owns the repository, then select the repository. If the app is already installed on that account, add the repository to the existing installation instead. An organisation owner may need to approve your request. Once the app has access, return to Hodges and select **Connect repository**.
 
 Use the same read permissions whether you use the app or a fine-grained PAT:
 
@@ -97,7 +99,7 @@ That's the [Human-First Engineering](https://humanfirstengineering.dev/framework
 
 Read the summary for the purpose of the PR and any concerns that remain. Then check **coverage** beneath it. If a diff was unavailable, or part of a large change had to be left out, the summary can't settle a question about that code. Expand **Risk by area** to see the reasons behind the rating.
 
-The **Description** badge answers a different question: do the PR title and description match what changed? **Clear**, **Good**, **Misleading** and **Incorrect** describe the text, not whether the code is safe.
+The **Description** badge answers a different question: do the PR title and description match what changed? **Clear**, **Good**, **Misleading** and **Incorrect** describe the text, not whether the code is safe. If the description is blank, Hodges shows **No description provided** instead of a badge. It still reviews the changes; a clear title isn't a substitute for a description.
 
 ### Files: follow a finding to the diff
 
@@ -185,11 +187,11 @@ Press `Ctrl` + `P` for **Preferences**. Under **General**, you can change the th
 
 | Review length    | File review     | Small commit review | Small PR overview |
 | ---------------- | --------------- | ------------------- | ----------------- |
-| Short            | Up to 96 words  | Up to 156 words     | Up to 192 words   |
-| Medium (default) | Up to 168 words | Up to 240 words     | Up to 300 words   |
-| Long             | Up to 240 words | Up to 360 words     | Up to 456 words   |
+| Short            | Up to 175 words | Up to 250 words     | Up to 300 words   |
+| Medium (default) | Up to 275 words | Up to 350 words     | Up to 450 words   |
+| Long             | Up to 475 words | Up to 550 words     | Up to 750 words   |
 
-Choose **Short** for a quick read or **Long** if you want more room for the explanation. The word limits apply to the two summary paragraphs, not the scorecard or line notes. Larger PRs and commits get more room automatically.
+Choose **Short** for a quick read or **Long** for more room to explain how the change works. The limits cover both summary paragraphs together, not the scorecard or line notes. A simple change can still get a short explanation. PR and commit summaries get 50% more room at 8 reviewed files or 150 changed lines reviewed, and double the base limit at 25 files or 600 lines. File summaries keep the limit shown above.
 
 In **General → Review guidance**, tell Hodges what would help you, for example: “Explain what this changes for someone using the old API.” Your guidance (up to 2,000 characters) goes to the model with new review and chat requests, so don't include secrets. It doesn't rewrite saved reviews or change what Hodges is allowed to do.
 

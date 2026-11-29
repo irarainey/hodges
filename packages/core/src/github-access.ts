@@ -74,7 +74,7 @@ export async function explainGitHub404(
   if (install === null)
     return {
       reconnect: true,
-      message: `${detail} This sign-in sees no installation of this app on ${owner}. In Setup, choose “Manage repository access on GitHub” and select ${owner} and this repository. If the owner must approve the installation, retry after approval.`,
+      message: `${detail} This sign-in sees no installation of this app on ${owner}. In Setup, choose “Install or configure the GitHub App”. Install it on ${owner} and select this repository. If the owner must approve the installation, retry after approval.`,
     };
   if (!install || !record(install.permissions))
     return {

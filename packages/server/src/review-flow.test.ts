@@ -45,7 +45,7 @@ function fixture(
   let version = 0;
   let fileCount = count;
   let changedFile = 0;
-  let description = "";
+  let description: string | null = "";
   const reads: string[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
     const url = new URL(String(address));
@@ -128,7 +128,7 @@ function fixture(
     cookie: `session=${cookie}`,
     client,
     reads,
-    describe: (body: string) => {
+    describe: (body: string | null) => {
       description = body;
     },
     summarisePull,
@@ -202,6 +202,7 @@ it("streams a finished file, not a failure, and restores the timeout notice with
       return "Clear";
     },
   );
+  f.describe("Change how interrupted jobs restart.");
   const profile = "lead,second,third";
   const panelCoverage = { used: 2, selected: 3, reason: "timeout" };
   const events: ReviewProgress[] = [];
@@ -229,6 +230,38 @@ it("streams a finished file, not a failure, and restores the timeout notice with
     pull: { descriptionCheck: { verdict: "Clear", panelCoverage } },
   });
 });
+
+it.each([null, "", " \r\n\t"])(
+  "skips the description check without losing the PR review when the body is %j",
+  async (body) => {
+    const check = vi.fn<NonNullable<AnalysisEngine["checkDescription"]>>(
+      async () => "Good description",
+    );
+    const f = fixture(1, 80, undefined, undefined, check);
+    f.describe(body);
+    const events: ReviewProgress[] = [];
+    const result = await f.client.summarisePull(
+      repo,
+      1,
+      signal(),
+      undefined,
+      undefined,
+      undefined,
+      {},
+      (event) => events.push(event),
+    );
+    expect(result).toMatchObject(report);
+    expect(result).not.toHaveProperty("descriptionCheck");
+    expect(check).not.toHaveBeenCalled();
+    expect(events.map(({ kind }) => kind)).not.toContain(
+      "checking-description",
+    );
+    const details = await f.client.getPullDetails(repo, 1);
+    expect(details.descriptionKey).toBeUndefined();
+    expect(details.cached?.pull).toMatchObject(report);
+    expect(details.cached?.pull?.descriptionCheck).toBeUndefined();
+  },
+);
 
 it("reviews the head while the description check is pending and retains both results", async () => {
   const release = gate();
@@ -314,6 +347,7 @@ it.each(["description", "head"])(
       else f.push();
       return "Good description";
     });
+    f.describe("Change how interrupted jobs restart.");
     await expect(f.client.summarisePull(repo, 1, signal())).rejects.toThrow(
       "PR changed",
     );

@@ -337,6 +337,7 @@ export async function fileSource({
 }
 
 export function descriptionKey({ revision, title, description }: PullDetails) {
+  if (!revision || !description.trim()) return;
   return createHash("sha256")
     .update(JSON.stringify([revision, title, description]))
     .digest("hex");

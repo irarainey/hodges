@@ -244,7 +244,8 @@ it("sizes the overall narrative from reviewed changes before digest sampling, no
   ]);
   expect(expanded.coverage.digest?.omittedFileDetails).toBeGreaterThan(0);
   expect(expanded.reviewedChangedLines).toBe(150);
-  const summary = `${Array(100).fill("changed").join(" ")}\n\n${Array(100).fill("details").join(" ")}`;
+  const baseLimit = reviewBudget("whole PR", "short").summary.max;
+  const summary = `${Array(baseLimit).fill("changed").join(" ")}\n\nDetails.`;
   const response = JSON.stringify({ scores: review.scores, summary });
   const parse = (evidence: PullEvidence) =>
     parsePullReport(response, reviewBudget("whole PR", "short", evidence));
