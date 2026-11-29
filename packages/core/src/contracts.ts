@@ -93,6 +93,7 @@ interface ReviewSummary {
 }
 export interface FileReport extends ReviewSummary {
   context?: "whole-file" | "deleted";
+  findingCheck?: "local" | "related";
   findings: FileFinding[];
   coverage?: never;
 }
@@ -136,6 +137,12 @@ export interface PullReport extends ReviewSummary {
   };
 }
 export type ReviewReport = FileReport | PullReport;
+
+export function usedFileContents(
+  report: Pick<FileReport, "context" | "findingCheck">,
+) {
+  return report.context === "whole-file" || report.findingCheck === "related";
+}
 
 export interface ReviewChatTurn {
   question: string;

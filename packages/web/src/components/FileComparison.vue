@@ -155,7 +155,9 @@ function showUnifiedOnFailure() {
   failed.value = true;
   preference.value = "unified";
 }
-function goTo(note: DiffAnnotation) {
+function goTo(id: number) {
+  const note = notes.value[id];
+  if (!note) return;
   const block = editors.value?.find(({ id }) => id === note.hunk);
   if (block) return block.reveal(note);
   const element = root.value?.querySelector<HTMLElement>(`.file-diff [data-note="${note.id}"]`);
@@ -191,11 +193,9 @@ function goTo(note: DiffAnnotation) {
     </div>
     <p class="muted text-xs">Drag across rows to select them. <template v-if="canExplain">Right-click and choose <strong>Explain these lines</strong> to ask Hodges. </template>Click the comment icon to open the PR diff.</p>
     <nav v-if="notes.length" class="note-nav" aria-label="Local review notes">
-      <strong>Local review notes</strong>
-      <button v-for="note in notes" :key="note.id" type="button"
-        :aria-label="`Go to ${note.location}. ${note.title}. ${note.comment}`"
-        :title="`${note.title}: ${note.comment}`" @click="goTo(note)">
-        {{ note.location }} · {{ note.title }}
+      <strong>{{ notes.length }} local review {{ notes.length === 1 ? "note" : "notes" }}</strong>
+      <button type="button" @click="goTo(0)">
+        {{ notes.length === 1 ? "Jump to note" : "Jump to first note" }}
       </button>
     </nav>
     <p v-if="selectionNotice" role="status" class="notice">{{ selectionNotice }}</p>
@@ -220,6 +220,7 @@ function goTo(note: DiffAnnotation) {
         :old-path="change.previousPath ?? change.path"
         :new-path="change.path"
         :notes="notes.filter(note => note.hunk === block.hunk?.id)"
+        @navigate="goTo"
         @comment-menu="openMenu"
         @open-line="openLine"
         @failed="showUnifiedOnFailure"
@@ -231,7 +232,7 @@ function goTo(note: DiffAnnotation) {
             <button v-if="coordinates.has(block.offset + i)" type="button" :disabled="!linkFor" aria-label="Open the pull request to comment on these lines" title="Open the pull request to comment on these lines" @click="$event.detail === 0 && openUnifiedLine(block.offset + i)"><MessageSquare aria-hidden="true" /></button>
             <pre :class="{ added: text.startsWith('+'), removed: text.startsWith('-'), hunk: text.startsWith('@@'), 'annotated-line': marked }"><code>{{ text || " " }}</code></pre>
           </div>
-          <DiffNote v-for="note in attached" :key="note.id" :note="note" />
+          <DiffNote v-for="note in attached" :key="note.id" :note="note" @navigate="goTo" />
         </template>
 
       </div>

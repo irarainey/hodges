@@ -15,7 +15,7 @@ const props = defineProps<{
   newPath: string;
   notes: DiffAnnotation[];
 }>();
-const emit = defineEmits<{ failed: []; commentMenu: [request: CommentMenuRequest]; openLine: [location: DiffLineRange] }>();
+const emit = defineEmits<{ failed: []; commentMenu: [request: CommentMenuRequest]; openLine: [location: DiffLineRange]; navigate: [id: number] }>();
 const host = ref<HTMLElement>();
 const nearby = ref(false);
 const editor = shallowRef<ReturnType<typeof showHunk>>();
@@ -44,7 +44,7 @@ watch([host, nearby, () => props.hunk], async ([element, active, hunk], _, onCle
     if (current) emit("failed");
   }
 }, { flush: "post" });
-watch([editor, () => props.notes], ([view, items]) => view?.annotate(items), { flush: "post" });
+watch([editor, () => props.notes], ([view, items]) => view?.annotate(items, id => emit("navigate", id)), { flush: "post" });
 watch([editor, pending], ([view, note]) => {
   if (view && note) {
     view.reveal(note);

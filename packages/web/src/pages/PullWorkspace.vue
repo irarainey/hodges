@@ -312,24 +312,21 @@ function goToPage(index: number) {
             <div class="crumb">
               <GitPullRequest aria-hidden="true" />
               <a :href="repo.url" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">{{ repo.label }}</a>
-              <span>/</span> <RepositoryLink :repository="repository" :reference="selected.number" />
+              <span aria-hidden="true">/</span>
+              <RepositoryLink class="shrink-0" :repository="repository" :reference="selected.number" />
             </div>
-            <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <h2 class="min-w-0 wrap-anywhere">{{ details?.title ?? selected.title }}</h2>
-              <span class="inline-flex max-w-full items-center gap-1.5 text-sm text-muted-foreground">
-                <UserRound class="size-4 shrink-0" aria-hidden="true" />
-                <span>Author: <strong class="font-medium text-foreground wrap-anywhere">{{ selected.author }}</strong></span>
-              </span>
-            </div>
-            <div class="metadata">
-              <span class="branches"
-                ><GitBranch aria-hidden="true" /><code>{{
-                  selected.source
-                }}</code><ArrowRight aria-hidden="true" /><code>{{
-                  selected.target
-                }}</code></span
-              >
-            </div>
+            <h2 class="min-w-0 wrap-anywhere">{{ details?.title ?? selected.title }}</h2>
+            <p class="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
+              <UserRound class="size-4 shrink-0" aria-hidden="true" />
+              <span class="sr-only">Author:</span>
+              <span class="font-medium text-foreground wrap-anywhere">{{ selected.author }}</span>
+            </p>
+            <p class="branches">
+              <GitBranch aria-hidden="true" /><span class="sr-only">From branch</span>
+              <code>{{ selected.source }}</code>
+              <ArrowRight aria-hidden="true" /><span class="sr-only">to branch</span>
+              <code>{{ selected.target }}</code>
+            </p>
           </header>
           <div v-if="detailError" class="notice">
             <p role="alert">{{ detailError }}</p>

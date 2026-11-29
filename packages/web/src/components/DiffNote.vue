@@ -1,13 +1,28 @@
 <script setup lang="ts">
+import { ArrowDown, ArrowUp } from "@lucide/vue";
+import { Button } from "@/components/ui/button";
 import type { DiffAnnotation } from "../diff/annotations";
 import CopyButton from "./CopyButton.vue";
 
 defineProps<{ note: DiffAnnotation }>();
+defineEmits<{ navigate: [id: number] }>();
 </script>
 
 <template>
-  <div class="diff-note" :data-note="note.id" tabindex="-1">
-    <p class="min-w-0 cursor-text select-text"><strong>{{ note.location }} · {{ note.title }}</strong> {{ note.comment }}</p>
-    <CopyButton :text="note.comment" :label="`Copy comment at ${note.location}`" />
-  </div>
+  <article class="diff-note" :aria-label="`Local review note ${note.id + 1} of ${note.total}: ${note.location}. ${note.title}`" :data-note="note.id" tabindex="-1">
+    <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+      <strong>{{ note.location }} · {{ note.title }}</strong>
+      <div class="inline-flex items-center gap-0.5">
+        <template v-if="note.total > 1">
+          <Button type="button" variant="ghost" size="icon-xs" aria-label="Previous review note" title="Previous review note"
+            :disabled="note.id === 0" @click="$emit('navigate', note.id - 1)"><ArrowUp aria-hidden="true" /></Button>
+          <span class="tabular-nums">{{ note.id + 1 }} / {{ note.total }}</span>
+          <Button type="button" variant="ghost" size="icon-xs" aria-label="Next review note" title="Next review note"
+            :disabled="note.id + 1 === note.total" @click="$emit('navigate', note.id + 1)"><ArrowDown aria-hidden="true" /></Button>
+        </template>
+        <CopyButton :text="note.comment" :label="`Copy comment at ${note.location}`" />
+      </div>
+    </div>
+    <p class="cursor-text select-text">{{ note.comment }}</p>
+  </article>
 </template>

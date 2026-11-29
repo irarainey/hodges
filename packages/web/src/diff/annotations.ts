@@ -8,15 +8,19 @@ import { scorecardAreas } from "@workspace/core/risk";
 
 export interface DiffAnnotation extends FileFinding {
   id: number;
+  total: number;
   hunk: number;
   patchLines: number[];
   location: string;
   title: string;
 }
 
-export function patchAnnotations(patch: string, report?: FileReport) {
-  const notes: DiffAnnotation[] = [];
-  if (!report?.findings.length) return notes;
+export function patchAnnotations(
+  patch: string,
+  report?: FileReport,
+): DiffAnnotation[] {
+  if (!report?.findings.length) return [];
+  const notes: Omit<DiffAnnotation, "id" | "total">[] = [];
   const changed = changedDiffLines(patch);
   const areas = scorecardAreas(report.scores);
   for (const finding of report.findings) {
@@ -29,12 +33,17 @@ export function patchAnnotations(patch: string, report?: FileReport) {
     const range = startLine === endLine ? startLine : `${startLine}–${endLine}`;
     notes.push({
       ...finding,
-      id: notes.length,
       hunk: first.hunk,
       patchLines: lines.map(({ patchIndex }) => patchIndex),
-      location: `${side === "before" ? "Before" : "After"} ${range}`,
+      location: `${side === "before" ? "Removed" : "After"} ${range}`,
       title: `${area.score === 4 ? "Dangerous" : "Risky"} · ${findingKindLabels[finding.kind]}`,
     });
   }
-  return notes;
+  return notes
+    .sort(
+      (a, b) =>
+        a.patchLines[a.patchLines.length - 1] -
+        b.patchLines[b.patchLines.length - 1],
+    )
+    .map((note, id) => ({ ...note, id, total: notes.length }));
 }

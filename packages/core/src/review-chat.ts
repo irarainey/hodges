@@ -10,7 +10,7 @@ import type {
   ReviewedPullDetails,
   ReviewReport,
 } from "./contracts";
-import { isReviewChatId } from "./contracts";
+import { isReviewChatId, usedFileContents } from "./contracts";
 import { readFileChange, snapshotChange } from "./file-change";
 import { isLineSelection, lineEvidence } from "./line-explanation";
 import { fileLookup, fileSource, pullContext } from "./pull-details";
@@ -183,7 +183,7 @@ export class ReviewChats {
           needsContents:
             label.startsWith("Commit ") ||
             !!report.coverage?.contextualFiles ||
-            ("context" in report && report.context === "whole-file"),
+            (!!report.findings && usedFileContents(report)),
           evidence: {
             savedReviewOnly: true,
             ...(!previous && { pr: reviewMetadata(details) }),
@@ -193,7 +193,7 @@ export class ReviewChats {
                   .filter(
                     (file) =>
                       !file.report.previous &&
-                      (file.report.context !== "whole-file" ||
+                      (!usedFileContents(file.report) ||
                         report.coverage?.contextualFiles),
                   )
                   .slice(0, 12)

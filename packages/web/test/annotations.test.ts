@@ -56,7 +56,7 @@ it("anchors deleted ranges and added lines using source coordinates, even around
   expect(
     notes.map(({ location, hunk, patchLines }) => [location, hunk, patchLines]),
   ).toEqual([
-    ["Before 20–21", 0, [2, 3]],
+    ["Removed 20–21", 0, [2, 3]],
     ["After 50", 1, [6]],
     ["After 80", 2, [9]],
   ]);
@@ -79,6 +79,25 @@ it("does not annotate context, an unavailable range, the wrong side or a lower-r
     ),
   );
   expect(notes).toEqual([]);
+});
+
+it("numbers reachable notes in diff order across split and unified excerpts", () => {
+  const notes = patchAnnotations(
+    patch,
+    report(
+      finding("after", 80),
+      finding("before", 19),
+      finding("after", 50),
+      finding("before", 20),
+    ),
+  );
+  expect(
+    notes.map(({ id, total, startLine }) => [id, total, startLine]),
+  ).toEqual([
+    [0, 3, 20],
+    [1, 3, 50],
+    [2, 3, 80],
+  ]);
 });
 
 it("labels each comment by its own risk even when the file is dangerous", () => {

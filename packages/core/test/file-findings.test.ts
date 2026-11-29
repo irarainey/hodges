@@ -14,7 +14,14 @@ const finding = {
   area: "correctness",
   kind: "loss",
   line: "-18:19",
-  comment: "Removing the guard discards the old value when saving fails.",
+  removal: "Removing the guard discards the old value when saving fails.",
+};
+const added = {
+  area: finding.area,
+  kind: finding.kind,
+  line: "+91:92",
+  comment:
+    "The new save path overwrites the last copy before the write finishes.",
 };
 const parse = (findings: unknown[], diff = patch) =>
   parseFileReport(
@@ -29,18 +36,26 @@ const parse = (findings: unknown[], diff = patch) =>
   );
 
 it("accepts old-side, new-side and visible partial hunk ranges", () => {
-  const added = { ...finding, line: "+91:92" };
   const report = parse([finding, added]);
   expect(report.findings).toMatchObject([
     { kind: "loss", side: "before", startLine: 18, endLine: 19 },
     { kind: "loss", side: "after", startLine: 91, endLine: 92 },
   ]);
   expect(report.scores).toMatchObject({
-    correctness: { score: 3, reason: finding.comment },
+    correctness: { score: 3, reason: finding.removal },
   });
   expect(
     parse([{ ...added, line: "+1" }], "@@ -0,0 +1,2 @@\n+one\n+two").findings,
   ).toMatchObject([{ side: "after", startLine: 1, endLine: 1 }]);
+});
+
+it("asks for reassessment rather than publishing an ordinary finding against removed content", () => {
+  expect(() => parse([{ ...added, line: "-18" }])).toThrow(
+    expect.objectContaining({
+      correction: expect.stringContaining("what now fails without it"),
+    }),
+  );
+  expect(() => parse([{ ...finding, line: "+91" }])).toThrow(ReviewFormatError);
 });
 
 it.each(["code", "configuration"] as const)(
@@ -48,7 +63,7 @@ it.each(["code", "configuration"] as const)(
   (profile) => {
     const areas = Object.keys(scorecards[profile]);
     const findings = areas.map((area, i) => ({
-      ...finding,
+      ...added,
       area,
       line: `+${i + 1}`,
     }));
@@ -91,9 +106,9 @@ it("rejects context, wrong sides, gaps between hunks, truncated tails and invali
     { area: "clarity" },
     { area: "architecture" },
     { area: "maintainability" },
-    { comment: "   " },
-    { comment: "two\nlines" },
-    { comment: "x".repeat(97) },
+    { removal: "   " },
+    { removal: "two\nlines" },
+    { removal: "x".repeat(97) },
     { side: "both" },
   ])
     expect(() => parse([{ ...finding, ...invalid }])).toThrow(

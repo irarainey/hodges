@@ -74,6 +74,9 @@ function fileReport(value: unknown): value is FileReport {
     (value.context === undefined ||
       value.context === "deleted" ||
       value.context === "whole-file") &&
+    (value.findingCheck === undefined ||
+      value.findingCheck === "local" ||
+      value.findingCheck === "related") &&
     Array.isArray(findings) &&
     withinFileFindingLimit(findings) &&
     findings.every((finding) => isFileFinding(finding, scores))

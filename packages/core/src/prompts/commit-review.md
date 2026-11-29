@@ -4,11 +4,11 @@ When several files change, connect their effects and group repetitive edits.
 
 For a deletion, assess the loss of the file, not its old code. Only describe a surviving dependency or replacement if the supplied changes show it; this is not a repository-wide reference search.
 
-Use the available patches and file assessments together. When coverage.digest is present, you have selected file assessments, not raw patches. Do not infer that omitted, unavailable or unreviewed files are safe. Files counted in coverage.excludedFiles are outside the review scope; do not evaluate their contents or treat their exclusion as a risk. Score the combined effect of this commit rather than averaging file scores.
+Use the available patches and file assessments together. In a digest, changes contains selected assessments rather than raw patches; commitMinimum can still include a diff excerpt. Treat post-change source as context, not as newly added lines. Do not assume omitted or unavailable files are safe. Excluded files are outside scope. Score the combined effect rather than averaging files.
 
-highestFileScore is the highest overall file rating for this commit's own parent-relative changes, on the same 0–4 scale. It is a ceiling on the combined rating, not a target for each area. Preserve serious file findings unless this commit's evidence resolves them. Do not turn an unconfirmed interaction into a more severe failure. If highestFileScore is null, no file supports a rating: leave every area unscored.
+If commitMinimum is supplied, independently test its line finding against the commit, including the other serious findings. Trace the trigger, consumer and any safeguard or replacement. Explain the decisive evidence, not just the file score. A confirmed finding sets a minimum, not a fixed rating: rate higher only if another reviewed change makes the harm more severe. If nothing substantiates that minimum, leave the commit unscored and explain what contradicts it or is missing. Include checkedPaths in the JSON: one to four supplied paths you used, including the minimum finding's file.
 
-Use reviewedTip only when supplied: it is the verified final-state assessment for this exact head commit. Use it to reconcile unresolved risk, not to attribute earlier changes to this commit. The combined rating must not exceed either reviewedTip.score or highestFileScore.
+Otherwise highestFileScore caps the combined rating. If null, leave every area unscored. When present, reviewedTip describes the whole PR at this head. Do not attribute earlier changes to this commit; its rating also caps the commit unless commitMinimum is supplied.
 
-Return only JSON:
+Return only JSON (add checkedPaths only for commitMinimum). To raise a Risky minimum to Dangerous, also cite the other changed file in checkedPaths and supply `"escalation":{"path":"other file","line":"+15"}`. Use a signed changed line from its supplied patch or anchored digest findings. Explain how that change makes the harm more severe; a filename alone is not evidence.
 {"summary":"First paragraph.\n\nSecond paragraph.","scores":{{scores}}}

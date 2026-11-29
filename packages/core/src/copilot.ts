@@ -23,6 +23,7 @@ import {
   chatPrompt,
   connectionPrompt,
   descriptionPrompt,
+  findingCheckInstruction,
   reviewCorrection,
   reviewPrompt,
   rubberduckInstruction,
@@ -42,7 +43,7 @@ import type {
 import type { PullEvidence } from "./pull-synthesis";
 import { recordReviewMetric } from "./review-metrics";
 import { isReviewProse } from "./review-prose";
-import { fileReviewProfile } from "./risk";
+import { fileReviewProfile, scorecardAreas } from "./risk";
 
 const mockDiff = defineTool("get_pr_diff", {
   description: "Return a fixed demonstration diff, not a real repository.",
@@ -144,9 +145,13 @@ export class CopilotService implements AnalysisEngine {
       },
       (content, model) =>
         supportedAggregate(
-          { ...parsePullReport(content, budget, evidence.profile), model },
+          {
+            ...parsePullReport(content, budget, evidence.profile, evidence),
+            model,
+          },
           evidence.highestFileScore,
           evidence.reviewedTip?.score,
+          evidence.commitMinimum,
         ),
     );
   }
@@ -281,12 +286,17 @@ export class CopilotService implements AnalysisEngine {
   ): Promise<FileReport> {
     const budget = reviewBudget("file", length);
     const profile = fileReviewProfile(change.path);
+    const prompt = reviewPrompt("file", budget, profile);
+    const check = change.findingCheck;
     return this.assessEvidence(
       input,
       signal,
       {
         model,
-        ...reviewPrompt("file", budget, profile),
+        ...prompt,
+        ...(check && {
+          instruction: `${prompt.instruction}\n\n${findingCheckInstruction}`,
+        }),
         drafts,
         guidance,
         maxOutputTokens: budget.maxOutputTokens,
@@ -298,12 +308,37 @@ export class CopilotService implements AnalysisEngine {
           partial: change.partial,
           context: reviewContext(change) ?? "diff-only",
           postChangeFile: change.fileContext,
+          ...(check && { draft: check.draft, relatedFiles: check.related }),
         },
       },
-      (content, model) => ({
-        ...parseFileReport(content, budget, change.patch, profile),
-        model,
-      }),
+      (content, model) => {
+        const report = parseFileReport(content, budget, change.patch, profile);
+        if (
+          check &&
+          (report.findings.some(
+            (f) =>
+              !check.draft.findings.some(
+                (d) =>
+                  d.area === f.area &&
+                  d.kind === f.kind &&
+                  d.side === f.side &&
+                  d.startLine === f.startLine &&
+                  d.endLine === f.endLine,
+              ),
+          ) ||
+            scorecardAreas(report.scores).some(
+              ({ key, score }) =>
+                (score === 3 || score === 4) &&
+                !scorecardAreas(check.draft.scores).some(
+                  (a) => a.key === key && a.score !== null && a.score >= score,
+                ),
+            ))
+        )
+          throw new ReviewFormatError(
+            "Validate only the draft's serious findings. Do not add a finding, move its anchor or increase its severity.",
+          );
+        return { ...report, model };
+      },
     );
   }
 

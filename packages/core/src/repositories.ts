@@ -90,8 +90,9 @@ export function reviewRequestTimeout(
   if (!file) return (count === 1 ? 30 : 60) * 60_000;
   // With one available slot the reviewers and reconciliation run serially.
   return count === 1
-    ? assessmentTimeoutMs
+    ? 2 * assessmentTimeoutMs
     : (count + 1) * (maxRubberduckRetries + 1) * panelAssessmentTimeoutMs +
+        assessmentTimeoutMs +
         30_000;
 }
 
@@ -603,6 +604,7 @@ export function repositoryReader(
     else if ([401, 403, 404, 203].includes(response.status))
       throw new RepositoryAccessError(
         "Cannot read this repository. Check its URL and read permission, or reconnect with a read-only token.",
+        response.status,
       );
     if (ifNoneMatch && response.status === 304) return response;
     if (!response.ok)

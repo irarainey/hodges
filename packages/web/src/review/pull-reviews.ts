@@ -52,7 +52,11 @@ export function createPullReviews(
   length?: ReviewLength,
   options?: (number: number) => ReviewOptions,
   progressed?: (number: number, event: ReviewProgress) => void,
-  started?: (number: number, fresh: boolean) => void,
+  started?: (
+    number: number,
+    fresh: boolean,
+    trigger: "manual" | "automatic",
+  ) => void,
   matchesRevision: (number: number, revision?: string) => boolean = () => true,
 ) {
   const states = shallowReactive(new Map<number, PullReviewState>());
@@ -79,7 +83,7 @@ export function createPullReviews(
   async function review(
     number: number,
     request = new AbortController(),
-    forceFresh?: boolean,
+    trigger: "manual" | "automatic" = "manual",
   ) {
     if (jobs.has(number)) return;
     const requestedModel = toValue(model);
@@ -89,10 +93,10 @@ export function createPullReviews(
         : { ...file, report: { ...file.report, previous: true } };
     const previous = states.get(number);
     const fresh =
-      forceFresh ??
-      (!previous?.outdatedHead &&
-        !previous?.error &&
-        (!previous?.partial || !!previous.report));
+      trigger === "manual" &&
+      !previous?.outdatedHead &&
+      !previous?.error &&
+      (!previous?.partial || !!previous.report);
     jobs.set(number, request);
     const files = shallowReactive(new Map<string, ReviewProgress>());
     update(number, {
@@ -106,7 +110,7 @@ export function createPullReviews(
       partial: false,
       fileCount: undefined,
     });
-    started?.(number, fresh);
+    started?.(number, fresh, trigger);
     let completed: PullReviewResult | undefined;
     try {
       const result = await queueSummary(request.signal, () => {

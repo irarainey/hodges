@@ -506,7 +506,7 @@ describe("drafting and review authority", () => {
           area: "safety",
           kind: "loss",
           line: "-1",
-          comment: "Without a backup, readers cannot restore a failed upgrade.",
+          removal: "Without a backup, readers cannot restore a failed upgrade.",
         },
       ],
       scores: { ...scores, safety: 3 },
@@ -534,6 +534,56 @@ describe("drafting and review authority", () => {
         ),
       ).toThrow(ReviewFormatError);
   });
+  it.each(["clarity", "completeness"])(
+    "requires reassessment rather than publishing a serious document %s score",
+    (area) => {
+      const summary =
+        "Renames an option in the guide.\n\nThe example still uses its old name.";
+      const reason = "Readers must look up which option to use.";
+      const scores = { safety: 0, clarity: 0, completeness: 0 };
+      const file = (score: number) =>
+        parseFileReport(
+          JSON.stringify({
+            summary,
+            scores: {
+              ...scores,
+              [area]: score >= 3 ? score : { score, reason },
+            },
+            findings:
+              score >= 3
+                ? [{ area, line: "+1", comment: reason, kind: "guidance" }]
+                : [],
+          }),
+          reviewBudget("file"),
+          "@@ -1 +1 @@\n-Use A.\n+Use B.",
+          "document",
+        );
+      const aggregate = (score: number) =>
+        parsePullReport(
+          JSON.stringify({
+            summary,
+            scores: Object.fromEntries(
+              Object.keys(scores).map((key) => [
+                key,
+                { score: key === area ? score : 0, reason },
+              ]),
+            ),
+          }),
+          reviewBudget("whole PR"),
+          "document",
+        );
+      for (const read of [file, aggregate]) {
+        for (const serious of [3, 4])
+          expect(() => read(serious)).toThrow(
+            expect.objectContaining({
+              correction: expect.stringContaining("at most 2"),
+            }),
+          );
+        expect(read(2).scores).toMatchObject({ [area]: { score: 2 } });
+      }
+    },
+  );
+
   it("reviews configuration against its consumer and anchors serious findings to settings", () => {
     const budget = reviewBudget("file");
     const profile = fileReviewProfile("service.yaml");

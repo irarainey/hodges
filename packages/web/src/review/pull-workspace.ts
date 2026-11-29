@@ -61,6 +61,10 @@ export function usePullWorkspace() {
   let retryLoad: (() => Promise<void>) | undefined;
   let cancelAuto: (() => void) | undefined;
 
+  function closeFileFor(number: number) {
+    if (selected.value?.number === number) selectedFile.value = undefined;
+  }
+
   function commitsFor(number: number, head?: string) {
     let commits = commitsByPull.get(number);
     if (!commits) {
@@ -74,6 +78,7 @@ export function usePullWorkspace() {
         (report) => {
           if (!report.previous) session.reviewModel = report.model;
         },
+        () => closeFileFor(number),
       );
       commitsByPull.set(number, commits);
     }
@@ -126,7 +131,7 @@ export function usePullWorkspace() {
     }
     const request = new AbortController();
     cancelAuto = () => reviews.cancel(number, request);
-    void reviews.review(number, request, false);
+    void reviews.review(number, request, "automatic");
   }
 
   async function load(
@@ -226,6 +231,7 @@ export function usePullWorkspace() {
               autoReviewEnabled(state)
             );
           },
+          () => closeFileFor(number),
         );
         fileReviews.value = files;
         for (const event of reviews.states.get(number)?.files?.values() ?? [])
@@ -338,7 +344,8 @@ export function usePullWorkspace() {
               : undefined,
         }),
         progressed,
-        (number, fresh) => {
+        (number, fresh, trigger) => {
+          if (trigger === "manual") closeFileFor(number);
           commitsByPull.get(number)?.reset();
           if (fresh && selected.value?.number === number)
             fileReviews.value?.reset();

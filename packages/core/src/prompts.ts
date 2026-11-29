@@ -12,6 +12,7 @@ function readPrompt(name: string) {
 const pairProgrammer = readPrompt("pair-programmer");
 const reviewBoundary = readPrompt("review-boundary");
 const review = readPrompt("review");
+export const findingCheckInstruction = readPrompt("finding-check");
 const rubrics = {
   code: readPrompt("risk-rubric"),
   document: readPrompt("document-rubric"),

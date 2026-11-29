@@ -487,6 +487,14 @@ export async function fileLookup(
     ctx,
     revision: source.revision,
     stamp,
+    async relatedEntries() {
+      if (!source.revision) return [];
+      const { items } = await changedFiles(ctx, undefined, 4096, source);
+      const current = { ...ctx, pr: object((await ctx.read("")).data) };
+      if ((await fileSource(current)).revision !== source.revision)
+        throw new StaleFileDiffError();
+      return items;
+    },
     verify: () => (stamp ? verifySource(ctx, stamp, signal) : undefined),
     async locate() {
       const files = await changedFiles(ctx, path, reviewPatchChars, source);
@@ -519,6 +527,7 @@ export async function selectedFile(
     ctx: lookup.ctx,
     entry: await lookup.locate(),
     revision: lookup.revision,
+    relatedEntries: lookup.relatedEntries,
   };
 }
 

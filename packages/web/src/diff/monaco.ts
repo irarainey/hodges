@@ -25,6 +25,7 @@ function annotateSide(
   pane: editor.ICodeEditor,
   side: DiffSide,
   notes: DiffAnnotation[],
+  onNavigate: (id: number) => void,
 ) {
   const localLine = (source: number) => source - side.start + 1;
   const decorations = pane.createDecorationsCollection(
@@ -47,7 +48,7 @@ function annotateSide(
     // Keep the selectable note next to the editor, outside its input handlers.
     const text = document.createElement("div");
     text.style.position = "absolute";
-    render(h(DiffNote, { note }), text);
+    render(h(DiffNote, { note, onNavigate }), text);
     pane.getContainerDomNode().append(text);
     return {
       id: "",
@@ -280,10 +281,13 @@ export function showHunk(
         selection,
         `${hunk.id}:${side}`,
         (event) => {
+          const hitElement = document.elementFromPoint(
+            event.clientX,
+            event.clientY,
+          );
           if (
-            !paneHost.contains(
-              document.elementFromPoint(event.clientX, event.clientY),
-            )
+            !paneHost.contains(hitElement) ||
+            hitElement?.closest(".diff-note")
           )
             return;
           const hit = pane.getTargetAtClientPoint(event.clientX, event.clientY);
@@ -366,12 +370,14 @@ export function showHunk(
     fitContent();
     return {
       dispose,
-      annotate(notes: DiffAnnotation[]) {
+      annotate(notes: DiffAnnotation[], onNavigate: (id: number) => void) {
         clearAnnotations();
         for (const side of ["before", "after"] as const) {
           const onSide = notes.filter((note) => note.side === side);
           if (onSide.length)
-            clearNotes.push(annotateSide(panes[side], hunk[side], onSide));
+            clearNotes.push(
+              annotateSide(panes[side], hunk[side], onSide, onNavigate),
+            );
         }
       },
       reveal(note: DiffAnnotation) {

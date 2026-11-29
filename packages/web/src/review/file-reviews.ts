@@ -94,6 +94,7 @@ export function createFileReviews(
   options?: () => ReviewOptions,
   revision?: string,
   autoReviewChanged?: (path: string) => boolean,
+  onManualRestart?: () => void,
 ) {
   const states = shallowReactive(new Map<string, State>());
   const activity = computed<FileActivity | undefined>(() => {
@@ -165,7 +166,7 @@ export function createFileReviews(
     states.delete(path);
   }
 
-  function review(path: string, displayed?: FileChange) {
+  function review(path: string, displayed?: FileChange, automatic = false) {
     const existing = jobs.get(path);
     if (existing) return existing.done;
     if (
@@ -174,6 +175,11 @@ export function createFileReviews(
       states.get(path)?.kind === "stale"
     )
       return Promise.resolve();
+    if (
+      !automatic &&
+      (completed.has(path) || states.get(path)?.kind === "error")
+    )
+      onManualRestart?.();
     const job = new AbortController();
     const done = run(path, job, displayed).finally(() => {
       if (jobs.get(path)?.controller === job) jobs.delete(path);
@@ -260,7 +266,7 @@ export function createFileReviews(
         return;
       markPrevious(change.path);
       if (change.kind === "patch" && autoReviewChanged?.(change.path))
-        void review(change.path, change);
+        void review(change.path, change, true);
     },
     preload,
     review,

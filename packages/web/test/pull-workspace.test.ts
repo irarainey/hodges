@@ -154,7 +154,10 @@ it("does not reassess a changed file on opening it when new-head reviews are dis
   expect(reviews.completed.get(file.path)?.report.previous).toBe(true);
   expect(summarise).not.toHaveBeenCalled();
   summarise.mockResolvedValueOnce(file.report);
-  await reviews.review(file.path, change);
+  controller.selectedFile.value = file.path;
+  const reviewing = reviews.review(file.path, change);
+  expect(controller.selectedFile.value).toBeUndefined();
+  await reviewing;
   expect(summarise.mock.calls.map((call) => call[3])).toEqual([
     { path: file.path, fingerprint: "new" },
   ]);
@@ -227,9 +230,11 @@ it("refreshes changed metadata without reviewing, but reviews on an explicit reo
   // Enabling auto on the open PR starts a review which the changed head invalidates.
   const stale = deferred<PullReport>();
   summarise.mockReturnValueOnce(stale.promise);
+  controller.selectedFile.value = "a.ts";
   prefs.autoSummarise = true;
   await nextTick();
   expect(summarise).toHaveBeenCalledOnce();
+  expect(controller.selectedFile.value).toBe("a.ts");
   getDetails.mockResolvedValue(data("b"));
   await controller.pullQueue.value?.refresh(pr.number);
   expect(controller.selected.value?.headCommit).toBe("b");
@@ -343,7 +348,9 @@ it("keeps the out-of-date notice when the saved report is unavailable and a manu
   });
   const pending = deferred<PullReviewResult>();
   summarise.mockReturnValueOnce(pending.promise);
+  controller.selectedFile.value = "a.ts";
   const retry = reviews.review(pr.number);
+  expect(controller.selectedFile.value).toBeUndefined();
   controller.cancelReview(pr.number);
   pending.resolve(report);
   await retry;
@@ -511,7 +518,9 @@ it("clears previous file results on a fresh review and ignores stale progress af
   const host = deferred<PullReport>();
   summarise.mockReturnValueOnce(host.promise);
   const reviews = controller.pullReviews.value;
+  controller.selectedFile.value = cached.path;
   const reviewing = reviews?.review(pr.number);
+  expect(controller.selectedFile.value).toBeUndefined();
   const progress = summarise.mock.lastCall?.[7];
   assert.isDefined(progress);
   const row = () => controller.fileReviews.value?.completed.get(cached.path);
@@ -577,7 +586,9 @@ it("keeps commit assessments manual when only automatic commit reviews are disab
   );
   const late = deferred<typeof result>();
   summarise.mockReturnValueOnce(late.promise);
+  controller.selectedFile.value = "a.ts";
   const running = reviews.review();
+  expect(controller.selectedFile.value).toBeUndefined();
   await reviews.review();
   expect(reviews.current.report).toBeUndefined();
   expect(reviews.count).toEqual({ checked: 0, total: 1 });
