@@ -8,6 +8,10 @@ COPY . .
 RUN bun install --frozen-lockfile --filter @workspace/web && bun run --cwd packages/web build
 
 FROM base AS hosted
+# The native Copilot runtime uses the system trust store for model requests.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists
 COPY package.json bun.lock app.config.json ./
 COPY packages/core packages/core
 COPY packages/server packages/server
