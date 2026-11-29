@@ -14,6 +14,7 @@ import {
   PanelLeftOpen,
   Plus,
   RefreshCw,
+  UserRound,
   X,
 } from "@lucide/vue";
 import { useElementSize } from "@vueuse/core";
@@ -313,9 +314,14 @@ function goToPage(index: number) {
               <a :href="repo.url" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">{{ repo.label }}</a>
               <span>/</span> <RepositoryLink :repository="repository" :reference="selected.number" />
             </div>
-            <h2>{{ details?.title ?? selected.title }}</h2>
+            <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <h2 class="min-w-0 wrap-anywhere">{{ details?.title ?? selected.title }}</h2>
+              <span class="inline-flex max-w-full items-center gap-1.5 text-sm text-muted-foreground">
+                <UserRound class="size-4 shrink-0" aria-hidden="true" />
+                <span>Author: <strong class="font-medium text-foreground wrap-anywhere">{{ selected.author }}</strong></span>
+              </span>
+            </div>
             <div class="metadata">
-              <span>Opened by <strong>{{ selected.author }}</strong></span>
               <span class="branches"
                 ><GitBranch aria-hidden="true" /><code>{{
                   selected.source
