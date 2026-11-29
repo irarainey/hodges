@@ -15,7 +15,7 @@ export {
   type FileFinding,
   findingKindLabels,
   isFileFinding,
-  maxFileFindings,
+  withinFileFindingLimit,
 } from "./file-findings";
 
 import type { FileChange, FileSelection, ReviewPatch } from "./file-change";

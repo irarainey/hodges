@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { reviewBudget } from "../src/contracts";
 import { parseFileReport, ReviewFormatError } from "../src/pull-report";
+import { scorecards } from "../src/risk";
 import { fixtureScores } from "./risk-fixture";
 
 const patch =
@@ -41,6 +42,39 @@ it("accepts old-side, new-side and visible partial hunk ranges", () => {
     parse([{ ...added, line: "+1" }], "@@ -0,0 +1,2 @@\n+one\n+two").findings,
   ).toMatchObject([{ side: "after", startLine: 1, endLine: 1 }]);
 });
+
+it.each(["code", "configuration"] as const)(
+  "keeps evidence for all four serious %s areas without dropping or lowering a score",
+  (profile) => {
+    const areas = Object.keys(scorecards[profile]);
+    const findings = areas.map((area, i) => ({
+      ...finding,
+      area,
+      line: `+${i + 1}`,
+    }));
+    const data = {
+      summary: "Changes four operations.\n\nEach can now fail independently.",
+      scores: Object.fromEntries(areas.map((area) => [area, 4])),
+      findings,
+    };
+    const read = (input: typeof data) =>
+      parseFileReport(
+        JSON.stringify(input),
+        reviewBudget("file"),
+        "@@ -0,0 +1,4 @@\n+one\n+two\n+three\n+four",
+        profile,
+      );
+    const report = read(data);
+    expect(report.level).toBe("dangerous");
+    expect(report.findings.map((f) => f.area)).toEqual(areas);
+    expect(() => read({ ...data, findings: findings.slice(1) })).toThrow(
+      ReviewFormatError,
+    );
+    expect(() =>
+      read({ ...data, findings: [...findings, findings[0]] }),
+    ).toThrow(ReviewFormatError);
+  },
+);
 
 it("rejects context, wrong sides, gaps between hunks, truncated tails and invalid or minor findings", () => {
   for (const invalid of [

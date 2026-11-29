@@ -7,8 +7,8 @@ import {
 import { changedDiffLines, findingLines } from "./diff-lines";
 import {
   type FileFinding,
-  maxFileFindings,
   readFinding,
+  withinFileFindingLimit,
 } from "./file-findings";
 import type { PullDetails } from "./pull-details";
 import { isReviewProse } from "./review-prose";
@@ -166,9 +166,9 @@ export function parseFileReport(
 ): FileReport {
   const data = parseData(content);
   const areas = scorecards[profile];
-  if (!Array.isArray(data.findings) || data.findings.length > maxFileFindings) {
+  if (!Array.isArray(data.findings) || !withinFileFindingLimit(data.findings)) {
     throw new ReviewFormatError(
-      `Return findings: [] or at most ${maxFileFindings} distinct serious findings.`,
+      "Return at most three distinct findings, or one per area if four different areas have serious findings.",
     );
   }
   const findings: FileFinding[] = [];

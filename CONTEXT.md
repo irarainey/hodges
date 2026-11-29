@@ -4,8 +4,7 @@ Hodges is a PR understanding tool, not a PR review tool. Explain what changed in
 
 ## Constraints
 
-- `CRITICAL` — Never approve, merge or vote on a PR. Never post autonomously or reply to bot or agent comments. For the planned comment feature, the only permitted PR write is a review comment a person has read, edited and explicitly sent. [Reason](docs/adr/0006-human-sent-comments.md)
-- `CRITICAL` — Use read-only source-control access. In the planned comment flow, request comment access only on the first explicit Send; a grant never authorizes a later send on its own. [Permission boundary](packages/core/src/review-session.ts)
+- `CRITICAL` — Use read-only source-control access. Never request write permission, edit repository files, push commits, draft or post PR comments, reply to threads, approve, merge or vote. **Add Comment** opens the provider website; the user writes and posts there under their own sign-in. [Decision](docs/adr/0007-read-only-comment-handoff.md)
 - `CRITICAL` — Keep one browser-safe UI contract for web and desktop. Preserve completion, failure and cancellation across HTTP and IPC; an interrupted stream is not success. [Reason](docs/adr/0002-one-ui-contract.md)
 - `CRITICAL` — Credentials belong to the host. Do not persist them in the renderer, log them, or return exchanged tokens to it. Desktop persistence requires OS-backed encryption; there is no plaintext fallback. [Reason](docs/adr/0003-host-trust.md)
 - `CRITICAL` — Isolate hosted credentials and work by session. Preserve cookie, origin, input and expiry checks; allow hosted bring-your-own-key requests only to operator-approved endpoints. [Reason](docs/adr/0003-host-trust.md)
@@ -18,4 +17,4 @@ Hodges is a PR understanding tool, not a PR review tool. Explain what changed in
 - `IMPORTANT` — Changing responsibilities or a cross-host operation: [architecture and component map](ARCHITECTURE.md).
 - `IMPORTANT` — Reviewing a design or deciding whether to split or share code: [architecture review checklist](.github/instructions/architecture-review.instructions.md).
 - `IMPORTANT` — Reconsidering a constraint: [decision index](DECISIONS.md). Open only the relevant record.
-- `REFERENCE` — Setup, deployment and checks: [README](README.md). Shared API shapes: [contracts](packages/core/src/contracts.ts). Live [repository queues](packages/core/src/pull-queue.ts) are separate from the [diff and comment contracts](packages/core/src/pull-requests.ts).
+- `REFERENCE` — Setup, deployment and checks: [README](README.md). Shared API shapes: [contracts](packages/core/src/contracts.ts). Live repository reads: [PR queue](packages/core/src/pull-queue.ts).

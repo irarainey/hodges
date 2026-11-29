@@ -136,6 +136,20 @@ describe("review stream payloads", () => {
     ).resolves.toEqual(pull);
     expect(progress).toHaveBeenCalledExactlyOnceWith(fileDone(file));
   });
+  it("accepts four line notes when each supports a different serious area", async () => {
+    const scores = fixtureScores(3);
+    const four = {
+      ...file,
+      scores,
+      findings: Object.keys(scores).map((area, i) => ({
+        ...finding,
+        area,
+        startLine: i + 1,
+        endLine: i + 1,
+      })),
+    };
+    await expect(read(event("done", four), true)).resolves.toEqual(four);
+  });
   it("accepts a settings review inside a mixed PR but not a mixed scorecard as a file review", async () => {
     const ok = { score: 0, reason: "No change to this behaviour." };
     const config = {

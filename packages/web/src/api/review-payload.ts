@@ -5,9 +5,9 @@ import {
   isFileFinding,
   isReviewChatId,
   isReviewNarrative,
-  maxFileFindings,
   type ReviewProgress,
   type ReviewResult,
+  withinFileFindingLimit,
 } from "@workspace/core/contracts";
 import {
   isRiskScores,
@@ -75,7 +75,7 @@ function fileReport(value: unknown): value is FileReport {
       value.context === "deleted" ||
       value.context === "whole-file") &&
     Array.isArray(findings) &&
-    findings.length <= maxFileFindings &&
+    withinFileFindingLimit(findings) &&
     findings.every((finding) => isFileFinding(finding, scores))
   );
 }

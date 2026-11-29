@@ -26,8 +26,18 @@ export interface FileFinding {
   endLine: number;
   comment: string;
 }
-export const maxFileFindings = 3;
 export const maxFindingChars = 96;
+
+// Both wire formats identify the scorecard area before validating the line.
+export function withinFileFindingLimit(findings: readonly unknown[]) {
+  if (findings.length !== 4) return findings.length <= 3;
+  const areas = new Set(
+    findings.flatMap((f) =>
+      f && typeof f === "object" && "area" in f ? [f.area] : [],
+    ),
+  );
+  return areas.size === 4;
+}
 
 function hasFindingShape(
   value: unknown,
