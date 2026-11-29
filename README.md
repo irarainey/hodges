@@ -10,6 +10,18 @@ Hodges is not a PR review bot. It doesn't draft comments or post them on GitHub 
 
 > **Read-only. Hodges cannot change your repository.** It needs only read permissions to explain a PR. It cannot edit files, push commits, post comments, approve a PR or merge it.
 
+## Why the name?
+
+During the Second World War, Britain's Air Raid Precautions (ARP) wardens each looked after a patch of streets. On a blackout patrol, a warden who spotted light escaping around a curtain could point out the exact window and explain why it mattered. The name is an affectionate nod to Warden Hodges in _Dad's Army_; this project has no connection to the programme or its rights holders.
+
+In a review, your patch is the change in front of you. A hundred renamed imports might need a sentence of explanation and no warning. One line that lets a failed save erase someone's draft deserves a closer look. Hodges shows you that line and explains the consequence. If it finds nothing worth flagging, it says so.
+
+## Human-First Engineering
+
+Hodges follows [Human-First Engineering](https://humanfirstengineering.dev/): use AI to get better at reading and reasoning about changes, not to hand that work over. Start with what you expect the PR to do. Use Hodges to follow an unfamiliar path or question an assumption, then check its explanation against the diff. If the change could lose data or expose it to the wrong person, trace that path yourself and verify it with a test. Neither an OK rating nor agreement between models settles the question.
+
+The person responsible for the change still needs to explain why it works. The [framework](https://humanfirstengineering.dev/framework) explains the principles; the [user guide](USERGUIDE.md#read-the-results) shows what they look like when reviewing a PR.
+
 ## Getting started
 
 **[Read the Hodges user guide](USERGUIDE.md)** to connect GitHub Copilot or your own model provider, add a repository and open your first PR. If you're already in the workspace, jump to [reading the results](USERGUIDE.md#read-the-results) or [commenting on selected lines](USERGUIDE.md#comment-on-selected-lines).
@@ -48,18 +60,6 @@ Your model connection (GitHub Copilot or a provider API key) is separate from pe
 | Azure DevOps Services | Use an **Azure DevOps PAT** for the organisation containing the project. Select only **Code: Read** (`vso.code`); your account also needs **Read** on the repository. A GitHub token or an Azure model API key won't work here.                                                                                                                                                                                |
 
 No write, admin or PR approval permission is needed. See [Connect a repository](USERGUIDE.md#connect-a-repository) for how to create, enter and replace a PAT.
-
-## Human-First Engineering
-
-Hodges follows [Human-First Engineering](https://humanfirstengineering.dev/): use AI to get better at reading and reasoning about changes, not to hand that work over. Start with what you expect the PR to do. Use Hodges to follow an unfamiliar path or question an assumption, then check its explanation against the diff. If the change could lose data or expose it to the wrong person, trace that path yourself and verify it with a test. Neither an OK rating nor agreement between models settles the question.
-
-The person responsible for the change still needs to explain why it works. The [framework](https://humanfirstengineering.dev/framework) explains the principles; the [user guide](USERGUIDE.md#read-the-results) shows what they look like when reviewing a PR.
-
-## Why the name?
-
-During the Second World War, Britain's Air Raid Precautions (ARP) wardens each looked after a patch of streets. On a blackout patrol, a warden who spotted light escaping around a curtain could point out the exact window and explain why it mattered. The name is an affectionate nod to Warden Hodges in _Dad's Army_; this project has no connection to the programme or its rights holders.
-
-In a review, your patch is the change in front of you. A hundred renamed imports might need a sentence of explanation and no warning. One line that lets a failed save erase someone's draft deserves a closer look. Hodges shows you that line and explains the consequence. If it finds nothing worth flagging, it says so.
 
 ## Run locally
 

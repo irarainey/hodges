@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0 - 2026-11-29
+## 1.0.0
 
 Initial release of Hodges, a read-only tool for reviewing GitHub and Azure DevOps pull requests.
 
