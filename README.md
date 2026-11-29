@@ -4,8 +4,6 @@
 
 # Hodges
 
-**Current release: [1.0.0](CHANGELOG.md).**
-
 **Hodges helps engineers understand pull requests (PRs), especially large changes written by coding agents.** An agent can change dozens of files before you have finished reading the first one. As more of a codebase is built this way, the bottleneck shifts from writing code to reviewing it: can you explain what will happen when this change reaches a user?
 
 Hodges is not a PR review bot. It doesn't draft comments or post them on GitHub or Azure DevOps. Its explanations stay in your workspace, where you can follow a change across files and check it against the diff. You decide whether anything needs raising and, if it does, write the comment yourself.
