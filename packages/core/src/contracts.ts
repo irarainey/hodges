@@ -200,9 +200,9 @@ export const reviewLengths = ["short", "medium", "long"] as const;
 export type ReviewLength = (typeof reviewLengths)[number];
 export const defaultReviewLength: ReviewLength = "medium";
 const reviewBudgets = {
-  file: { short: [96, 768], medium: [168, 1075], long: [240, 1382] },
-  commit: { short: [156, 922], medium: [240, 1230], long: [360, 1844] },
-  "whole PR": { short: [192, 1152], medium: [300, 1536], long: [456, 2304] },
+  file: { short: [175, 1400], medium: [275, 1750], long: [475, 2800] },
+  commit: { short: [250, 1500], medium: [350, 1800], long: [550, 2800] },
+  "whole PR": { short: [300, 1800], medium: [450, 2300], long: [750, 3800] },
 } as const;
 
 export function reviewBudget(

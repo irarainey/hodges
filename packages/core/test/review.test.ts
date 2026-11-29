@@ -290,9 +290,9 @@ describe("drafting and review authority", () => {
   });
 
   it.each([
-    ["short", 96, 156, 192],
-    ["medium", 168, 240, 300],
-    ["long", 240, 360, 456],
+    ["short", 175, 250, 300],
+    ["medium", 275, 350, 450],
+    ["long", 475, 550, 750],
   ] as const)(
     "requires two paragraphs within the combined %s budget at every scope",
     (length, fileMax, commitMax, prMax) => {
@@ -310,7 +310,7 @@ describe("drafting and review authority", () => {
             ? parseFileReport(JSON.stringify(value), budget, "")
             : parsePullReport(JSON.stringify(value), budget);
         const report = {
-          summary: `${words(max / 2)}\n\n${words(max / 2)}`,
+          summary: `${words(Math.floor(max / 2))}\n\n${words(Math.ceil(max / 2))}`,
           scores: fixtureScores(0),
           ...(scope === "file" && { findings: [] }),
         };

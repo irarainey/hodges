@@ -185,11 +185,11 @@ Press `Ctrl` + `P` for **Preferences**. Under **General**, you can change the th
 
 | Review length    | File review     | Small commit review | Small PR overview |
 | ---------------- | --------------- | ------------------- | ----------------- |
-| Short            | Up to 96 words  | Up to 156 words     | Up to 192 words   |
-| Medium (default) | Up to 168 words | Up to 240 words     | Up to 300 words   |
-| Long             | Up to 240 words | Up to 360 words     | Up to 456 words   |
+| Short            | Up to 175 words | Up to 250 words     | Up to 300 words   |
+| Medium (default) | Up to 275 words | Up to 350 words     | Up to 450 words   |
+| Long             | Up to 475 words | Up to 550 words     | Up to 750 words   |
 
-Choose **Short** for a quick read or **Long** if you want more room for the explanation. The word limits apply to the two summary paragraphs, not the scorecard or line notes. Larger PRs and commits get more room automatically.
+Choose **Short** for a quick read or **Long** for more room to explain how the change works. The limits cover both summary paragraphs together, not the scorecard or line notes. A simple change can still get a short explanation. PR and commit summaries get 50% more room at 8 reviewed files or 150 changed lines reviewed, and double the base limit at 25 files or 600 lines. File summaries keep the limit shown above.
 
 In **General → Review guidance**, tell Hodges what would help you, for example: “Explain what this changes for someone using the old API.” Your guidance (up to 2,000 characters) goes to the model with new review and chat requests, so don't include secrets. It doesn't rewrite saved reviews or change what Hodges is allowed to do.
 
