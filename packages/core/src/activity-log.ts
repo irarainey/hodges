@@ -7,6 +7,7 @@ export type Activity =
   | "application"
   | "openSetup"
   | "openWorkspace"
+  | "openDocumentation"
   | "openProviderPage"
   | "windowControl"
   | "copyDeviceCode"

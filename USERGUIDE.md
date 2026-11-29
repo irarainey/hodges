@@ -4,6 +4,8 @@ When a coding agent changes a dozen files, it can be hard to know where to start
 
 To get started, open the Windows app or start Hodges locally [with Docker](README.md#run-with-docker) or [from source](README.md#run-locally). Choose **Set up Hodges** beneath the logo.
 
+To find this guide again, choose **Help → Documentation**. It opens in your browser without closing your workspace.
+
 [Connect to GitHub Copilot](#connect-to-github-copilot) → [Choose a review model](#choose-a-review-model) → [Connect a repository](#connect-a-repository) → [Open a pull request](#open-a-pull-request) → [Read the results](#read-the-results)
 
 ## Connect to GitHub Copilot

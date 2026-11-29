@@ -5,6 +5,7 @@ import {
   displayName,
   githubDeviceUrl,
   type RepositoryReply,
+  userGuideUrl,
   validateCredentials,
 } from "@workspace/core/contracts";
 import { CopilotService } from "@workspace/core/copilot";
@@ -308,11 +309,14 @@ async function openWindow() {
   if (process.platform !== "darwin") view.removeMenu();
   view.webContents.setWindowOpenHandler(({ url }) => {
     if (
+      url === userGuideUrl ||
       url === githubDeviceUrl ||
       url === githubInstallationUrl() ||
       isRepositoryPageUrl(url)
     ) {
-      const finish = log("openProviderPage");
+      const finish = log(
+        url === userGuideUrl ? "openDocumentation" : "openProviderPage",
+      );
       void shell.openExternal(url).then(
         () => finish("completed"),
         () => finish("failed"),
