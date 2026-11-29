@@ -1,9 +1,11 @@
 import { join } from "node:path";
+import { activityLog, type FinishActivity } from "@workspace/core/activity-log";
 import {
   appName,
   displayName,
   githubDeviceUrl,
   type RepositoryReply,
+  userGuideUrl,
   validateCredentials,
 } from "@workspace/core/contracts";
 import { CopilotService } from "@workspace/core/copilot";
@@ -33,6 +35,7 @@ import {
   session,
   shell,
 } from "electron";
+import { desktopLog, type InvokeChannel, loggedInvoke } from "./activity";
 import { webAssets } from "./assets";
 import { channels } from "./channels";
 import {
@@ -50,6 +53,7 @@ protocol.registerSchemesAsPrivileged([
 ]);
 const page = `app://${appName}/index.html`;
 let window: BrowserWindow | null = null;
+let log = activityLog("desktop");
 const requests: DesktopRequests = { activeReviews: new Map() };
 
 function abortModelRequests() {
@@ -79,15 +83,19 @@ function installApi() {
   );
   app.once("will-quit", () => database.close());
   const service = new CopilotService({
+    activity: log,
     stateDirectory: join(app.getPath("userData"), "runtime"),
   });
   type Handler = (event: IpcMainInvokeEvent, arg: unknown) => Promise<unknown>;
-  function handle(channel: string, errorMessage: string, fn: Handler) {
+  function handle(channel: InvokeChannel, errorMessage: string, fn: Handler) {
     ipcMain.handle(channel, async (event, arg: unknown) => {
-      if (!trusted(event)) throw new Error("Access denied");
+      const allowed = trusted(event);
       try {
-        return await fn(event, arg);
+        return await loggedInvoke(log, channel, allowed, arg, () =>
+          fn(event, arg),
+        );
       } catch (error) {
+        if (!allowed) throw new Error("Access denied");
         if (error instanceof GitHubLoginError) throw new Error(error.message);
         // Never send filesystem paths, SDK errors, or provider responses over IPC.
         throw new Error(errorMessage);
@@ -247,6 +255,7 @@ function installApi() {
   ipcMain.on(channels.cancel, (event, id: unknown) => {
     if (!trusted(event)) return;
     if (typeof id !== "string") return;
+    log("cancelRequest")("completed");
     requests.activeReviews.get(id)?.abort();
     if (requests.connectionTest?.id === id)
       requests.connectionTest.controller.abort();
@@ -300,13 +309,19 @@ async function openWindow() {
   if (process.platform !== "darwin") view.removeMenu();
   view.webContents.setWindowOpenHandler(({ url }) => {
     if (
+      url === userGuideUrl ||
       url === githubDeviceUrl ||
       url === githubInstallationUrl() ||
       isRepositoryPageUrl(url)
-    )
-      void shell.openExternal(url).catch(() => {
-        console.error("Could not open the provider page");
-      });
+    ) {
+      const finish = log(
+        url === userGuideUrl ? "openDocumentation" : "openProviderPage",
+      );
+      void shell.openExternal(url).then(
+        () => finish("completed"),
+        () => finish("failed"),
+      );
+    } else log("openProviderPage")("denied");
     return { action: "deny" };
   });
   view.webContents.on("will-navigate", (event) => event.preventDefault());
@@ -325,6 +340,7 @@ async function openWindow() {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  let finishStartup: FinishActivity | undefined;
   app.on("second-instance", () => {
     if (window?.isMinimized()) window.restore();
     window?.focus();
@@ -332,6 +348,8 @@ if (!app.requestSingleInstanceLock()) {
   app
     .whenReady()
     .then(async () => {
+      log = desktopLog(join(app.getPath("userData"), "logs"));
+      finishStartup = log("application");
       session.defaultSession.setPermissionCheckHandler(() => false);
       session.defaultSession.setPermissionRequestHandler(
         (_wc, _permission, cb) => cb(false),
@@ -345,11 +363,13 @@ if (!app.requestSingleInstanceLock()) {
       );
       installApi();
       await openWindow();
+      finishStartup("completed");
       app.on("activate", () => {
         if (!window) void openWindow();
       });
     })
     .catch(() => {
+      (finishStartup ?? log("application"))("failed");
       console.error("Unable to start the desktop application");
       app.exit(1);
     });

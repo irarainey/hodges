@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./activity-log": "./src/activity-log.ts",
     "./contracts": "./src/contracts.ts",
     "./risk": "./src/risk.ts",
     "./github-login": "./src/github-login.ts",

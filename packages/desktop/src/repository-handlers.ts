@@ -35,6 +35,7 @@ import {
 } from "@workspace/core/review-selection";
 import { type CacheScope, SqliteStore } from "@workspace/core/sqlite-store";
 import { workspacePreferences } from "@workspace/core/workspace-preferences";
+import type { InvokeChannel } from "./activity";
 import { channels } from "./channels";
 import type { Vault } from "./vault";
 
@@ -47,7 +48,7 @@ export interface DesktopRequests {
 }
 
 export type RegisterRepositoryHandler = (
-  channel: string,
+  channel: InvokeChannel,
   errorMessage: string,
   fn: (
     input: unknown,

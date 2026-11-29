@@ -1,5 +1,6 @@
 {
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "packageManager": "bun@1.4.5",
   "workspaces": [
@@ -12,8 +13,6 @@
     "desktop": "bun run --cwd packages/web build && bun run --cwd packages/desktop start",
     "dist:win": "bun run --cwd packages/web build && bun run --cwd packages/desktop dist:win",
     "dist:zip": "bun run dist:win zip",
-    "dist:store": "bun run dist:win store",
-    "dist:release": "bun run dist:win all",
     "typecheck": "tsc --noEmit && bun run --cwd packages/web typecheck",
     "test": "vitest run",
     "lint": "biome check .",

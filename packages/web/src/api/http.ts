@@ -32,7 +32,7 @@ import {
   readReviewStream,
 } from "./stream";
 
-class HttpError extends Error {
+export class HttpError extends Error {
   constructor(
     readonly status: number,
     message: string,

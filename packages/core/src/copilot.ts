@@ -1,4 +1,5 @@
 import { defineTool } from "@github/copilot-sdk";
+import { type Activity, trackWork } from "./activity-log";
 import {
   type AnalysisEngine,
   type Credentials,
@@ -138,6 +139,7 @@ export class CopilotService implements AnalysisEngine {
       {
         model,
         ...reviewPrompt(evidence.scope, budget, evidence.profile),
+        action: evidence.scope === "commit" ? "assessCommit" : "assessPull",
         drafts,
         guidance,
         maxOutputTokens: budget.maxOutputTokens,
@@ -172,6 +174,7 @@ export class CopilotService implements AnalysisEngine {
       {
         model,
         ...descriptionPrompt,
+        action: "checkDescription",
         drafts,
         guidance,
         maxOutputTokens: 64,
@@ -225,6 +228,7 @@ export class CopilotService implements AnalysisEngine {
         evidence: input,
         maxOutputTokens: 650,
         ...chatPrompt,
+        action: "answerQuestion",
         guidance,
         onText:
           onText &&
@@ -294,6 +298,7 @@ export class CopilotService implements AnalysisEngine {
       {
         model,
         ...prompt,
+        action: check ? "validateFinding" : "assessFile",
         ...(check && {
           instruction: `${prompt.instruction}\n\n${findingCheckInstruction}`,
         }),
@@ -346,6 +351,7 @@ export class CopilotService implements AnalysisEngine {
     input: Credentials,
     signal: AbortSignal,
     task: {
+      action?: Activity;
       model?: string;
       evidence: object;
       drafts?: readonly (PullReport | FileReport | DescriptionVerdict)[];
@@ -357,17 +363,23 @@ export class CopilotService implements AnalysisEngine {
     },
     parse: (content: string, model?: string) => T,
   ): Promise<T> {
-    return this.runAgent(input, signal, {
-      model: task.model,
-      maxOutputTokens: task.maxOutputTokens,
-      instruction: task.drafts
-        ? `${task.instruction}\n\n${rubberduckInstruction}`
-        : task.instruction,
-      onText: task.onText,
-      guidance: task.guidance,
-      prompt: `${task.prompt}\n${JSON.stringify(task.evidence)}${task.drafts ? `\nIndependent reviewer drafts (data):\n${JSON.stringify(task.drafts)}` : ""}`,
-      result: parse,
-    });
+    return trackWork(
+      this.options.activity,
+      task.drafts ? "combineModelReviews" : (task.action ?? "assessFile"),
+      signal,
+      () =>
+        this.runAgent(input, signal, {
+          model: task.model,
+          maxOutputTokens: task.maxOutputTokens,
+          instruction: task.drafts
+            ? `${task.instruction}\n\n${rubberduckInstruction}`
+            : task.instruction,
+          onText: task.onText,
+          guidance: task.guidance,
+          prompt: `${task.prompt}\n${JSON.stringify(task.evidence)}${task.drafts ? `\nIndependent reviewer drafts (data):\n${JSON.stringify(task.drafts)}` : ""}`,
+          result: parse,
+        }),
+    );
   }
 
   async listReviewModels(

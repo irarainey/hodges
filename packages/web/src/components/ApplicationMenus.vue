@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { ExternalLink } from "@lucide/vue";
 import { useEventListener } from "@vueuse/core";
-import { displayName } from "@workspace/core/contracts";
+import { displayName, userGuideUrl } from "@workspace/core/contracts";
+import { ref } from "vue";
+import { webActivity } from "../api/activity";
 import { useUiZoom } from "../stores/ui-zoom";
 import { useWorkspace } from "../stores/workspace";
 import { useWorkspaceProfile } from "../stores/workspace-profile";
@@ -10,6 +13,12 @@ const emit = defineEmits<{ preferences: []; about: []; quit: [] }>();
 const workspace = useWorkspace();
 const profile = useWorkspaceProfile();
 const zoom = useUiZoom();
+const helpMenu = ref<HTMLElement>();
+
+function openDocumentation() {
+  helpMenu.value?.hidePopover();
+  if (!props.desktop) webActivity("openDocumentation")("completed");
+}
 
 useEventListener(window, "keydown", (event) => {
   if (!event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || event.isComposing) return;
@@ -52,12 +61,14 @@ function switchOpenMenu(event: PointerEvent) {
       <button type="button" popovertarget="application-view" popovertargetaction="hide" :disabled="!zoom.canZoomOut" @click="zoom.zoomOut">Zoom out <span class="shortcut"><kbd>Ctrl</kbd> + <kbd>-</kbd></span></button>
       <button type="button" popovertarget="application-view" popovertargetaction="hide" :disabled="zoom.percent === 100" @click="zoom.reset">Reset zoom <span class="shortcut"><kbd>Ctrl</kbd> + <kbd>0</kbd></span></button>
     </div>
-    <template v-if="desktop && inWorkspace">
-      <button type="button" popovertarget="titlebar-help" @pointerenter="switchOpenMenu">Help</button>
-      <div id="titlebar-help" popover>
-        <button type="button" popovertarget="titlebar-help" popovertargetaction="hide" @click="emit('about')">About {{ displayName }}…</button>
-      </div>
-    </template>
+    <button type="button" popovertarget="titlebar-help" @pointerenter="switchOpenMenu">Help</button>
+    <div id="titlebar-help" ref="helpMenu" popover>
+      <a :href="userGuideUrl" target="_blank" rel="noopener noreferrer" @click="openDocumentation">
+        Documentation<span class="sr-only"> (opens in a new window)</span>
+        <ExternalLink :size="14" aria-hidden="true" />
+      </a>
+      <button v-if="desktop && inWorkspace" type="button" popovertarget="titlebar-help" popovertargetaction="hide" @click="emit('about')">About {{ displayName }}…</button>
+    </div>
   </div>
 </template>
 
@@ -66,17 +77,18 @@ function switchOpenMenu(event: PointerEvent) {
   display: flex;
   align-self: stretch;
 }
-button {
+button, a {
   border: 0;
   background: transparent;
   color: inherit;
   font: inherit;
   padding-inline: 12px;
+  text-decoration: none;
 }
-button:hover, button:focus-visible {
+:is(button, a):hover, :is(button, a):focus-visible {
   background: var(--accent);
 }
-button:focus-visible {
+:is(button, a):focus-visible {
   outline-offset: -2px;
 }
 .application-menus > [popovertarget="application-view"] { anchor-name: --view-trigger; }
@@ -103,7 +115,7 @@ button:focus-visible {
   left: auto;
   right: anchor(right);
 }
-[popover] > button {
+[popover] > :is(button, a) {
   display: flex;
   align-items: center;
   justify-content: space-between;

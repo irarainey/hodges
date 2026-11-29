@@ -14,7 +14,40 @@ Hodges is not a PR review bot. It doesn't draft comments or post them on GitHub 
 
 **[Read the Hodges user guide](USERGUIDE.md)** to connect GitHub Copilot or your own model provider, add a repository and open your first PR. If you're already in the workspace, jump to [reading the results](USERGUIDE.md#read-the-results) or [commenting on selected lines](USERGUIDE.md#comment-on-selected-lines).
 
-To run the website or desktop app from source, see [Run locally](#run-locally).
+Run Hodges [with Docker](#run-with-docker), [from source](#run-locally), or as a [Windows desktop app](docs/windows-packaging.md).
+
+## Run with Docker
+
+Use Docker with Linux containers. Choose **one** of these options:
+
+**Pull the public image from GitHub Container Registry (GHCR).** After the first image release, you can run Hodges without a checkout, Bun, a GitHub login or a PAT:
+
+```sh
+docker pull ghcr.io/irarainey/hodges:latest
+docker run -d --rm --name hodges -p 127.0.0.1:3000:3000 -v hodges-data:/var/lib/hodges ghcr.io/irarainey/hodges:latest
+```
+
+Use `latest` for the latest release. To pin a particular release, replace `latest` in **both** commands with its exact release tag (for example, `1.2.3`).
+
+**Build from source.** You can use this option before the first image release or to run your own changes. From the directory containing the `Dockerfile`:
+
+```sh
+docker build -t hodges:local .
+docker run -d --rm --name hodges -p 127.0.0.1:3000:3000 -v hodges-data:/var/lib/hodges hodges:local
+```
+
+Open **[http://localhost:3000](http://localhost:3000)**. `docker logs -f hodges` shows startup and activity; look for `Hodges is listening on port 3000.` The port mapping limits access to your machine. Run `docker stop hodges` to stop and remove the container. Both commands reuse the `hodges-data` volume, so recreating the container doesn't discard settings or end an unexpired session. [Local data and logs](docs/local-data.md) explains what the volume contains and how to configure model endpoints.
+
+## Repository permissions
+
+Your model connection (GitHub Copilot or a provider API key) is separate from permission to read a repository. The account granting access must already be able to read it.
+
+| Repository            | What Hodges needs                                                                                                                                                                                                                                                                                                                                                                                              |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GitHub                | Reuse GitHub sign-in if the Hodges GitHub App is installed for the repository, or use a **fine-grained personal access token (PAT)** restricted to the repository. Grant **Pull requests: Read-only** for PRs and diffs. For private repositories, add **Contents: Read-only** for head-commit reviews, whole-file context and full branch comparisons. GitHub includes **Metadata: Read-only** automatically. |
+| Azure DevOps Services | Use an **Azure DevOps PAT** for the organisation containing the project. Select only **Code: Read** (`vso.code`); your account also needs **Read** on the repository. A GitHub token or an Azure model API key won't work here.                                                                                                                                                                                |
+
+No write, admin or PR approval permission is needed. See [Connect a repository](USERGUIDE.md#connect-a-repository) for how to create, enter and replace a PAT.
 
 ## Human-First Engineering
 
@@ -39,11 +72,10 @@ Install Bun 1.4.5 and Node 24 LTS. From the repository root, run `bun install --
 
 In VS Code, open the repository root and install dependencies as above. In **Run and Debug**, choose **Desktop** or **Website** and press **F5**. Desktop launches Electron with the main-process debugger. Website starts both dev servers and opens Edge when Vite is ready. Stop the website's terminal launch with **Shift+F5** to stop its servers and browser session.
 
-### Deployment and packaging
+### Packaging and GitHub sign-in
 
-- [Hosted deployment](docs/hosted-deployment.md): run with or without Docker, configure HTTPS and streaming, and allow provider endpoints.
-- [Windows packaging](docs/windows-packaging.md): build a signed local APPX, portable ZIP or unsigned Microsoft Store submission.
-- [GitHub App registration](docs/github-app.md): configure GitHub sign-in for a build or self-hosted instance.
+- [Windows packaging](docs/windows-packaging.md): build a signed local APPX or portable ZIP.
+- [GitHub App registration](docs/github-app.md): configure your own build to use a different GitHub App. This isn't required to sign in.
 
 ## Development
 
@@ -65,7 +97,7 @@ bun run build
 
 The [pair-programmer guidance](packages/core/src/prompts/pair-programmer.md) applies to file reviews, PR and commit overviews, and [review chat](packages/core/src/prompts/review-chat.md).
 
-Start with the [PR prompt](packages/core/src/prompts/pull-request.md) or [file prompt](packages/core/src/prompts/file-review.md). Both use the [shared instructions](packages/core/src/prompts/review.md) and the relevant rubric: [code](packages/core/src/prompts/risk-rubric.md), [document](packages/core/src/prompts/document-rubric.md), [configuration](packages/core/src/prompts/configuration-rubric.md) or [mixed changes](packages/core/src/prompts/mixed-rubric.md). The [scoring rule](packages/core/src/risk.ts), not the model, applies the weights and converts area scores to a rating. Reviews receive host-supplied evidence with the first request and have no tools. Only the [connection test](packages/core/src/prompts/connection-test.md) calls `get_pr_diff`, on a fixed sample. Restart the hosted server or rebuild the desktop app after editing prompts.
+Start with the [PR prompt](packages/core/src/prompts/pull-request.md) or [file prompt](packages/core/src/prompts/file-review.md). Both use the [shared instructions](packages/core/src/prompts/review.md) and the relevant rubric: [code](packages/core/src/prompts/risk-rubric.md), [document](packages/core/src/prompts/document-rubric.md), [configuration](packages/core/src/prompts/configuration-rubric.md) or [mixed changes](packages/core/src/prompts/mixed-rubric.md). The [scoring rule](packages/core/src/risk.ts), not the model, applies the weights and converts area scores to a rating. Reviews receive host-supplied evidence with the first request and have no tools. Only the [connection test](packages/core/src/prompts/connection-test.md) calls `get_pr_diff`, on a fixed sample. Restart the local server or rebuild the Docker image or desktop app after editing prompts.
 
 ### Copilot runtime
 
@@ -76,6 +108,14 @@ Bun hosts the SDK on the web server and in Docker; Electron uses its built-in No
 Set `HODGES_REVIEW_METRICS=1` on the host to log source reads, cache hits, file and final assessments, time to the first file report and total review time. SDK metrics distinguish startup and shutdown, session creation, prompt sends, format retries, agent turns and model dispatches. They do not count provider HTTP requests. Times for overlapping SDK calls are summed. Metrics omit repository names, paths, prompts, credentials and responses.
 
 Run `bun run bench:batch` to compare individual file calls with small batches using the real SDK and a loopback provider. It checks which response belongs to which file, malformed responses and call counts, not live-model quality. Production reviews files individually.
+
+## Licence
+
+Hodges is open source under the [GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`). Copyright © 2026 Hodges contributors.
+
+You can use, modify and share Hodges, including commercially. You can also charge for hosting it. If you modify Hodges and let people use your version over a network, you must prominently offer those users the corresponding source code for that version, free of charge, under the AGPL. If you distribute a build, you must also make its corresponding source available as the licence requires.
+
+Using Hodges to review a repository doesn't change that repository's licence. Third-party components and assets keep their own licences.
 
 ## Credits
 

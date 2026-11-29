@@ -1,99 +1,139 @@
 # Hodges user guide
 
-Use Hodges when you need to understand a GitHub or Azure DevOps pull request (PR), especially when a coding agent has changed many files you didn't write. Start with the behaviour you care about, follow it across the changed files, and check the explanation against the diff. The review decision stays with you.
+When a coding agent changes a dozen files, it can be hard to know where to start reading. Hodges helps you follow a change through a GitHub or Azure DevOps pull request (PR). It explains the code and points you to the diff so you can check the explanation yourself. It doesn't approve PRs or write comments for you.
 
-To get started, open the Hodges website or Windows app and choose **Set up Hodges** beneath the logo. If you need to start Hodges from source, see [Run locally](README.md#run-locally).
+To get started, open the Windows app or start Hodges locally [with Docker](README.md#run-with-docker) or [from source](README.md#run-locally). Choose **Set up Hodges** beneath the logo.
+
+To find this guide again, choose **Help → Documentation**. It opens in your browser without closing your workspace.
 
 [Connect to GitHub Copilot](#connect-to-github-copilot) → [Choose a review model](#choose-a-review-model) → [Connect a repository](#connect-a-repository) → [Open a pull request](#open-a-pull-request) → [Read the results](#read-the-results)
 
 ## Connect to GitHub Copilot
 
-In **Setup → Account connection**, choose **Sign in with GitHub**, then **Sign in**. Open the GitHub verification page shown by Hodges, enter the one-time code there and approve the connection. You don't need an API key or your own GitHub App. This signs you in to use your [Copilot allowance](https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/billing); you choose which repositories Hodges can read in a later step.
+Setup makes two separate connections: one to the model that explains the code, and one to the repository that holds it. Start with the model.
 
-**Use your own model provider instead:** Choose **Use an API key**, select OpenAI, Anthropic or Azure, and enter the base URL, default model or deployment ID, and API key. Select **Connect provider**. Calls may incur provider charges. On a hosted Hodges website, the administrator must [allow your Azure base URL](docs/hosted-deployment.md#sessions-and-provider-endpoints) before you can connect. A model provider key is not a repository token.
+**With GitHub Copilot:** In **Setup → Account connection**, choose **Sign in with GitHub**, then **Sign in**. Open the GitHub verification page that Hodges shows you. Enter the one-time code **on GitHub** and approve the connection. Reviews use your [Copilot allowance](https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/billing). You don't need an API key or your own GitHub App.
 
-To check either connection, use **Preferences → Account → Test connection**. It sends a sample diff, not your PR, using the connection's default model. This also uses your Copilot allowance or provider account.
+**With your own provider:** Choose **Use an API key** instead. Select OpenAI, Anthropic or Azure. Enter the provider's base URL, default model or deployment ID, and API key. Select **Connect provider**. The provider may charge for calls. For Azure in the browser version, [allow your Azure base URL](docs/local-data.md#model-provider-endpoints) first.
+
+To check that the model can reply, use **Preferences → Account → Test connection**. This sends a sample diff to the default model, so you can test the connection without sharing any of your PR. It still uses your model account.
 
 ## Choose a review model
 
-In **Setup → Review model**, keep the connection's default or choose a primary model. With GitHub, choose from your account's Copilot models. With an API key, enter a model or deployment ID from that connection. Select **Continue to repositories**.
+One model is enough to get started. Pick one your team allows you to share code with: the model reads the changes to explain them.
 
-Choose a model your team permits for the repository's contents. A single model is enough for a routine explanation. Use more than one when a second interpretation would help you investigate a trade-off, not to collect votes on whether to merge.
+In **Setup → Review model**, keep the default or choose a primary model. GitHub lists the Copilot models available to you. With an API key, enter your model or deployment ID. Select **Continue to repositories**. You can change your choice later under **Preferences → Models**.
 
-**Rubberduck** is optional. Add up to two other models to have them independently assess the same evidence for file reviews, PR overviews, head commits and description checks. The primary model combines their results, or the first successful reviewer does if the primary is unavailable. Temporary failures get up to three retries; successful reviewers don't repeat their work. If only one succeeds or the results can't be combined, Hodges uses the first validated review in preference order. Review details show when fewer models contributed. Follow-up questions go to the model recorded on the report, not the whole panel. You can change this later in **Preferences → Models**.
+**Want a second opinion?** Choose a specific primary model, then select **Add model** under **Rubberduck**. You can add up to two. Each reads the same changes independently; the primary model normally brings their explanations together. That takes longer and uses more tokens, but it can help you spot a different interpretation. Agreement isn't proof. Check the review details to see which models contributed. Follow-up questions go to the model named on the report, not to all of them.
 
 ## Connect a repository
 
-Enter the repository's HTTPS URL in **Setup → Repositories**. Hodges detects the service. **Grant read access only:** no feature requires a repository token with write access.
+In **Setup → Repositories**, paste the repository's HTTPS URL. Hodges recognises GitHub or Azure DevOps and shows the right sign-in options. It only needs to **read** the repository. If you use a personal access token (PAT), think of it as a password with limits: it lets Hodges act on your behalf, but only within the permissions you and the token both have.
 
-| Source                | Repository URL                                               | Access to grant                                                                                                                                                                                                                                                                                                                                  |
-| --------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| GitHub                | `https://github.com/owner/repository`                        | Use your GitHub sign-in if both your account and the Hodges GitHub App can read this repository. Otherwise use a fine-grained token restricted to it. **Pull requests: Read-only** is enough for PR diffs. For private repositories, also grant **Contents: Read-only** for head-commit reviews, full branch comparisons and whole-file context. |
-| Azure DevOps Services | `https://dev.azure.com/organisation/project/_git/repository` | Enter a personal access token with **Code: Read** separately from the URL. The HTTPS clone URL with `organisation@dev.azure.com` also works.                                                                                                                                                                                                     |
+### GitHub: reuse your sign-in or use a fine-grained PAT
 
-Select **Connect repository** to check access and save the address. Add another repository or select **Open workspace**. If you're still connected and have a saved repository, Hodges opens the workspace on your next launch.
+Use a URL like `https://github.com/OWNER/REPOSITORY`. If you signed in with GitHub and both you and the Hodges GitHub App can read this repository, just select **Connect repository**. No PAT is needed. To give the app access to this repository, select **Manage repository access on GitHub**. An organisation owner may need to approve it.
+
+Use the same read permissions whether you use the app or a fine-grained PAT:
+
+| GitHub permission            | Why Hodges needs it                                                                                                                               |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Pull requests: Read-only** | To list PRs and show which lines changed.                                                                                                         |
+| **Contents: Read-only**      | On private repositories, to read the rest of a file, compare branches and review the latest commit. Without it, you can still review the PR diff. |
+| **Metadata: Read-only**      | GitHub includes this automatically. You don't need Issues, Actions or any write permission.                                                       |
+
+If you're using a model provider API key, or want repository access separate from your GitHub sign-in:
+
+1. In GitHub, open **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**. Name the token, give it a short expiry and set **Resource owner** to the person or organisation that owns the repository.
+2. Choose **Only select repositories** and select just the repository you need. Under **Repository permissions**, use the read permissions above. Generate the token. If your organisation requires approval, wait for it before connecting a private repository.
+3. In Hodges, choose **Use a separate repository token** if shown. Paste the PAT into the GitHub token field and select **Connect repository**. It doesn't go in the URL or in the model API-key field.
+
+### Azure DevOps Services: use an organisation-scoped PAT
+
+Use `https://dev.azure.com/ORGANISATION/PROJECT/_git/REPOSITORY` or the HTTPS clone URL with `organisation@dev.azure.com`. Even if you use GitHub Copilot for the model, you'll need an **Azure DevOps PAT** to read an Azure repository.
+
+1. Open the repository in Azure Repos first. If you can't read it there, a token won't fix that. Ask your project administrator to check your [repository Read permission](https://learn.microsoft.com/en-us/azure/devops/repos/git/set-git-repository-permissions?view=azure-devops). You don't need to be a Contributor.
+2. Open **User settings → Personal access tokens → New Token**. Name the token, choose the organisation that owns the repository and set a short expiry.
+3. Under **Scopes**, choose **Custom defined** and select only **Code → Read** (`vso.code`). That covers PRs, diffs, commits and files. Unlike a GitHub fine-grained PAT, this token is scoped to an organisation, not a single repository. Your account's permissions still apply. Leave **Full access**, write, pipeline and work-item permissions off.
+4. Select **Create**. Copy the token into the **Azure DevOps personal access token (Code: Read)** field in Hodges and select **Connect repository**. If that fails, check the organisation, expiry and Code scope. If your organisation blocks PATs, ask the administrator about the policy rather than adding permissions.
+
+Once connected, add another repository or select **Open workspace**.
 
 ### If GitHub sign-in works but repository access fails
 
-Signing in to Copilot does not install Hodges on a repository. GitHub may return **404** for a private repository rather than disclose that it exists.
+GitHub sometimes says **404 (not found)** when it means “this account or app can't see that private repository.” Copilot sign-in alone doesn't install the app on a repository.
 
-1. In Setup, enter the URL and select **Manage repository access on GitHub**. Choose the owner and repository, then install the app or update its repository selection. An organisation owner may need to approve the installation or a permission update.
-2. Make sure your signed-in account can also read the repository. If your organisation uses SAML SSO, [start an SSO session before reauthorising the app](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-with-a-github-app-on-behalf-of-a-user).
-3. Return to Hodges and retry **Connect repository**. If installation isn't possible, choose **Use a separate repository token** and enter a fine-grained token with the read permissions above. This does not change your Copilot sign-in.
+Open the repository on GitHub with the same account. If it opens, check that the app installation includes it and the owner has approved the requested permissions. If your organisation uses SAML single sign-on, [start an SSO session before authorising the app again](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-with-a-github-app-on-behalf-of-a-user). Then retry **Connect repository**. You can also use a fine-grained PAT without changing your Copilot sign-in.
+
+### Look after your token
+
+Never put a PAT in a URL, log, issue or question to the model. To replace a token that's about to expire, create a new one, reconnect the same repository URL in Hodges and revoke the old token at the provider. **If a token leaks, revoke it immediately.** Removing the repository from Hodges doesn't invalidate the token elsewhere. See the [GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) or [Azure DevOps](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate?view=azure-devops) token settings guide.
 
 ## Open a pull request
 
-**Before opening your first PR:** Automatic reviews are on by default. To browse without sending code to your model provider, turn off **Preferences → General → Automatically review PRs and files** first. A review sends paths, file changes (including documents), and the PR title and description. File reviews can include unchanged text from the same file and related source excerpts to check a serious finding. The overview can include text from reviewed files. A head-commit review also sends that commit's message and changes. Manual reviews use the same evidence rules.
+**Want to read the diff before sharing code with a model?** Turn off **Preferences → General → Automatically review PRs and files** before opening the PR. Automatic reviews are on by default.
 
-If that material contains credentials or sensitive customer data, leave model reviews off and inspect the diff yourself. Don't paste those details into a follow-up question either.
+A review sends the PR title, description, file paths and changes (including documents) to your model provider. A file review can also send unchanged lines and excerpts from related files to check a serious concern. The overview can include text from reviewed files. Reviewing the latest commit sends its message and changes too. This is the same whether you start the review or Hodges starts it for you. If the material contains credentials or sensitive customer data, leave reviews off, read the diff yourself and keep those details out of chat.
 
-Choose a repository in the workspace. Its queue lists open PRs in the order GitHub or Azure DevOps returns them, not by risk or assigned reviewer. Each card shows the merge target, commits ahead (**↑**) and behind (**↓**), and the last completed rating if available. A dash means the count is unknown, not zero; hover over the card for details. With only pull request access on a private GitHub repository, Hodges shows the counts it can verify from the PR's commits.
+Choose a repository in the workspace. Its queue shows open PRs in the order GitHub or Azure DevOps returns them, not the order you should review them. Each card shows the target branch, commits ahead (**↑**) and behind (**↓**), and the last completed rating. A dash means “unknown”, not zero. Hover over the card for details.
 
-Open a PR to see its details. If automatic reviews are off, select **Review PR** in **Overview** or on the queue card when you're ready. Both show **Review again** after a completed review and **Retry review** after a failure. These actions ask Hodges for an explanation; they do not submit a review to GitHub or Azure DevOps.
+Open a PR. If automatic reviews are off, select **Review PR** in **Overview** or on the queue card when you want an explanation. This doesn't submit a review to GitHub or Azure DevOps.
 
-**Refreshing is not reviewing.** The queue does not poll. Use **Refresh PR** beside one PR or **Refresh all pull requests** beside the repository picker. Refresh updates counts and details, reports new or changed PRs and removes closed ones without starting a model review. Hover over a card to see what changed on refresh. The refresh notice closes after five seconds or when you select **X**; errors stay visible.
+**Looking for a new push?** Use **Refresh PR**, or **Refresh all pull requests** beside the repository picker. The queue doesn't update on its own. Refresh asks the repository what's changed, updates the cards and removes closed PRs. It doesn't call the model. Hover over a card to see what changed.
 
 ## Read the results
 
-Hodges explains the changed files first, then uses those reviews to write the overview. The checks run whichever tab you have open. You don't have to read in that order.
+Start wherever your question takes you. **Overview** explains how the changes fit together. **Files** puts each explanation beside the lines it describes. **Commits** helps you see what the latest push changed. File reviews appear before the overview because Hodges uses them to write it. You don't need to keep a particular tab open.
 
-Here's a [Human-First Engineering](https://humanfirstengineering.dev/framework) way to read a large PR. Suppose a coding agent changed the editor, storage layer and tests, and the description says a failed save now keeps the user's draft:
+Suppose a coding agent changed the editor, storage and tests. The PR says, “Keep the user's draft when a save fails.” Here's how to check that claim:
 
-1. **Start with your expectation.** What should happen to the draft if the save times out? Read the description and the changed lines in **Files** before comparing your answer with **Overview**.
-2. **Check the explanation.** Trace one save from the editor into storage and back. When storage returns an error, does the editor still clear the draft? Use **Explain these lines** if a step is unfamiliar. If the relevant caller or test isn't in the supplied diff, open the repository to check it; another model's agreement isn't that evidence.
-3. **Make your own decision.** A typo may need only a quick read. For possible data loss, check the failure case with a test before relying on the claim. If something still doesn't add up, ask the author why the change works. Write any PR comment in your own words.
+1. **Pick one case.** If the save times out, you'd expect the draft to stay in the editor. Look in **Files** for the code that clears it.
+2. **Follow the error back.** What does storage return on a timeout, and what does the editor do next? Compare the lines with the explanation in **Overview**. If a step is unclear, choose **Explain these lines**. If the caller isn't in the diff, open it in the repository.
+3. **Check what matters.** A successful-save test won't tell you whether the draft survives a timeout. Find or run a test for the failure case. If the answer is still unclear, you now have a specific question for the author.
+
+That's the [Human-First Engineering](https://humanfirstengineering.dev/framework) idea behind Hodges: use the explanation to find the evidence, then make your own decision.
 
 ### Overview: understand the change
 
-Read **Overview** for the purpose of the PR, how its changes fit together and what unresolved findings mean. Check the coverage beneath the review: Hodges reports unavailable diffs, shortened PR text and when it omitted evidence on a large PR. Expand **Risk by area** to see how individual scores contributed. A design choice can be worth explaining without being a defect.
+Read the summary for the purpose of the PR and any concerns that remain. Then check **coverage** beneath it. If a diff was unavailable, or part of a large change had to be left out, the summary can't settle a question about that code. Expand **Risk by area** to see the reasons behind the rating.
 
-The **Description** badge compares the PR title and description with the overview and reviewed file summaries. **Clear**, **Good**, **Misleading** and **Incorrect** describe that text, not the risk of the change. This check can run alongside the head-commit review.
+The **Description** badge answers a different question: do the PR title and description match what changed? **Clear**, **Good**, **Misleading** and **Incorrect** describe the text, not whether the code is safe.
 
 ### Files: follow a finding to the diff
 
-**Files** shows ratings as they become available. Its tab displays the highest file rating. The list groups files into **Code**, **Configuration** and **Documentation**, with higher risks first within each group. Images (including SVGs), data files (`.csv`, `.tsv`, `.avro`, `.parquet`) and PDFs are listed separately and excluded from file, commit and PR reviews. If every file is excluded, no model review runs and the result is unrated.
+Open **Files** to see ratings as they arrive. The tab shows the highest file rating. Within **Code**, **Configuration** and **Documentation**, the files with the highest risk come first. Images (including SVGs), data files (`.csv`, `.tsv`, `.avro`, `.parquet`) and PDFs appear separately. Hodges doesn't review their contents. If they're the only changes, there's no model review or rating.
 
-Expand a file to read its explanation alongside the diff. Choose **Risk by area** for each area's score out of four and its reason, then switch back to **Diff** to check the evidence. Neither action calls the model. Hover over or focus a file header to copy its path. Use the arrows in the file review toolbar to open the previous or next _reviewed file_; files without reviews are skipped. Hodges preloads nearby diffs without calling the model.
+Expand a file and switch between **Risk by area** and **Diff**. The first tells you why the file got its score; the second lets you check that reason against the code. Switching doesn't call the model. To copy a file's path, hover over or focus its header. The arrows in the file toolbar take you to the next or previous **reviewed file**.
 
-**Local review notes** point to the lines behind Risky or Dangerous findings. Jump to the first note from the top of the diff; the arrows _on the note_ move between findings in that file. A replacement is annotated on the added line. A note on a deletion explains what breaks because the line is gone, not a defect in code that no longer runs. A file without serious findings has no notes. The usual limit is three, or four if each scorecard area has a distinct serious finding. You can copy a note or the summary of a file, PR or commit review. Notes stay in Hodges unless you choose to share them.
+**Local review notes** mark the lines behind a Risky or Dangerous finding. Jump to the first note from the top of the diff, then use the arrows **on the note** to move between findings in that file. A note on a deleted line explains what could break _because the line is gone_. No serious finding means no note. You can copy a note or a review summary, but Hodges doesn't send either to the PR.
 
 ### Commits: check the latest update
 
-By default, Hodges reviews the current head commit against its first parent after generating the overview. Open **Commits** and expand the head to read its latest rating. To make this manual, turn off **Preferences → General → Review the head commit after a PR review**, then choose **Review commit** when needed. Earlier assessments appear in each commit's **Review history**; they do not determine the current rating.
+If you've already read the PR, you may only want to know what the latest commit added. Open **Commits** and expand the latest commit (the **head**). Its review compares that commit with the one immediately before it, using the first parent for a merge commit. **Review history** keeps earlier explanations separate from the current rating.
+
+By default, Hodges reviews the head after the PR overview. To do this only when you need it, turn off **Preferences → General → Review the head commit after a PR review**, then choose **Review commit** yourself.
 
 ### Interpret a rating
 
-| Score | Rating    | What it means                                                                                    |
-| ----- | --------- | ------------------------------------------------------------------------------------------------ |
-| 0     | OK        | No added risk was found. Correcting a typo can be OK.                                            |
-| 1     | Low       | A regression is easy to recover from, such as a stale preview that clears on refresh.            |
-| 2     | Medium    | A task can be disrupted, but there's a practical workaround.                                     |
-| 3     | Risky     | An important task can fail without a practical workaround, or recovery takes substantial effort. |
-| 4     | Dangerous | The change creates a credible risk of severe harm, such as permanent data loss.                  |
+| Score | Rating    | What it means                                                                                  |
+| ----- | --------- | ---------------------------------------------------------------------------------------------- |
+| 0     | OK        | The review found no added risk. A typo fix can be OK.                                          |
+| 1     | Low       | Something can go wrong, but recovery is easy. For example, refreshing fixes a stale preview.   |
+| 2     | Medium    | A task can break, but there's a practical way around it.                                       |
+| 3     | Risky     | An important task can fail with no practical workaround, or recovery takes substantial effort. |
+| 4     | Dangerous | The change could cause severe harm, such as permanently losing someone's work.                 |
 
-**Not scored** means there isn't enough evidence for one area. A gap does not raise or lower the score. **Not rated** means there is no overall rating; read the explanation for missing evidence or an unconfirmed serious risk. **Not reviewed** means there's no current review for this model and length. **OK** is not a recommendation to merge.
+**OK isn't approval to merge.** It's a statement about what the review found in the changes it could see. Three other labels are worth distinguishing:
 
-Hodges scores what the diff changes, not pre-existing problems in the whole file. For edits and renames it uses the resulting file when available. Before reporting a Risky or Dangerous file finding, a fresh review tries to disprove it using the diff and up to three related excerpts at the reviewed commit. Those can be changed callers, tests or directly imported local modules. This isn't a repository-wide search, and missing context is not proof of harm.
+- **Not reviewed:** There's no current review for your chosen model and length.
+- **Not scored:** There wasn't enough evidence to score one area. Hodges doesn't count a gap as zero or as a risk.
+- **Not rated:** There's no overall rating. Read the explanation: evidence may be missing, or a serious concern couldn't be confirmed.
+
+Hodges rates what the change introduces, not every old problem in a file. Before reporting a serious file finding, it takes a second look for evidence that could prove the concern wrong. That check uses the diff and up to three related excerpts, such as a caller or a test. It isn't a search of the whole repository.
+
+#### Where the score comes from
+
+Different changes need different questions. For a setting, ask “Does the program actually read it?” For a recovery guide, ask “What happens to my data if I follow this step?” **Risk by area** shows the score and reason for each part of the review.
 
 | Content                          | What to look for                                                                | Areas and weights                                                                                                   |
 | -------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
@@ -102,42 +142,46 @@ Hodges scores what the diff changes, not pre-existing problems in the whole file
 | Configuration                    | Follow a setting to its consumer. Does the declared value actually take effect? | Validity and effective settings 30%, access and exposure 30%, consumer compatibility 25%, rollout and recovery 15%. |
 | Mixed or incomplete PR or commit | Follow the combined change across files rather than averaging their ratings.    | End-to-end behaviour 35%, agreement across files 25%, safety and access 25%, rollout and recovery 15%.              |
 
-Code includes application source, styles, shell, PowerShell and batch scripts, and build scripts such as `CMakeLists.txt` and `Makefile`. JVM `.class` files are grouped with code even when no text diff is available. Documents include Markdown, README files, text and logs. Configuration includes Dockerfiles, Compose and workflow YAML, ignore files, manifests, `requirements.txt` and lockfiles. Unrecognised names or extensions default to Configuration. A PR or commit containing only one category uses that scorecard.
+Scripts and build files such as `Makefile` count as code. READMEs and logs count as documentation. Dockerfiles, workflow YAML, manifests, lockfiles and unrecognised file types count as configuration. If all the files in a PR or commit belong to one category, Hodges uses that category's scorecard.
 
-A wording preference isn't a regression. Documentation clarity and completeness issues rate at most Medium. A Risky or Dangerous document finding needs a concrete safety consequence, such as a changed recovery procedure that can lose the reader's only backup. Old and replacement wording aren't conflicting instructions. Hodges doesn't verify external facts.
+Hodges rounds the weighted average of the areas it could score. But a real regression can't round down to OK, and a 3 or 4 in any area sets a minimum for the overall score. For example, an awkward sentence isn't a safety risk. A recovery step that deletes the reader's only backup can be Dangerous, however clear the rest of the guide is. Issues with clarity or completeness alone rate at most Medium. Hodges doesn't verify external facts.
 
-Hodges weights the scored areas and rounds their average to the nearest level. A real regression never rounds down to OK, and a 3 or 4 in any area sets a minimum overall rating of Risky or Dangerous. A clear guide cannot average away an instruction that loses data.
-
-A PR cannot rate higher than its highest-rated file, but the combined changes can resolve a concern. For a commit, the reviewer checks a serious file finding's location, consequence and surrounding lines against the rest of the commit. A confirmed finding sets a minimum: a Risky finding can become Dangerous if a change in another file makes the harm worse. If the reviewer can't substantiate the risk, the commit stays unrated with an explanation. Without a serious finding, the usual file ceiling applies.
+A PR can't rate higher than its highest-rated file, and it can rate lower if another file resolves the concern. A commit review asks whether a serious finding still holds when you read the changes together. If another change makes the harm worse, the commit can rate higher. If Hodges can't confirm the concern, it leaves the commit unrated and explains why.
 
 ## Ask follow-up questions
 
-Choose **Ask Hodges** on a PR, file or commit report. Try a question you can check: “I think the draft survives because the error path returns early. Which changed lines support or contradict that?” The reply streams beside the review, or below it in a narrow pane. Chat uses the review, the changes it assessed and available file context. It doesn't scan the rest of the repository, run tests, edit code, post comments or change the rating.
+Choose **Ask Hodges** on a PR, file or commit review. A specific question gets you an answer you can check: “When the save times out, which line stops the editor from clearing the draft?” The model can refer to the review, its changes and any file context it received. It can't search the rest of the repository or run a test for you. Asking a question doesn't change the rating.
 
-For a question about specific lines, right-click one line in **Files**, or drag across rows and right-click the selection. Highlighting alone sends nothing. Choosing **Explain these lines** sends the selected lines and nearby diff context to the primary model, even without a file review. The reply uses **Before** or **After** line numbers. If the conversation already has an answer, Hodges reopens it without another model call.
+For a question about a line, right-click it in **Files**. For several lines, drag across them and right-click the selection. **Selecting text sends nothing.** Choosing **Explain these lines** sends the lines and nearby changes to the primary model, even if the file hasn't been reviewed. The reply uses **Before** or **After** line numbers so you can find the spot. If Hodges already has an answer for this conversation, it opens that instead of calling the model again.
 
-Select the speech bubble on a file row to reopen its review and saved conversation together. **Current conversations** includes discussions on current reviews and line explanations for the current PR revision. If Hodges reuses an unchanged file review, its discussion stays current. **Outdated conversations** are still readable, but their answers may no longer apply. Reading saved exchanges makes no model call; sending a follow-up shares your question, recent turns and saved evidence with the model used for that conversation. Older reviews may have less source context.
+To pick up a discussion, select the speech bubble beside the file. **Current conversations** still match the review or lines you're reading. **Outdated conversations** are there for reference; check the current diff before relying on an old answer. Reading a saved chat doesn't call the model. Sending a follow-up shares your question, recent messages and saved evidence with the model for that conversation.
 
 ## Comment on selected lines
 
-Hodges can't post comments. Click a line's comment icon or right-click and choose **Comment on PR** to open the PR in your browser. For a range, drag across the code or gutter first, then use either action on a highlighted row. The range stays selected in Hodges; select other lines to replace it or press **Escape** with focus in the diff to clear it.
+If you've checked a finding and want to raise it with the author, use **Comment on PR**. It opens the right file in your browser. **It doesn't draft or post a comment.** You decide what to say and post it with your own GitHub or Azure DevOps account.
 
-- **GitHub:** The PR diff opens with the range highlighted. In a unified diff, a mixed selection targets surviving **After** lines; a removed-only selection targets **Before** lines. Use GitHub's inline comment control to write and post.
-- **Azure DevOps:** The PR opens to the file in **Files**. An **After** range includes line numbers. If a **Before** range can't map to surviving lines, the file opens without line numbers. Select the lines on the website if needed, then use its comment bubble.
+Click the comment icon beside a line, or right-click the line and choose **Comment on PR**. For several lines, drag across the code or line numbers first, then use the same action on the selection. Press **Escape** in the diff to clear it.
 
-If you post, the website uses your browser sign-in and repository permissions, including any [Microsoft Entra Conditional Access policies](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/conditional-access-policies). Opening the link grants Hodges no additional permissions.
+- **GitHub** highlights the range in the PR diff. If you selected both removed and surviving lines, it highlights the surviving **After** lines. If you selected only removed lines, it highlights the **Before** lines.
+- **Azure DevOps** opens the file in **Files**. If the selected lines no longer exist and Hodges can't match them to the new version, it opens the file without highlighting. Select the lines there before using the comment bubble.
+
+Your usual repository permissions and any [Microsoft Entra Conditional Access policies](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/conditional-access-policies) still apply in your browser. Opening the link doesn't give Hodges write access.
 
 ## Revisit or rerun a review
 
-Hodges saves a completed PR review with its head commit. Reopening the same head restores the review. If the head has changed, Hodges reviews new or changed files and rebuilds the overview, reusing finished file reviews and chats when the evidence and settings still match. This can reuse files even if the previous overview never finished. To decide when to rerun, turn off **Preferences → General → Re-review when the PR head changes**, or turn off automatic reviews altogether.
+**Coming back to the same PR?** If the latest commit hasn't changed, Hodges opens the saved PR review. You don't need to pay for another model call just to reread it.
 
-On a changed head, earlier file ratings show as previous reviews until checked. The overview reports how many file reviews were reused and how many ran again. Line notes appear only on a matching diff. The commit history is kept, but the commit tab has no current rating until a new head review succeeds. Hodges still checks repository access and lists only files and commits in the open PR. Interrupted jobs do not resume.
+**Has the author pushed changes?** By default, Hodges reviews new or changed files and updates the overview. It reuses finished file reviews and their chats when the evidence and settings still match, even if an earlier PR review was interrupted. The overview tells you how many files needed a new review. Earlier ratings are marked as previous until checked, and line notes appear only on the diff they refer to. The new head commit won't have a current rating until its own review finishes.
 
-**Review again** on a completed PR with the same head reruns the file assessments and generates a new overview; these are new model calls, not a refresh. On a file, **Review again** reassesses that file and marks the overview out of date. Automatic reviews update it; in manual mode select **Review PR** when ready. **Retry review** tries again after a failure. Manually restarting a review closes the expanded file review and diff for that PR.
+To choose when that work happens, turn off **Preferences → General → Re-review when the PR head changes**, or turn off automatic reviews altogether.
+
+**Want a fresh explanation?** Choose **Review again**. On a completed PR at the same commit, this reviews the files again and writes a new overview. On one file, it reviews just that file and marks the overview out of date. In manual mode, choose **Review PR** when you're ready to update the overview. **Retry review** starts another attempt after a failure. Both actions make new model calls, unlike **Refresh PR**. Manually restarting closes the open file review and diff for that PR.
 
 ## Preferences and workspace
 
-Press `Ctrl` + `P` for **Preferences**. Under **General**, set the theme, automatic reviews, review length and **Concurrent reviews** (1–12, default 8). PR, file, commit and Rubberduck reviews share that limit. Lower it if memory is tight or the provider throttles requests; work already running finishes. Select **Save** to apply changes or **Cancel** to discard them.
+Press `Ctrl` + `P` for **Preferences**. Under **General**, you can change the theme, turn automatic reviews on or off, and choose how much detail you want to read. Select **Save** to apply your changes.
+
+**Concurrent reviews** controls how many reviews can run at once (1–12, default 8). Files, PRs, commits and Rubberduck share that limit. If your machine is low on memory or your provider says you're sending requests too quickly, lower the number. Work already running will finish.
 
 | Review length    | File review     | Small commit review | Small PR overview |
 | ---------------- | --------------- | ------------------- | ----------------- |
@@ -145,20 +189,22 @@ Press `Ctrl` + `P` for **Preferences**. Under **General**, set the theme, automa
 | Medium (default) | Up to 168 words | Up to 240 words     | Up to 300 words   |
 | Long             | Up to 240 words | Up to 360 words     | Up to 456 words   |
 
-These are ceilings for the two summary paragraphs, not targets. For PR and commit overviews they grow by half at 8 reviewed files or 150 visible changed lines, and double at 25 files or 600 lines. A commit's budget depends on its own changes. Size is measured before condensation and excludes unavailable diffs. Scorecards and notes are separate. API-key reviews also set an output-token limit. Both sign-in modes allow one format correction; invalid responses aren't saved as file reviews.
+Choose **Short** for a quick read or **Long** if you want more room for the explanation. The word limits apply to the two summary paragraphs, not the scorecard or line notes. Larger PRs and commits get more room automatically.
 
-In **General → Review guidance**, you can ask for a focus such as compatibility or a simpler explanation. The saved text (up to 2,000 characters) goes to your model with review and chat requests. Don't include secrets. Guidance cannot grant tools, replace the review rules or rewrite existing reviews and conversations.
+In **General → Review guidance**, tell Hodges what would help you, for example: “Explain what this changes for someone using the old API.” Your guidance (up to 2,000 characters) goes to the model with new review and chat requests, so don't include secrets. It doesn't rewrite saved reviews or change what Hodges is allowed to do.
 
-Drag the queue or chat divider to resize it. **View → Hide PR queue** makes more room without closing the review or chat; **Show PR queue** restores it. Narrow windows show one pane at a time and default to the unified diff. You can scroll the diff and chat independently or switch files without closing chat.
+**Need more room for a diff?** Drag the queue or chat divider, or choose **View → Hide PR queue**. Your review and chat stay open. **Show PR queue** brings the list back. In narrow windows, Hodges shows one pane at a time and uses a unified diff, with added and removed lines in one column.
 
-Use **View → Zoom in** (`Ctrl` + `+`) or **Zoom out** (`Ctrl` + `-`). When zoom differs from 100%, click the status bar percentage or press `Ctrl` + `0` to reset. Layout and zoom are saved on this device. Desktop also remembers the window size and position. Use **Help → About Hodges** on desktop or **About Hodges** in the browser toolbar. **File → Exit** or `Ctrl` + `E` exits the desktop app.
+Use **View → Zoom in** (`Ctrl` + `+`) or **Zoom out** (`Ctrl` + `-`) to change the text size. Click the zoom percentage or press `Ctrl` + `0` to reset it. Hodges remembers the layout and zoom on this device. The desktop app also remembers its window size and position. You'll find **About Hodges** under **Help** on desktop or in the browser toolbar. **File → Exit** or `Ctrl` + `E` closes the desktop app.
 
 ## Manage access and saved data
 
-- **Reconnect GitHub:** Hodges renews your sign-in when GitHub gives it a refresh token. If GitHub rejects the sign-in, choose **Preferences → Account → Reconnect GitHub** and approve the new code. You needn't sign out or add repositories again.
-- **Remove a repository:** Use the trash button beside the repository picker or in **Setup → Saved repositories**. This clears its saved address, access and cached data from Hodges, not the remote repository. Removing the last one returns you to Setup.
-- **Sign out:** **Preferences → Account → Sign out** clears credentials and cached reviews and conversations. After signing out or after a hosted session expires, sign in again and reconnect the repositories you want to use.
+- **GitHub asks you to sign in again:** Choose **Preferences → Account → Reconnect GitHub** and approve the new code. Try this before signing out: you won't have to add your repositories again.
+- **You no longer need a repository:** Use the trash button beside the repository picker or in **Setup → Saved repositories**. This removes its address, saved access and cached data **from Hodges**. It doesn't delete the actual repository or revoke a PAT. Removing the last repository takes you back to Setup.
+- **You're finished with an account:** Choose **Preferences → Account → Sign out**. This clears credentials, saved reviews and chats. Your preferences and saved repository addresses stay, but an address alone can't grant access. Next time, sign in and reconnect the repositories you want to use.
 
-On desktop, reviews and completed exchanges are stored in `hodges.sqlite` in the app's user-data directory; credentials stay in the OS-protected vault. Desktop cache entries last up to 90 days and may be evicted for space. The hosted service needs a persistent [data directory](docs/hosted-deployment.md#sessions-and-provider-endpoints); only the same browser session can restore that data within its original one-hour lifetime. The database can contain private source and review text: protect the directory and its backups.
+**Where is my work saved?** On desktop, `hodges.sqlite` in the app's user-data folder holds reviews and chats for up to 90 days, or less if space runs low. Credentials stay in the vault protected by the operating system. In the browser version, a session lasts one hour from sign-in. Keeping the [data directory or Docker volume](docs/local-data.md#sessions-and-storage) lets the same browser resume an unexpired session after a restart; it doesn't extend that hour. Protect the directory and its backups because reviews can contain private source code.
 
-Saved repository addresses, model choices, review length, concurrency and automatic-review settings survive sign-out. A saved address never grants access. Desktop keeps these preferences in its app profile; the website uses a separate preferences cookie for each browser, not an account-wide profile. Existing device settings are imported once. Theme and layout stay on the device.
+Desktop saves preferences in the app profile. Browser preferences belong to that browser, not to your GitHub account. Theme and layout stay on the device.
+
+**If something fails:** Look for the action in the browser's developer tools under **Console**, in `logs\activity.log` in the Windows app's user-data folder, or in the [Docker logs](docs/local-data.md#startup-and-activity-logs). When reporting a problem, share the action, time and outcome. Don't share tokens, sign-in codes or a browser network trace.

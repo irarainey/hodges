@@ -43,6 +43,8 @@ export type AuthStatus = {
 };
 
 export const githubDeviceUrl = "https://github.com/login/device";
+export const userGuideUrl =
+  "https://github.com/irarainey/hodges/blob/main/USERGUIDE.md";
 export type GitHubChallenge = {
   userCode: string;
   intervalSeconds: number;
