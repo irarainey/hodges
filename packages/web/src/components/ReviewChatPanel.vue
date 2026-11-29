@@ -244,7 +244,7 @@ function composerKey(event: KeyboardEvent) {
             :disabled="!!busy || !!error || !question.trim() || question.length > limit"><ArrowUp aria-hidden="true" /></Button>
         </div>
         <span id="review-chat-count" class="muted text-right text-xs tabular-nums" :class="{ 'sr-only': question.length < limit - 200 }">{{ question.length }} / {{ limit }}</span>
-        <p id="review-chat-help" class="muted text-center text-[0.6875rem] leading-tight">Your question goes to the model for this conversation. Nothing is posted to the PR.</p>
+        <p id="review-chat-help" class="muted text-center text-[0.6875rem] leading-tight">Questions go to the model, not the PR.</p>
       </form>
   </aside>
 </template>
