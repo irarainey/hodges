@@ -1,11 +1,11 @@
 import type { DiffLineRange } from "@workspace/core/repositories";
-import { editor, Uri } from "monaco-editor/editor";
+import { editor, languages, Uri } from "monaco-editor/editor";
 import EditorWorker from "monaco-editor/editor/editor.worker.js?worker";
 import "monaco-editor/features/diffEditor/register";
 import "monaco-editor/features/tokenization/register";
 import "monaco-editor/features/codicon/register";
 import "monaco-editor/basic-languages/monaco.contribution";
-import { jsonDefaults } from "monaco-editor/languages/features/json/register";
+import { createTokenizationSupport } from "monaco-editor/languages/features/json/tokenization";
 import { h, render } from "vue";
 import DiffNote from "../components/DiffNote.vue";
 import { useUiZoom } from "../stores/ui-zoom";
@@ -19,7 +19,22 @@ import type { DiffHunk, DiffSide } from "./hunks";
 import { type CommentMenuRequest, splitLocation } from "./line-comments";
 
 globalThis.MonacoEnvironment = { getWorker: () => new EditorWorker() };
-jsonDefaults.setModeConfiguration({ tokens: true });
+// Read-only diffs need JSON colours, not the language service or its worker.
+languages.register({
+  id: "json",
+  extensions: [
+    ".json",
+    ".bowerrc",
+    ".jshintrc",
+    ".jscsrc",
+    ".eslintrc",
+    ".babelrc",
+    ".har",
+  ],
+  aliases: ["JSON", "json"],
+  mimetypes: ["application/json"],
+});
+languages.setTokensProvider("json", createTokenizationSupport(true));
 
 function annotateSide(
   pane: editor.ICodeEditor,
