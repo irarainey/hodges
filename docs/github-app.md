@@ -1,6 +1,6 @@
 # Register a GitHub App for Hodges
 
-This guide is for publishers shipping GitHub sign-in with their own app registration. People signing in to an existing Hodges instance do not need to register an app. Connecting a model provider with an API key doesn't require one either.
+This guide is for publishers shipping GitHub sign-in with their own app registration. People using the standard Hodges build do not need to register an app. Connecting a model provider with an API key doesn't require one either.
 
 **Keep the registration read-only.** Hodges reads repository data to explain pull requests. Even the comment shortcut only opens GitHub in the user's browser; it needs no write permission.
 
@@ -8,6 +8,6 @@ This guide is for publishers shipping GitHub sign-in with their own app registra
 2. Under **Permissions & events → Repository permissions**, set **Pull requests** to **Read-only**. On private repositories, also set **Contents** to **Read-only** for ahead/behind comparisons, head-commit reviews and whole-file context. PR file reviews can still use the diff without Contents access. Save without requesting write permissions. Owners of existing installations may need to accept the permission change.
 3. Before building the Windows app or Docker image, set `githubClientId` and `githubAppSlug` in [`app.config.json`](../app.config.json). Use the public **Client ID**, not the numeric App ID. The slug is the part after `/apps/` on the registration's **Public page**. Do not include a client secret in configuration or build artifacts.
 
-To use another registration on a self-hosted instance, set both `GITHUB_CLIENT_ID` and `GITHUB_APP_SLUG` on the host. The installation link must point to the same app used for sign-in.
+To use another registration when running locally, set both `GITHUB_CLIENT_ID` and `GITHUB_APP_SLUG` in the server or desktop process environment. The installation link must point to the same app used for sign-in.
 
 Registration enables sign-in; it doesn't grant repository access. The repository owner chooses where to install the app, and the signed-in user must also have read access. See [troubleshooting repository access](../USERGUIDE.md#if-github-sign-in-works-but-repository-access-fails) for the user steps.

@@ -1,6 +1,6 @@
 # 0007 — Keep Hodges read-only and open the provider website for comments
 
-**Decision.** Hodges is a PR understanding tool. Neither the hosted service nor the desktop app requests repository write access. They do not edit files, push commits, draft or post PR comments, approve, vote or merge. This supersedes [the proposed in-app Send flow](0006-human-sent-comments.md).
+**Decision.** Hodges is a PR understanding tool. Neither the web app nor the desktop app requests repository write access. They do not edit files, push commits, draft or post PR comments, approve, vote or merge. This supersedes [the proposed in-app Send flow](0006-human-sent-comments.md).
 
 **Why.** A reader can discuss a change without letting Hodges act as them. GitHub or Azure DevOps already provides the comment editor and applies the user's permissions when they post.
 
