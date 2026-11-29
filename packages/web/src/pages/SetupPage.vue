@@ -135,7 +135,7 @@ async function connect() {
     <SignInPage v-if="!signedIn" />
     <template v-else>
       <h1>Manage account connection</h1>
-      <p class="page-intro">Reconnect GitHub for a fresh sign-in, or sign out to switch connection methods.</p>
+      <p class="page-intro">Test your connection here. To switch accounts or model providers, sign out first.</p>
       <div class="form-card">
         <LinkedAccounts />
         <Button type="button" :disabled="session.busy" @click="chooseStep('model')">Continue to review model <ArrowRight /></Button>
@@ -145,19 +145,19 @@ async function connect() {
   <template v-else-if="step === 'model'">
     <h1>Choose review models</h1>
     <p class="page-intro">
-      Reviews send file changes and PR details to your model provider. File reviews can include unchanged text from the same file and excerpts from related files to check serious findings.
-      <template v-if="preferences.autoSummarise">Automatic reviews are on. To browse without sending code, turn them off in Preferences → General before opening a PR.</template>
-      <template v-else>Automatic reviews are off. Opening a PR won't start a review.</template>
+      Reviews send file changes and PR details to your model provider. A file review can include unchanged text from that file. To check a serious finding, Hodges may also send excerpts from related files.
     </p>
+    <p v-if="preferences.autoSummarise" class="page-intro">Automatic reviews are on. To browse without sending code, open Preferences (Ctrl + P) and turn off automatic reviews under General before opening a PR.</p>
+    <p v-else class="page-intro">Automatic reviews are off. Opening a PR won’t start a review.</p>
     <form class="form-card" @submit.prevent="chooseStep('repositories')">
       <ReviewModelPicker id="setup-review-model" v-model="draftModels" active>
-        You can change this later in Preferences.
+        You can change these models later in Preferences → Models.
       </ReviewModelPicker>
       <Button type="submit" :disabled="pending || session.busy">Continue to repositories <ArrowRight /></Button>
     </form>
   </template>
   <template v-else>
-    <h1>Connect repositories</h1>
+    <h1>Connect a repository</h1>
     <p class="page-intro">
       Enter the HTTPS URL of a GitHub or Azure DevOps repository. Hodges checks
       read access before saving it.

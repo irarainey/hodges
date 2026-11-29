@@ -55,7 +55,7 @@ const rows = computed(() => {
         <small v-else-if="review?.error" class="muted">Review failed</small>
         <RiskPill v-if="review?.report" :level="review.report.level" />
         <RiskPill v-else-if="!head && history?.length" :level="history[0].report.level" qualifier="Historical review" />
-        <Badge v-else-if="!review?.phase && !review?.error" variant="secondary" class="risk-label">Not Reviewed</Badge>
+        <Badge v-else-if="!review?.phase && !review?.error" variant="secondary" class="risk-label">Not reviewed</Badge>
       </div>
       <section v-if="selected === id" class="grid min-w-0 gap-2 p-3 wrap-anywhere"
         :aria-label="`Details for commit ${id.slice(0, 8)}`">
@@ -65,7 +65,7 @@ const rows = computed(() => {
         <p v-else-if="error" role="alert" class="notice">{{ error }}</p>
         <details v-if="history?.length">
           <summary>Review history ({{ history.length }})</summary>
-          <p class="muted">For audit only. These reviews do not affect the current rating.</p>
+          <p class="muted">Earlier reviews do not affect the current rating.</p>
           <div v-for="(entry, index) in history" :key="index" class="mt-2">
             <small v-if="entry.reviewedAt">{{ new Date(entry.reviewedAt).toLocaleString() }}</small>
             <ReportCard commit read-only historical :report="entry.report" />

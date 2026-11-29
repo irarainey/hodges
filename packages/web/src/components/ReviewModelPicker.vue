@@ -32,15 +32,12 @@ watch([() => props.active, () => preferences.githubConnection], ([active, github
   <fieldset v-for="section in sections" :key="section.title" class="min-w-0 space-y-2" :class="{ 'border-t pt-2': section.extras }">
     <legend class="eyebrow pr-2">{{ section.title }}</legend>
     <p v-if="section.extras" :id="section.helpId" class="muted">
-      Add up to two other models to review the same changes independently and combine their findings. A multi-model review uses more tokens and takes longer than a single-model review.
-      <template v-if="!models[0]?.trim()">Choose a named primary model above to add a reviewer.</template>
+      Add up to two models for a second opinion. Each reviews the same changes, then Hodges combines their findings. This uses more tokens and takes longer.
+      <span v-if="!models[0]?.trim()">Choose a specific primary model before adding another.</span>
     </p>
-    <p v-else :id="section.helpId" class="muted">
-      This model reviews on its own unless you add a Rubberduck reviewer.
-      <template v-if="session.status?.mode === 'byok'">Use a model or deployment ID from this connection, or leave it blank to use {{ session.status.model }}.</template>
-    </p>
+    <p v-else :id="section.helpId" class="muted">{{ session.status?.mode === "byok" ? "Enter a model or deployment ID, or leave this blank to use your connection’s default model." : "Keep the Copilot default or choose a model for your reviews." }}</p>
     <div v-for="{ model, index } in section.fields" :key="index" class="grid gap-1">
-      <label :for="fieldId(index)">{{ section.extras ? `Additional reviewer ${index}` : session.status?.mode === "github" ? "Copilot model" : "Model or deployment ID" }}</label>
+      <label :for="fieldId(index)">{{ section.extras ? `Additional model ${index}` : session.status?.mode === "github" ? "Copilot model" : "Model or deployment ID" }}</label>
       <div class="flex items-center gap-2">
         <select v-if="session.status?.mode === 'github'" :id="fieldId(index)" :value="model" class="select-control min-w-0 flex-1"
           :aria-describedby="section.helpId" @change="select(index, ($event.target as HTMLSelectElement).value)">
@@ -52,14 +49,14 @@ watch([() => props.active, () => preferences.githubConnection], ([active, github
         </select>
         <Input v-else :id="fieldId(index)" :model-value="model" maxlength="200" autocomplete="off" :placeholder="index ? 'Model or deployment ID' : session.status?.model"
           :aria-describedby="section.helpId" @update:model-value="select(index, String($event))" />
-        <Button v-if="section.extras" type="button" size="sm" variant="outline" :aria-label="`Remove additional reviewer ${index}`" @click="models = models.filter((_, i) => i !== index)">Remove</Button>
+        <Button v-if="section.extras" type="button" size="sm" variant="outline" :aria-label="`Remove additional model ${index}`" @click="models = models.filter((_, i) => i !== index)">Remove</Button>
       </div>
     </div>
-    <Button v-if="section.extras && models.length < maxReviewModels" type="button" size="sm" variant="outline" :disabled="models.some(id => !id.trim())" @click="models = [...models, '']">Add reviewer</Button>
+    <Button v-if="section.extras && models.length < maxReviewModels" type="button" size="sm" variant="outline" :disabled="models.some(id => !id.trim())" @click="models = [...models, '']">Add model</Button>
   </fieldset>
   <p class="muted"><slot /></p>
   <p v-if="preferences.modelsLoading" role="status" class="muted">Loading available models…</p>
-  <p v-else-if="preferences.modelsError" role="alert" class="notice">{{ preferences.modelsError }} <Button type="button" size="sm" variant="ghost" @click="preferences.loadModels(true)">Retry</Button></p>
+  <p v-else-if="preferences.modelsError" role="alert" class="notice">{{ preferences.modelsError }} <Button type="button" size="sm" variant="ghost" @click="preferences.loadModels(true)">Retry loading models</Button></p>
   <p v-else-if="session.status?.mode === 'github' && !preferences.models.length" class="muted">No additional models are available for this account.</p>
   <p v-if="preferences.modelError" role="alert" class="notice">{{ preferences.modelError }}</p>
 </template>

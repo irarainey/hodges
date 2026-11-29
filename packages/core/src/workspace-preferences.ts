@@ -158,7 +158,7 @@ function apply(
       input.reviewGuidance.length > maxReviewGuidanceChars
     )
       throw new RepositoryError(
-        `Additional user guidance must be text of at most ${maxReviewGuidanceChars} characters.`,
+        `Review guidance must be text of at most ${maxReviewGuidanceChars} characters.`,
       );
     next.reviewGuidance = input.reviewGuidance.trim();
   }

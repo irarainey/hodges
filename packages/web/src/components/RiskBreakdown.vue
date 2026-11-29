@@ -5,7 +5,7 @@ import { computed } from "vue";
 
 const props = defineProps<{ scores: RiskScores }>();
 const areas = computed(() => scorecardAreas(props.scores));
-const titles = { code: "Code", document: "Document", configuration: "Configuration", mixed: "Combined change" };
+const titles = { code: "Code", document: "Documentation", configuration: "Configuration", mixed: "Combined change" };
 </script>
 
 <template>

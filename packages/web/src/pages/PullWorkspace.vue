@@ -197,8 +197,8 @@ function goToPage(index: number) {
             <Button as-child size="icon-sm" variant="ghost"
               ><RouterLink
                 to="/setup"
-                aria-label="Add repository"
-                title="Add repository"
+                aria-label="Connect repository"
+                title="Connect repository"
                 ><Plus /></RouterLink
               ></Button
             >
@@ -207,7 +207,7 @@ function goToPage(index: number) {
               size="icon-sm"
               variant="ghost"
               aria-label="Refresh all pull requests"
-              title="Check all open PRs for changes"
+              title="Refresh all pull requests"
               :disabled="!pullQueue || refreshing !== undefined"
               @click="pullQueue?.refresh()"
               ><RefreshCw :class="{ 'motion-safe:animate-spin': refreshing === 'all' }" /></Button
@@ -219,14 +219,14 @@ function goToPage(index: number) {
         <p v-if="session.status?.mode === 'signed-out'" class="notice">
           Sign in again to read your saved repositories.
           <RouterLink :to="{ path: '/setup', query: { repository } }"
-            >Reconnect</RouterLink
+            >Sign in</RouterLink
           >
         </p>
         <template v-else>
           <ReviewProgress v-if="refreshing === 'all' && !items.length"
             class="flex-1 justify-center" label="Loading pull requests…" />
           <p v-else-if="refreshing === 'all'" class="notice" role="status">
-            Checking open pull requests…
+            Refreshing pull requests…
           </p>
           <div v-else-if="pullQueue?.notice.value" class="notice flex items-center justify-between gap-2">
             <p role="status"><template v-if="pullQueue.notice.value.number">PR <RepositoryLink :repository="repository" :reference="pullQueue.notice.value.number" />: </template>{{ pullQueue.notice.value.text }}</p>
@@ -235,11 +235,11 @@ function goToPage(index: number) {
           </div>
           <div v-if="queueError" class="notice" role="alert">
             {{ queueError.message }}
-            <RouterLink v-if="queueError.reconnect && session.status?.mode === 'github'" :to="{ query: { preferences: 'accounts' } }">Account</RouterLink>
+            <RouterLink v-if="queueError.reconnect && session.status?.mode === 'github'" :to="{ query: { preferences: 'accounts' } }">Open account preferences</RouterLink>
             <RouterLink v-if="queueError.reconnect" :to="{ path: '/setup', query: { repository } }"
               >Reconnect repository</RouterLink
             >
-            <Button v-else size="sm" variant="outline" @click="pullQueue?.refresh(queueError.number)">Try refresh again</Button>
+            <Button v-else size="sm" variant="outline" @click="pullQueue?.refresh(queueError.number)">Retry refresh</Button>
           </div>
           <template v-if="pullQueue">
             <p v-if="!pageItems.length && !queueError && refreshing === undefined" class="notice">
@@ -278,8 +278,8 @@ function goToPage(index: number) {
     </ResizablePanel>
     <div v-if="!workspace.narrow" class="queue-edge" :class="{ 'is-collapsed': workspace.queueCollapsed }">
       <Button type="button" size="icon-sm" variant="ghost" aria-controls="review-queue"
-        :aria-expanded="workspace.queueVisible" :aria-label="workspace.queueVisible ? 'Collapse pull request queue' : 'Expand pull request queue'"
-        :title="workspace.queueVisible ? 'Collapse pull request queue' : 'Expand pull request queue'"
+        :aria-expanded="workspace.queueVisible" :aria-label="workspace.queueVisible ? 'Hide PR queue' : 'Show PR queue'"
+        :title="workspace.queueVisible ? 'Hide PR queue' : 'Show PR queue'"
         @click="workspace.queueVisible = !workspace.queueVisible">
         <PanelLeftClose v-if="workspace.queueVisible" /><PanelLeftOpen v-else />
       </Button>
@@ -289,8 +289,8 @@ function goToPage(index: number) {
       :disabled="workspace.narrow"
       with-handle
       class="workspace-grip"
-      title="Drag to resize the review queue"
-      aria-label="Resize the pull request queue"
+      title="Resize PR queue"
+      aria-label="Resize PR queue"
       @pointerdown="startResize"
       @pointermove="moveResize"
       @lostpointercapture="drag = undefined"
@@ -331,7 +331,7 @@ function goToPage(index: number) {
           <div v-if="detailError" class="notice">
             <p role="alert">{{ detailError }}</p>
             <Button size="sm" variant="outline" @click="retryDetails()"
-              >Retry details</Button
+              >Retry loading PR details</Button
             >
           </div>
           <p v-else-if="!details" class="notice">
@@ -371,7 +371,7 @@ function goToPage(index: number) {
                 :repository="repository" :outdated-head="selectedReview?.outdatedHead" :head-commit="details.headCommit"
                 :report="selectedReview?.report" :busy="!!selectedReview?.phase || !!commitReviews?.remaining"
                 :reviewing-pr="selectedReview?.phase === 'running'"
-                :cancel-label="commitReviews?.remaining && !selectedReview?.phase ? 'Cancel commit reviews' : undefined"
+                :cancel-label="commitReviews?.remaining && !selectedReview?.phase ? 'Cancel commit review' : undefined"
                 :count="selectedReview?.phase ? selectedReview.fileCount : commitReviews?.count" :unit="selectedReview?.phase ? 'Files' : 'Commits'"
                 :waiting="selectedReview?.phase === 'queued'" :preparing="awaitingFileResults && !selectedReview?.fileCount" :error="selectedReview?.error"
                 @chat="openChat" @summarise="pullReviews?.review(selected.number)" @cancel="cancelReview(selected.number)"
@@ -396,8 +396,7 @@ function goToPage(index: number) {
                 :commits="details.commits.items" :reviews="commitReviews" :reviewing-pr="!!selectedReview?.phase && selectedReview.phase !== 'description'" @chat="openChat" />
               <p v-else-if="!details.commits.truncated">No commits.</p>
               <p v-if="details.commits.truncated" class="notice">
-                Only part of the commit list is shown. Open the pull request on
-                the provider for the full list.
+                Some commits are not shown here. Open the PR on {{ repo.provider === "github" ? "GitHub" : "Azure DevOps" }} for the full list.
               </p>
             </TabsContent>
             <TabsContent value="files" class="section-body">
@@ -418,8 +417,7 @@ function goToPage(index: number) {
               />
               <p v-else-if="!details.files.truncated">No changed files.</p>
               <p v-if="details.files.truncated" class="notice">
-                Only part of the file list is shown. Open the pull request on
-                the provider for the full list.
+                Some files are not shown here. Open the PR on {{ repo.provider === "github" ? "GitHub" : "Azure DevOps" }} for the full list.
               </p>
             </TabsContent>
           </Tabs>

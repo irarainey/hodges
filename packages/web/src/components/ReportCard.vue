@@ -3,7 +3,7 @@ import { ChevronDown, MessageCircle, RefreshCw } from "@lucide/vue";
 import type { PanelCoverage, ReviewReport } from "@workspace/core/contracts";
 import { computed } from "vue";
 import { Button } from "@/components/ui/button";
-import type { ReviewCount } from "../review/pull-reviews";
+import { type ReviewCount, reviewActionLabel } from "../review/pull-reviews";
 import CopyButton from "./CopyButton.vue";
 import MarkdownText from "./MarkdownText";
 import RepositoryLink from "./RepositoryLink.vue";
@@ -19,26 +19,26 @@ const reviewFooter = computed(() => {
   const sentences: string[] = [];
   if (report?.findings) {
     if (report.context === "deleted") sentences.push("Reviewed the file’s removal.");
-    else if (report.context === "whole-file") sentences.push("Reviewed the diff with the full post-change file for context. Only changed lines were assessed.");
+    else if (report.context === "whole-file") sentences.push("Reviewed only the changed lines, using the full updated file for context.");
     else sentences.push("Reviewed the available diff.");
-    if (report.findingCheck === "related") sentences.push("A second pass checked potential serious findings against related source files.");
-    else if (report.findingCheck === "local") sentences.push("A second pass checked potential serious findings using this file only; no related source was available.");
+    if (report.findingCheck === "related") sentences.push("Hodges checked possible serious findings against related files.");
+    else if (report.findingCheck === "local") sentences.push("Hodges checked possible serious findings using only this file. No related files were available.");
   } else if (report?.coverage) {
     const { listed, reviewed, reusedFiles, digest, overviewContextFiles, excludedFiles, failedReviews, partialDiffs, listTruncated, metadataPartial } = report.coverage;
     if (listed || !excludedFiles) {
       if (reusedFiles) {
         const fresh = reviewed - reusedFiles;
         sentences.push(`Reused ${reusedFiles} unchanged file ${reusedFiles === 1 ? "review" : "reviews"}; reviewed ${fresh} ${fresh === 1 ? "file" : "files"} this time.`);
-      } else sentences.push(`Individually reviewed ${reviewed} of ${listed} eligible ${listed === 1 ? "file" : "files"}.`);
+      } else sentences.push(`Reviewed ${reviewed} of ${listed} eligible ${listed === 1 ? "file" : "files"}.`);
       const source = commit ? "the commit message" : "the PR title and description";
       sentences.push(digest
-        ? `The overall review used ${source} and selected file summaries and findings, not raw diffs. File assessments omitted: ${digest.omittedFileDetails}.`
-        : `The overall review used ${source}, file reviews and their diffs.`);
-      if (overviewContextFiles) sentences.push(`It also used post-change text from ${overviewContextFiles} touched ${overviewContextFiles === 1 ? "file" : "files"}, in full or as excerpts.`);
-      if (digest?.omittedSeriousFiles) sentences.push(`Of the omitted file reviews, ${digest.omittedSeriousFiles} were rated Risky or Dangerous. See Files for their findings.`);
+        ? `This review used ${source} and selected file summaries and findings instead of full diffs. File reviews left out: ${digest.omittedFileDetails}.`
+        : `This review used ${source}, file reviews and their diffs.`);
+      if (overviewContextFiles) sentences.push(`It also used all or part of ${overviewContextFiles} updated ${overviewContextFiles === 1 ? "file" : "files"}.`);
+      if (digest?.omittedSeriousFiles) sentences.push(`See Files for ${digest.omittedSeriousFiles} Risky or Dangerous file ${digest.omittedSeriousFiles === 1 ? "review" : "reviews"} left out of the overview.`);
     }
     if (excludedFiles) sentences.push(`Excluded from review: ${excludedFiles} ${excludedFiles === 1 ? "file" : "files"}.`);
-    if (failedReviews) sentences.push(`File reviews that failed: ${failedReviews}. Review again to retry.`);
+    if (failedReviews) sentences.push(`File reviews that failed: ${failedReviews}. Choose Review again to retry.`);
     const unavailable = listed - reviewed - (failedReviews ?? 0);
     if (unavailable > 0) sentences.push(`Diffs unavailable: ${unavailable}.`);
     if (partialDiffs) sentences.push(`Partial diffs: ${partialDiffs}.`);
@@ -49,8 +49,8 @@ const reviewFooter = computed(() => {
 });
 function panelNote(panel: PanelCoverage, subject: string) {
   const reason = {
-    timeout: "A reviewer timed out",
-    unavailable: "Not every reviewer returned a usable result",
+    timeout: "A model timed out",
+    unavailable: "Not all models returned a usable review",
     "reconciliation-timeout": "Combining the reviews timed out",
     "reconciliation-failed": "The reviews could not be combined",
   }[panel.reason];
@@ -65,17 +65,17 @@ function panelNote(panel: PanelCoverage, subject: string) {
       <Button v-if="report" variant="ghost" size="xs" :aria-expanded="expanded" @click="expanded = !expanded">
         {{ expanded ? "Hide" : "Show" }} review details <ChevronDown aria-hidden="true" :class="{ 'rotate-180': expanded }" />
       </Button>
-      <CopyButton v-if="report" :text="report.summary" label="Copy review body" />
+      <CopyButton v-if="report" :text="report.summary" label="Copy review summary" />
       <Button v-if="report?.chatId && !report.previous && !outdatedHead && !historical" type="button" size="xs" variant="ghost" aria-controls="review-chat-panel" @click="$emit('chat', report.chatId)">
         <MessageCircle aria-hidden="true" /> Ask Hodges
       </Button>
       <template v-if="busy">
         <ReviewProgress :compact="!count && !reviewingPr" :reviewing-pr="reviewingPr" :queued="waiting" :preparing="preparing" :count="count" :unit="unit" />
-        <Button size="xs" variant="outline" @click="$emit('cancel')">{{ cancelLabel ?? "Cancel" }}</Button>
+        <Button size="xs" variant="outline" @click="$emit('cancel')">{{ cancelLabel ?? "Cancel review" }}</Button>
       </template>
       <Button v-else-if="!readOnly && (!file || canReview)" size="xs" :variant="report ? 'ghost' : 'outline'" :class="{ 'summary-action': !report }" @click="$emit('summarise')">
         <RefreshCw v-if="report || error" aria-hidden="true" />
-        {{ error ? "Retry review" : report ? "Review again" : file ? "Review file" : commit ? "Review commit" : "Review PR" }}
+        {{ reviewActionLabel(file ? "file" : commit ? "commit" : "PR", !!report, error) }}
       </Button>
       <RiskPill v-if="report" class="ml-auto" :level="report.level" :qualifier="report.previous ? 'Previous review' : undefined" />
       <slot name="navigation" />

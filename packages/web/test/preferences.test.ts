@@ -118,7 +118,7 @@ it("defaults head-change reviews on for existing preferences without overriding 
   ).toThrow("Invalid workspace preferences");
   for (const reviewGuidance of [123, "x".repeat(2001)]) {
     expect(() => prefs.update({ changes: { reviewGuidance } })).toThrow(
-      "Additional user guidance",
+      "Review guidance",
     );
   }
   prefs.update({ changes: { reviewGuidance: "Explain compatibility." } });

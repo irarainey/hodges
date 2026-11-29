@@ -47,7 +47,7 @@ async function submit() {
 <template>
   <h1 v-if="!embedded">Connect an account</h1>
   <p class="page-intro">
-    Sign in to use your Copilot access, or connect your own model provider.
+    Sign in with GitHub to use your Copilot plan, or use an API key from your model provider.
   </p>
   <form v-if="session.status?.mode === 'signed-out'" @submit.prevent="submit">
     <fieldset v-if="!session.githubPending" class="form-card" :disabled="session.busy">

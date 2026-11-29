@@ -64,9 +64,7 @@ export function reviewModelProfile(ids: readonly string[]): string | undefined {
   if (!ids.length || ids.length > maxReviewModels || ids.some((id) => !id))
     throw new RepositoryError("Choose one to three models for Rubberduck.");
   if (new Set(ids).size !== ids.length)
-    throw new RepositoryError(
-      "Choose a different model for each Rubberduck reviewer.",
-    );
+    throw new RepositoryError("Choose each model only once.");
   ids.forEach(validateReviewModel);
   return ids.join(",");
 }

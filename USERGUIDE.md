@@ -1,6 +1,6 @@
 # Hodges user guide
 
-Hodges helps you understand a GitHub or Azure DevOps pull request (PR). Start in your Hodges website or Windows app and choose **Setup** beneath the logo. If you need to start Hodges from source, see [Run locally](README.md#run-locally).
+Hodges helps you understand a GitHub or Azure DevOps pull request (PR). Start in your Hodges website or Windows app and choose **Set up Hodges** beneath the logo. If you need to start Hodges from source, see [Run locally](README.md#run-locally).
 
 [Connect to GitHub Copilot](#connect-to-github-copilot) → [Choose a review model](#choose-a-review-model) → [Connect a repository](#connect-a-repository) → [Open a pull request](#open-a-pull-request) → [Read the results](#read-the-results)
 
@@ -43,7 +43,7 @@ Signing in to Copilot does not install Hodges on a repository. GitHub may return
 
 Choose a repository in the workspace. Its queue lists open PRs in the order GitHub or Azure DevOps returns them, not by risk or assigned reviewer. Each card shows the merge target, commits ahead (**↑**) and behind (**↓**), and the last completed rating if available. A dash means the count is unknown, not zero; hover over the card for details. With only pull request access on a private GitHub repository, Hodges shows the counts it can verify from the PR's commits.
 
-Open a PR to see its details. If automatic reviews are off, select **Review PR** in **Overview** when you're ready, or **Review** on a queue card. That asks Hodges for an explanation; it does not submit a review to GitHub or Azure DevOps.
+Open a PR to see its details. If automatic reviews are off, select **Review PR** in **Overview** or on the queue card when you're ready. Both show **Review again** after a completed review and **Retry review** after a failure. These actions ask Hodges for an explanation; they do not submit a review to GitHub or Azure DevOps.
 
 **Refreshing is not reviewing.** The queue does not poll. Use **Refresh PR** beside one PR or **Refresh all pull requests** beside the repository picker. Refresh updates counts and details, reports new or changed PRs and removes closed ones without starting a model review. Hover over a card to see what changed on refresh. The refresh notice closes after five seconds or when you select **X**; errors stay visible.
 
@@ -63,7 +63,7 @@ The **Description** badge compares the PR title and description with the overvie
 
 Expand a file to read its explanation alongside the diff. Choose **Risk by area** for each area's score out of four and its reason, then switch back to **Diff** to check the evidence. Neither action calls the model. Hover over or focus a file header to copy its path. Use the arrows in the file review toolbar to open the previous or next _reviewed file_; files without reviews are skipped. Hodges preloads nearby diffs without calling the model.
 
-**Local review notes** point to the lines behind Risky or Dangerous findings. Jump to the first note from the top of the diff; the arrows _on the note_ move between findings in that file. A replacement is annotated on the added line. A note on a deletion explains what breaks because the line is gone, not a defect in code that no longer runs. A file without serious findings has no notes. The usual limit is three, or four if each scorecard area has a distinct serious finding. You can copy a note or an entire file, PR or commit report. Notes stay in Hodges unless you choose to share them.
+**Local review notes** point to the lines behind Risky or Dangerous findings. Jump to the first note from the top of the diff; the arrows _on the note_ move between findings in that file. A replacement is annotated on the added line. A note on a deletion explains what breaks because the line is gone, not a defect in code that no longer runs. A file without serious findings has no notes. The usual limit is three, or four if each scorecard area has a distinct serious finding. You can copy a note or the summary of a file, PR or commit review. Notes stay in Hodges unless you choose to share them.
 
 ### Commits: check the latest update
 
@@ -108,7 +108,7 @@ Select the speech bubble on a file row to reopen its review and saved conversati
 
 ## Comment on selected lines
 
-Hodges can't post comments. Click a line's comment icon or right-click and choose **Add Comment** to open the provider website. For a range, drag across the code or gutter first, then use either action on a highlighted row. The range stays selected in Hodges; select other lines to replace it or press **Escape** with focus in the diff to clear it.
+Hodges can't post comments. Click a line's comment icon or right-click and choose **Comment on PR** to open the PR in your browser. For a range, drag across the code or gutter first, then use either action on a highlighted row. The range stays selected in Hodges; select other lines to replace it or press **Escape** with focus in the diff to clear it.
 
 - **GitHub:** The PR diff opens with the range highlighted. In a unified diff, a mixed selection targets surviving **After** lines; a removed-only selection targets **Before** lines. Use GitHub's inline comment control to write and post.
 - **Azure DevOps:** The PR opens to the file in **Files**. An **After** range includes line numbers. If a **Before** range can't map to surviving lines, the file opens without line numbers. Select the lines on the website if needed, then use its comment bubble.
@@ -135,9 +135,9 @@ Press `Ctrl` + `P` for **Preferences**. Under **General**, set the theme, automa
 
 These are ceilings for the two summary paragraphs, not targets. For PR and commit overviews they grow by half at 8 reviewed files or 150 visible changed lines, and double at 25 files or 600 lines. A commit's budget depends on its own changes. Size is measured before condensation and excludes unavailable diffs. Scorecards and notes are separate. API-key reviews also set an output-token limit. Both sign-in modes allow one format correction; invalid responses aren't saved as file reviews.
 
-In **General → Additional user guidance**, you can ask for a focus such as compatibility or a simpler explanation. The saved text (up to 2,000 characters) goes to your model with review and chat requests. Don't include secrets. Guidance cannot grant tools, replace the review rules or rewrite existing reviews and conversations.
+In **General → Review guidance**, you can ask for a focus such as compatibility or a simpler explanation. The saved text (up to 2,000 characters) goes to your model with review and chat requests. Don't include secrets. Guidance cannot grant tools, replace the review rules or rewrite existing reviews and conversations.
 
-Drag the queue or chat divider to resize it. **View → Hide PR panel** makes more room without closing the review or chat; **Show PR panel** restores it. Narrow windows show one pane at a time and default to the unified diff. You can scroll the diff and chat independently or switch files without closing chat.
+Drag the queue or chat divider to resize it. **View → Hide PR queue** makes more room without closing the review or chat; **Show PR queue** restores it. Narrow windows show one pane at a time and default to the unified diff. You can scroll the diff and chat independently or switch files without closing chat.
 
 Use **View → Zoom in** (`Ctrl` + `+`) or **Zoom out** (`Ctrl` + `-`). When zoom differs from 100%, click the status bar percentage or press `Ctrl` + `0` to reset. Layout and zoom are saved on this device. Desktop also remembers the window size and position. Use **Help → About Hodges** on desktop or **About Hodges** in the browser toolbar. **File → Exit** or `Ctrl` + `E` exits the desktop app.
 

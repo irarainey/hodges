@@ -4,7 +4,7 @@ Hodges is a PR understanding tool, not a PR review tool. Explain what changed in
 
 ## Constraints
 
-- `CRITICAL` — Use read-only source-control access. Never request write permission, edit repository files, push commits, draft or post PR comments, reply to threads, approve, merge or vote. **Add Comment** opens the provider website; the user writes and posts there under their own sign-in. [Decision](docs/adr/0007-read-only-comment-handoff.md)
+- `CRITICAL` — Use read-only source-control access. Never request write permission, edit repository files, push commits, draft or post PR comments, reply to threads, approve, merge or vote. **Comment on PR** opens the provider website; the user writes and posts there under their own sign-in. [Decision](docs/adr/0007-read-only-comment-handoff.md)
 - `CRITICAL` — Keep one browser-safe UI contract for web and desktop. Preserve completion, failure and cancellation across HTTP and IPC; an interrupted stream is not success. [Reason](docs/adr/0002-one-ui-contract.md)
 - `CRITICAL` — Credentials belong to the host. Do not persist them in the renderer, log them, or return exchanged tokens to it. Desktop persistence requires OS-backed encryption; there is no plaintext fallback. [Reason](docs/adr/0003-host-trust.md)
 - `CRITICAL` — Isolate hosted credentials and work by session. Preserve cookie, origin, input and expiry checks; allow hosted bring-your-own-key requests only to operator-approved endpoints. [Reason](docs/adr/0003-host-trust.md)

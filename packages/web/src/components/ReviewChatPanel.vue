@@ -107,9 +107,9 @@ async function request(action: ReviewChatRequest): Promise<void> {
       // The reply may have been saved even if the send request failed.
       if (result.thread.turns[unconfirmed.expectedTurns]?.question === unconfirmed.question) {
         if (question.value.trim() === unconfirmed.question) question.value = "";
-        notice.value = "Your reply is here.";
+        notice.value = "The reply was saved.";
       } else {
-        notice.value = "Conversation refreshed. You can send your question again.";
+        notice.value = "No reply was saved. You can send your question again.";
       }
     }
     unconfirmed = undefined;
@@ -123,7 +123,8 @@ async function request(action: ReviewChatRequest): Promise<void> {
       sending.value = "";
       partialReply.value = "";
     }
-    error.value = cause instanceof Error && cause.message ? cause.message : "Something went wrong. Please try again.";
+    error.value = cause instanceof Error && cause.message ? cause.message
+      : action.action === "ask" ? "Could not load the reply." : "Could not load the conversation.";
   } finally {
     if (current()) busy.value = undefined;
   }
@@ -188,12 +189,12 @@ function composerKey(event: KeyboardEvent) {
       </header>
       <p v-if="!currentIds" role="status" class="muted shrink-0 border-b px-4 py-2 text-sm">Load the pull request details to see which reviews are current.</p>
       <p v-else-if="thread && !currentThread" role="note" class="shrink-0 border-b bg-muted px-4 py-2 text-sm">
-        <strong>Earlier review · Read only.</strong> These answers describe the changes as they were reviewed<template v-if="thread.head"> at <RepositoryLink :repository="repository" :reference="thread.head" /></template>. They may not apply to the current changes.
+        <strong>Read-only conversation.</strong> These answers are from an earlier review<template v-if="thread.head"> at <RepositoryLink :repository="repository" :reference="thread.head" /></template>. They may not apply to the current changes.
       </p>
       <div ref="transcript" class="workspace-scroll min-h-0 flex-1" :class="{ 'bg-muted/40': thread }">
       <div v-if="!id && !initialLines && currentIds" class="px-6 py-4">
         <ConversationList v-if="currentThreads.length" :repository="repository" :threads="currentThreads" aria-label="Current conversations, most recent first" @open="open" />
-        <p v-else-if="!busy && !error" class="text-sm">No conversations on current reviews. Choose “Ask Hodges” on a current review to start one.</p>
+        <p v-else-if="!busy && !error" class="text-sm">No current conversations. Choose <strong>Ask Hodges</strong> on a review or <strong>Explain these lines</strong> in a file diff to start one.</p>
         <details v-if="earlierThreads.length" :open="outdatedOpen" @toggle="outdatedOpen = ($event.currentTarget as HTMLDetailsElement).open" class="mt-4 border-t pt-3 text-sm">
           <summary class="cursor-pointer">Outdated conversations ({{ earlierThreads.length }})</summary>
           <p class="muted mt-2">These conversations belong to earlier reviews. The file, commit, or review may have changed since then.</p>
@@ -217,15 +218,15 @@ function composerKey(event: KeyboardEvent) {
         </ol>
       </div>
       <p v-if="busy === 'loading' || notice" role="status" class="muted px-6 py-2 text-sm" :class="{ 'sr-only': notice === 'Hodges replied.' }">
-        {{ busy === "loading" ? "Loading…" : notice }}
+        {{ busy === "loading" ? (id || initialLines ? "Loading conversation…" : "Loading conversations…") : notice }}
       </p>
       <div v-if="error" class="notice mx-6 my-2">
         <p role="alert" class="wrap-anywhere">
-          <template v-if="unconfirmed">Couldn't confirm a reply. Reload the conversation before sending again.</template>
+          <strong v-if="unconfirmed">Reload the conversation to check whether your question was answered.</strong>
           {{ error }}
         </p>
         <Button type="button" size="sm" variant="outline" class="mt-2" @click="load">
-          {{ unconfirmed ? "Reload conversation" : "Try again" }}
+          {{ id || initialLines ? "Reload conversation" : "Reload conversations" }}
         </Button>
       </div>
       </div>
@@ -243,7 +244,7 @@ function composerKey(event: KeyboardEvent) {
             :disabled="!!busy || !!error || !question.trim() || question.length > limit"><ArrowUp aria-hidden="true" /></Button>
         </div>
         <span id="review-chat-count" class="muted text-right text-xs tabular-nums" :class="{ 'sr-only': question.length < limit - 200 }">{{ question.length }} / {{ limit }}</span>
-        <p id="review-chat-help" class="muted text-center text-[0.6875rem] leading-tight">Sent to your review model, not posted to the PR.</p>
+        <p id="review-chat-help" class="muted text-center text-[0.6875rem] leading-tight">Your question goes to the model for this conversation. Nothing is posted to the PR.</p>
       </form>
   </aside>
 </template>

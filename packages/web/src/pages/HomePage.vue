@@ -20,8 +20,9 @@ watch([() => workspace.repositories.length, () => session.status?.mode], ([count
 <template>
   <div v-if="session.status?.mode === 'signed-out'" class="welcome">
     <img :src="logo" :alt="displayName">
+    <p class="px-4 text-center text-muted-foreground">Understand what changed in a pull request. Hodges only needs read access.</p>
     <Button as-child size="lg"
-      ><RouterLink to="/setup">Setup</RouterLink></Button
+      ><RouterLink to="/setup">Set up Hodges</RouterLink></Button
     >
   </div>
   <PullWorkspace v-else-if="workspace.repositories.length" />
