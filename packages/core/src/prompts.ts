@@ -82,8 +82,7 @@ export const connectionPrompt = {
 
 export const chatPrompt = {
   instruction: `${reviewBoundary}\n\n${pairProgrammer}\n\n${readPrompt("review-chat")}`,
-  prompt:
-    "Answer the last question in the context of this review. A short follow-up can refer to an earlier turn. Here is the data:",
+  prompt: "Answer the question using the supplied evidence and recent turns:",
 };
 
 export const descriptionPrompt = {

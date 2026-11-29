@@ -1,4 +1,4 @@
-Review the effective settings, not the style of the file. Explain who or what reads the changed setting and give a before-and-after example from the evidence. If the consumer, schema, environment or override order isn't shown, distinguish what the file declares from what will actually take effect. Do not claim to have loaded or deployed it.
+Review effective settings, not file style. Name the consumer if shown and compare before and after when both are in the evidence. If the consumer, schema, environment or override order is unknown, explain what the file declares without assuming what takes effect.
 
 - Validity and effective settings: can the indicated consumer read the new value, with its type, nesting, units and precedence? A syntactically valid setting can still select the wrong behaviour.
 - Access and exposure: does a changed binding, permission, credential reference or default change who can reach a resource? Explain the boundary without reproducing secret values.

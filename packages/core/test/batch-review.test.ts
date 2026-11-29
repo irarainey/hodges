@@ -10,9 +10,9 @@ import { ReviewFormatError } from "../src/pull-report";
 
 const pair = fixtures.slice(0, 2);
 const changes = pair.map((f) => f.change);
-const rows = pair.map((f) => ({
+const rows = pair.map((f, index) => ({
   path: f.change.path,
-  evidence: f.evidence,
+  citedRow: `${index + 1}:+1`,
   report: f.report,
 }));
 const parse = (value: unknown) =>
@@ -67,6 +67,19 @@ describe("offline independent batch candidate", () => {
     });
   });
 
+  it("only offers nonblank changes with source coordinates inside a hunk", () => {
+    const [file] = batchEvidence([
+      {
+        ...changes[0],
+        patch: "--- a\n+++ b\n@@ -9,2 +12,3 @@\n keep\n-old\n+  \n+new",
+      },
+    ]);
+    expect(file.changedRows).toEqual(["1:-10", "1:+14"]);
+    expect(() => parse([{ ...rows[0], citedRow: "1:+14" }, rows[1]])).toThrow(
+      ReviewFormatError,
+    );
+  });
+
   it("refuses partial, oversized or duplicate evidence rather than truncating it", () => {
     const file = changes[0];
     for (const files of [
@@ -76,7 +89,10 @@ describe("offline independent batch candidate", () => {
       [{ ...file, partial: true }],
       [{ ...file, patch: "--- old\n+++ new\n@@ -1 +1 @@\n context" }],
       [{ ...file, patch: `+${"λ".repeat(1_100)}` }],
-      changes.map((f) => ({ ...f, patch: `+${"x".repeat(1_600)}` })),
+      changes.map((f) => ({
+        ...f,
+        patch: `@@ -0,0 +1 @@\n+${"x".repeat(1_600)}`,
+      })),
     ])
       expect(() => batchEvidence(files)).toThrow();
   });
@@ -87,8 +103,8 @@ describe("offline independent batch candidate", () => {
       [a],
       [a, a],
       [a, { ...b, path: "limit.ts" }],
-      [a, { ...b, evidence: a.evidence }],
-      [a, { ...b, evidence: "@@ -1 +1 @@" }],
+      [a, { ...b, citedRow: a.citedRow }],
+      [a, { ...b, citedRow: changes[1].patch.split("\n").at(-1) }],
       [a, { ...b, report: { ...b.report, summary: "" } }],
       [a, { ...b, report: { ...b.report, rationale: "many ".repeat(51) } }],
       [a, { ...b, report: { ...b.report, level: "safe" } }],

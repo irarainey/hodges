@@ -58,9 +58,9 @@ export class UnsupportedAggregateRating extends ReviewFormatError {
   ) {
     super(
       tip && ceiling !== null
-        ? `This is the reviewed PR tip. Reconcile the commit's parent-relative changes with the supplied ${riskLevelFor(ceiling)} final PR assessment. Correct unsupported claims and scores; use null where the evidence cannot be reconciled.`
+        ? `This is the reviewed PR tip. Reconcile the commit's parent-relative changes with the supplied ${riskLevelFor(ceiling)} final PR assessment. Correct unsupported claims and scores. Where evidence cannot be reconciled, set the area's score to null and give the reason.`
         : ceiling === null
-          ? "There are no rated files in this scope. Use null in every area and explain the evidence gap."
+          ? "No files in this scope are rated. For every area return an object with score set to null and a reason explaining the evidence gap."
           : `The combined score exceeds the strongest individual file rating (${riskLevelFor(ceiling)}). Reassess the consequences against this scope's file evidence. Revise unsupported claims in the summary and reasons, not just the numbers.`,
     );
   }
@@ -139,7 +139,11 @@ function summaryFields(
     )
   ) {
     throw new ReviewFormatError(
-      `Use every area in the ${profile} template and its specified score format. Reasons must be one line of at most ${budget.reasonChars} characters. Use 0 for no added risk and null for insufficient evidence.`,
+      `Use every area in the ${profile} scorecard. ${
+        budget.scope === "file"
+          ? "Use the file template: 0 for OK; an object with score and reason for 1, 2 or null; 3 or 4 with a matching changed-line finding. Use scores:0 only for an all-OK file."
+          : "Each area needs an object with score and reason, including scores of 0 (no added risk) or null (insufficient evidence)."
+      } Reasons must be one line of at most ${budget.reasonChars} characters.`,
     );
   }
   for (const { reason } of Object.values(scores)) requireProse(reason);

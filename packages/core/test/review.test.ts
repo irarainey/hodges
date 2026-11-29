@@ -262,6 +262,33 @@ describe("drafting and review authority", () => {
     }
   });
 
+  it("requests the appropriate score format when a model returns a bare null", () => {
+    const data = {
+      summary: "Updates a fixture.\n\nOnly the label changes.",
+      scores: { ...fixtureScores(0), correctness: null },
+    };
+    for (const scope of ["file", "commit", "whole PR"] as const) {
+      const budget = reviewBudget(scope);
+      expect(() =>
+        scope === "file"
+          ? parseFileReport(
+              JSON.stringify({ ...data, findings: [] }),
+              budget,
+              "",
+            )
+          : parsePullReport(JSON.stringify(data), budget),
+      ).toThrow(
+        expect.objectContaining({
+          correction: expect.stringContaining(
+            scope === "file"
+              ? "an object with score and reason for 1, 2 or null"
+              : "Each area needs an object with score and reason",
+          ),
+        }),
+      );
+    }
+  });
+
   it.each([
     ["short", 96, 156, 192],
     ["medium", 168, 240, 300],

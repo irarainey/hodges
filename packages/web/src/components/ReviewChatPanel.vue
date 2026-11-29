@@ -99,7 +99,7 @@ async function request(action: ReviewChatRequest): Promise<void> {
       initialLines.value = undefined;
       if (currentThread.value && !result.thread.turns.length)
         return request({ action: "ask", id: result.thread.id, expectedTurns: 0,
-          question: "Explain these lines. What behavior do they change, and why does it matter?" });
+          question: "Explain these lines in the context of this change. What should the reader understand?" });
     }
     if (action.action === "ask") {
       notice.value = "Hodges replied.";
