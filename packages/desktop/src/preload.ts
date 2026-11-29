@@ -5,9 +5,7 @@ import type {
   ReviewedPullDetails,
   ReviewModel,
   ReviewProgress,
-  ReviewResult,
 } from "@workspace/core/contracts";
-import type { FileChange } from "@workspace/core/file-change";
 import type { WorkspacePreferences } from "@workspace/core/workspace-preferences";
 import { contextBridge, ipcRenderer } from "electron";
 import { channels } from "./channels";
@@ -21,9 +19,7 @@ async function repositoryRequest<T>(
     | typeof channels.connectRepository
     | typeof channels.removeRepository
     | typeof channels.getPullDetails
-    | typeof channels.getFileChange
-    | typeof channels.reviewChat
-    | typeof channels.summarisePull,
+    | typeof channels.reviewChat,
   input: unknown,
 ): Promise<T> {
   const reply: RepositoryReply<T> = await ipcRenderer.invoke(channel, input);
@@ -91,7 +87,7 @@ const bridge: DesktopBridge = {
     }),
   getFileChange: (url, number, path, register) =>
     cancellable(register, (id) =>
-      repositoryRequest<FileChange>(channels.getFileChange, {
+      ipcRenderer.invoke(channels.getFileChange, {
         url,
         number,
         path,
@@ -132,7 +128,7 @@ const bridge: DesktopBridge = {
       };
       if (onProgress) ipcRenderer.on(channels.progress, receive);
       try {
-        return await repositoryRequest<ReviewResult>(channels.summarisePull, {
+        return await ipcRenderer.invoke(channels.summarisePull, {
           url,
           number,
           id,

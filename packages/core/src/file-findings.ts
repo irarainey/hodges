@@ -26,8 +26,18 @@ export interface FileFinding {
   endLine: number;
   comment: string;
 }
-export const maxFileFindings = 3;
 export const maxFindingChars = 96;
+
+// Both wire formats identify the scorecard area before validating the line.
+export function withinFileFindingLimit(findings: readonly unknown[]) {
+  if (findings.length !== 4) return findings.length <= 3;
+  const areas = new Set(
+    findings.flatMap((f) =>
+      f && typeof f === "object" && "area" in f ? [f.area] : [],
+    ),
+  );
+  return areas.size === 4;
+}
 
 function hasFindingShape(
   value: unknown,
@@ -84,8 +94,7 @@ export function readFinding(value: unknown, areas: FileAreas) {
     !("line" in value) ||
     typeof value.line !== "string" ||
     !("area" in value) ||
-    !("kind" in value) ||
-    !("comment" in value)
+    !("kind" in value)
   )
     return;
   const match = /^([+-])([1-9]\d*)(?::([1-9]\d*))?$/u.exec(value.line);
@@ -93,7 +102,10 @@ export function readFinding(value: unknown, areas: FileAreas) {
   const finding = {
     area: value.area,
     kind: value.kind,
-    comment: value.comment,
+    comment:
+      match[1] === "+"
+        ? "comment" in value && value.comment
+        : "removal" in value && value.removal,
     side: match[1] === "+" ? "after" : "before",
     startLine: Number(match[2]),
     endLine: Number(match[3] ?? match[2]),

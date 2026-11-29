@@ -31,8 +31,16 @@ export type FilePatch = FileSummary & {
   patch: string;
   partial: boolean;
   fingerprint: string;
+  commits?: { before?: string; after?: string };
 };
-export type ReviewPatch = FilePatch & { fileContext?: string };
+export interface FindingCheck {
+  draft: FileReport;
+  related: { path: string; text: string; partial: boolean }[];
+}
+export type ReviewPatch = FilePatch & {
+  fileContext?: string;
+  findingCheck?: FindingCheck;
+};
 export type FileChange = (
   | FilePatch
   | (FileSummary & { kind: "unavailable"; reason: string })
@@ -190,6 +198,49 @@ async function githubReviewContext(
   }
 }
 
+// Only the host constructs these read-only URLs. Never follow a source link or
+// use a mutable branch name to corroborate a finding.
+export async function relatedFileText(
+  ctx: Selection["ctx"],
+  path: string,
+  head: string,
+  signal: AbortSignal,
+) {
+  if (
+    !/^[a-f0-9]{40}$/iu.test(head) ||
+    /[\\\p{Cc}]/u.test(path) ||
+    path.split("/").some((part) => !part || part === "." || part === "..")
+  )
+    return;
+  try {
+    if (!ctx.github)
+      return await itemText(
+        await ctx.request(itemUrl(ctx.root, `/${path}`, head, true)),
+      );
+    const url = new URL(
+      `contents/${path.split("/").map(encodeURIComponent).join("/")}`,
+      ctx.root,
+    );
+    url.searchParams.set("ref", head);
+    const body = await boundedBody(
+      await ctx.request(url, undefined, "application/vnd.github.raw+json"),
+    );
+    if (!body || body.includes(0)) return;
+    try {
+      return new TextDecoder("utf-8", { fatal: true }).decode(body);
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+    }
+  } catch (error) {
+    signal.throwIfAborted();
+    if (
+      !(error instanceof RepositoryError) ||
+      ![403, 404].includes(error.status ?? 0)
+    )
+      throw error;
+  }
+}
+
 export async function readFileChange(
   grant: RepositoryGrant,
   credentials: Credentials,
@@ -231,26 +282,34 @@ export async function readFileChange(
       }),
     );
     signal.throwIfAborted();
-    if (allowed.every(Boolean)) return hit.change;
+    if (allowed.every(Boolean))
+      return {
+        ...hit.change,
+        commits: { before: hit.before, after: hit.after },
+      };
   }
   const entry = await selected.locate();
   signal.throwIfAborted();
   const change = await snapshotChange({ ...selected, entry }, signal, false);
-  if (cache && stamp && change.kind === "patch") {
+  if (change.kind !== "patch") return change;
+  const commits = {
+    before: typeof entry.before === "string" ? entry.before : undefined,
+    after: typeof entry.after === "string" ? entry.after : undefined,
+  };
+  if (cache && stamp) {
     await selected.verify();
     signal.throwIfAborted();
     savePreview(cache, grant.url, number, {
       stamp,
       change,
-      before: typeof entry.before === "string" ? entry.before : undefined,
-      after: typeof entry.after === "string" ? entry.after : undefined,
+      ...commits,
     });
   }
-  return change;
+  return ctx.github ? change : { ...change, commits };
 }
 
 export async function snapshotChange(
-  { ctx, entry, revision }: Selection,
+  { ctx, entry, revision }: Pick<Selection, "ctx" | "entry" | "revision">,
   signal: AbortSignal,
   forReview: boolean,
 ): Promise<FileChange & { fileContext?: string }> {

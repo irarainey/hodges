@@ -203,6 +203,9 @@ it("does not register denied access, forward tokens to arbitrary hosts, or use C
   for (const url of [
     "https://github.com.example.test/acme/reviews",
     "https://user:pass@github.com/acme/reviews",
+    "https://acme@github.com/acme/reviews",
+    azure.replace("https://", "https://other@"),
+    azure.replace("https://", "https://acme:password@"),
     `${github}?token=secret`,
   ]) {
     expect(

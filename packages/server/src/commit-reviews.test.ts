@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { AnalysisEngine } from "@workspace/core/contracts";
+import { StaleFileDiffError } from "@workspace/core/repositories";
 import { afterEach, expect, it, vi } from "vitest";
 import { fixtureScores } from "../../core/test/risk-fixture";
 import { HttpApiClient } from "../../web/src/api/http";
@@ -75,9 +76,22 @@ it("reviews only the GitHub head and reconciles its parent-relative changes with
     summary:
       "Interrupted imports lose records.\n\nThe original writer removes the input before saving it.",
   } as const;
+  const commitPatch = "@@ -1 +1 @@\n-keepInput();\n+discardInput();";
   summariseFile.mockImplementation(async (_, change) => ({
     ...(change.patch === "+PR tip" ? tip : original),
-    findings: [],
+    findings:
+      change.patch === commitPatch
+        ? [
+            {
+              area: "correctness",
+              kind: "loss",
+              side: "after",
+              startLine: 1,
+              endLine: 1,
+              comment: "Interrupted imports discard the only copy.",
+            },
+          ]
+        : [],
   }));
   summarisePull.mockResolvedValue(original);
   const commitReads = vi.fn();
@@ -107,7 +121,7 @@ it("reviews only the GitHub head and reconciles its parent-relative changes with
             {
               sha,
               commit: { message: "Only this commit" },
-              files: [{ ...row, patch: "+selected commit" }],
+              files: [{ ...row, patch: commitPatch }],
             },
             { headers: { link: '<ignored>; rel="next"' } },
           )
@@ -138,14 +152,27 @@ it("reviews only the GitHub head and reconciles its parent-relative changes with
   });
   expect(result).toMatchObject({
     revision: sha,
-    level: "unrated",
+    level: "dangerous",
     coverage: { reviewed: 1, listed: 1, excludedFiles: 1 },
   });
-  expect(summariseFile.mock.lastCall?.[1].patch).toBe("+selected commit");
+  expect(summariseFile.mock.lastCall?.[1]).toMatchObject({
+    patch: commitPatch,
+    findingCheck: { draft: { level: "dangerous" } },
+  });
   expect(summarisePull.mock.lastCall?.slice(1)).toEqual([
     expect.objectContaining({
       scope: "commit",
       highestFileScore: 4,
+      commitMinimum: {
+        path: "one.ts",
+        score: 4,
+        excerpt: commitPatch,
+        finding: expect.objectContaining({
+          side: "after",
+          startLine: 1,
+          kind: "loss",
+        }),
+      },
       description: "Only this commit",
       reviewedTip: { score: 2, summary: cached?.pull?.summary },
     }),
@@ -164,7 +191,7 @@ it("reviews only the GitHub head and reconciles its parent-relative changes with
         }),
       },
     ],
-    commitHistory: [{ id: sha, report: { level: "unrated" } }],
+    commitHistory: [{ id: sha, report: { level: "dangerous" } }],
   });
   expect(
     JSON.stringify(summarisePull.mock.calls.map((call) => call[1])),
@@ -267,9 +294,19 @@ it("uses the reviewed blob as context without putting it in the preview or reusi
   expect(summariseFile.mock.lastCall?.[1]).not.toHaveProperty("fileContext");
   denied = false;
   text += "// unchanged surrounding line\n";
-  await expect(
-    client.summarisePull(github, 7, signal(), selection),
-  ).rejects.toThrow("diff has changed");
+  for (const progress of [undefined, vi.fn()])
+    await expect(
+      client.summarisePull(
+        github,
+        7,
+        signal(),
+        selection,
+        undefined,
+        undefined,
+        undefined,
+        progress,
+      ),
+    ).rejects.toBeInstanceOf(StaleFileDiffError);
   expect((await review()).coverage?.contextualFiles).toBe(1);
   expect(summariseFile.mock.lastCall?.[1].fileContext).toBe(text);
   text += "x".repeat(30000);

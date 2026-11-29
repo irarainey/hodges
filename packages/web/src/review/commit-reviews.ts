@@ -22,6 +22,7 @@ export function createCommitReviews(
   length: ReviewLength,
   concurrency: () => number,
   generated: (report: PullReport) => void,
+  onManualRestart?: () => void,
 ) {
   const head = shallowRef<string>();
   const current = shallowRef<CommitReviewState>({});
@@ -49,6 +50,8 @@ export function createCommitReviews(
   async function review(requestedModel: string | undefined, auto: boolean) {
     const commit = head.value;
     if (!commit || request) return;
+    if (!auto && (current.value.report || current.value.error))
+      onManualRestart?.();
     followedOverview = true;
     const job = new AbortController();
     request = job;
@@ -129,11 +132,10 @@ export function createCommitReviews(
         ),
       );
       const saved = cached?.commits?.find(({ id }) => id === head.value);
-      if (saved?.error) {
-        cancel();
-        current.value = { error: saved.error };
-      } else if (restoreCurrent && !request)
-        current.value = { report: saved?.report };
+      if (restoreCurrent && !request)
+        current.value = saved?.error
+          ? { error: saved.error }
+          : { report: saved?.report };
     },
     reviewMissing() {
       if (!current.value.report && !current.value.error)

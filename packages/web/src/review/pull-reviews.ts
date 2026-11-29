@@ -52,7 +52,12 @@ export function createPullReviews(
   length?: ReviewLength,
   options?: (number: number) => ReviewOptions,
   progressed?: (number: number, event: ReviewProgress) => void,
-  started?: (number: number, fresh: boolean) => void,
+  started?: (
+    number: number,
+    fresh: boolean,
+    trigger: "manual" | "automatic",
+  ) => void,
+  matchesRevision: (number: number, revision?: string) => boolean = () => true,
 ) {
   const states = shallowReactive(new Map<number, PullReviewState>());
   const jobs = new Map<number, AbortController>();
@@ -78,7 +83,7 @@ export function createPullReviews(
   async function review(
     number: number,
     request = new AbortController(),
-    forceFresh?: boolean,
+    trigger: "manual" | "automatic" = "manual",
   ) {
     if (jobs.has(number)) return;
     const requestedModel = toValue(model);
@@ -88,10 +93,10 @@ export function createPullReviews(
         : { ...file, report: { ...file.report, previous: true } };
     const previous = states.get(number);
     const fresh =
-      forceFresh ??
-      (!previous?.outdatedHead &&
-        !previous?.error &&
-        (!previous?.partial || !!previous.report));
+      trigger === "manual" &&
+      !previous?.outdatedHead &&
+      !previous?.error &&
+      (!previous?.partial || !!previous.report);
     jobs.set(number, request);
     const files = shallowReactive(new Map<string, ReviewProgress>());
     update(number, {
@@ -105,7 +110,8 @@ export function createPullReviews(
       partial: false,
       fileCount: undefined,
     });
-    started?.(number, fresh);
+    started?.(number, fresh, trigger);
+    let completed: PullReviewResult | undefined;
     try {
       const result = await queueSummary(request.signal, () => {
         update(number, { phase: "files" });
@@ -118,7 +124,11 @@ export function createPullReviews(
           length,
           { ...options?.(number), fresh },
           (event) => {
-            if (request.signal.aborted) return;
+            if (
+              request.signal.aborted ||
+              !matchesRevision(number, event.revision)
+            )
+              return;
             if (
               event.kind === "checking-description" &&
               requestedModel !== toValue(model)
@@ -165,20 +175,18 @@ export function createPullReviews(
       if (result.findings) throw new Error("Expected a PR review.");
       const { fileReviews, revision, headCommit, ...report } = result;
       if (requestedModel !== toValue(model)) report.previous = true;
-      update(number, {
-        report,
-        revision,
-        level: report.level,
-        outdatedHead: undefined,
-      });
-      generated(
-        {
-          ...result,
-          ...report,
-          ...(fileReviews && { fileReviews: fileReviews.map(displayFile) }),
-        },
-        number,
-      );
+      if (matchesRevision(number, revision))
+        update(number, {
+          report,
+          revision,
+          level: report.level,
+          outdatedHead: undefined,
+        });
+      completed = {
+        ...result,
+        ...report,
+        ...(fileReviews && { fileReviews: fileReviews.map(displayFile) }),
+      };
     } catch (cause) {
       if (!request.signal.aborted)
         update(number, {
@@ -197,6 +205,9 @@ export function createPullReviews(
         });
       }
     }
+    // A revision mismatch can reload details; the finished job must no longer
+    // look active when that load decides whether to restore the host's cache.
+    if (completed) generated(completed, number);
   }
   function dispose() {
     for (const number of jobs.keys()) cancel(number);

@@ -20,6 +20,7 @@ import {
   RepositoryError,
   type RepositoryGrant,
   reviewRequestTimeout,
+  StaleFileDiffError,
   validateGrant,
   validatePage,
   validatePullNumber,
@@ -345,6 +346,8 @@ export function createApp(
         );
       if (error instanceof RepositoryAccessError)
         return c.json({ error: error.message, reconnect: true }, 400);
+      if (error instanceof StaleFileDiffError)
+        return c.json({ error: error.message }, 412);
       if (error instanceof RepositoryError)
         return c.json({ error: error.message }, 400);
       throw error;
@@ -484,6 +487,8 @@ export function createApp(
           message: "Your session ended. Sign in again.",
           status: 401 as const,
         };
+      if (error instanceof StaleFileDiffError)
+        return { message: error.message, status: 412 as const };
       if (error instanceof RepositoryError)
         return { message: error.message, status: 400 as const };
       return {
@@ -562,11 +567,17 @@ export function createApp(
               data: JSON.stringify(result),
             });
           } catch (error) {
-            if (!stream.aborted)
+            if (!stream.aborted) {
+              const { message, status } = failure(error);
               await stream.writeSSE({
                 event: "error",
-                data: JSON.stringify(failure(error).message),
+                data: JSON.stringify(
+                  status === 412
+                    ? { staleFileDiff: true, error: message }
+                    : message,
+                ),
               });
+            }
           }
         });
       return compressibleJson(c, await run());

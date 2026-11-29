@@ -22,6 +22,7 @@ type ModelProvider = (typeof modelProviders)[number];
 export const maxReviewGuidanceChars = 2000;
 export interface WorkspacePreferences {
   repositories: string[];
+  selectedRepository: string | null;
   models: Partial<Record<ModelProvider, string>>;
   reviewLength: ReviewLength;
   reviewGuidance: string;
@@ -43,6 +44,7 @@ export type PreferenceUpdate =
 export function defaultPreferences(): WorkspacePreferences {
   return {
     repositories: [],
+    selectedRepository: null,
     models: {},
     reviewLength: defaultReviewLength,
     reviewGuidance: "",
@@ -81,6 +83,7 @@ function apply(
       "autoSummarise",
       "autoReviewNewHead",
       "autoReviewCommits",
+      "selectedRepository",
       importing ? "repositories" : "repository",
     ])
   )
@@ -91,6 +94,7 @@ function apply(
       (key) =>
         key === "autoReviewNewHead" ||
         key === "reviewGuidance" ||
+        key === "selectedRepository" ||
         Object.hasOwn(input, key),
     )
   )
@@ -107,14 +111,34 @@ function apply(
     const change = input.repository;
     if (!record(change, ["action", "url"])) return invalid();
     const url = parseRepository(change.url).url;
-    if (change.action === "add")
-      next.repositories = [...new Set([...current.repositories, url])];
-    else if (change.action === "remove")
+    if (change.action === "add") {
+      if (!current.repositories.includes(url)) {
+        next.repositories = [url, ...current.repositories];
+        next.selectedRepository = url;
+      }
+    } else if (change.action === "remove")
       next.repositories = current.repositories.filter((item) => item !== url);
     else return invalid();
     if (next.repositories.length > 512)
       throw new RepositoryError("The workspace repository list is full.");
   }
+  if ("selectedRepository" in input) {
+    const url = input.selectedRepository;
+    next.selectedRepository = url === null ? null : parseRepository(url).url;
+    if (
+      !importing &&
+      next.selectedRepository &&
+      !next.repositories.includes(next.selectedRepository)
+    )
+      throw new RepositoryError(
+        "That repository is no longer in the workspace.",
+      );
+  }
+  if (
+    !next.selectedRepository ||
+    !next.repositories.includes(next.selectedRepository)
+  )
+    next.selectedRepository = next.repositories[0] ?? null;
   if ("models" in input) {
     if (!record(input.models, modelProviders)) return invalid();
     for (const provider of modelProviders) {

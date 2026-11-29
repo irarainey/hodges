@@ -8,6 +8,7 @@ import {
   RepositoryError,
   type RepositoryGrant,
   repositoryReader,
+  StaleFileDiffError,
   validatePullNumber,
 } from "./repositories";
 import { recordReviewMetric } from "./review-metrics";
@@ -291,7 +292,7 @@ interface FileSource {
   revision?: string;
 }
 
-async function fileSource({
+export async function fileSource({
   github,
   pr,
   read,
@@ -486,12 +487,20 @@ export async function fileLookup(
     ctx,
     revision: source.revision,
     stamp,
+    async relatedEntries() {
+      if (!source.revision) return [];
+      const { items } = await changedFiles(ctx, undefined, 4096, source);
+      const current = { ...ctx, pr: object((await ctx.read("")).data) };
+      if ((await fileSource(current)).revision !== source.revision)
+        throw new StaleFileDiffError();
+      return items;
+    },
     verify: () => (stamp ? verifySource(ctx, stamp, signal) : undefined),
     async locate() {
       const files = await changedFiles(ctx, path, reviewPatchChars, source);
       const [entry] = files.items;
       if (!entry)
-        throw new RepositoryError(
+        throw new StaleFileDiffError(
           "This file is not listed in the selected pull request. Refresh its details.",
         );
       return entry;
@@ -518,6 +527,7 @@ export async function selectedFile(
     ctx: lookup.ctx,
     entry: await lookup.locate(),
     revision: lookup.revision,
+    relatedEntries: lookup.relatedEntries,
   };
 }
 

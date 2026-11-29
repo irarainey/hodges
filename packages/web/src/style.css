@@ -98,7 +98,6 @@
 .action-row,
 .settings-heading,
 .repo-tools,
-.metadata,
 .crumb,
 .branches,
 .warden-label,
@@ -150,8 +149,7 @@
 }
 .notice a,
 .guide a,
-.page-footer a,
-.metadata a {
+.page-footer a {
   color: var(--primary);
   text-decoration: underline;
   text-underline-offset: 0.18em;
@@ -500,7 +498,7 @@
   color: var(--muted-foreground);
 }
 .guide svg,
-.metadata svg,
+.branches svg,
 .crumb svg,
 .saved-list svg {
   display: inline-block;
@@ -841,6 +839,7 @@
   border-top: 1px solid var(--border);
 }
 .detail-pane {
+  container: pr-detail / inline-size;
   height: 100%;
   padding: clamp(0.9rem, 2.4vw, 2rem);
   overflow-wrap: anywhere;
@@ -886,27 +885,40 @@
 }
 .pr-heading {
   display: grid;
-  gap: 0.55rem;
-  margin-bottom: 1.15rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.35rem 1.25rem;
+  margin-bottom: 0.85rem;
 }
 .pr-heading h2 {
   font-size: clamp(1.125rem, 1.6vw, 1.375rem);
 }
 .crumb,
-.metadata {
+.branches {
   color: var(--muted-foreground);
   font-size: 0.77rem;
+}
+.crumb {
+  min-width: 0;
+  gap: 0.35rem;
 }
 .crumb span {
   opacity: 0.6;
 }
-.metadata {
-  flex-wrap: wrap;
-  column-gap: 1rem;
-}
-.metadata strong {
-  font-weight: 550;
-  color: var(--foreground);
+@container pr-detail (min-width: 40rem) {
+  .pr-heading {
+    grid-template-columns: minmax(0, 1fr) fit-content(35%);
+  }
+  .pr-heading h2 {
+    grid-area: 1 / 1;
+  }
+  .pr-heading .crumb {
+    grid-area: 1 / 2;
+    place-self: start end;
+    padding-top: 0.2rem;
+  }
+  .pr-heading > p {
+    grid-column: 1 / -1;
+  }
 }
 .branches {
   flex-wrap: wrap;
@@ -1219,26 +1231,29 @@
   text-underline-offset: 0.15em;
 }
 .annotated-line {
-  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  background: color-mix(in srgb, var(--note-accent) 18%, transparent);
 }
 .annotated-gutter {
-  border-inline-start: 3px solid var(--primary);
+  border-inline-start: 3px solid var(--note-accent);
 }
 .comment-range {
-  background-color: color-mix(in srgb, var(--primary) 25%, transparent);
+  background-color: color-mix(in srgb, var(--primary) 30%, transparent);
 }
 .monaco-comparison .glyph-margin {
   touch-action: none;
 }
+.file-comparison {
+  --note-accent: light-dark(#a15a08, #f3ba5c);
+}
 .diff-note {
   box-sizing: border-box;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.5rem;
+  display: grid;
+  gap: 0.2rem;
   padding: 0.5rem 0.75rem;
-  border-inline-start: 3px solid var(--primary);
-  background: var(--selected);
+  border: 1px solid var(--note-accent);
+  border-inline-start-width: 4px;
+  border-radius: 0.3rem;
+  background: light-dark(#fff0cc, #46351e);
   color: var(--foreground);
   font:
     0.8rem / 1.4 "Segoe UI",

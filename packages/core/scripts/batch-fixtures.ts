@@ -33,7 +33,7 @@ function fixture(
       .update(JSON.stringify([path, patch]))
       .digest("hex"),
   };
-  return { change, evidence: `+${after}`, finding, expected, report };
+  return { change, finding, expected, report };
 }
 
 // The first pair intentionally shares a basename. Ground truth is a distinct

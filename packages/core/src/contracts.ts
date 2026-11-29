@@ -15,7 +15,7 @@ export {
   type FileFinding,
   findingKindLabels,
   isFileFinding,
-  maxFileFindings,
+  withinFileFindingLimit,
 } from "./file-findings";
 
 import type { FileChange, FileSelection, ReviewPatch } from "./file-change";
@@ -93,6 +93,7 @@ interface ReviewSummary {
 }
 export interface FileReport extends ReviewSummary {
   context?: "whole-file" | "deleted";
+  findingCheck?: "local" | "related";
   findings: FileFinding[];
   coverage?: never;
 }
@@ -137,6 +138,12 @@ export interface PullReport extends ReviewSummary {
 }
 export type ReviewReport = FileReport | PullReport;
 
+export function usedFileContents(
+  report: Pick<FileReport, "context" | "findingCheck">,
+) {
+  return report.context === "whole-file" || report.findingCheck === "related";
+}
+
 export interface ReviewChatTurn {
   question: string;
   answer: string;
@@ -151,10 +158,19 @@ export interface ReviewChatSummary {
   id: string;
   label: string;
   commit?: string;
+  lineRevision?: string;
   updatedAt: number;
+}
+export interface LineChatSelection extends FileSelection {
+  revision: string;
+  // Unified ranges use patch row indices; split ranges use source line numbers.
+  side: "unified" | "before" | "after";
+  start: number;
+  end: number;
 }
 export type ReviewChatRequest =
   | { action: "list" }
+  | { action: "lines"; selection: LineChatSelection; model?: string }
   | { action: "read"; id: string }
   | { action: "ask"; id: string; question: string; expectedTurns: number };
 export interface ReviewChatResult {
@@ -396,7 +412,7 @@ export interface ApiClient {
 // Structured replies preserve recovery information across Electron's context bridge.
 export type RepositoryReply<T> =
   | { value: T }
-  | { error: string; reconnect?: true };
+  | { error: string; reconnect?: true; staleFileDiff?: true };
 
 // Electron can proxy callbacks across contextBridge, but not AbortSignal.
 export interface DesktopBridge
@@ -419,7 +435,7 @@ export interface DesktopBridge
     number: number,
     path: string,
     registerCancel: (cancel: () => void) => void,
-  ): Promise<FileChange>;
+  ): Promise<RepositoryReply<FileChange>>;
   summarisePull(
     url: string,
     number: number,
@@ -429,7 +445,7 @@ export interface DesktopBridge
     length?: ReviewLength,
     options?: ReviewOptions,
     onProgress?: (event: ReviewProgress) => void,
-  ): Promise<ReviewResult>;
+  ): Promise<RepositoryReply<ReviewResult>>;
   controlWindow(
     action: "minimize" | "toggle-maximize" | "close" | "quit",
   ): Promise<void>;

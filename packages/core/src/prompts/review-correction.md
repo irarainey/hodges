@@ -1,1 +1,1 @@
-{{problem}} Rewrite the review using the original template and evidence. Keep supported scores and explain their consequences in the same setting. Don't turn a limited problem into a broader warning to fill space. If you need fewer words, cut repetition before cutting the explanation of how the change produces its effect. Return only the corrected JSON.
+{{problem}} Use the original evidence and template. Keep supported scores. If a score changes, align its explanation with the evidence; do not broaden a claim to justify it. Return only the corrected JSON.

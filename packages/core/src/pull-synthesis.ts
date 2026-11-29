@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import type { FileReport, PullReport } from "./contracts";
-import { changedDiffLines } from "./diff-lines";
+import { usedFileContents } from "./contracts";
+import { changedDiffLines, findingLines } from "./diff-lines";
+import type { FindingCheck } from "./file-change";
 import { type OverviewSource, overviewContext } from "./overview-context";
 import type { FileSummary, PullDetails } from "./pull-details";
 import {
@@ -24,7 +26,7 @@ import {
 
 type Assessment = Pick<
   FileReport,
-  "summary" | "scores" | "findings" | "context"
+  "summary" | "scores" | "findings" | "context" | "findingCheck"
 >;
 type Coverage = NonNullable<PullReport["coverage"]>;
 type Severity = RiskLevel | "unrated" | "unavailable" | "failed";
@@ -39,7 +41,14 @@ type DigestFinding = FileSummary & {
   severity: Severity;
   partial?: true;
   summary?: string;
-  findings?: { area: string; score: number | null; reason: string }[];
+  findings?: {
+    area: string;
+    score: number | null;
+    reason: string;
+    side?: "before" | "after";
+    startLine?: number;
+    endLine?: number;
+  }[];
   unavailable?: string;
 };
 
@@ -50,6 +59,13 @@ export interface PullEvidence {
   scope: "whole PR" | "commit";
   reviewedChangedLines: number;
   highestFileScore: RiskScore | null;
+  commitMinimum?: {
+    score: 3 | 4;
+    path: string;
+    finding: FileReport["findings"][number];
+    excerpt: string;
+    related?: FindingCheck["related"];
+  };
   reviewedTip?: { score: RiskScore; summary: string };
   profile: ReviewProfile;
   changes: (ChangeEvidence | DigestFinding)[];
@@ -254,11 +270,12 @@ function pullEvidence(
   highestFileScore: RiskScore | null,
   contextReserve: number,
   reviewedTip?: PullEvidence["reviewedTip"],
+  commitMinimum?: PullEvidence["commitMinimum"],
 ) {
   const metadata = reviewMetadata(details);
   const failed = changes.filter((change) => "reviewFailed" in change).length;
   const contextualFiles = changes.filter(
-    (change) => "review" in change && change.review.context === "whole-file",
+    (change) => "review" in change && usedFileContents(change.review),
   ).length;
   const coverage: Coverage = {
     listed: changes.length,
@@ -278,6 +295,7 @@ function pullEvidence(
   const evidence: PullEvidence = {
     ...metadata,
     highestFileScore,
+    ...(commitMinimum && { commitMinimum }),
     ...(reviewedTip && { reviewedTip }),
     reviewedChangedLines: changes.reduce(
       (total, change) =>
@@ -319,6 +337,7 @@ function pullEvidence(
       if (
         append({
           ...change,
+          ...(commitMinimum && { path: displayPath(change.path) }),
           review: { summary, scores, findings, ...(context && { context }) },
         })
       )
@@ -329,7 +348,12 @@ function pullEvidence(
   return evidence;
 }
 
-type RatedFile = { path: string; review: Assessment; score: RiskScore };
+type RatedFile = {
+  path: string;
+  review: Assessment;
+  score: RiskScore;
+  patch: string;
+};
 
 function strongestFile(changes: ChangeEvidence[]) {
   let best: RatedFile | undefined;
@@ -342,9 +366,50 @@ function strongestFile(changes: ChangeEvidence[]) {
         score > best.score ||
         (score === best.score && change.path < best.path))
     )
-      best = { path: change.path, review: change.review, score };
+      best = {
+        path: change.path,
+        review: change.review,
+        score,
+        patch: change.patch,
+      };
   }
   return best;
+}
+
+function minimumFinding(
+  best?: RatedFile,
+  checkedSources?: FindingCheck["related"],
+): PullEvidence["commitMinimum"] {
+  if (!best || (best.score !== 3 && best.score !== 4)) return;
+  const areas = scorecardAreas(best.review.scores);
+  const finding = best.review.findings.find((f) =>
+    areas.some((a) => a.key === f.area && a.score === best.score),
+  );
+  if (!finding) return;
+  const lines = findingLines(changedDiffLines(best.patch), finding);
+  if (!lines.length) return;
+  const rows = best.patch.split("\n");
+  return {
+    score: best.score,
+    path: displayPath(best.path),
+    finding,
+    excerpt: excerpt(
+      rows
+        .slice(
+          Math.max(0, lines[0].patchIndex - 2),
+          lines[lines.length - 1].patchIndex + 3,
+        )
+        .join("\n"),
+      768,
+    ),
+    ...(checkedSources?.length && {
+      related: checkedSources.map((s) => ({
+        path: displayPath(s.path),
+        text: excerpt(s.text, 384),
+        partial: s.partial || s.text.length > 384,
+      })),
+    }),
+  };
 }
 
 function fileBasedFallback(
@@ -391,7 +456,7 @@ function fileBasedFallback(
   return {
     level: overallRisk(scores),
     scores,
-    summary: `The combined ${subject} assessment exceeded the file evidence. This scorecard reflects the strongest reviewed file, ${path}.\n\nIts review reports: ${best.review.summary.replace(/\s+/gu, " ").trim()}`,
+    summary: `The combined ${subject} assessment did not match the file evidence. This scorecard reflects the strongest reviewed file, ${path}.\n\nIts review reports: ${best.review.summary.replace(/\s+/gu, " ").trim()}`,
   };
 }
 
@@ -404,6 +469,7 @@ export async function synthesisePull(
   excludedFiles = 0,
   tipReport?: PullReport,
   postChangeFiles?: ReadonlyMap<string, string>,
+  checkedSources?: ReadonlyMap<string, FindingCheck["related"]>,
 ): Promise<PullReport> {
   signal.throwIfAborted();
   if (excludedFiles && !changes.length) {
@@ -439,8 +505,12 @@ export async function synthesisePull(
     tipReport && tipScore != null
       ? { score: tipScore, summary: excerpt(tipReport.summary, 600) }
       : undefined;
+  const minimum =
+    scope === "commit"
+      ? minimumFinding(best, best && checkedSources?.get(best.path))
+      : undefined;
   const context =
-    scope === "whole PR"
+    scope === "whole PR" || minimum
       ? overviewContext(changes, postChangeFiles)
       : undefined;
   const evidence = pullEvidence(
@@ -451,18 +521,20 @@ export async function synthesisePull(
     ceiling,
     context?.reserve ?? 0,
     reviewedTip,
+    minimum,
   );
   context?.attach(evidence, maxPullEvidenceBytes);
   try {
     const report = await assess(evidence);
     signal.throwIfAborted();
     return {
-      ...supportedAggregate(report, ceiling, reviewedTip?.score),
+      ...supportedAggregate(report, ceiling, reviewedTip?.score, minimum),
       coverage: evidence.coverage,
     };
   } catch (error) {
     signal.throwIfAborted();
     if (!(error instanceof UnsupportedAggregateRating)) throw error;
+    if (minimum) throw error;
     if (reviewedTip && best && best.score > reviewedTip.score) {
       return {
         level: "unrated",

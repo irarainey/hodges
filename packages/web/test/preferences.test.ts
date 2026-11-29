@@ -64,6 +64,7 @@ it("imports device preferences only once, does not drop them on failure, and pre
     reviewGuidance: "",
     models: { github: "fixture-model", azure: "deployment" },
     repositories: [url],
+    selectedRepository: url,
   });
   expect([...values.keys()]).toEqual(["hodges.theme"]);
   session.status = { mode: "github" };

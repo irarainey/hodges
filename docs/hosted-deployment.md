@@ -15,12 +15,13 @@ For remote access, serve HTTPS through a trusted reverse proxy. Set `PUBLIC_ORIG
 
 Forward `Accept-Encoding` and preserve `Vary` and `Content-Encoding`. Hodges negotiates gzip for completed JSON responses (PR lists/details, file changes, reviews and model lists), normally from 1 KiB to 8 MiB. Browsers decode them automatically. Don't enable blanket proxy compression on `/api`: authentication, errors and event streams are intentionally excluded. Gzip reduces transfer bytes, not model tokens or generation time. It doesn't apply to desktop IPC or change requests sent to providers.
 
-Disable proxy buffering for **both** server-sent event streams. Otherwise the operation may run while the browser shows no progress until it finishes.
+Disable proxy buffering for all three routes when the response is `text/event-stream`. Otherwise a review can appear stuck or an entire chat reply can arrive at once.
 
 | Endpoint                         | What the browser receives                                        |
 | -------------------------------- | ---------------------------------------------------------------- |
 | `POST /api/connection`           | Sample connection-test text, then `done` or `error`.             |
 | `POST /api/repositories/summary` | File review progress, then the final review (`done`) or `error`. |
+| `POST /api/repositories/chat`    | For a streamed question: reply text, then `done` or `error`.     |
 
 ## Sessions and provider endpoints
 

@@ -1,9 +1,15 @@
-import { defaultPreferences } from "@workspace/core/workspace-preferences";
-import { createPinia } from "pinia";
-import { afterEach, expect, it, vi } from "vitest";
-import { createApp } from "vue";
+import { SqliteStore } from "@workspace/core/sqlite-store";
+import {
+  defaultPreferences,
+  workspacePreferences,
+} from "@workspace/core/workspace-preferences";
+import { createPinia, disposePinia } from "pinia";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
+import { createApp, effectScope } from "vue";
 import { HttpApiClient } from "../src/api/http";
 import { apiKey } from "../src/api/injection";
+import { usePullWorkspace } from "../src/review/pull-workspace";
+import { useSession } from "../src/stores/session";
 import { queueWidth, useWorkspace } from "../src/stores/workspace";
 import { useWorkspaceProfile } from "../src/stores/workspace-profile";
 
@@ -14,6 +20,58 @@ function launch(api = new HttpApiClient()) {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("reopens the last picked repository's queue and falls back when that repository is removed", async () => {
+  const first = "https://github.com/acme/first";
+  const second = "https://dev.azure.com/acme/project/_git/second";
+  vi.stubGlobal("localStorage", { removeItem: vi.fn() });
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const scope = db.scope("workspace-test");
+  const saved = workspacePreferences(scope);
+  const { selectedRepository: _oldProfileHadNoSelection, ...legacy } =
+    defaultPreferences();
+  scope.set("workspace", "preferences", "v1", {
+    ...legacy,
+    repositories: [first, second],
+  });
+  const api = new HttpApiClient();
+  vi.spyOn(api, "getPreferences").mockImplementation(async () => saved.read());
+  vi.spyOn(api, "updatePreferences").mockImplementation(async (input) =>
+    saved.update(input),
+  );
+  const queue = vi
+    .spyOn(api, "listPullRequests")
+    .mockResolvedValue({ items: [], more: false });
+  async function start() {
+    const pinia = createPinia();
+    const app = createApp({}).provide(apiKey, api).use(pinia);
+    await useWorkspaceProfile(pinia).load();
+    useSession(pinia).status = { mode: "github" };
+    const view = effectScope();
+    view.run(() => app.runWithContext(usePullWorkspace));
+    onTestFinished(() => {
+      view.stop();
+      disposePinia(pinia);
+    });
+    return useWorkspace(pinia);
+  }
+  const workspace = await start();
+  expect(queue.mock.lastCall?.[0]).toBe(first);
+  await workspace.selectRepository(second);
+  expect(queue.mock.lastCall?.[0]).toBe(second);
+  expect(workspace.repositories).toEqual([first, second]);
+  queue.mockClear();
+  const reopened = await start();
+  expect(queue.mock.calls.map(([url]) => url)).toEqual([second]);
+  await reopened.forget(second);
+  expect(queue.mock.lastCall?.[0]).toBe(first);
+  expect(saved.read()?.selectedRepository).toBe(first);
+  await reopened.selectRepository(second);
+  expect(reopened.repositoryNotice).toContain("no longer in the workspace");
+  await reopened.forget(first);
+  expect(saved.read()?.selectedRepository).toBeNull();
+});
 
 it("restores an existing splitter layout until a resize saves its replacement immediately", () => {
   const storage = new Map([

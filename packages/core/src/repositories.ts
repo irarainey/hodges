@@ -5,6 +5,8 @@ import {
   type ReviewLength,
   reviewLengths,
 } from "./contracts";
+import { sourceDiffLines } from "./diff-lines";
+import type { FilePatch } from "./file-change";
 import { explainGitHub404 } from "./github-access";
 import {
   GitHubLoginError,
@@ -22,6 +24,13 @@ export class RepositoryError extends Error {
   }
 }
 export class RepositoryAccessError extends RepositoryError {}
+export class StaleFileDiffError extends RepositoryError {
+  constructor(
+    message = "The file diff has changed. Refresh the PR details before reviewing it.",
+  ) {
+    super(message);
+  }
+}
 
 export function validateReviewLength(value: unknown): ReviewLength {
   if (value === undefined) return defaultReviewLength;
@@ -81,8 +90,9 @@ export function reviewRequestTimeout(
   if (!file) return (count === 1 ? 30 : 60) * 60_000;
   // With one available slot the reviewers and reconciliation run serially.
   return count === 1
-    ? assessmentTimeoutMs
+    ? 2 * assessmentTimeoutMs
     : (count + 1) * (maxRubberduckRetries + 1) * panelAssessmentTimeoutMs +
+        assessmentTimeoutMs +
         30_000;
 }
 
@@ -146,8 +156,60 @@ export interface DiffLineRange {
   end: number;
 }
 
+function validateDiffRange({ start, end }: DiffLineRange) {
+  if (
+    !Number.isSafeInteger(start) ||
+    !Number.isSafeInteger(end) ||
+    start < 1 ||
+    end < start ||
+    end === Number.MAX_SAFE_INTEGER
+  )
+    throw new RepositoryError("Invalid PR comment location.");
+}
+
+function azureLineParams(patch: string, range: DiffLineRange) {
+  const endRow = Array.from(sourceDiffLines(patch)).find(
+    ([, line]) => line[range.side] === range.end,
+  );
+  if (!endRow)
+    throw new RepositoryError("Selected lines are not in this file diff.");
+  // Azure takes inclusive line numbers and an exclusive UTF-16 end column.
+  // The diff prefix contributes the extra column; CR from CRLF does not.
+  const endColumn = patch.split("\n")[endRow[0]].replace(/\r$/, "").length;
+  return {
+    line: String(range.start),
+    lineEnd: String(range.end),
+    lineStartColumn: "1",
+    lineEndColumn: String(Math.max(1, endColumn)),
+    lineStyle: "plain",
+  };
+}
+
+export function azureFileSelectionUrl(
+  pull: string,
+  file: Pick<FilePatch, "path" | "previousPath" | "commits" | "patch">,
+  range: DiffLineRange,
+) {
+  const commit = file.commits?.[range.side];
+  if (!commit || !/^[a-f0-9]{40}$/i.test(commit)) return;
+  const parsed = parsePullRequestUrl(pull);
+  if (!parsed?.repository.startsWith("https://dev.azure.com/")) return;
+  validateDiffRange(range);
+  const path = (range.side === "before" && file.previousPath) || file.path;
+  const params = new URLSearchParams({
+    _a: "contents",
+    path: path.startsWith("/") ? path : `/${path}`,
+    version: `GC${commit}`,
+    ...azureLineParams(file.patch, range),
+  });
+  return `${parsed.repository}?${params}`;
+}
+
 // The provider handles authentication and posting. Only navigate to the diff.
-export async function preparePullDiffLink(pull: string, path: string) {
+export async function preparePullDiffLink(
+  pull: string,
+  { path, patch }: Pick<FilePatch, "path" | "patch">,
+) {
   const parsed = parsePullRequestUrl(pull);
   if (!parsed || !path)
     throw new RepositoryError("Invalid PR comment location.");
@@ -163,13 +225,7 @@ export async function preparePullDiffLink(pull: string, path: string) {
     githubAnchor = `${pull}/files#diff-${hash}`;
   }
   return (range: DiffLineRange) => {
-    if (
-      !Number.isSafeInteger(range.start) ||
-      !Number.isSafeInteger(range.end) ||
-      range.start < 1 ||
-      range.end < range.start
-    )
-      throw new RepositoryError("Invalid PR comment location.");
+    validateDiffRange(range);
     if (githubAnchor) {
       const side = range.side === "before" ? "L" : "R";
       return `${githubAnchor}${side}${range.start}${range.start === range.end ? "" : `-${side}${range.end}`}`;
@@ -177,15 +233,8 @@ export async function preparePullDiffLink(pull: string, path: string) {
     const params = new URLSearchParams({
       _a: "files",
       path: path.startsWith("/") ? path : `/${path}`,
+      ...(range.side === "after" && azureLineParams(patch, range)),
     });
-    // Azure's Files URL can identify a file, but cannot reliably select a deleted-side range.
-    if (range.side === "after") {
-      params.set("line", String(range.start));
-      params.set("lineEnd", String(range.end));
-      params.set("lineStartColumn", "1");
-      params.set("lineEndColumn", "2");
-      params.set("lineStyle", "plain");
-    }
     return `${pull}?${params}`;
   };
 }
@@ -199,12 +248,18 @@ export function isRepositoryPageUrl(url: string) {
     );
   if (githubDiff) return !!parsePullRequestUrl(githubDiff[1]);
   const azureDiff =
-    /^(https:\/\/dev\.azure\.com\/[^?#]+)\?_a=files&path=%2F(?:%[0-9A-F]{2}|[\w.*+-])+(?:&line=[1-9]\d*&lineEnd=[1-9]\d*&lineStartColumn=1&lineEndColumn=2&lineStyle=plain)?$/.exec(
+    /^(https:\/\/dev\.azure\.com\/[^?#]+)\?_a=files&path=%2F(?:%[0-9A-F]{2}|[\w.*+-])+(?:&line=[1-9]\d*&lineEnd=[1-9]\d*&lineStartColumn=1&lineEndColumn=[1-9]\d*&lineStyle=plain)?$/.exec(
       url,
     );
   if (azureDiff) return !!parsePullRequestUrl(azureDiff[1]);
+  const azureContents =
+    /^(https:\/\/dev\.azure\.com\/[^?#]+)\?_a=contents&path=%2F(?:%[0-9A-F]{2}|[\w.*+-])+&version=GC[\da-fA-F]{40}&line=[1-9]\d*&lineEnd=[1-9]\d*&lineStartColumn=1&lineEndColumn=[1-9]\d*&lineStyle=plain$/.exec(
+      url,
+    );
   const match = /^(https:\/\/[^/]+\/.+)\/commit\/([a-fA-F0-9]{40})$/.exec(url);
   try {
+    if (azureContents)
+      return parseRepository(azureContents[1]).url === azureContents[1];
     return match
       ? commitUrl(match[1], match[2]) === url
       : parseRepository(url).url === url;
@@ -229,7 +284,6 @@ export function parseRepository(input: unknown) {
   if (
     url.protocol !== "https:" ||
     url.port ||
-    url.username ||
     url.password ||
     url.search ||
     url.hash
@@ -254,7 +308,7 @@ export function parseRepository(input: unknown) {
         throw invalid();
       return name;
     });
-  if (url.hostname === "github.com" && parts.length === 2) {
+  if (url.hostname === "github.com" && !url.username && parts.length === 2) {
     const [owner, repo] = parts.map((s) => s.toLowerCase());
     const name = repo.replace(/\.git$/, "");
     if (
@@ -277,6 +331,9 @@ export function parseRepository(input: unknown) {
     parts[2] === "_git"
   ) {
     const [org, project, , repo] = parts.map(encodeURIComponent);
+    // Azure's HTTPS clone URL repeats the organisation before the host.
+    if (url.username && url.username.toLowerCase() !== org.toLowerCase())
+      throw invalid();
     const base = `https://dev.azure.com/${org}/${project}`;
     return {
       provider: "azure" as const,
@@ -370,7 +427,7 @@ export function queueStamp(row: unknown, github: boolean): string | undefined {
     commit(github ? "base" : "lastMergeTargetCommit"),
     github ? field(field(row, "base"), "ref") : field(row, "targetRefName"),
     field(row, "title"),
-    typeof body === "string" ? body.slice(0, github ? 3200 : 400) : "",
+    typeof body === "string" ? (github ? body : body.slice(0, 400)) : "",
   ]);
 }
 
@@ -547,6 +604,7 @@ export function repositoryReader(
     else if ([401, 403, 404, 203].includes(response.status))
       throw new RepositoryAccessError(
         "Cannot read this repository. Check its URL and read permission, or reconnect with a read-only token.",
+        response.status,
       );
     if (ifNoneMatch && response.status === 304) return response;
     if (!response.ok)

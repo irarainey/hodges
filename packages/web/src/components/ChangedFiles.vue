@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { ArrowDown, ArrowUp, ChevronRight, MessagesSquare } from "@lucide/vue";
-import type { ReviewProgress as HostProgress } from "@workspace/core/contracts";
+import type { ReviewProgress as HostProgress, LineChatSelection } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
 import type { FileSummary } from "@workspace/core/pull-details";
+import { StaleFileDiffError } from "@workspace/core/repositories";
 import { excludedFileCategory } from "@workspace/core/risk";
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { adjacentFileReviews, type createFileReviews, type RankedGroup } from "../review/file-reviews";
-import { usePreferences } from "../stores/preferences";
 import { useUiZoom } from "../stores/ui-zoom";
 import CopyButton from "./CopyButton.vue";
 import FileComparison from "./FileComparison.vue";
@@ -28,14 +28,13 @@ const props = defineProps<{
   preparing?: boolean;
   revision?: string;
 }>();
-const emit = defineEmits<{ cancelPr: []; chat: [id: string] }>();
-const prefs = usePreferences();
+const emit = defineEmits<{ cancelPr: []; refresh: [path: string]; chat: [id: string]; explain: [selection: LineChatSelection] }>();
 const zoom = useUiZoom();
 const selected = defineModel<string>("selected");
 const reviewExpanded = ref(true);
 const retry = ref(0);
 const change = ref<FileChange>();
-const error = ref("");
+const error = ref<Error>();
 const batchSize = 50;
 const visibleCount = ref(batchSize);
 watch(() => props.files, (files, _, onCleanup) => {
@@ -150,7 +149,7 @@ watch(visibleGroups, async () => {
 watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCleanup) => {
   reviewExpanded.value = true;
   change.value = undefined;
-  error.value = "";
+  error.value = undefined;
   if (path === undefined) return;
   const controller = new AbortController();
   onCleanup(() => controller.abort());
@@ -158,18 +157,14 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
     const result = await reviews.preview(path);
     if (!controller.signal.aborted) {
       change.value = result;
-      const previous = reviews.completed.get(path);
-      if (previous && (result.kind !== "patch" || previous.fingerprint !== result.fingerprint)) {
-        reviews.markPrevious(path);
-        if (prefs.autoSummarise && !props.preparing && result.kind === "patch") void reviews.review(path, result);
-      }
+      reviews.displayed(result);
     }
   } catch (cause) {
     if (!controller.signal.aborted)
       error.value =
         cause instanceof Error
-          ? cause.message
-          : "Could not load the file diff.";
+          ? cause
+          : new Error("Could not load the file diff.");
   }
 }, { immediate: true });
 </script>
@@ -204,6 +199,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
             @click="openFileChat(file.path, discussionId)"><MessagesSquare aria-hidden="true" /></Button>
           <small v-if="excluded" class="muted">Excluded from review</small>
           <small v-else-if="state?.kind === 'error'" class="muted">Review failed</small>
+          <small v-else-if="state?.kind === 'stale'" class="muted">Diff changed</small>
           <small v-else-if="state?.kind === 'unavailable'" class="muted">Diff unavailable</small>
           <RiskPill v-if="report" :level="report.level" :qualifier="report.previous ? 'Previous review' : undefined" />
           <Badge variant="secondary" :data-change="file.status">{{ file.status }}</Badge>
@@ -214,7 +210,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
           :aria-label="`Changes to ${file.path}`"
         >
           <ReportCard v-if="!excluded && (report || change?.kind === 'patch')" v-model:expanded="reviewExpanded" file
-            :report="report" :can-review="change?.kind === 'patch' && !preparing"
+            :report="report" :can-review="change?.kind === 'patch' && !preparing && state?.kind !== 'stale'"
             :error="state?.kind === 'error' ? state.message : undefined"
             :busy="state?.kind === 'queued' || state?.kind === 'running'"
             :waiting="state?.kind === 'queued'"
@@ -237,8 +233,12 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
             <summary>Notes from the previous diff</summary>
             <ul><li v-for="finding in report.findings" :key="`${finding.side}:${finding.startLine}:${finding.comment}`">{{ finding.comment }}</li></ul>
           </details>
-          <template v-if="error">
-            <p role="alert" class="notice">{{ error }}</p>
+          <template v-if="state?.kind === 'stale' || error instanceof StaleFileDiffError">
+            <p role="alert" class="notice">{{ state?.kind === 'stale' ? state.message : error?.message }}</p>
+            <Button size="sm" variant="outline" @click="emit('refresh', file.path)">Refresh PR details</Button>
+          </template>
+          <template v-else-if="error">
+            <p role="alert" class="notice">{{ error.message }}</p>
             <Button size="sm" variant="outline" @click="retry++"
               >Retry diff</Button
             >
@@ -256,7 +256,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
               </TabsList>
               <TabsContent value="diff">
                 <FileComparison v-if="change.kind === 'patch'" :key="`${pullUrl}:${change.fingerprint}`" :change="change" :pull-url="pullUrl"
-                  :report="displayedReport" />
+                  :report="displayedReport" :revision="change.revision" @explain="emit('explain', $event)" />
                 <p v-else class="notice">{{ change.reason }}</p>
               </TabsContent>
               <TabsContent v-if="!excluded" value="scores" class="px-3 pb-3">

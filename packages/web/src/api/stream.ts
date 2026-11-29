@@ -3,6 +3,7 @@ import type {
   ReviewProgress,
   ReviewResult,
 } from "@workspace/core/contracts";
+import { StaleFileDiffError } from "@workspace/core/repositories";
 import {
   isReviewProgress,
   isReviewResult,
@@ -52,6 +53,7 @@ function isChatReply(value: unknown, id: string): value is ReviewChatResult {
     "updatedAt" in thread &&
     typeof thread.updatedAt === "number" &&
     (!("head" in thread) || typeof thread.head === "string") &&
+    (!("lineRevision" in thread) || typeof thread.lineRevision === "string") &&
     "reviewSummary" in thread &&
     typeof thread.reviewSummary === "string" &&
     "turns" in thread &&
@@ -105,6 +107,16 @@ export async function readReviewStream(
     (event, data) => {
       if (!data.length) return "continue";
       const value: unknown = JSON.parse(data.join("\n"));
+      if (
+        event === "error" &&
+        value &&
+        typeof value === "object" &&
+        "staleFileDiff" in value &&
+        value.staleFileDiff === true &&
+        "error" in value &&
+        typeof value.error === "string"
+      )
+        throw new StaleFileDiffError(value.error);
       if (event === "error" && typeof value === "string")
         throw new Error(value);
       if (event === "progress" && isReviewProgress(value)) {

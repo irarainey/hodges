@@ -690,3 +690,78 @@ it("does not return an assessment cancelled during synthesis", async () => {
     ),
   ).rejects.toThrow();
 });
+
+it("hands the anchored minimum to the commit reviewer even in a digest, and never manufactures a grade from it", async () => {
+  const cause = {
+    ...writer,
+    patch: "@@ -1 +1 @@\n-return record;\n+return record.id;",
+    review: {
+      ...writer.review,
+      findings: [
+        {
+          area: "correctness",
+          kind: "failure",
+          side: "after",
+          startLine: 1,
+          endLine: 1,
+          comment: "Existing readers cannot load the returned record.",
+        } as const,
+      ],
+    },
+  };
+  const caller = {
+    ...cause,
+    path: "writer/consumer.ts",
+    patch: `@@ -1 +1 @@\n-keep(record);\n+discard(record);${" ".repeat(maxPullEvidenceBytes)}`,
+  };
+  const generate = (
+    score: 0 | 3 | 4 | null,
+    checkedPaths: string[],
+    line = "+1",
+  ) =>
+    synthesisePull(
+      details,
+      [caller, cause],
+      async (evidence) => {
+        expect(evidence.coverage.digest).toBeDefined();
+        expect(evidence.commitMinimum).toMatchObject({
+          score: 3,
+          path: cause.path,
+          finding: cause.review.findings[0],
+          excerpt: expect.stringContaining("+return record.id;"),
+        });
+        return parsePullReport(
+          JSON.stringify({
+            summary: review.summary,
+            scores: fixtureScores(score),
+            checkedPaths,
+            ...(score === 4 && { escalation: { path: caller.path, line } }),
+          }),
+          reviewBudget("commit"),
+          "code",
+          evidence,
+        );
+      },
+      new AbortController().signal,
+      "commit",
+      0,
+      { ...review, scores: fixtureScores(0) },
+    );
+  await expect(generate(3, [cause.path])).resolves.toMatchObject({
+    level: "risky",
+  });
+  await expect(generate(4, [cause.path, caller.path])).resolves.toMatchObject({
+    level: "dangerous",
+  });
+  await expect(
+    generate(null, [cause.path, caller.path]),
+  ).resolves.toMatchObject({ level: "unrated" });
+  await expect(generate(0, [cause.path])).rejects.toBeInstanceOf(
+    ReviewFormatError,
+  );
+  for (const paths of [[cause.path], [cause.path, "not-reviewed.ts"]])
+    await expect(generate(4, paths)).rejects.toBeInstanceOf(ReviewFormatError);
+  await expect(
+    generate(4, [cause.path, caller.path], "+77"),
+  ).rejects.toBeInstanceOf(ReviewFormatError);
+});

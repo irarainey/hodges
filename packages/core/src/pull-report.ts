@@ -7,10 +7,11 @@ import {
 import { changedDiffLines, findingLines } from "./diff-lines";
 import {
   type FileFinding,
-  maxFileFindings,
   readFinding,
+  withinFileFindingLimit,
 } from "./file-findings";
 import type { PullDetails } from "./pull-details";
+import type { PullEvidence } from "./pull-synthesis";
 import { isReviewProse } from "./review-prose";
 import {
   type FileReviewProfile,
@@ -58,9 +59,9 @@ export class UnsupportedAggregateRating extends ReviewFormatError {
   ) {
     super(
       tip && ceiling !== null
-        ? `This is the reviewed PR tip. Reconcile the commit's parent-relative changes with the supplied ${riskLevelFor(ceiling)} final PR assessment. Correct unsupported claims and scores; use null where the evidence cannot be reconciled.`
+        ? `This is the reviewed PR tip. Reconcile the commit's parent-relative changes with the supplied ${riskLevelFor(ceiling)} final PR assessment. Correct unsupported claims and scores. Where evidence cannot be reconciled, set the area's score to null and give the reason.`
         : ceiling === null
-          ? "There are no rated files in this scope. Use null in every area and explain the evidence gap."
+          ? "No files in this scope are rated. For every area return an object with score set to null and a reason explaining the evidence gap."
           : `The combined score exceeds the strongest individual file rating (${riskLevelFor(ceiling)}). Reassess the consequences against this scope's file evidence. Revise unsupported claims in the summary and reasons, not just the numbers.`,
     );
   }
@@ -70,8 +71,16 @@ export function supportedAggregate(
   report: PullReport,
   ceiling: RiskScore | null,
   tipScore?: RiskScore,
+  minimum?: PullEvidence["commitMinimum"],
 ) {
   const score = overallRiskScore(report.scores);
+  if (minimum) {
+    if (score !== null && score < minimum.score)
+      throw new ReviewFormatError(
+        "Test the supplied commitMinimum against the commit evidence. If confirmed, retain at least that severity. If it cannot be validated, leave the commit unscored and explain why; do not silently lower the rating.",
+      );
+    return { ...report, level: riskLevelFor(score) };
+  }
   if (score !== null && tipScore !== undefined && score > tipScore)
     throw new UnsupportedAggregateRating(tipScore, report.model, true);
   if (score !== null && (ceiling === null || score > ceiling))
@@ -139,9 +148,22 @@ function summaryFields(
     )
   ) {
     throw new ReviewFormatError(
-      `Use every area in the ${profile} template and its specified score format. Reasons must be one line of at most ${budget.reasonChars} characters. Use 0 for no added risk and null for insufficient evidence.`,
+      `Use every area in the ${profile} scorecard. ${
+        budget.scope === "file"
+          ? "Use the file template: 0 for OK; an object with score and reason for 1, 2 or null; 3 or 4 with a matching changed-line finding. Use scores:0 only for an all-OK file."
+          : "Each area needs an object with score and reason, including scores of 0 (no added risk) or null (insufficient evidence)."
+      } Reasons must be one line of at most ${budget.reasonChars} characters.`,
     );
   }
+  if (
+    "clarity" in scores &&
+    [scores.clarity, scores.completeness].some(
+      ({ score }) => score !== null && score > 2,
+    )
+  )
+    throw new ReviewFormatError(
+      "Document clarity and completeness score at most 2. Reassess the reader's task and revise the summary, reasons and any findings. Only use a serious safety score if the resulting guidance itself creates a concrete harmful outcome.",
+    );
   for (const { reason } of Object.values(scores)) requireProse(reason);
   return {
     summary: narrative(data.summary, budget),
@@ -154,8 +176,73 @@ export function parsePullReport(
   content: string,
   budget: ReviewBudget,
   profile: ReviewProfile = "code",
+  evidence?: PullEvidence,
 ): PullReport {
-  return summaryFields(parseData(content), budget, profile);
+  const data = parseData(content);
+  const minimum = evidence?.commitMinimum;
+  if (!minimum) return summaryFields(data, budget, profile);
+  const { checkedPaths, escalation, ...rest } = data;
+  const fields = summaryFields(rest, budget, profile);
+  const reviewed = new Set(
+    evidence.changes
+      .filter((c) => "review" in c || "summary" in c)
+      .map((c) => c.path),
+  );
+  const available = new Set([
+    minimum.path,
+    ...reviewed,
+    ...(minimum.related ?? []).map((f) => f.path),
+  ]);
+  if (
+    !Array.isArray(checkedPaths) ||
+    checkedPaths.length > 4 ||
+    !checkedPaths.includes(minimum.path) ||
+    !checkedPaths.every((p) => typeof p === "string" && available.has(p))
+  )
+    throw new ReviewFormatError(
+      "In checkedPaths name the minimum finding's file and only supplied paths actually used to check it.",
+    );
+  if (minimum.score === 3 && fields.level === "dangerous") {
+    if (
+      !escalation ||
+      typeof escalation !== "object" ||
+      !("path" in escalation) ||
+      escalation.path === minimum.path ||
+      !checkedPaths.includes(escalation.path) ||
+      !("line" in escalation) ||
+      typeof escalation.line !== "string" ||
+      !/^[+-][1-9]\d*$/u.test(escalation.line)
+    )
+      throw new ReviewFormatError(
+        "Escalation to Dangerous needs the other changed file's path and signed source line, and an explanation of how it causes the additional harm.",
+      );
+    const side = escalation.line[0] === "+" ? "after" : "before";
+    const line = Number(escalation.line.slice(1));
+    const other = evidence.changes.find((c) => c.path === escalation.path);
+    const anchored =
+      other &&
+      ("patch" in other
+        ? changedDiffLines(other.patch).some(
+            (r) => r.side === side && r.line === line,
+          )
+        : "findings" in other &&
+          other.findings?.some(
+            (f) =>
+              f.side === side &&
+              f.startLine !== undefined &&
+              f.endLine !== undefined &&
+              f.startLine <= line &&
+              line <= f.endLine,
+          ));
+    if (!anchored)
+      throw new ReviewFormatError(
+        "The cited escalation line is not a changed line shown in that other file's patch or digest findings. Do not infer severe harm from an unavailable change.",
+      );
+  } else if (escalation !== undefined)
+    throw new ReviewFormatError(
+      "Omit escalation unless raising a Risky minimum to Dangerous.",
+    );
+  return fields;
 }
 
 export function parseFileReport(
@@ -166,9 +253,9 @@ export function parseFileReport(
 ): FileReport {
   const data = parseData(content);
   const areas = scorecards[profile];
-  if (!Array.isArray(data.findings) || data.findings.length > maxFileFindings) {
+  if (!Array.isArray(data.findings) || !withinFileFindingLimit(data.findings)) {
     throw new ReviewFormatError(
-      `Return findings: [] or at most ${maxFileFindings} distinct serious findings.`,
+      "Return at most three distinct findings, or one per area if four different areas have serious findings.",
     );
   }
   const findings: FileFinding[] = [];
@@ -177,7 +264,7 @@ export function parseFileReport(
     const finding = readFinding(value, areas);
     if (!finding)
       throw new ReviewFormatError(
-        `Each finding needs area, kind, line (e.g. "+15" or "-18:19") and a comment of at most ${budget.reasonChars} characters. Use [] for no serious issues.`,
+        `Each finding needs area, kind, line and one explanation of at most ${budget.reasonChars} characters. For a faulty replacement use its added line (e.g. "+15") and comment. For a genuine loss use the removed line (e.g. "-18:19") and removal, explaining what now fails without it. Omit a finding about a problem the edit removed; revise its score too.`,
       );
     requireProse(finding.comment);
     if (!findingLines(changed, finding).length)

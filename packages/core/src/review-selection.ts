@@ -10,12 +10,21 @@ import type {
   ReviewOptions,
   ReviewProgress,
 } from "./contracts";
-import { type ReviewPatch, reviewContext, snapshotChange } from "./file-change";
+import { usedFileContents } from "./contracts";
+import {
+  type FindingCheck,
+  type ReviewPatch,
+  relatedFileText,
+  reviewContext,
+  snapshotChange,
+} from "./file-change";
+import { findingContext } from "./finding-check";
 import { overviewContext } from "./overview-context";
 import {
   descriptionKey,
   type FileSummary,
   type PreparedPulls,
+  type pullContext,
   readCommitSnapshot,
   readPullSnapshot,
   reviewPatchChars,
@@ -35,6 +44,7 @@ import {
   RepositoryError,
   type RepositoryGrant,
   repositoryReader,
+  StaleFileDiffError,
   validateReviewModelProfile,
 } from "./repositories";
 import type { ReviewCache } from "./review-cache";
@@ -47,6 +57,7 @@ import {
 import { SessionReviewSlots } from "./review-scheduler";
 import { excludedFileCategory, overallRisk } from "./risk";
 import { isReviewInterruption, reviewWithModels } from "./rubberduck";
+import type { ProviderFile } from "./snapshot-patches";
 
 interface ReviewExecution extends ReviewOptions {
   slots?: SessionReviewSlots;
@@ -110,7 +121,7 @@ export async function openReviewedPull(
   );
   const contextual =
     cached.pull?.coverage?.contextualFiles ||
-    cached.files.some((file) => file.report.context === "whole-file");
+    cached.files.some((file) => usedFileContents(file.report));
   const witness =
     ids.values().next().value ?? (contextual ? details.headCommit : undefined);
   if (repo.provider === "github" && (witness || contextual)) {
@@ -144,7 +155,7 @@ export async function openReviewedPull(
     if (!allowed) {
       if (cached.pull?.coverage?.contextualFiles) delete cached.pull;
       cached.files = cached.files.filter(
-        (file) => file.report.context !== "whole-file",
+        (file) => !usedFileContents(file.report),
       );
       delete cached.commitHistory;
       if (ids.size)
@@ -198,6 +209,7 @@ export function summariseSelection(
     if (execution.concurrency !== undefined)
       slots.setLimit(execution.concurrency);
     const concurrency = slots.capacity;
+    const checkedCommitSources = new Map<string, FindingCheck["related"]>();
     function chatMetadata(ctx: {
       github: boolean;
       pr: Record<string, unknown>;
@@ -215,6 +227,7 @@ export function summariseSelection(
       head?: string,
       relatedFiles?: FileSummary[],
       reuse?: { identity: string },
+      checkedSources?: FindingCheck["related"],
     ) {
       signal.throwIfAborted();
       return !sha && chats
@@ -225,8 +238,13 @@ export function summariseSelection(
             {
               label: `File: ${change.path}`,
               head,
-              needsContents: change.fileContext !== undefined,
-              evidence: { pr: chatMetadata(ctx), change, relatedFiles },
+              needsContents: usedFileContents(report),
+              evidence: {
+                pr: chatMetadata(ctx),
+                change,
+                relatedFiles,
+                checkedSources,
+              },
             },
             reuse,
           )
@@ -234,8 +252,11 @@ export function summariseSelection(
     }
     async function assessFile(
       change: ReviewPatch,
-      ctx: { github: boolean; pr: Record<string, unknown> },
-      head?: string,
+      ctx: Awaited<ReturnType<typeof pullContext>>,
+      head: string | undefined,
+      listEntries: () =>
+        | readonly ProviderFile[]
+        | Promise<readonly ProviderFile[]>,
       relatedFiles?: FileSummary[],
       onStart?: () => Promise<void>,
     ) {
@@ -257,13 +278,51 @@ export function summariseSelection(
         onStart,
       );
       const context = reviewContext(change);
+      let checkedSources: FindingCheck["related"] | undefined;
+      let final = report;
+      if (report.findings.length) {
+        signal.throwIfAborted();
+        checkedSources =
+          head && /^[a-f0-9]{40}$/iu.test(head)
+            ? await findingContext(change, await listEntries(), (path) =>
+                relatedFileText(ctx, path, head, signal),
+              )
+            : [];
+        const check = { draft: report, related: checkedSources };
+        final = await slots.run(signal, () =>
+          engine.summariseFile(
+            credentials,
+            { ...change, findingCheck: check },
+            signal,
+            report.model ?? models[0],
+            length,
+            guidance,
+          ),
+        );
+        signal.throwIfAborted();
+        if (sha && final.findings.length && checkedSources.length)
+          checkedCommitSources.set(change.path, checkedSources);
+      }
       const assessed = {
-        ...report,
+        ...final,
         ...panel,
+        ...(checkedSources && {
+          findingCheck: checkedSources.length
+            ? ("related" as const)
+            : ("local" as const),
+        }),
         ...(context && { context }),
         ...(change.partial && { partialDiff: true as const }),
       };
-      return fileConversation(assessed, change, ctx, head, relatedFiles);
+      return fileConversation(
+        assessed,
+        change,
+        ctx,
+        head,
+        relatedFiles,
+        undefined,
+        checkedSources,
+      );
     }
     if (selection === undefined) {
       const prepared = !sha
@@ -369,7 +428,8 @@ export function summariseSelection(
           const report = await assessFile(
             change,
             ctx,
-            details.headCommit,
+            sha ?? details.headCommit,
+            () => entries,
             relatedFiles,
             () => progress({ kind: "file-start", path: change.path }),
           ).catch((error: unknown) => {
@@ -426,7 +486,7 @@ export function summariseSelection(
           partial: change.partial,
           review: file.report,
         };
-        if ((!sha || chats) && change.fileContext !== undefined)
+        if (change.fileContext !== undefined)
           postChangeFiles.set(change.path, change.fileContext);
       }
       async function worker() {
@@ -483,7 +543,7 @@ export function summariseSelection(
               ...evidence,
               coverage: { ...evidence.coverage },
             };
-            if (sha)
+            if (sha && !evidence.postChangeFiles)
               overviewContext(changes, postChangeFiles)?.attach(
                 chatEvidence,
                 maxPullEvidenceBytes + 6000,
@@ -512,6 +572,7 @@ export function summariseSelection(
         listed.length - entries.length,
         tip?.report,
         postChangeFiles,
+        checkedCommitSources,
       );
       signal.throwIfAborted();
       if (assessment.coverage && reusedFiles)
@@ -623,9 +684,7 @@ export function summariseSelection(
     );
     const change = await snapshotChange(selected, signal, true);
     if (change.kind !== "patch" || change.fingerprint !== selection.fingerprint)
-      throw new RepositoryError(
-        "The file diff has changed. Reopen the file, then select Review file.",
-      );
+      throw new StaleFileDiffError();
     signal.throwIfAborted();
     const save = cache?.fileWriter(
       grant.url,
@@ -644,6 +703,7 @@ export function summariseSelection(
       change,
       selected.ctx,
       typeof head === "string" ? head : undefined,
+      selected.relatedEntries,
     );
     signal.throwIfAborted();
     save?.({ path: change.path, fingerprint: change.fingerprint, report });

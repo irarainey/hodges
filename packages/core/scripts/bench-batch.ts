@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import type { CachedFileReport } from "../src/contracts";
+import { type CachedFileReport, reviewBudget } from "../src/contracts";
 import { ReviewFormatError } from "../src/pull-report";
 import { measureReview } from "../src/review-metrics";
 import { fixtures, score } from "./batch-fixtures";
@@ -37,9 +37,11 @@ const provider = createServer(async (request, response) => {
     assert.equal(body.model, model);
     assert.equal(body.stream, true);
     assert.equal(body.tools?.length ?? 0, 0);
-    assert.match(
-      JSON.stringify(body.messages),
-      /short review, summary: at most 80 words/i,
+    assert(
+      JSON.stringify(body.messages).includes(
+        `short review, summary: at most ${reviewBudget("file", "short").summary.max} words`,
+      ),
+      "Missing short file review budget",
     );
     trial.turns++;
     response.writeHead(200, { "content-type": "text/event-stream" });
@@ -74,7 +76,7 @@ const provider = createServer(async (request, response) => {
         Array.isArray(files) && files.length > 0 && files.length <= batchLimit,
       );
       const rows = files
-        .map((file) => {
+        .map((file, i) => {
           const found = fixtures.find((f) => f.change.path === file.path);
           assert(found, "Mock received an unknown path");
           assert.deepEqual(file, {
@@ -82,10 +84,13 @@ const provider = createServer(async (request, response) => {
             patch: found.change.patch,
             partial: false,
             status: "modified",
+            ...(arm === "file"
+              ? { context: "diff-only" }
+              : { changedRows: [`${i + 1}:-1`, `${i + 1}:+1`] }),
           });
           return {
             path: file.path,
-            evidence: found.evidence,
+            citedRow: "changedRows" in file ? file.changedRows[1] : undefined,
             report: { ...found.report },
           };
         })
@@ -102,7 +107,7 @@ const provider = createServer(async (request, response) => {
       if (fault === "empty" && !corrected && boundaryFile)
         boundaryFile.report.summary = "";
       if (fault === "omit" && !corrected) rows.pop();
-      if (fault === "wrong-line") rows[0].evidence = rows[1].evidence;
+      if (fault === "wrong-line") rows[0].citedRow = rows[1].citedRow;
       if (fault === "swap-prose")
         [rows[0].report, rows[1].report] = [rows[1].report, rows[0].report];
       frame({

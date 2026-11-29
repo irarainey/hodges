@@ -14,10 +14,11 @@ import {
   PanelLeftOpen,
   Plus,
   RefreshCw,
+  UserRound,
   X,
 } from "@lucide/vue";
 import { useElementSize } from "@vueuse/core";
-import type { DescriptionVerdict } from "@workspace/core/contracts";
+import type { DescriptionVerdict, LineChatSelection } from "@workspace/core/contracts";
 import {
   type PullSummary,
   parseRepository,
@@ -56,7 +57,7 @@ import { queueWidth, useWorkspace } from "../stores/workspace";
 const workspace = useWorkspace();
 const initialQueueWidth = workspace.readQueueWidth();
 const session = useSession();
-const { repository, selected, details, detailError, pullQueue, pullReviews, fileReviews, commitReviews, commitsByPull, currentChatIds, cancelReview, open, close } = usePullWorkspace();
+const { repository, selected, selectedFile, details, detailError, pullQueue, pullReviews, fileReviews, commitReviews, commitsByPull, currentChatIds, cancelReview, open, refreshDetails, retryDetails, close } = usePullWorkspace();
 const repo = computed(() => parseRepository(repository.value));
 const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
 const descriptionStatus = computed(() => currentDescriptionStatus(selectedReview.value, details.value?.descriptionKey));
@@ -91,11 +92,11 @@ const detailPane = ref<HTMLElement>();
 const detailLayout = useTemplateRef<{ $el: HTMLElement }>("detailLayout");
 const { width: detailWidth } = useElementSize(() => detailLayout.value?.$el);
 const stackedChat = computed(() => detailWidth.value <= 736);
-const chatTarget = ref<{ id?: string }>();
+const chatTarget = ref<{ id?: string; lines?: LineChatSelection }>();
 let chatTrigger: HTMLElement | null = null;
-function openChat(id?: string) {
+function openChat(id?: string, lines?: LineChatSelection) {
   chatTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  chatTarget.value = { id };
+  chatTarget.value = { id, lines };
 }
 function restoreChatFocus() {
   chatTarget.value = undefined;
@@ -108,7 +109,6 @@ watch([repository, () => selected.value?.number], () => {
   chatTrigger = null;
 });
 const tab = ref("overview");
-const selectedFile = ref<string>();
 const fileGroups = computed(() => groupChangedFiles(details.value?.files.items ?? []));
 const rankedGroups = computed<RankedGroup[]>((previous) => {
   const reviews = fileReviews.value;
@@ -121,7 +121,6 @@ watch([fileReviews, () => nearbyPreviews(rankedGroups.value.flatMap(group => gro
   ([reviews, paths]) => reviews?.preload(paths), { flush: "post" });
 const selectedCommit = ref<string>();
 watch(details, () => {
-  selectedFile.value = undefined;
   selectedCommit.value = undefined;
 });
 const queue = ref<HTMLElement>();
@@ -194,7 +193,7 @@ function goToPage(index: number) {
         <header class="queue-head">
           <h1>Pull requests</h1>
           <div class="repo-tools">
-            <RepositoryPicker v-model="repository" :repositories="workspace.repositories" />
+            <RepositoryPicker :model-value="repository" :repositories="workspace.repositories" @update:model-value="workspace.selectRepository" />
             <Button as-child size="icon-sm" variant="ghost"
               ><RouterLink
                 to="/setup"
@@ -216,6 +215,7 @@ function goToPage(index: number) {
           </div>
         </header>
         <p v-if="workspace.layoutNotice" class="notice" role="status">{{ workspace.layoutNotice }}</p>
+        <p v-if="workspace.repositoryNotice" class="notice" role="alert">{{ workspace.repositoryNotice }}</p>
         <p v-if="session.status?.mode === 'signed-out'" class="notice">
           Sign in again to read your saved repositories.
           <RouterLink :to="{ path: '/setup', query: { repository } }"
@@ -312,23 +312,25 @@ function goToPage(index: number) {
             <div class="crumb">
               <GitPullRequest aria-hidden="true" />
               <a :href="repo.url" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">{{ repo.label }}</a>
-              <span>/</span> <RepositoryLink :repository="repository" :reference="selected.number" />
+              <span aria-hidden="true">/</span>
+              <RepositoryLink class="shrink-0" :repository="repository" :reference="selected.number" />
             </div>
-            <h2>{{ details?.title ?? selected.title }}</h2>
-            <div class="metadata">
-              <span>Opened by <strong>{{ selected.author }}</strong></span>
-              <span class="branches"
-                ><GitBranch aria-hidden="true" /><code>{{
-                  selected.source
-                }}</code><ArrowRight aria-hidden="true" /><code>{{
-                  selected.target
-                }}</code></span
-              >
-            </div>
+            <h2 class="min-w-0 wrap-anywhere">{{ details?.title ?? selected.title }}</h2>
+            <p class="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
+              <UserRound class="size-4 shrink-0" aria-hidden="true" />
+              <span class="sr-only">Author:</span>
+              <span class="font-medium text-foreground wrap-anywhere">{{ selected.author }}</span>
+            </p>
+            <p class="branches">
+              <GitBranch aria-hidden="true" /><span class="sr-only">From branch</span>
+              <code>{{ selected.source }}</code>
+              <ArrowRight aria-hidden="true" /><span class="sr-only">to branch</span>
+              <code>{{ selected.target }}</code>
+            </p>
           </header>
           <div v-if="detailError" class="notice">
             <p role="alert">{{ detailError }}</p>
-            <Button size="sm" variant="outline" @click="openDetails(selected)"
+            <Button size="sm" variant="outline" @click="retryDetails()"
               >Retry details</Button
             >
           </div>
@@ -410,7 +412,9 @@ function goToPage(index: number) {
                 :preparing="awaitingFileResults || selectedReview?.phase === 'queued'"
                 :revision="details.revision"
                 @chat="openChat"
+                @explain="openChat(undefined, $event)"
                 @cancel-pr="pullReviews?.cancel(selected.number)"
+                @refresh="refreshDetails"
               />
               <p v-else-if="!details.files.truncated">No changed files.</p>
               <p v-if="details.files.truncated" class="notice">
@@ -434,7 +438,7 @@ function goToPage(index: number) {
       <ResizableHandle v-show="chatTarget" :disabled="!chatTarget" with-handle class="workspace-grip"
         title="Drag to resize chat" aria-label="Resize chat" />
       <ResizablePanel v-if="selected && chatTarget" id="review-conversation" :order="2" :default-size="stackedChat ? 48 : 36" :min-size="30" :max-size="60">
-          <ReviewChatPanel :target="chatTarget" :repository="repository" :pull-number="selected.number" :current-ids="currentChatIds" :note-discussion="fileReviews?.noteDiscussion" @close="restoreChatFocus" />
+          <ReviewChatPanel :target="chatTarget" :repository="repository" :pull-number="selected.number" :revision="details?.revision" :current-ids="currentChatIds" :note-discussion="fileReviews?.noteDiscussion" @close="restoreChatFocus" />
       </ResizablePanel>
       </ResizablePanelGroup>
     </ResizablePanel>

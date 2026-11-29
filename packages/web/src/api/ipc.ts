@@ -12,6 +12,7 @@ import type {
 import {
   RepositoryAccessError,
   type RepositoryInput,
+  StaleFileDiffError,
 } from "@workspace/core/repositories";
 import type { PreferenceUpdate } from "@workspace/core/workspace-preferences";
 import {
@@ -44,10 +45,11 @@ export class IpcApiClient implements ApiClient {
   removeRepository(url: string) {
     return this.bridge.removeRepository(url);
   }
-  private async queueResult<T>(request: Promise<RepositoryReply<T>>) {
+  private async repositoryResult<T>(request: Promise<RepositoryReply<T>>) {
     const reply = await request;
     if ("value" in reply) return reply.value;
     if (reply.reconnect) throw new RepositoryAccessError(reply.error);
+    if (reply.staleFileDiff) throw new StaleFileDiffError(reply.error);
     throw new Error(reply.error);
   }
   listPullRequests(
@@ -56,7 +58,7 @@ export class IpcApiClient implements ApiClient {
     model?: string,
     length?: ReviewLength,
   ) {
-    return this.queueResult(
+    return this.repositoryResult(
       this.bridge.listPullRequests(url, page, model, length),
     );
   }
@@ -69,7 +71,7 @@ export class IpcApiClient implements ApiClient {
     model?: string,
     length?: ReviewLength,
   ) {
-    return this.queueResult(
+    return this.repositoryResult(
       this.bridge.getOpenPull(url, number, model, length),
     );
   }
@@ -82,7 +84,12 @@ export class IpcApiClient implements ApiClient {
     request: ReviewChatRequest,
     onText?: (delta: string) => void,
   ) {
-    return this.bridge.reviewChat(url, number, request, onText);
+    // Electron cannot clone Vue's reactive selection across the desktop bridge.
+    const payload =
+      request.action === "lines"
+        ? { ...request, selection: { ...request.selection } }
+        : request;
+    return this.bridge.reviewChat(url, number, payload, onText);
   }
   async getPullDetails(
     url: string,
@@ -106,7 +113,9 @@ export class IpcApiClient implements ApiClient {
     signal: AbortSignal,
   ) {
     return this.cancellable(signal, (register) =>
-      this.bridge.getFileChange(url, number, path, register),
+      this.repositoryResult(
+        this.bridge.getFileChange(url, number, path, register),
+      ),
     );
   }
   async summarisePull(
@@ -121,20 +130,22 @@ export class IpcApiClient implements ApiClient {
   ) {
     let invalidProgress = false;
     const result = await this.cancellable(signal, (register) =>
-      this.bridge.summarisePull(
-        url,
-        number,
-        register,
-        selection,
-        model,
-        length,
-        options,
-        onProgress &&
-          ((event) => {
-            if (signal.aborted || invalidProgress) return;
-            if (!isReviewProgress(event)) invalidProgress = true;
-            else onProgress(event);
-          }),
+      this.repositoryResult(
+        this.bridge.summarisePull(
+          url,
+          number,
+          register,
+          selection,
+          model,
+          length,
+          options,
+          onProgress &&
+            ((event) => {
+              if (signal.aborted || invalidProgress) return;
+              if (!isReviewProgress(event)) invalidProgress = true;
+              else onProgress(event);
+            }),
+        ),
       ),
     );
     if (invalidProgress) throw new Error("Invalid review event.");

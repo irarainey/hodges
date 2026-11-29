@@ -12,6 +12,7 @@ import {
 } from "./contracts";
 import {
   descriptionPrompt,
+  findingCheckInstruction,
   reviewCorrection,
   reviewPrompt,
   rubberduckInstruction,
@@ -73,6 +74,7 @@ const promptVersions = new Map(
       ),
       reviewCorrection("{{problem}}"),
       descriptionPrompt,
+      findingCheckInstruction,
     ]),
   ]),
 );
@@ -209,6 +211,7 @@ export class ReviewCache {
             path,
           );
         return file?.fingerprint === fingerprint &&
+          !file.report.findingCheck &&
           file.report.context === context
           ? file
           : undefined;
@@ -721,7 +724,9 @@ export class ReviewCache {
         const current = files.get(path) ?? slot?.storedFile(path);
         if (
           current?.fingerprint === fingerprint &&
-          current.report.context === context
+          current.report.context === context &&
+          (current.report.findingCheck !== "related" ||
+            context === "whole-file")
         ) {
           files.set(path, current);
           return current;
@@ -740,7 +745,13 @@ export class ReviewCache {
           entry?.history.get(fingerprint) ??
           candidates.get(fingerprint) ??
           slot?.historicalFile(fingerprint);
-        if (!hit || hit.path !== path || hit.report.context !== context) return;
+        if (
+          !hit ||
+          hit.report.findingCheck ||
+          hit.path !== path ||
+          hit.report.context !== context
+        )
+          return;
         saveFile(hit);
         return hit;
       },

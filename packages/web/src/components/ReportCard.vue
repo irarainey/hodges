@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ChevronDown, MessageCircle, RefreshCw } from "@lucide/vue";
 import type { PanelCoverage, ReviewReport } from "@workspace/core/contracts";
+import { computed } from "vue";
 import { Button } from "@/components/ui/button";
 import type { ReviewCount } from "../review/pull-reviews";
 import CopyButton from "./CopyButton.vue";
@@ -10,9 +11,42 @@ import ReviewProgress from "./ReviewProgress.vue";
 import RiskBreakdown from "./RiskBreakdown.vue";
 import RiskPill from "./RiskPill.vue";
 
-defineProps<{ file?: boolean; commit?: boolean; historical?: boolean; report?: ReviewReport; repository?: string; outdatedHead?: string; headCommit?: string; readOnly?: boolean; canReview?: boolean; busy?: boolean; waiting?: boolean; preparing?: boolean; reviewingPr?: boolean; count?: ReviewCount; unit?: "Files" | "Commits"; error?: string; cancelLabel?: string }>();
+const props = defineProps<{ file?: boolean; commit?: boolean; historical?: boolean; report?: ReviewReport; repository?: string; outdatedHead?: string; headCommit?: string; readOnly?: boolean; canReview?: boolean; busy?: boolean; waiting?: boolean; preparing?: boolean; reviewingPr?: boolean; count?: ReviewCount; unit?: "Files" | "Commits"; error?: string; cancelLabel?: string }>();
 defineEmits<{ summarise: []; cancel: []; chat: [id: string] }>();
 const expanded = defineModel<boolean>("expanded", { default: true });
+const reviewFooter = computed(() => {
+  const { report, commit } = props;
+  const sentences: string[] = [];
+  if (report?.findings) {
+    if (report.context === "deleted") sentences.push("Reviewed the file’s removal.");
+    else if (report.context === "whole-file") sentences.push("Reviewed the diff with the full post-change file for context. Only changed lines were assessed.");
+    else sentences.push("Reviewed the available diff.");
+    if (report.findingCheck === "related") sentences.push("A second pass checked potential serious findings against related source files.");
+    else if (report.findingCheck === "local") sentences.push("A second pass checked potential serious findings using this file only; no related source was available.");
+  } else if (report?.coverage) {
+    const { listed, reviewed, reusedFiles, digest, overviewContextFiles, excludedFiles, failedReviews, partialDiffs, listTruncated, metadataPartial } = report.coverage;
+    if (listed || !excludedFiles) {
+      if (reusedFiles) {
+        const fresh = reviewed - reusedFiles;
+        sentences.push(`Reused ${reusedFiles} unchanged file ${reusedFiles === 1 ? "review" : "reviews"}; reviewed ${fresh} ${fresh === 1 ? "file" : "files"} this time.`);
+      } else sentences.push(`Individually reviewed ${reviewed} of ${listed} eligible ${listed === 1 ? "file" : "files"}.`);
+      const source = commit ? "the commit message" : "the PR title and description";
+      sentences.push(digest
+        ? `The overall review used ${source} and selected file summaries and findings, not raw diffs. File assessments omitted: ${digest.omittedFileDetails}.`
+        : `The overall review used ${source}, file reviews and their diffs.`);
+      if (overviewContextFiles) sentences.push(`It also used post-change text from ${overviewContextFiles} touched ${overviewContextFiles === 1 ? "file" : "files"}, in full or as excerpts.`);
+      if (digest?.omittedSeriousFiles) sentences.push(`Of the omitted file reviews, ${digest.omittedSeriousFiles} were rated Risky or Dangerous. See Files for their findings.`);
+    }
+    if (excludedFiles) sentences.push(`Excluded from review: ${excludedFiles} ${excludedFiles === 1 ? "file" : "files"}.`);
+    if (failedReviews) sentences.push(`File reviews that failed: ${failedReviews}. Review again to retry.`);
+    const unavailable = listed - reviewed - (failedReviews ?? 0);
+    if (unavailable > 0) sentences.push(`Diffs unavailable: ${unavailable}.`);
+    if (partialDiffs) sentences.push(`Partial diffs: ${partialDiffs}.`);
+    if (listTruncated) sentences.push("The provider’s file list is incomplete.");
+    if (metadataPartial) sentences.push(commit ? "The commit message was shortened." : "Some PR text was shortened.");
+  }
+  return sentences.join(" ");
+});
 function panelNote(panel: PanelCoverage, subject: string) {
   const reason = {
     timeout: "A reviewer timed out",
@@ -56,27 +90,7 @@ function panelNote(panel: PanelCoverage, subject: string) {
         <summary class="font-bold">Risk by area</summary>
         <RiskBreakdown :scores="report.scores" />
       </details>
-      <small v-if="report.findings">
-        <template v-if="report.context === 'deleted'">Reviewed the file’s removal. References elsewhere in the repository were not checked.</template>
-        <template v-else-if="report.context === 'whole-file'">Reviewed the diff with the full post-change file for context. Only changed lines were assessed.</template>
-        <template v-else>Reviewed the diff only. No additional file context was used.</template>
-      </small>
-      <small v-else-if="report.coverage">
-        <template v-if="report.coverage.listed || !report.coverage.excludedFiles">
-          <template v-if="report.coverage.reusedFiles">Reused {{ report.coverage.reusedFiles }} unchanged file {{ report.coverage.reusedFiles === 1 ? "review" : "reviews" }}; reviewed {{ report.coverage.reviewed - report.coverage.reusedFiles }} {{ report.coverage.reviewed - report.coverage.reusedFiles === 1 ? "file" : "files" }} this time.</template>
-          <template v-else>Individually reviewed {{ report.coverage.reviewed }} of {{ report.coverage.listed }} eligible {{ report.coverage.listed === 1 ? "file" : "files" }}.</template>
-          <template v-if="report.coverage.digest">The overall review used {{ commit ? "the commit message" : "the PR title and description" }} and selected file summaries and findings, not raw diffs. File assessments omitted: {{ report.coverage.digest.omittedFileDetails }}.</template>
-          <template v-else>The overall review used {{ commit ? "the commit message" : "the PR title and description" }}, file reviews and their diffs.</template>
-          <template v-if="report.coverage.overviewContextFiles">It also used post-change text from {{ report.coverage.overviewContextFiles }} touched {{ report.coverage.overviewContextFiles === 1 ? "file" : "files" }}, in full or as excerpts.</template>
-          <template v-if="report.coverage.digest?.omittedSeriousFiles">Of the omitted file reviews, {{ report.coverage.digest.omittedSeriousFiles }} were rated Risky or Dangerous. See Files for their findings.</template>
-        </template>
-        <template v-if="report.coverage.excludedFiles">Excluded from review: {{ report.coverage.excludedFiles }} {{ report.coverage.excludedFiles === 1 ? "file" : "files" }}.</template>
-        <template v-if="report.coverage.failedReviews">File reviews that failed: {{ report.coverage.failedReviews }}. Review again to retry.</template>
-        <template v-if="report.coverage.listed > report.coverage.reviewed + (report.coverage.failedReviews ?? 0)">Diffs unavailable: {{ report.coverage.listed - report.coverage.reviewed - (report.coverage.failedReviews ?? 0) }}.</template>
-        <template v-if="report.coverage.partialDiffs">Partial diffs: {{ report.coverage.partialDiffs }}.</template>
-        <template v-if="report.coverage.listTruncated">The provider’s file list is incomplete.</template>
-        <template v-if="report.coverage.metadataPartial">{{ commit ? "The commit message was shortened." : "Some PR text was shortened." }}</template>
-      </small>
+      <small v-if="reviewFooter">{{ reviewFooter }}</small>
       <small v-if="report.panelCoverage" class="muted">{{ panelNote(report.panelCoverage, "This review") }}</small>
       <small v-if="!report.findings && report.descriptionCheck?.panelCoverage" class="muted">{{ panelNote(report.descriptionCheck.panelCoverage, "The description check") }}</small>
     </div>

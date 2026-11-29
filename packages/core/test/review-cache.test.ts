@@ -77,6 +77,23 @@ it("drops the former aggregate immediately if the provider disproves a current f
   expect(cache.restore(url, 1, details).cached).toBeUndefined();
 });
 
+it("does not promote a dismissed finding when the file is unchanged but its caller may have changed", () => {
+  const cache = new ReviewCache();
+  cache.fileWriter(
+    url,
+    1,
+    details.revision,
+  )({
+    ...file,
+    report: { ...file.report, findingCheck: "related" },
+  });
+  expect(
+    cache
+      .beginPull(url, 1, { ...details, revision: "new-caller" })
+      .reuseFile(file.path, file.fingerprint),
+  ).toBeUndefined();
+});
+
 it("keeps reviews made with other guidance as history, not current PR or commit evidence", () => {
   const cache = new ReviewCache();
   const pr = { ...details, headCommit: "abc", queueStamp: "stamp" };

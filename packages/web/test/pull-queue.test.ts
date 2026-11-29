@@ -1,6 +1,7 @@
 import type { ApiClient } from "@workspace/core/contracts";
 import {
   type PullSummary,
+  queueItem,
   RepositoryAccessError,
 } from "@workspace/core/repositories";
 import { expect, it, vi } from "vitest";
@@ -23,6 +24,32 @@ function setup() {
   const queue = createPullQueue(api, "repo", "model", "medium", changed);
   return { api, queue, changed };
 }
+
+it("flags a GitHub description edit past character 3200 even when the head is unchanged", async () => {
+  const { api, queue, changed } = setup();
+  const item = (ending: string) =>
+    queueItem(
+      {
+        number: 2,
+        title: "PR",
+        head: { ref: "topic", sha: "tip" },
+        base: { ref: "main" },
+        body: "x".repeat(3200) + ending,
+      },
+      true,
+    );
+  api.listPullRequests.mockResolvedValue({
+    items: [await item("first")],
+    more: false,
+  });
+  await queue.refresh();
+  const edited = await item("second");
+  api.getOpenPull.mockResolvedValue(edited);
+  await queue.refresh(2);
+  expect(queue.badges.value.get(2)).toBe("Updated");
+  expect(changed).toHaveBeenCalledWith(2, edited);
+  queue.dispose();
+});
 
 it("compares all pages by PR number and source commit, not page position", async () => {
   const { api, queue, changed } = setup();

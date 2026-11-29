@@ -10,7 +10,11 @@ import { h, render } from "vue";
 import DiffNote from "../components/DiffNote.vue";
 import { useUiZoom } from "../stores/ui-zoom";
 import type { DiffAnnotation } from "./annotations";
-import { bindCommentDrag } from "./comment-drag";
+import {
+  bindCommentDrag,
+  type createDiffSelection,
+  type SelectedRows,
+} from "./comment-drag";
 import type { DiffHunk, DiffSide } from "./hunks";
 import { type CommentMenuRequest, splitLocation } from "./line-comments";
 
@@ -21,6 +25,7 @@ function annotateSide(
   pane: editor.ICodeEditor,
   side: DiffSide,
   notes: DiffAnnotation[],
+  onNavigate: (id: number) => void,
 ) {
   const localLine = (source: number) => source - side.start + 1;
   const decorations = pane.createDecorationsCollection(
@@ -43,7 +48,7 @@ function annotateSide(
     // Keep the selectable note next to the editor, outside its input handlers.
     const text = document.createElement("div");
     text.style.position = "absolute";
-    render(h(DiffNote, { note }), text);
+    render(h(DiffNote, { note, onNavigate }), text);
     pane.getContainerDomNode().append(text);
     return {
       id: "",
@@ -102,6 +107,7 @@ export function showHunk(
   hunk: DiffHunk,
   oldPath: string,
   newPath: string,
+  selection: ReturnType<typeof createDiffSelection>,
   onMenu: (request: CommentMenuRequest) => void,
   openLine: (location: DiffLineRange) => void,
 ) {
@@ -210,8 +216,7 @@ export function showHunk(
                   options: {
                     glyphMarginClassName: "codicon codicon-comment",
                     glyphMarginHoverMessage: {
-                      value:
-                        "Click to comment on one line, or drag to select a range",
+                      value: "Open the pull request to comment on these lines",
                     },
                   },
                 },
@@ -239,13 +244,26 @@ export function showHunk(
           return target.position.lineNumber;
         return 0;
       }
+      function locationAt(
+        row: number,
+        rows: SelectedRows | undefined = binding.selectionFor(row),
+      ): DiffLineRange | undefined {
+        const location = rows
+          ? {
+              side,
+              start: source.start + rows.first - 1,
+              end: source.start + rows.last - 1,
+            }
+          : splitLocation(side, source, row, pane.getSelection());
+        if (location)
+          binding.remember({
+            first: location.start - source.start + 1,
+            last: location.end - source.start + 1,
+          });
+        return location;
+      }
       function mouseMenu({ event, target }: editor.IEditorMouseEvent) {
-        const location = splitLocation(
-          side,
-          source,
-          lineAt(target),
-          pane.getSelection(),
-        );
+        const location = locationAt(lineAt(target));
         if (!location) return;
         event.preventDefault();
         event.stopPropagation();
@@ -257,56 +275,57 @@ export function showHunk(
       }
       const paneHost = pane.getContainerDomNode();
       const highlight = pane.createDecorationsCollection();
+      let selectedRows: SelectedRows | undefined;
+      const binding = bindCommentDrag(
+        paneHost,
+        selection,
+        `${hunk.id}:${side}`,
+        (event) => {
+          const hitElement = document.elementFromPoint(
+            event.clientX,
+            event.clientY,
+          );
+          if (
+            !paneHost.contains(hitElement) ||
+            hitElement?.closest(".diff-note")
+          )
+            return;
+          const hit = pane.getTargetAtClientPoint(event.clientX, event.clientY);
+          const row = hit && lineAt(hit);
+          return row && hit
+            ? {
+                row,
+                icon: hit.type === editor.MouseTargetType.GUTTER_GLYPH_MARGIN,
+              }
+            : undefined;
+        },
+        (rows) => {
+          selectedRows = rows;
+          mark(rows?.last ?? 0);
+          if (!rows) return highlight.clear();
+          highlight.set([
+            {
+              range: {
+                startLineNumber: rows.first,
+                startColumn: 1,
+                endLineNumber: rows.last,
+                endColumn: 1,
+              },
+              options: { isWholeLine: true, className: "comment-range" },
+            },
+          ]);
+        },
+        (row, rows) => {
+          const location = locationAt(row, rows);
+          if (location) openLine(location);
+        },
+      );
       disposables.push(
-        bindCommentDrag(
-          paneHost,
-          (event, starting) => {
-            if (
-              !paneHost.contains(
-                document.elementFromPoint(event.clientX, event.clientY),
-              )
-            )
-              return;
-            const hit = pane.getTargetAtClientPoint(
-              event.clientX,
-              event.clientY,
-            );
-            if (
-              !hit ||
-              (starting &&
-                hit.type !== editor.MouseTargetType.GUTTER_GLYPH_MARGIN)
-            )
-              return;
-            return lineAt(hit) || undefined;
-          },
-          (first, last) => ({
-            side,
-            start: source.start + first - 1,
-            end: source.start + last - 1,
-          }),
-          (rows) =>
-            highlight.set(
-              rows
-                ? [
-                    {
-                      range: {
-                        startLineNumber: rows.first,
-                        endLineNumber: rows.last,
-                        startColumn: 1,
-                        endColumn: 1,
-                      },
-                      options: {
-                        isWholeLine: true,
-                        className: "comment-range",
-                      },
-                    },
-                  ]
-                : [],
-            ),
-          openLine,
+        binding,
+        pane.onMouseMove(({ target }) =>
+          mark(lineAt(target) || selectedRows?.last || 0),
         ),
-        pane.onMouseMove(({ target }) => mark(lineAt(target))),
-        pane.onMouseLeave(() => mark(0)),
+        pane.onMouseLeave(() => mark(selectedRows?.last ?? 0)),
         pane.onContextMenu(mouseMenu),
         pane.onKeyDown((event) => {
           if (
@@ -316,11 +335,8 @@ export function showHunk(
             return;
           const selection = pane.getSelection();
           if (!selection) return;
-          const location = splitLocation(
-            side,
-            source,
-            selection.startLineNumber,
-            selection,
+          const location = locationAt(
+            selectedRows?.last ?? selection.startLineNumber,
           );
           if (!location) return;
           event.preventDefault();
@@ -354,12 +370,14 @@ export function showHunk(
     fitContent();
     return {
       dispose,
-      annotate(notes: DiffAnnotation[]) {
+      annotate(notes: DiffAnnotation[], onNavigate: (id: number) => void) {
         clearAnnotations();
         for (const side of ["before", "after"] as const) {
           const onSide = notes.filter((note) => note.side === side);
           if (onSide.length)
-            clearNotes.push(annotateSide(panes[side], hunk[side], onSide));
+            clearNotes.push(
+              annotateSide(panes[side], hunk[side], onSide, onNavigate),
+            );
         }
       },
       reveal(note: DiffAnnotation) {

@@ -1,3 +1,5 @@
+import { diffLinePrefix } from "@workspace/core/diff-lines";
+
 export interface DiffSide {
   start: number;
   count: number;
@@ -55,12 +57,12 @@ export function splitHunks(patch: string) {
         previous = "";
         continue;
       }
-      previous = line[0] ?? " ";
+      previous = diffLinePrefix(line);
       if (![" ", "+", "-"].includes(previous)) {
         valid = false;
         break;
       }
-      const text = `${line.slice(1)}\n`;
+      const text = `${line === "\r" ? line : line.slice(1)}\n`;
       if (previous !== "+") {
         before.text += text;
         oldLines++;

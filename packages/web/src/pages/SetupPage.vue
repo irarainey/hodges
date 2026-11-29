@@ -145,7 +145,7 @@ async function connect() {
   <template v-else-if="step === 'model'">
     <h1>Choose review models</h1>
     <p class="page-intro">
-      Reviews send file changes and PR details to your model provider. A file review can also include unchanged text from the same file.
+      Reviews send file changes and PR details to your model provider. File reviews can include unchanged text from the same file and excerpts from related files to check serious findings.
       <template v-if="preferences.autoSummarise">Automatic reviews are on. To browse without sending code, turn them off in Preferences → General before opening a PR.</template>
       <template v-else>Automatic reviews are off. Opening a PR won't start a review.</template>
     </p>

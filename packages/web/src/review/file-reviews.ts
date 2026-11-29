@@ -7,6 +7,7 @@ import type {
 } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
 import type { FileSummary } from "@workspace/core/pull-details";
+import { StaleFileDiffError } from "@workspace/core/repositories";
 import {
   excludedFileCategory,
   type FileReviewProfile,
@@ -19,7 +20,7 @@ import { createFilePreviews } from "./file-previews";
 
 type State =
   | { kind: "queued" | "running" | "unavailable" }
-  | { kind: "error"; message: string };
+  | { kind: "error" | "stale"; message: string };
 
 export interface FileActivity {
   phase: "queued" | "running";
@@ -92,6 +93,8 @@ export function createFileReviews(
   length?: ReviewLength,
   options?: () => ReviewOptions,
   revision?: string,
+  autoReviewChanged?: (path: string) => boolean,
+  onManualRestart?: () => void,
 ) {
   const states = shallowReactive(new Map<string, State>());
   const activity = computed<FileActivity | undefined>(() => {
@@ -163,11 +166,20 @@ export function createFileReviews(
     states.delete(path);
   }
 
-  function review(path: string, displayed?: FileChange) {
+  function review(path: string, displayed?: FileChange, automatic = false) {
     const existing = jobs.get(path);
     if (existing) return existing.done;
-    if (lifetime.signal.aborted || excludedFileCategory(path))
+    if (
+      lifetime.signal.aborted ||
+      excludedFileCategory(path) ||
+      states.get(path)?.kind === "stale"
+    )
       return Promise.resolve();
+    if (
+      !automatic &&
+      (completed.has(path) || states.get(path)?.kind === "error")
+    )
+      onManualRestart?.();
     const job = new AbortController();
     const done = run(path, job, displayed).finally(() => {
       if (jobs.get(path)?.controller === job) jobs.delete(path);
@@ -219,8 +231,9 @@ export function createFileReviews(
     } catch (error) {
       if (!job.signal.aborted) {
         forget(path);
+        if (error instanceof StaleFileDiffError) markPrevious(path);
         states.set(path, {
-          kind: "error",
+          kind: error instanceof StaleFileDiffError ? "stale" : "error",
           message:
             error instanceof Error
               ? error.message
@@ -244,6 +257,17 @@ export function createFileReviews(
     },
     rankFiles,
     preview,
+    displayed(change: FileChange) {
+      const saved = completed.get(change.path);
+      if (
+        !saved ||
+        (change.kind === "patch" && change.fingerprint === saved.fingerprint)
+      )
+        return;
+      markPrevious(change.path);
+      if (change.kind === "patch" && autoReviewChanged?.(change.path))
+        void review(change.path, change, true);
+    },
     preload,
     review,
     cancel,

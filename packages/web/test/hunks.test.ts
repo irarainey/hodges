@@ -1,5 +1,50 @@
+import { sourceDiffLines } from "@workspace/core/diff-lines";
+import { preparePullDiffLink } from "@workspace/core/repositories";
 import { expect, it } from "vitest";
+import { lineEvidence } from "../../core/src/line-explanation";
 import { splitHunks } from "../src/diff/hunks";
+
+it.each(["\n", "\r\n"])(
+  "keeps split, comment and explanation coordinates aligned across bare blank rows (%j)",
+  async (eol) => {
+    const file = {
+      kind: "patch" as const,
+      path: "a.ts",
+      status: "modified",
+      fingerprint: "hash",
+      partial: false,
+      patch: ["@@ -3,2 +11,2 @@", "", "-old", "+new", ""].join(eol),
+    };
+    const [block] = splitHunks(file.patch);
+    expect(block.hunk?.after.text).toBe(`${eol}new${eol}`);
+    const coords = sourceDiffLines(file.patch);
+    expect(coords.get(1)).toEqual({ before: 3, after: 11, hunk: 0 });
+    expect(coords.get(3)).toEqual({ after: 12, hunk: 0 });
+    const { evidence } = lineEvidence(file, {
+      path: file.path,
+      revision: "r",
+      fingerprint: file.fingerprint,
+      side: "after",
+      start: 11,
+      end: 12,
+    });
+    expect(
+      evidence.lines.filter((row) => row.selected).map((row) => row.after),
+    ).toEqual([11, 12]);
+    const link = await preparePullDiffLink(
+      "https://dev.azure.com/org/proj/_git/repo/pullrequest/1",
+      file,
+    );
+    expect(
+      new URL(link({ side: "after", start: 11, end: 11 })).searchParams.get(
+        "lineEndColumn",
+      ),
+    ).toBe("1");
+    expect(sourceDiffLines(`@@ -3,2 +11,2 @@${eol} context${eol}`).size).toBe(
+      1,
+    );
+  },
+);
 
 it("keeps separate source ranges rather than comparing across omitted code", () => {
   const patch =
