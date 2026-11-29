@@ -16,10 +16,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
 
       - name: Log in to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -27,7 +27,7 @@ jobs:
 
       - name: Set image tags and labels
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
@@ -35,7 +35,7 @@ jobs:
             type=ref,event=tag,enable=${{ github.event_name == 'release' }}
 
       - name: Build and push the image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           push: true
@@ -46,9 +46,16 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Delete old untagged images
-        uses: actions/delete-package-versions@v5
-        with:
-          package-name: ${{ github.event.repository.name }}
-          package-type: container
-          delete-only-untagged-versions: true
-          min-versions-to-keep: 0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER_TYPE: ${{ github.event.repository.owner.type }}
+        shell: bash
+        run: |
+          namespace=users
+          if [[ "$OWNER_TYPE" == Organization ]]; then namespace=orgs; fi
+          package=${GITHUB_REPOSITORY#*/}
+          versions="/$namespace/$GITHUB_REPOSITORY_OWNER/packages/container/${package,,}/versions"
+          ids=$(gh api --paginate "$versions?per_page=100" --jq '.[] | select(.metadata.container.tags == []) | .id')
+          for id in $ids; do
+            gh api --method DELETE "$versions/$id"
+          done
