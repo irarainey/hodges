@@ -210,7 +210,7 @@ function composerKey(event: KeyboardEvent) {
               <span v-if="index === 0 && thread.head" class="ml-2">Review at <RepositoryLink :repository="repository" :reference="thread.head" /></span>
             </div>
             <div class="min-w-0 max-w-full rounded-xl border px-3 py-2 shadow-xs"
-              :class="message.speaker === 'You' ? 'rounded-br-sm border-transparent bg-[var(--selected)]' : 'rounded-bl-sm bg-background'">
+              :class="message.speaker === 'You' ? 'rounded-br-sm border-transparent bg-(--selected)' : 'rounded-bl-sm bg-background'">
               <MarkdownText v-if="message.speaker === 'You'" plain class="whitespace-pre-wrap" :text="message.text" />
               <MarkdownText v-else :text="message.text" :reflow="index === 0" />
             </div>
