@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { failureOutcome } from "@workspace/core/activity-log";
 import {
   type AnalysisEngine,
   type ReviewProgress,
@@ -44,7 +45,8 @@ import {
   setCookie,
   setSignedCookie,
 } from "hono/cookie";
-import { streamSSE } from "hono/streaming";
+import { HTTPException } from "hono/http-exception";
+import { type ActivityEnv, activityStream, logRequest } from "./activity";
 import { compressibleJson } from "./compression";
 import type { SavedCredentials } from "./session-storage";
 import { preferenceSeconds, Sessions, sessionSeconds } from "./sessions";
@@ -58,7 +60,14 @@ export function createApp(
   options: { origin?: string; byokUrls: string[] },
   sessions = new Sessions(),
 ) {
-  const app = new Hono();
+  const app = new Hono<ActivityEnv>();
+  // Hono's default handler logs the raw exception and stack.
+  app.onError((error, c) =>
+    error instanceof HTTPException
+      ? error.getResponse()
+      : c.text("Internal Server Error", 500),
+  );
+  app.use("/api/*", logRequest);
   const cookie = "session";
   let outstandingReviews = 0;
   type Session = NonNullable<ReturnType<Sessions["get"]>>;
@@ -205,18 +214,19 @@ export function createApp(
         409,
       );
     session.listingModels = true;
+    const signal = AbortSignal.any([
+      session.lifetime.signal,
+      c.req.raw.signal,
+      AbortSignal.timeout(30_000),
+    ]);
     try {
-      const signal = AbortSignal.any([
-        session.lifetime.signal,
-        c.req.raw.signal,
-        AbortSignal.timeout(30_000),
-      ]);
       const models = await hostModelSlots.run(signal, () =>
         engine.listReviewModels(credentials, signal),
       );
       signal.throwIfAborted();
       return compressibleJson(c, models);
-    } catch {
+    } catch (error) {
+      c.var.finish(failureOutcome(error, signal), 502, error);
       return c.json(
         {
           error:
@@ -431,7 +441,7 @@ export function createApp(
         );
       c.header("Vary", "Accept", { append: true });
       if (ask && c.req.header("Accept") === "text/event-stream")
-        return streamSSE(c, async (stream) => {
+        return activityStream(c, async (stream) => {
           stream.onAbort(() => disconnect.abort());
           let pending = Promise.resolve();
           try {
@@ -453,6 +463,7 @@ export function createApp(
               data: JSON.stringify(result),
             });
           } catch (error) {
+            c.var.finish(failureOutcome(error, signal), undefined, error);
             await pending;
             if (!stream.aborted)
               await stream.writeSSE({
@@ -553,7 +564,7 @@ export function createApp(
         });
       c.header("Vary", "Accept", { append: true });
       if (c.req.header("Accept") === "text/event-stream")
-        return streamSSE(c, async (stream) => {
+        return activityStream(c, async (stream) => {
           stream.onAbort(() => disconnect.abort());
           try {
             const result = await run((event) =>
@@ -567,6 +578,7 @@ export function createApp(
               data: JSON.stringify(result),
             });
           } catch (error) {
+            c.var.finish(failureOutcome(error, signal), undefined, error);
             if (!stream.aborted) {
               const { message, status } = failure(error);
               await stream.writeSSE({
@@ -623,7 +635,10 @@ export function createApp(
     try {
       const attempt = session.githubLogin;
       const issued = await (await attempt).check();
-      if (!issued) return c.json(false);
+      if (!issued) {
+        c.var.finish("pending", 200);
+        return c.json(false);
+      }
       const previous = await session.read();
       session.lifetime.signal.throwIfAborted();
       if (attempt !== session.githubLogin)
@@ -677,7 +692,7 @@ export function createApp(
     if (session.testingConnection || session.activeReviews)
       return c.text("A model request is already running", 409);
     session.testingConnection = true;
-    return streamSSE(c, async (stream) => {
+    return activityStream(c, async (stream) => {
       const disconnect = new AbortController();
       stream.onAbort(() => disconnect.abort());
       const signal = AbortSignal.any([
@@ -699,8 +714,10 @@ export function createApp(
           ),
         );
         await pending;
+        signal.throwIfAborted();
         await stream.writeSSE({ event: "done", data: "null" });
-      } catch {
+      } catch (error) {
+        c.var.finish(failureOutcome(error, signal), undefined, error);
         if (!stream.aborted)
           await stream.writeSSE({
             event: "error",

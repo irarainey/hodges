@@ -155,6 +155,8 @@ Use **View → Zoom in** (`Ctrl` + `+`) or **Zoom out** (`Ctrl` + `-`). When zoo
 
 ## Manage access and saved data
 
+**Troubleshooting:** In the browser, open developer tools and look in **Console** for the failed action. For the Windows desktop app, check `logs\activity.log` in the app's user-data folder (normally `%APPDATA%\hodges` outside the Store package). It keeps the current log and one previous file, about 1 MiB each. For a website or Docker instance, the operator can also check the [server logs](docs/hosted-deployment.md#startup-and-activity-logs). Share the action, time and outcome when reporting a problem; don't share tokens, sign-in codes or your browser's network trace.
+
 - **Reconnect GitHub:** Hodges renews your sign-in when GitHub gives it a refresh token. If GitHub rejects the sign-in, choose **Preferences → Account → Reconnect GitHub** and approve the new code. You needn't sign out or add repositories again.
 - **Remove a repository:** Use the trash button beside the repository picker or in **Setup → Saved repositories**. This clears its saved address, access and cached data from Hodges, not the remote repository. Removing the last one returns you to Setup.
 - **Sign out:** **Preferences → Account → Sign out** clears credentials and cached reviews and conversations. After signing out or after a hosted session expires, sign in again and reconnect the repositories you want to use.

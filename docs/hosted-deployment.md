@@ -9,6 +9,14 @@ docker run --rm -p 127.0.0.1:3000:3000 -v hodges-data:/var/lib/hodges hodges
 
 Open `http://localhost:3000`. Without Docker, install the [local prerequisites and dependencies](../README.md#run-locally), run `bun run --cwd packages/web build`, then `bun start`. The server serves the UI and `/api` on the same origin. `HOST` and `PORT` change its bind address and port.
 
+## Startup and activity logs
+
+After the server binds its socket it prints `Hodges is listening on port 3000.` (or the configured port). This is the port inside the container; your `-p` mapping determines the port to open on the host. For a detached container, use `docker logs --tail 100 -f <container-name-or-id>`. Without Docker, use the server terminal.
+
+Activity records are one JSON object per line. Match `started` and the final `outcome` using `source` and `operation` within a process. For example, `listReviewModels` followed by `failed` with `reason: "tls"` points to a certificate or trust-store problem rather than an empty catalogue. HTTP failures include the status when available. Reviews, chat and connection tests report stream failure or cancellation even after HTTP headers were sent. No individual tokens or progress chunks are logged.
+
+These are operational logs, not an audit trail of who did what. They omit accounts, credentials, device codes, cookies, URLs, repository and file identifiers, model IDs, prompts, diffs, answers, and raw exception text. Container log retention is managed by your Docker logging driver. Configure reverse-proxy logs separately: in particular, don't record API query strings, headers or bodies.
+
 ## Reverse proxy
 
 For remote access, serve HTTPS through a trusted reverse proxy. Set `PUBLIC_ORIGIN` for the Hodges server to the address users visit, for example `https://changes.example.com` (no path or trailing slash). Don't log request bodies, cookies or authorization headers.

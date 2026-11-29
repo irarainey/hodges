@@ -23,4 +23,4 @@ RUN install -d -m 0700 -o node -g node /var/lib/hodges
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 HODGES_DATA_DIR=/var/lib/hodges
 USER node
 EXPOSE 3000
-CMD ["bun", "run", "start"]
+CMD ["bun", "packages/server/src/main.ts"]

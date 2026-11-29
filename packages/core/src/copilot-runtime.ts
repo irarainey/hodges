@@ -2,12 +2,14 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { CopilotClient, RuntimeConnection } from "@github/copilot-sdk";
+import { type activityLog, trackWork } from "./activity-log";
 import { appName, type Credentials, validateCredentials } from "./contracts";
 import { GitHubConnection } from "./github-login";
 import { assessmentTimeoutMs, panelAssessmentTimeoutMs } from "./repositories";
 import { recordReviewMetric } from "./review-metrics";
 
 export interface RuntimeOptions {
+  activity?: ReturnType<typeof activityLog>;
   cliPath?: string;
   stateDirectory?: string;
   loopbackOnly?: boolean;
@@ -194,7 +196,12 @@ function reviewRuntime(
     const timeout = () => cancel.abort(deadline.reason);
     deadline.addEventListener("abort", timeout, { once: true });
     try {
-      starting ??= start().catch((error) => {
+      starting ??= trackWork(
+        options.activity,
+        "startModelRuntime",
+        lifetime,
+        start,
+      ).catch((error) => {
         cancel.abort(error);
         throw error;
       });

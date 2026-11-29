@@ -1,0 +1,72 @@
+import {
+  type Activity,
+  activityLog,
+  failureOutcome,
+} from "@workspace/core/activity-log";
+import type { ApiClient } from "@workspace/core/contracts";
+import { HttpError } from "./http";
+
+export const webActivity = activityLog("web");
+
+// Wrap the full client operation, not just fetch: a stream can fail after HTTP 200.
+export function loggedWebClient(api: ApiClient): ApiClient {
+  function wrap<Args extends unknown[], T>(
+    action: Activity,
+    fn: (...args: Args) => Promise<T>,
+  ) {
+    return async (...args: Args) => {
+      const finish = webActivity(action);
+      try {
+        const result = await fn.apply(api, args);
+        finish(
+          action === "checkGitHubSignIn" && result === false
+            ? "pending"
+            : "completed",
+        );
+        return result;
+      } catch (error) {
+        const status = error instanceof HttpError ? error.status : undefined;
+        finish(
+          status === 401 || status === 403 ? "denied" : failureOutcome(error),
+          status,
+          error,
+        );
+        throw error;
+      }
+    };
+  }
+  return {
+    status: wrap("status", api.status),
+    signIn: wrap("signIn", api.signIn),
+    signOut: wrap("signOut", api.signOut),
+    startGitHubSignIn: wrap("startGitHubSignIn", api.startGitHubSignIn),
+    checkGitHubSignIn: wrap("checkGitHubSignIn", api.checkGitHubSignIn),
+    cancelGitHubSignIn: wrap("cancelGitHubSignIn", api.cancelGitHubSignIn),
+    testConnection: wrap("testConnection", api.testConnection),
+    getPreferences: wrap("getPreferences", api.getPreferences),
+    updatePreferences: wrap("updatePreferences", api.updatePreferences),
+    listReviewModels: wrap("listReviewModels", api.listReviewModels),
+    setReviewConcurrency: wrap(
+      "setReviewConcurrency",
+      api.setReviewConcurrency,
+    ),
+    connectRepository: wrap("connectRepository", api.connectRepository),
+    removeRepository: wrap("removeRepository", api.removeRepository),
+    listPullRequests: wrap("listPullRequests", api.listPullRequests),
+    getOpenPull: wrap("getOpenPull", api.getOpenPull),
+    getPullDetails: wrap("getPullDetails", api.getPullDetails),
+    getFileChange: wrap("getFileChange", api.getFileChange),
+    summarisePull: (...args) => {
+      const selection = args[3];
+      return wrap(
+        selection
+          ? "commit" in selection
+            ? "reviewCommit"
+            : "reviewFile"
+          : "summarisePull",
+        api.summarisePull,
+      )(...args);
+    },
+    reviewChat: wrap("reviewChat", api.reviewChat),
+  };
+}
