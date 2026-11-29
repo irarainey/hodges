@@ -32,7 +32,9 @@ In **Setup → Repositories**, paste the repository's HTTPS URL. Hodges recognis
 
 ### GitHub: reuse your sign-in or use a fine-grained PAT
 
-Use a URL like `https://github.com/OWNER/REPOSITORY`. If you signed in with GitHub and both you and the Hodges GitHub App can read this repository, just select **Connect repository**. No PAT is needed. To give the app access to this repository, select **Manage repository access on GitHub**. An organisation owner may need to approve it.
+Use a URL like `https://github.com/OWNER/REPOSITORY`. Signing in tells Hodges who you are; it doesn't install the Hodges GitHub App. To connect without a PAT, you need to be able to read the repository, and the app needs access to it too.
+
+Select **Install or configure the GitHub App**. On GitHub, choose the personal account or organisation that owns the repository, then select the repository. If the app is already installed on that account, add the repository to the existing installation instead. An organisation owner may need to approve your request. Once the app has access, return to Hodges and select **Connect repository**.
 
 Use the same read permissions whether you use the app or a fine-grained PAT:
 
