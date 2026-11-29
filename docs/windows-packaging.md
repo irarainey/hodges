@@ -2,7 +2,7 @@
 
 ## Install the APPX from a release
 
-1. Open the official [Hodges releases](https://github.com/irarainey/hodges/releases). Under **Assets** for the release you want, download both `Hodges-Local.cer` (the public signing certificate) and the `.appx` for your PC (`x64` or `arm64`). Save them in the same folder.
+1. Open the official [Hodges releases](https://github.com/irarainey/hodges/releases) and choose **1.0.0**, the current release. Under **Assets**, download both `Hodges-Local.cer` (the public signing certificate) and the `.appx` for your PC (`x64` or `arm64`). Save them in the same folder.
 2. Double-click `Hodges-Local.cer`. On the **General** tab, select **Install Certificate… → Local Machine** and approve the administrator prompt. Choose **Place all certificates in the following store → Browse → Trusted People**, then **OK → Next → Finish**. Use **Trusted People**, not **Trusted Root Certification Authorities**. You only need to do this once per signing certificate on each PC.
 3. As the Windows user who will use Hodges, double-click the `.appx` and select **Install**. You don't need administrator rights for this step.
 
@@ -15,14 +15,14 @@ Import-Certificate -FilePath '.\Hodges-Local.cer' -CertStoreLocation 'Cert:\Loca
 Then open a **non-elevated** PowerShell window in the download folder and install the package using its actual filename:
 
 ```powershell
-Add-AppxPackage -Path '.\Hodges-0.1.0-x64.appx'
+Add-AppxPackage -Path '.\Hodges-1.0.0-x64.appx'
 ```
 
 If you can't install a certificate, use the [portable ZIP](#use-the-portable-zip) from the same release instead.
 
 ## Build the Windows packages
 
-Build from the repository root on Windows x64 or ARM64, matching the target architecture. Install the [local prerequisites and dependencies](../README.md#run-locally). For a locally signed build, install the Windows 10/11 SDK Signing Tools.
+Build from the repository root on Windows x64 or ARM64, matching the target architecture. The Windows app, APPX and portable ZIP use the version in the root [`package.json`](../package.json), just like the Docker image. Install the [local prerequisites and dependencies](../README.md#run-locally). For a locally signed build, install the Windows 10/11 SDK Signing Tools.
 
 | Command            | Output in the repository's top-level `dist` directory                                                        |
 | ------------------ | ------------------------------------------------------------------------------------------------------------ |

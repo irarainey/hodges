@@ -4,6 +4,8 @@
 
 # Hodges
 
+**Current release: [1.0.0](CHANGELOG.md).**
+
 **Hodges helps engineers understand pull requests (PRs), especially large changes written by coding agents.** An agent can change dozens of files before you have finished reading the first one. As more of a codebase is built this way, the bottleneck shifts from writing code to reviewing it: can you explain what will happen when this change reaches a user?
 
 Hodges is not a PR review bot. It doesn't draft comments or post them on GitHub or Azure DevOps. Its explanations stay in your workspace, where you can follow a change across files and check it against the diff. You decide whether anything needs raising and, if it does, write the comment yourself.
@@ -32,16 +34,16 @@ Run Hodges [with Docker](#run-with-docker), [from source](#run-locally), or as a
 
 Use Docker with Linux containers. Choose **one** of these options:
 
-**Pull the public image from GitHub Container Registry (GHCR).** After the first image release, you can run Hodges without a checkout, Bun, a GitHub login or a PAT:
+**Pull the release image from GitHub Container Registry (GHCR).** Once the `1.0.0` image is public, these commands run that version without a checkout, Bun, a GitHub login or a PAT:
 
 ```sh
-docker pull ghcr.io/irarainey/hodges:latest
-docker run -d --rm --name hodges -p 127.0.0.1:3000:3000 -v hodges-data:/var/lib/hodges ghcr.io/irarainey/hodges:latest
+docker pull ghcr.io/irarainey/hodges:1.0.0
+docker run -d --rm --name hodges -p 127.0.0.1:3000:3000 -v hodges-data:/var/lib/hodges ghcr.io/irarainey/hodges:1.0.0
 ```
 
-Publishing a GitHub release builds the image and tags it with both `latest` and the release tag. To pin a particular release, replace `latest` in **both** commands with its release tag (for example, `1.2.3`). Maintainers can also run **Build and Publish Docker Image** manually from the Actions tab to update only `latest`. After the first publish, set the `hodges` container package's visibility to **Public** in its GitHub package settings so users can pull without signing in.
+To use the latest published build instead, replace `1.0.0` with `latest` in both commands. Both Windows packages and Docker images use the `version` in the root [`package.json`](package.json). Publishing a GitHub release or running **Build and Publish Docker Image** manually pushes both the version tag and `latest`. A GitHub release tag must match the version; a leading `v` is also accepted and preserved as an extra image tag. The GHCR package must be **Public** for users to pull without signing in.
 
-**Build from source.** You can use this option before the first image release or to run your own changes. From the directory containing the `Dockerfile`:
+**Build from source.** To run the code in your checkout, use these commands from the directory containing the `Dockerfile`:
 
 ```sh
 docker build -t hodges:local .

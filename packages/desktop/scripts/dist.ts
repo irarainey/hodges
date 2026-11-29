@@ -10,7 +10,6 @@ const { build } = createRequire(import.meta.url)(
 ) as typeof import("electron-builder");
 const desktop = resolve(import.meta.dirname, "..");
 const release = resolve(desktop, "..", "..", "dist");
-const artifact = `${displayName}-${manifest.version}-${process.arch}`;
 const mode = process.argv[2] ?? "local";
 if ((mode !== "local" && mode !== "zip") || process.argv.length > 3)
   throw new Error("Expected release mode: local or zip.");
@@ -51,7 +50,7 @@ await build({
     win: {
       icon: "web/android-chrome-512x512.png",
       target: mode === "zip" ? ["zip"] : ["appx", "zip"],
-      artifactName: `${artifact}.\${ext}`,
+      artifactName: `${displayName}-\${version}-\${arch}.\${ext}`,
       forceCodeSigning: true,
       signtoolOptions: {
         certificateSha1: signing.thumbprint,

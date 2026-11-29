@@ -3,6 +3,7 @@ import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appName } from "@workspace/core/contracts";
+import release from "../../../package.json";
 import manifest from "../package.json";
 
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -11,7 +12,6 @@ const web = resolve("../web/dist");
 await readFile(resolve(web, "index.html")).catch(() => {
   throw new Error("Build @workspace/web first; its dist is the desktop UI");
 });
-const { version, description } = manifest;
 await rm("dist/app", { recursive: true, force: true });
 await mkdir("dist/app", { recursive: true });
 await mkdir("dist/runtime", { recursive: true });
@@ -44,8 +44,8 @@ await writeFile(
   JSON.stringify({
     name: appName,
     author: appName,
-    version,
-    description,
+    version: release.version,
+    description: manifest.description,
     type: "module",
     main: "launcher.mjs",
   }),
