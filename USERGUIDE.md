@@ -1,10 +1,10 @@
 # Hodges user guide
 
-This guide covers [Hodges 1.0.0](CHANGELOG.md), the current release.
+This guide covers [Hodges 1.0.0](https://github.com/irarainey/hodges/releases/tag/1.0.0), the current release.
 
 When a coding agent changes a dozen files, it can be hard to know where to start reading. Hodges helps you follow a change through a GitHub or Azure DevOps pull request (PR). It explains the code and points you to the diff so you can check the explanation yourself. It doesn't approve PRs or write comments for you.
 
-To get started, [install the Windows app and its signing certificate](docs/windows-packaging.md#install-the-appx-from-a-release), or start Hodges locally [with Docker](README.md#run-with-docker) or [from source](README.md#run-locally). Open Hodges and choose **Set up Hodges** beneath the logo.
+On Windows x64, [install the APPX and its signing certificate](docs/windows-packaging.md#install-the-appx-from-a-release) or [extract the portable ZIP](docs/windows-packaging.md#use-the-portable-zip). To use Hodges in a browser, [run the public Docker image](README.md#run-with-docker) or [start it from source](README.md#run-locally). Open Hodges and choose **Set up Hodges** beneath the logo.
 
 To find this guide again, choose **Help → Documentation**. It opens in your browser without closing your workspace.
 

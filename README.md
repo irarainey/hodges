@@ -26,20 +26,20 @@ The person responsible for the change still needs to explain why it works. The [
 
 **[Read the Hodges user guide](USERGUIDE.md)** to connect GitHub Copilot or your own model provider, add a repository and open your first PR. If you're already in the workspace, jump to [reading the results](USERGUIDE.md#read-the-results) or [commenting on selected lines](USERGUIDE.md#comment-on-selected-lines).
 
-Run Hodges [with Docker](#run-with-docker), [from source](#run-locally), or as a [Windows desktop app](docs/windows-packaging.md#install-the-appx-from-a-release). For the Windows APPX, download the public certificate from the same release and install it in **Local Computer → Trusted People** before installing the app.
+[Hodges 1.0.0 is available on GitHub](https://github.com/irarainey/hodges/releases/tag/1.0.0). On Windows x64, choose the [APPX installer](docs/windows-packaging.md#install-the-appx-from-a-release) or the [portable ZIP](docs/windows-packaging.md#use-the-portable-zip). The APPX needs the release's public certificate; the ZIP doesn't. You can also [run Hodges with Docker](#run-with-docker) or [build it from source](#run-locally).
 
 ## Run with Docker
 
 Use Docker with Linux containers. Choose **one** of these options:
 
-**Pull the release image from GitHub Container Registry (GHCR).** Once the `1.0.0` image is public, these commands run that version without a checkout, Bun, a GitHub login or a PAT:
+**Run the [public Docker image](https://github.com/irarainey/hodges/pkgs/container/hodges).** These commands pull and run Hodges 1.0.0 from GitHub Container Registry (GHCR). No checkout, Bun installation, GitHub login or PAT is needed to pull the image:
 
 ```sh
 docker pull ghcr.io/irarainey/hodges:1.0.0
 docker run -d --rm --name hodges -p 127.0.0.1:3000:3000 -v hodges-data:/var/lib/hodges ghcr.io/irarainey/hodges:1.0.0
 ```
 
-To use the latest published build instead, replace `1.0.0` with `latest` in both commands. Both Windows packages and Docker images use the `version` in the root [`package.json`](package.json). Publishing a GitHub release or running **Build and Publish Docker Image** manually pushes both the version tag and `latest`. A GitHub release tag must match the version; a leading `v` is also accepted and preserved as an extra image tag. The GHCR package must be **Public** for users to pull without signing in.
+To use the latest published build instead, replace `1.0.0` with `latest` in both commands. Both Windows packages and Docker images use the `version` in the root [`package.json`](package.json). Publishing a GitHub release or running **Build and Publish Docker Image** manually pushes both the version tag and `latest`. A GitHub release tag must match the version; a leading `v` is also accepted and preserved as an extra image tag.
 
 **Build from source.** To run the code in your checkout, use these commands from the directory containing the `Dockerfile`:
 

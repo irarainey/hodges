@@ -2,7 +2,7 @@
 
 ## Install the APPX from a release
 
-1. Open the official [Hodges releases](https://github.com/irarainey/hodges/releases) and choose **1.0.0**, the current release. Under **Assets**, download both `Hodges-Local.cer` (the public signing certificate) and the `.appx` for your PC (`x64` or `arm64`). Save them in the same folder.
+1. Download the [Windows x64 APPX](https://github.com/irarainey/hodges/releases/download/1.0.0/Hodges-1.0.0-x64.appx) and [Hodges-Local.cer](https://github.com/irarainey/hodges/releases/download/1.0.0/Hodges-Local.cer) (the public signing certificate) from the [Hodges 1.0.0 release](https://github.com/irarainey/hodges/releases/tag/1.0.0). Save both files in the same folder.
 2. Double-click `Hodges-Local.cer`. On the **General** tab, select **Install Certificate… → Local Machine** and approve the administrator prompt. Choose **Place all certificates in the following store → Browse → Trusted People**, then **OK → Next → Finish**. Use **Trusted People**, not **Trusted Root Certification Authorities**. You only need to do this once per signing certificate on each PC.
 3. As the Windows user who will use Hodges, double-click the `.appx` and select **Install**. You don't need administrator rights for this step.
 
@@ -35,4 +35,4 @@ The build reuses or creates a non-exportable code-signing key in `Cert:\CurrentU
 
 ## Use the portable ZIP
 
-Extract the entire ZIP and run `Hodges.exe`; no package installation or certificate import is needed. Windows may warn about an unfamiliar publisher. Desktop credentials and settings use the user's profile, not the extracted folder. Credentials are protected by Electron's OS-backed `safeStorage`.
+Download the [Hodges 1.0.0 portable ZIP for Windows x64](https://github.com/irarainey/hodges/releases/download/1.0.0/Hodges-1.0.0-x64.zip), extract the entire ZIP and run `Hodges.exe`. No package installation or certificate import is needed. Windows may warn about an unfamiliar publisher. Desktop credentials and settings use the user's profile, not the extracted folder. Credentials are protected by Electron's OS-backed `safeStorage`.
