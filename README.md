@@ -14,7 +14,7 @@ Hodges is not a PR review bot. It doesn't draft comments or post them on GitHub 
 
 **[Read the Hodges user guide](USERGUIDE.md)** to connect GitHub Copilot or your own model provider, add a repository and open your first PR. If you're already in the workspace, jump to [reading the results](USERGUIDE.md#read-the-results) or [commenting on selected lines](USERGUIDE.md#comment-on-selected-lines).
 
-Run Hodges [with Docker](#run-with-docker), [from source](#run-locally), or as a [Windows desktop app](docs/windows-packaging.md).
+Run Hodges [with Docker](#run-with-docker), [from source](#run-locally), or as a [Windows desktop app](docs/windows-packaging.md#install-the-appx-from-a-release). For the Windows APPX, download the public certificate from the same release and install it in **Local Computer → Trusted People** before installing the app.
 
 ## Run with Docker
 
