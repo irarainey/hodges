@@ -127,7 +127,7 @@ function mockPull(beforeHeader?: () => Promise<void>) {
       return Response.json({
         number: 1,
         title: "Fixture",
-        body: "",
+        body: "Update the labels in the example files.",
         head: { sha: "tip" },
         base: { sha: "base", ref: "main" },
       });

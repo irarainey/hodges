@@ -1,4 +1,4 @@
-Explain the PR's purpose. Compare the intent stated in its title and description with the current changes and file assessments. If they differ, describe what the evidence supports. Don't invent a common purpose for unrelated changes.
+Explain the PR's purpose. Compare the intent stated in its title and description with the current changes and file assessments. If there's no description, don't credit the author with explaining the change: distinguish what the title says from what the diff shows. If they differ, describe what the evidence supports. Don't invent a common purpose for unrelated changes.
 
 Connect the affected parts through a representative workflow rather than listing files. Include another change or rollout constraint if omitting it would mislead. For unresolved Risky or Dangerous findings, explain who is affected and when; if the combined change resolves a finding, explain how.
 

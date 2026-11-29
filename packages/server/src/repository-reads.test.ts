@@ -353,7 +353,6 @@ it.each([true, false])(
     ).toBe(true);
     expect(await (await details(api, cookie, azure)).json()).toEqual({
       snapshot: expect.any(String),
-      descriptionKey: expect.stringMatching(/^[a-f0-9]{64}$/),
       headCommit: after,
       revision: JSON.stringify([after, supportsIterations ? before : "base"]),
       description: "",

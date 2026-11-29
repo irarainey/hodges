@@ -97,7 +97,7 @@ That's the [Human-First Engineering](https://humanfirstengineering.dev/framework
 
 Read the summary for the purpose of the PR and any concerns that remain. Then check **coverage** beneath it. If a diff was unavailable, or part of a large change had to be left out, the summary can't settle a question about that code. Expand **Risk by area** to see the reasons behind the rating.
 
-The **Description** badge answers a different question: do the PR title and description match what changed? **Clear**, **Good**, **Misleading** and **Incorrect** describe the text, not whether the code is safe.
+The **Description** badge answers a different question: do the PR title and description match what changed? **Clear**, **Good**, **Misleading** and **Incorrect** describe the text, not whether the code is safe. If the description is blank, Hodges shows **No description provided** instead of a badge. It still reviews the changes; a clear title isn't a substitute for a description.
 
 ### Files: follow a finding to the diff
 

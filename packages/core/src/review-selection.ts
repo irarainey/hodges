@@ -111,7 +111,7 @@ export async function openReviewedPull(
     guidance,
   );
   const cached = restored.cached;
-  if (details.revision) restored.descriptionKey = descriptionKey(details);
+  restored.descriptionKey = descriptionKey(details);
   if (!cached) return { ...restored, snapshot };
   const repo = parseRepository(grant.url);
   const ids = new Set(
@@ -611,10 +611,10 @@ export function summariseSelection(
             )
           : undefined;
       snapshot?.savePull(report);
-      if (engine.checkDescription && descriptionEvidence && details.revision) {
+      const key = descriptionEvidence && descriptionKey(details);
+      if (engine.checkDescription && descriptionEvidence && key) {
         const check = engine.checkDescription.bind(engine);
         const evidence = descriptionEvidence;
-        const key = descriptionKey(details);
         await progress({
           kind: "checking-description",
           key,
