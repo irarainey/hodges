@@ -7,9 +7,9 @@ defineProps<{ pr: PullSummary; hasComments: boolean }>();
 </script>
 
 <template>
-  <Badge v-if="hasComments" as="span" variant="secondary" class="bg-sky-200 text-sky-950 dark:bg-sky-900 dark:text-sky-100" title="Has comments">
+  <Badge v-if="hasComments" as="span" variant="secondary" class="bg-sky-200 text-sky-950 dark:bg-sky-900 dark:text-sky-100" title="Comments">
     <MessageSquare aria-hidden="true" class="hidden @max-[11.5rem]/pill-pair:block @max-[18rem]/crowded-pills:block" />
-    <span class="@max-[11.5rem]/pill-pair:sr-only @max-[18rem]/crowded-pills:sr-only">Has comments</span>
+    <span class="@max-[11.5rem]/pill-pair:sr-only @max-[18rem]/crowded-pills:sr-only">Comments</span>
   </Badge>
   <slot />
   <Badge v-if="pr.draft" as="span" variant="secondary" class="bg-muted-foreground px-2.5 font-semibold text-background" title="Draft">
