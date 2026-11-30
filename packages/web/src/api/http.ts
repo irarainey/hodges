@@ -26,7 +26,12 @@ import type {
   PreferenceUpdate,
   WorkspacePreferences,
 } from "@workspace/core/workspace-preferences";
-import { checkCachedReviews, isReviewResult } from "./review-payload";
+import {
+  checkCachedReviews,
+  checkPullFeedback,
+  checkPullPage,
+  isReviewResult,
+} from "./review-payload";
 import {
   readChatStream,
   readConnectionStream,
@@ -113,7 +118,9 @@ export class HttpApiClient implements ApiClient {
         `repositories?${new URLSearchParams({ url, page: String(page), ...(model && { model }), ...(length && { length }) })}`,
         { cache: "no-store" },
       )
-    ).json();
+    )
+      .json()
+      .then(checkPullPage);
   }
 
   async getPullDetails(
@@ -129,7 +136,7 @@ export class HttpApiClient implements ApiClient {
       )
     ).json();
     checkCachedReviews(details.cached);
-    return details;
+    return checkPullFeedback(details);
   }
 
   async getOpenPull(
@@ -143,7 +150,9 @@ export class HttpApiClient implements ApiClient {
         `repositories?${new URLSearchParams({ url, pull: String(number), view: "status", ...(model && { model }), ...(length && { length }) })}`,
         { cache: "no-store" },
       )
-    ).json();
+    )
+      .json()
+      .then(checkPullFeedback);
   }
 
   async listReviewModels(): Promise<ReviewModel[]> {

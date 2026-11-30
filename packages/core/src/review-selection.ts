@@ -96,7 +96,7 @@ export async function openReviewedPull(
     chats,
   }: ReviewRequest,
 ) {
-  const { details, snapshot } = await prepared.open(
+  const { details, snapshot, feedback } = await prepared.open(
     grant,
     credentials,
     number,
@@ -113,7 +113,7 @@ export async function openReviewedPull(
   );
   const cached = restored.cached;
   restored.descriptionKey = descriptionKey(details);
-  if (!cached) return { ...restored, snapshot };
+  if (!cached) return { ...restored, ...feedback, snapshot };
   const repo = parseRepository(grant.url);
   const ids = new Set(
     [...(cached.commits ?? []), ...(cached.commitHistory ?? [])].map(
@@ -176,7 +176,7 @@ export async function openReviewedPull(
     signal.throwIfAborted();
   }
   chats?.restore(grant.url, number, restored);
-  return { ...restored, snapshot };
+  return { ...restored, ...feedback, snapshot };
 }
 
 export function summariseSelection(

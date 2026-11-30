@@ -21,7 +21,12 @@ export {
 import type { FileChange, FileSelection, ReviewPatch } from "./file-change";
 import type { PullDetails } from "./pull-details";
 import type { PullEvidence } from "./pull-synthesis";
-import type { PullPage, PullSummary, RepositoryInput } from "./repositories";
+import type {
+  PullFeedback,
+  PullPage,
+  PullSummary,
+  RepositoryInput,
+} from "./repositories";
 
 export type Credentials =
   | { mode: "github"; token: string }
@@ -278,7 +283,7 @@ export interface CommitAuditEntry {
   reviewedAt?: number;
 }
 
-export interface ReviewedPullDetails extends PullDetails {
+export interface ReviewedPullDetails extends PullDetails, PullFeedback {
   snapshot?: string;
   descriptionKey?: string;
   cached?: {

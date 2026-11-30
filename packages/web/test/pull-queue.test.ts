@@ -86,6 +86,7 @@ it("flags a GitHub description edit past character 3200 even when the head is un
     items: [await item("first")],
     more: false,
   });
+
   await queue.refresh();
   const edited = await item("second");
   api.getOpenPull.mockResolvedValue(edited);
@@ -93,6 +94,28 @@ it("flags a GitHub description edit past character 3200 even when the head is un
   expect(queue.badges.value.get(2)).toBe("Updated");
   expect(changed).toHaveBeenCalledWith(2, edited);
   queue.dispose();
+});
+
+it("hides only my confirmed approvals and leaves unverified PRs visible", async () => {
+  const { api, queue, changed } = setup();
+  onTestFinished(queue.dispose);
+  const approved = { ...pr(1), approvedByMe: true };
+  const other = { ...pr(2), approvedByMe: false };
+  const unknown = pr(3);
+  api.listPullRequests.mockResolvedValue({
+    items: [approved, other, unknown],
+    more: false,
+  });
+  await queue.refresh();
+  queue.setTags([{ field: "approval", value: "Unapproved" }]);
+  expect(queue.filteredItems.value).toEqual([other, unknown]);
+  queue.setTags([{ field: "approval", value: "Approved" }]);
+  expect(queue.filteredItems.value).toEqual([approved]);
+  api.getOpenPull.mockResolvedValueOnce({ ...approved, approvedByMe: false });
+  await queue.refresh(1);
+  queue.applyFeedback(approved, { approvedByMe: true });
+  expect(queue.filteredItems.value).toEqual([]);
+  expect(changed).not.toHaveBeenCalled();
 });
 
 it("compares all pages by PR number and source commit, not page position", async () => {
@@ -116,6 +139,32 @@ it("compares all pages by PR number and source commit, not page position", async
   expect(changed.mock.calls).toEqual([[2], [1, pr(1, "pushed")]]);
   expect(queue.notice.value?.text).toBe("1 new, 1 updated, 1 closed.");
   expect(api.getOpenPull).not.toHaveBeenCalled();
+});
+
+it("refreshes discussion status for the open PR without restarting its review", async () => {
+  const { api, queue, changed } = setup();
+  onTestFinished(queue.dispose);
+  const open = pr(1);
+  api.listPullRequests.mockResolvedValue({ items: [open, pr(2)], more: false });
+  await queue.refresh();
+  queue.applyFeedback(open, { approvedByMe: false, hasComments: false });
+  api.getOpenPull.mockResolvedValue({
+    ...open,
+    approvedByMe: true,
+    hasComments: true,
+  });
+  await queue.refresh(undefined, open.number);
+  expect(api.getOpenPull).toHaveBeenCalledExactlyOnceWith(
+    "repo",
+    1,
+    "model",
+    "medium",
+  );
+  expect(queue.items.value[0]).toMatchObject({
+    approvedByMe: true,
+    hasComments: true,
+  });
+  expect(changed).not.toHaveBeenCalled();
 });
 
 it("checks just one PR and distinguishes a rename, unchanged head and closure", async () => {

@@ -51,6 +51,8 @@ function fixture(
     const url = new URL(String(address));
     reads.push(url.pathname);
     await beforeRead?.(url);
+    if (url.pathname === "/user") return Response.json({ id: 21 });
+    if (url.pathname.endsWith("/reviews")) return Response.json([]);
     if (url.pathname.endsWith("/pulls")) return Response.json([]);
     if (url.pathname.endsWith("/files")) {
       const offset = 100 * (Number(url.searchParams.get("page") ?? 1) - 1);
@@ -591,7 +593,10 @@ it("opens and reviews one snapshot, streams progress before completion, and veri
   expect(result.coverage?.reviewed).toBe(20);
   expect(events.filter((e) => e.kind === "file-done")).toHaveLength(20);
   expect(events.at(-1)?.kind).toBe("synthesis");
-  expect(f.reads).toHaveLength(5);
+  expect(
+    f.reads.filter((p) => p !== "/user" && !p.endsWith("/reviews")),
+  ).toHaveLength(5);
+  expect(f.reads.filter((p) => p.endsWith("/reviews"))).toHaveLength(1);
   expect(f.reads.filter((p) => p.endsWith("/files"))).toHaveLength(1);
   expect(f.summariseFile).toHaveBeenCalledTimes(20);
   expect(f.summarisePull).toHaveBeenCalledOnce();

@@ -104,7 +104,11 @@ export type RepositoryInput =
   | { url: string; auth: "github" }
   | { url: string; auth: "token"; token: string };
 export type RepositoryGrant = RepositoryInput;
-export interface PullSummary {
+export interface PullFeedback {
+  approvedByMe?: boolean;
+  hasComments?: boolean | null;
+}
+export interface PullSummary extends PullFeedback {
   number: number;
   title: string;
   author: string;

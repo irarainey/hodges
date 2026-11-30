@@ -144,6 +144,9 @@ export function usePullWorkspace(repository: string) {
     const reviews = pullReviews.value;
     if (!reviews) return;
     const { number } = pr;
+    const listed = pullQueue.value?.items.value.find(
+      (item) => item.number === number,
+    );
     const { reviewModel: model, reviewLength: length } = preferences;
     try {
       let data: ReviewedPullDetails;
@@ -170,6 +173,7 @@ export function usePullWorkspace(repository: string) {
           break;
       }
       details.value = data;
+      if (listed) pullQueue.value?.applyFeedback(listed, data);
       if (restoreCurrent) {
         const report = data.cached?.pull;
         reviews.update(number, {

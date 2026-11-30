@@ -1,4 +1,5 @@
 import type { Credentials } from "./contracts";
+import { azureApprovers, pullFeedbackReader } from "./pull-feedback";
 import {
   isEntityTag,
   type PullPage,
@@ -105,6 +106,7 @@ async function describeRow(row: unknown, github: boolean) {
     stamp: queueStamp(row, github),
     base: typeof base === "string" ? base : undefined,
     commits: isCount(commits) ? commits : undefined,
+    approvers: github ? undefined : azureApprovers(row),
     useSourceBranch:
       !github &&
       !(row && typeof row === "object" && Reflect.get(row, "forkSource")),
@@ -163,19 +165,22 @@ async function compareUsingPullCommits(
 }
 
 export async function readQueueItem(
-  row: unknown,
+  row: Record<string, unknown>,
   root: URL,
   reader: Reader,
   signal?: AbortSignal,
   rating?: QueueRating,
 ): Promise<PullSummary> {
-  return compareRow(
-    await describeRow(row, reader.github),
-    root,
-    reader,
-    signal,
-    rating,
-  );
+  const described = await describeRow(row, reader.github);
+  const [item, feedback] = await Promise.all([
+    compareRow(described, root, reader, signal, rating),
+    pullFeedbackReader(reader, root, signal)(
+      described.item.number,
+      described.approvers,
+      row,
+    ),
+  ]);
+  return { ...item, ...feedback };
 }
 
 function rated(row: QueueRow, rating?: QueueRating) {
@@ -394,9 +399,10 @@ export async function readPullPage(
       };
     },
     signal,
-    compare ? entry("queue-page-v2", page) : undefined,
+    compare ? entry("queue-page-v3", page) : undefined,
   );
   const items: PullSummary[] = [];
+  const feedback = pullFeedbackReader(reader, root, signal);
   let next = 0;
   async function worker() {
     while (next < pageRows.length) {
@@ -424,6 +430,7 @@ export async function readPullPage(
             entry("queue-conflicts-v1", item.number),
           )
         : item;
+      Object.assign(items[i], await feedback(item.number, row.approvers));
     }
   }
   await Promise.all(

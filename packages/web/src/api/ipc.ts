@@ -18,6 +18,8 @@ import {
 import type { PreferenceUpdate } from "@workspace/core/workspace-preferences";
 import {
   checkCachedReviews,
+  checkPullFeedback,
+  checkPullPage,
   isReviewProgress,
   isReviewResult,
 } from "./review-payload";
@@ -61,7 +63,7 @@ export class IpcApiClient implements ApiClient {
   ) {
     return this.repositoryResult(
       this.bridge.listPullRequests(url, page, model, length),
-    );
+    ).then(checkPullPage);
   }
   listReviewModels() {
     return this.bridge.listReviewModels();
@@ -74,7 +76,7 @@ export class IpcApiClient implements ApiClient {
   ) {
     return this.repositoryResult(
       this.bridge.getOpenPull(url, number, model, length),
-    );
+    ).then(checkPullFeedback);
   }
   setReviewConcurrency(value: number) {
     return this.bridge.setReviewConcurrency(value);
@@ -105,7 +107,7 @@ export class IpcApiClient implements ApiClient {
       length,
     );
     checkCachedReviews(details.cached);
-    return details;
+    return checkPullFeedback(details);
   }
   getFileChange(
     url: string,

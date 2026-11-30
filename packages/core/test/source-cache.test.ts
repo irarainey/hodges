@@ -23,6 +23,7 @@ it("reopens authorized details and previews from disk, without restoring a revie
     let scope = db.scope("signed-in");
     let head = sha("a"),
       base = sha("b"),
+      comments = 1,
       denied = false;
     const reads: string[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
@@ -34,6 +35,8 @@ it("reopens authorized details and previews from disk, without restoring a revie
           number: 1,
           title: "Change",
           body: "",
+          comments,
+          review_comments: 0,
           head: { sha: head },
           base: { sha: base },
         });
@@ -43,6 +46,8 @@ it("reopens authorized details and previews from disk, without restoring a revie
         ]);
       if (route === "commits")
         return Response.json([{ sha: head, commit: { message: "A change" } }]);
+      if (route === "user") return Response.json({ id: 21 });
+      if (route === "reviews") return Response.json([]);
       throw Error("Unexpected provider read");
     });
     const open = () =>
@@ -51,6 +56,7 @@ it("reopens authorized details and previews from disk, without restoring a revie
       readFileChange(grant, credentials, 1, "one", signal, scope);
     const first = await open();
     expect(first.snapshot).toBeTruthy();
+    expect(first.feedback.hasComments).toBe(true);
     reads.length = 0;
     const change = await preview();
     expect(reads).toEqual(["1"]); // The verified listing already supplied the patch.
@@ -59,9 +65,13 @@ it("reopens authorized details and previews from disk, without restoring a revie
     db = new SqliteStore(path);
     scope = db.scope("signed-in");
     reads.length = 0;
-    expect(await open()).toEqual({ details: first.details });
+    comments = 0;
+    expect(await open()).toEqual({
+      details: first.details,
+      feedback: { hasComments: false, approvedByMe: false },
+    });
     expect(await preview()).toEqual(change);
-    expect(reads).toEqual(["1", "1"]);
+    expect(reads).toEqual(["1", "user", "reviews", "1"]);
     expect(
       JSON.stringify([
         ...scope.values(grant.url, "pr-details-v3"),

@@ -9,6 +9,7 @@ import {
   type ReviewResult,
   withinFileFindingLimit,
 } from "@workspace/core/contracts";
+import type { PullPage } from "@workspace/core/repositories";
 import {
   isRiskScores,
   overallRisk,
@@ -21,6 +22,23 @@ export type ReviewScope = "file" | "pull";
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function checkPullFeedback<T>(value: T): T {
+  if (
+    value !== null &&
+    (!record(value) ||
+      (value.approvedByMe !== undefined &&
+        typeof value.approvedByMe !== "boolean") ||
+      (value.hasComments != null && typeof value.hasComments !== "boolean"))
+  )
+    throw new Error("Invalid PR comment or approval status.");
+  return value;
+}
+
+export function checkPullPage(page: PullPage) {
+  page.items.forEach(checkPullFeedback);
+  return page;
 }
 
 function validPanelCoverage(value: unknown) {

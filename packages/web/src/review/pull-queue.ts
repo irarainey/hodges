@@ -1,5 +1,6 @@
 import type { ApiClient, ReviewLength } from "@workspace/core/contracts";
 import {
+  type PullFeedback,
   type PullSummary,
   RepositoryAccessError,
   validatePage,
@@ -10,6 +11,7 @@ import { webActivity } from "../api/activity";
 export type PullFilterTag =
   | { field: "author" | "title"; value: string }
   | { field: "number"; value: number }
+  | { field: "approval"; value: "Approved" | "Unapproved" }
   | { field: "state"; value: "Draft" | "Not draft" };
 
 function matchesTag(pr: PullSummary, tag: PullFilterTag) {
@@ -20,6 +22,8 @@ function matchesTag(pr: PullSummary, tag: PullFilterTag) {
       return pr.number === tag.value;
     case "state":
       return (pr.draft === true) === (tag.value === "Draft");
+    case "approval":
+      return (pr.approvedByMe === true) === (tag.value === "Approved");
     case "title":
       return pr.title.toLowerCase().includes(tag.value.toLowerCase());
   }
@@ -61,6 +65,18 @@ export function createPullQueue(
   changed: (number: number, current?: PullSummary) => void,
 ) {
   const items = shallowRef<PullSummary[]>([]);
+  function applyFeedback(original: PullSummary, feedback: PullFeedback) {
+    if (!items.value.includes(original)) return;
+    items.value = items.value.map((pr) =>
+      pr === original
+        ? {
+            ...pr,
+            approvedByMe: feedback.approvedByMe,
+            hasComments: feedback.hasComments,
+          }
+        : pr,
+    );
+  }
   const tags = shallowRef<PullFilterTag[]>([]);
   const filteredItems = computed(() => {
     if (!tags.value.length) return items.value;
@@ -91,7 +107,7 @@ export function createPullQueue(
     notice.value = undefined;
   }
 
-  async function refresh(number?: number) {
+  async function refresh(number?: number, openNumber?: number) {
     if (disposed || busy.value !== undefined) return;
     busy.value = number ?? "all";
     dismissNotice();
@@ -100,11 +116,7 @@ export function createPullQueue(
       const before = new Map(items.value.map((pr) => [pr.number, pr]));
       const next =
         number === undefined ? new Map<number, PullSummary>() : new Map(before);
-      if (number !== undefined) {
-        const current = await api.getOpenPull(url, number, model, length);
-        if (current) next.set(number, current);
-        else next.delete(number);
-      } else {
+      if (number === undefined) {
         for (let page = 1; ; page++) {
           const data = await api.listPullRequests(
             url,
@@ -114,7 +126,15 @@ export function createPullQueue(
           );
           if (disposed) return;
           const size = next.size;
-          for (const pr of data.items) next.set(pr.number, pr);
+          for (const pr of data.items) {
+            const old = before.get(pr.number);
+            next.set(
+              pr.number,
+              old?.hasComments !== undefined && old.version === pr.version
+                ? { ...pr, hasComments: old.hasComments }
+                : pr,
+            );
+          }
           if (!initialized && !before.size && page === 1 && data.more)
             items.value = [...next.values()];
           if (!data.more) break;
@@ -123,6 +143,16 @@ export function createPullQueue(
               "The repository service returned the same page twice. The pull request list couldn’t be refreshed.",
             );
         }
+      }
+      const detail =
+        number ??
+        (openNumber !== undefined && next.has(openNumber)
+          ? openNumber
+          : undefined);
+      if (detail !== undefined) {
+        const current = await api.getOpenPull(url, detail, model, length);
+        if (current) next.set(detail, current);
+        else next.delete(detail);
       }
       if (disposed) return;
       if (initialized || before.size || number !== undefined) {
@@ -152,6 +182,10 @@ export function createPullQueue(
             if (
               change ||
               old.draft !== pr.draft ||
+              old.approvedByMe !== pr.approvedByMe ||
+              (old.hasComments !== undefined &&
+                pr.hasComments !== undefined &&
+                old.hasComments !== pr.hasComments) ||
               (old.hasConflicts === true) !== (pr.hasConflicts === true)
             ) {
               updated++;
@@ -195,6 +229,7 @@ export function createPullQueue(
   return {
     items,
     filteredItems,
+    applyFeedback,
     tags,
     setTags,
     badges,

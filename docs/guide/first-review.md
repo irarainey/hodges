@@ -4,11 +4,15 @@ Suppose a PR says “Keep the draft if a save fails.” The editor, storage code
 
 ## Before you open the PR
 
-Choose a repository in the workspace. Its queue lists open PRs in the order GitHub or Azure DevOps returns them, not in risk order. Each card shows the source and target branches, commits ahead (**↑**) and behind (**↓**), and the last completed rating. A dash means “unknown”, not zero.
+Choose a repository in the workspace. Its open PRs appear in the order GitHub or Azure DevOps returns them, not in risk order. Each card shows the source and target branches, commits ahead (**↑**) and behind (**↓**), and the last completed rating. A dash means “unknown”, not zero.
 
-Choose **Filter pull requests**, select **Author**, **PR number**, **State** (Draft or Not draft), or **Title**, then choose **Filter** to add the tag. For example, an author tag and a draft tag show only that author's drafts. Two author tags match either author. PR numbers match exactly, and titles match any part of the text regardless of case. Remove a tag or choose **Clear filters** to widen the list. Filtering doesn't close the PR you're reading or stop its review.
+Choose **Filter pull requests** to narrow the list by **Author**, **PR number**, **State** (Draft or Not draft), **Title** or **My approval**. Choose **Filter** to add the tag. For example, an author tag and a draft tag show only that author's drafts. Two author tags match either author. PR numbers match exactly, and titles match any part of the text regardless of case. Remove a tag or choose **Clear filters** to widen the list. Filtering doesn't close the PR you're reading or stop its review.
+
+Under **My approval**, choose **Approved** to see PRs the connected repository account has approved. Choose **Unapproved** to see the rest, including PRs where Hodges can't confirm your approval. A teammate's vote doesn't affect either filter.
 
 **Not reviewed** means Hodges hasn't completed a review; **Partially reviewed** means some files have results but the PR overview isn't ready. **Draft** and **Merge conflicts** come from the repository, not the model. You'll see them on the queue card and at the right of the branch row in the open PR. A PR can be behind its target without a conflict. If the provider hasn't confirmed a conflict, Hodges doesn't show that pill; its absence isn't a guarantee the PR can merge.
+
+In the main pane, **Has comments** means the PR already has a discussion on the repository website, not a chat with Hodges. **Approved by you** means your repository account has a current approval there (including Azure's “approve with suggestions”). Reopen the PR or use **Refresh PR** to check again. Hodges doesn't post comments or cast votes.
 
 Automatic reviews are on by default. **To read the diff without sending code to a model, turn off Preferences → General → Automatically review PRs and files before opening the PR.** You can then browse **Files** and choose **Review PR** only when you want an explanation.
 

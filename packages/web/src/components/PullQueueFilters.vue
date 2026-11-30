@@ -8,14 +8,17 @@ import type { PullFilterTag } from "../review/pull-queue";
 
 const props = defineProps<{ items: PullSummary[]; tags: PullFilterTag[]; matches: number }>();
 const emit = defineEmits<{ change: [tags: PullFilterTag[]] }>();
-const fields = { author: "Author", number: "PR number", state: "State", title: "Title" } as const;
+const fields = { author: "Author", number: "PR number", state: "State", title: "Title", approval: "My approval" } as const;
 const field = ref<PullFilterTag["field"]>("author");
 const text = ref("");
 const state = ref<"Draft" | "Not draft">("Draft");
+const approvalOptions = ["Approved", "Unapproved"] as const;
+const approval = ref<(typeof approvalOptions)[number]>("Unapproved");
 const authors = computed(() => [...new Set(props.items.map(pr => pr.author))].sort((a, b) => a.localeCompare(b)));
 watch(field, () => { text.value = ""; });
 const candidate = computed<PullFilterTag | undefined>(() => {
   if (field.value === "state") return { field: "state", value: state.value };
+  if (field.value === "approval") return { field: "approval", value: approval.value };
   if (field.value === "author") return authors.value.includes(text.value) ? { field: "author", value: text.value } : undefined;
   const value = text.value.trim();
   if (!value) return;
@@ -54,6 +57,12 @@ function addTag() {
           <legend class="sr-only">PR state</legend>
           <label v-for="option in ['Draft', 'Not draft']" :key="option" class="inline-flex items-center gap-1">
             <input v-model="state" type="radio" name="draft-state" :value="option">{{ option }}
+          </label>
+        </fieldset>
+        <fieldset v-else-if="field === 'approval'" class="flex flex-wrap gap-2">
+          <legend class="sr-only">My approval</legend>
+          <label v-for="option in approvalOptions" :key="option" class="inline-flex items-center gap-1">
+            <input v-model="approval" type="radio" name="my-approval" :value="option">{{ option }}
           </label>
         </fieldset>
         <Input v-else v-model="text" type="text" :inputmode="field === 'number' ? 'numeric' : 'text'"

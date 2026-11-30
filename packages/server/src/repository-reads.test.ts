@@ -32,6 +32,10 @@ it("reads only the selected GitHub PR through its saved grant, follows pages and
       switch (url.pathname) {
         case "/repos/acme/reviews/pulls":
           return Response.json([]);
+        case "/user":
+          return Response.json({ id: 21 });
+        case "/repos/acme/reviews/pulls/7/reviews":
+          return Response.json([{ user: { id: 32 }, state: "APPROVED" }]);
         case "/repos/acme/reviews/pulls/7":
           return Response.json({
             number: 7,
@@ -39,6 +43,8 @@ it("reads only the selected GitHub PR through its saved grant, follows pages and
             body: "First line\n\nSecond line",
             commits: 3,
             changed_files: 3,
+            review_comments: 1,
+            comments: 0,
           });
         case "/repos/acme/reviews/pulls/7/commits":
           return Response.json([
@@ -92,6 +98,8 @@ it("reads only the selected GitHub PR through its saved grant, follows pages and
   expect(provider).not.toHaveBeenCalled();
   expect(await (await details(api, cookie, github)).json()).toEqual({
     title: "Rename files",
+    hasComments: true,
+    approvedByMe: false,
     description: "First line\n\nSecond line",
     commits: {
       items: [
@@ -109,7 +117,7 @@ it("reads only the selected GitHub PR through its saved grant, follows pages and
       truncated: true,
     },
   });
-  expect(provider).toHaveBeenCalledTimes(4);
+  expect(provider).toHaveBeenCalledTimes(6);
 });
 
 it("loads only the selected file's bounded patch and checks it again before calling the model", async () => {
@@ -283,6 +291,27 @@ it.each([true, false])(
                 },
                 { headers: { "x-ms-continuationtoken": "more+1" } },
               );
+        case `${id}/pullrequests/7/threads`:
+          return Response.json({
+            value: [
+              {
+                comments: [
+                  { commentType: "system" },
+                  { commentType: "text", isDeleted: true },
+                ],
+              },
+              { isDeleted: true, comments: [{ commentType: "text" }] },
+              ...(supportsIterations
+                ? [
+                    {
+                      comments: [
+                        { commentType: "text", content: "private thread body" },
+                      ],
+                    },
+                  ]
+                : []),
+            ],
+          });
         case `${id}/pullrequests/7/iterations`:
           return Response.json({
             value: [
@@ -353,6 +382,7 @@ it.each([true, false])(
     ).toBe(true);
     expect(await (await details(api, cookie, azure)).json()).toEqual({
       snapshot: expect.any(String),
+      hasComments: supportsIterations,
       headCommit: after,
       revision: JSON.stringify([after, supportsIterations ? before : "base"]),
       description: "",
@@ -404,6 +434,113 @@ it.each([true, false])(
       ["/binary", after],
       ["/large", after],
     ]);
+  },
+);
+
+it.each([github, azure])(
+  "uses only the repository token owner's effective approval on list and refresh: %s",
+  async (url) => {
+    const api = app(),
+      cookie = await login(api);
+    const repositoryId = "00000000-0000-0000-0000-000000000007";
+    let vote = "APPROVED",
+      identifiable = true;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (address, init) => {
+      const endpoint = new URL(String(address));
+      const path = endpoint.pathname;
+      expect(init?.method).toBe("GET");
+      expect(new Headers(init?.headers).get("authorization")).toBe(
+        url === github
+          ? "Bearer private-repo-token"
+          : `Basic ${btoa(":private-repo-token")}`,
+      );
+      if (path === "/user" || path === "/acme/_apis/connectionData")
+        return identifiable
+          ? Response.json(
+              url === github
+                ? { id: 21 }
+                : { authenticatedUser: { id: "repo-user" } },
+            )
+          : new Response(null, { status: 403 });
+      if (path.endsWith("/reviews")) {
+        return endpoint.searchParams.get("page") === "1"
+          ? Response.json([{ user: { id: 21 }, state: "APPROVED" }], {
+              headers: { Link: '<unused>; rel="next"' },
+            })
+          : Response.json([
+              { user: { id: 21 }, state: vote },
+              {
+                user: { id: 21 },
+                state: "COMMENTED",
+                body: "private review text",
+              },
+              { user: { id: 32 }, state: "APPROVED" },
+            ]);
+      }
+      if (path.endsWith("/Changes")) return Response.json({ id: repositoryId });
+      if (path.endsWith("/diffs/commits"))
+        return Response.json({ aheadCount: 1, behindCount: 0 });
+      if (path.endsWith("/threads")) return Response.json({ value: [] });
+      const row =
+        url === github
+          ? {
+              number: 7,
+              state: "open",
+              title: "PR",
+              head: { ref: "topic" },
+              base: { ref: "main" },
+              comments: 0,
+              review_comments: 0,
+            }
+          : {
+              pullRequestId: 7,
+              status: "active",
+              title: "PR",
+              repository: { id: repositoryId },
+              sourceRefName: "topic",
+              targetRefName: "main",
+              reviewers: [
+                { id: "model-user", displayName: "Same Name", vote: 10 },
+                {
+                  id: "REPO-USER",
+                  displayName: "Same Name",
+                  vote: vote === "APPROVED" ? 5 : 0,
+                },
+              ],
+            };
+      if (path.endsWith("/7")) return Response.json(row);
+      if (path.endsWith("/pulls") || path.endsWith("/pullrequests"))
+        return Response.json(url === github ? [row] : { value: [row] });
+      throw new Error("Unexpected endpoint");
+    });
+    expect(
+      (
+        await connect(api, cookie, {
+          url,
+          auth: "token",
+          token: "private-repo-token",
+        })
+      ).ok,
+    ).toBe(true);
+    const listed = async () =>
+      (await (await queue(api, cookie, url)).json()).items[0];
+    expect(await listed()).toMatchObject({ approvedByMe: true });
+    for (vote of ["CHANGES_REQUESTED", "DISMISSED"]) {
+      const response = await api.request(
+        `/api/repositories?${new URLSearchParams({ url, pull: "7", view: "status" })}`,
+        { headers: { Cookie: cookie } },
+      );
+      const item = await response.json();
+      expect(item).toMatchObject({
+        approvedByMe: false,
+        hasComments: url === github,
+      });
+      expect(JSON.stringify(item)).not.toMatch(
+        /private review text|model-user|Same Name/,
+      );
+    }
+    identifiable = false;
+    expect(await listed()).not.toHaveProperty("approvedByMe");
   },
 );
 
@@ -503,8 +640,11 @@ it.each([github, azure])(
       hasConflicts: true,
     });
     provider.mockClear();
-    expect(await (await check()).json()).toEqual(listed);
-    expect(provider).toHaveBeenCalledTimes(url === github ? 2 : 3);
+    expect(await (await check()).json()).toEqual({
+      ...listed,
+      hasComments: null,
+    });
+    expect(provider).toHaveBeenCalledTimes(url === github ? 3 : 4);
     draft = false;
     conflict = null;
     const pending = await (await check()).json();
@@ -585,7 +725,7 @@ it("verifies a GitHub connection with the session's token and returns only open 
     headers: { Cookie: cookie },
   });
   expect((await queue(api, cookie, github)).status).toBe(401);
-  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(fetcher).toHaveBeenCalledTimes(3);
 });
 
 it("keeps PRs readable when comparisons are denied or counts are incomplete", async () => {

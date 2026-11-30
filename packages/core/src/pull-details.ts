@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import type { Credentials } from "./contracts";
 import { reviewPatchChars, seedGithubPreviews } from "./file-preview";
+import { azureApprovers, pullFeedbackReader } from "./pull-feedback";
 import { githubLastPage, readQueueItem } from "./pull-queue";
 import {
+  type PullFeedback,
   type QueueRating,
   queueStamp,
   RepositoryError,
@@ -597,7 +599,11 @@ export class PreparedPulls {
     credentials: Credentials,
     number: number,
     signal: AbortSignal,
-  ) {
+  ): Promise<{
+    details: PullDetails;
+    feedback: PullFeedback;
+    snapshot?: string;
+  }> {
     this.clear();
     const generation = this.generation;
     let reads = 0;
@@ -614,7 +620,14 @@ export class PreparedPulls {
       this.cache,
     );
     signal.throwIfAborted();
-    if (displayOnly || generation !== this.generation) return { details };
+    const feedback = await pullFeedbackReader(ctx, ctx.root, signal)(
+      number,
+      azureApprovers(ctx.pr),
+      ctx.pr,
+    );
+    signal.throwIfAborted();
+    const display = { details, feedback };
+    if (displayOnly || generation !== this.generation) return display;
     const remaining = maxSnapshotChars - metadataChars(details);
     const base = ctx.github ? ctx.pr.base : ctx.pr.lastMergeTargetCommit;
     if (
@@ -623,7 +636,7 @@ export class PreparedPulls {
       typeof base[ctx.github ? "sha" : "commitId"] !== "string" ||
       remaining < 0
     )
-      return { details };
+      return display;
     const deferred = retainPatches(entries, remaining);
     const id = crypto.randomUUID();
     this.pending = {
@@ -635,7 +648,7 @@ export class PreparedPulls {
     };
     this.expiry = setTimeout(() => this.clear(), 30_000);
     this.expiry.unref();
-    return { details, snapshot: id };
+    return { ...display, snapshot: id };
   }
   take(url: string, number: number, id: unknown) {
     const entry = this.pending;

@@ -18,7 +18,7 @@ For reviews and follow-up questions, use your existing **GitHub Copilot account*
 - **Ask a follow-up question.** Chat about a PR, file or commit, or select a few lines for an explanation. Conversations are saved so you can pick up where you left off.
 - **See what needs a closer look.** Risk ratings cover each reviewable file, the PR as a whole and its latest commit. For risky or dangerous changes, notes on the affected lines explain what could go wrong and when. Gaps in coverage are marked.
 - **Catch up after a push.** Hodges reviews new or changed files, reuses earlier reviews when the evidence and settings still match, and updates the overview.
-- **Filter open PRs.** Narrow the list by author, PR number, draft status or title text. You can combine filters and see which PRs are unreviewed, partially reviewed, drafts or in conflict.
+- **Filter open PRs.** Combine filters for author, PR number, draft status and title, or hide PRs your repository account has already approved. The list marks unreviewed PRs, partial reviews, drafts and merge conflicts. Open a PR to see whether it has comments.
 - **Choose how Hodges explains things.** Pick the review model, set the review length and add instructions about language or focus.
 - **Get another perspective.** With **Rubberduck**, up to three models review the same change independently. A lead model brings their assessments together for you to consider.
 
