@@ -18,7 +18,9 @@ A review sends your model provider the PR title, description, file paths and cha
 
 ## Start with the promise
 
-Open the PR and read **Overview**. This explains the change across files: in our example, look for how a failed save reaches the editor, not just a list of files that mention drafts. If the overview isn't ready, you can already read completed file explanations. [How a PR review runs](review-order.md) shows what finishes first and why.
+Read the PR description for the author's reason for the change. If that context is in a linked issue or work item, open it separately; Hodges doesn't read the linked discussion.
+
+In **Overview**, follow how the storage code reports a failed save and what the editor does next. If the overview isn't ready, you can already read completed file explanations. [How a PR review runs](review-order.md) shows what finishes first and why.
 
 The **Description** badge compares the PR's title and description with the changes. **Clear** means the wording describes the main change; **Good** means it also gives useful specifics about the purpose, scope or effect. **Misleading** means a reader could come away with the wrong impression. **Incorrect** means the evidence contradicts a central claim. For example, “retry saves” is not the same promise as “keep the draft if every retry fails”. The badge is about the wording, not the safety of the code. **No description provided** means there was no description to assess.
 
@@ -28,7 +30,8 @@ Read the coverage beneath the summary before relying on it. It tells you how man
 
 1. In **Files**, expand the editor file. Read its explanation, then choose **Diff** to see the additions and deletions. You can read them side by side or in one column. Switching views doesn't call the model.
 2. Find the line that clears the draft. Does it run after every save attempt, or only after a successful one? Select the lines and choose **Explain these lines** if you need help with the condition.
-3. Check what happens on a timeout. A test that saves successfully doesn't tell you whether the draft survives a failure. Look for or run a test for that case. If the caller isn't in the diff, read it in the repository.
+3. Check whether autosave uses the same function as the **Save** button. If it does, the change matters in both places. If a caller isn't in the diff, read it in the repository.
+4. Look for or run a test that lets the save time out, then checks that the draft is still there.
 
 You may finish with an explanation you can give someone else, or with a precise question the diff doesn't answer. Either is more useful than treating a rating as approval.
 
