@@ -7,6 +7,7 @@ export type Activity =
   | "application"
   | "openSetup"
   | "openWorkspace"
+  | "filterPullQueue"
   | "openDocumentation"
   | "openProviderPage"
   | "windowControl"

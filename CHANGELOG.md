@@ -4,6 +4,7 @@
 
 ### Added
 
+- Filter the PR queue by author, PR number, draft state or title using removable tags.
 - PR queue cards now show which PRs are unreviewed or partially reviewed. Both the queue and the open PR show drafts and confirmed merge conflicts with the target branch.
 - Copy individual questions and answers from a review chat, including code blocks, without selecting text.
 

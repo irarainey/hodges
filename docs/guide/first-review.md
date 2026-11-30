@@ -4,7 +4,9 @@ Suppose a PR says “Keep the draft if a save fails.” The editor, storage code
 
 ## Before you open the PR
 
-Choose a repository in the workspace. Its queue lists open PRs in the order GitHub or Azure DevOps returns them, not in risk order. Each card shows the target branch, commits ahead (**↑**) and behind (**↓**), and the last completed rating. A dash means “unknown”, not zero.
+Choose a repository in the workspace. Its queue lists open PRs in the order GitHub or Azure DevOps returns them, not in risk order. Each card shows the source and target branches, commits ahead (**↑**) and behind (**↓**), and the last completed rating. A dash means “unknown”, not zero.
+
+Choose **Filter pull requests**, select **Author**, **PR number**, **State** (Draft or Not draft), or **Title**, then choose **Filter** to add the tag. For example, an author tag and a draft tag show only that author's drafts. Two author tags match either author. PR numbers match exactly, and titles match any part of the text regardless of case. Remove a tag or choose **Clear filters** to widen the list. Filtering doesn't close the PR you're reading or stop its review.
 
 **Not reviewed** means Hodges hasn't completed a review; **Partially reviewed** means some files have results but the PR overview isn't ready. **Draft** and **Merge conflicts** come from the repository, not the model. You'll see them on the queue card and at the right of the branch row in the open PR. A PR can be behind its target without a conflict. If the provider hasn't confirmed a conflict, Hodges doesn't show that pill; its absence isn't a guarantee the PR can merge.
 

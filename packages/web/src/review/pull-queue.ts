@@ -4,7 +4,26 @@ import {
   RepositoryAccessError,
   validatePage,
 } from "@workspace/core/repositories";
-import { ref, shallowRef } from "vue";
+import { computed, ref, shallowRef } from "vue";
+import { webActivity } from "../api/activity";
+
+export type PullFilterTag =
+  | { field: "author" | "title"; value: string }
+  | { field: "number"; value: number }
+  | { field: "state"; value: "Draft" | "Not draft" };
+
+function matchesTag(pr: PullSummary, tag: PullFilterTag) {
+  switch (tag.field) {
+    case "author":
+      return pr.author === tag.value;
+    case "number":
+      return pr.number === tag.value;
+    case "state":
+      return (pr.draft === true) === (tag.value === "Draft");
+    case "title":
+      return pr.title.toLowerCase().includes(tag.value.toLowerCase());
+  }
+}
 
 type Change = "New PR" | "New commits" | "Updated";
 
@@ -42,6 +61,22 @@ export function createPullQueue(
   changed: (number: number, current?: PullSummary) => void,
 ) {
   const items = shallowRef<PullSummary[]>([]);
+  const tags = shallowRef<PullFilterTag[]>([]);
+  const filteredItems = computed(() => {
+    if (!tags.value.length) return items.value;
+    const groups = Array.from(
+      new Set(tags.value.map((tag) => tag.field)),
+      (field) => tags.value.filter((tag) => tag.field === field),
+    );
+    return items.value.filter((pr) =>
+      groups.every((group) => group.some((tag) => matchesTag(pr, tag))),
+    );
+  });
+  function setTags(next: PullFilterTag[]) {
+    const finish = webActivity("filterPullQueue");
+    tags.value = next;
+    finish("completed");
+  }
   const badges = shallowRef(new Map<number, Change>());
   const busy = ref<"all" | number>();
   const notice = ref<{ text: string; number?: number }>();
@@ -159,6 +194,9 @@ export function createPullQueue(
   }
   return {
     items,
+    filteredItems,
+    tags,
+    setTags,
     badges,
     busy,
     notice,

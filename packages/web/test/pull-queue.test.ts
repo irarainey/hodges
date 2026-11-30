@@ -4,7 +4,7 @@ import {
   queueItem,
   RepositoryAccessError,
 } from "@workspace/core/repositories";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { createPullQueue } from "../src/review/pull-queue";
 
 const pr = (number: number, headCommit = "a"): PullSummary => ({
@@ -24,6 +24,50 @@ function setup() {
   const queue = createPullQueue(api, "repo", "model", "medium", changed);
   return { api, queue, changed };
 }
+
+it("filters across loaded pages, combining field types and allowing alternatives within a field", async () => {
+  const { api, queue, changed } = setup();
+  onTestFinished(queue.dispose);
+  const info = vi.spyOn(console, "info").mockImplementation(() => {});
+  onTestFinished(() => info.mockRestore());
+  const author = "private-author";
+  const title = "Private-roadmap update";
+  const first = { ...pr(970316), author, title, draft: true as const };
+  const other = { ...pr(970317), title, draft: true as const };
+  const ready = { ...pr(970318), author, title };
+  api.listPullRequests
+    .mockResolvedValueOnce({ items: [first, other], more: true })
+    .mockResolvedValueOnce({ items: [ready], more: false });
+  await queue.refresh();
+
+  queue.setTags([
+    { field: "title", value: "private-ROADMAP" },
+    { field: "author", value: author },
+  ]);
+  expect(queue.filteredItems.value).toEqual([first, ready]);
+  queue.setTags([...queue.tags.value, { field: "state", value: "Not draft" }]);
+  expect(queue.filteredItems.value).toEqual([ready]);
+  queue.setTags([
+    { field: "number", value: ready.number },
+    { field: "number", value: first.number },
+    { field: "state", value: "Draft" },
+  ]);
+  expect(queue.filteredItems.value).toEqual([first]);
+  api.getOpenPull.mockResolvedValue({ ...first, draft: undefined });
+  await queue.refresh(first.number);
+  expect(queue.filteredItems.value).toEqual([]);
+  queue.setTags([]);
+  expect(queue.filteredItems.value.map((item) => item.number)).toEqual([
+    first.number,
+    other.number,
+    ready.number,
+  ]);
+  expect(changed).not.toHaveBeenCalled();
+  expect(api.listPullRequests).toHaveBeenCalledTimes(2);
+  const logs = JSON.stringify(info.mock.calls);
+  expect(logs).toContain("filterPullQueue");
+  expect(logs).not.toMatch(/private-|97031/i);
+});
 
 it("flags a GitHub description edit past character 3200 even when the head is unchanged", async () => {
   const { api, queue, changed } = setup();

@@ -1,0 +1,83 @@
+<script setup lang="ts">
+import { X } from "@lucide/vue";
+import type { PullSummary } from "@workspace/core/repositories";
+import { computed, ref, watch } from "vue";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import type { PullFilterTag } from "../review/pull-queue";
+
+const props = defineProps<{ items: PullSummary[]; tags: PullFilterTag[]; matches: number }>();
+const emit = defineEmits<{ change: [tags: PullFilterTag[]] }>();
+const fields = { author: "Author", number: "PR number", state: "State", title: "Title" } as const;
+const field = ref<PullFilterTag["field"]>("author");
+const text = ref("");
+const state = ref<"Draft" | "Not draft">("Draft");
+const authors = computed(() => [...new Set(props.items.map(pr => pr.author))].sort((a, b) => a.localeCompare(b)));
+watch(field, () => { text.value = ""; });
+const candidate = computed<PullFilterTag | undefined>(() => {
+  if (field.value === "state") return { field: "state", value: state.value };
+  if (field.value === "author") return authors.value.includes(text.value) ? { field: "author", value: text.value } : undefined;
+  const value = text.value.trim();
+  if (!value) return;
+  if (field.value === "number") {
+    const number = Number(value.replace(/^#/, ""));
+    if (/^#?\d+$/.test(value) && number > 0 && Number.isSafeInteger(number)) return { field: "number", value: number };
+    return;
+  }
+  return { field: field.value, value };
+});
+const canAdd = computed(() => {
+  const tag = candidate.value;
+  return tag && !props.tags.some(t => t.field === tag.field &&
+    (tag.field === "title" ? String(t.value).toLowerCase() === tag.value.toLowerCase() : t.value === tag.value));
+});
+function addTag() {
+  if (!canAdd.value || !candidate.value) return;
+  emit("change", [...props.tags, candidate.value]);
+  text.value = "";
+}
+</script>
+
+<template>
+  <div class="mt-2 text-xs">
+    <details>
+      <summary class="w-fit rounded font-medium text-primary">Filter pull requests</summary>
+      <form class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1" aria-label="Add a pull request filter" @submit.prevent="addTag">
+        <select v-model="field" class="select-control filter-field" aria-label="Filter by">
+          <option v-for="(label, key) in fields" :key="key" :value="key">{{ label }}</option>
+        </select>
+        <select v-if="field === 'author'" v-model="text" class="select-control filter-field flex-1 basis-24" aria-label="Author">
+          <option disabled value="">Choose author</option>
+          <option v-for="author in authors" :key="author" :value="author">{{ author }}</option>
+        </select>
+        <fieldset v-else-if="field === 'state'" class="flex flex-wrap gap-2">
+          <legend class="sr-only">PR state</legend>
+          <label v-for="option in ['Draft', 'Not draft']" :key="option" class="inline-flex items-center gap-1">
+            <input v-model="state" type="radio" name="draft-state" :value="option">{{ option }}
+          </label>
+        </fieldset>
+        <Input v-else v-model="text" type="text" :inputmode="field === 'number' ? 'numeric' : 'text'"
+          :aria-label="fields[field]" :placeholder="field === 'number' ? 'e.g. #42' : 'Title contains…'" class="filter-field flex-1 basis-24" />
+        <Button type="submit" size="xs" class="ml-auto" :disabled="!canAdd">Filter</Button>
+      </form>
+    </details>
+    <fieldset v-if="tags.length" class="mt-2 flex min-w-0 flex-wrap items-center gap-1">
+      <legend class="sr-only">Active filters</legend>
+      <Button v-for="tag in tags" :key="`${tag.field}:${tag.value}`" type="button" size="xs" variant="secondary"
+        class="max-w-full rounded-full" :aria-label="`Remove ${fields[tag.field]}: ${tag.value}`"
+        :title="`Remove ${fields[tag.field]}: ${tag.value}`" @click="emit('change', tags.filter(t => t !== tag))">
+        <span class="truncate">{{ fields[tag.field] }}: {{ tag.value }}</span><X aria-hidden="true" />
+      </Button>
+      <Button type="button" size="xs" variant="ghost" @click="emit('change', [])">Clear filters</Button>
+    </fieldset>
+    <p v-if="tags.length" role="status" class="mt-1 text-muted-foreground">{{ matches }} of {{ items.length }} open PRs</p>
+  </div>
+</template>
+
+<style scoped>
+.filter-field {
+  height: 1.5rem;
+  padding: 0.125rem 0.375rem;
+  font: inherit;
+}
+</style>

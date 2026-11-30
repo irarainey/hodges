@@ -40,6 +40,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import ChangedFiles from "../components/ChangedFiles.vue";
 import CommitList from "../components/CommitList.vue";
 import MarkdownText, { reviewReferences } from "../components/MarkdownText";
+import PullQueueFilters from "../components/PullQueueFilters.vue";
 import PullQueueRow from "../components/PullQueueRow.vue";
 import PullStatusBadges from "../components/PullStatusBadges.vue";
 import RemoveRepositoryButton from "../components/RemoveRepositoryButton.vue";
@@ -86,8 +87,10 @@ provide(reviewReferences, computed(() => ({
     details.value?.headCommit, selectedReview.value?.outdatedHead,
   ].filter((hash): hash is string => !!hash && /^[a-f0-9]{40}$/i.test(hash)).map(hash => hash.toLowerCase())),
 })));
-const pageCount = computed(() => Math.max(1, Math.ceil(items.value.length / pullPageSize)));
-const pageItems = computed(() => items.value.slice((page.value - 1) * pullPageSize, page.value * pullPageSize));
+const filteredItems = computed(() => pullQueue.value?.filteredItems.value ?? []);
+const pageCount = computed(() => Math.max(1, Math.ceil(filteredItems.value.length / pullPageSize)));
+const pageItems = computed(() => filteredItems.value.slice((page.value - 1) * pullPageSize, page.value * pullPageSize));
+watch(() => pullQueue.value?.tags.value, () => { page.value = 1; });
 watch(pageCount, count => { if (page.value > count) page.value = count; });
 const refreshing = computed(() => pullQueue.value?.busy.value);
 const queueError = computed(() => pullQueue.value?.error.value);
@@ -158,7 +161,7 @@ async function returnToQueue() {
   const row = queue.value?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
   close();
   await nextTick();
-  row?.focus();
+  (row ?? queue.value)?.focus();
 }
 function openDetails(pr: PullSummary) {
   tab.value = "overview";
@@ -194,7 +197,7 @@ function goToPage(index: number) {
       @expand="workspace.queueCollapsed = false"
       @resize="(width, previous) => previous !== undefined && width > 0 && workspace.saveQueueWidth(width)"
     >
-      <aside ref="queue" class="queue workspace-scroll" aria-label="Pull request queue" :inert="!workspace.queueVisible">
+      <aside ref="queue" tabindex="-1" class="queue workspace-scroll" aria-label="Pull request queue" :inert="!workspace.queueVisible">
         <header class="queue-head">
           <h1>Pull requests</h1>
           <div class="repo-tools">
@@ -218,6 +221,8 @@ function goToPage(index: number) {
               ><RefreshCw :class="{ 'motion-safe:animate-spin': refreshing === 'all' }" /></Button
             >
           </div>
+          <PullQueueFilters v-if="pullQueue" :items="items" :tags="pullQueue.tags.value"
+            :matches="filteredItems.length" @change="pullQueue.setTags" />
         </header>
         <p v-if="workspace.layoutNotice" class="notice" role="status">{{ workspace.layoutNotice }}</p>
         <p v-if="workspace.repositoryNotice" class="notice" role="alert">{{ workspace.repositoryNotice }}</p>
@@ -248,7 +253,7 @@ function goToPage(index: number) {
           </div>
           <template v-if="pullQueue">
             <p v-if="!pageItems.length && !queueError && refreshing === undefined" class="notice">
-              No open pull requests.
+              {{ items.length ? "No pull requests match these filters." : "No open pull requests." }}
             </p>
             <ul v-if="pageItems.length" class="pull-list workspace-scroll">
               <PullQueueRow v-for="pr in pageItems" :key="pr.number" :pr="pr" :repository="repository"
