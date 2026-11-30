@@ -16,7 +16,7 @@ To keep a question or answer for your own notes, use the copy icon beside the sp
 
 ## Return to a conversation
 
-Select the speech bubble beside the file. **Current conversations** match the review or lines you're reading. **Outdated conversations** can help you remember why you asked, but check the new diff before relying on an old answer.
+Choose **Conversations** beside the **Overview**, **Files** and **Commits** tabs to browse saved discussions. **Ask Hodges** opens the conversation attached to a particular review, including one in commit history. If the review has no conversation yet, the button is disabled. **Current conversations** accept follow-up questions; **Outdated conversations** are read-only because their answers may no longer match the diff.
 
 Reading a saved chat doesn't call the model. Sending a follow-up shares your question, recent messages and saved evidence with the model for that conversation. [How long chats stay available](saved-work.md) depends on where you use Hodges.
 

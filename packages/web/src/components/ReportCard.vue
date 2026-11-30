@@ -14,6 +14,12 @@ import RiskPill from "./RiskPill.vue";
 const props = defineProps<{ file?: boolean; commit?: boolean; historical?: boolean; report?: ReviewReport; repository?: string; outdatedHead?: string; headCommit?: string; readOnly?: boolean; canReview?: boolean; busy?: boolean; waiting?: boolean; preparing?: boolean; reviewingPr?: boolean; count?: ReviewCount; unit?: "Files" | "Commits"; error?: string; cancelLabel?: string }>();
 defineEmits<{ summarise: []; cancel: []; chat: [id: string] }>();
 const expanded = defineModel<boolean>("expanded", { default: true });
+const chatHint = computed(() => {
+  if (!props.report) return "A review is needed before you can ask a question.";
+  if (!props.report.chatId) return "No conversation is available for this review.";
+  if (props.report.previous || props.outdatedHead || props.historical) return "Open this review’s saved conversation.";
+  return "Ask a question about this review.";
+});
 const reviewFooter = computed(() => {
   const { report, commit } = props;
   const sentences: string[] = [];
@@ -66,9 +72,12 @@ function panelNote(panel: PanelCoverage, subject: string) {
         {{ expanded ? "Hide" : "Show" }} review details <ChevronDown aria-hidden="true" :class="{ 'rotate-180': expanded }" />
       </Button>
       <CopyButton v-if="report" :text="report.summary" label="Copy review summary" />
-      <Button v-if="report?.chatId && !report.previous && !outdatedHead && !historical" type="button" size="xs" variant="outline" class="text-primary" aria-controls="review-chat-panel" @click="$emit('chat', report.chatId)">
-        <MessageCircle aria-hidden="true" /> Ask Hodges
-      </Button>
+      <span class="inline-flex" :title="chatHint">
+        <Button type="button" size="xs" variant="outline" class="text-primary" aria-controls="review-chat-panel"
+          :disabled="!report?.chatId" :aria-description="chatHint" @click="report?.chatId && $emit('chat', report.chatId)">
+          <MessageCircle aria-hidden="true" /> Ask Hodges
+        </Button>
+      </span>
       <template v-if="busy">
         <ReviewProgress :compact="!count && !reviewingPr" :reviewing-pr="reviewingPr" :queued="waiting" :preparing="preparing" :count="count" :unit="unit" />
         <Button size="xs" variant="outline" @click="$emit('cancel')">{{ cancelLabel ?? "Cancel review" }}</Button>

@@ -9,13 +9,14 @@
 
 ### Changed
 
-- **Ask Hodges** and **Review again** now use compact outlined buttons on PR, file and commit reviews. Both stay in their original positions.
+- **Ask Hodges** and **Review again** now use compact outlined buttons on PR, file and commit reviews. **Conversations** has a matching outline on the main tab bar.
 - The PR queue now starts at a quarter of the workspace width, giving the review more room. Saved divider positions are unchanged.
 - Refreshing the PR queue shows just the counts of new, updated and closed PRs in a blue notice that dismisses after 3.5 seconds.
 - Reorganised the [user guide](USERGUIDE.md) into chapters covering installation, model selection, repository access and the review workflow. It now explains review order, Rubberduck second opinions and how concurrency affects reviews.
 
 ### Fixed
 
+- **Ask Hodges** stays visible in the review toolbar and can reopen a saved conversation from an earlier review. Outdated conversations remain read-only.
 - A PR's review button shows progress only for its own PR review, not for a separate file or commit review. Switching repositories in the dropdown no longer cancels in-flight reviews.
 
 ## 1.0.0

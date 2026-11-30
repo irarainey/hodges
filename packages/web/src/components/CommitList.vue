@@ -68,7 +68,7 @@ const rows = computed(() => {
           <p class="muted">Earlier reviews do not affect the current rating.</p>
           <div v-for="(entry, index) in history" :key="index" class="mt-2">
             <small v-if="entry.reviewedAt">{{ new Date(entry.reviewedAt).toLocaleString() }}</small>
-            <ReportCard commit read-only historical :report="entry.report" />
+            <ReportCard commit read-only historical :report="entry.report" @chat="$emit('chat', $event)" />
           </div>
         </details>
         <MarkdownText v-if="message.trim()" :text="message" />

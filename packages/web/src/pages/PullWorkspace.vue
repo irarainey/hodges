@@ -346,7 +346,7 @@ function goToPage(index: number) {
             <ReviewProgress label="Loading pull request details…" />
           </p>
           <Tabs v-else v-model="tab" class="review-tabs">
-            <div class="flex w-full items-center gap-1 rounded-lg bg-muted p-0.75">
+            <div class="flex w-full items-center gap-1 rounded-lg bg-muted p-0.75 pr-2">
               <TabsList aria-label="Pull request sections" class="section-tabs h-auto min-w-0 items-stretch p-0">
                 <TabsTrigger value="overview">
                   <ReviewProgress v-if="selectedReview?.phase === 'running'" compact label="Generating PR overview…" /><Layers v-else /> Overview
@@ -369,7 +369,7 @@ function goToPage(index: number) {
                   <RiskPill v-if="commitRisk" class="tab-risk" :level="commitRisk" title="Latest review of the current head commit" />
                 </TabsTrigger>
               </TabsList>
-              <Button type="button" size="xs" variant="ghost" class="ml-auto border border-transparent text-sm text-muted-foreground hover:border-muted-foreground/50"
+              <Button type="button" size="xs" variant="outline" class="ml-auto border-input text-primary"
                 aria-controls="review-chat-panel" aria-label="Current conversations" title="Current conversations" @click="openChat()">
                 <MessagesSquare aria-hidden="true" /><span class="hidden @min-[40rem]:inline">Conversations</span>
               </Button>
