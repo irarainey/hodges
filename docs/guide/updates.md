@@ -1,0 +1,21 @@
+# Catch up after a push
+
+Yesterday you understood how the editor handles a failed save. Today the author says they've fixed it. You probably want to see the fix, not read yesterday's explanation again. **Refresh** finds out what arrived; **Review** asks a model what it means.
+
+## Find what's new
+
+Choose **Refresh PR**, or **Refresh all pull requests** beside the repository picker. The queue doesn't update on its own. Refresh asks the repository for updates, removes closed PRs and doesn't call the model. Hover over a PR card for details.
+
+Open **Commits** and expand the latest commit (the **head**). Its review compares that commit with the one immediately before it, not with the whole PR. For a merge commit it compares with the first parent. If several commits arrived together, use **Overview** for the combined PR change. **Review history** keeps earlier commit explanations separate from the current rating.
+
+## Know what gets reviewed again
+
+If the latest commit hasn't changed, you can reopen the saved review without another model call. After a push, Hodges normally reuses completed file reviews and chats where the evidence and settings still match. It reviews new or changed files and updates the overview, which tells you how many files needed a new review. Earlier ratings are marked as previous until checked. Line notes only appear on the diff they describe.
+
+By default, the latest commit gets its own review after the overview. To choose when either review runs, go to **Preferences → General**. Turn off **Re-review when the PR head changes** for the PR, or **Review the head commit after a PR review** for the commit. You can still choose **Review PR** or **Review commit** when you need it.
+
+## Ask for a fresh explanation
+
+**Review again** on a completed PR reviews its files again and writes a new overview, even at the same commit. Use it on just one file if that's all you want to reconsider. The previous overview is then out of date; in manual mode, choose **Review PR** to update it. **Retry review** starts another attempt after a failure. Both make new model calls; neither is needed just to reread a saved review.
+
+[Adjust your review preferences](preferences.md) · [Guide contents](../../USERGUIDE.md)

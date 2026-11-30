@@ -32,11 +32,11 @@ In a review, your patch is the change in front of you. A hundred renamed imports
 
 Hodges follows [Human-First Engineering](https://humanfirstengineering.dev/): use AI to get better at reading and reasoning about changes, not to hand that work over. Start with what you expect the PR to do. Use Hodges to follow an unfamiliar path or question an assumption, then check its explanation against the diff. If the change could lose data or expose it to the wrong person, trace that path yourself and verify it with a test. Neither an OK rating nor agreement between models settles the question.
 
-The person responsible for the change still needs to explain why it works. The [framework](https://humanfirstengineering.dev/framework) explains the principles; the [user guide](USERGUIDE.md#read-the-results) shows what they look like when reviewing a PR.
+The person responsible for the change still needs to explain why it works. The [framework](https://humanfirstengineering.dev/framework) explains the principles; the [first PR walkthrough](docs/guide/first-review.md) shows how to follow a claim back to the code.
 
 ## Getting started
 
-**[Read the Hodges user guide](USERGUIDE.md)** to connect GitHub Copilot or your own model provider, add a repository and open your first PR. If you're already in the workspace, jump to [reading the results](USERGUIDE.md#read-the-results) or [commenting on selected lines](USERGUIDE.md#comment-on-selected-lines).
+**[Read the Hodges user guide](USERGUIDE.md)** to follow a change across files and check its explanation against the diff. If you're new to Hodges, [connect your model and repository](docs/guide/setup.md). Already in the workspace? [Ask about a specific change](docs/guide/questions.md).
 
 [Hodges 1.0.0 is available on GitHub](https://github.com/irarainey/hodges/releases/tag/1.0.0). On Windows x64, choose the [APPX installer](docs/windows-packaging.md#install-the-appx-from-a-release) or the [portable ZIP](docs/windows-packaging.md#use-the-portable-zip). The APPX needs the release's public certificate; the ZIP doesn't. You can also [run Hodges with Docker](#run-with-docker) or [build it from source](#run-locally).
 
@@ -71,7 +71,7 @@ Your model connection (GitHub Copilot or a provider API key) is separate from pe
 | GitHub                | Reuse GitHub sign-in if the Hodges GitHub App is installed for the repository, or use a **fine-grained personal access token (PAT)** restricted to the repository. Grant **Pull requests: Read-only** for PRs and diffs. For private repositories, add **Contents: Read-only** for head-commit reviews, whole-file context and full branch comparisons. GitHub includes **Metadata: Read-only** automatically. |
 | Azure DevOps Services | Use an **Azure DevOps PAT** for the organisation containing the project. Select only **Code: Read** (`vso.code`); your account also needs **Read** on the repository. A GitHub token or an Azure model API key won't work here.                                                                                                                                                                                |
 
-No write, admin or PR approval permission is needed. See [Connect a repository](USERGUIDE.md#connect-a-repository) for how to create, enter and replace a PAT.
+No write, admin or PR approval permission is needed. See [Connect a repository](docs/guide/repository-access.md) for how to create, enter and replace a PAT.
 
 ## Run locally
 
@@ -109,7 +109,7 @@ bun run build
 
 The [pair-programmer guidance](packages/core/src/prompts/pair-programmer.md) applies to file reviews, PR and commit overviews, and [review chat](packages/core/src/prompts/review-chat.md).
 
-The [review length setting](USERGUIDE.md#preferences-and-workspace) controls how much room file, commit and PR summaries get. Larger commits and PRs get more room automatically; scorecards and line notes have separate limits.
+The [review length setting](docs/guide/preferences.md#choose-the-length-and-focus) controls how much room file, commit and PR summaries get. Larger commits and PRs get more room automatically; scorecards and line notes have separate limits.
 
 Start with the [PR prompt](packages/core/src/prompts/pull-request.md) or [file prompt](packages/core/src/prompts/file-review.md). Both use the [shared instructions](packages/core/src/prompts/review.md) and the relevant rubric: [code](packages/core/src/prompts/risk-rubric.md), [document](packages/core/src/prompts/document-rubric.md), [configuration](packages/core/src/prompts/configuration-rubric.md) or [mixed changes](packages/core/src/prompts/mixed-rubric.md). The [scoring rule](packages/core/src/risk.ts), not the model, applies the weights and converts area scores to a rating. Reviews receive host-supplied evidence with the first request and have no tools. Only the [connection test](packages/core/src/prompts/connection-test.md) calls `get_pr_diff`, on a fixed sample. Restart the local server or rebuild the Docker image or desktop app after editing prompts.
 
