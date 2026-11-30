@@ -9,7 +9,10 @@ import {
   type ReviewResult,
   withinFileFindingLimit,
 } from "@workspace/core/contracts";
-import type { PullPage } from "@workspace/core/repositories";
+import {
+  isQueueDescriptionStatus,
+  type PullPage,
+} from "@workspace/core/repositories";
 import {
   isRiskScores,
   overallRisk,
@@ -25,6 +28,12 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 export function checkPullFeedback<T>(value: T): T {
+  if (
+    record(value) &&
+    value.descriptionStatus !== undefined &&
+    !isQueueDescriptionStatus(value.descriptionStatus)
+  )
+    throw new Error("Invalid PR description check status.");
   if (
     value !== null &&
     (!record(value) ||

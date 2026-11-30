@@ -1,6 +1,7 @@
 import type {
   ApiClient,
   CachedFileReport,
+  FileFinding,
   FileReport,
   ReviewLength,
   ReviewOptions,
@@ -29,6 +30,30 @@ export interface FileActivity {
 
 type ReviewRow = { file: FileSummary; report?: FileReport };
 export type RankedGroup = { label: string; ranked: ReviewRow[] };
+
+export function summariseFileReviews(
+  files: readonly FileSummary[],
+  completed?: ReadonlyMap<string, CachedFileReport>,
+) {
+  const risk = { dangerous: 0, risky: 0, medium: 0, low: 0, ok: 0, unrated: 0 };
+  const byKind = new Map<FileFinding["kind"], number>();
+  let eligible = 0,
+    reviewed = 0,
+    notes = 0;
+  for (const { path } of files) {
+    if (excludedFileCategory(path)) continue;
+    eligible++;
+    const report = completed?.get(path)?.report;
+    if (!report || report.previous) continue;
+    reviewed++;
+    risk[report.level]++;
+    for (const { kind } of report.findings) {
+      byKind.set(kind, (byKind.get(kind) ?? 0) + 1);
+      notes++;
+    }
+  }
+  return { eligible, reviewed, risk, notes, byKind };
+}
 
 export function nearbyPreviews(rows: readonly ReviewRow[], selected?: string) {
   if (selected) {

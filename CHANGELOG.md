@@ -1,10 +1,13 @@
 # Changelog
 
-## 1.1.0 (unreleased)
+## 1.1.0
+
+**Current release.**
 
 ### Added
 
 - The list of open PRs refreshes for the selected repository every ten minutes by default. Change the interval or turn it off in **Preferences → General**.
+- Beneath the review text, a PR's **Overview** shows how many files were reviewed, how many have each risk rating and what the diff notes flag.
 - The main PR pane shows existing comments and your repository account's approval. The **My approval** filter can hide PRs you've already approved without hiding PRs whose approval status is unknown.
 - Filter the PR queue by author, PR number, draft state or title using removable tags.
 - PR queue cards now show which PRs are unreviewed or partially reviewed. Both the queue and the open PR show drafts and confirmed merge conflicts with the target branch.
@@ -13,7 +16,7 @@
 ### Changed
 
 - **Ask Hodges** now welcomes general software engineering questions and comparisons with other tools, even when they aren't part of the selected change.
-- Open PR cards show the risk rating, **Comments**, **Draft** and **Merge conflicts** on one compact line beneath the branches.
+- Open PR cards show **Overview risk** beside the **Description** verdict. Icons beside the author indicate comments, drafts and merge conflicts; the **…** menu holds review, refresh and cancel actions.
 - **Ask Hodges** now allows two minutes per reply attempt. Chat and reviews retry temporary model failures up to three times per assessment; an unfinished chat reply is replaced, not saved twice.
 - **Ask Hodges** and **Review again** now use compact outlined buttons on PR, file and commit reviews. **Conversations** has a matching outline on the main tab bar.
 - The PR queue now starts at a quarter of the workspace width, giving the review more room. Saved divider positions are unchanged.
@@ -24,9 +27,9 @@
 ### Fixed
 
 - The Windows installer and Start tiles now use artwork sized for the display. The installed and portable apps use transparent Hodges icons on the taskbar.
-- The PR overview now shows the verdict for an edited title or description even when the commit hasn't changed. A note distinguishes missing checks from failures and timeouts. Temporary model failures are retried without restarting the whole review.
+- The PR overview no longer shows a stale verdict after the title or description changes. A note distinguishes stale checks from failures and timeouts. With automatic reviews enabled, reopening a current overview with an interrupted description check resumes just that check.
 - **Ask Hodges** stays visible in the review toolbar and can reopen a saved conversation from an earlier review. Outdated conversations remain read-only.
-- A PR's review button shows progress only for its own PR review, not for a separate file or commit review. Switching repositories in the dropdown no longer cancels in-flight reviews.
+- Each PR card distinguishes progress on its overview, description, file and commit reviews. Switching repositories in the dropdown doesn't cancel in-flight reviews.
 
 ## 1.0.0
 

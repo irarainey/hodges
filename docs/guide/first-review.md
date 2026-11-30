@@ -10,9 +10,9 @@ Choose **Filter pull requests** to narrow the list by **Author**, **PR number**,
 
 Under **My approval**, choose **Approved** to see PRs the connected repository account has approved. Choose **Unapproved** to see the rest, including PRs where Hodges can't confirm your approval. A teammate's vote doesn't affect either filter.
 
-Each card has one line beneath the branches for the Hodges risk rating and any repository statuses: **Draft**, **Comments** and **Merge conflicts**. When space is tight, repository statuses use icons; hover over one to read its label. A PR can be behind its target without a conflict. If the provider hasn't confirmed a conflict, Hodges doesn't show that pill; its absence isn't a guarantee the PR can merge.
+Each card puts **Description** beside **Overview risk**. A PR can have a low-risk change and an incorrect description, or a risky change with a clear description. The two results aren't combined into one score. **Comments**, **Draft** and **Merge conflicts** appear as small icons beside the author; hover for their labels. Being behind the target isn't proof of a conflict, and a missing conflict icon isn't a guarantee the PR can merge.
 
-The review status sits beside the review button. **Not reviewed** means Hodges hasn't completed a review; **Partially reviewed** means some files have results but the PR overview isn't ready.
+Open the **…** menu on a card to refresh, review or cancel without opening the PR. **Not reviewed** means Hodges hasn't completed a review; **Partially reviewed** means some files have results but the PR overview isn't ready.
 
 **Comments** means the PR already has a discussion on the repository website, not a chat with Hodges. In the main pane, **Approved by you** means your repository account has a current approval there (including Azure's “approve with suggestions”). Reopen the PR or use **Refresh PR** to check again. Hodges doesn't post comments or cast votes.
 
@@ -27,6 +27,8 @@ A review sends your model provider the PR title, description, file paths and cha
 Read the PR description for the author's reason for the change. If that context is in a linked issue or work item, open it separately; Hodges doesn't read the linked discussion.
 
 In **Overview**, follow how the storage code reports a failed save and what the editor does next. If the overview isn't ready, you can already read completed file explanations. [How a PR review runs](review-order.md) shows what finishes first and why.
+
+Below the explanation in **Hodges says…**, **Files at each risk level** counts each reviewed file once. **What the diff notes flag** groups notes on changed lines by what could go wrong. Two “Data loss” notes in one file count as two notes but only one file. The counts appear as file reviews finish, even before the overview is ready. Queue filters don't change them.
 
 The **Description** badge compares the PR's title and description with the changes. **Clear** means the wording describes the main change; **Good** means it also gives useful specifics about the purpose, scope or effect. **Misleading** means a reader could come away with the wrong impression. **Incorrect** means the evidence contradicts a central claim. For example, “retry saves” is not the same promise as “keep the draft if every retry fails”. The badge is about the wording, not the safety of the code. **No description provided** means there was no description to assess.
 

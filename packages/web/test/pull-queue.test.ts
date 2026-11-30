@@ -2,10 +2,14 @@ import type { ApiClient } from "@workspace/core/contracts";
 import {
   type PullSummary,
   queueItem,
+  queueReview,
   RepositoryAccessError,
 } from "@workspace/core/repositories";
 import { expect, it, onTestFinished, vi } from "vitest";
+import { fixtureScores } from "../../core/test/risk-fixture";
+import { checkPullPage } from "../src/api/review-payload";
 import { createPullQueue } from "../src/review/pull-queue";
+import { queueAssessment } from "../src/review/queue-assessments";
 
 const pr = (number: number, headCommit = "a"): PullSummary => ({
   number,
@@ -24,6 +28,69 @@ function setup() {
   const queue = createPullQueue(api, "repo", "model", "medium", changed);
   return { api, queue, changed };
 }
+
+it("projects the overview and description onto a PR card without exposing review text", () => {
+  const report = {
+    level: "dangerous" as const,
+    scores: fixtureScores(4),
+    summary: "Private overview.",
+    descriptionCheck: { key: "private-key", verdict: "Incorrect" as const },
+  };
+  const projection = queueReview(report);
+  expect(JSON.stringify(projection)).not.toMatch(/private/i);
+  const risky = { ...pr(1), ...projection };
+  expect(queueAssessment(risky)).toMatchObject({
+    level: "dangerous",
+    description: "Incorrect",
+  });
+  expect(queueReview({ ...report, previous: true }).descriptionStatus).toBe(
+    "Out of date",
+  );
+  expect(
+    queueReview({
+      ...report,
+      descriptionCheck: { key: "k", verdict: null, timedOut: true },
+    }).descriptionStatus,
+  ).toBe("Timed out");
+  expect(() =>
+    checkPullPage({
+      items: [
+        { ...risky, ...JSON.parse('{"descriptionStatus":"unexpected"}') },
+      ],
+      more: false,
+    }),
+  ).toThrow("Invalid PR description check");
+});
+
+it("replaces a queued verdict with live PR progress and checks it against the selected description", () => {
+  const item = {
+    ...pr(1),
+    reviewLevel: "risky" as const,
+    descriptionStatus: "Misleading" as const,
+  };
+  expect(
+    queueAssessment(item, { run: Symbol(), phase: "files" }),
+  ).toMatchObject({ level: undefined, description: undefined });
+  const report = {
+    level: "low" as const,
+    scores: fixtureScores(1),
+    summary: "Saved overview.",
+  };
+  const details = { description: "Current text", descriptionKey: "now" };
+  expect(
+    queueAssessment(
+      item,
+      { report, phase: "description", checkingDescriptionKey: "now" },
+      details,
+    ),
+  ).toMatchObject({ level: "low", description: "Checking" });
+  const stale = {
+    ...report,
+    descriptionCheck: { key: "then", verdict: "Incorrect" as const },
+  };
+  const row = queueAssessment(item, { report: stale }, details);
+  expect(row.description).toBe("Out of date");
+});
 
 it("filters across loaded pages, combining field types and allowing alternatives within a field", async () => {
   const { api, queue, changed } = setup();

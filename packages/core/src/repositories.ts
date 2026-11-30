@@ -1,6 +1,8 @@
 import {
   type Credentials,
+  type DescriptionVerdict,
   defaultReviewLength,
+  isDescriptionVerdict,
   type PullReport,
   type ReviewLength,
   reviewLengths,
@@ -108,6 +110,23 @@ export interface PullFeedback {
   approvedByMe?: boolean;
   hasComments?: boolean | null;
 }
+export type QueueDescriptionStatus =
+  | DescriptionVerdict
+  | "Out of date"
+  | "Timed out"
+  | "Unavailable"
+  | "Not checked";
+export function isQueueDescriptionStatus(
+  value: unknown,
+): value is QueueDescriptionStatus {
+  return (
+    isDescriptionVerdict(value) ||
+    value === "Out of date" ||
+    value === "Timed out" ||
+    value === "Unavailable" ||
+    value === "Not checked"
+  );
+}
 export interface PullSummary extends PullFeedback {
   number: number;
   title: string;
@@ -123,6 +142,7 @@ export interface PullSummary extends PullFeedback {
   version?: string;
   reviewLevel?: PullReport["level"];
   reviewQualifier?: string;
+  descriptionStatus?: QueueDescriptionStatus;
   partiallyReviewed?: true;
 }
 export const pullPageSize = 30;
@@ -446,11 +466,22 @@ export type QueueRating = (
   stamp?: string,
 ) => PullReport | "partial" | undefined;
 
-export function queueReview(report: ReturnType<QueueRating>) {
+export function queueReview(
+  report: ReturnType<QueueRating>,
+): Pick<
+  PullSummary,
+  "reviewLevel" | "reviewQualifier" | "descriptionStatus" | "partiallyReviewed"
+> {
   if (report === "partial") return { partiallyReviewed: true as const };
   if (!report) return {};
   return {
     reviewLevel: report.level,
+    descriptionStatus: report.previous
+      ? "Out of date"
+      : report.descriptionCheck
+        ? (report.descriptionCheck.verdict ??
+          (report.descriptionCheck.timedOut ? "Timed out" : "Unavailable"))
+        : "Not checked",
     reviewQualifier: report.previous
       ? "Previous review"
       : queueRiskQualifier(report),

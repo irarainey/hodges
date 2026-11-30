@@ -91,16 +91,19 @@ function panelNote(panel: PanelCoverage, subject: string) {
     <p v-if="repository && outdatedHead && headCommit" class="muted pt-[0.55rem] text-xs" role="status">
       Review out of date. Last reviewed <RepositoryLink :repository="repository" :reference="outdatedHead" :length="7" />; current head <RepositoryLink :repository="repository" :reference="headCommit" :length="7" />.
     </p>
-    <div v-if="report && expanded" class="report-body">
-      <small v-if="report.previous && !outdatedHead">Saved review; the changes or review settings may differ now.</small>
-      <MarkdownText :text="report.summary" reflow />
-      <details v-if="!report.findings && !(report.coverage?.excludedFiles && !report.coverage.listed)">
+    <div v-if="report ? expanded : $slots.default" class="report-body">
+      <template v-if="report">
+        <small v-if="report.previous && !outdatedHead">Saved review; the changes or review settings may differ now.</small>
+        <MarkdownText :text="report.summary" reflow />
+      </template>
+      <slot />
+      <details v-if="report && !report.findings && !(report.coverage?.excludedFiles && !report.coverage.listed)">
         <summary class="font-bold">Risk by area</summary>
         <RiskBreakdown :scores="report.scores" />
       </details>
       <small v-if="reviewFooter">{{ reviewFooter }}</small>
-      <small v-if="report.panelCoverage" class="muted">{{ panelNote(report.panelCoverage, "This review") }}</small>
-      <small v-if="!report.findings && report.descriptionCheck?.panelCoverage" class="muted">{{ panelNote(report.descriptionCheck.panelCoverage, "The description check") }}</small>
+      <small v-if="report?.panelCoverage" class="muted">{{ panelNote(report.panelCoverage, "This review") }}</small>
+      <small v-if="report && !report.findings && report.descriptionCheck?.panelCoverage" class="muted">{{ panelNote(report.descriptionCheck.panelCoverage, "The description check") }}</small>
     </div>
     <p v-if="report?.coverage?.failedReviews" class="muted text-xs" role="status">
       {{ report.coverage.failedReviews }} file {{ report.coverage.failedReviews === 1 ? "review" : "reviews" }} failed.

@@ -16,15 +16,15 @@ For reviews and follow-up questions, use your existing **GitHub Copilot account*
 
 - **Understand the change.** Start with the PR overview, then follow a change into a file and read the diff side by side or in one column. Hodges also checks whether the title and description match the code.
 - **Ask a follow-up question.** Start with a PR, file, commit or a few lines. Ask how the change works, compare another tool, or explore a broader software engineering question. Conversations are saved so you can pick up where you left off.
-- **See what needs a closer look.** Risk ratings cover each reviewable file, the PR as a whole and its latest commit. For risky or dangerous changes, notes on the affected lines explain what could go wrong and when. Gaps in coverage are marked.
+- **See what needs a closer look.** Ratings cover individual files, the whole PR and its latest commit. The PR's review summary shows how many files were reviewed and counts them by risk. Diff notes are grouped by issue type in the summary and explained at the affected lines.
 - **Catch up after a push.** Hodges reviews new or changed files, reuses earlier reviews when the evidence and settings still match, and updates the overview.
-- **Filter open PRs.** Combine filters for author, PR number, draft status and title, or hide PRs your repository account has already approved. The list marks unreviewed PRs, partial reviews, drafts and merge conflicts. Open a PR to see whether it has comments.
+- **Filter open PRs.** Combine filters for author, PR number, draft status, title and your approval. Each card shows the overview risk beside the description verdict, with indicators for comments, drafts and confirmed merge conflicts.
 - **Choose how Hodges explains things.** Pick the review model, set the review length and add instructions about language or focus.
 - **Get another perspective.** With **Rubberduck**, up to three models review the same change independently. A lead model brings their assessments together for you to consider.
 
 ## Getting started
 
-Use the Windows app or open the Hodges address your team provides. The [installation guide](docs/guide/install.md) explains the options, including running Hodges in a browser with Docker. Windows downloads are on the [latest release](https://github.com/irarainey/hodges/releases/latest); see the [changelog](CHANGELOG.md) for release notes.
+**Current release: [1.1.0](CHANGELOG.md#110).** Use the Windows app or open the Hodges address your team provides. The [installation guide](docs/guide/install.md) covers Windows and Docker. Published Windows downloads are on [GitHub Releases](https://github.com/irarainey/hodges/releases).
 
 The **[user guide](USERGUIDE.md)** walks you through connecting your model and repository. For a worked example, [follow your first PR from its description into the diff](docs/guide/first-review.md).
 

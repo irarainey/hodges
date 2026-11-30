@@ -6,13 +6,13 @@ Yesterday you understood how the editor handles a failed save. Today the author 
 
 While the workspace is open, Hodges checks the selected repository every ten minutes by default, even if the window is in the background. The status bar shows **Refreshing PRs…** while the check is running. New PRs appear, closed PRs drop off the list, and comments and approval statuses update. Refreshing doesn't start a model review.
 
-To check sooner, choose **Refresh PR** or **Refresh all pull requests** beside the repository picker. Both still work if you turn off automatic refresh in [Preferences](preferences.md#refresh-the-list-of-open-prs).
+To check sooner, open a PR card's **…** menu and choose **Refresh PR**, or choose **Refresh all pull requests** beside the repository picker. Manual and automatic refresh keep your active filters. The manual actions still work if you turn off automatic refresh in [Preferences](preferences.md#refresh-the-list-of-open-prs).
 
 Open **Commits** and expand the latest commit (the **head**). Its review compares that commit with the one immediately before it, not with the whole PR. For a merge commit it compares with the first parent. If several commits arrived together, use **Overview** for the combined PR change. **Review history** keeps earlier commit explanations separate from the current rating.
 
 ## Know what gets reviewed again
 
-If the latest commit hasn't changed, you can reopen the saved review without another model call. After a push, Hodges normally reuses completed file reviews and chats where the evidence and settings still match. It reviews new or changed files and updates the overview, which tells you how many files needed a new review. Earlier ratings are marked as previous until checked. Line notes only appear on the diff they describe.
+Reopening a completed, current review doesn't repeat its assessments. If the description check was interrupted, automatic review can finish that check without reviewing the files again. After a push, Hodges normally reuses completed file reviews and chats where the evidence and settings still match. It reviews new or changed files and updates the overview, which tells you how many files needed a new review. Earlier ratings are marked as previous until checked. Line notes only appear on the diff they describe.
 
 Suppose yesterday's review covered the editor, storage and tests. Today's commit changes only the editor's timeout handler. With the same settings and unchanged evidence for the other two files, Hodges can reuse those reviews. Read the editor diff to inspect the fix, **Commits** for what this commit did, and **Overview** for whether the combined change now keeps the draft. There's no need to choose **Review again** just because someone pushed.
 

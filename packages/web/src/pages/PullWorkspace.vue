@@ -42,6 +42,7 @@ import CommitList from "../components/CommitList.vue";
 import MarkdownText, { reviewReferences } from "../components/MarkdownText";
 import PullQueueFilters from "../components/PullQueueFilters.vue";
 import PullQueueRow from "../components/PullQueueRow.vue";
+import PullReviewSummary from "../components/PullReviewSummary.vue";
 import PullStatusBadges from "../components/PullStatusBadges.vue";
 import RemoveRepositoryButton from "../components/RemoveRepositoryButton.vue";
 import ReportCard from "../components/ReportCard.vue";
@@ -50,9 +51,10 @@ import RepositoryPicker from "../components/RepositoryPicker.vue";
 import ReviewChatPanel from "../components/ReviewChatPanel.vue";
 import ReviewProgress from "../components/ReviewProgress.vue";
 import RiskPill from "../components/RiskPill.vue";
-import { groupChangedFiles, nearbyPreviews, type RankedGroup } from "../review/file-reviews";
+import { groupChangedFiles, nearbyPreviews, type RankedGroup, summariseFileReviews } from "../review/file-reviews";
 import { currentDescriptionStatus, missingDescriptionReason } from "../review/pull-reviews";
 import type { usePullWorkspace } from "../review/pull-workspace";
+import { queueAssessment } from "../review/queue-assessments";
 import { useSession } from "../stores/session";
 import { queueWidth, useWorkspace } from "../stores/workspace";
 
@@ -63,6 +65,7 @@ const props = defineProps<{ controller: ReturnType<typeof usePullWorkspace> }>()
 const { repository, selected, selectedFile, details, detailError, pullQueue, pullReviews, fileReviews, commitReviews, commitsByPull, currentChatIds, cancelReview, open, refreshDetails, retryDetails, close } = props.controller;
 const repo = parseRepository(repository);
 const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
+const reviewCounts = computed(() => summariseFileReviews(details.value?.files.items ?? [], fileReviews.value?.completed));
 const descriptionStatus = computed(() => currentDescriptionStatus(selectedReview.value, details.value?.descriptionKey));
 const descriptionBadges = {
   Clear: { level: "low", meaning: "The title and description tell you what changed." },
@@ -92,7 +95,10 @@ provide(reviewReferences, computed(() => ({
 })));
 const filteredItems = computed(() => pullQueue.value?.filteredItems.value ?? []);
 const pageCount = computed(() => Math.max(1, Math.ceil(filteredItems.value.length / pullPageSize)));
-const pageItems = computed(() => filteredItems.value.slice((page.value - 1) * pullPageSize, page.value * pullPageSize));
+const pageItems = computed(() => filteredItems.value.slice((page.value - 1) * pullPageSize, page.value * pullPageSize).map(pr => ({
+  pr,
+  assessment: queueAssessment(pr, pullReviews.value?.states.get(pr.number), selected.value?.number === pr.number ? details.value : undefined),
+})));
 watch(() => pullQueue.value?.tags.value, () => { page.value = 1; });
 watch(pageCount, count => { if (page.value > count) page.value = count; });
 const refreshing = computed(() => pullQueue.value?.busy.value);
@@ -262,7 +268,7 @@ function goToPage(index: number) {
               {{ items.length ? "No pull requests match these filters." : "No open pull requests." }}
             </p>
             <ul v-if="pageItems.length" class="pull-list workspace-scroll">
-              <PullQueueRow v-for="pr in pageItems" :key="pr.number" :pr="pr" :repository="repository"
+              <PullQueueRow v-for="{ pr, assessment } in pageItems" :key="pr.number" :pr="pr" :assessment="assessment" :repository="repository"
                 :selected="selected?.number === pr.number" :state="pullReviews?.states.get(pr.number)"
                 :change="pullQueue.badges.value.get(pr.number)" :refreshing="refreshing === pr.number" :refresh-disabled="refreshing !== undefined"
                 :item-activity="commitsByPull.get(pr.number)?.count ? 'Reviewing commit' : fileReviews?.pullNumber === pr.number && fileActivity ? 'Reviewing files' : undefined"
@@ -390,14 +396,17 @@ function goToPage(index: number) {
               </Button>
             </div>
             <TabsContent value="overview" class="section-body">
-              <ReportCard class="mb-3"
+              <ReportCard :key="selected.number" class="mb-3"
                 :repository="repository" :outdated-head="selectedReview?.outdatedHead" :head-commit="details.headCommit"
                 :report="selectedReview?.report" :busy="!!selectedReview?.phase"
                 :reviewing-pr="selectedReview?.phase === 'running'"
                 :count="selectedReview?.fileCount"
                 :waiting="selectedReview?.phase === 'queued'" :preparing="awaitingFileResults && !selectedReview?.fileCount" :error="selectedReview?.error"
                 @chat="openChat" @summarise="pullReviews?.review(selected.number)" @cancel="cancelReview(selected.number)"
-              />
+              >
+                <hr v-if="selectedReview?.report" class="border-border">
+                <PullReviewSummary :counts="reviewCounts" :truncated="details.files.truncated" />
+              </ReportCard>
               <div class="flex flex-wrap items-center gap-2">
                 <h3>Description</h3>
                 <span v-if="details.description.trim()" aria-live="polite">

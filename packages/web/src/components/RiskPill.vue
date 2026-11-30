@@ -2,13 +2,15 @@
 import type { ReviewReport } from "@workspace/core/contracts";
 import { Badge } from "@/components/ui/badge";
 
-defineProps<{ level: ReviewReport["level"]; qualifier?: string }>();
+defineProps<{ level: ReviewReport["level"]; qualifier?: string; count?: number }>();
 const labels = { ok: "OK", low: "Low", medium: "Medium", risky: "Risky", dangerous: "Dangerous", unrated: "Not rated" };
 </script>
 
 <template>
   <span class="inline-flex min-w-0 items-center justify-end" :title="qualifier">
     <span v-if="qualifier" class="sr-only">{{ qualifier }}: </span>
-    <Badge variant="secondary" class="risk-label" :data-level="level">{{ labels[level] }}</Badge>
+    <Badge as="span" variant="secondary" class="risk-label" :data-level="level">
+      {{ labels[level] }} <span v-if="count !== undefined" class="tabular-nums">{{ count }}</span>
+    </Badge>
   </span>
 </template>
