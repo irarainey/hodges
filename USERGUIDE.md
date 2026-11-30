@@ -1,22 +1,26 @@
 # Hodges user guide
 
-A pull request (PR) might change a dozen files to deliver one small promise: “Keep the draft if a save fails.” Hodges helps you understand how those edits fit together, find the lines that matter and decide for yourself whether they keep that promise. It reads GitHub and Azure DevOps repositories; it doesn't change code, write comments or approve PRs.
-
-**Start with [Understand your first PR](docs/guide/first-review.md)** to follow that example through the workspace. You can read along without an account. Ready to try it on your own code? [Set up Hodges](docs/guide/setup.md) first.
+Hodges helps you understand a pull request (PR): what the code did before, how it works now and what that means for someone using it. It reads GitHub and Azure DevOps repositories. It doesn't change code, write comments or approve PRs.
 
 ## Table of contents
 
-<!-- Keep the original guide's section bookmarks on their corresponding chapters. -->
+<!-- Keep the original guide's section bookmarks with their corresponding chapters. -->
 
-| What you want to do                                                                                                                                                                                                                                                                                                                       | Where to start                                                  |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| <a name="open-a-pull-request"></a><a name="read-the-results"></a><a name="overview-understand-the-change"></a>Understand what changes for someone using the software                                                                                                                                                                      | [Follow a PR from overview to diff](docs/guide/first-review.md) |
-| <a name="ask-follow-up-questions"></a><a name="comment-on-selected-lines"></a>Understand one line, or pick up an earlier discussion                                                                                                                                                                                                       | [Ask Hodges about a change](docs/guide/questions.md)            |
-| <a name="files-follow-a-finding-to-the-diff"></a><a name="interpret-a-rating"></a><a name="where-the-score-comes-from"></a>Decide which changes deserve a closer look                                                                                                                                                                     | [Read risk ratings and line notes](docs/guide/risk.md)          |
-| <a name="commits-check-the-latest-update"></a><a name="revisit-or-rerun-a-review"></a>See what's new without rereading the whole PR                                                                                                                                                                                                       | [Catch up after a push](docs/guide/updates.md)                  |
-| <a name="preferences-and-workspace"></a><a name="choose-a-review-model"></a>Get a shorter explanation, guide its focus or ask for a second opinion                                                                                                                                                                                        | [Make reviews work for you](docs/guide/preferences.md)          |
-| <a name="connect-to-github-copilot"></a>Choose the Windows or browser app and connect a model                                                                                                                                                                                                                                             | [Set up Hodges](docs/guide/setup.md)                            |
-| <a name="connect-a-repository"></a><a name="github-reuse-your-sign-in-or-use-a-fine-grained-pat"></a><a name="azure-devops-services-use-an-organisation-scoped-pat"></a><a name="if-github-sign-in-works-but-repository-access-fails"></a><a name="look-after-your-token"></a>Open your team's repositories without granting write access | [Connect a repository](docs/guide/repository-access.md)         |
-| <a name="manage-access-and-saved-data"></a>Find out what stays saved, reconnect or sign out                                                                                                                                                                                                                                               | [Manage your saved work](docs/guide/saved-work.md)              |
+### Get started
+
+1. [Install and open Hodges](docs/guide/install.md). Choose the Windows app or use Hodges in your browser.
+2. <a name="connect-to-github-copilot"></a>[Set up your account connection](docs/guide/setup.md). Sign in to GitHub Copilot or connect your own model provider.
+3. <a name="choose-a-review-model"></a>[Choose review models](docs/guide/models.md). Start with one model, or add a second opinion with Rubberduck.
+4. <a name="connect-a-repository"></a><a name="github-reuse-your-sign-in-or-use-a-fine-grained-pat"></a><a name="azure-devops-services-use-an-organisation-scoped-pat"></a><a name="if-github-sign-in-works-but-repository-access-fails"></a><a name="look-after-your-token"></a>[Connect a repository](docs/guide/repository-access.md). Give Hodges read-only access to the PRs you want to understand.
+
+### Use the workspace
+
+- <a name="open-a-pull-request"></a><a name="read-the-results"></a><a name="overview-understand-the-change"></a>[Understand your first PR](docs/guide/first-review.md). Follow a promised change from the description through the overview to the lines that implement it.
+- [See how a review runs](docs/guide/review-order.md). Know why file results arrive first, what goes into the overview, and when the commit and description checks run.
+- <a name="files-follow-a-finding-to-the-diff"></a><a name="interpret-a-rating"></a><a name="where-the-score-comes-from"></a>[Read risk ratings and line notes](docs/guide/risk.md). Find the reason for a rating and check whether it holds across files.
+- <a name="ask-follow-up-questions"></a><a name="comment-on-selected-lines"></a>[Ask about a change](docs/guide/questions.md). Discuss a review, select lines for an explanation or return to an earlier question.
+- <a name="commits-check-the-latest-update"></a><a name="revisit-or-rerun-a-review"></a>[Catch up after a push](docs/guide/updates.md). See what the latest commit changed and which file reviews you can reuse.
+- <a name="preferences-and-workspace"></a>[Make reviews work for you](docs/guide/preferences.md). Choose when reviews run, how much to read, what to focus on and how the workspace looks.
+- <a name="manage-access-and-saved-data"></a>[Manage your saved work](docs/guide/saved-work.md). Learn what stays saved, when to reconnect and what signing out clears.
 
 This guide covers [Hodges 1.0.0](https://github.com/irarainey/hodges/releases/tag/1.0.0). In the app, **Help → Documentation** opens this page without closing your workspace.

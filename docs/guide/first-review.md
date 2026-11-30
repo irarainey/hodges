@@ -14,11 +14,11 @@ A review sends your model provider the PR title, description, file paths and cha
 
 ## Start with the promise
 
-Open the PR and read **Overview**. This explains the change across files: in our example, look for how a failed save reaches the editor, not just a list of files that mention drafts. File explanations can appear first because Hodges uses them to write the overview.
+Open the PR and read **Overview**. This explains the change across files: in our example, look for how a failed save reaches the editor, not just a list of files that mention drafts. If the overview isn't ready, you can already read completed file explanations. [How a PR review runs](review-order.md) shows what finishes first and why.
 
-The **Description** badge compares the PR's title and description with the changes. **Clear**, **Good**, **Misleading** and **Incorrect** describe the wording, not the safety of the code. A PR can accurately describe a risky change. **No description provided** means there was no description to assess.
+The **Description** badge compares the PR's title and description with the changes. **Clear** means the wording describes the main change; **Good** means it also gives useful specifics about the purpose, scope or effect. **Misleading** means a reader could come away with the wrong impression. **Incorrect** means the evidence contradicts a central claim. For example, “retry saves” is not the same promise as “keep the draft if every retry fails”. The badge is about the wording, not the safety of the code. **No description provided** means there was no description to assess.
 
-Check **coverage** beneath the summary. If a diff was unavailable or only part of a large change was reviewed, the overview can't answer questions about the missing part.
+Read the coverage beneath the summary before relying on it. It tells you how many eligible files were reviewed and whether any diffs were missing or partial. On a large PR, the overview may use selected file summaries instead of full diffs. If the editor file was left out of the overview, go to **Files** for its own review. If the diff itself is incomplete, check the missing part in the repository.
 
 ## Follow one behaviour into the diff
 
@@ -27,5 +27,9 @@ Check **coverage** beneath the summary. If a diff was unavailable or only part o
 3. Check what happens on a timeout. A test that saves successfully doesn't tell you whether the draft survives a failure. Look for or run a test for that case. If the caller isn't in the diff, read it in the repository.
 
 You may finish with an explanation you can give someone else, or with a precise question the diff doesn't answer. Either is more useful than treating a rating as approval.
+
+### Choose the view that helps you compare
+
+Use **Side by side** to follow a replacement: the old condition is under **Before** and the new one under **After**. Choose **Unified** to follow the order of the surrounding lines in a single column; `-` marks what was removed and `+` what was added. If a preview has no complete block to compare side by side, Hodges shows the unified excerpt instead. Switching views doesn't retrieve missing lines.
 
 [Ask a follow-up question](questions.md) · [Understand a risk rating](risk.md) · [Guide contents](../../USERGUIDE.md)

@@ -1,29 +1,55 @@
 # Make reviews work for you
 
-A quick check on familiar code calls for a different explanation from a first visit to an unfamiliar service. You can change how much Hodges explains, what it pays attention to and which models you hear from. Press `Ctrl` + `P` to open **Preferences**.
+A quick check on familiar code calls for a different explanation from a first visit to an unfamiliar service. Press `Ctrl` + `P` to open **Preferences**. **General** controls how you read and when reviews run. **Models** chooses who explains the change; **Account** manages the connection that pays for those requests. Use **Save** for changes to General or Models, or **Cancel** to leave them as they were.
 
 ## Choose the length and focus
 
-Under **General**, choose **Short**, **Medium** (the default) or **Long**, then **Save**. Choose Short when you want the main change; choose Long when you want more room to trace how it works. Length changes the summary, not what counts as risky. Larger PRs and commits get more room automatically. A simple change can still get a short explanation.
+Under **General → Review length**, choose how much room the explanation gets. These are maximums, not targets:
 
-Use **General → Review guidance** for something more specific: “Explain what changes for callers of the old API” or “Answer in French.” Guidance goes with new reviews and chat requests. It doesn't rewrite saved reviews or grant new permissions. You have up to 2,000 characters; don't include secrets.
+| Length           | When to use it                                                             |      File | Small commit |  Small PR |
+| ---------------- | -------------------------------------------------------------------------- | --------: | -----------: | --------: |
+| Short            | You know the code and want the main effect.                                | 175 words |    250 words | 300 words |
+| Medium (default) | You want the main effect and enough context to follow it.                  | 275 words |    350 words | 450 words |
+| Long             | You're learning an unfamiliar path and want more room for the explanation. | 475 words |    550 words | 750 words |
 
-## Get a second opinion
+Larger PRs and commits get more room at any length: 50% more at 8 reviewed files or 150 reviewed changed lines, and double at 25 files or 600 lines. The file limit stays the same. Length applies to summaries, not the scorecard or line notes; choosing Long doesn't make a change riskier.
 
-One model is enough for most reviews. Under **Models**, choose from the Copilot models available to you, or enter your provider's model or deployment ID. Choose one your team allows you to share code with.
-
-For a change with more than one plausible interpretation, try **Rubberduck**. Choose a specific primary model, then **Add model** to add one or two others. Each reads the same changes independently; the primary model normally brings their explanations together. Check the report for which models contributed. Follow-up questions go to the model named on the report, not to the whole group.
-
-Using more models takes longer and uses more tokens. Agreement isn't proof: if two models say the timeout is handled, you can still ask them to point to the condition and check it yourself.
+Use **General → Review guidance** to say who the explanation is for or what to follow: “Explain what changes for callers of the old API” or “Answer in French.” Leave it blank for the usual explanation. Guidance goes with new reviews and chat requests. It doesn't rewrite saved reviews, change the scoring rules or grant new permissions. You have up to 2,000 characters; don't include secrets.
 
 ## Choose when to spend a model call
 
-Turn off **Automatically review PRs and files** under **General** if you'd rather read the diff before deciding to review. There are also [separate choices for reviews after a push](updates.md#know-what-gets-reviewed-again).
+Under **General**, three switches answer different questions. All are on by default:
 
-If reviews compete for memory or the provider says you're sending requests too quickly, lower **Concurrent reviews**. It limits work across files, PRs, commits and Rubberduck (1–12, default 8). Work already running will finish.
+| Switch                                       | Leave it on if…                                                                                  | Turn it off if…                                                                                                                        |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| **Automatically review PRs and files**       | You want opening a PR to reuse a matching review or start one when needed.                       | You want to browse diffs before sending code to the provider. Choose **Review PR** or **Review file** yourself.                        |
+| **Re-review when the PR head changes**       | When you open a PR after a push, you want reviews for the changed files and an updated overview. | You want the saved review marked out of date until you ask for a new one. This switch is only available when automatic reviews are on. |
+| **Review the head commit after a PR review** | You want a second explanation of just the latest commit after the PR overview is ready.          | The whole-PR explanation is usually enough. You can still choose **Review commit** when a particular update matters.                   |
+
+For example, to keep the overview current but skip the extra commit review, leave the first two switches on and turn off the third. **Refresh PR** still checks the repository for updates without asking a model to review. See [what happens after a push](updates.md).
+
+### How many calls run at once
+
+**Concurrent reviews** sets how many model assessments can run at the same time (1–12, default 8). Files, PR and commit overviews, description checks and Rubberduck reviewers share the limit. It isn't a separate allowance per file or per model.
+
+For example, with **three Rubberduck models** and a limit of **two**, at most two draft assessments can run at once, even if several files are ready. The remaining work waits for a slot. The combining pass for a file waits for its draft attempts to finish. At a limit of **one**, you still get the selected opinions; they run one at a time. At **eight**, Hodges can work on more than one file at once, but it can't start the PR overview until the file checks are done.
+
+Lower the limit if the machine is low on memory or the provider reports too many requests. Work already running will finish. Raising it may shorten a wait, but only when there's independent work ready and the provider can handle it. It's not a spending limit: choose fewer models or start reviews manually if you want to request less work.
 
 ## Make the diff easier to read
 
-Drag the queue or chat divider, or choose **View → Hide PR queue** to give the diff more room. **Show PR queue** brings it back. Narrow windows show one pane at a time and put additions and deletions in one column. Use **View → Zoom in** or **Zoom out** to resize text, and `Ctrl` + `0` to reset it. Theme, layout and zoom stay on this device.
+Under **General → Theme**, choose **Dark** (the default) or **Light** for the workspace. It changes how the diff looks, not the meaning of its labels.
+
+Outside Preferences, drag the queue or chat divider, or choose **View → Hide PR queue** to give the diff more room. **Show PR queue** brings it back. Narrow windows show one pane at a time and put additions and deletions in one column. Use **View → Zoom in** or **Zoom out** to resize text, and `Ctrl` + `0` to reset it. Theme, layout and zoom stay on this device.
+
+## Get a second opinion
+
+The **Models** tab has the same [primary model and Rubberduck choices](models.md) as setup. Change these if you want a different reader for the same evidence. Change **Review guidance** instead if you're happy with the model but want it to focus on something different.
+
+## Check or change your account
+
+Open **Account** to see which connection is in use. **Test connection** asks the default model to explain a sample diff: useful if you aren't sure the provider can reply. It doesn't send your PR or test access to the repository. It may incur a charge; **Cancel test** stops waiting for the result.
+
+If GitHub asks you to sign in again, use **Reconnect GitHub** rather than signing out. **Sign out** is for ending the session or switching accounts or providers: it clears credentials, saved reviews and chats. Saved repository addresses remain, but you must reconnect them. See [Manage your saved work](saved-work.md) before signing out if you want to keep reading a conversation.
 
 [Ask about specific lines](questions.md) · [Guide contents](../../USERGUIDE.md)

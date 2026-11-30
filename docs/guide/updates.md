@@ -12,6 +12,8 @@ Open **Commits** and expand the latest commit (the **head**). Its review compare
 
 If the latest commit hasn't changed, you can reopen the saved review without another model call. After a push, Hodges normally reuses completed file reviews and chats where the evidence and settings still match. It reviews new or changed files and updates the overview, which tells you how many files needed a new review. Earlier ratings are marked as previous until checked. Line notes only appear on the diff they describe.
 
+Suppose yesterday's review covered the editor, storage and tests. Today's commit changes only the editor's timeout handler. With the same settings and unchanged evidence for the other two files, Hodges can reuse those reviews. Read the editor diff to inspect the fix, **Commits** for what this commit did, and **Overview** for whether the combined change now keeps the draft. There's no need to choose **Review again** just because someone pushed.
+
 By default, the latest commit gets its own review after the overview. To choose when either review runs, go to **Preferences → General**. Turn off **Re-review when the PR head changes** for the PR, or **Review the head commit after a PR review** for the commit. You can still choose **Review PR** or **Review commit** when you need it.
 
 ## Ask for a fresh explanation

@@ -36,7 +36,7 @@ The person responsible for the change still needs to explain why it works. The [
 
 ## Getting started
 
-**[Read the Hodges user guide](USERGUIDE.md)** to follow a change across files and check its explanation against the diff. If you're new to Hodges, [connect your model and repository](docs/guide/setup.md). Already in the workspace? [Ask about a specific change](docs/guide/questions.md).
+**[Read the Hodges user guide](USERGUIDE.md)** to follow a change across files and check its explanation against the diff. If you're new to Hodges, start with [installing and opening the app](docs/guide/install.md). Already in the workspace? [Ask about a specific change](docs/guide/questions.md).
 
 [Hodges 1.0.0 is available on GitHub](https://github.com/irarainey/hodges/releases/tag/1.0.0). On Windows x64, choose the [APPX installer](docs/windows-packaging.md#install-the-appx-from-a-release) or the [portable ZIP](docs/windows-packaging.md#use-the-portable-zip). The APPX needs the release's public certificate; the ZIP doesn't. You can also [run Hodges with Docker](#run-with-docker) or [build it from source](#run-locally).
 
