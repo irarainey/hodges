@@ -24,7 +24,7 @@ For reviews and follow-up questions, use your **GitHub Copilot account** or [con
 
 ## Getting started
 
-**Current release: [1.1.0](CHANGELOG.md#110).** Use the Windows app or open the Hodges address your team provides. The [installation guide](docs/guide/install.md) covers Windows and Docker. Published Windows downloads are on [GitHub Releases](https://github.com/irarainey/hodges/releases).
+Use the Windows app or open the Hodges address your team provides. The [installation guide](docs/guide/install.md) covers Windows and Docker. Published Windows downloads are on [GitHub Releases](https://github.com/irarainey/hodges/releases).
 
 The **[user guide](USERGUIDE.md)** walks you through connecting your model and repository. For a worked example, [follow your first PR from its description into the diff](docs/guide/first-review.md).
 
