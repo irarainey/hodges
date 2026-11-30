@@ -230,7 +230,7 @@ function goToPage(index: number) {
           <p v-else-if="refreshing === 'all'" class="notice" role="status">
             Refreshing pull requests…
           </p>
-          <div v-else-if="pullQueue?.notice.value" class="notice flex items-center justify-between gap-2">
+          <div v-else-if="pullQueue?.notice.value" class="notice refresh-result flex items-center justify-between gap-2">
             <p role="status"><template v-if="pullQueue.notice.value.number">PR <RepositoryLink :repository="repository" :reference="pullQueue.notice.value.number" />: </template>{{ pullQueue.notice.value.text }}</p>
             <Button type="button" size="icon-xs" variant="ghost" aria-label="Dismiss refresh result"
               title="Dismiss refresh result" @click="pullQueue.dismissNotice()"><X aria-hidden="true" /></Button>

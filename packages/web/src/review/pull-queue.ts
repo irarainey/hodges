@@ -128,18 +128,18 @@ export function createPullQueue(
         badges.value = labels;
         if (number === undefined) {
           notice.value = {
-            text: `Refreshed all open PRs: ${added} new, ${updated} updated, ${closed} no longer open.`,
+            text: `${added} new, ${updated} updated, ${closed} closed.`,
           };
         } else {
           const status = closed
-            ? "No longer open"
+            ? "Closed"
             : (labels.get(number) ??
               (next.get(number)?.headCommit
                 ? "No changes"
                 : "Source commit unavailable"));
           notice.value = { number, text: `${status}.` };
         }
-        noticeTimer = setTimeout(dismissNotice, 5_000);
+        noticeTimer = setTimeout(dismissNotice, 3_500);
       }
       items.value = [...next.values()];
       if (number === undefined) initialized = true;
