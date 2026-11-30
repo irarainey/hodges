@@ -19,28 +19,28 @@ const issueColours = {
 <template>
   <section class="grid gap-2 py-1 text-xs @min-[24rem]:grid-cols-2" aria-label="Review summary">
     <div>
-      <div class="flex flex-wrap items-center gap-1">
-        <h3 class="font-semibold">Files at each risk level</h3>
+      <div class="flex flex-wrap items-center gap-1 pb-2">
+        <h3 class="mb-0! font-semibold">File risk count</h3>
         <Badge as="span" variant="secondary" class="summary-pill whitespace-normal tabular-nums"
           :class="{ '[--pill-accent:var(--color-sky-500)]': counts.eligible > 0 }">
           <template v-if="counts.eligible">{{ counts.reviewed }} of {{ counts.eligible }} eligible {{ counts.eligible === 1 ? "file" : "files" }} reviewed</template>
           <template v-else>No eligible files listed</template>
         </Badge>
       </div>
-      <ul class="mt-1 flex flex-wrap gap-1">
+      <ul class="flex flex-wrap gap-1">
         <li v-for="(n, level) in counts.risk" :key="level"><RiskPill :level="level" :count="n" /></li>
       </ul>
       <p v-if="!counts.reviewed" class="muted mt-1">No current file reviews.</p>
     </div>
     <div>
-      <div class="flex flex-wrap items-center gap-1">
-        <h3 class="font-semibold">What the diff notes flag</h3>
+      <div class="flex flex-wrap items-center gap-1 pb-2">
+        <h3 class="mb-0! font-semibold">Diff notes issues</h3>
         <Badge v-if="counts.reviewed" as="span" variant="secondary" class="summary-pill tabular-nums"
           :class="{ '[--pill-accent:var(--color-amber-500)]': counts.notes > 0 }">
           {{ counts.notes }} diff {{ counts.notes === 1 ? "note" : "notes" }}
         </Badge>
       </div>
-      <ul v-if="counts.notes" class="mt-1 flex flex-wrap gap-1">
+      <ul v-if="counts.notes" class="flex flex-wrap gap-1">
         <Badge v-for="[kind, n] in counts.byKind" :key="kind" as="li" variant="secondary"
           class="summary-pill max-w-full whitespace-normal" :class="issueColours[kind]">
           {{ findingKindLabels[kind] }} <span class="tabular-nums">{{ n }}</span>

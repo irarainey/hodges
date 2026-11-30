@@ -740,6 +740,9 @@
   border-radius: 0.4rem;
   padding: 0.45rem 0.6rem;
 }
+.queue-item > div {
+  padding-block: 1px;
+}
 .queue-item + .queue-item {
   margin-top: 0.35rem;
 }
@@ -764,9 +767,6 @@
   margin-top: 0.4rem;
   color: var(--muted-foreground);
   font-size: 0.72rem;
-}
-.queue-assessment strong {
-  font-weight: 600;
 }
 .queue-action-menu {
   z-index: 50;

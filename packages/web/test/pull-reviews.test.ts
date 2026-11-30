@@ -9,6 +9,7 @@ import {
   createPullReviews,
   currentDescriptionStatus,
   missingDescriptionReason,
+  reviewActivityLabel,
 } from "../src/review/pull-reviews";
 
 const report: PullReport = {
@@ -16,6 +17,25 @@ const report: PullReport = {
   scores: fixtureScores(null),
   summary: "Changed behaviour.\n\nThe caller is not shown.",
 };
+
+it("describes overlapping reviews in one sentence without counting files twice", () => {
+  expect(reviewActivityLabel("files", "running")).toBe(
+    "Hodges is reviewing files.",
+  );
+  expect(reviewActivityLabel("description", "running", "running")).toBe(
+    "Hodges is reviewing files, reviewing the latest commit, and checking the PR title and description.",
+  );
+});
+
+it("distinguishes queued work from running reviews and clears the label when idle", () => {
+  expect(reviewActivityLabel("running", undefined, "queued")).toBe(
+    "Hodges is generating the overview and waiting to review the latest commit.",
+  );
+  expect(reviewActivityLabel(undefined, undefined, "running")).toBe(
+    "Hodges is reviewing the latest commit.",
+  );
+  expect(reviewActivityLabel(undefined)).toBeUndefined();
+});
 
 it("shares one in-flight PR assessment between the queue and details", async () => {
   let finish!: (value: PullReport) => void;

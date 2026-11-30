@@ -16,7 +16,7 @@ For reviews and follow-up questions, use your **GitHub Copilot account** or [con
 
 - **Understand the change.** Start with the PR overview, then follow a change into a file and read the diff side by side or in one column. Hodges also checks whether the title and description match the code.
 - **Ask a follow-up question.** Start with a PR, file, commit or a few lines. Ask how the change works, compare another tool, or explore a broader engineering question. You can [reopen a saved conversation](docs/guide/questions.md#return-to-a-conversation) without another model call.
-- **See what needs a closer look.** Ratings cover reviewed files, the whole PR and its latest commit. The overview counts files by risk; notes on the affected lines explain what could go wrong. An explanation doesn't have to find a problem.
+- **See what needs a closer look.** Ratings cover reviewed files, the whole PR and its latest commit. The completed overview counts files by risk and diff notes by issue type. Follow a note to the affected lines to see what could go wrong. An explanation doesn't have to find a problem.
 - **Catch up after a push.** Hodges reviews new or changed files, reuses earlier reviews when the evidence and settings still match, and updates the overview.
 - **Find the PR you need.** Filter by author, number, draft status, title or your approval. The queue distinguishes the risk of a change from the accuracy of its description.
 - **Choose how Hodges explains things.** Pick the review model, set the review length and add instructions about language or focus.

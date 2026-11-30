@@ -191,7 +191,7 @@ function goTo(id: number) {
         </button>
       </fieldset>
     </div>
-    <p class="muted text-xs">Drag to select lines. Use the comment icon to open the PR in your browser.<span v-if="canExplain"> To ask Hodges instead, right-click and choose <strong>Explain these lines</strong>.</span></p>
+    <p class="muted pb-2 pl-3 text-xs">Drag to select lines. Use the comment icon to open the PR in your browser.<span v-if="canExplain"> To ask Hodges instead, right-click and choose <strong>Explain these lines</strong>.</span></p>
     <nav v-if="notes.length" class="note-nav" aria-label="Local review notes">
       <strong>{{ notes.length }} local review {{ notes.length === 1 ? "note" : "notes" }}</strong>
       <button type="button" @click="goTo(0)">

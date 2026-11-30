@@ -10,7 +10,7 @@ Choose a repository to list its open PRs. Each card shows the source and target 
 
 Choose **Filter pull requests**, select a field and choose **Filter** to add it. An author tag and a draft tag show only that author's drafts; two author tags match either author. PR numbers match exactly; titles match part of the text regardless of case. **My approval → Approved** uses your connected repository account's vote, not a teammate's. **Unapproved** includes unknowns. Remove a tag or choose **Clear filters** to widen the list without closing the PR you're reading.
 
-On a reviewed card, **Overview risk** rates the change; **Description** rates the wording. A low-risk change can have an incorrect description. **Previous risk** belongs to an earlier review. **Partially reviewed** means some files have results but there's no completed overview for the current review. Use the card's **…** menu to refresh, review or cancel without opening it.
+On a reviewed card, **Overview risk** rates the change; **Description** rates the wording. The description pill uses the same label and colour as the verdict beside the description in **Overview**. A low-risk change can have an **Incorrect** description. A neutral pill such as **Not checked** or **Out of date** means there's no current verdict. **Previous risk** belongs to an earlier review. **Partially reviewed** means some files have results but there's no completed overview for the current review. Use the card's **…** menu to refresh, review or cancel without opening it.
 
 ### What a review shares
 
@@ -20,13 +20,13 @@ A review sends your model provider the PR title, description, file paths and cha
 
 Read the PR description for the author's reason for the change. If that context is in a linked issue or work item, open it separately; Hodges doesn't read the linked discussion.
 
-In **Overview**, follow how the storage code reports a failed save and what the editor does next. If the overview isn't ready, you can already read completed file explanations. [How a PR review runs](review-order.md) shows what finishes first and why.
+While the PR review runs, a spinner and a sentence beneath **Hodges says…** tell you what Hodges is working on. To stop the PR review, choose **Cancel PR review** beside **Ask Hodges** in that heading bar. To read file explanations as they finish, open **Files**. [How a PR review runs](review-order.md) shows what finishes first and why.
 
-Below the explanation in **Hodges says…**, you can see [how many files have each rating and what the diff notes flag](risk.md#find-the-reason-behind-a-rating). Counts appear as files finish and cover only this PR, regardless of queue filters.
+When the review finishes, read **Hodges says…** to follow how the storage code reports a failed save and what the editor does next. Below the explanation, [**File risk count** and **Diff notes issues**](risk.md#find-the-reason-behind-a-rating) summarise this PR, regardless of queue filters.
 
 The **Description** badge compares the PR's title and description with the changes. **Clear** means the wording describes the main change; **Good** means it also gives useful specifics about the purpose, scope or effect. **Misleading** means a reader could come away with the wrong impression. **Incorrect** means the evidence contradicts a central claim. For example, “retry saves” is not the same promise as “keep the draft if every retry fails”. The badge is about the wording, not the safety of the code. **No description provided** means there was no description to assess.
 
-Read the coverage beneath the summary before relying on it. It tells you how many eligible files were reviewed and whether any diffs were missing or partial. On a large PR, the overview may use selected file summaries instead of full diffs. If the editor file was left out of the overview, go to **Files** for its own review. If the diff itself is incomplete, check the missing part in the repository.
+Check the coverage note beneath the summary for missing or partial diffs. On a large PR, the overview may use selected file summaries instead of full diffs. If the editor file was left out of the overview, go to **Files** for its own review. If the diff itself is incomplete, check the missing part in the repository.
 
 ## Follow one behaviour into the diff
 

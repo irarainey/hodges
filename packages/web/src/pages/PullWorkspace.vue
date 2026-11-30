@@ -18,14 +18,13 @@ import {
   X,
 } from "@lucide/vue";
 import { useElementSize } from "@vueuse/core";
-import type { DescriptionVerdict, LineChatSelection } from "@workspace/core/contracts";
+import type { LineChatSelection } from "@workspace/core/contracts";
 import {
   type PullSummary,
   parseRepository,
   pullPageSize,
   pullRequestUrl,
 } from "@workspace/core/repositories";
-import type { RiskLevel } from "@workspace/core/risk";
 import type { SplitterPanel } from "reka-ui";
 import { computed, nextTick, provide, ref, useTemplateRef, watch } from "vue";
 import { RouterLink } from "vue-router";
@@ -39,6 +38,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import ChangedFiles from "../components/ChangedFiles.vue";
 import CommitList from "../components/CommitList.vue";
+import DescriptionStatusPill from "../components/DescriptionStatusPill.vue";
 import MarkdownText, { reviewReferences } from "../components/MarkdownText";
 import PullQueueFilters from "../components/PullQueueFilters.vue";
 import PullQueueRow from "../components/PullQueueRow.vue";
@@ -52,7 +52,7 @@ import ReviewChatPanel from "../components/ReviewChatPanel.vue";
 import ReviewProgress from "../components/ReviewProgress.vue";
 import RiskPill from "../components/RiskPill.vue";
 import { groupChangedFiles, nearbyPreviews, type RankedGroup, summariseFileReviews } from "../review/file-reviews";
-import { currentDescriptionStatus, missingDescriptionReason } from "../review/pull-reviews";
+import { currentDescriptionStatus, missingDescriptionReason, reviewActivityLabel } from "../review/pull-reviews";
 import type { usePullWorkspace } from "../review/pull-workspace";
 import { queueAssessment } from "../review/queue-assessments";
 import { useSession } from "../stores/session";
@@ -65,15 +65,13 @@ const props = defineProps<{ controller: ReturnType<typeof usePullWorkspace> }>()
 const { repository, selected, selectedFile, details, detailError, pullQueue, pullReviews, fileReviews, commitReviews, commitsByPull, currentChatIds, cancelReview, open, refreshDetails, retryDetails, close } = props.controller;
 const repo = parseRepository(repository);
 const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
+const overviewResult = computed(() => selectedReview.value?.phase ? undefined : selectedReview.value);
 const reviewCounts = computed(() => summariseFileReviews(details.value?.files.items ?? [], fileReviews.value?.completed));
 const descriptionStatus = computed(() => currentDescriptionStatus(selectedReview.value, details.value?.descriptionKey));
-const descriptionBadges = {
-  Clear: { level: "low", meaning: "The title and description tell you what changed." },
-  "Good description": { level: "ok", meaning: "The description tells you what changed and adds useful detail, like why it matters or who it affects." },
-  Misleading: { level: "risky", meaning: "The wording leaves out or downplays something important, so you might expect a different change." },
-  Incorrect: { level: "dangerous", meaning: "The title or description says something about the main change that the reviewed files show is not true." },
-} satisfies Record<DescriptionVerdict, { level: RiskLevel; meaning: string }>;
 const fileActivity = computed(() => fileReviews.value?.activity.value);
+const reviewActivity = computed(() => reviewActivityLabel(
+  selectedReview.value?.phase, fileActivity.value?.phase, commitReviews.value?.current.phase,
+));
 const awaitingFileResults = computed(() => selectedReview.value?.phase === "files");
 const commitRisk = computed(() => commitReviews.value?.current.report?.level);
 const page = ref(1);
@@ -388,25 +386,26 @@ function goToPage(index: number) {
                 </TabsTrigger>
               </TabsList>
               <Button type="button" size="xs" variant="outline" class="ml-auto border-input text-primary"
-                aria-controls="review-chat-panel" aria-label="Current conversations" title="Current conversations" @click="openChat()">
+                aria-controls="review-chat-panel" aria-label="Current conversations" :disabled="!!reviewActivity"
+                :title="reviewActivity ? 'Conversations are available when reviews finish.' : 'Current conversations'" @click="openChat()">
                 <MessagesSquare aria-hidden="true" /><span class="hidden @min-[40rem]:inline">Conversations</span>
               </Button>
             </div>
             <TabsContent value="overview" class="section-body">
               <ReportCard :key="selected.number" class="mb-3"
-                :repository="repository" :outdated-head="selectedReview?.outdatedHead" :head-commit="details.headCommit"
-                :report="selectedReview?.report" :busy="!!selectedReview?.phase"
-                :reviewing-pr="selectedReview?.phase === 'running'"
-                :count="selectedReview?.fileCount"
-                :waiting="selectedReview?.phase === 'queued'" :preparing="awaitingFileResults && !selectedReview?.fileCount" :error="selectedReview?.error"
+                :repository="repository" :outdated-head="overviewResult?.outdatedHead" :head-commit="details.headCommit"
+                :busy="!!selectedReview?.phase" :report="overviewResult?.report" :error="overviewResult?.error"
+                cancel-label="Cancel PR review" :progress-label="reviewActivity"
                 @chat="openChat" @summarise="pullReviews?.review(selected.number)" @cancel="cancelReview(selected.number)"
               >
-                <hr v-if="selectedReview?.report" class="border-border">
-                <PullReviewSummary :counts="reviewCounts" :truncated="details.files.truncated" />
+                <template v-if="overviewResult?.report" #default>
+                  <hr class="border-border">
+                  <PullReviewSummary :counts="reviewCounts" :truncated="details.files.truncated" />
+                </template>
               </ReportCard>
-              <div class="flex flex-wrap items-center gap-2">
-                <h3>Description</h3>
-                <span v-if="details.description.trim()" aria-live="polite">
+              <div class="flex flex-wrap items-center gap-2 pb-2">
+                <h3 class="mb-0!">Description</h3>
+                <span v-if="details.description.trim()" class="flex items-center" aria-live="polite">
                   <ReviewProgress v-if="descriptionStatus === 'Checking'" label="Checking the PR title and description…" />
                   <small v-else-if="descriptionStatus === 'Timed out' || descriptionStatus === 'Unavailable'" class="muted">
                     {{ descriptionStatus === "Timed out" ? "The title and description check timed out." : "The title and description check failed." }} Choose Review again to retry.
@@ -414,11 +413,7 @@ function goToPage(index: number) {
                   <small v-else-if="descriptionStatus === 'Not checked'" class="muted">
                     {{ missingDescriptionReason(selectedReview, details.descriptionKey) }}
                   </small>
-                  <Badge v-else-if="descriptionStatus" as="span" variant="secondary" class="risk-label"
-                    :data-level="descriptionBadges[descriptionStatus].level"
-                    :title="descriptionBadges[descriptionStatus].meaning">
-                    <span class="sr-only">Title and description: </span>{{ descriptionStatus === "Good description" ? "Good" : descriptionStatus }}
-                  </Badge>
+                  <DescriptionStatusPill v-else-if="descriptionStatus" :status="descriptionStatus" />
                 </span>
               </div>
               <MarkdownText v-if="details.description.trim()" :text="details.description" />

@@ -3,7 +3,7 @@ import { ChevronDown, MessageCircle, RefreshCw } from "@lucide/vue";
 import type { PanelCoverage, ReviewReport } from "@workspace/core/contracts";
 import { computed } from "vue";
 import { Button } from "@/components/ui/button";
-import { type ReviewCount, reviewActionLabel } from "../review/pull-reviews";
+import { reviewActionLabel } from "../review/pull-reviews";
 import CopyButton from "./CopyButton.vue";
 import MarkdownText from "./MarkdownText";
 import RepositoryLink from "./RepositoryLink.vue";
@@ -11,10 +11,11 @@ import ReviewProgress from "./ReviewProgress.vue";
 import RiskBreakdown from "./RiskBreakdown.vue";
 import RiskPill from "./RiskPill.vue";
 
-const props = defineProps<{ file?: boolean; commit?: boolean; historical?: boolean; report?: ReviewReport; repository?: string; outdatedHead?: string; headCommit?: string; readOnly?: boolean; canReview?: boolean; busy?: boolean; waiting?: boolean; preparing?: boolean; reviewingPr?: boolean; count?: ReviewCount; unit?: "Files" | "Commits"; error?: string; cancelLabel?: string }>();
+const props = defineProps<{ file?: boolean; commit?: boolean; historical?: boolean; report?: ReviewReport; repository?: string; outdatedHead?: string; headCommit?: string; readOnly?: boolean; canReview?: boolean; busy?: boolean; waiting?: boolean; error?: string; cancelLabel?: string; progressLabel?: string }>();
 defineEmits<{ summarise: []; cancel: []; chat: [id: string] }>();
 const expanded = defineModel<boolean>("expanded", { default: true });
 const chatHint = computed(() => {
+  if (props.busy && !props.report) return "You can ask a question when the review finishes.";
   if (!props.report) return "A review is needed before you can ask a question.";
   if (!props.report.chatId) return "No conversation is available for this review.";
   if (props.report.previous || props.outdatedHead || props.historical) return "Open this review’s saved conversation.";
@@ -35,7 +36,7 @@ const reviewFooter = computed(() => {
       if (reusedFiles) {
         const fresh = reviewed - reusedFiles;
         sentences.push(`Reused ${reusedFiles} unchanged file ${reusedFiles === 1 ? "review" : "reviews"}; reviewed ${fresh} ${fresh === 1 ? "file" : "files"} this time.`);
-      } else sentences.push(`Reviewed ${reviewed} of ${listed} eligible ${listed === 1 ? "file" : "files"}.`);
+      } else if (commit) sentences.push(`Reviewed ${reviewed} of ${listed} eligible ${listed === 1 ? "file" : "files"}.`);
       const source = commit ? "the commit message" : "the PR title and description";
       sentences.push(digest
         ? `This review used ${source} and selected file summaries and findings instead of full diffs. File reviews left out: ${digest.omittedFileDetails}.`
@@ -78,16 +79,23 @@ function panelNote(panel: PanelCoverage, subject: string) {
         </Button>
       </span>
       <template v-if="busy">
-        <ReviewProgress :compact="!count && !reviewingPr" :reviewing-pr="reviewingPr" :queued="waiting" :preparing="preparing" :count="count" :unit="unit" />
+        <ReviewProgress v-if="file || commit" compact :queued="waiting" />
         <Button size="xs" variant="outline" @click="$emit('cancel')">{{ cancelLabel ?? "Cancel review" }}</Button>
       </template>
       <Button v-else-if="!readOnly && (!file || canReview)" size="xs" variant="outline" :class="{ 'summary-action': !report }" @click="$emit('summarise')">
         <RefreshCw v-if="report || error" aria-hidden="true" />
         {{ reviewActionLabel(file ? "file" : commit ? "commit" : "PR", !!report, error) }}
       </Button>
-      <RiskPill v-if="report" class="ml-auto" :level="report.level" :qualifier="report.previous ? 'Previous review' : undefined" />
+      <div v-if="report" class="ml-auto flex min-w-0 items-center justify-end gap-1" :class="{ 'flex-[1_1_16rem]': !file && !commit }">
+        <ReviewProgress v-if="progressLabel" class="min-w-0 shrink! [&>span]:truncate [&>svg]:shrink-0"
+          :label="progressLabel" :title="progressLabel" />
+        <RiskPill class="shrink-0" :level="report.level" :qualifier="report.previous ? 'Previous review' : undefined" />
+      </div>
       <slot name="navigation" />
     </fieldset>
+    <p v-if="progressLabel && !report" class="flex justify-center pt-4">
+      <ReviewProgress class="max-w-full" :label="progressLabel" />
+    </p>
     <p v-if="repository && outdatedHead && headCommit" class="muted pt-[0.55rem] text-xs" role="status">
       Review out of date. Last reviewed <RepositoryLink :repository="repository" :reference="outdatedHead" :length="7" />; current head <RepositoryLink :repository="repository" :reference="headCommit" :length="7" />.
     </p>

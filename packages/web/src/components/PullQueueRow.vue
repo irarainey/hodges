@@ -6,6 +6,7 @@ import { computed } from "vue";
 import { Button } from "@/components/ui/button";
 import { type PullReviewState, reviewActionLabel } from "../review/pull-reviews";
 import type { queueAssessment } from "../review/queue-assessments";
+import DescriptionStatusPill from "./DescriptionStatusPill.vue";
 import RepositoryLink from "./RepositoryLink.vue";
 import RiskPill from "./RiskPill.vue";
 
@@ -69,8 +70,9 @@ const branchLabel = computed(() => {
       <span v-if="activity" role="status" class="inline-flex items-center gap-1">
         <LoaderCircle aria-hidden="true" class="size-3 motion-safe:animate-spin" />{{ activity }}
       </span>
-      <span v-if="assessment.level && assessment.description !== 'Checking'">
-        Description: <strong :class="{ 'text-amber-800 dark:text-amber-300': assessment.description === 'Misleading', 'text-destructive': assessment.description === 'Incorrect' }">{{ assessment.description === "Good description" ? "Good" : assessment.description ?? "Not checked" }}</strong>
+      <span v-if="assessment.level && assessment.description !== 'Checking'" class="inline-flex items-center gap-1">
+        <span aria-hidden="true">Description:</span>
+        <DescriptionStatusPill :status="assessment.description ?? 'Not checked'" />
       </span>
       <span v-if="assessment.level" class="ml-auto inline-flex items-center gap-1">
         {{ assessment.previous ? "Previous risk" : "Overview risk" }}

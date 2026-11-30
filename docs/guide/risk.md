@@ -16,7 +16,9 @@ Use the rating to decide what to read next, not whether to merge. A large rename
 
 ## Find the reason behind a rating
 
-In a PR's **Overview**, look just above **Risk by area**. **Files at each risk level** shows every rating, even when its count is zero. **What the diff notes flag** counts notes, not files. For example, **Risky 1** and **Data loss 2** can mean one risky file has two notes about data loss. Issue colours distinguish categories, not severity. Only current file reviews for this PR count: files still waiting for review aren't counted as **OK** or **Not rated**.
+In a completed PR **Overview**, look below the explanation. The pill beside **File risk count** tells you how many eligible files were reviewed. The rating pills below it show how many files have each rating, including zero. Only current file reviews for this PR count: an unreviewed file isn't **OK** or **Not rated**.
+
+The pill beside **Diff notes issues** gives the total number of notes; the labels below it group them by issue type. For example, **Risky 1** and **Data loss 2** can mean one risky file has two notes about data loss. Issue colours distinguish categories, not severity. Expand **Risk by area** for the reasoning behind the PR's overall rating.
 
 In **Files**, the highest-rated files come first within **Code**, **Configuration** and **Documentation**. Expand one and choose **Risk by area**. A setting raises different questions from a recovery guide: does the program actually use the new setting? Could a reader following the guide delete their only backup? The scorecard explains the reasoning for that kind of change. Images (including SVGs), PDFs and data files such as CSVs appear separately. Hodges doesn't review their contents or give an assets-only PR a rating.
 
