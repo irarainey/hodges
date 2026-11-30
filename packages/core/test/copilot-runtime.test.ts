@@ -393,7 +393,7 @@ it("keeps follow-ups tool-free and returns only a scope reminder for an unrelate
     guidance,
   );
   expect(onText).not.toHaveBeenCalled();
-  expect(answer).toMatch(/only help explain this PR/);
+  expect(answer).toContain("software engineering questions");
   expect(deadline).toHaveBeenCalledWith(120_000);
   expect(clients[0].sessions[0].sendAndWait).toHaveBeenCalledWith(
     expect.any(String),
@@ -438,8 +438,10 @@ it("keeps follow-ups tool-free and returns only a scope reminder for an unrelate
   ).rejects.toThrow("invalid chat response");
 });
 
-it("streams only the answer after a complete scope marker, even across SDK chunk boundaries", async () => {
+it("streams a tool comparison beyond the selected lines only after a complete scope marker", async () => {
   const onText = vi.fn();
+  const first = "With RabbitMQ, a consumer acknowledges delivery. ";
+  const last = "The selected lines don't show a consumer.";
   send.mockImplementationOnce(async (client) => {
     const delta = client.sessions[0].on.mock.calls.find(
       ([name]) => name === "assistant.message_delta",
@@ -449,28 +451,32 @@ it("streams only the answer after a complete scope marker, even across SDK chunk
       delta({ data: { deltaContent: text } });
       expect(onText).not.toHaveBeenCalled();
     }
-    for (const text of ["Only the ", "wording changes. ", "No callers change."])
+    for (const text of [first.slice(0, 5), first.slice(5), last])
       delta({ data: { deltaContent: text } });
-    expect(onText.mock.calls.flat()).toEqual(["Only the wording changes. "]);
-    return {
-      data: {
-        content: "IN_SCOPE\r\nOnly the wording changes. No callers change.",
-      },
-    };
+    expect(onText.mock.calls.flat()).toEqual([first]);
+    return { data: { content: `IN_SCOPE\r\n${first}${last}` } };
   });
   await expect(
     service.answerReview(
       credentials,
-      { evidence: {}, recentTurns: [], question: "Why?" },
+      {
+        evidence: { scope: "Selected lines", diff: "+retryAfter = 30" },
+        recentTurns: [
+          { question: "Why wait?", answer: "It spaces out retries." },
+        ],
+        question: "How would RabbitMQ handle this instead?",
+      },
       new AbortController().signal,
       undefined,
       onText,
     ),
-  ).resolves.toBe("Only the wording changes. No callers change.");
-  expect(onText.mock.calls.flat()).toEqual([
-    "Only the wording changes. ",
-    "No callers change.",
-  ]);
+  ).resolves.toBe(first + last);
+  expect(clients[0].sessions[0].config.systemMessage).toMatchObject({
+    content: expect.stringContaining(
+      "whether or not they relate to the selected PR",
+    ),
+  });
+  expect(onText.mock.calls.flat()).toEqual([first, last]);
 });
 
 it.each([
@@ -503,7 +509,7 @@ it.each([
         undefined,
         onText,
       ),
-    ).resolves.toMatch(/only help explain this PR/);
+    ).resolves.toContain("can't provide implementations or commands");
     expect(onText).not.toHaveBeenCalled();
   },
 );

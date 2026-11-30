@@ -234,8 +234,6 @@ export class CopilotService implements AnalysisEngine {
     let received = "";
     let emitted = 0;
     let blocked = false;
-    const scopeReminder =
-      "I can only help explain this PR, its changes, and the risks in this review.";
     return this.assessEvidence(
       credentials,
       signal,
@@ -282,11 +280,12 @@ export class CopilotService implements AnalysisEngine {
       },
       (content) => {
         if (/^OUT_OF_SCOPE(?:\r?\n|$)/.test(content.trim()))
-          return scopeReminder;
+          return "I can help with software engineering questions, whether they're about this change or a different topic.";
         const match = header.exec(content);
         const answer = match && content.slice(match[0].length);
         if (answer && answer.length <= 4000 && answer.trim()) {
-          if (blocked || !isReviewProse(answer)) return scopeReminder;
+          if (blocked || !isReviewProse(answer))
+            return "I can explain how an approach works and compare alternatives in prose, but I can't provide implementations or commands.";
           if (onText && answer.length > emitted) onText(answer.slice(emitted));
           return answer.trim();
         }

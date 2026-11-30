@@ -11,6 +11,7 @@
 
 ### Changed
 
+- **Ask Hodges** now welcomes general software engineering questions and comparisons with other tools, even when they aren't part of the selected change.
 - Open PR cards show the risk rating, **Comments**, **Draft** and **Merge conflicts** on one compact line beneath the branches.
 - **Ask Hodges** now allows two minutes per reply attempt. Chat and reviews retry temporary model failures up to three times per assessment; an unfinished chat reply is replaced, not saved twice.
 - **Ask Hodges** and **Review again** now use compact outlined buttons on PR, file and commit reviews. **Conversations** has a matching outline on the main tab bar.
