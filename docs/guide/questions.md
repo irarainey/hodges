@@ -6,6 +6,8 @@ If an explanation skips the step you're trying to understand, you don't have to 
 
 Choose **Ask Hodges** on a PR, file or commit review. For example: “I see how storage reports a timeout. Where does the editor use that result?” Hodges can use the review, its changes and the file context it received. It can't search the rest of the repository or run a test. Asking doesn't change the rating.
 
+Choose the review that has the evidence for your question. Ask the **PR** how the editor and storage changes fit together. Ask the **file** what a particular error handler does. Ask the **commit** what the latest fix does differently from its parent. If the reply assumes the draft survives, ask “Which changed line supports that?” rather than asking for another verdict.
+
 If you already know the spot, right-click a line in **Files**, or drag across several lines and right-click the selection. **Selecting text sends nothing.** Choosing **Explain these lines** sends the selection and nearby changes to the primary model, even if the file hasn't been reviewed. The reply cites **Before** or **After** line numbers so you can check it. If that conversation already has an explanation, Hodges opens it without another model call.
 
 ## Return to a conversation
@@ -13,6 +15,8 @@ If you already know the spot, right-click a line in **Files**, or drag across se
 Select the speech bubble beside the file. **Current conversations** match the review or lines you're reading. **Outdated conversations** can help you remember why you asked, but check the new diff before relying on an old answer.
 
 Reading a saved chat doesn't call the model. Sending a follow-up shares your question, recent messages and saved evidence with the model for that conversation. [How long chats stay available](saved-work.md) depends on where you use Hodges.
+
+For example, yesterday's answer may describe a line that cleared the draft. After a fix, use that conversation to remember the failure you were checking, then select the replacement lines to ask about today's behaviour. The old answer isn't evidence about the new code.
 
 ## Raise a point with the author
 

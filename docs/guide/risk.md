@@ -22,6 +22,8 @@ For a **Risky** or **Dangerous** file finding, switch to **Diff**. The note poin
 
 Before reporting a serious finding, Hodges checks the diff and up to three related excerpts for evidence against it. That's not a search of the whole repository. If the code doesn't support a serious finding, there needn't be a note.
 
+For example, a note on a removed timeout guard might say that a failed save now clears the only copy of a draft. Read the replacement path before accepting that conclusion. If the caller keeps a recoverable draft, the consequence is different. The review details say whether Hodges used related files or only this file. You can [ask about the guard or its caller](questions.md) without posting anything to the PR.
+
 ## Why the file, PR and commit can have different ratings
 
 A file review looks at one file. The PR overview asks how the changes work together. Another file may handle the failure, so the PR can rate lower than the highest-rated file, but not higher. The latest commit is assessed against its parent: changes in that commit can make one another more serious. If Hodges can't confirm the concern, it leaves the commit unrated and explains why.
