@@ -10,6 +10,17 @@ Hodges is not a PR review bot. It doesn't draft comments or post them on GitHub 
 
 > **Read-only. Hodges cannot change your repository.** It needs only read permissions to explain a PR. It cannot edit files, push commits, post comments, approve a PR or merge it.
 
+## Features
+
+- **Review GitHub and Azure DevOps PRs.** Connect repositories with read-only access. If you want to comment, open the relevant file on GitHub or Azure DevOps, with the selected lines highlighted where possible. You write and post the comment there.
+- **Choose your models.** Pick from the GitHub Copilot models available to you, or use your own OpenAI, Anthropic or Azure model. For a second opinion, turn on **Rubberduck**: up to three models review the same changes independently, then a lead model brings their assessments together.
+- **See what changed and where the risk lies.** Get an explanation and risk breakdown for each reviewable file, the whole PR and the latest commit. Code, configuration and documentation have different scorecards. Hodges flags gaps in coverage rather than treating an unreviewed change as safe.
+- **Inspect the diff yourself.** Read additions and deletions side by side or in a unified diff, even with automatic reviews turned off. Large diffs can be partial. For Risky or Dangerous findings, a note on the affected lines explains what could break and when.
+- **Check the PR's claims.** Hodges compares the title and description with the changes and flags wording that could give a reader the wrong impression. This is separate from the code's risk rating.
+- **Pick up where you left off after a push.** Hodges reuses file reviews when the evidence and settings still match, reviews new or changed files, and updates the PR overview. The latest commit has its own review so you can focus on what the push added.
+- **Ask about a specific change.** Chat with Hodges about a PR, file or commit, or select lines and choose **Explain these lines**. Reopen a saved conversation to ask a follow-up; older discussions are marked when they no longer match the diff.
+- **Set the length and focus.** Choose short, medium or long summaries. Add instructions for reviews and chat, such as “Explain this in French” or “Focus on what changes for callers of the old API.”
+
 ## Why the name?
 
 During the Second World War, Britain's Air Raid Precautions (ARP) wardens each looked after a patch of streets. On a blackout patrol, a warden who spotted light escaping around a curtain could point out the exact window and explain why it mattered. The name is an affectionate nod to Warden Hodges in _Dad's Army_; this project has no connection to the programme or its rights holders.
