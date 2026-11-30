@@ -382,6 +382,7 @@ it.each([true, false])(
     ).toBe(true);
     expect(await (await details(api, cookie, azure)).json()).toEqual({
       snapshot: expect.any(String),
+      version: expect.any(String),
       hasComments: supportsIterations,
       headCommit: after,
       revision: JSON.stringify([after, supportsIterations ? before : "base"]),
@@ -560,12 +561,15 @@ it.each([github, azure])(
       draft = true,
       fork = false,
       closed = false;
+    let description = "";
     const provider = vi
       .spyOn(globalThis, "fetch")
       .mockImplementation(async (address) => {
         const endpoint = new URL(String(address));
         const path = endpoint.pathname;
         if (path.endsWith("/Changes")) return Response.json({ id });
+        if (path.endsWith("/pullrequests/7/commits"))
+          return Response.json({ value: [] });
         if (path.includes("/compare/")) {
           expect(path).toBe(
             `/repos/acme/reviews/compare/${encodeURIComponent(target)}...${head}`,
@@ -575,6 +579,8 @@ it.each([github, azure])(
         }
         if (path.endsWith("/diffs/commits")) {
           expect(path).toContain(`/${id}/diffs/commits`);
+          if (endpoint.searchParams.get("diffCommonCommit") === "true")
+            return Response.json({ allChangesIncluded: true, changes: [] });
           expect(Object.fromEntries(endpoint.searchParams)).toMatchObject({
             baseVersionType: "branch",
             baseVersion: target,
@@ -600,6 +606,11 @@ it.each([github, azure])(
             : {
                 pullRequestId: 7,
                 title: "Fixture",
+                description: path.endsWith("/7")
+                  ? description
+                  : description.slice(0, 400),
+                supportsIterations: false,
+                lastMergeTargetCommit: { commitId: "c".repeat(40) },
                 sourceRefName: "refs/heads/topic",
                 targetRefName: `refs/heads/${target}`,
                 ...(fork && { forkSource: { name: "refs/heads/topic" } }),
@@ -650,6 +661,21 @@ it.each([github, azure])(
     provider.mockClear();
     expect(await (await check()).json()).toEqual(listed);
     expect(provider).toHaveBeenCalledTimes(url === github ? 3 : 4);
+    if (url === azure) {
+      description = `${"x".repeat(400)} private first ending`;
+      const original = await (await check()).json();
+      const opened = await (await details(api, cookie, url)).json();
+      expect(opened).toMatchObject({
+        version: original.version,
+        descriptionVersion: original.descriptionVersion,
+      });
+      description = `${"x".repeat(400)} private second ending`;
+      const edited = await (await check()).json();
+      expect(edited.version).toBe(original.version);
+      expect(edited.descriptionVersion).toEqual(expect.any(String));
+      expect(edited.descriptionVersion).not.toBe(original.descriptionVersion);
+      expect(JSON.stringify(edited)).not.toContain("private second ending");
+    }
     draft = false;
     conflict = null;
     const pending = await (await check()).json();

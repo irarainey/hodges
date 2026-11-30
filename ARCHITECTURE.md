@@ -36,7 +36,9 @@ File, PR and commit reports share a two-paragraph explanation and severity scale
 
 Queue pages and branch comparisons use authenticated conditional requests when the provider supplies an ETag. Opening a PR still checks the provider’s current metadata and revision before using saved commit/file lists or diff previews. GitHub commit reports require a separate Contents permission check; Azure previews recheck access to the affected items. A provider denial never falls back to a saved response.
 
-Automatic refresh uses the same repository reads and change detection as manual refresh. Only the selected repository's workspace schedules polls. A tick skips a busy list; switching repositories or disabling polling lets an outstanding page read finish but discards its result and stops pagination.
+Automatic refresh uses the same repository reads and change detection as manual refresh. Only the selected repository's workspace schedules polls. A tick skips a busy list; switching repositories or disabling polling lets an outstanding page read finish but discards its result and stops pagination. A missing row does not prove the selected PR closed: it may have moved between pages, so the workspace checks its status before closing the pane. If the queue catches up to the revision already under review, that review continues. When the selected Azure PR has a long description, refresh checks it individually because list responses can truncate the text.
+
+On both hosts, removing a repository cancels any pending connection check for that address before removing its grant. A newer connection attempt supersedes an older one, but does not replace a working grant until validation succeeds.
 
 On a details cache miss, the host reads commit and file lists in parallel. On GitHub it also overlaps up to three pages of each list when the provider advertises a last page. The [one-use handoff](packages/core/src/snapshot-patches.ts) keeps the patches that fit its budget. Review can start with those; workers share a page fetch for the rest and verify each patch against the evidence seen on open. Restored display data cannot issue a snapshot ticket.
 

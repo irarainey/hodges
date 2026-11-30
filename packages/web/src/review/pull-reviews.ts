@@ -190,6 +190,7 @@ export function createPullReviews(
                   event = { ...event, file: displayFile(event.file) };
                 if (event.kind === "files-listed") {
                   update(number, {
+                    revision: event.revision,
                     fileCount: { checked: 0, total: event.total },
                   });
                 } else if (event.kind === "synthesis") {

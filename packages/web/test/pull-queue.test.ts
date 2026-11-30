@@ -19,13 +19,20 @@ const pr = (number: number, headCommit = "a"): PullSummary => ({
   target: "main",
   headCommit,
 });
-function setup() {
+function setup(selected?: () => PullSummary | undefined) {
   const api = {
     listPullRequests: vi.fn<ApiClient["listPullRequests"]>(),
     getOpenPull: vi.fn<ApiClient["getOpenPull"]>(),
   };
   const changed = vi.fn();
-  const queue = createPullQueue(api, "repo", "model", "medium", changed);
+  const queue = createPullQueue(
+    api,
+    "repo",
+    "model",
+    "medium",
+    changed,
+    selected,
+  );
   return { api, queue, changed };
 }
 
@@ -243,6 +250,32 @@ it("compares all pages by PR number and source commit, not page position", async
   ]);
   expect(queue.notice.value?.text).toBe("1 new, 1 updated, 1 closed.");
   expect(api.getOpenPull).not.toHaveBeenCalled();
+});
+
+it("confirms a selected PR missing between pages and keeps the pane on a failed confirmation", async () => {
+  const open = pr(2);
+  const { queue, api, changed } = setup(() => open);
+  onTestFinished(queue.dispose);
+  api.listPullRequests.mockResolvedValueOnce({
+    items: [pr(3), open, pr(1)],
+    more: false,
+  });
+  await queue.refresh();
+  api.listPullRequests.mockImplementation(async (_, page) =>
+    page === 1
+      ? { items: [pr(3)], more: true }
+      : { items: [pr(1)], more: false },
+  );
+  api.getOpenPull
+    .mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValueOnce(open);
+  await queue.refresh();
+  expect(queue.error.value?.message).toBe("Offline");
+  expect(queue.items.value).toContainEqual(open);
+  await queue.refresh();
+  expect(queue.items.value).toContainEqual(open);
+  expect(queue.notice.value?.text).toBe("0 new, 0 updated, 0 closed.");
+  expect(changed).not.toHaveBeenCalled();
 });
 
 it("refreshes comment indicators on every row without reopening PRs or restarting reviews", async () => {

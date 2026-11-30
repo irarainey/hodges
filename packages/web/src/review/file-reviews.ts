@@ -13,6 +13,7 @@ import {
   excludedFileCategory,
   type FileReviewProfile,
   fileReviewProfile,
+  highestReviewLevel,
   riskLevelsAscending,
 } from "@workspace/core/risk";
 import { computed, type MaybeRefOrGetter, shallowReactive, toValue } from "vue";
@@ -52,7 +53,12 @@ export function summariseFileReviews(
       notes++;
     }
   }
-  return { eligible, reviewed, risk, notes, byKind };
+  const highest = highestReviewLevel(
+    [...riskLevelsAscending, "unrated" as const].filter(
+      (level) => risk[level] > 0,
+    ),
+  );
+  return { eligible, reviewed, risk, highest, notes, byKind };
 }
 
 export function nearbyPreviews(rows: readonly ReviewRow[], selected?: string) {

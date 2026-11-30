@@ -37,6 +37,9 @@ export function checkPullFeedback<T>(value: T): T {
   if (
     value !== null &&
     (!record(value) ||
+      (value.version !== undefined && typeof value.version !== "string") ||
+      (value.descriptionVersion !== undefined &&
+        typeof value.descriptionVersion !== "string") ||
       (value.approvedByMe !== undefined &&
         typeof value.approvedByMe !== "boolean") ||
       (value.hasComments != null && typeof value.hasComments !== "boolean"))

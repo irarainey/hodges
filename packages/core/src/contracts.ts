@@ -25,6 +25,7 @@ import type {
   PullFeedback,
   PullPage,
   PullSummary,
+  PullVersions,
   RepositoryInput,
 } from "./repositories";
 
@@ -284,7 +285,10 @@ export interface CommitAuditEntry {
   reviewedAt?: number;
 }
 
-export interface ReviewedPullDetails extends PullDetails, PullFeedback {
+export interface ReviewedPullDetails
+  extends PullDetails,
+    PullFeedback,
+    PullVersions {
   snapshot?: string;
   descriptionKey?: string;
   cached?: {

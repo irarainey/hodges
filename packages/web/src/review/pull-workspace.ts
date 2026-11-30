@@ -380,6 +380,29 @@ export function usePullWorkspace(repository: string) {
         model,
         preferences.reviewLength,
         (number, current, change) => {
+          const data =
+            selected.value?.number === number ? details.value : undefined;
+          const running = reviews.states.get(number);
+          if (
+            current &&
+            data &&
+            change === "New commits" &&
+            current.headCommit === data.headCommit &&
+            (!running?.phase || running.revision === data.revision)
+          ) {
+            // Opening details can already have picked up the push. Don't cancel
+            // work on that revision just because the queue has now caught up.
+            if (
+              current.version === data.version &&
+              current.title === data.title &&
+              (!current.descriptionVersion ||
+                current.descriptionVersion === data.descriptionVersion)
+            ) {
+              selected.value = current;
+              return;
+            }
+            change = "Updated";
+          }
           reviews.cancel(number);
           reviews.states.delete(number);
           commitsByPull.get(number)?.reset();
@@ -392,7 +415,13 @@ export function usePullWorkspace(repository: string) {
             preferences.autoReviewNewHead;
           void load(current, reviewNewHead ? "new-head" : "refresh");
         },
-        () => selected.value,
+        () =>
+          selected.value && {
+            ...selected.value,
+            descriptionVersion:
+              details.value?.descriptionVersion ??
+              selected.value.descriptionVersion,
+          },
       );
       pullQueue.value = list;
       onCleanup(() => {

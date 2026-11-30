@@ -5,6 +5,7 @@ import {
   pullFeedbackReader,
 } from "./pull-feedback";
 import {
+  azureDescriptionVersion,
   isEntityTag,
   type PullPage,
   type PullSummary,
@@ -185,7 +186,13 @@ export async function readQueueItem(
       described.countedComments,
     ),
   ]);
-  return { ...item, ...feedback };
+  return {
+    ...item,
+    ...feedback,
+    ...(!reader.github && {
+      descriptionVersion: await azureDescriptionVersion(row.description),
+    }),
+  };
 }
 
 function rated(row: QueueRow, rating?: QueueRating) {

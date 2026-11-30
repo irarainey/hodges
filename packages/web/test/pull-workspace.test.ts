@@ -507,6 +507,74 @@ it("replaces an in-flight review once when Refresh PR detects a different head",
   });
 });
 
+it.each(["pane", "queue"])(
+  "keeps the active %s review and file pane when the queue catches up to the displayed revision",
+  async (origin) => {
+    const { controller, api, getDetails, summarise, prefs } = launch();
+    prefs.autoReviewCommits = false;
+    const pushed = { ...pr, headCommit: "b", version: "pushed" };
+    getDetails.mockResolvedValue({
+      ...data("b"),
+      headCommit: "b",
+      version: "pushed",
+    });
+    const pending = deferred<PullReviewResult>();
+    summarise.mockReturnValue(pending.promise);
+    if (origin === "queue") {
+      void controller.pullReviews.value?.review(pr.number);
+      await vi.waitFor(() => expect(summarise).toHaveBeenCalledOnce());
+      summarise.mock.calls[0][7]?.({
+        kind: "files-listed",
+        revision: "b",
+        total: 1,
+      });
+    }
+    await controller.open(pr);
+    controller.selectedFile.value = "a.ts";
+    vi.mocked(api.getOpenPull).mockResolvedValue(pushed);
+    await controller.pullQueue.value?.refresh(pr.number);
+    expect(controller.selected.value?.headCommit).toBe("b");
+    expect(controller.selectedFile.value).toBe("a.ts");
+    expect(getDetails).toHaveBeenCalledOnce();
+    expect(summarise).toHaveBeenCalledOnce();
+    expect(summarise.mock.calls[0][2].aborted).toBe(false);
+    pending.resolve({ ...report, revision: "b" });
+  },
+);
+
+it.each(["single PR", "poll"])(
+  "reloads an Azure description-only edit on %s refresh without starting or repeatedly invalidating a review",
+  async (mode) => {
+    const { controller, api, getDetails, summarise, prefs } = launch();
+    prefs.autoSummarise = false;
+    const prefix = "x".repeat(400);
+    getDetails
+      .mockResolvedValueOnce({
+        ...data("a"),
+        description: `${prefix}old`,
+        descriptionVersion: "old",
+      })
+      .mockResolvedValue({
+        ...data("a"),
+        description: `${prefix}new`,
+        descriptionVersion: "new",
+      });
+    await controller.open(pr);
+    vi.mocked(api.getOpenPull).mockResolvedValue({
+      ...pr,
+      descriptionVersion: "new",
+    });
+    await controller.pullQueue.value?.refresh(
+      mode === "single PR" ? pr.number : undefined,
+    );
+    expect(controller.details.value?.description).toBe(`${prefix}new`);
+    await controller.pullQueue.value?.refresh();
+    await controller.pullQueue.value?.refresh(pr.number);
+    expect(getDetails).toHaveBeenCalledTimes(2);
+    expect(summarise).not.toHaveBeenCalled();
+  },
+);
+
 it("does not let late open details replace or review the superseded revision", async () => {
   const { controller, getDetails, summarise } = launch();
   const old = deferred<ReviewedPullDetails>();
@@ -530,8 +598,8 @@ it.each(["single PR", "poll"])(
     summarise.mockReturnValueOnce(pending.promise);
     await controller.open(pr);
     controller.selectedFile.value = "a.ts";
+    vi.mocked(api.getOpenPull).mockResolvedValueOnce(null);
     if (mode === "single PR") {
-      vi.mocked(api.getOpenPull).mockResolvedValueOnce(null);
       await controller.pullQueue.value?.refresh(pr.number);
     } else {
       vi.mocked(api.listPullRequests).mockResolvedValueOnce({
@@ -594,6 +662,7 @@ it("closes an open pane missing from the first complete list after changing revi
   const { controller, api, prefs } = launch();
   prefs.autoSummarise = false;
   await controller.open(pr);
+  vi.mocked(api.getOpenPull).mockResolvedValueOnce(null);
   vi.mocked(api.listPullRequests).mockResolvedValueOnce({
     items: [],
     more: false,

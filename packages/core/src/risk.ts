@@ -101,7 +101,7 @@ export type RiskLevel = (typeof levels)[RiskScore];
 export const riskLevelsAscending: readonly RiskLevel[] = Object.values(levels);
 export function highestReviewLevel(
   levels: readonly (ReviewReport["level"] | undefined)[],
-) {
+): ReviewReport["level"] | undefined {
   return (
     [...riskLevelsAscending]
       .reverse()

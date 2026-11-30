@@ -193,6 +193,44 @@ it("restores desktop reviews across restarts and identifies previous results aft
   );
 });
 
+it("does not restore a removed repository when an earlier connection check finishes", async () => {
+  const url = "https://github.com/example/repo";
+  const handlers = new Map<string, Parameters<RegisterRepositoryHandler>[2]>();
+  const saveRepository = vi.fn();
+  const removeRepository = vi.fn();
+  registerRepositoryHandlers(
+    (channel, _, handle) => handlers.set(channel, handle),
+    {
+      read: async () => ({ mode: "github", token: "fixture" }),
+      profile: vi.fn(),
+      saveRepository,
+      removeRepository,
+    },
+    {
+      listReviewModels: vi.fn(),
+      summarisePull: vi.fn(),
+      summariseFile: vi.fn(),
+    },
+    { activeReviews: new Map() },
+  );
+  const connect = handlers.get(channels.connectRepository);
+  const remove = handlers.get(channels.removeRepository);
+  expect.assert(connect && remove);
+  let release!: (response: Response) => void;
+  const response = new Promise<Response>((resolve) => {
+    release = resolve;
+  });
+  const provider = vi.spyOn(globalThis, "fetch").mockReturnValue(response);
+  onTestFinished(() => provider.mockRestore());
+  const pending = connect({ url, auth: "github" }, vi.fn());
+  await vi.waitFor(() => expect(provider).toHaveBeenCalledOnce());
+  await remove(url, vi.fn());
+  release(Response.json([]));
+  await expect(pending).rejects.toThrow(/connection has changed/);
+  expect(removeRepository).toHaveBeenCalledWith(url);
+  expect(saveRepository).not.toHaveBeenCalled();
+});
+
 it("waits for a host model slot before the desktop handler lists GitHub models", async () => {
   const credentials = { mode: "github", token: "test-only" } as const;
   const models = [{ id: "example", name: "Example" }];

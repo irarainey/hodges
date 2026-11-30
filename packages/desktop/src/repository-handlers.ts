@@ -7,6 +7,7 @@ import {
 } from "@workspace/core/contracts";
 import { readFileChange } from "@workspace/core/file-change";
 import {
+  PendingRepositoryConnections,
   PreparedPulls,
   RepositoryLifetimes,
   readOpenPull,
@@ -79,6 +80,7 @@ export function registerRepositoryHandlers(
   const slots = new SessionReviewSlots();
   const prepared = new PreparedPulls(store);
   const sources = new RepositoryLifetimes();
+  const connecting = new PendingRepositoryConnections();
   let chats: ReviewChats | undefined;
   let transientChats: SqliteStore | undefined;
   function reviewChats() {
@@ -159,14 +161,20 @@ export function registerRepositoryHandlers(
     channels.connectRepository,
     "Unable to save repository access",
     async (input) => {
-      const signal = sourceLifetime.signal;
       const grant = validateGrant(input);
-      const credentials = await vault.read();
-      if (!credentials) throw new RepositoryError("Sign in first.");
-      await readPullPage(grant, credentials, 1, { signal, compare: false });
-      signal.throwIfAborted();
-      await vault.saveRepository(grant);
-      forgetRepository(grant.url);
+      await connecting.connect(
+        grant.url,
+        sourceLifetime.signal,
+        async (signal) => {
+          const credentials = await vault.read();
+          if (!credentials) throw new RepositoryError("Sign in first.");
+          await readPullPage(grant, credentials, 1, { signal, compare: false });
+        },
+        async () => {
+          await vault.saveRepository(grant);
+          forgetRepository(grant.url);
+        },
+      );
       return grant.url;
     },
   );
@@ -175,6 +183,7 @@ export function registerRepositoryHandlers(
     "Unable to remove saved repository access",
     async (input) => {
       const { url } = parseRepository(input);
+      connecting.cancel(url);
       await vault.removeRepository(url);
       forgetRepository(url);
     },

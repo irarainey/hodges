@@ -78,6 +78,10 @@ it("counts files and diff notes separately using only current reviews for the se
     notes: 2,
   });
   expect([...summary.byKind]).toEqual([["incorrect", 2]]);
+  cached.delete("a.ts");
+  expect(summariseFileReviews(files, cached).highest).toBe("low");
+  cached.delete("b.ts");
+  expect(summariseFileReviews(files, cached).highest).toBeUndefined();
   expect(summariseFileReviews(files)).toMatchObject({
     eligible: 4,
     reviewed: 0,

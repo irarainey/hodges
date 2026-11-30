@@ -127,7 +127,11 @@ export function isQueueDescriptionStatus(
     value === "Not checked"
   );
 }
-export interface PullSummary extends PullFeedback {
+export interface PullVersions {
+  version?: string;
+  descriptionVersion?: string;
+}
+export interface PullSummary extends PullFeedback, PullVersions {
   number: number;
   title: string;
   author: string;
@@ -139,7 +143,6 @@ export interface PullSummary extends PullFeedback {
     | { ahead: number; behind: number; unavailable?: never }
     | { ahead?: number; behind?: number; unavailable: string };
   headCommit?: string;
-  version?: string;
   reviewLevel?: PullReport["level"];
   reviewQualifier?: string;
   descriptionStatus?: QueueDescriptionStatus;
@@ -444,6 +447,8 @@ function field(obj: unknown, key: string): unknown {
   return obj && typeof obj === "object" ? Reflect.get(obj, key) : undefined;
 }
 
+const azureListDescriptionLimit = 400;
+
 // Use metadata available on both list and detail responses. Azure truncates
 // descriptions in the list; opening the PR still checks the full review evidence.
 export function queueStamp(row: unknown, github: boolean): string | undefined {
@@ -457,8 +462,33 @@ export function queueStamp(row: unknown, github: boolean): string | undefined {
     commit(github ? "base" : "lastMergeTargetCommit"),
     github ? field(field(row, "base"), "ref") : field(row, "targetRefName"),
     field(row, "title"),
-    typeof body === "string" ? (github ? body : body.slice(0, 400)) : "",
+    typeof body === "string"
+      ? github
+        ? body
+        : body.slice(0, azureListDescriptionLimit)
+      : "",
   ]);
+}
+
+// The stamp contains PR text. Only return an opaque comparison key to the queue.
+export async function queueVersion(stamp: string | undefined) {
+  if (stamp === undefined) return;
+  return btoa(
+    String.fromCharCode(
+      ...new Uint8Array(
+        await crypto.subtle.digest("SHA-256", new TextEncoder().encode(stamp)),
+      ),
+    ),
+  );
+}
+
+// Only a detail read can certify an Azure description at or beyond the list limit.
+export function azureDescriptionVersion(description: unknown) {
+  if (
+    typeof description === "string" &&
+    description.length >= azureListDescriptionLimit
+  )
+    return queueVersion(description);
 }
 
 export type QueueRating = (
@@ -547,19 +577,6 @@ export async function queueItem(
   const stamp = queueStamp(row, github);
   const report = rating?.(number, stamp);
   const hasConflicts = mergeConflicts(row, github);
-  // The stamp contains PR text. Send a compact comparison key, not the description.
-  const version =
-    stamp &&
-    btoa(
-      String.fromCharCode(
-        ...new Uint8Array(
-          await crypto.subtle.digest(
-            "SHA-256",
-            new TextEncoder().encode(stamp),
-          ),
-        ),
-      ),
-    );
   return {
     number,
     title,
@@ -569,7 +586,7 @@ export async function queueItem(
     ...(field(row, github ? "draft" : "isDraft") === true && { draft: true }),
     ...(hasConflicts !== undefined && { hasConflicts }),
     ...(typeof head === "string" && head && { headCommit: head }),
-    ...(version && { version }),
+    ...(stamp && { version: await queueVersion(stamp) }),
     ...queueReview(report),
   };
 }

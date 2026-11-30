@@ -41,8 +41,10 @@ import {
   synthesisePull,
 } from "./pull-synthesis";
 import {
+  azureDescriptionVersion,
   parseRepository,
   queueStamp,
+  queueVersion,
   RepositoryError,
   type RepositoryGrant,
   repositoryReader,
@@ -142,8 +144,13 @@ export async function openReviewedPull(
   );
   const cached = restored.cached;
   restored.descriptionKey = descriptionKey(details);
-  if (!cached) return { ...restored, ...feedback, snapshot };
   const repo = parseRepository(grant.url);
+  restored.version = await queueVersion(details.queueStamp);
+  if (repo.provider === "azure")
+    restored.descriptionVersion = await azureDescriptionVersion(
+      details.description,
+    );
+  if (!cached) return { ...restored, ...feedback, snapshot };
   const ids = new Set(
     [...(cached.commits ?? []), ...(cached.commitHistory ?? [])].map(
       ({ id }) => id,

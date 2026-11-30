@@ -25,7 +25,7 @@ import {
   pullPageSize,
   pullRequestUrl,
 } from "@workspace/core/repositories";
-import { highestReviewLevel, type RiskLevel } from "@workspace/core/risk";
+import type { RiskLevel } from "@workspace/core/risk";
 import type { SplitterPanel } from "reka-ui";
 import { computed, nextTick, provide, ref, useTemplateRef, watch } from "vue";
 import { RouterLink } from "vue-router";
@@ -75,9 +75,6 @@ const descriptionBadges = {
 } satisfies Record<DescriptionVerdict, { level: RiskLevel; meaning: string }>;
 const fileActivity = computed(() => fileReviews.value?.activity.value);
 const awaitingFileResults = computed(() => selectedReview.value?.phase === "files");
-const fileRisk = computed(() => highestReviewLevel(
-  details.value?.files.items.map(({ path }) => fileReviews.value?.completed.get(path)?.report.level) ?? [],
-));
 const commitRisk = computed(() => commitReviews.value?.current.report?.level);
 const page = ref(1);
 const items = computed(() => pullQueue.value?.items.value ?? []);
@@ -379,7 +376,7 @@ function goToPage(index: number) {
                     <template v-if="selectedReview?.fileCount">{{ selectedReview.fileCount.checked }}/{{ selectedReview.fileCount.total }}</template>
                     <template v-else>{{ details.files.items.length }}{{ details.files.truncated ? "+" : "" }}</template>
                   </Badge>
-                  <RiskPill v-if="fileRisk" class="tab-risk" :level="fileRisk" title="Highest risk among reviewed files" />
+                  <RiskPill v-if="reviewCounts.highest" class="tab-risk" :level="reviewCounts.highest" title="Highest risk among current file reviews" />
                 </TabsTrigger>
                 <TabsTrigger value="commits">
                   <ReviewProgress v-if="commitReviews?.count" compact unit="Commits" :count="commitReviews.count" /><GitCommitHorizontal v-else /> Commits

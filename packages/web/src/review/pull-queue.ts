@@ -2,6 +2,7 @@ import type { ApiClient, ReviewLength } from "@workspace/core/contracts";
 import {
   type PullFeedback,
   type PullSummary,
+  type PullVersions,
   RepositoryAccessError,
   validatePage,
 } from "@workspace/core/repositories";
@@ -66,12 +67,19 @@ export function createPullQueue(
   selected?: () => PullSummary | undefined,
 ) {
   const items = shallowRef<PullSummary[]>([]);
-  function applyFeedback(original: PullSummary, feedback: PullFeedback) {
+  function applyFeedback(
+    original: PullSummary,
+    feedback: PullFeedback & PullVersions,
+  ) {
     if (!items.value.includes(original)) return;
     items.value = items.value.map((pr) =>
       pr === original
         ? {
             ...pr,
+            ...(feedback.version === pr.version &&
+              feedback.descriptionVersion && {
+                descriptionVersion: feedback.descriptionVersion,
+              }),
             approvedByMe: feedback.approvedByMe,
             hasComments: feedback.hasComments,
           }
@@ -115,7 +123,6 @@ export function createPullQueue(
     error.value = undefined;
     try {
       const before = new Map(items.value.map((pr) => [pr.number, pr]));
-      const open = selected?.();
       const next =
         number === undefined ? new Map<number, PullSummary>() : new Map(before);
       if (number === undefined) {
@@ -142,7 +149,25 @@ export function createPullQueue(
         if (current) next.set(number, current);
         else next.delete(number);
       }
-      if (disposed) return;
+      if (disposed || poll?.aborted) return;
+      let open = selected?.();
+      if (number === undefined) {
+        // Pages can skip a moving PR and can truncate its Azure description.
+        const checked = new Set<number>();
+        while (
+          open &&
+          (!next.has(open.number) || open.descriptionVersion) &&
+          !checked.has(open.number)
+        ) {
+          const id = open.number;
+          checked.add(id);
+          const current = await api.getOpenPull(url, id, model, length);
+          if (disposed || poll?.aborted) return;
+          if (current) next.set(id, current);
+          else next.delete(id);
+          open = selected?.();
+        }
+      }
       // The pane can outlive the queue when review settings change.
       if (open && !before.has(open.number)) before.set(open.number, open);
       if (initialized || before.size || number !== undefined) {
@@ -168,7 +193,26 @@ export function createPullQueue(
               labels.set(id, "New PR");
             }
           } else {
-            const change = difference(old, pr);
+            const previousDescription =
+              (open?.number === id && open.descriptionVersion) ||
+              old.descriptionVersion;
+            const change =
+              difference(old, pr) ??
+              (pr.descriptionVersion &&
+              previousDescription &&
+              pr.descriptionVersion !== previousDescription
+                ? "Updated"
+                : undefined);
+            if (
+              number === undefined &&
+              !pr.descriptionVersion &&
+              old.descriptionVersion &&
+              old.version === pr.version
+            )
+              next.set(id, {
+                ...pr,
+                descriptionVersion: old.descriptionVersion,
+              });
             if (
               change ||
               old.draft !== pr.draft ||
