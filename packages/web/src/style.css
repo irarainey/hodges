@@ -817,13 +817,13 @@
   height: 0.8rem;
   flex: none;
 }
-.queue-target,
+.queue-branch-pair,
 .queue-count {
   display: inline-flex;
   align-items: center;
   gap: 0.15rem;
 }
-.queue-target {
+.queue-branch-pair {
   min-width: 0;
   gap: 0.25rem;
   padding: 0.05rem 0.35rem;

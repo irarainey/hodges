@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowDown, ArrowUp, GitMerge, GitPullRequest, LoaderCircle, Play, RefreshCw, X } from "@lucide/vue";
+import { ArrowDown, ArrowRight, ArrowUp, GitBranch, GitPullRequest, LoaderCircle, Play, RefreshCw, X } from "@lucide/vue";
 import type { PullSummary } from "@workspace/core/repositories";
 import { queueRiskQualifier } from "@workspace/core/risk";
 import { computed } from "vue";
@@ -19,9 +19,9 @@ const cancellable = computed(() => busy.value || !!props.remainingCommits);
 const reviewLabel = computed(() => reviewActionLabel("PR", !!level.value, props.state?.error));
 const cancelLabel = computed(() => `${props.remainingCommits && !props.state?.phase ? "Cancel commit review for" : "Cancel review of"} PR #${props.pr.number}`);
 const branchLabel = computed(() => {
-  const { target, comparison } = props.pr;
+  const { source, target, comparison } = props.pr;
   const conflicts = props.pr.hasConflicts === true ? " Merge conflicts reported." : props.pr.hasConflicts === undefined ? " Merge conflict status not confirmed." : "";
-  return `Merge target: ${target}. ${comparison?.ahead ?? "Unknown"} ahead, ${comparison?.behind ?? "unknown"} behind.${comparison?.unavailable ? ` ${comparison.unavailable}` : ""}${conflicts}`;
+  return `From branch ${source} to branch ${target}. ${comparison?.ahead ?? "Unknown"} ahead, ${comparison?.behind ?? "unknown"} behind.${comparison?.unavailable ? ` ${comparison.unavailable}` : ""}${conflicts}`;
 });
 </script>
 
@@ -34,7 +34,10 @@ const branchLabel = computed(() => {
         <small><RepositoryLink class="relative" :repository="repository" :reference="pr.number" /> · {{ pr.author }}</small>
         <small class="queue-branches">
           <span class="sr-only">{{ branchLabel }}</span>
-          <span class="queue-target" aria-hidden="true"><GitMerge /><code class="truncate">{{ pr.target }}</code></span>
+          <span class="queue-branch-pair" aria-hidden="true">
+            <GitBranch /><code class="truncate">{{ pr.source }}</code>
+            <ArrowRight /><code class="truncate">{{ pr.target }}</code>
+          </span>
           <span class="queue-count" aria-hidden="true"><ArrowUp />{{ pr.comparison?.ahead ?? "—" }}</span>
           <span class="queue-count" aria-hidden="true"><ArrowDown />{{ pr.comparison?.behind ?? "—" }}</span>
         </small>
