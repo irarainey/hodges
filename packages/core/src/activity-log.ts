@@ -11,6 +11,7 @@ export type Activity =
   | "openProviderPage"
   | "windowControl"
   | "copyDeviceCode"
+  | "copyText"
   | "cancelRequest"
   | "unknownRequest"
   | "startModelRuntime"

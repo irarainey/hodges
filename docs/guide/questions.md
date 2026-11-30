@@ -10,6 +10,10 @@ Choose the review that has the evidence for your question. Ask the **PR** how th
 
 If you already know the spot, right-click a line in **Files**, or drag across several lines and right-click the selection. **Selecting text sends nothing.** Choosing **Explain these lines** sends the selection and nearby changes to the primary model, even if the file hasn't been reviewed. The reply cites **Before** or **After** line numbers so you can check it. If that conversation already has an explanation, Hodges opens it without another model call.
 
+## Copy a message
+
+To keep a question or answer for your own notes, use the copy icon beside the speaker's name. It becomes clearer when you hover over the message or focus the button with the keyboard. It copies only that message, including any Markdown or code blocks. For a live reply, the icon appears when the answer finishes.
+
 ## Return to a conversation
 
 Select the speech bubble beside the file. **Current conversations** match the review or lines you're reading. **Outdated conversations** can help you remember why you asked, but check the new diff before relying on an old answer.

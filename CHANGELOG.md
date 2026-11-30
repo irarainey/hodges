@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0 (unreleased)
+
+- Copy individual questions and answers from a review chat, including code blocks, without selecting text.
+- Reorganised the [user guide](USERGUIDE.md) into chapters covering installation, model selection, repository access and the review workflow. It now explains review order, Rubberduck second opinions and how concurrency affects reviews.
+
 ## 1.0.0
 
 Initial release of Hodges, a read-only tool for reviewing GitHub and Azure DevOps pull requests.
