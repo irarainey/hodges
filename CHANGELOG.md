@@ -3,6 +3,7 @@
 ## 1.1.0 (unreleased)
 
 - Copy individual questions and answers from a review chat, including code blocks, without selecting text.
+- The PR queue now starts at a quarter of the workspace width, giving the review more room. Saved divider positions are unchanged.
 - Reorganised the [user guide](USERGUIDE.md) into chapters covering installation, model selection, repository access and the review workflow. It now explains review order, Rubberduck second opinions and how concurrency affects reviews.
 
 ## 1.0.0

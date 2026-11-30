@@ -6,7 +6,7 @@ import { computed, ref, toRef } from "vue";
 import { useUiZoom } from "./ui-zoom";
 import { useWorkspaceProfile } from "./workspace-profile";
 
-export const queueWidth = { min: 21, max: 43, initial: 28 } as const;
+export const queueWidth = { min: 21, max: 43, initial: 25 } as const;
 
 function validQueueWidth(value: unknown): value is number {
   return (
