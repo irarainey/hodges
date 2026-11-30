@@ -4,7 +4,9 @@ Yesterday you understood how the editor handles a failed save. Today the author 
 
 ## Find what's new
 
-While the workspace is open, Hodges checks the selected repository every ten minutes by default, even if the window is in the background. The status bar shows **Refreshing PRs…** while the check is running. New PRs appear, closed PRs drop off the list, and comments and approval statuses update. Refreshing doesn't start a model review.
+While the workspace is open, Hodges checks the selected repository every ten minutes by default, even if the window is in the background. The status bar shows **Refreshing PRs…** during the check. New PRs appear, closed PRs drop off the list, and comments and approvals update.
+
+If the PR you're reading has closed or merged, its detail pane closes. If its source branch has a new commit, Hodges updates the review without waiting for you to reopen it, provided **Automatically review PRs and files** and **Re-review when the PR head changes** are both on. Refreshing another PR, or finding only a title, comment or approval change, doesn't start a review.
 
 To check sooner, open a PR card's **…** menu and choose **Refresh PR**, or choose **Refresh all pull requests** beside the repository picker. Manual and automatic refresh keep your active filters. The manual actions still work if you turn off automatic refresh in [Preferences](preferences.md#refresh-the-list-of-open-prs).
 

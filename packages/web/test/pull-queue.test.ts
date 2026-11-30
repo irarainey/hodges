@@ -193,7 +193,7 @@ it("flags a GitHub description edit past character 3200 even when the head is un
   api.getOpenPull.mockResolvedValue(edited);
   await queue.refresh(2);
   expect(queue.badges.value.get(2)).toBe("Updated");
-  expect(changed).toHaveBeenCalledWith(2, edited);
+  expect(changed).toHaveBeenCalledWith(2, edited, "Updated");
   queue.dispose();
 });
 
@@ -237,7 +237,10 @@ it("compares all pages by PR number and source commit, not page position", async
     [1, "New commits"],
     [4, "New PR"],
   ]);
-  expect(changed.mock.calls).toEqual([[2], [1, pr(1, "pushed")]]);
+  expect(changed.mock.calls).toEqual([
+    [2],
+    [1, pr(1, "pushed"), "New commits"],
+  ]);
   expect(queue.notice.value?.text).toBe("1 new, 1 updated, 1 closed.");
   expect(api.getOpenPull).not.toHaveBeenCalled();
 });

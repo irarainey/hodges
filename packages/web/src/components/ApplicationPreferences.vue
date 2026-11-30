@@ -126,7 +126,7 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
             <input v-model="draftRefresh" type="checkbox" aria-describedby="pull-refresh-help">
             Automatically refresh open PRs
           </label>
-          <p id="pull-refresh-help" class="muted">Check only the selected repository while Hodges is open, including in the background. Refreshing doesn't start a model review.</p>
+          <p id="pull-refresh-help" class="muted">Check only the selected repository, even in the background. If the PR you're reading has closed, its pane closes. If it has new commits, your automatic review settings apply.</p>
           <label for="pull-refresh-minutes">Refresh interval</label>
           <select id="pull-refresh-minutes" v-model="draftMinutes" class="select-control" :disabled="!draftRefresh">
             <option v-for="minutes in pullRefreshIntervals" :key="minutes" :value="minutes">{{ minutes }} {{ minutes === 1 ? "minute" : "minutes" }}</option>
@@ -142,7 +142,7 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
             <input v-model="draftNewHead" type="checkbox" :disabled="!draftAuto" aria-describedby="new-head-preference-help">
             Re-review when the PR head changes
           </label>
-          <p id="new-head-preference-help" class="muted">When you open a PR with new commits, review changed files and update the overview. Unchanged files keep their reviews and chats. Turn this off to mark the saved review as out of date instead.</p>
+          <p id="new-head-preference-help" class="muted">Review changed files and update the overview when you open a PR after a push, or when a refresh finds a new commit on the PR you're reading. Turn this off to keep refreshing without starting a review.</p>
           <label class="choice">
             <input v-model="draftCommits" type="checkbox" aria-describedby="commit-preference-help">
             Review the head commit after a PR review

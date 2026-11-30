@@ -472,7 +472,7 @@ it("reloads stale file evidence without resubmitting it or automatically reviewi
   ]);
 });
 
-it("refreshes changed metadata without reviewing, but reviews on an explicit reopen with auto enabled", async () => {
+it("replaces an in-flight review once when Refresh PR detects a different head", async () => {
   const { controller, prefs, getDetails, summarise } = launch();
   prefs.autoSummarise = false;
   await controller.open(pr);
@@ -488,32 +488,139 @@ it("refreshes changed metadata without reviewing, but reviews on an explicit reo
   expect(summarise).toHaveBeenCalledOnce();
   expect(controller.selectedFile.value).toBe("a.ts");
   getDetails.mockResolvedValue(data("b"));
+  summarise.mockResolvedValueOnce({ ...report, revision: "b" });
   await controller.pullQueue.value?.refresh(pr.number);
   expect(controller.selected.value?.headCommit).toBe("b");
   expect(controller.details.value?.revision).toBe("b");
   expect(summarise.mock.calls[0][2].aborted).toBe(true);
   stale.resolve(report);
-  await nextTick();
-  expect(
-    controller.pullReviews.value?.states.get(pr.number)?.report,
-  ).toBeUndefined();
-  expect(summarise).toHaveBeenCalledTimes(1);
-
-  await controller.open({ ...pr, headCommit: "b" });
+  await vi.waitFor(() =>
+    expect(controller.pullReviews.value?.states.get(pr.number)?.report).toEqual(
+      report,
+    ),
+  );
+  await controller.pullQueue.value?.refresh(pr.number);
   expect(summarise).toHaveBeenCalledTimes(2);
-  expect(summarise.mock.calls[1][6]?.snapshot).toBe("snapshot-b");
+  expect(summarise.mock.calls[1][6]).toMatchObject({
+    fresh: false,
+    snapshot: "snapshot-b",
+  });
 });
 
-it("does not let late open details replace a refreshed revision or trigger a model call", async () => {
+it("does not let late open details replace or review the superseded revision", async () => {
   const { controller, getDetails, summarise } = launch();
   const old = deferred<ReviewedPullDetails>();
   getDetails.mockReturnValueOnce(old.promise).mockResolvedValue(data("b"));
+  summarise.mockResolvedValueOnce({ ...report, revision: "b" });
   const opening = controller.open(pr);
   await nextTick();
   await controller.pullQueue.value?.refresh(pr.number);
   old.resolve(data("a"));
   await opening;
   expect(controller.details.value?.revision).toBe("b");
+  expect(summarise).toHaveBeenCalledOnce();
+  expect(summarise.mock.calls[0][6]?.snapshot).toBe("snapshot-b");
+});
+
+it.each(["single PR", "poll"])(
+  "closes the selected PR and cancels its review when a %s refresh finds it closed",
+  async (mode) => {
+    const { controller, api, summarise } = launch();
+    const pending = deferred<PullReviewResult>();
+    summarise.mockReturnValueOnce(pending.promise);
+    await controller.open(pr);
+    controller.selectedFile.value = "a.ts";
+    if (mode === "single PR") {
+      vi.mocked(api.getOpenPull).mockResolvedValueOnce(null);
+      await controller.pullQueue.value?.refresh(pr.number);
+    } else {
+      vi.mocked(api.listPullRequests).mockResolvedValueOnce({
+        items: [],
+        more: false,
+      });
+      await controller.pullQueue.value?.refresh(
+        undefined,
+        new AbortController().signal,
+      );
+    }
+    pending.resolve({ ...report, revision: "a" });
+    await nextTick();
+    expect(controller.selected.value).toBeUndefined();
+    expect(controller.details.value).toBeUndefined();
+    expect(controller.selectedFile.value).toBeUndefined();
+    expect(controller.pullReviews.value?.states.has(pr.number)).toBe(false);
+    expect(summarise.mock.calls[0][2].aborted).toBe(true);
+  },
+);
+
+it.each([
+  [true, true],
+  [true, false],
+  [false, true],
+])(
+  "polls a new commit on the open PR (automatic reviews %s, re-review new head %s)",
+  async (auto, newHead) => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { controller, api, getDetails, prefs, summarise } = launch();
+    prefs.autoSummarise = auto;
+    prefs.autoReviewNewHead = newHead;
+    getDetails.mockResolvedValueOnce({
+      ...data("a"),
+      cached: { files: [], pull: report },
+    });
+    await controller.open(pr);
+    expect(summarise).not.toHaveBeenCalled();
+    getDetails.mockResolvedValue(data("b"));
+    summarise.mockResolvedValue({ ...report, revision: "b" });
+    vi.mocked(api.listPullRequests).mockResolvedValue({
+      items: [
+        { ...pr, headCommit: "b" },
+        { ...pr, number: 8 },
+      ],
+      more: false,
+    });
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(controller.details.value?.revision).toBe("b");
+    expect(
+      summarise.mock.calls.map((call) => [call[1], call[6]?.snapshot]),
+    ).toEqual(auto && newHead ? [[pr.number, "snapshot-b"]] : []);
+  },
+);
+
+it("closes an open pane missing from the first complete list after changing review settings", async () => {
+  const { controller, api, prefs } = launch();
+  prefs.autoSummarise = false;
+  await controller.open(pr);
+  vi.mocked(api.listPullRequests).mockResolvedValueOnce({
+    items: [],
+    more: false,
+  });
+  prefs.reviewLength = "long";
+  await vi.waitFor(() => expect(controller.selected.value).toBeUndefined());
+  expect(controller.details.value).toBeUndefined();
+});
+
+it("does not start a review for a new head after the user has left its pane", async () => {
+  const { controller, api, getDetails, summarise } = launch();
+  getDetails.mockResolvedValue({
+    ...data("a"),
+    cached: { files: [], pull: report },
+  });
+  await controller.open(pr);
+  const pushed = deferred<ReviewedPullDetails>();
+  getDetails.mockReturnValueOnce(pushed.promise);
+  await controller.pullQueue.value?.refresh(pr.number);
+  const other = { ...pr, number: 8 };
+  await controller.open(other);
+  pushed.resolve(data("b"));
+  await nextTick();
+  vi.mocked(api.getOpenPull).mockResolvedValueOnce(null);
+  await controller.pullQueue.value?.refresh(pr.number);
+  expect(controller.selected.value?.number).toBe(other.number);
+  expect(controller.details.value?.revision).toBe("a");
   expect(summarise).not.toHaveBeenCalled();
 });
 
@@ -1071,8 +1178,8 @@ it("clears the commit tab rating immediately, never using audit ratings during o
   );
 });
 
-it("keeps refresh metadata-only and never starts commits after a failed or cancelled PR review", async () => {
-  const { controller, getDetails, summarise } = launch();
+it("does not retry a cancelled review or start a commit review for a title-only refresh", async () => {
+  const { controller, api, getDetails, summarise } = launch();
   const commit = "c".repeat(40);
   getDetails.mockResolvedValue({
     ...data("tip"),
@@ -1092,9 +1199,13 @@ it("keeps refresh metadata-only and never starts commits after a failed or cance
   retry.resolve({ ...report, revision: "tip", headCommit: commit });
   await reviewing;
   getDetails.mockResolvedValue({
-    ...data("new tip"),
+    ...data("tip"),
     commits: { items: [{ id: commit, message: "Change" }], truncated: false },
     cached: { files: [], pull: report },
+  });
+  vi.mocked(api.getOpenPull).mockResolvedValueOnce({
+    ...pr,
+    title: "Edited title",
   });
   await controller.pullQueue.value?.refresh(pr.number);
   await nextTick();

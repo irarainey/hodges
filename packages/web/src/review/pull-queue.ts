@@ -62,7 +62,8 @@ export function createPullQueue(
   url: string,
   model: string | undefined,
   length: ReviewLength,
-  changed: (number: number, current?: PullSummary) => void,
+  changed: (number: number, current?: PullSummary, change?: Change) => void,
+  selected?: () => PullSummary | undefined,
 ) {
   const items = shallowRef<PullSummary[]>([]);
   function applyFeedback(original: PullSummary, feedback: PullFeedback) {
@@ -114,6 +115,7 @@ export function createPullQueue(
     error.value = undefined;
     try {
       const before = new Map(items.value.map((pr) => [pr.number, pr]));
+      const open = selected?.();
       const next =
         number === undefined ? new Map<number, PullSummary>() : new Map(before);
       if (number === undefined) {
@@ -141,6 +143,8 @@ export function createPullQueue(
         else next.delete(number);
       }
       if (disposed) return;
+      // The pane can outlive the queue when review settings change.
+      if (open && !before.has(open.number)) before.set(open.number, open);
       if (initialized || before.size || number !== undefined) {
         const labels =
           number === undefined
@@ -176,7 +180,7 @@ export function createPullQueue(
             ) {
               updated++;
               labels.set(id, change ?? "Updated");
-              if (change) changed(id, pr);
+              if (change) changed(id, pr, change);
             }
           }
         }

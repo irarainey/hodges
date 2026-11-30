@@ -143,7 +143,7 @@ export function usePullWorkspace(repository: string) {
 
   async function load(
     pr: PullSummary,
-    intent: "open" | "refresh",
+    intent: "open" | "refresh" | "new-head",
     manualFile?: string,
   ) {
     clearDetails(intent === "open");
@@ -253,6 +253,8 @@ export function usePullWorkspace(repository: string) {
       )
         selectedFile.value = manualFile;
       if (intent === "open") maybeAutoReview();
+      if (intent === "new-head" && preferences.autoReviewNewHead)
+        maybeAutoReview(reviews.states.get(number)?.report?.previous);
     } catch (cause) {
       if (version === detailVersion) {
         retryLoad = () => load(pr, intent, manualFile);
@@ -377,15 +379,20 @@ export function usePullWorkspace(repository: string) {
         repository,
         model,
         preferences.reviewLength,
-        (number, current) => {
+        (number, current, change) => {
           reviews.cancel(number);
           reviews.states.delete(number);
           commitsByPull.get(number)?.reset();
           if (!current) commitsByPull.delete(number);
           if (selected.value?.number !== number) return;
-          if (current) void load(current, "refresh");
-          else close();
+          if (!current) return close();
+          const reviewNewHead =
+            change === "New commits" &&
+            preferences.autoSummarise &&
+            preferences.autoReviewNewHead;
+          void load(current, reviewNewHead ? "new-head" : "refresh");
         },
+        () => selected.value,
       );
       pullQueue.value = list;
       onCleanup(() => {
