@@ -4,7 +4,7 @@ To work on Hodges, [run it locally](#run-locally). To host the browser version w
 
 ## Run locally
 
-Install Bun 1.4.5 and Node 24 LTS. From the repository root, run `bun install --frozen-lockfile`, then choose how to launch the app:
+Install the Bun version pinned in [`package.json`](package.json) and Node 24 LTS. From the repository root, run `bun install --frozen-lockfile`, then choose how to launch the app:
 
 | Command           | What it starts                                                                                |
 | ----------------- | --------------------------------------------------------------------------------------------- |
@@ -38,7 +38,7 @@ docker pull ghcr.io/irarainey/hodges:latest
 docker run -d --rm --name hodges -p 127.0.0.1:3000:3000 -v hodges-data:/var/lib/hodges ghcr.io/irarainey/hodges:latest
 ```
 
-To pin a build, replace `latest` with its release tag in both commands.
+To pin a published build, replace `latest` in both commands with a version tag listed on the image's package page. To try a version that hasn't been published, build from source instead.
 
 **Build from source.** To run the code in your checkout, use these commands from the directory containing the `Dockerfile`:
 
@@ -71,9 +71,9 @@ Start with the [PR prompt](packages/core/src/prompts/pull-request.md) or [file p
 
 ### Copilot runtime
 
-The [core adapter](packages/core/src/copilot.ts) imports the pinned [`@github/copilot-sdk` 1.0.34](https://www.npmjs.com/package/@github/copilot-sdk/v/1.0.34). Upstream deprecated it in favour of `@microsoft/copilot-sdk`; don't silently substitute the successor. Keep the matching optional platform package installed: it contains the CLI runtime. No separate CLI login or download is needed.
+The [core adapter](packages/core/src/copilot.ts) uses `@github/copilot-sdk`, pinned in the [core manifest](packages/core/package.json). Upstream deprecated it in favour of `@microsoft/copilot-sdk`; don't silently substitute the successor. Keep the matching optional platform package installed: it contains the CLI runtime. No separate CLI login or download is needed.
 
-Bun hosts the SDK on the web server and in Docker; Electron uses its built-in Node main process. `bun run sdk:smoke` exercises the real SDK, platform CLI, tool calls and streamed text in an isolated temporary directory with a loopback provider and dummy key. It has run on Windows x64 and in the Linux x64 container under Bun 1.4.5.
+Bun hosts the SDK on the web server and in Docker; Electron uses its built-in Node main process. `bun run sdk:smoke` exercises the real SDK, platform CLI, tool calls and streamed text in an isolated temporary directory with a loopback provider and dummy key. It doesn't use your account or contact a live model provider.
 
 Set `HODGES_REVIEW_METRICS=1` on the host to log source reads, cache hits, file and final assessments, time to the first file report and total review time. SDK metrics distinguish startup and shutdown, session creation, prompt sends, format retries, agent turns and model dispatches. They do not count provider HTTP requests. Times for overlapping SDK calls are summed. Metrics omit repository names, paths, prompts, credentials and responses.
 

@@ -2,16 +2,16 @@
 
 You can reopen a saved review or conversation without asking the model again. How long you can return to it depends on where you use Hodges.
 
-| Where you work | What to expect                                                                                                                                                                                                                                                                                                           |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Windows app    | Reviews and chats stay on this device for up to 90 days, or less if space runs low. Credentials are kept separately in a vault protected by the operating system.                                                                                                                                                        |
-| Browser        | Reviews and chats belong to your signed-in session. It expires one hour after sign-in, even while you're using it. Keeping the same browser and [server data directory or Docker volume](../local-data.md#sessions-and-storage) lets you resume an unexpired session after a server restart; it doesn't extend the hour. |
+| Where you work | What to expect                                                                                                                                                                                                                                                                                                                                       |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Windows app    | Reviews and chats are cached on this device for up to 90 days after they're saved. Older entries can be removed sooner to keep the cache within its size limit. Credentials are kept separately in an OS-protected vault.                                                                                                                            |
+| Browser        | Reviews and chats belong to a session that expires one hour after it's created, even while you're using it. For GitHub sign-in that clock starts when Hodges issues the sign-in code, not when you approve it. The same browser can resume an unexpired session after a restart if the [server data](../local-data.md#sessions-and-storage) is kept. |
 
 Reviews can contain private code. Protect the device, the server's data directory and any backups as you would the repository. Browser preferences belong to that browser, not to your GitHub account.
 
 ## Reconnect, remove a repository or sign out
 
-- **If GitHub asks you to sign in again**, try **Preferences → Account → Reconnect GitHub**. Approve the new code on GitHub. Unlike signing out, this doesn't make you set up repository access again.
+- **If GitHub asks you to sign in again**, use **Preferences → Account → Reconnect GitHub** and approve the new code. Reconnecting an existing GitHub session keeps its repository connections but clears its saved reviews and chats. Copy anything you need first. If your browser session has already expired, sign in and reconnect the repositories instead.
 - **If you're done with one repository**, use the trash button beside the repository picker or in **Setup → Saved repositories**. This clears its address, access and saved work from Hodges. It doesn't delete the repository or revoke a token at GitHub or Azure DevOps. Removing the last repository takes you back to Setup.
 - **If you're done with the account**, choose **Preferences → Account → Sign out**. This clears credentials, reviews and chats. Preferences and saved repository addresses stay, but an address alone can't grant access. Sign in and reconnect the repositories when you return.
 

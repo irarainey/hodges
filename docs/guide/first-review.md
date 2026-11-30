@@ -4,19 +4,13 @@ Suppose a PR says “Keep the draft if a save fails.” The editor, storage code
 
 ## Before you open the PR
 
-Choose a repository in the workspace. Its open PRs appear in the order GitHub or Azure DevOps returns them, not in risk order. Each card shows the source and target branches, commits ahead (**↑**) and behind (**↓**), and the last completed rating. A dash means “unknown”, not zero.
+**To browse without sending code to a model**, turn off **Preferences → General → Automatically review PRs and files** before opening the PR. Automatic reviews are on by default. With them off, you can still read the diff and choose **Review PR** when you want an explanation.
 
-Choose **Filter pull requests** to narrow the list by **Author**, **PR number**, **State** (Draft or Not draft), **Title** or **My approval**. Choose **Filter** to add the tag. For example, an author tag and a draft tag show only that author's drafts. Two author tags match either author. PR numbers match exactly, and titles match any part of the text regardless of case. Remove a tag or choose **Clear filters** to widen the list. Filtering doesn't close the PR you're reading or stop its review.
+Choose a repository to list its open PRs. Each card shows the source and target branches and how many commits the source is ahead (**↑**) or behind (**↓**). A dash means “unknown”, not zero. Icons beside the author indicate an existing discussion on the provider website, a draft or a confirmed merge conflict. Being behind isn't proof of a conflict.
 
-Under **My approval**, choose **Approved** to see PRs the connected repository account has approved. Choose **Unapproved** to see the rest, including PRs where Hodges can't confirm your approval. A teammate's vote doesn't affect either filter.
+Choose **Filter pull requests**, select a field and choose **Filter** to add it. An author tag and a draft tag show only that author's drafts; two author tags match either author. PR numbers match exactly; titles match part of the text regardless of case. **My approval → Approved** uses your connected repository account's vote, not a teammate's. **Unapproved** includes unknowns. Remove a tag or choose **Clear filters** to widen the list without closing the PR you're reading.
 
-Each card puts **Description** beside **Overview risk**. A PR can have a low-risk change and an incorrect description, or a risky change with a clear description. The two results aren't combined into one score. **Comments**, **Draft** and **Merge conflicts** appear as small icons beside the author; hover for their labels. Being behind the target isn't proof of a conflict, and a missing conflict icon isn't a guarantee the PR can merge.
-
-Open the **…** menu on a card to refresh, review or cancel without opening the PR. **Not reviewed** means Hodges hasn't completed a review; **Partially reviewed** means some files have results but the PR overview isn't ready.
-
-**Comments** means the PR already has a discussion on the repository website, not a chat with Hodges. In the main pane, **Approved by you** means your repository account has a current approval there (including Azure's “approve with suggestions”). Reopen the PR or use **Refresh PR** to check again. Hodges doesn't post comments or cast votes.
-
-Automatic reviews are on by default. **To read the diff without sending code to a model, turn off Preferences → General → Automatically review PRs and files before opening the PR.** You can then browse **Files** and choose **Review PR** only when you want an explanation.
+On a reviewed card, **Overview risk** rates the change; **Description** rates the wording. A low-risk change can have an incorrect description. **Previous risk** belongs to an earlier review. **Partially reviewed** means some files have results but there's no completed overview for the current review. Use the card's **…** menu to refresh, review or cancel without opening it.
 
 ### What a review shares
 
@@ -28,7 +22,7 @@ Read the PR description for the author's reason for the change. If that context 
 
 In **Overview**, follow how the storage code reports a failed save and what the editor does next. If the overview isn't ready, you can already read completed file explanations. [How a PR review runs](review-order.md) shows what finishes first and why.
 
-Below the explanation in **Hodges says…**, **Files at each risk level** counts each reviewed file once. **What the diff notes flag** groups notes on changed lines by what could go wrong. Two “Data loss” notes in one file count as two notes but only one file. The counts appear as file reviews finish, even before the overview is ready. Queue filters don't change them.
+Below the explanation in **Hodges says…**, you can see [how many files have each rating and what the diff notes flag](risk.md#find-the-reason-behind-a-rating). Counts appear as files finish and cover only this PR, regardless of queue filters.
 
 The **Description** badge compares the PR's title and description with the changes. **Clear** means the wording describes the main change; **Good** means it also gives useful specifics about the purpose, scope or effect. **Misleading** means a reader could come away with the wrong impression. **Incorrect** means the evidence contradicts a central claim. For example, “retry saves” is not the same promise as “keep the draft if every retry fails”. The badge is about the wording, not the safety of the code. **No description provided** means there was no description to assess.
 

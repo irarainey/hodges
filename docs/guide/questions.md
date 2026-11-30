@@ -22,7 +22,7 @@ To keep a question or answer for your own notes, use the copy icon beside the sp
 
 Choose **Conversations** beside the **Overview**, **Files** and **Commits** tabs to browse saved discussions. **Ask Hodges** opens the conversation attached to a particular review, including one in commit history. If the review has no conversation yet, the button is disabled. **Current conversations** accept follow-up questions; **Outdated conversations** are read-only because their answers may no longer match the diff.
 
-Reading a saved chat doesn't call the model. Sending a follow-up shares your question, recent messages and saved evidence with the model for that conversation. [How long chats stay available](saved-work.md) depends on where you use Hodges.
+Reading a saved chat doesn't call the model. A follow-up sends your question, the saved review evidence and up to the last six question-and-answer pairs, not the entire transcript. If you need the model to consider an older detail, quote it in your question. [How long chats stay available](saved-work.md) depends on where you use Hodges.
 
 For example, yesterday's answer may describe a line that cleared the draft. After a fix, use that conversation to remember the failure you were checking, then select the replacement lines to ask about today's behaviour. The old answer isn't evidence about the new code.
 

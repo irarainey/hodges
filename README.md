@@ -8,17 +8,17 @@
 
 Hodges reads PRs from GitHub or Azure DevOps and explains how the code worked before, how it works now and how the edits fit together. You can follow an explanation into the diff or ask about a part of the code that's new to you.
 
-For reviews and follow-up questions, use your existing **GitHub Copilot account** or [connect an OpenAI, Anthropic or Azure endpoint](docs/guide/setup.md#choose-who-explains-the-code) with your own API key. Either option works with repositories on GitHub or Azure DevOps.
+For reviews and follow-up questions, use your **GitHub Copilot account** or [connect an OpenAI, Anthropic or Azure endpoint](docs/guide/setup.md#choose-who-explains-the-code) with your own API key. Your choice of model provider is independent of where the PR is hosted.
 
 **Hodges is read-only.** It can't change your code, post comments, approve or merge a PR. If you want to raise something with the author, it can open the relevant lines on GitHub or Azure DevOps. You write the comment there.
 
 ## Features
 
 - **Understand the change.** Start with the PR overview, then follow a change into a file and read the diff side by side or in one column. Hodges also checks whether the title and description match the code.
-- **Ask a follow-up question.** Start with a PR, file, commit or a few lines. Ask how the change works, compare another tool, or explore a broader software engineering question. Conversations are saved so you can pick up where you left off.
-- **See what needs a closer look.** Ratings cover individual files, the whole PR and its latest commit. The PR's review summary shows how many files were reviewed and counts them by risk. Diff notes are grouped by issue type in the summary and explained at the affected lines.
+- **Ask a follow-up question.** Start with a PR, file, commit or a few lines. Ask how the change works, compare another tool, or explore a broader engineering question. You can [reopen a saved conversation](docs/guide/questions.md#return-to-a-conversation) without another model call.
+- **See what needs a closer look.** Ratings cover reviewed files, the whole PR and its latest commit. The overview counts files by risk; notes on the affected lines explain what could go wrong. An explanation doesn't have to find a problem.
 - **Catch up after a push.** Hodges reviews new or changed files, reuses earlier reviews when the evidence and settings still match, and updates the overview.
-- **Filter open PRs.** Combine filters for author, PR number, draft status, title and your approval. Each card shows the overview risk beside the description verdict, with indicators for comments, drafts and confirmed merge conflicts.
+- **Find the PR you need.** Filter by author, number, draft status, title or your approval. The queue distinguishes the risk of a change from the accuracy of its description.
 - **Choose how Hodges explains things.** Pick the review model, set the review length and add instructions about language or focus.
 - **Get another perspective.** With **Rubberduck**, up to three models review the same change independently. A lead model brings their assessments together for you to consider.
 

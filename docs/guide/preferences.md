@@ -4,7 +4,7 @@ A quick check on familiar code calls for a different explanation from a first vi
 
 ## Refresh the list of open PRs
 
-Under **General → Pull requests**, **Automatically refresh open PRs** is on by default. Choose a **Refresh interval** of **1, 5, 10, 20 or 30 minutes** (default **10**). The setting applies to every repository, but only the currently selected repository is checked. Turn it off to refresh manually. Either kind of refresh can trigger a model review if it finds a new commit on the PR you're reading and both automatic PR review settings are on.
+Under **General → Pull requests**, **Automatically refresh open PRs** is on by default. Choose **1, 5, 10, 20 or 30 minutes** (default **10**) or turn it off to refresh manually. Only the selected repository is checked. [Catch up after a push](updates.md#find-whats-new) explains what happens to an open PR after either kind of refresh.
 
 ## Choose the length and focus
 
@@ -38,15 +38,15 @@ Opening another PR doesn't move an ongoing PR review to it. A saved PR review st
 
 **Concurrent reviews** sets how many model assessments can run at the same time (1–12, default 8). Files, PR and commit overviews, description checks and Rubberduck reviewers share the limit. It isn't a separate allowance per file or per model.
 
-For example, with **three Rubberduck models** and a limit of **two**, at most two draft assessments can run at once, even if several files are ready. The remaining work waits for a slot. The combining pass for a file waits for its draft attempts to finish. At a limit of **one**, you still get the selected opinions; they run one at a time. At **eight**, Hodges can work on more than one file at once, but it can't start the PR overview until the file checks are done.
+For example, with **three Rubberduck models** and a limit of **two**, at most two drafts can run at once. The third waits for a slot; the combining pass waits for the drafts. Lowering the limit spreads the calls out rather than reducing how many you request.
 
-Lower the limit if the machine is low on memory or the provider reports too many requests. Work already running will finish. Raising it may shorten a wait, but only when there's independent work ready and the provider can handle it. It's not a spending limit: choose fewer models or start reviews manually if you want to request less work.
+Lower the limit if the machine is low on memory or the provider reports too many requests. Work already running will finish. To request less work, choose fewer models or start reviews manually.
 
 ## Make the diff easier to read
 
 Under **General → Theme**, choose **Dark** (the default) or **Light** for the workspace. It changes how the diff looks, not the meaning of its labels.
 
-Outside Preferences, drag the queue or chat divider, or choose **View → Hide PR queue** to give the diff more room. **Show PR queue** brings it back. Narrow windows show one pane at a time and put additions and deletions in one column. Use **View → Zoom in** or **Zoom out** to resize text, and `Ctrl` + `0` to reset it. Theme, layout and zoom stay on this device.
+Outside Preferences, drag the queue or chat divider, or choose **View → Hide PR queue** to give the diff more room. **Show PR queue** brings it back. In narrow windows the diff defaults to one column. Use **View → Zoom in** or **Zoom out** to resize text, and `Ctrl` + `0` to reset it. Theme, layout and zoom stay on this device.
 
 ## Get a second opinion
 
@@ -56,6 +56,6 @@ The **Models** tab has the same [primary model and Rubberduck choices](models.md
 
 Open **Account** to see which connection is in use. **Test connection** asks the default model to explain a sample diff: useful if you aren't sure the provider can reply. It doesn't send your PR or test access to the repository. It may incur a charge; **Cancel test** stops waiting for the result.
 
-If GitHub asks you to sign in again, use **Reconnect GitHub** rather than signing out. **Sign out** is for ending the session or switching accounts or providers: it clears credentials, saved reviews and chats. Saved repository addresses remain, but you must reconnect them. See [Manage your saved work](saved-work.md) before signing out if you want to keep reading a conversation.
+Use **Reconnect GitHub** to renew an existing GitHub connection. Use **Sign out** to end the session or switch providers. Both clear saved reviews and chats; [manage your saved work](saved-work.md#reconnect-remove-a-repository-or-sign-out) explains what happens to repository access in each case.
 
 [Ask about specific lines](questions.md) · [Guide contents](../../USERGUIDE.md)

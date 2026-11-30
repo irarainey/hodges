@@ -4,12 +4,10 @@
 
 ### Added
 
-- The list of open PRs refreshes for the selected repository every ten minutes by default. Change the interval or turn it off in **Preferences → General**.
-- Manual refresh and polling close the detail pane if its PR has closed or merged. If the PR has a new source commit instead, Hodges re-reviews it when automatic PR reviews and re-review on head changes are enabled.
+- The selected repository's open PRs refresh every ten minutes by default. Change the interval or turn it off in **Preferences → General**. Manual and automatic refresh close the pane if its PR has closed or merged. A new source commit triggers a review of the open PR only when both automatic PR review settings are on.
 - Beneath the review text, a PR's **Overview** shows how many files were reviewed, how many have each risk rating and what the diff notes flag.
-- The main PR pane shows existing comments and your repository account's approval. The **My approval** filter can hide PRs you've already approved without hiding PRs whose approval status is unknown.
-- Filter the PR queue by author, PR number, draft state or title using removable tags.
-- PR queue cards now show which PRs are unreviewed or partially reviewed. Both the queue and the open PR show drafts and confirmed merge conflicts with the target branch.
+- Filter the PR queue by author, PR number, draft state, title or **My approval** using removable tags. Filtering for **Unapproved** keeps PRs whose approval status is unknown.
+- Queue cards distinguish unreviewed and partially reviewed PRs. The open PR indicates whether it has comments, whether you've approved it, whether it's a draft and whether it has confirmed merge conflicts.
 - Copy individual questions and answers from a review chat, including code blocks, without selecting text.
 
 ### Changed
@@ -20,7 +18,7 @@
 - **Ask Hodges** and **Review again** now use compact outlined buttons on PR, file and commit reviews. **Conversations** has a matching outline on the main tab bar.
 - The PR queue now starts at a quarter of the workspace width, giving the review more room. Saved divider positions are unchanged.
 - Each PR queue card now shows both the source and target branches, with an arrow indicating the merge direction, just like the main PR pane.
-- Refreshing the PR queue shows just the counts of new, updated and closed PRs in a blue notice that dismisses after 3.5 seconds.
+- Refreshing the PR queue briefly shows the counts of new, updated and closed PRs.
 - Reorganised the [user guide](USERGUIDE.md) into chapters covering installation, model selection, repository access and the review workflow. It now explains review order, Rubberduck second opinions and how concurrency affects reviews.
 
 ### Fixed

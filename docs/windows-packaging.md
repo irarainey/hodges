@@ -22,12 +22,12 @@ If you can't install a certificate, use the [portable ZIP](#use-the-portable-zip
 
 ## Build the Windows packages
 
-Build from the repository root on Windows x64 or ARM64, matching the target architecture. The Windows app, APPX and portable ZIP use the version in the root [`package.json`](../package.json), just like the Docker image. Install the [local prerequisites and dependencies](../DEVELOPERGUIDE.md#run-locally). For a locally signed build, install the Windows 10/11 SDK Signing Tools.
+Build from the repository root on Windows x64 or ARM64, matching the target architecture. Install the [local prerequisites and dependencies](../DEVELOPERGUIDE.md#run-locally) and the Windows 10/11 SDK Signing Tools. Both build commands sign the executable and use the version in the root [`package.json`](../package.json).
 
 | Command            | Output in the repository's top-level `dist` directory                                                        |
 | ------------------ | ------------------------------------------------------------------------------------------------------------ |
 | `bun run dist:win` | Signed `Hodges-<version>-<arch>.appx`, portable `Hodges-<version>-<arch>.zip` and public `Hodges-Local.cer`. |
-| `bun run dist:zip` | Portable ZIP with the locally signed executable.                                                             |
+| `bun run dist:zip` | Portable ZIP and public certificate; no APPX.                                                                |
 
 All formats ship the native Copilot runtime outside the app archive. The build does not install the app, trust a certificate or publish a release.
 
