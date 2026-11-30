@@ -1,0 +1,23 @@
+# Ask Hodges about a change
+
+If an explanation skips the step you're trying to understand, you don't have to ask for a whole new review. Start with the smallest question you can check against the code.
+
+## Ask about a review or a few lines
+
+Choose **Ask Hodges** on a PR, file or commit review. For example: “I see how storage reports a timeout. Where does the editor use that result?” Hodges can use the review, its changes and the file context it received. It can't search the rest of the repository or run a test. Asking doesn't change the rating.
+
+If you already know the spot, right-click a line in **Files**, or drag across several lines and right-click the selection. **Selecting text sends nothing.** Choosing **Explain these lines** sends the selection and nearby changes to the primary model, even if the file hasn't been reviewed. The reply cites **Before** or **After** line numbers so you can check it. If that conversation already has an explanation, Hodges opens it without another model call.
+
+## Return to a conversation
+
+Select the speech bubble beside the file. **Current conversations** match the review or lines you're reading. **Outdated conversations** can help you remember why you asked, but check the new diff before relying on an old answer.
+
+Reading a saved chat doesn't call the model. Sending a follow-up shares your question, recent messages and saved evidence with the model for that conversation. [How long chats stay available](saved-work.md) depends on where you use Hodges.
+
+## Raise a point with the author
+
+If you decide the author needs to hear a question, **Comment on PR** takes you to the change on the provider's website. Click the comment icon beside a line, or select several lines, right-click and choose **Comment on PR**. Press **Escape** to clear the selection.
+
+GitHub highlights the selected range. If it spans removed and surviving lines, GitHub highlights the surviving lines; for a deletion alone it highlights the old lines. Azure DevOps opens the file and highlights the lines when it can match them. Otherwise, select the lines on the website. You write and post any comment there, under your own account. Hodges doesn't draft or send it, and doesn't need write access.
+
+[Catch up after a push](updates.md) · [Guide contents](../../USERGUIDE.md)

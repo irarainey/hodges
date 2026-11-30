@@ -10,4 +10,4 @@ This guide is for publishers shipping GitHub sign-in with their own app registra
 
 To use another registration when running locally, set both `GITHUB_CLIENT_ID` and `GITHUB_APP_SLUG` in the server or desktop process environment. The installation link must point to the same app used for sign-in.
 
-Registration enables sign-in; it doesn't grant repository access. The repository owner chooses where to install the app, and the signed-in user must also have read access. See [troubleshooting repository access](../USERGUIDE.md#if-github-sign-in-works-but-repository-access-fails) for the user steps.
+Registration enables sign-in; it doesn't grant repository access. The repository owner chooses where to install the app, and the signed-in user must also have read access. See [troubleshooting repository access](guide/repository-access.md#if-github-says-the-repository-is-not-found) for the user steps.
