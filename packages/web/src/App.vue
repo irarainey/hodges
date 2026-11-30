@@ -166,7 +166,10 @@ onMounted(() => {
     >
   </main>
   <footer class="status-bar">
-    <span>{{ modelNoun }}: <button type="button" class="status-model" :disabled="!profile.ready" aria-haspopup="dialog" :aria-label="`Change review ${modelNoun.toLowerCase()}: ${settings.modelLabel}`" :title="`Change review ${modelNoun.toLowerCase()}`" @click="preferences?.open('model')">{{ settings.modelLabel }}</button></span>
+    <div class="flex flex-wrap items-center">
+      <span>{{ modelNoun }}: <button type="button" class="status-model" :disabled="!profile.ready" aria-haspopup="dialog" :aria-label="`Change review ${modelNoun.toLowerCase()}: ${settings.modelLabel}`" :title="`Change review ${modelNoun.toLowerCase()}`" @click="preferences?.open('model')">{{ settings.modelLabel }}</button></span>
+      <span id="pr-refresh-status" role="status" class="inline-flex"></span>
+    </div>
     <fieldset v-if="zoom.percent !== 100" ref="zoomControls" class="status-zoom">
       <legend class="sr-only">UI zoom</legend>
       <button type="button" aria-label="Zoom out" title="Zoom out (Ctrl + -)" :disabled="!zoom.canZoomOut" @click="zoom.zoomOut"><Minus aria-hidden="true" /></button>

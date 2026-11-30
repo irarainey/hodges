@@ -2,6 +2,10 @@
 
 A quick check on familiar code calls for a different explanation from a first visit to an unfamiliar service. Press `Ctrl` + `P` to open **Preferences**. **General** controls how you read and when reviews run. **Models** chooses who explains the change; **Account** manages the connection that pays for those requests. Use **Save** for changes to General or Models, or **Cancel** to leave them as they were.
 
+## Refresh the list of open PRs
+
+Under **General → Pull requests**, **Automatically refresh open PRs** is on by default. Choose a **Refresh interval** of **1, 5, 10, 20 or 30 minutes** (default **10**). The setting applies to every repository, but only the currently selected repository is checked. Turn it off to refresh manually. Refreshing reads repository status; it doesn't send changes to a model.
+
 ## Choose the length and focus
 
 Under **General → Review length**, choose how much room the explanation gets. These are maximums, not targets:

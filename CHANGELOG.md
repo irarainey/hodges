@@ -4,6 +4,7 @@
 
 ### Added
 
+- The list of open PRs refreshes for the selected repository every ten minutes by default. Change the interval or turn it off in **Preferences → General**.
 - The main PR pane shows existing comments and your repository account's approval. The **My approval** filter can hide PRs you've already approved without hiding PRs whose approval status is unknown.
 - Filter the PR queue by author, PR number, draft state or title using removable tags.
 - PR queue cards now show which PRs are unreviewed or partially reviewed. Both the queue and the open PR show drafts and confirmed merge conflicts with the target branch.

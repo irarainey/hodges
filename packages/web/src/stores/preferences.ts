@@ -11,6 +11,8 @@ import { useWorkspaceProfile } from "./workspace-profile";
 export const usePreferences = defineStore("preferences", () => {
   const profile = useWorkspaceProfile();
   const {
+    autoRefreshPulls,
+    pullRefreshMinutes,
     autoSummarise,
     autoReviewNewHead,
     autoReviewCommits,
@@ -144,6 +146,8 @@ export const usePreferences = defineStore("preferences", () => {
     modelsLoading,
     modelsError,
     loadModels,
+    autoRefreshPulls,
+    pullRefreshMinutes,
     autoSummarise,
     autoReviewNewHead,
     autoReviewCommits,

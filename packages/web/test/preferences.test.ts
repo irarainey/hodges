@@ -56,6 +56,8 @@ it("imports device preferences only once, does not drop them on failure, and pre
   await profile.load();
   expect(profile.ready).toBe(true);
   expect(profile.settings).toEqual({
+    autoRefreshPulls: true,
+    pullRefreshMinutes: 10,
     autoSummarise: false,
     autoReviewNewHead: true,
     autoReviewCommits: false,
@@ -72,6 +74,8 @@ it("imports device preferences only once, does not drop them on failure, and pre
   expect(
     await prefs.savePreferences(
       {
+        autoRefreshPulls: false,
+        pullRefreshMinutes: 20,
         autoReviewCommits: true,
         autoReviewNewHead: false,
         reviewGuidance: "  Explain compatibility.  ",
@@ -83,6 +87,8 @@ it("imports device preferences only once, does not drop them on failure, and pre
   values.set("hodges.autoReviewCommits", "false");
   const next = launch(api);
   await next.profile.load();
+  expect(next.prefs.autoRefreshPulls).toBe(false);
+  expect(next.prefs.pullRefreshMinutes).toBe(20);
   expect(next.prefs.autoReviewCommits).toBe(true);
   expect(next.prefs.autoReviewNewHead).toBe(false);
   expect(next.prefs.autoSummarise).toBe(false);
@@ -102,6 +108,8 @@ it("defaults head-change reviews on for existing preferences without overriding 
   onTestFinished(() => db.close());
   const scope = db.scope("profile");
   const {
+    autoRefreshPulls: _poll,
+    pullRefreshMinutes: _minutes,
     autoReviewNewHead: _,
     reviewGuidance: _guidance,
     ...old
@@ -109,6 +117,8 @@ it("defaults head-change reviews on for existing preferences without overriding 
   scope.set("workspace", "preferences", "v1", { ...old, autoSummarise: false });
   const prefs = workspacePreferences(scope);
   expect(prefs.read()).toMatchObject({
+    autoRefreshPulls: true,
+    pullRefreshMinutes: 10,
     autoSummarise: false,
     autoReviewNewHead: true,
     reviewGuidance: "",
@@ -116,6 +126,13 @@ it("defaults head-change reviews on for existing preferences without overriding 
   expect(() =>
     prefs.update({ changes: { autoReviewNewHead: "false" } }),
   ).toThrow("Invalid workspace preferences");
+  expect(() =>
+    prefs.update({ changes: { autoRefreshPulls: "false" } }),
+  ).toThrow("Invalid workspace preferences");
+  for (const pullRefreshMinutes of [0, 3, 31, "5", null])
+    expect(() => prefs.update({ changes: { pullRefreshMinutes } })).toThrow(
+      "Invalid workspace preferences",
+    );
   for (const reviewGuidance of [123, "x".repeat(2001)]) {
     expect(() => prefs.update({ changes: { reviewGuidance } })).toThrow(
       "Review guidance",

@@ -4,7 +4,9 @@ Yesterday you understood how the editor handles a failed save. Today the author 
 
 ## Find what's new
 
-Choose **Refresh PR**, or **Refresh all pull requests** beside the repository picker. The queue doesn't update on its own. Refresh asks the repository for updates, removes closed PRs and doesn't call the model. Hover over a PR card for details.
+While the workspace is open, Hodges checks the selected repository every ten minutes by default, even if the window is in the background. The status bar shows **Refreshing PRs…** while the check is running. New PRs appear, closed PRs drop off the list, and comments and approval statuses update. Refreshing doesn't start a model review.
+
+To check sooner, choose **Refresh PR** or **Refresh all pull requests** beside the repository picker. Both still work if you turn off automatic refresh in [Preferences](preferences.md#refresh-the-list-of-open-prs).
 
 Open **Commits** and expand the latest commit (the **head**). Its review compares that commit with the one immediately before it, not with the whole PR. For a merge commit it compares with the first parent. If several commits arrived together, use **Overview** for the combined PR change. **Review history** keeps earlier commit explanations separate from the current rating.
 

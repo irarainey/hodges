@@ -183,6 +183,12 @@ function goToPage(index: number) {
 </script>
 
 <template>
+  <Teleport v-if="refreshing !== undefined" defer to="#pr-refresh-status">
+    <span class="ms-3 inline-flex items-center gap-1">
+      <RefreshCw aria-hidden="true" class="size-3 motion-safe:animate-spin" />
+      {{ typeof refreshing === "number" ? `Refreshing PR #${refreshing}…` : "Refreshing PRs…" }}
+    </span>
+  </Teleport>
   <ResizablePanelGroup
     direction="horizontal"
     class="workspace"
@@ -236,11 +242,8 @@ function goToPage(index: number) {
           >
         </p>
         <template v-else>
-          <ReviewProgress v-if="refreshing === 'all' && !items.length"
+          <ReviewProgress v-if="refreshing === 'all' && !items.length" aria-hidden="true"
             class="flex-1 justify-center" label="Loading pull requests…" />
-          <p v-else-if="refreshing === 'all'" class="notice" role="status">
-            Refreshing pull requests…
-          </p>
           <div v-else-if="pullQueue?.notice.value" class="notice refresh-result flex items-center justify-between gap-2">
             <p role="status"><template v-if="pullQueue.notice.value.number">PR <RepositoryLink :repository="repository" :reference="pullQueue.notice.value.number" />: </template>{{ pullQueue.notice.value.text }}</p>
             <Button type="button" size="icon-xs" variant="ghost" aria-label="Dismiss refresh result"
@@ -255,7 +258,7 @@ function goToPage(index: number) {
             <Button v-else size="sm" variant="outline" @click="pullQueue?.refresh(queueError.number)">Retry refresh</Button>
           </div>
           <template v-if="pullQueue">
-            <p v-if="!pageItems.length && !queueError && refreshing === undefined" class="notice">
+            <p v-if="!pageItems.length && !queueError && (refreshing === undefined || refreshing === 'poll')" class="notice">
               {{ items.length ? "No pull requests match these filters." : "No open pull requests." }}
             </p>
             <ul v-if="pageItems.length" class="pull-list workspace-scroll">

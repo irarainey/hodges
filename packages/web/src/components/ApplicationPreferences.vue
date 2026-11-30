@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useEventListener } from "@vueuse/core";
 import { reviewBudget, reviewConcurrency, reviewLengths } from "@workspace/core/contracts";
-import { maxReviewGuidanceChars } from "@workspace/core/workspace-preferences";
+import { maxReviewGuidanceChars, pullRefreshIntervals } from "@workspace/core/workspace-preferences";
 import { computed, nextTick, ref, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -22,6 +22,8 @@ const preferences = usePreferences();
 const session = useSession();
 const showing = ref(false);
 const tab = ref("general");
+const draftRefresh = ref(preferences.autoRefreshPulls);
+const draftMinutes = ref(preferences.pullRefreshMinutes);
 const draftAuto = ref(false);
 const draftNewHead = ref(preferences.autoReviewNewHead);
 const draftCommits = ref(preferences.autoReviewCommits);
@@ -35,17 +37,21 @@ const draftTheme = ref<Theme>(props.theme);
 const draftModels = ref<string[]>([""]);
 const signedIn = computed(() => !!session.status && session.status.mode !== "signed-out");
 const modelChanged = computed(() => signedIn.value && preferences.modelsChanged(draftModels.value));
+const refreshChanged = computed(() => draftRefresh.value !== preferences.autoRefreshPulls);
+const minutesChanged = computed(() => draftMinutes.value !== preferences.pullRefreshMinutes);
 const autoChanged = computed(() => draftAuto.value !== preferences.autoSummarise);
 const newHeadChanged = computed(() => draftNewHead.value !== preferences.autoReviewNewHead);
 const commitsChanged = computed(() => draftCommits.value !== preferences.autoReviewCommits);
 const limitChanged = computed(() => draftLimit.value !== preferences.concurrentReviews);
 const lengthChanged = computed(() => draftLength.value !== preferences.reviewLength);
 const guidanceChanged = computed(() => draftGuidance.value.trim() !== preferences.reviewGuidance);
-const hasChanges = computed(() => modelChanged.value || autoChanged.value || newHeadChanged.value || commitsChanged.value || limitChanged.value || lengthChanged.value || guidanceChanged.value || draftTheme.value !== props.theme);
+const hasChanges = computed(() => refreshChanged.value || minutesChanged.value || modelChanged.value || autoChanged.value || newHeadChanged.value || commitsChanged.value || limitChanged.value || lengthChanged.value || guidanceChanged.value || draftTheme.value !== props.theme);
 watch([() => preferences.githubConnection, () => session.status?.provider, () => session.status?.mode], () => {
   draftModels.value = [...preferences.selectedModels];
 });
 async function open(section: "general" | "model" | "accounts" = "general") {
+  draftRefresh.value = preferences.autoRefreshPulls;
+  draftMinutes.value = preferences.pullRefreshMinutes;
   draftAuto.value = preferences.autoSummarise;
   draftNewHead.value = preferences.autoReviewNewHead;
   draftCommits.value = preferences.autoReviewCommits;
@@ -65,6 +71,8 @@ const saving = ref(false);
 async function save() {
   if (saving.value) return;
   const changes = {
+    ...(refreshChanged.value && { autoRefreshPulls: draftRefresh.value }),
+    ...(minutesChanged.value && { pullRefreshMinutes: draftMinutes.value }),
     ...(autoChanged.value && { autoSummarise: draftAuto.value }),
     ...(newHeadChanged.value && { autoReviewNewHead: draftNewHead.value }),
     ...(commitsChanged.value && { autoReviewCommits: draftCommits.value }),
@@ -113,6 +121,16 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
             </div>
           </fieldset>
           <p v-if="themeNotice" role="alert" class="notice">{{ themeNotice }}</p>
+          <h3 class="eyebrow">Pull requests</h3>
+          <label class="choice">
+            <input v-model="draftRefresh" type="checkbox" aria-describedby="pull-refresh-help">
+            Automatically refresh open PRs
+          </label>
+          <p id="pull-refresh-help" class="muted">Check only the selected repository while Hodges is open, including in the background. Refreshing doesn't start a model review.</p>
+          <label for="pull-refresh-minutes">Refresh interval</label>
+          <select id="pull-refresh-minutes" v-model="draftMinutes" class="select-control" :disabled="!draftRefresh">
+            <option v-for="minutes in pullRefreshIntervals" :key="minutes" :value="minutes">{{ minutes }} {{ minutes === 1 ? "minute" : "minutes" }}</option>
+          </select>
           <h3 class="eyebrow">Automatic reviews</h3>
           <label class="choice">
             <input v-model="draftAuto" type="checkbox" aria-describedby="summary-preference-help">

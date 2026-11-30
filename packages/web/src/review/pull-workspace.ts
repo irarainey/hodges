@@ -416,6 +416,28 @@ export function usePullWorkspace(repository: string) {
     else fileReviews.value?.preload([]);
   });
   watch(
+    [
+      () =>
+        active.value && preferences.autoRefreshPulls
+          ? pullQueue.value
+          : undefined,
+      () => preferences.pullRefreshMinutes,
+    ],
+    ([queue, minutes], _, onCleanup) => {
+      if (!queue) return;
+      const polling = new AbortController();
+      const timer = setInterval(() => {
+        if (!queue.error.value?.reconnect)
+          void queue.refresh(undefined, polling.signal);
+      }, minutes * 60_000);
+      onCleanup(() => {
+        clearInterval(timer);
+        polling.abort();
+      });
+    },
+    { immediate: true, flush: "sync" },
+  );
+  watch(
     () => preferences.autoSummarise,
     (enabled) => {
       if (!enabled) {

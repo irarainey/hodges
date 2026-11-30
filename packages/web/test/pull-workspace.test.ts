@@ -95,6 +95,83 @@ function launch() {
   };
 }
 
+it("polls only the selected repository at the saved interval without starting a review", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { controller, prefs, mountRepository, api, summarise, session } =
+    launch();
+  const other = "https://github.com/example/second";
+  const settings = useWorkspaceProfile().settings;
+  settings.repositories = [repo, other];
+  const second = mountRepository(other);
+  const list = vi.mocked(api.listPullRequests);
+  const targets = () => list.mock.calls.map(([url]) => url);
+  await vi.advanceTimersByTimeAsync(10 * 60_000 - 1);
+  expect(targets()).toEqual([repo]);
+  list.mockResolvedValueOnce({
+    items: [{ ...pr, hasComments: true }],
+    more: false,
+  });
+  await vi.advanceTimersByTimeAsync(1);
+  expect(targets()).toEqual([repo, repo]);
+  expect(controller.pullQueue.value?.items.value[0].hasComments).toBe(true);
+
+  prefs.pullRefreshMinutes = 1;
+  settings.selectedRepository = other;
+  await vi.advanceTimersByTimeAsync(59_999);
+  expect(targets()).toEqual([repo, repo, other]);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(targets()).toEqual([repo, repo, other, other]);
+  expect(second.pullQueue.value?.notice.value).toBeUndefined();
+  prefs.autoRefreshPulls = false;
+  await vi.advanceTimersByTimeAsync(30 * 60_000);
+  expect(list).toHaveBeenCalledTimes(4);
+  await second.pullQueue.value?.refresh();
+  expect(list).toHaveBeenCalledTimes(5);
+  prefs.autoRefreshPulls = true;
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(list).toHaveBeenCalledTimes(6);
+  session.status = { mode: "signed-out" };
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(list).toHaveBeenCalledTimes(6);
+  expect(summarise).not.toHaveBeenCalled();
+});
+
+it("doesn't overlap a slow poll or continue its pages after switching repositories", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { controller, prefs, mountRepository, api } = launch();
+  prefs.pullRefreshMinutes = 1;
+  const list = vi.mocked(api.listPullRequests);
+  const pending = deferred<Awaited<ReturnType<typeof api.listPullRequests>>>();
+  list.mockReturnValueOnce(pending.promise);
+  await vi.advanceTimersByTimeAsync(3 * 60_000);
+  expect(list).toHaveBeenCalledTimes(2);
+  await controller.pullQueue.value?.refresh();
+  expect(list).toHaveBeenCalledTimes(2);
+  const other = "https://github.com/example/second";
+  const settings = useWorkspaceProfile().settings;
+  settings.repositories = [repo, other];
+  settings.selectedRepository = other;
+  mountRepository(other);
+  pending.resolve({
+    items: [{ ...pr, title: "Discard this stale page" }],
+    more: true,
+  });
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(list.mock.calls.map(([url, page]) => [url, page])).toEqual([
+    [repo, 1],
+    [repo, 1],
+    [other, 1],
+    [other, 1],
+  ]);
+  expect(controller.pullQueue.value?.items.value).toEqual([pr]);
+});
+
 it.each(["automatic", "manual"])(
   "keeps the %s PR review on its own row when another PR is opened",
   async (trigger) => {

@@ -94,7 +94,7 @@ export function createPullQueue(
     finish("completed");
   }
   const badges = shallowRef(new Map<number, Change>());
-  const busy = ref<"all" | number>();
+  const busy = ref<"all" | "poll" | number>();
   const notice = ref<{ text: string; number?: number }>();
   const error = ref<{ message: string; reconnect: boolean; number?: number }>();
   let disposed = false;
@@ -107,9 +107,9 @@ export function createPullQueue(
     notice.value = undefined;
   }
 
-  async function refresh(number?: number) {
-    if (disposed || busy.value !== undefined) return;
-    busy.value = number ?? "all";
+  async function refresh(number?: number, poll?: AbortSignal) {
+    if (disposed || poll?.aborted || busy.value !== undefined) return;
+    busy.value = poll ? "poll" : (number ?? "all");
     dismissNotice();
     error.value = undefined;
     try {
@@ -124,7 +124,7 @@ export function createPullQueue(
             model,
             length,
           );
-          if (disposed) return;
+          if (disposed || poll?.aborted) return;
           const size = next.size;
           for (const pr of data.items) next.set(pr.number, pr);
           if (!initialized && !before.size && page === 1 && data.more)
@@ -182,9 +182,10 @@ export function createPullQueue(
         }
         badges.value = labels;
         if (number === undefined) {
-          notice.value = {
-            text: `${added} new, ${updated} updated, ${closed} closed.`,
-          };
+          if (!poll || added || updated || closed)
+            notice.value = {
+              text: `${added} new, ${updated} updated, ${closed} closed.`,
+            };
         } else {
           const status = closed
             ? "Closed"
@@ -194,12 +195,12 @@ export function createPullQueue(
                 : "Source commit unavailable"));
           notice.value = { number, text: `${status}.` };
         }
-        noticeTimer = setTimeout(dismissNotice, 3_500);
+        if (notice.value) noticeTimer = setTimeout(dismissNotice, 3_500);
       }
       items.value = [...next.values()];
       if (number === undefined) initialized = true;
     } catch (cause) {
-      if (!disposed)
+      if (!disposed && !poll?.aborted)
         error.value = {
           message:
             cause instanceof Error

@@ -20,6 +20,7 @@ export const modelProviders = [
 ] as const;
 type ModelProvider = (typeof modelProviders)[number];
 export const maxReviewGuidanceChars = 2000;
+export const pullRefreshIntervals = [1, 5, 10, 20, 30] as const;
 export interface WorkspacePreferences {
   repositories: string[];
   selectedRepository: string | null;
@@ -27,6 +28,8 @@ export interface WorkspacePreferences {
   reviewLength: ReviewLength;
   reviewGuidance: string;
   concurrentReviews: number;
+  autoRefreshPulls: boolean;
+  pullRefreshMinutes: (typeof pullRefreshIntervals)[number];
   autoSummarise: boolean;
   autoReviewNewHead: boolean;
   autoReviewCommits: boolean;
@@ -49,6 +52,8 @@ export function defaultPreferences(): WorkspacePreferences {
     reviewLength: defaultReviewLength,
     reviewGuidance: "",
     concurrentReviews: defaultReviewConcurrency,
+    autoRefreshPulls: true,
+    pullRefreshMinutes: 10,
     autoSummarise: true,
     autoReviewNewHead: true,
     autoReviewCommits: true,
@@ -80,6 +85,8 @@ function apply(
       "reviewLength",
       "reviewGuidance",
       "concurrentReviews",
+      "autoRefreshPulls",
+      "pullRefreshMinutes",
       "autoSummarise",
       "autoReviewNewHead",
       "autoReviewCommits",
@@ -93,6 +100,8 @@ function apply(
     !Object.keys(current).every(
       (key) =>
         key === "autoReviewNewHead" ||
+        key === "autoRefreshPulls" ||
+        key === "pullRefreshMinutes" ||
         key === "reviewGuidance" ||
         key === "selectedRepository" ||
         Object.hasOwn(input, key),
@@ -165,7 +174,15 @@ function apply(
   if ("concurrentReviews" in input) {
     next.concurrentReviews = validatedConcurrency(input.concurrentReviews);
   }
+  if ("pullRefreshMinutes" in input) {
+    const minutes = pullRefreshIntervals.find(
+      (n) => n === input.pullRefreshMinutes,
+    );
+    if (minutes === undefined) return invalid();
+    next.pullRefreshMinutes = minutes;
+  }
   for (const key of [
+    "autoRefreshPulls",
     "autoSummarise",
     "autoReviewNewHead",
     "autoReviewCommits",
