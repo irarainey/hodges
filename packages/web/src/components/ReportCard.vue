@@ -66,14 +66,14 @@ function panelNote(panel: PanelCoverage, subject: string) {
         {{ expanded ? "Hide" : "Show" }} review details <ChevronDown aria-hidden="true" :class="{ 'rotate-180': expanded }" />
       </Button>
       <CopyButton v-if="report" :text="report.summary" label="Copy review summary" />
-      <Button v-if="report?.chatId && !report.previous && !outdatedHead && !historical" type="button" size="xs" variant="ghost" aria-controls="review-chat-panel" @click="$emit('chat', report.chatId)">
+      <Button v-if="report?.chatId && !report.previous && !outdatedHead && !historical" type="button" size="xs" variant="outline" class="text-primary" aria-controls="review-chat-panel" @click="$emit('chat', report.chatId)">
         <MessageCircle aria-hidden="true" /> Ask Hodges
       </Button>
       <template v-if="busy">
         <ReviewProgress :compact="!count && !reviewingPr" :reviewing-pr="reviewingPr" :queued="waiting" :preparing="preparing" :count="count" :unit="unit" />
         <Button size="xs" variant="outline" @click="$emit('cancel')">{{ cancelLabel ?? "Cancel review" }}</Button>
       </template>
-      <Button v-else-if="!readOnly && (!file || canReview)" size="xs" :variant="report ? 'ghost' : 'outline'" :class="{ 'summary-action': !report }" @click="$emit('summarise')">
+      <Button v-else-if="!readOnly && (!file || canReview)" size="xs" variant="outline" :class="{ 'summary-action': !report }" @click="$emit('summarise')">
         <RefreshCw v-if="report || error" aria-hidden="true" />
         {{ reviewActionLabel(file ? "file" : commit ? "commit" : "PR", !!report, error) }}
       </Button>

@@ -2,14 +2,22 @@
 
 ## 1.1.0 (unreleased)
 
+### Added
+
 - PR queue cards now show which PRs are unreviewed or partially reviewed. Both the queue and the open PR show drafts and confirmed merge conflicts with the target branch.
 - Copy individual questions and answers from a review chat, including code blocks, without selecting text.
+
+### Changed
+
+- **Ask Hodges** and **Review again** now use compact outlined buttons on PR, file and commit reviews. Both stay in their original positions.
 - The PR queue now starts at a quarter of the workspace width, giving the review more room. Saved divider positions are unchanged.
 - Reorganised the [user guide](USERGUIDE.md) into chapters covering installation, model selection, repository access and the review workflow. It now explains review order, Rubberduck second opinions and how concurrency affects reviews.
 
 ## 1.0.0
 
 Initial release of Hodges, a read-only tool for reviewing GitHub and Azure DevOps pull requests.
+
+### Added
 
 - Explore changes at the pull request, commit, or file level and check review findings against the diff.
 - Use GitHub Copilot or your own model provider to summarise changes and answer follow-up questions.

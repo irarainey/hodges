@@ -13,9 +13,10 @@ Hodges is not a PR review bot. It doesn't draft comments or post them on GitHub 
 ## Features
 
 - **Understand how the code is changing.** Hodges explains what the code did before, how it works now and why the difference matters. The PR overview connects edits across files so you can follow a change from the code that introduces it to the person who sees its effect.
-- **Ask about a specific change.** Chat with Hodges about a PR, file or commit, or select lines and choose **Explain these lines**. Reopen a saved conversation to ask a follow-up; older discussions are marked when they no longer match the diff.
+- **Ask about a specific change.** Choose **Ask Hodges** on a PR, file or commit review, or select lines and choose **Explain these lines**. You can [copy a question or answer](docs/guide/questions.md#copy-a-message) or reopen a conversation to ask a follow-up. Older discussions are marked when they no longer match the diff.
 - **Inspect the diff yourself.** Read additions and deletions side by side or in a unified diff, even with automatic reviews turned off. Large diffs can be partial. For Risky or Dangerous findings, a note on the affected lines explains what could break and when.
 - **See where the risk lies.** Get a risk breakdown for each reviewable file, the whole PR and the latest commit. Code, configuration and documentation have different scorecards. Hodges flags gaps in coverage rather than treating an unreviewed change as safe.
+- **See which PRs still need a review.** The queue distinguishes unreviewed PRs from partially reviewed ones. Both the queue and the open PR also show drafts and merge conflicts confirmed by the repository provider.
 - **Check the PR's claims.** Hodges compares the title and description with the changes and flags wording that could give a reader the wrong impression. This is separate from the code's risk rating.
 - **Pick up where you left off after a push.** Hodges reuses file reviews when the evidence and settings still match, reviews new or changed files, and updates the PR overview. The latest commit has its own review so you can focus on what the push added.
 - **Set the length and focus.** Choose short, medium or long summaries. Add instructions for reviews and chat, such as “Explain this in French” or “Focus on what changes for callers of the old API.”
@@ -38,20 +39,20 @@ The person responsible for the change still needs to explain why it works. The [
 
 **[Read the Hodges user guide](USERGUIDE.md)** to follow a change across files and check its explanation against the diff. If you're new to Hodges, start with [installing and opening the app](docs/guide/install.md). Already in the workspace? [Ask about a specific change](docs/guide/questions.md).
 
-[Hodges 1.0.0 is available on GitHub](https://github.com/irarainey/hodges/releases/tag/1.0.0). On Windows x64, choose the [APPX installer](docs/windows-packaging.md#install-the-appx-from-a-release) or the [portable ZIP](docs/windows-packaging.md#use-the-portable-zip). The APPX needs the release's public certificate; the ZIP doesn't. You can also [run Hodges with Docker](#run-with-docker) or [build it from source](#run-locally).
+Download the [latest Hodges release](https://github.com/irarainey/hodges/releases/latest) or see the [changelog](CHANGELOG.md) for release notes. On Windows x64, choose the [APPX installer](docs/windows-packaging.md#install-the-appx-from-a-release) or the [portable ZIP](docs/windows-packaging.md#use-the-portable-zip). The APPX needs the release's public certificate; the ZIP doesn't. You can also [run Hodges with Docker](#run-with-docker) or [build it from source](#run-locally).
 
 ## Run with Docker
 
 Use Docker with Linux containers. Choose **one** of these options:
 
-**Run the [public Docker image](https://github.com/irarainey/hodges/pkgs/container/hodges).** These commands pull and run Hodges 1.0.0 from GitHub Container Registry (GHCR). No checkout, Bun installation, GitHub login or PAT is needed to pull the image:
+**Run the [public Docker image](https://github.com/irarainey/hodges/pkgs/container/hodges).** These commands pull and run the latest published build from GitHub Container Registry (GHCR). No checkout, Bun installation, GitHub login or PAT is needed to pull the image:
 
 ```sh
-docker pull ghcr.io/irarainey/hodges:1.0.0
-docker run -d --rm --name hodges -p 127.0.0.1:3000:3000 -v hodges-data:/var/lib/hodges ghcr.io/irarainey/hodges:1.0.0
+docker pull ghcr.io/irarainey/hodges:latest
+docker run -d --rm --name hodges -p 127.0.0.1:3000:3000 -v hodges-data:/var/lib/hodges ghcr.io/irarainey/hodges:latest
 ```
 
-To use the latest published build instead, replace `1.0.0` with `latest` in both commands. Both Windows packages and Docker images use the `version` in the root [`package.json`](package.json). Publishing a GitHub release or running **Build and Publish Docker Image** manually pushes both the version tag and `latest`. A GitHub release tag must match the version; a leading `v` is also accepted and preserved as an extra image tag.
+To pin a build, replace `latest` with its release tag in both commands. Both Windows packages and Docker images use the `version` in the root [`package.json`](package.json). Publishing a GitHub release or running **Build and Publish Docker Image** manually pushes both the version tag and `latest`. A GitHub release tag must match the version; a leading `v` is also accepted and preserved as an extra image tag.
 
 **Build from source.** To run the code in your checkout, use these commands from the directory containing the `Dockerfile`:
 
