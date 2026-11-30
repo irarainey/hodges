@@ -6,22 +6,27 @@
 
 **Hodges helps engineers understand pull requests (PRs), especially large changes written with coding agents.** A large PR can be written faster than it can be understood. The description may explain why a change is needed, but seeing what it means for a caller or a user often takes reading across several files.
 
-Hodges explains how the code worked before, how it works now and how the edits fit together. You can follow an explanation into the diff, ask about an unfamiliar part of the code and check whether the behaviour matches what the author describes.
+Hodges reads PRs from GitHub or Azure DevOps and explains how the code worked before, how it works now and how the edits fit together. You can follow an explanation into the diff or ask about a part of the code that's new to you.
 
-> **Read-only. Hodges cannot change your repository.** It needs only read permissions to explain a PR. It cannot edit files, push commits, post comments, approve a PR or merge it.
+For reviews and follow-up questions, use your existing **GitHub Copilot account** or [connect an OpenAI, Anthropic or Azure endpoint](docs/guide/setup.md#choose-who-explains-the-code) with your own API key. Either option works with repositories on GitHub or Azure DevOps.
+
+**Hodges is read-only.** It can't change your code, post comments, approve or merge a PR. If you want to raise something with the author, it can open the relevant lines on GitHub or Azure DevOps. You write the comment there.
 
 ## Features
 
-- **Understand how the code is changing.** Hodges explains what the code did before, how it works now and why the difference matters. The PR overview connects edits across files so you can follow a change from the code that introduces it to the person who sees its effect.
-- **Ask about a specific change.** Choose **Ask Hodges** on a PR, file or commit review, or select lines and choose **Explain these lines**. You can [copy a question or answer](docs/guide/questions.md#copy-a-message) or reopen a conversation to ask a follow-up. Older discussions are marked when they no longer match the diff.
-- **Inspect the diff yourself.** Read additions and deletions side by side or in a unified diff, even with automatic reviews turned off. Large diffs can be partial. For Risky or Dangerous findings, a note on the affected lines explains what could break and when.
-- **See where the risk lies.** Get a risk breakdown for each reviewable file, the whole PR and the latest commit. Code, configuration and documentation have different scorecards. Hodges flags gaps in coverage rather than treating an unreviewed change as safe.
-- **See which PRs still need a review.** The queue distinguishes unreviewed PRs from partially reviewed ones. Both the queue and the open PR also show drafts and merge conflicts confirmed by the repository provider.
-- **Check the PR's claims.** Hodges compares the title and description with the changes and flags wording that could give a reader the wrong impression. This is separate from the code's risk rating.
-- **Pick up where you left off after a push.** Hodges reuses file reviews when the evidence and settings still match, reviews new or changed files, and updates the PR overview. The latest commit has its own review so you can focus on what the push added.
-- **Set the length and focus.** Choose short, medium or long summaries. Add instructions for reviews and chat, such as “Explain this in French” or “Focus on what changes for callers of the old API.”
-- **Choose your models.** Pick from the GitHub Copilot models available to you, or use your own OpenAI, Anthropic or Azure model. For a second opinion, turn on **Rubberduck**: up to three models review the same changes independently, then a lead model brings their assessments together.
-- **Connect to GitHub or Azure DevOps with read-only access.** If you decide to comment, Hodges can open the relevant file on the provider's website, with the selected lines highlighted where possible. You write and post the comment there.
+- **Understand the change.** Start with the PR overview, then follow a change into a file and read the diff side by side or in one column. Hodges also checks whether the title and description match the code.
+- **Ask a follow-up question.** Chat about a PR, file or commit, or select a few lines for an explanation. Conversations are saved so you can pick up where you left off.
+- **See what needs a closer look.** Risk ratings cover each reviewable file, the PR as a whole and its latest commit. For risky or dangerous changes, notes on the affected lines explain what could go wrong and when. Gaps in coverage are marked.
+- **Catch up after a push.** Hodges reviews new or changed files, reuses earlier reviews when the evidence and settings still match, and updates the overview.
+- **Filter open PRs.** Narrow the list by author, PR number, draft status or title text. You can combine filters and see which PRs are unreviewed, partially reviewed, drafts or in conflict.
+- **Choose how Hodges explains things.** Pick the review model, set the review length and add instructions about language or focus.
+- **Get another perspective.** With **Rubberduck**, up to three models review the same change independently. A lead model brings their assessments together for you to consider.
+
+## Getting started
+
+Use the Windows app or open the Hodges address your team provides. The [installation guide](docs/guide/install.md) explains the options, including running Hodges in a browser with Docker. Windows downloads are on the [latest release](https://github.com/irarainey/hodges/releases/latest); see the [changelog](CHANGELOG.md) for release notes.
+
+The **[user guide](USERGUIDE.md)** walks you through connecting your model and repository. For a worked example, [follow your first PR from its description into the diff](docs/guide/first-review.md).
 
 ## Why the name?
 
@@ -33,96 +38,11 @@ In a review, your patch is the change in front of you. A hundred renamed imports
 
 Hodges follows [Human-First Engineering](https://humanfirstengineering.dev/): use AI to get better at reading and reasoning about changes, not to hand that work over. Start with what you expect the PR to do. Use Hodges to follow an unfamiliar path or question an assumption, then check its explanation against the diff. If the change could lose data or expose it to the wrong person, trace that path yourself and verify it with a test. Neither an OK rating nor agreement between models settles the question.
 
-The person responsible for the change still needs to explain why it works. The [framework](https://humanfirstengineering.dev/framework) explains the principles; the [first PR walkthrough](docs/guide/first-review.md) shows how to follow a claim back to the code.
+The person responsible for the change still needs to explain why it works. The [framework](https://humanfirstengineering.dev/framework) explains the principles.
 
-## Getting started
+## For developers
 
-**[Read the Hodges user guide](USERGUIDE.md)** to follow a change across files and check its explanation against the diff. If you're new to Hodges, start with [installing and opening the app](docs/guide/install.md). Already in the workspace? [Ask about a specific change](docs/guide/questions.md).
-
-Download the [latest Hodges release](https://github.com/irarainey/hodges/releases/latest) or see the [changelog](CHANGELOG.md) for release notes. On Windows x64, choose the [APPX installer](docs/windows-packaging.md#install-the-appx-from-a-release) or the [portable ZIP](docs/windows-packaging.md#use-the-portable-zip). The APPX needs the release's public certificate; the ZIP doesn't. You can also [run Hodges with Docker](#run-with-docker) or [build it from source](#run-locally).
-
-## Run with Docker
-
-Use Docker with Linux containers. Choose **one** of these options:
-
-**Run the [public Docker image](https://github.com/irarainey/hodges/pkgs/container/hodges).** These commands pull and run the latest published build from GitHub Container Registry (GHCR). No checkout, Bun installation, GitHub login or PAT is needed to pull the image:
-
-```sh
-docker pull ghcr.io/irarainey/hodges:latest
-docker run -d --rm --name hodges -p 127.0.0.1:3000:3000 -v hodges-data:/var/lib/hodges ghcr.io/irarainey/hodges:latest
-```
-
-To pin a build, replace `latest` with its release tag in both commands. Both Windows packages and Docker images use the `version` in the root [`package.json`](package.json). Publishing a GitHub release or running **Build and Publish Docker Image** manually pushes both the version tag and `latest`. A GitHub release tag must match the version; a leading `v` is also accepted and preserved as an extra image tag.
-
-**Build from source.** To run the code in your checkout, use these commands from the directory containing the `Dockerfile`:
-
-```sh
-docker build -t hodges:local .
-docker run -d --rm --name hodges -p 127.0.0.1:3000:3000 -v hodges-data:/var/lib/hodges hodges:local
-```
-
-Open **[http://localhost:3000](http://localhost:3000)**. `docker logs -f hodges` shows startup and activity; look for `Hodges is listening on port 3000.` The port mapping limits access to your machine. Run `docker stop hodges` to stop and remove the container. Both commands reuse the `hodges-data` volume, so recreating the container doesn't discard settings or end an unexpired session. [Local data and logs](docs/local-data.md) explains what the volume contains and how to configure model endpoints.
-
-## Repository permissions
-
-Your model connection (GitHub Copilot or a provider API key) is separate from permission to read a repository. The account granting access must already be able to read it.
-
-| Repository            | What Hodges needs                                                                                                                                                                                                                                                                                                                                                                                              |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GitHub                | Reuse GitHub sign-in if the Hodges GitHub App is installed for the repository, or use a **fine-grained personal access token (PAT)** restricted to the repository. Grant **Pull requests: Read-only** for PRs and diffs. For private repositories, add **Contents: Read-only** for head-commit reviews, whole-file context and full branch comparisons. GitHub includes **Metadata: Read-only** automatically. |
-| Azure DevOps Services | Use an **Azure DevOps PAT** for the organisation containing the project. Select only **Code: Read** (`vso.code`); your account also needs **Read** on the repository. A GitHub token or an Azure model API key won't work here.                                                                                                                                                                                |
-
-No write, admin or PR approval permission is needed. See [Connect a repository](docs/guide/repository-access.md) for how to create, enter and replace a PAT.
-
-## Run locally
-
-Install Bun 1.4.5 and Node 24 LTS. From the repository root, run `bun install --frozen-lockfile`, then choose one command:
-
-| Command           | What it starts                                                                                |
-| ----------------- | --------------------------------------------------------------------------------------------- |
-| `bun run dev`     | Web UI at `http://localhost:5173` and API at `127.0.0.1:3000`. Press **Ctrl+C** to stop both. |
-| `bun run desktop` | Builds the same UI and opens it in Electron.                                                  |
-
-In VS Code, open the repository root and install dependencies as above. In **Run and Debug**, choose **Desktop** or **Website** and press **F5**. Desktop launches Electron with the main-process debugger. Website starts both dev servers and opens Edge when Vite is ready. Stop the website's terminal launch with **Shift+F5** to stop its servers and browser session.
-
-### Packaging and GitHub sign-in
-
-- [Windows packaging](docs/windows-packaging.md): build a signed local APPX or portable ZIP.
-- [GitHub App registration](docs/github-app.md): configure your own build to use a different GitHub App. This isn't required to sign in.
-
-## Development
-
-See the [architecture map](ARCHITECTURE.md) for how the web and desktop apps work, and the [decision index](DECISIONS.md) for design constraints.
-
-Changing `name` in [`app.config.json`](app.config.json) renames the application, not just its display label. It also changes the desktop app identity and the device keys used for theme, layout and legacy settings migration. Plan how to carry those over for existing users. The `@workspace/*` imports do not change.
-
-See the [shared contracts](packages/core/src/contracts.ts) for the request and result types. `GET /api/auth` returns connection status and display details, never tokens or API keys. `PUT /api/auth` replaces credentials; `DELETE /api/auth` signs out. `POST /api/connection` tests the model connection rather than reviewing a PR.
-
-```sh
-bun run typecheck
-bun run lint
-bun run test
-bun run sdk:smoke
-bun run build
-```
-
-### Review prompts
-
-The [pair-programmer guidance](packages/core/src/prompts/pair-programmer.md) applies to file reviews, PR and commit overviews, and [review chat](packages/core/src/prompts/review-chat.md).
-
-The [review length setting](docs/guide/preferences.md#choose-the-length-and-focus) controls how much room file, commit and PR summaries get. Larger commits and PRs get more room automatically; scorecards and line notes have separate limits.
-
-Start with the [PR prompt](packages/core/src/prompts/pull-request.md) or [file prompt](packages/core/src/prompts/file-review.md). Both use the [shared instructions](packages/core/src/prompts/review.md) and the relevant rubric: [code](packages/core/src/prompts/risk-rubric.md), [document](packages/core/src/prompts/document-rubric.md), [configuration](packages/core/src/prompts/configuration-rubric.md) or [mixed changes](packages/core/src/prompts/mixed-rubric.md). The [scoring rule](packages/core/src/risk.ts), not the model, applies the weights and converts area scores to a rating. Reviews receive host-supplied evidence with the first request and have no tools. Only the [connection test](packages/core/src/prompts/connection-test.md) calls `get_pr_diff`, on a fixed sample. Restart the local server or rebuild the Docker image or desktop app after editing prompts.
-
-### Copilot runtime
-
-The [core adapter](packages/core/src/copilot.ts) imports the pinned [`@github/copilot-sdk` 1.0.34](https://www.npmjs.com/package/@github/copilot-sdk/v/1.0.34). Upstream deprecated it in favour of `@microsoft/copilot-sdk`; don't silently substitute the successor. Keep the matching optional platform package installed: it contains the CLI runtime. No separate CLI login or download is needed.
-
-Bun hosts the SDK on the web server and in Docker; Electron uses its built-in Node main process. `bun run sdk:smoke` exercises the real SDK, platform CLI, tool calls and streamed text in an isolated temporary directory with a loopback provider and dummy key. It has run on Windows x64 and in the Linux x64 container under Bun 1.4.5.
-
-Set `HODGES_REVIEW_METRICS=1` on the host to log source reads, cache hits, file and final assessments, time to the first file report and total review time. SDK metrics distinguish startup and shutdown, session creation, prompt sends, format retries, agent turns and model dispatches. They do not count provider HTTP requests. Times for overlapping SDK calls are summed. Metrics omit repository names, paths, prompts, credentials and responses.
-
-Run `bun run bench:batch` to compare individual file calls with small batches using the real SDK and a loopback provider. It checks which response belongs to which file, malformed responses and call counts, not live-model quality. Production reviews files individually.
+The **[developer guide](DEVELOPERGUIDE.md)** covers running Hodges from source, hosting it with Docker, testing changes and packaging a release.
 
 ## Licence
 

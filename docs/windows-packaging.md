@@ -22,7 +22,7 @@ If you can't install a certificate, use the [portable ZIP](#use-the-portable-zip
 
 ## Build the Windows packages
 
-Build from the repository root on Windows x64 or ARM64, matching the target architecture. The Windows app, APPX and portable ZIP use the version in the root [`package.json`](../package.json), just like the Docker image. Install the [local prerequisites and dependencies](../README.md#run-locally). For a locally signed build, install the Windows 10/11 SDK Signing Tools.
+Build from the repository root on Windows x64 or ARM64, matching the target architecture. The Windows app, APPX and portable ZIP use the version in the root [`package.json`](../package.json), just like the Docker image. Install the [local prerequisites and dependencies](../DEVELOPERGUIDE.md#run-locally). For a locally signed build, install the Windows 10/11 SDK Signing Tools.
 
 | Command            | Output in the repository's top-level `dist` directory                                                        |
 | ------------------ | ------------------------------------------------------------------------------------------------------------ |
