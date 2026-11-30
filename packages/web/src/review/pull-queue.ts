@@ -114,10 +114,14 @@ export function createPullQueue(
             }
           } else {
             const change = difference(old, pr);
-            if (change) {
+            if (
+              change ||
+              old.draft !== pr.draft ||
+              (old.hasConflicts === true) !== (pr.hasConflicts === true)
+            ) {
               updated++;
-              labels.set(id, change);
-              changed(id, pr);
+              labels.set(id, change ?? "Updated");
+              if (change) changed(id, pr);
             }
           }
         }

@@ -104,6 +104,8 @@ export interface PullSummary {
   author: string;
   source: string;
   target: string;
+  draft?: true;
+  hasConflicts?: boolean;
   comparison?:
     | { ahead: number; behind: number; unavailable?: never }
     | { ahead?: number; behind?: number; unavailable: string };
@@ -455,6 +457,18 @@ export function isEntityTag(tag: unknown): tag is string {
   );
 }
 
+function mergeConflicts(row: unknown, github: boolean): boolean | undefined {
+  if (github) {
+    const mergeable = field(row, "mergeable");
+    if (typeof mergeable === "boolean") return !mergeable;
+    if (field(row, "mergeable_state") === "dirty") return true;
+  } else {
+    const status = field(row, "mergeStatus");
+    if (status === "conflicts") return true;
+    if (status === "succeeded") return false;
+  }
+}
+
 export async function queueItem(
   row: unknown,
   github: boolean,
@@ -491,6 +505,7 @@ export async function queueItem(
   );
   const stamp = queueStamp(row, github);
   const report = rating?.(number, stamp);
+  const hasConflicts = mergeConflicts(row, github);
   // The stamp contains PR text. Send a compact comparison key, not the description.
   const version =
     stamp &&
@@ -510,6 +525,8 @@ export async function queueItem(
     author: typeof author === "string" ? author : "Unknown author",
     source: source.replace(/^refs\/heads\//, ""),
     target: target.replace(/^refs\/heads\//, ""),
+    ...(field(row, github ? "draft" : "isDraft") === true && { draft: true }),
+    ...(hasConflicts !== undefined && { hasConflicts }),
     ...(typeof head === "string" && head && { headCommit: head }),
     ...(version && { version }),
     ...queueReview(report),

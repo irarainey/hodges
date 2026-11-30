@@ -8,6 +8,7 @@ import {
   queueItem,
   queueReview,
   queueStamp,
+  RepositoryAccessError,
   RepositoryError,
   type RepositoryGrant,
   repositoryReader,
@@ -284,6 +285,56 @@ function isCount(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
+// GitHub normally omits mergeability from list responses. A fast-forward
+// needs no conflict check; for diverged branches ask about this PR, not ahead/behind.
+async function withGithubConflicts(
+  item: PullSummary,
+  row: QueueRow,
+  root: URL,
+  reader: Reader,
+  signal?: AbortSignal,
+  cache?: CacheEntry,
+): Promise<PullSummary> {
+  if (item.hasConflicts !== undefined || !item.headCommit) return item;
+  if (item.comparison?.ahead === 0 || item.comparison?.behind === 0)
+    return item;
+  try {
+    const { value } = await validatedRead(
+      reader,
+      new URL(`${root.href}/${item.number}`),
+      async (data) => {
+        const { item: detail, base } = await describeRow(data, true);
+        return {
+          number: detail.number,
+          head: detail.headCommit,
+          target: detail.target,
+          base,
+          conflicts: detail.hasConflicts,
+        };
+      },
+      signal,
+      cache,
+    );
+    if (
+      value.number === item.number &&
+      value.head === item.headCommit &&
+      value.target === item.target &&
+      value.base === row.base &&
+      value.conflicts !== undefined
+    )
+      return { ...item, hasConflicts: value.conflicts };
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (
+      !(error instanceof RepositoryError) ||
+      error instanceof RepositoryAccessError
+    )
+      throw error;
+    // The list is still valid, but a closed or unavailable detail cannot certify a conflict.
+  }
+  return item;
+}
+
 export async function readPullPage(
   grant: RepositoryGrant,
   credentials: Credentials,
@@ -343,23 +394,36 @@ export async function readPullPage(
       };
     },
     signal,
-    compare ? entry("queue-page-v1", page) : undefined,
+    compare ? entry("queue-page-v2", page) : undefined,
   );
   const items: PullSummary[] = [];
   let next = 0;
   async function worker() {
     while (next < pageRows.length) {
       const i = next++;
-      items[i] = compare
-        ? await compareRow(
-            pageRows[i],
+      const row = pageRows[i];
+      if (!compare) {
+        items[i] = rated(row, rating);
+        continue;
+      }
+      const item = await compareRow(
+        row,
+        root,
+        reader,
+        signal,
+        rating,
+        entry("queue-comparison-v1", row.item.number),
+      );
+      items[i] = github
+        ? await withGithubConflicts(
+            item,
+            row,
             root,
             reader,
             signal,
-            rating,
-            entry("queue-comparison-v1", pageRows[i].item.number),
+            entry("queue-conflicts-v1", item.number),
           )
-        : rated(pageRows[i], rating);
+        : item;
     }
   }
   await Promise.all(

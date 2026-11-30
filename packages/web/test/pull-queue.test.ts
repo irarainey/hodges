@@ -100,6 +100,19 @@ it("checks just one PR and distinguishes a rename, unchanged head and closure", 
   expect(api.listPullRequests).toHaveBeenCalledOnce();
 });
 
+it("updates draft and conflict badges on refresh without invalidating the same review", async () => {
+  const { api, queue, changed } = setup();
+  const original = { ...pr(3), draft: true as const, hasConflicts: true };
+  api.listPullRequests.mockResolvedValue({ items: [original], more: false });
+  await queue.refresh();
+  api.getOpenPull.mockResolvedValueOnce(pr(3));
+  await queue.refresh(3);
+  expect(queue.items.value).toEqual([pr(3)]);
+  expect(queue.badges.value.get(3)).toBe("Updated");
+  expect(changed).not.toHaveBeenCalled();
+  queue.dispose();
+});
+
 it("updates counts when only the target advances and clears stale counts when comparison fails", async () => {
   const { api, queue } = setup();
   const initial = { ...pr(3), comparison: { ahead: 2, behind: 0 } };

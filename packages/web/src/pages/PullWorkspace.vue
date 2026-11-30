@@ -41,6 +41,7 @@ import ChangedFiles from "../components/ChangedFiles.vue";
 import CommitList from "../components/CommitList.vue";
 import MarkdownText, { reviewReferences } from "../components/MarkdownText";
 import PullQueueRow from "../components/PullQueueRow.vue";
+import PullStatusBadges from "../components/PullStatusBadges.vue";
 import RemoveRepositoryButton from "../components/RemoveRepositoryButton.vue";
 import ReportCard from "../components/ReportCard.vue";
 import RepositoryLink from "../components/RepositoryLink.vue";
@@ -75,6 +76,7 @@ const fileRisk = computed(() => highestReviewLevel(
 const commitRisk = computed(() => commitReviews.value?.current.report?.level);
 const page = ref(1);
 const items = computed(() => pullQueue.value?.items.value ?? []);
+const selectedQueueItem = computed(() => items.value.find(pr => pr.number === selected.value?.number));
 provide(reviewReferences, computed(() => ({
   repository: repository.value,
   pulls: new Set(items.value.map(pr => pr.number)),
@@ -326,6 +328,9 @@ function goToPage(index: number) {
               <code>{{ selected.source }}</code>
               <ArrowRight aria-hidden="true" /><span class="sr-only">to branch</span>
               <code>{{ selected.target }}</code>
+              <span class="ml-auto inline-flex flex-wrap justify-end gap-1 empty:hidden">
+                <PullStatusBadges :pr="selectedQueueItem ?? selected" />
+              </span>
             </p>
           </header>
           <div v-if="detailError" class="notice">

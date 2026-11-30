@@ -416,6 +416,8 @@ it.each([github, azure])(
     let head = "a".repeat(40),
       target = "release/v2",
       counts = [4, 1],
+      conflict: boolean | null = true,
+      draft = true,
       fork = false,
       closed = false;
     const provider = vi
@@ -453,6 +455,7 @@ it.each([github, azure])(
                 head: { ref: "topic", sha: head },
                 base: { ref: target, sha: "base" },
                 state: closed ? "closed" : "open",
+                draft,
               }
             : {
                 pullRequestId: 7,
@@ -463,8 +466,20 @@ it.each([github, azure])(
                 lastMergeSourceCommit: { commitId: head },
                 repository: { id },
                 status: closed ? "completed" : "active",
+                isDraft: draft,
+                mergeStatus:
+                  conflict === null
+                    ? "queued"
+                    : conflict
+                      ? "conflicts"
+                      : "succeeded",
               };
-        if (path.endsWith("/7")) return Response.json(row);
+        if (path.endsWith("/7"))
+          return Response.json(
+            url === github
+              ? { ...row, mergeable: conflict === null ? null : !conflict }
+              : row,
+          );
         if (!/\/(pulls|pullrequests)$/.test(path))
           throw Error("Unexpected source read");
         return Response.json(url === github ? [row] : { value: [row] });
@@ -484,10 +499,21 @@ it.each([github, azure])(
     expect(listed).toMatchObject({
       target,
       comparison: { ahead: 4, behind: 1 },
+      draft: true,
+      hasConflicts: true,
     });
     provider.mockClear();
     expect(await (await check()).json()).toEqual(listed);
     expect(provider).toHaveBeenCalledTimes(url === github ? 2 : 3);
+    draft = false;
+    conflict = null;
+    const pending = await (await check()).json();
+    expect(pending).not.toHaveProperty("draft");
+    expect(pending).not.toHaveProperty("hasConflicts");
+    conflict = false;
+    const clean = (await (await queue(api, cookie, url)).json()).items[0];
+    expect(clean.hasConflicts).toBe(false);
+    expect(clean.comparison.behind).toBe(1);
     head = "b".repeat(40);
     fork = true;
     target = "next";

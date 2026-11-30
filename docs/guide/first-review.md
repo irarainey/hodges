@@ -6,6 +6,8 @@ Suppose a PR says “Keep the draft if a save fails.” The editor, storage code
 
 Choose a repository in the workspace. Its queue lists open PRs in the order GitHub or Azure DevOps returns them, not in risk order. Each card shows the target branch, commits ahead (**↑**) and behind (**↓**), and the last completed rating. A dash means “unknown”, not zero.
 
+**Not reviewed** means Hodges hasn't completed a review; **Partially reviewed** means some files have results but the PR overview isn't ready. **Draft** and **Merge conflicts** come from the repository, not the model. You'll see them on the queue card and at the right of the branch row in the open PR. A PR can be behind its target without a conflict. If the provider hasn't confirmed a conflict, Hodges doesn't show that pill; its absence isn't a guarantee the PR can merge.
+
 Automatic reviews are on by default. **To read the diff without sending code to a model, turn off Preferences → General → Automatically review PRs and files before opening the PR.** You can then browse **Files** and choose **Review PR** only when you want an explanation.
 
 ### What a review shares

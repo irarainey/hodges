@@ -3,8 +3,10 @@ import { ArrowDown, ArrowUp, GitMerge, GitPullRequest, LoaderCircle, Play, Refre
 import type { PullSummary } from "@workspace/core/repositories";
 import { queueRiskQualifier } from "@workspace/core/risk";
 import { computed } from "vue";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { type PullReviewState, reviewActionLabel } from "../review/pull-reviews";
+import PullStatusBadges from "./PullStatusBadges.vue";
 import RepositoryLink from "./RepositoryLink.vue";
 import RiskPill from "./RiskPill.vue";
 
@@ -18,7 +20,8 @@ const reviewLabel = computed(() => reviewActionLabel("PR", !!level.value, props.
 const cancelLabel = computed(() => `${props.remainingCommits && !props.state?.phase ? "Cancel commit review for" : "Cancel review of"} PR #${props.pr.number}`);
 const branchLabel = computed(() => {
   const { target, comparison } = props.pr;
-  return `Merge target: ${target}. ${comparison?.ahead ?? "Unknown"} ahead, ${comparison?.behind ?? "unknown"} behind.${comparison?.unavailable ? ` ${comparison.unavailable}` : ""}`;
+  const conflicts = props.pr.hasConflicts === true ? " Merge conflicts reported." : props.pr.hasConflicts === undefined ? " Merge conflict status not confirmed." : "";
+  return `Merge target: ${target}. ${comparison?.ahead ?? "Unknown"} ahead, ${comparison?.behind ?? "unknown"} behind.${comparison?.unavailable ? ` ${comparison.unavailable}` : ""}${conflicts}`;
 });
 </script>
 
@@ -59,8 +62,9 @@ const branchLabel = computed(() => {
       <div class="queue-review-status" :id="`queue-status-${pr.number}`">
         <span class="sr-only">{{ change }}</span>
         <span v-if="busy" class="sr-only" role="status">Review in progress</span>
+        <PullStatusBadges :pr="pr" />
         <RiskPill v-if="level" :level="level" :qualifier="qualifier" />
-        <span v-else class="sr-only">{{ pr.partiallyReviewed || state?.partial ? "Partially reviewed" : "Not reviewed" }}</span>
+        <Badge v-else-if="!busy && !state?.error" variant="secondary">{{ pr.partiallyReviewed || state?.partial ? "Partially reviewed" : "Not reviewed" }}</Badge>
       </div>
     </div>
     <p v-if="state?.error" role="alert" class="notice">{{ state.error }}</p>
