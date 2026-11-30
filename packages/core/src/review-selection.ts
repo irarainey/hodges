@@ -230,7 +230,6 @@ export function summariseSelection(
     const slots = execution.slots ?? new SessionReviewSlots();
     if (execution.concurrency !== undefined)
       slots.setLimit(execution.concurrency);
-    const concurrency = slots.capacity;
     const checkedCommitSources = new Map<string, FindingCheck["related"]>();
     function chatMetadata(ctx: {
       github: boolean;
@@ -593,12 +592,7 @@ export function summariseSelection(
         }
       }
       await progress({ kind: "files-listed", total: entries.length });
-      const workers = await Promise.allSettled(
-        Array.from({ length: Math.min(concurrency, entries.length) }, worker),
-      );
-      signal.throwIfAborted();
-      for (const job of workers)
-        if (job.status === "rejected") throw job.reason;
+      await slots.runFileWorkers(entries.length, signal, worker);
       async function finishDescription(
         report: PullReport,
         evidence: PullEvidence,
@@ -845,7 +839,7 @@ export function summariseSelection(
       cache?.clearCurrentCommit(grant.url, number, sha);
     return measureReview(
       () =>
-        (selection === undefined || models.length > 1) && service.withPullReview
+        service.withPullReview
           ? service.withPullReview(
               credentials,
               signal,

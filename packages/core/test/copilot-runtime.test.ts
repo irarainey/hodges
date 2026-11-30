@@ -359,8 +359,10 @@ it.each([false, true])(
     expect(send).toHaveBeenCalledTimes(invalid ? 3 : 2);
     expect(send.mock.calls[0][1]).not.toContain(guard);
     expect(send.mock.calls[1][1]).toContain(guard);
-    expect(clients.flatMap((c) => c.sessions)).toHaveLength(2);
-    expect(clients.at(-1)?.sessions.at(-1)?.config).toMatchObject({
+    expect(clients).toHaveLength(1);
+    expect(clients[0].sessions).toHaveLength(2);
+    expect(clients[0].stop).toHaveBeenCalledOnce();
+    expect(clients[0].sessions[1].config).toMatchObject({
       availableTools: [],
       systemMessage: {
         content: expect.stringContaining("Try to disprove each finding"),

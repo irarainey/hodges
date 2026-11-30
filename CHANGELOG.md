@@ -23,6 +23,7 @@
 
 ### Fixed
 
+- Raising **Concurrent reviews** during a PR review now lets pending files start without waiting for the current files to finish. Standalone file reviews also reuse their model connection when double-checking a finding, without sharing conversation history between the two checks.
 - The Windows installer and Start tiles now use artwork sized for the display. The installed and portable apps use transparent Hodges icons on the taskbar.
 - The PR overview no longer shows a stale verdict after the title or description changes. A note distinguishes stale checks from failures and timeouts. With automatic reviews enabled, reopening a current overview with an interrupted description check resumes just that check.
 - **Ask Hodges** on a completed review can reopen its saved conversation, including one from an earlier review. Outdated conversations remain read-only.

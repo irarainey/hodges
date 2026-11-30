@@ -792,6 +792,29 @@ it.each([300, 1500])(
   },
 );
 
+it("uses newly available slots for pending files without waiting for the first file to finish", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const f = fixture(5, 80, async () => {
+    await gate;
+    return fileReport;
+  });
+  await f.client.setReviewConcurrency(1);
+  const reviewing = f.client.summarisePull(repo, 1, signal());
+  try {
+    await vi.waitFor(() => expect(f.summariseFile).toHaveBeenCalledTimes(1));
+    await f.client.setReviewConcurrency(3);
+    await vi.waitFor(() => expect(f.summariseFile).toHaveBeenCalledTimes(3));
+  } finally {
+    release();
+    await reviewing;
+  }
+  expect(f.summariseFile).toHaveBeenCalledTimes(5);
+  expect((await reviewing).coverage?.reviewed).toBe(5);
+});
+
 it("applies a lower limit mid-review and cancels queued work without publishing a PR", async () => {
   const release: (() => void)[] = [];
   const f = fixture(8, 80, async (_, __, lifetime) => {

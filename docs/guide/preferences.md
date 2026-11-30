@@ -40,7 +40,7 @@ Opening another PR doesn't move an ongoing PR review to it. A saved PR review st
 
 For example, with **three Rubberduck models** and a limit of **two**, at most two drafts can run at once. The third waits for a slot; the combining pass waits for the drafts. Lowering the limit spreads the calls out rather than reducing how many you request.
 
-Lower the limit if the machine is low on memory or the provider reports too many requests. Work already running will finish. To request less work, choose fewer models or start reviews manually.
+Lower the limit if the machine is low on memory or the provider reports too many requests. Calls already running will finish. Raising the limit lets a review already in progress start more pending files without waiting for the current files to finish. To request less work, choose fewer models or start reviews manually.
 
 ## Make the diff easier to read
 

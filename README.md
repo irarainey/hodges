@@ -4,18 +4,18 @@
 
 # Hodges
 
-**Hodges helps engineers understand pull requests (PRs), especially large changes written with coding agents.** A large PR can be written faster than it can be understood. The description may explain why a change is needed, but seeing what it means for a caller or a user often takes reading across several files.
+**Hodges helps engineers understand pull requests, especially large changes written with coding agents.** A large pull request can be written faster than it can be understood. The description may explain why a change is needed, but seeing what it means for a caller or a user often takes reading across several files.
 
-Hodges reads PRs from GitHub or Azure DevOps and explains how the code worked before, how it works now and how the edits fit together. You can follow an explanation into the diff or ask about a part of the code that's new to you.
+Hodges reads pull requests from GitHub or Azure DevOps and explains how the code worked before, how it works now and how the edits fit together. You can follow an explanation into the diff or ask about a part of the code that's new to you.
 
-For reviews and follow-up questions, use your **GitHub Copilot account** or [connect an OpenAI, Anthropic or Azure endpoint](docs/guide/setup.md#choose-who-explains-the-code) with your own API key. Your choice of model provider is independent of where the PR is hosted.
+For reviews and follow-up questions, use your **GitHub Copilot account** or [connect an OpenAI, Anthropic or Azure endpoint](docs/guide/setup.md#choose-who-explains-the-code) with your own API key. Your choice of model provider is independent of where the pull request is hosted.
 
-**Hodges is read-only.** It can't change your code, post comments, approve or merge a PR. If you want to raise something with the author, it can open the relevant lines on GitHub or Azure DevOps. You write the comment there.
+**Hodges is read-only.** It can't change your code, post comments, approve or merge a pull request. If you want to raise something with the author, it can open the relevant lines on GitHub or Azure DevOps. You write the comment there.
 
 ## Features
 
 - **Understand the change.** Start with the PR overview, then follow a change into a file and read the diff side by side or in one column. Hodges also checks whether the title and description match the code.
-- **Ask a follow-up question.** Start with a PR, file, commit or a few lines. Ask how the change works, compare another tool, or explore a broader engineering question. You can [reopen a saved conversation](docs/guide/questions.md#return-to-a-conversation) without another model call.
+- **Ask a follow-up question.** Start with a PR, file, commit or by selecting just a few lines. Ask how the change works, compare another tool, or explore a broader engineering question. You can [reopen a saved conversation](docs/guide/questions.md#return-to-a-conversation) without another model call.
 - **See what needs a closer look.** Ratings cover reviewed files, the whole PR and its latest commit. The completed overview counts files by risk and diff notes by issue type. Follow a note to the affected lines to see what could go wrong. An explanation doesn't have to find a problem.
 - **Catch up after a push.** Hodges reviews new or changed files, reuses earlier reviews when the evidence and settings still match, and updates the overview.
 - **Find the PR you need.** Filter by author, number, draft status, title or your approval. The queue distinguishes the risk of a change from the accuracy of its description.
