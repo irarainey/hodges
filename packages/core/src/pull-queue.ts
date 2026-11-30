@@ -1,5 +1,9 @@
 import type { Credentials } from "./contracts";
-import { azureApprovers, pullFeedbackReader } from "./pull-feedback";
+import {
+  azureApprovers,
+  githubCountedComments,
+  pullFeedbackReader,
+} from "./pull-feedback";
 import {
   isEntityTag,
   type PullPage,
@@ -107,6 +111,7 @@ async function describeRow(row: unknown, github: boolean) {
     base: typeof base === "string" ? base : undefined,
     commits: isCount(commits) ? commits : undefined,
     approvers: github ? undefined : azureApprovers(row),
+    countedComments: github ? githubCountedComments(row) : undefined,
     useSourceBranch:
       !github &&
       !(row && typeof row === "object" && Reflect.get(row, "forkSource")),
@@ -177,7 +182,7 @@ export async function readQueueItem(
     pullFeedbackReader(reader, root, signal)(
       described.item.number,
       described.approvers,
-      row,
+      described.countedComments,
     ),
   ]);
   return { ...item, ...feedback };
@@ -290,54 +295,68 @@ function isCount(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
-// GitHub normally omits mergeability from list responses. A fast-forward
-// needs no conflict check; for diverged branches ask about this PR, not ahead/behind.
-async function withGithubConflicts(
+// GitHub normally omits comment counts and mergeability from list responses.
+// One conditional metadata read supplies both, without loading files or commits.
+async function githubListMetadata(
   item: PullSummary,
   row: QueueRow,
   root: URL,
   reader: Reader,
   signal?: AbortSignal,
   cache?: CacheEntry,
-): Promise<PullSummary> {
-  if (item.hasConflicts !== undefined || !item.headCommit) return item;
-  if (item.comparison?.ahead === 0 || item.comparison?.behind === 0)
-    return item;
+) {
+  const metadata = {
+    hasConflicts: item.hasConflicts,
+    countedComments: row.countedComments,
+  };
+  const needConflicts =
+    item.hasConflicts === undefined &&
+    !!item.headCommit &&
+    item.comparison?.ahead !== 0 &&
+    item.comparison?.behind !== 0;
+  if (!needConflicts && metadata.countedComments !== undefined) return metadata;
   try {
     const { value } = await validatedRead(
       reader,
       new URL(`${root.href}/${item.number}`),
       async (data) => {
-        const { item: detail, base } = await describeRow(data, true);
+        const {
+          item: detail,
+          base,
+          countedComments,
+        } = await describeRow(data, true);
         return {
           number: detail.number,
           head: detail.headCommit,
           target: detail.target,
           base,
           conflicts: detail.hasConflicts,
+          countedComments,
         };
       },
       signal,
       cache,
     );
+    if (value.number !== item.number) return metadata;
+    metadata.countedComments ??= value.countedComments;
     if (
-      value.number === item.number &&
+      needConflicts &&
       value.head === item.headCommit &&
       value.target === item.target &&
       value.base === row.base &&
       value.conflicts !== undefined
     )
-      return { ...item, hasConflicts: value.conflicts };
+      metadata.hasConflicts = value.conflicts;
   } catch (error) {
     signal?.throwIfAborted();
     if (
       !(error instanceof RepositoryError) ||
-      error instanceof RepositoryAccessError
+      (needConflicts && error instanceof RepositoryAccessError)
     )
       throw error;
-    // The list is still valid, but a closed or unavailable detail cannot certify a conflict.
+    // Missing optional metadata is not evidence that there are no comments.
   }
-  return item;
+  return metadata;
 }
 
 export async function readPullPage(
@@ -420,17 +439,25 @@ export async function readPullPage(
         rating,
         entry("queue-comparison-v1", row.item.number),
       );
-      items[i] = github
-        ? await withGithubConflicts(
+      const metadata = github
+        ? await githubListMetadata(
             item,
             row,
             root,
             reader,
             signal,
-            entry("queue-conflicts-v1", item.number),
+            entry("queue-github-metadata-v1", item.number),
           )
-        : item;
-      Object.assign(items[i], await feedback(item.number, row.approvers));
+        : { hasConflicts: item.hasConflicts, countedComments: undefined };
+      items[i] = {
+        ...item,
+        hasConflicts: metadata.hasConflicts,
+        ...(await feedback(
+          item.number,
+          row.approvers,
+          metadata.countedComments,
+        )),
+      };
     }
   }
   await Promise.all(

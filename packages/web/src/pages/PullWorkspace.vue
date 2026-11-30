@@ -220,7 +220,7 @@ function goToPage(index: number) {
               aria-label="Refresh all pull requests"
               title="Refresh all pull requests"
               :disabled="!pullQueue || refreshing !== undefined"
-              @click="pullQueue?.refresh(undefined, selected?.number)"
+              @click="pullQueue?.refresh()"
               ><RefreshCw :class="{ 'motion-safe:animate-spin': refreshing === 'all' }" /></Button
             >
           </div>
@@ -252,7 +252,7 @@ function goToPage(index: number) {
             <RouterLink v-if="queueError.reconnect" :to="{ path: '/setup', query: { repository } }"
               >Reconnect repository</RouterLink
             >
-            <Button v-else size="sm" variant="outline" @click="pullQueue?.refresh(queueError.number, selected?.number)">Retry refresh</Button>
+            <Button v-else size="sm" variant="outline" @click="pullQueue?.refresh(queueError.number)">Retry refresh</Button>
           </div>
           <template v-if="pullQueue">
             <p v-if="!pageItems.length && !queueError && refreshing === undefined" class="notice">
@@ -340,11 +340,11 @@ function goToPage(index: number) {
               <ArrowRight aria-hidden="true" /><span class="sr-only">to branch</span>
               <code>{{ selected.target }}</code>
               <span class="ml-auto inline-flex flex-wrap justify-end gap-1 empty:hidden">
-                <Badge v-if="hasComments" as="span" variant="secondary">Has comments</Badge>
-                <small v-else-if="hasComments === null" class="text-muted-foreground" title="Open the PR on the repository website to check.">Comments unavailable</small>
-                <Badge v-if="approvedByMe" as="span" variant="secondary">Approved by you</Badge>
-                <small v-else-if="details && approvedByMe === undefined" class="text-muted-foreground" title="Hodges couldn't confirm your repository account's approval.">Your approval unavailable</small>
-                <PullStatusBadges :pr="selectedQueueItem ?? selected" />
+                <PullStatusBadges :pr="selectedQueueItem ?? selected" :has-comments="hasComments === true">
+                  <small v-if="hasComments === null" class="text-muted-foreground" title="Open the PR on the repository website to check.">Comments unavailable</small>
+                  <Badge v-if="approvedByMe" as="span" variant="secondary">Approved by you</Badge>
+                  <small v-else-if="details && approvedByMe === undefined" class="text-muted-foreground" title="Hodges couldn't confirm your repository account's approval.">Your approval unavailable</small>
+                </PullStatusBadges>
               </span>
             </p>
           </header>

@@ -107,7 +107,7 @@ export function createPullQueue(
     notice.value = undefined;
   }
 
-  async function refresh(number?: number, openNumber?: number) {
+  async function refresh(number?: number) {
     if (disposed || busy.value !== undefined) return;
     busy.value = number ?? "all";
     dismissNotice();
@@ -126,15 +126,7 @@ export function createPullQueue(
           );
           if (disposed) return;
           const size = next.size;
-          for (const pr of data.items) {
-            const old = before.get(pr.number);
-            next.set(
-              pr.number,
-              old?.hasComments !== undefined && old.version === pr.version
-                ? { ...pr, hasComments: old.hasComments }
-                : pr,
-            );
-          }
+          for (const pr of data.items) next.set(pr.number, pr);
           if (!initialized && !before.size && page === 1 && data.more)
             items.value = [...next.values()];
           if (!data.more) break;
@@ -143,16 +135,10 @@ export function createPullQueue(
               "The repository service returned the same page twice. The pull request list couldn’t be refreshed.",
             );
         }
-      }
-      const detail =
-        number ??
-        (openNumber !== undefined && next.has(openNumber)
-          ? openNumber
-          : undefined);
-      if (detail !== undefined) {
-        const current = await api.getOpenPull(url, detail, model, length);
-        if (current) next.set(detail, current);
-        else next.delete(detail);
+      } else {
+        const current = await api.getOpenPull(url, number, model, length);
+        if (current) next.set(number, current);
+        else next.delete(number);
       }
       if (disposed) return;
       if (initialized || before.size || number !== undefined) {

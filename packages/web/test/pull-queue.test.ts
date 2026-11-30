@@ -141,29 +141,26 @@ it("compares all pages by PR number and source commit, not page position", async
   expect(api.getOpenPull).not.toHaveBeenCalled();
 });
 
-it("refreshes discussion status for the open PR without restarting its review", async () => {
+it("refreshes comment indicators on every row without reopening PRs or restarting reviews", async () => {
   const { api, queue, changed } = setup();
   onTestFinished(queue.dispose);
   const open = pr(1);
-  api.listPullRequests.mockResolvedValue({ items: [open, pr(2)], more: false });
+  api.listPullRequests.mockResolvedValueOnce({
+    items: [open, { ...pr(2), hasComments: true }],
+    more: false,
+  });
   await queue.refresh();
   queue.applyFeedback(open, { approvedByMe: false, hasComments: false });
-  api.getOpenPull.mockResolvedValue({
-    ...open,
-    approvedByMe: true,
-    hasComments: true,
+  api.listPullRequests.mockResolvedValueOnce({
+    items: [
+      { ...open, approvedByMe: true, hasComments: true },
+      { ...pr(2), hasComments: null },
+    ],
+    more: false,
   });
-  await queue.refresh(undefined, open.number);
-  expect(api.getOpenPull).toHaveBeenCalledExactlyOnceWith(
-    "repo",
-    1,
-    "model",
-    "medium",
-  );
-  expect(queue.items.value[0]).toMatchObject({
-    approvedByMe: true,
-    hasComments: true,
-  });
+  await queue.refresh();
+  expect(api.getOpenPull).not.toHaveBeenCalled();
+  expect(queue.items.value.map((pr) => pr.hasComments)).toEqual([true, null]);
   expect(changed).not.toHaveBeenCalled();
 });
 

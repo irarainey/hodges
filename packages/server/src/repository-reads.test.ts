@@ -524,7 +524,10 @@ it.each([github, azure])(
     ).toBe(true);
     const listed = async () =>
       (await (await queue(api, cookie, url)).json()).items[0];
-    expect(await listed()).toMatchObject({ approvedByMe: true });
+    expect(await listed()).toMatchObject({
+      approvedByMe: true,
+      hasComments: url === github,
+    });
     for (vote of ["CHANGES_REQUESTED", "DISMISSED"]) {
       const response = await api.request(
         `/api/repositories?${new URLSearchParams({ url, pull: "7", view: "status" })}`,
@@ -614,7 +617,11 @@ it.each([github, azure])(
         if (path.endsWith("/7"))
           return Response.json(
             url === github
-              ? { ...row, mergeable: conflict === null ? null : !conflict }
+              ? {
+                  ...row,
+                  review_comments: 2,
+                  mergeable: conflict === null ? null : !conflict,
+                }
               : row,
           );
         if (!/\/(pulls|pullrequests)$/.test(path))
@@ -638,12 +645,10 @@ it.each([github, azure])(
       comparison: { ahead: 4, behind: 1 },
       draft: true,
       hasConflicts: true,
+      hasComments: url === github ? true : null,
     });
     provider.mockClear();
-    expect(await (await check()).json()).toEqual({
-      ...listed,
-      hasComments: null,
-    });
+    expect(await (await check()).json()).toEqual(listed);
     expect(provider).toHaveBeenCalledTimes(url === github ? 3 : 4);
     draft = false;
     conflict = null;
@@ -675,21 +680,25 @@ it.each([github, azure])(
 it("verifies a GitHub connection with the session's token and returns only open PR summaries", async () => {
   const api = app(),
     cookie = await login(api);
-  const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-    Response.json(
-      [
-        {
-          number: 4,
-          title: "Change",
-          user: { login: "reviewer" },
-          head: { ref: "topic" },
-          base: { ref: "main" },
-          extra: "not public",
-        },
-      ],
-      { headers: { Link: '<https://api.github.com/>; rel="next"' } },
-    ),
-  );
+  const row = {
+    number: 4,
+    title: "Change",
+    user: { login: "reviewer" },
+    head: { ref: "topic" },
+    base: { ref: "main" },
+    extra: "not public",
+  };
+  const fetcher = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (address) => {
+      const { pathname } = new URL(String(address));
+      if (pathname.endsWith("/pulls/4"))
+        return Response.json({ ...row, comments: 1, review_comments: 0 });
+      if (pathname === "/user") return new Response(null, { status: 403 });
+      return Response.json([row], {
+        headers: { Link: '<https://api.github.com/>; rel="next"' },
+      });
+    });
   const added = await connect(api, cookie, {
     url: `${github}.git`,
     auth: "github",
@@ -702,6 +711,7 @@ it("verifies a GitHub connection with the session's token and returns only open 
         number: 4,
         title: "Change",
         author: "reviewer",
+        hasComments: true,
         source: "topic",
         target: "main",
         comparison: { unavailable: expect.any(String) },
@@ -725,7 +735,7 @@ it("verifies a GitHub connection with the session's token and returns only open 
     headers: { Cookie: cookie },
   });
   expect((await queue(api, cookie, github)).status).toBe(401);
-  expect(fetcher).toHaveBeenCalledTimes(3);
+  expect(fetcher).toHaveBeenCalledTimes(4);
 });
 
 it("keeps PRs readable when comparisons are denied or counts are incomplete", async () => {
@@ -843,7 +853,31 @@ it("keeps an Azure Code: Read token on the host and pages active PRs without fol
         return Response.json({ id: "00000000-0000-0000-0000-000000000001" });
       if (pathname.endsWith("/diffs/commits"))
         return Response.json({ aheadCount: 5, behindCount: 0 });
-      return Response.json({ value: Array(31).fill(item) });
+      if (pathname.endsWith("/7/threads"))
+        return Response.json({
+          value: [
+            { comments: [{ commentType: "text", content: "private thread" }] },
+          ],
+        });
+      if (pathname.endsWith("/8/threads"))
+        return Response.json({
+          value: [
+            {
+              comments: [
+                { commentType: "text", isDeleted: true },
+                { commentType: "system" },
+              ],
+            },
+          ],
+        });
+      if (pathname.endsWith("/threads"))
+        return new Response(null, { status: 503 });
+      return Response.json({
+        value: Array.from({ length: 31 }, (_, i) => ({
+          ...item,
+          pullRequestId: 7 + i,
+        })),
+      });
     });
   expect(
     await (
@@ -865,7 +899,11 @@ it("keeps an Azure Code: Read token on the host and pages active PRs without fol
     source: "topic",
     target: "main",
     comparison: { ahead: 5, behind: 0 },
+    hasComments: true,
   });
+  expect(data.items[1].hasComments).toBe(false);
+  expect(data.items[2].hasComments).toBeNull();
+  expect(JSON.stringify(data)).not.toContain("private thread");
   expect(String(fetcher.mock.calls[0][0])).toBe(
     "https://dev.azure.com/acme/Project%20One/_apis/git/repositories/Changes?api-version=7.1",
   );

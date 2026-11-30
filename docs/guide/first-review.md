@@ -10,9 +10,11 @@ Choose **Filter pull requests** to narrow the list by **Author**, **PR number**,
 
 Under **My approval**, choose **Approved** to see PRs the connected repository account has approved. Choose **Unapproved** to see the rest, including PRs where Hodges can't confirm your approval. A teammate's vote doesn't affect either filter.
 
-**Not reviewed** means Hodges hasn't completed a review; **Partially reviewed** means some files have results but the PR overview isn't ready. **Draft** and **Merge conflicts** come from the repository, not the model. You'll see them on the queue card and at the right of the branch row in the open PR. A PR can be behind its target without a conflict. If the provider hasn't confirmed a conflict, Hodges doesn't show that pill; its absence isn't a guarantee the PR can merge.
+Each card has one line beneath the branches for the Hodges risk rating and any repository statuses: **Draft**, **Has comments** and **Merge conflicts**. When space is tight, repository statuses use icons; hover over one to read its label. A PR can be behind its target without a conflict. If the provider hasn't confirmed a conflict, Hodges doesn't show that pill; its absence isn't a guarantee the PR can merge.
 
-In the main pane, **Has comments** means the PR already has a discussion on the repository website, not a chat with Hodges. **Approved by you** means your repository account has a current approval there (including Azure's “approve with suggestions”). Reopen the PR or use **Refresh PR** to check again. Hodges doesn't post comments or cast votes.
+The review status sits beside the review button. **Not reviewed** means Hodges hasn't completed a review; **Partially reviewed** means some files have results but the PR overview isn't ready.
+
+**Has comments** means the PR already has a discussion on the repository website, not a chat with Hodges. In the main pane, **Approved by you** means your repository account has a current approval there (including Azure's “approve with suggestions”). Reopen the PR or use **Refresh PR** to check again. Hodges doesn't post comments or cast votes.
 
 Automatic reviews are on by default. **To read the diff without sending code to a model, turn off Preferences → General → Automatically review PRs and files before opening the PR.** You can then browse **Files** and choose **Review PR** only when you want an explanation.
 

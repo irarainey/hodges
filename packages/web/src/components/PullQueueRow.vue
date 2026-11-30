@@ -3,7 +3,6 @@ import { ArrowDown, ArrowRight, ArrowUp, GitBranch, GitPullRequest, LoaderCircle
 import type { PullSummary } from "@workspace/core/repositories";
 import { queueRiskQualifier } from "@workspace/core/risk";
 import { computed } from "vue";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { type PullReviewState, reviewActionLabel } from "../review/pull-reviews";
 import PullStatusBadges from "./PullStatusBadges.vue";
@@ -16,6 +15,7 @@ const level = computed(() => props.state?.run ? props.state.level : props.state?
 const qualifier = computed(() => props.state?.outdatedHead ? "Review out of date: the PR head changed" : props.state?.report?.previous ? "Previous review" : props.state?.report ? queueRiskQualifier(props.state.report) : props.pr.reviewQualifier);
 const busy = computed(() => !!props.state?.phase);
 const cancellable = computed(() => busy.value || !!props.remainingCommits);
+const hasStatuses = computed(() => level.value || props.pr.draft || props.pr.hasComments || props.pr.hasConflicts);
 const reviewLabel = computed(() => reviewActionLabel("PR", !!level.value, props.state?.error));
 const cancelLabel = computed(() => `${props.remainingCommits && !props.state?.phase ? "Cancel commit review for" : "Cancel review of"} PR #${props.pr.number}`);
 const branchLabel = computed(() => {
@@ -30,8 +30,8 @@ const branchLabel = computed(() => {
     <div class="pull-row" :title="change ? `${change}. ${branchLabel}` : branchLabel">
       <GitPullRequest aria-hidden="true" />
       <span class="min-w-0">
-        <button type="button" class="pull-select block text-left" :aria-pressed="selected" :aria-describedby="`queue-status-${pr.number}`" @click="emit('open')"><strong>{{ pr.title }}</strong></button>
-        <small><RepositoryLink class="relative" :repository="repository" :reference="pr.number" /> · {{ pr.author }}</small>
+        <button :id="`open-pr-${pr.number}`" type="button" class="pull-select block text-left" :aria-label="pr.title" :aria-pressed="selected" :aria-describedby="`${hasStatuses ? `pr-flags-${pr.number} ` : ''}queue-status-${pr.number}`" @click="emit('open')"><strong>{{ pr.title }}</strong></button>
+        <small class="wrap-anywhere"><RepositoryLink class="relative" :repository="repository" :reference="pr.number" /> · {{ pr.author }}</small>
         <small class="queue-branches">
           <span class="sr-only">{{ branchLabel }}</span>
           <span class="queue-branch-pair" aria-hidden="true">
@@ -43,6 +43,13 @@ const branchLabel = computed(() => {
         </small>
       </span>
     </div>
+    <label v-if="hasStatuses" :for="`open-pr-${pr.number}`" class="block">
+      <span class="sr-only">Pull request status:</span>
+      <span :id="`pr-flags-${pr.number}`" class="queue-pills">
+        <PullStatusBadges :pr="pr" :has-comments="pr.hasComments === true" />
+        <RiskPill v-if="level" :level="level" :qualifier="qualifier" />
+      </span>
+    </label>
     <div class="queue-footer">
       <div class="queue-actions">
         <Button type="button" size="icon-xs" variant="outline" :aria-label="`Refresh PR #${pr.number}`"
@@ -55,20 +62,16 @@ const branchLabel = computed(() => {
           <Play v-else aria-hidden="true" />
           {{ reviewLabel }}
         </Button>
-        <span class="inline-flex size-6">
-          <Button v-if="cancellable" type="button" size="icon-xs" variant="outline"
-            :aria-label="cancelLabel" :title="cancelLabel" @click="emit('cancel')">
-            <X aria-hidden="true" />
-          </Button>
-        </span>
+        <Button v-if="cancellable" type="button" size="icon-xs" variant="outline"
+          :aria-label="cancelLabel" :title="cancelLabel" @click="emit('cancel')">
+          <X aria-hidden="true" />
+        </Button>
       </div>
       <div class="queue-review-status" :id="`queue-status-${pr.number}`">
         <span class="sr-only">{{ change }}</span>
         <span v-if="busy" class="sr-only" role="status">Review in progress</span>
-        <Badge v-else-if="itemActivity" variant="secondary" role="status">{{ itemActivity }}</Badge>
-        <PullStatusBadges :pr="pr" />
-        <RiskPill v-if="level" :level="level" :qualifier="qualifier" />
-        <Badge v-else-if="!busy && !state?.error" variant="secondary">{{ pr.partiallyReviewed || state?.partial ? "Partially reviewed" : "Not reviewed" }}</Badge>
+        <span v-else-if="itemActivity" role="status">{{ itemActivity }}</span>
+        <span v-if="!level && !busy && !state?.error">{{ pr.partiallyReviewed || state?.partial ? "Partially reviewed" : "Not reviewed" }}</span>
       </div>
     </div>
     <p v-if="state?.error" role="alert" class="notice">{{ state.error }}</p>

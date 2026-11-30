@@ -11,6 +11,7 @@
 
 ### Changed
 
+- Open PR cards show the risk rating, **Has comments**, **Draft** and **Merge conflicts** on one compact line beneath the branches.
 - **Ask Hodges** now allows two minutes per reply attempt. Chat and reviews retry temporary model failures up to three times per assessment; an unfinished chat reply is replaced, not saved twice.
 - **Ask Hodges** and **Review again** now use compact outlined buttons on PR, file and commit reviews. **Conversations** has a matching outline on the main tab bar.
 - The PR queue now starts at a quarter of the workspace width, giving the review more room. Saved divider positions are unchanged.

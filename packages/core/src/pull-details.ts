@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
 import type { Credentials } from "./contracts";
 import { reviewPatchChars, seedGithubPreviews } from "./file-preview";
-import { azureApprovers, pullFeedbackReader } from "./pull-feedback";
+import {
+  azureApprovers,
+  githubCountedComments,
+  pullFeedbackReader,
+} from "./pull-feedback";
 import { githubLastPage, readQueueItem } from "./pull-queue";
 import {
   type PullFeedback,
@@ -623,7 +627,7 @@ export class PreparedPulls {
     const feedback = await pullFeedbackReader(ctx, ctx.root, signal)(
       number,
       azureApprovers(ctx.pr),
-      ctx.pr,
+      githubCountedComments(ctx.pr),
     );
     signal.throwIfAborted();
     const display = { details, feedback };

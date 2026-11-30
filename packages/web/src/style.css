@@ -747,6 +747,34 @@
   background: var(--selected);
   box-shadow: inset 2px 0 var(--ring);
 }
+.queue-pills {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  column-gap: 0.1875rem;
+  margin-top: 0.5rem;
+}
+.queue-pills [data-slot="badge"] {
+  height: 1.125rem;
+  padding: 0 0.25rem;
+  font-size: 0.6875rem;
+  line-height: 1rem;
+}
+.queue-pills > * {
+  flex: none;
+}
+.queue-pills:has(> :nth-child(2)) {
+  container: pill-pair / inline-size;
+}
+.queue-pills:has(> :nth-child(3)) {
+  container-name: pill-pair crowded-pills;
+}
+@container pill-pair (width < 10rem) {
+  .queue-pills [data-slot="badge"] {
+    padding-inline: 1px;
+  }
+}
 .queue-footer {
   display: flex;
   align-items: center;
@@ -769,6 +797,8 @@
   min-height: 1.5rem;
   align-items: center;
   justify-content: flex-end;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
 }
 .pull-row {
   display: flex;

@@ -6,6 +6,18 @@ function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
+export function githubCountedComments(row: unknown) {
+  if (!record(row)) return;
+  const counts = [row.comments, row.review_comments];
+  if (
+    counts.some(
+      (n) => typeof n === "number" && Number.isSafeInteger(n) && n > 0,
+    )
+  )
+    return true;
+  if (counts.every((n) => n === 0)) return false;
+}
+
 async function optional<T>(read: () => Promise<T>, signal?: AbortSignal) {
   try {
     const result = await read();
@@ -72,36 +84,31 @@ export function pullFeedbackReader(
   return async (
     number: number,
     approvers?: string[],
-    detail?: Record<string, unknown>,
+    countedComments?: boolean,
   ) => {
     if (reader.github) {
       const id = await viewer();
-      const counts = detail && [detail.comments, detail.review_comments];
-      const noCountedComments = counts?.every((n) => n === 0);
       const reviews =
-        id || noCountedComments
+        id || countedComments !== true
           ? await githubReviews(reader, root, number, signal, id)
           : undefined;
-      const hasComments =
-        counts?.some(
-          (n) => typeof n === "number" && Number.isSafeInteger(n) && n > 0,
-        ) || reviews?.hasBody
-          ? true
-          : noCountedComments
-            ? (reviews?.hasBody ?? null)
-            : null;
       return {
         approvedByMe: reviews?.approved,
-        ...(detail && { hasComments }),
+        hasComments:
+          countedComments || reviews?.hasBody
+            ? true
+            : countedComments === false
+              ? (reviews?.hasBody ?? null)
+              : null,
       };
     }
     const [id, hasComments] = await Promise.all([
       approvers && viewer(),
-      detail && azureHasComments(reader, root, number, signal),
+      azureHasComments(reader, root, number, signal),
     ]);
     return {
       approvedByMe: id ? approvers?.includes(id) : undefined,
-      ...(detail && { hasComments: hasComments ?? null }),
+      hasComments: hasComments ?? null,
     };
   };
 }
