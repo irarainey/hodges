@@ -29,7 +29,15 @@ Build from the repository root on Windows x64 or ARM64, matching the target arch
 | `bun run dist:win` | Signed `Hodges-<version>-<arch>.appx`, portable `Hodges-<version>-<arch>.zip` and public `Hodges-Local.cer`. |
 | `bun run dist:zip` | Portable ZIP with the locally signed executable.                                                             |
 
-All formats ship the native Copilot runtime outside the app archive. The executable and window use artwork from `packages/web/public`; APPX tiles live in `packages/desktop/resources/appx`. The build does not install the app, trust a certificate or publish a release.
+All formats ship the native Copilot runtime outside the app archive. The build does not install the app, trust a certificate or publish a release.
+
+The Windows executable and its windows use the same multi-size `icon.ico`. The APPX ships opaque, DPI-scaled installer and Start tiles, plus transparent taskbar and app-list icons for light and dark surfaces. If you change [`images/logo-1000.png`](../images/logo-1000.png), regenerate the Windows artwork with Python and Pillow from the repository root:
+
+```powershell
+python packages\desktop\scripts\build-windows-art.py
+```
+
+Commit the regenerated `packages/desktop/resources` files with the logo. Normal builds use those files and don't require Python.
 
 The build reuses or creates a non-exportable code-signing key in `Cert:\CurrentUser\My`. Only the public certificate is exported. To install your own build, follow the [APPX installation steps](#install-the-appx-from-a-release) using the files in `dist` and verify the thumbprint against the build machine's certificate.
 

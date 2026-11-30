@@ -38,6 +38,7 @@ for (const [entry, format, out] of [
   );
 }
 await cp(web, "dist/app/web", { recursive: true });
+await cp("resources/icon.ico", "dist/app/icon.ico");
 await cp("src/launcher.mjs", "dist/app/launcher.mjs");
 await writeFile(
   "dist/app/package.json",

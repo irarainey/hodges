@@ -21,6 +21,7 @@
 
 ### Fixed
 
+- The Windows installer and Start tiles now use artwork sized for the display. The installed and portable apps use transparent Hodges icons on the taskbar.
 - The PR overview now shows the verdict for an edited title or description even when the commit hasn't changed. A note distinguishes missing checks from failures and timeouts. Temporary model failures are retried without restarting the whole review.
 - **Ask Hodges** stays visible in the review toolbar and can reopen a saved conversation from an earlier review. Outdated conversations remain read-only.
 - A PR's review button shows progress only for its own PR review, not for a separate file or commit review. Switching repositories in the dropdown no longer cancels in-flight reviews.
