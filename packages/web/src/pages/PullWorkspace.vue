@@ -385,9 +385,14 @@ function goToPage(index: number) {
               />
               <div class="flex flex-wrap items-center gap-2">
                 <h3>Description</h3>
-                <span aria-live="polite">
+                <span v-if="details.description.trim()" aria-live="polite">
                   <ReviewProgress v-if="descriptionStatus === 'Checking'" label="Checking the PR title and description…" />
-                  <small v-else-if="descriptionStatus === 'Unavailable'" class="muted">Title and description check unavailable.</small>
+                  <small v-else-if="descriptionStatus === 'Timed out' || descriptionStatus === 'Unavailable'" class="muted">
+                    {{ descriptionStatus === "Timed out" ? "The title and description check timed out." : "The title and description check failed." }} Choose Review again to retry.
+                  </small>
+                  <small v-else-if="descriptionStatus === 'Not checked'" class="muted">
+                    {{ selectedReview?.report?.coverage?.reviewed === 0 ? "Not checked: no reviewed files to compare." : "No title and description check for this version." }}
+                  </small>
                   <Badge v-else-if="descriptionStatus" as="span" variant="secondary" class="risk-label"
                     :data-level="descriptionBadges[descriptionStatus].level"
                     :title="descriptionBadges[descriptionStatus].meaning">

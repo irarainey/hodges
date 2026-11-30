@@ -144,6 +144,9 @@ export function isReviewResult(
       (record(value.descriptionCheck) &&
         validPanelCoverage(value.descriptionCheck.panelCoverage) &&
         isDescriptionKey(value.descriptionCheck.key) &&
+        (value.descriptionCheck.timedOut === undefined ||
+          (value.descriptionCheck.timedOut === true &&
+            value.descriptionCheck.verdict === null)) &&
         (value.descriptionCheck.verdict === null ||
           isDescriptionVerdict(value.descriptionCheck.verdict)))) &&
     (value.coverage === undefined || coverage(value.coverage)) &&

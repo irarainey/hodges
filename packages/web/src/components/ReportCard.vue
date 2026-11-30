@@ -44,7 +44,6 @@ const reviewFooter = computed(() => {
       if (digest?.omittedSeriousFiles) sentences.push(`See Files for ${digest.omittedSeriousFiles} Risky or Dangerous file ${digest.omittedSeriousFiles === 1 ? "review" : "reviews"} left out of the overview.`);
     }
     if (excludedFiles) sentences.push(`Excluded from review: ${excludedFiles} ${excludedFiles === 1 ? "file" : "files"}.`);
-    if (failedReviews) sentences.push(`File reviews that failed: ${failedReviews}. Choose Review again to retry.`);
     const unavailable = listed - reviewed - (failedReviews ?? 0);
     if (unavailable > 0) sentences.push(`Diffs unavailable: ${unavailable}.`);
     if (partialDiffs) sentences.push(`Partial diffs: ${partialDiffs}.`);
@@ -103,6 +102,9 @@ function panelNote(panel: PanelCoverage, subject: string) {
       <small v-if="report.panelCoverage" class="muted">{{ panelNote(report.panelCoverage, "This review") }}</small>
       <small v-if="!report.findings && report.descriptionCheck?.panelCoverage" class="muted">{{ panelNote(report.descriptionCheck.panelCoverage, "The description check") }}</small>
     </div>
+    <p v-if="report?.coverage?.failedReviews" class="muted text-xs" role="status">
+      {{ report.coverage.failedReviews }} file {{ report.coverage.failedReviews === 1 ? "review" : "reviews" }} failed.
+    </p>
     <p v-if="error" role="alert" class="notice">{{ error }}</p>
   </section>
 </template>

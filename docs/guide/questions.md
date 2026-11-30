@@ -8,6 +8,8 @@ Choose **Ask Hodges** on a PR, file or commit review. For example: “I see how 
 
 Choose the review that has the evidence for your question. Ask the **PR** how the editor and storage changes fit together. Ask the **file** what a particular error handler does. Ask the **commit** what the latest fix does differently from its parent. If the reply assumes the draft survives, ask “Which changed line supports that?” rather than asking for another verdict.
 
+Each reply attempt has up to two minutes. If the model times out or has a temporary failure, Hodges can retry up to three times. You don't need to resend your question. The chat clears any unfinished text before retrying and saves only the completed reply.
+
 If you already know the spot, right-click a line in **Files**, or drag across several lines and right-click the selection. **Selecting text sends nothing.** Choosing **Explain these lines** sends the selection and nearby changes to the primary model, even if the file hasn't been reviewed. The reply cites **Before** or **After** line numbers so you can check it. If that conversation already has an explanation, Hodges opens it without another model call.
 
 ## Copy a message

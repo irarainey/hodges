@@ -1,5 +1,6 @@
 import type {
   ApiClient,
+  ChatDelta,
   Credentials,
   DesktopBridge,
   RepositoryReply,
@@ -82,7 +83,7 @@ export class IpcApiClient implements ApiClient {
     url: string,
     number: number,
     request: ReviewChatRequest,
-    onText?: (delta: string) => void,
+    onText?: (delta: ChatDelta) => void,
   ) {
     // Electron cannot clone Vue's reactive selection across the desktop bridge.
     const payload =

@@ -116,6 +116,7 @@ export interface PullReport extends ReviewSummary {
   descriptionCheck?: {
     key: string;
     verdict: DescriptionVerdict | null;
+    timedOut?: true;
     panelCoverage?: PanelCoverage;
   };
   coverage?: {
@@ -175,6 +176,8 @@ export type ReviewChatRequest =
   | { action: "lines"; selection: LineChatSelection; model?: string }
   | { action: "read"; id: string }
   | { action: "ask"; id: string; question: string; expectedTurns: number };
+// null starts a retry: discard the preceding attempt's partial text.
+export type ChatDelta = string | null;
 export interface ReviewChatResult {
   threads?: ReviewChatSummary[];
   thread?: ReviewChatSummary & {
@@ -357,7 +360,7 @@ export interface ApiClient {
     url: string,
     number: number,
     request: ReviewChatRequest,
-    onText?: (delta: string) => void,
+    onText?: (delta: ChatDelta) => void,
   ): Promise<ReviewChatResult>;
   getPreferences(): Promise<WorkspacePreferences | null>;
   updatePreferences(input: PreferenceUpdate): Promise<WorkspacePreferences>;

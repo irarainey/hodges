@@ -254,7 +254,11 @@ export function usePullWorkspace(repository: string) {
 
   function generated(result: PullReviewResult, number: number) {
     if (selected.value?.number === number && details.value) {
-      if (details.value.revision !== result.revision) {
+      if (
+        details.value.revision !== result.revision ||
+        ((result.descriptionCheck || result.coverage?.reviewed) &&
+          details.value.descriptionKey !== result.descriptionCheck?.key)
+      ) {
         void load(selected.value, "refresh");
         return;
       }

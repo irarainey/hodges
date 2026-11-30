@@ -23,4 +23,6 @@ If a PR is too large for all the diffs to fit, Hodges uses selected summaries an
 
 Neither check needs the other one's answer. With review capacity available, the commit can start while the description is still being checked. With a limit of one, work waits its turn. A pending badge doesn't mean that the overview is unfinished.
 
+Each single-model review attempt has up to three minutes; each Rubberduck attempt has up to four minutes. For each assessment, a model gets one initial attempt and at most three retries. Asking the model to correct an unreadable response counts as a retry. Completed assessments don't start over. If the title and description check still fails, a note beside **Description** tells you what happened. The overview stays readable; choose **Review again** to try again. A missing check on a saved review is marked separately and is not a verdict.
+
 [How Rubberduck changes the work](models.md#what-three-models-do-for-one-file) · [Control concurrent reviews](preferences.md#how-many-calls-run-at-once) · [Guide contents](../../USERGUIDE.md)

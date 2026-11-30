@@ -1,6 +1,7 @@
 import type {
   ApiClient,
   AuthStatus,
+  ChatDelta,
   Credentials,
   GitHubChallenge,
   ReviewChatRequest,
@@ -152,7 +153,7 @@ export class HttpApiClient implements ApiClient {
     url: string,
     number: number,
     request: ReviewChatRequest,
-    onText?: (delta: string) => void,
+    onText?: (delta: ChatDelta) => void,
   ): Promise<ReviewChatResult> {
     const stream = request.action === "ask" && onText;
     const response = await this.request(

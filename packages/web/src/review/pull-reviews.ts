@@ -44,12 +44,14 @@ export function currentDescriptionStatus(
   state: PullReviewState | undefined,
   key: string | undefined,
 ) {
-  if (!key || !state?.report || state.report.previous || state.outdatedHead)
-    return;
+  if (!state?.report) return;
+  if (!key || state.report.previous || state.outdatedHead) return "Not checked";
   if (state.phase === "description" && state.checkingDescriptionKey === key)
     return "Checking";
   const check = state.report.descriptionCheck;
-  if (check?.key === key) return check.verdict ?? "Unavailable";
+  if (check?.key === key)
+    return check.verdict ?? (check.timedOut ? "Timed out" : "Unavailable");
+  return "Not checked";
 }
 
 // The queue and detail pane share requests for this repository.

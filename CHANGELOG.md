@@ -9,6 +9,7 @@
 
 ### Changed
 
+- **Ask Hodges** now allows two minutes per reply attempt. Chat and reviews retry temporary model failures up to three times per assessment; an unfinished chat reply is replaced, not saved twice.
 - **Ask Hodges** and **Review again** now use compact outlined buttons on PR, file and commit reviews. **Conversations** has a matching outline on the main tab bar.
 - The PR queue now starts at a quarter of the workspace width, giving the review more room. Saved divider positions are unchanged.
 - Each PR queue card now shows both the source and target branches, with an arrow indicating the merge direction, just like the main PR pane.
@@ -17,6 +18,7 @@
 
 ### Fixed
 
+- The PR overview now shows the verdict for an edited title or description even when the commit hasn't changed. A note distinguishes missing checks from failures and timeouts. Temporary model failures are retried without restarting the whole review.
 - **Ask Hodges** stays visible in the review toolbar and can reopen a saved conversation from an earlier review. Outdated conversations remain read-only.
 - A PR's review button shows progress only for its own PR review, not for a separate file or commit review. Switching repositories in the dropdown no longer cancels in-flight reviews.
 

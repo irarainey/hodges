@@ -30,6 +30,7 @@ const currentThread = computed(() => !!thread.value && isCurrent(thread.value));
 const initialLines = shallowRef<LineChatSelection>();
 const sending = ref("");
 const partialReply = ref("");
+const retrying = ref(false);
 const thinking = computed(() => !!sending.value && !partialReply.value);
 const messages = computed(() => thread.value ? [
   { speaker: "Hodges", text: thread.value.reviewSummary },
@@ -64,6 +65,7 @@ async function request(action: ReviewChatRequest): Promise<void> {
   busy.value = action.action === "ask" ? "sending" : "loading";
   sending.value = action.action === "ask" ? action.question : "";
   partialReply.value = "";
+  retrying.value = false;
   if (action.action === "ask") {
     question.value = "";
     void scrollToLatest();
@@ -73,7 +75,8 @@ async function request(action: ReviewChatRequest): Promise<void> {
     const result = await api.reviewChat(props.repository, props.pullNumber, action, action.action === "ask" ? (delta) => {
       if (!current() || !sending.value) return;
       const follow = nearLatest();
-      partialReply.value += delta;
+      retrying.value = delta === null;
+      partialReply.value = delta === null ? "" : partialReply.value + delta;
       if (follow) void scrollToLatest();
     } : undefined);
     if (action.action === "list") {
@@ -235,7 +238,7 @@ function composerKey(event: KeyboardEvent) {
       </div>
       <form v-if="currentThread" class="grid shrink-0 gap-1 border-t px-4 pb-1.5" :class="thinking ? 'pt-2' : 'pt-3'" @submit.prevent="send">
         <p v-if="thinking" role="status" class="mb-1 flex items-center gap-2 text-xs font-normal text-primary">
-          Hodges is thinking
+          {{ retrying ? "Hodges is retrying" : "Hodges is thinking" }}
           <span aria-hidden="true" class="inline-flex items-center gap-1.5">
             <span v-for="dot in 3" :key="dot" class="thinking-dot"></span>
           </span>

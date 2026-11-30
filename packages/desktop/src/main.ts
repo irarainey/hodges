@@ -117,7 +117,7 @@ function installApi() {
             value: await fn(input, (id, progress) => {
               if (trusted(event))
                 event.senderFrame?.send(
-                  typeof progress === "string"
+                  progress === null || typeof progress === "string"
                     ? channels.chatText
                     : channels.progress,
                   id,

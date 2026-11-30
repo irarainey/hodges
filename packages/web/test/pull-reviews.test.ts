@@ -107,14 +107,14 @@ it("tracks host file progress and ignores events arriving after cancellation", a
   expect(currentDescriptionStatus(reviews.states.get(7), "original")).toBe(
     "Checking",
   );
-  expect(
-    currentDescriptionStatus(reviews.states.get(7), "edited"),
-  ).toBeUndefined();
+  expect(currentDescriptionStatus(reviews.states.get(7), "edited")).toBe(
+    "Not checked",
+  );
   reviews.cancel(7);
   expect(reviews.states.get(7)?.report).toEqual(report);
-  expect(
-    currentDescriptionStatus(reviews.states.get(7), "original"),
-  ).toBeUndefined();
+  expect(currentDescriptionStatus(reviews.states.get(7), "original")).toBe(
+    "Not checked",
+  );
   progress({ kind: "file-start", path: "late.ts" });
   expect(reviews.states.get(7)?.files).toBeUndefined();
   finish(report);
@@ -136,21 +136,35 @@ it("shows only the verdict for the displayed PR text and current review", () => 
   expect(currentDescriptionStatus({ report: checked }, "original")).toBe(
     "Misleading",
   );
-  expect(
-    currentDescriptionStatus({ report: checked }, "edited"),
-  ).toBeUndefined();
+  expect(currentDescriptionStatus({ report: checked }, "edited")).toBe(
+    "Not checked",
+  );
   expect(
     currentDescriptionStatus(
       { report: { ...checked, previous: true } },
       "original",
     ),
-  ).toBeUndefined();
+  ).toBe("Not checked");
   expect(
     currentDescriptionStatus(
       { report: checked, outdatedHead: "old" },
       "original",
     ),
-  ).toBeUndefined();
+  ).toBe("Not checked");
+  expect(currentDescriptionStatus({ report }, "original")).toBe("Not checked");
+  expect(currentDescriptionStatus(undefined, "original")).toBeUndefined();
+  for (const timedOut of [true, undefined] as const)
+    expect(
+      currentDescriptionStatus(
+        {
+          report: {
+            ...report,
+            descriptionCheck: { key: "original", verdict: null, timedOut },
+          },
+        },
+        "original",
+      ),
+    ).toBe(timedOut ? "Timed out" : "Unavailable");
 });
 
 it("keeps the rating clear on failure or cancellation and ignores a cancelled result", async () => {

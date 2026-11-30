@@ -13,6 +13,7 @@ import { createApp, effectScope, nextTick } from "vue";
 import { fixtureScores } from "../../core/test/risk-fixture";
 import { HttpApiClient } from "../src/api/http";
 import { apiKey } from "../src/api/injection";
+import { currentDescriptionStatus } from "../src/review/pull-reviews";
 import { usePullWorkspace } from "../src/review/pull-workspace";
 import { usePreferences } from "../src/stores/preferences";
 import { useSession } from "../src/stores/session";
@@ -213,6 +214,38 @@ it("withholds progress and results for a newer revision until matching details a
   expect(state()?.report).toEqual(report);
   expect(controller.fileReviews.value?.completed.get("a.ts")).toEqual(file);
   expect(summarise).toHaveBeenCalledTimes(1);
+});
+
+it("shows the verdict for a PR description edited without a new commit", async () => {
+  const { controller, getDetails, summarise } = launch();
+  const checked = {
+    ...report,
+    descriptionCheck: { key: "after", verdict: "Clear" as const },
+  };
+  getDetails
+    .mockResolvedValueOnce({
+      ...data("a"),
+      description: "Old text.",
+      descriptionKey: "before",
+    })
+    .mockResolvedValue({
+      ...data("a"),
+      description: "Edited text.",
+      descriptionKey: "after",
+      cached: { files: [], pull: checked },
+    });
+  summarise.mockResolvedValueOnce({ ...checked, revision: "a" });
+  await controller.open(pr);
+  await vi.waitFor(() => {
+    expect(controller.details.value?.description).toBe("Edited text.");
+    expect(
+      currentDescriptionStatus(
+        controller.pullReviews.value?.states.get(pr.number),
+        controller.details.value?.descriptionKey,
+      ),
+    ).toBe("Clear");
+  });
+  expect(summarise).toHaveBeenCalledOnce();
 });
 
 it("does not reassess a changed file on opening it when new-head reviews are disabled", async () => {

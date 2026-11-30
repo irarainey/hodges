@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { failureOutcome } from "@workspace/core/activity-log";
 import {
   type AnalysisEngine,
+  type ChatDelta,
   type ReviewProgress,
   reviewConcurrency,
   validateCredentials,
@@ -16,6 +17,7 @@ import { readOpenPull } from "@workspace/core/pull-details";
 import { readPullPage } from "@workspace/core/pull-queue";
 import { ReviewError } from "@workspace/core/pull-report";
 import {
+  chatRequestTimeoutMs,
   parseRepository,
   RepositoryAccessError,
   RepositoryError,
@@ -394,7 +396,9 @@ export function createApp(
         };
       return {
         error:
-          "Could not load review chat. Check your connection and try again.",
+          error instanceof ReviewError
+            ? error.message
+            : "Could not load review chat. Check your connection and try again.",
         status: 502 as const,
       };
     };
@@ -408,24 +412,24 @@ export function createApp(
           403,
         );
       const disconnect = new AbortController();
-      const signal = AbortSignal.any([
-        session.sources.signal(url, session.lifetime.signal),
-        c.req.raw.signal,
-        disconnect.signal,
-        AbortSignal.timeout(90_000),
-      ]);
       const ask =
         input &&
         typeof input === "object" &&
         "action" in input &&
         input.action === "ask";
+      const signal = AbortSignal.any([
+        session.sources.signal(url, session.lifetime.signal),
+        c.req.raw.signal,
+        disconnect.signal,
+        AbortSignal.timeout(ask ? chatRequestTimeoutMs : 90_000),
+      ]);
       if (ask && reviewBusy(session))
         return c.json(
           { error: "All review slots are busy. Try again shortly." },
           409,
         );
       const guidance = ask ? await reviewGuidance(c) : undefined;
-      const run = (onText?: (delta: string) => void) =>
+      const run = (onText?: (delta: ChatDelta) => void) =>
         session.chats.request(
           engine,
           {
@@ -450,7 +454,7 @@ export function createApp(
                 pending = pending.then(async () => {
                   if (!signal.aborted)
                     await stream.writeSSE({
-                      event: "text",
+                      event: delta === null ? "retry" : "text",
                       data: JSON.stringify(delta),
                     });
                 });

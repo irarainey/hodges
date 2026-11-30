@@ -53,9 +53,13 @@ export function validateReviewModel(model: unknown): string | undefined {
 }
 
 export const maxReviewModels = 3;
-export const maxRubberduckRetries = 3;
-export const assessmentTimeoutMs = 90_000;
-export const panelAssessmentTimeoutMs = 180_000;
+export const maxReviewRetries = 3;
+export const assessmentTimeoutMs = 180_000;
+export const panelAssessmentTimeoutMs = 240_000;
+export const chatAttemptTimeoutMs = 120_000;
+// Allow for repository reads, slot admission and backoff as well as model time.
+export const chatRequestTimeoutMs =
+  (1 + maxReviewRetries) * chatAttemptTimeoutMs + 30_000;
 
 // Commas cannot occur in a model ID. Single-model preference, API and cache
 // keys therefore stay unchanged, while a panel keeps its lead model and order.
@@ -87,11 +91,13 @@ export function reviewRequestTimeout(
   const count = profile?.split(",").length ?? 1;
   if (!file) return (count === 1 ? 30 : 60) * 60_000;
   // With one available slot the reviewers and reconciliation run serially.
-  return count === 1
-    ? 2 * assessmentTimeoutMs
-    : (count + 1) * (maxRubberduckRetries + 1) * panelAssessmentTimeoutMs +
-        assessmentTimeoutMs +
-        30_000;
+  // A serious finding also needs a single-model validation pass.
+  const attempts = maxReviewRetries + 1;
+  return (
+    (count === 1
+      ? 2 * attempts * assessmentTimeoutMs
+      : (count + 2) * attempts * panelAssessmentTimeoutMs) + 30_000
+  );
 }
 
 export type RepositoryInput =

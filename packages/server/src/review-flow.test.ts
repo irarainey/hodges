@@ -263,6 +263,39 @@ it.each([null, "", " \r\n\t"])(
   },
 );
 
+it("keeps the completed overview and reports an exhausted description timeout on reopen", async () => {
+  const check = vi
+    .fn<NonNullable<AnalysisEngine["checkDescription"]>>()
+    .mockRejectedValue(
+      new DOMException("private-provider-response", "TimeoutError"),
+    );
+  const f = fixture(1, 80, undefined, undefined, check);
+  f.describe("The job resumes after an interruption.");
+  const { descriptionKey: key } = await f.client.getPullDetails(repo, 1);
+  const result = await f.client.summarisePull(
+    repo,
+    1,
+    signal(),
+    undefined,
+    undefined,
+    undefined,
+    {},
+    () => {},
+  );
+  const expected = {
+    ...report,
+    descriptionCheck: { key, verdict: null, timedOut: true },
+  };
+  expect(result).toMatchObject(expected);
+  expect(JSON.stringify(result)).not.toContain("private-provider-response");
+  expect((await f.client.getPullDetails(repo, 1)).cached?.pull).toMatchObject(
+    expected,
+  );
+  expect(check).toHaveBeenCalledTimes(4);
+  expect(f.summariseFile).toHaveBeenCalledOnce();
+  expect(f.summarisePull).toHaveBeenCalledOnce();
+});
+
 it("reviews the head while the description check is pending and retains both results", async () => {
   const release = gate();
   const check = vi.fn<NonNullable<AnalysisEngine["checkDescription"]>>(
@@ -587,8 +620,10 @@ it.each([false, true])(
   async (failed) => {
     const f = fixture(3, 80);
     if (failed) {
-      f.summarisePull.mockRejectedValueOnce(new Error("Overview interrupted"));
+      const error = new Error("Overview interrupted");
+      f.summarisePull.mockRejectedValue(error);
       await expect(f.client.summarisePull(repo, 1, signal())).rejects.toThrow();
+      f.summarisePull.mockResolvedValue(report);
     } else {
       await f.client.summarisePull(repo, 1, signal());
     }

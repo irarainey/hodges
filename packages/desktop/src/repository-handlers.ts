@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type AnalysisEngine,
+  type ChatDelta,
   type ReviewProgress,
   reviewConcurrency,
 } from "@workspace/core/contracts";
@@ -12,6 +13,7 @@ import {
 } from "@workspace/core/pull-details";
 import { readPullPage } from "@workspace/core/pull-queue";
 import {
+  chatRequestTimeoutMs,
   parseRepository,
   RepositoryAccessError,
   RepositoryError,
@@ -52,7 +54,7 @@ export type RegisterRepositoryHandler = (
   errorMessage: string,
   fn: (
     input: unknown,
-    sendProgress: (id: string, progress: ReviewProgress | string) => void,
+    sendProgress: (id: string, progress: ReviewProgress | ChatDelta) => void,
   ) => Promise<unknown>,
 ) => void;
 
@@ -357,7 +359,7 @@ export function registerRepositoryHandlers(
       const id = ask ? randomUUID() : undefined;
       requests.chatReads ??= new AbortController();
       const controller = id ? new AbortController() : requests.chatReads;
-      const timeout = AbortSignal.timeout(90_000);
+      const timeout = AbortSignal.timeout(ask ? chatRequestTimeoutMs : 90_000);
       if (id) requests.activeReviews.set(id, controller);
       try {
         const {

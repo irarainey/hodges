@@ -100,7 +100,8 @@ const bridge: DesktopBridge = {
       return repositoryRequest<ReviewChatResult>(channels.reviewChat, input);
     const streamId = crypto.randomUUID();
     const receive = (_: unknown, id: unknown, delta: unknown) => {
-      if (id === streamId && typeof delta === "string") onText(delta);
+      if (id === streamId && (delta === null || typeof delta === "string"))
+        onText(delta);
     };
     ipcRenderer.on(channels.chatText, receive);
     try {

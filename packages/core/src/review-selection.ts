@@ -19,6 +19,7 @@ import {
   snapshotChange,
 } from "./file-change";
 import { findingContext } from "./finding-check";
+import { isReviewInterruption, reviewFailureKind } from "./model-retries";
 import { overviewContext } from "./overview-context";
 import {
   descriptionKey,
@@ -31,7 +32,7 @@ import {
   selectedFile,
   verifyDescriptionSource,
 } from "./pull-details";
-import { ReviewError, reviewMetadata } from "./pull-report";
+import { ReviewError, ReviewTimeoutError, reviewMetadata } from "./pull-report";
 import {
   type ChangeEvidence,
   maxPullEvidenceBytes,
@@ -56,7 +57,7 @@ import {
 } from "./review-metrics";
 import { SessionReviewSlots } from "./review-scheduler";
 import { excludedFileCategory, overallRisk } from "./risk";
-import { isReviewInterruption, reviewWithModels } from "./rubberduck";
+import { reviewWithModels } from "./rubberduck";
 import type { ProviderFile } from "./snapshot-patches";
 
 interface ReviewExecution extends ReviewOptions {
@@ -289,16 +290,23 @@ export function summariseSelection(
               )
             : [];
         const check = { draft: report, related: checkedSources };
-        final = await slots.run(signal, () =>
-          engine.summariseFile(
-            credentials,
-            { ...change, findingCheck: check },
-            signal,
-            report.model ?? models[0],
-            length,
-            guidance,
-          ),
+        const checkModel = report.model ?? models[0];
+        const checked = await reviewWithModels<FileReport>(
+          checkModel ? [checkModel] : [],
+          slots,
+          signal,
+          (id, ...drafts) =>
+            engine.summariseFile(
+              credentials,
+              { ...change, findingCheck: check },
+              signal,
+              id,
+              length,
+              guidance,
+              ...drafts,
+            ),
         );
+        final = checked.value;
         signal.throwIfAborted();
         if (sha && final.findings.length && checkedSources.length)
           checkedCommitSources.set(change.path, checkedSources);
@@ -344,7 +352,17 @@ export function summariseSelection(
         models.length <= 1 &&
         engine.prepareRuntime &&
         prepared?.entries.some(({ file }) => !excludedFileCategory(file.path))
-          ? slots.runIfAvailable(signal, engine.prepareRuntime)
+          ? slots
+              .runIfAvailable(signal, engine.prepareRuntime)
+              ?.catch((error: unknown) => {
+                // Warmup is optional. A real assessment can start a fresh runtime.
+                signal.throwIfAborted();
+                if (
+                  isReviewInterruption(error) ||
+                  reviewFailureKind(error) === "permanent"
+                )
+                  throw error;
+              })
           : undefined,
       ]);
       signal.throwIfAborted();
@@ -621,7 +639,7 @@ export function summariseSelection(
           report,
           headCommit: details.headCommit,
         });
-        const { value: verdict, ...panel } =
+        const { value: verdict, ...checkStatus } =
           await reviewWithModels<DescriptionVerdict>(
             models,
             slots,
@@ -640,11 +658,19 @@ export function summariseSelection(
             // A failed optional check must not discard the completed risk review.
             signal.throwIfAborted();
             if (isReviewInterruption(error)) throw error;
-            return { value: null };
+            return {
+              value: null,
+              ...(reviewFailureKind(error) === "timeout" && {
+                timedOut: true as const,
+              }),
+            };
           });
         signal.throwIfAborted();
         await verifyDescriptionSource(ctx, details, signal);
-        report = { ...report, descriptionCheck: { key, verdict, ...panel } };
+        report = {
+          ...report,
+          descriptionCheck: { key, verdict, ...checkStatus },
+        };
         snapshot?.savePull(report);
       }
       // Streaming callers already received every file report.
@@ -727,7 +753,7 @@ export function summariseSelection(
       execution.metrics,
     );
   };
-  return cache
+  const result = cache
     ? cache.runReview(
         grant.url,
         number,
@@ -737,4 +763,13 @@ export function summariseSelection(
         execute,
       )
     : execute(signal);
+  return result.catch((error: unknown) => {
+    if (
+      signal.aborted &&
+      signal.reason instanceof Error &&
+      signal.reason.name === "TimeoutError"
+    )
+      throw new ReviewTimeoutError();
+    throw error;
+  });
 }

@@ -344,8 +344,11 @@ it("keeps pre-chat reviews distinct by scope and rejects invalid, failed or revo
       expectedTurns: 0,
     });
   await expect(ask(" ")).rejects.toThrow(/Invalid/);
-  engine.answerReview.mockRejectedValueOnce(Error("Provider unavailable"));
+  engine.answerReview.mockRejectedValueOnce(
+    Object.assign(Error("Provider unavailable"), { status: 403 }),
+  );
   await expect(ask("Why?")).rejects.toThrow("Provider unavailable");
+  expect(engine.answerReview).toHaveBeenCalledOnce();
   expect(
     (await chats.request(engine, opts, { action: "list" })).threads,
   ).toEqual([]);
