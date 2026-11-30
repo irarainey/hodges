@@ -69,7 +69,10 @@ export function createPullReviews(
   matchesRevision: (number: number, revision?: string) => boolean = () => true,
 ) {
   const states = shallowReactive(new Map<number, PullReviewState>());
-  const jobs = new Map<number, AbortController>();
+  const jobs = new Map<
+    number,
+    { request: AbortController; automatic: boolean }
+  >();
 
   function update(number: number, patch: PullReviewState) {
     states.set(number, { ...states.get(number), ...patch });
@@ -79,9 +82,10 @@ export function createPullReviews(
       if (number !== keep && !jobs.has(number)) states.delete(number);
     }
   }
-  function cancel(number: number, request = jobs.get(number)) {
-    if (!request || jobs.get(number) !== request) return;
-    request.abort();
+  function cancel(number: number) {
+    const job = jobs.get(number);
+    if (!job) return;
+    job.request.abort();
     jobs.delete(number);
     update(number, {
       phase: undefined,
@@ -89,12 +93,17 @@ export function createPullReviews(
       fileCount: undefined,
     });
   }
+  function cancelAutomatic(number?: number) {
+    for (const [id, job] of jobs) {
+      if (job.automatic && (number === undefined || id === number)) cancel(id);
+    }
+  }
   async function review(
     number: number,
-    request = new AbortController(),
     trigger: "manual" | "automatic" = "manual",
   ) {
     if (jobs.has(number)) return;
+    const request = new AbortController();
     const requestedModel = toValue(model);
     const displayFile = (file: CachedFileReport): CachedFileReport =>
       requestedModel === toValue(model)
@@ -106,7 +115,7 @@ export function createPullReviews(
       !previous?.outdatedHead &&
       !previous?.error &&
       (!previous?.partial || !!previous.report);
-    jobs.set(number, request);
+    jobs.set(number, { request, automatic: trigger === "automatic" });
     const files = shallowReactive(new Map<string, ReviewProgress>());
     update(number, {
       phase: "queued",
@@ -205,7 +214,7 @@ export function createPullReviews(
               : "Could not review this PR.",
         });
     } finally {
-      if (jobs.get(number) === request) {
+      if (jobs.get(number)?.request === request) {
         jobs.delete(number);
         update(number, {
           phase: undefined,
@@ -221,5 +230,5 @@ export function createPullReviews(
   function dispose() {
     for (const number of jobs.keys()) cancel(number);
   }
-  return { states, update, loadPage, review, cancel, dispose };
+  return { states, update, loadPage, review, cancel, cancelAutomatic, dispose };
 }

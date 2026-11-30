@@ -28,6 +28,8 @@ Under **General**, three switches answer different questions. All are on by defa
 
 For example, to keep the overview current but skip the extra commit review, leave the first two switches on and turn off the third. **Refresh PR** still checks the repository for updates without asking a model to review. See [what happens after a push](updates.md).
 
+Opening another PR doesn't move an ongoing PR review to it. A saved PR review stays available even if its head commit is being reviewed separately. You can also switch repositories while a review runs and switch back to follow its progress.
+
 ### How many calls run at once
 
 **Concurrent reviews** sets how many model assessments can run at the same time (1–12, default 8). Files, PR and commit overviews, description checks and Rubberduck reviewers share the limit. It isn't a separate allowance per file or per model.

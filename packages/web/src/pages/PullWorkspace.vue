@@ -27,7 +27,7 @@ import {
 } from "@workspace/core/repositories";
 import { highestReviewLevel, type RiskLevel } from "@workspace/core/risk";
 import type { SplitterPanel } from "reka-ui";
-import { computed, nextTick, onBeforeUnmount, provide, ref, useTemplateRef, watch } from "vue";
+import { computed, nextTick, provide, ref, useTemplateRef, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -51,15 +51,16 @@ import ReviewProgress from "../components/ReviewProgress.vue";
 import RiskPill from "../components/RiskPill.vue";
 import { groupChangedFiles, nearbyPreviews, type RankedGroup } from "../review/file-reviews";
 import { currentDescriptionStatus } from "../review/pull-reviews";
-import { usePullWorkspace } from "../review/pull-workspace";
+import type { usePullWorkspace } from "../review/pull-workspace";
 import { useSession } from "../stores/session";
 import { queueWidth, useWorkspace } from "../stores/workspace";
 
 const workspace = useWorkspace();
 const initialQueueWidth = workspace.readQueueWidth();
 const session = useSession();
-const { repository, selected, selectedFile, details, detailError, pullQueue, pullReviews, fileReviews, commitReviews, commitsByPull, currentChatIds, cancelReview, open, refreshDetails, retryDetails, close } = usePullWorkspace();
-const repo = computed(() => parseRepository(repository.value));
+const props = defineProps<{ controller: ReturnType<typeof usePullWorkspace> }>();
+const { repository, selected, selectedFile, details, detailError, pullQueue, pullReviews, fileReviews, commitReviews, commitsByPull, currentChatIds, cancelReview, open, refreshDetails, retryDetails, close } = props.controller;
+const repo = parseRepository(repository);
 const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
 const descriptionStatus = computed(() => currentDescriptionStatus(selectedReview.value, details.value?.descriptionKey));
 const descriptionBadges = {
@@ -78,7 +79,7 @@ const page = ref(1);
 const items = computed(() => pullQueue.value?.items.value ?? []);
 const selectedQueueItem = computed(() => items.value.find(pr => pr.number === selected.value?.number));
 provide(reviewReferences, computed(() => ({
-  repository: repository.value,
+  repository,
   pulls: new Set(items.value.map(pr => pr.number)),
   commits: new Set([
     ...(details.value?.commits.items.map(commit => commit.id) ?? []),
@@ -106,7 +107,7 @@ function restoreChatFocus() {
   target?.focus({ preventScroll: true });
   chatTrigger = null;
 }
-watch([repository, () => selected.value?.number], () => {
+watch(() => selected.value?.number, () => {
   chatTarget.value = undefined;
   chatTrigger = null;
 });
@@ -131,11 +132,13 @@ watch(() => workspace.queueCollapsed, collapsed => {
   if (collapsed) queuePanel.value?.collapse();
   else queuePanel.value?.expand();
 });
-watch(() => selected.value?.number, number => { workspace.mobileQueueVisible = number === undefined; });
-onBeforeUnmount(() => {
-  workspace.queueCollapsed = false;
-  workspace.mobileQueueVisible = true;
-});
+watch(selected, (pr, _, onCleanup) => {
+  workspace.selectedPull = pr;
+  workspace.mobileQueueVisible = !pr;
+  onCleanup(() => {
+    if (workspace.selectedPull === pr) workspace.selectedPull = undefined;
+  });
+}, { immediate: true });
 let drag: { id: number; origin: number; size: number; width: number } | undefined;
 function startResize(event: PointerEvent) {
   if (drag || !event.isPrimary || event.button !== 0 || !queuePanel.value) return;
@@ -251,7 +254,7 @@ function goToPage(index: number) {
               <PullQueueRow v-for="pr in pageItems" :key="pr.number" :pr="pr" :repository="repository"
                 :selected="selected?.number === pr.number" :state="pullReviews?.states.get(pr.number)"
                 :change="pullQueue.badges.value.get(pr.number)" :refreshing="refreshing === pr.number" :refresh-disabled="refreshing !== undefined"
-                :reviewing-items="!!commitsByPull.get(pr.number)?.count || (selected?.number === pr.number && !!fileActivity)"
+                :item-activity="commitsByPull.get(pr.number)?.count ? 'Reviewing commit' : fileReviews?.pullNumber === pr.number && fileActivity ? 'Reviewing files' : undefined"
                 :remaining-commits="commitsByPull.get(pr.number)?.remaining"
                 @open="openPull(pr)" @refresh="pullQueue.refresh(pr.number)" @review="pullReviews?.review(pr.number)" @cancel="cancelReview(pr.number)" />
             </ul>
@@ -374,10 +377,9 @@ function goToPage(index: number) {
             <TabsContent value="overview" class="section-body">
               <ReportCard class="mb-3"
                 :repository="repository" :outdated-head="selectedReview?.outdatedHead" :head-commit="details.headCommit"
-                :report="selectedReview?.report" :busy="!!selectedReview?.phase || !!commitReviews?.remaining"
+                :report="selectedReview?.report" :busy="!!selectedReview?.phase"
                 :reviewing-pr="selectedReview?.phase === 'running'"
-                :cancel-label="commitReviews?.remaining && !selectedReview?.phase ? 'Cancel commit review' : undefined"
-                :count="selectedReview?.phase ? selectedReview.fileCount : commitReviews?.count" :unit="selectedReview?.phase ? 'Files' : 'Commits'"
+                :count="selectedReview?.fileCount"
                 :waiting="selectedReview?.phase === 'queued'" :preparing="awaitingFileResults && !selectedReview?.fileCount" :error="selectedReview?.error"
                 @chat="openChat" @summarise="pullReviews?.review(selected.number)" @cancel="cancelReview(selected.number)"
               />

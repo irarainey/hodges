@@ -248,6 +248,7 @@ export function createFileReviews(
     for (const job of jobs.values()) job.controller.abort();
   }
   return {
+    pullNumber: number,
     states,
     activity,
     completed,

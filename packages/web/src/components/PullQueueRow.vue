@@ -10,12 +10,12 @@ import PullStatusBadges from "./PullStatusBadges.vue";
 import RepositoryLink from "./RepositoryLink.vue";
 import RiskPill from "./RiskPill.vue";
 
-const props = defineProps<{ repository: string; pr: PullSummary; selected: boolean; state?: PullReviewState; reviewingItems: boolean; remainingCommits?: number; change?: string; refreshing: boolean; refreshDisabled: boolean }>();
+const props = defineProps<{ repository: string; pr: PullSummary; selected: boolean; state?: PullReviewState; itemActivity?: string; remainingCommits?: number; change?: string; refreshing: boolean; refreshDisabled: boolean }>();
 const emit = defineEmits<{ open: []; refresh: []; review: []; cancel: [] }>();
 const level = computed(() => props.state?.run ? props.state.level : props.state?.level ?? props.pr.reviewLevel);
 const qualifier = computed(() => props.state?.outdatedHead ? "Review out of date: the PR head changed" : props.state?.report?.previous ? "Previous review" : props.state?.report ? queueRiskQualifier(props.state.report) : props.pr.reviewQualifier);
-const cancellable = computed(() => !!props.state?.phase || !!props.remainingCommits);
-const busy = computed(() => cancellable.value || props.reviewingItems);
+const busy = computed(() => !!props.state?.phase);
+const cancellable = computed(() => busy.value || !!props.remainingCommits);
 const reviewLabel = computed(() => reviewActionLabel("PR", !!level.value, props.state?.error));
 const cancelLabel = computed(() => `${props.remainingCommits && !props.state?.phase ? "Cancel commit review for" : "Cancel review of"} PR #${props.pr.number}`);
 const branchLabel = computed(() => {
@@ -62,6 +62,7 @@ const branchLabel = computed(() => {
       <div class="queue-review-status" :id="`queue-status-${pr.number}`">
         <span class="sr-only">{{ change }}</span>
         <span v-if="busy" class="sr-only" role="status">Review in progress</span>
+        <Badge v-else-if="itemActivity" variant="secondary" role="status">{{ itemActivity }}</Badge>
         <PullStatusBadges :pr="pr" />
         <RiskPill v-if="level" :level="level" :qualifier="qualifier" />
         <Badge v-else-if="!busy && !state?.error" variant="secondary">{{ pr.partiallyReviewed || state?.partial ? "Partially reviewed" : "Not reviewed" }}</Badge>

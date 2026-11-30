@@ -1,5 +1,6 @@
 import type {
   CachedFileReport,
+  FileReport,
   PullReport,
   PullReviewResult,
   ReviewedPullDetails,
@@ -75,10 +76,97 @@ function launch() {
     disposePinia(pinia);
     vi.unstubAllGlobals();
   });
-  const controller = scope.run(() => app.runWithContext(usePullWorkspace));
-  assert.isDefined(controller);
-  return { controller, prefs, session, getDetails, summarise, api };
+  function mountRepository(url: string) {
+    const controller = scope.run(() =>
+      app.runWithContext(() => usePullWorkspace(url)),
+    );
+    assert.isDefined(controller);
+    return controller;
+  }
+  return {
+    controller: mountRepository(repo),
+    mountRepository,
+    prefs,
+    session,
+    getDetails,
+    summarise,
+    api,
+  };
 }
+
+it.each(["automatic", "manual"])(
+  "keeps the %s PR review on its own row when another PR is opened",
+  async (trigger) => {
+    const { controller, getDetails, summarise } = launch();
+    const first = deferred<PullReviewResult>();
+    onTestFinished(() => first.resolve({ ...report, revision: "a" }));
+    summarise.mockReturnValueOnce(first.promise);
+    const reviews = controller.pullReviews.value;
+    assert.isDefined(reviews);
+    if (trigger === "automatic") await controller.open(pr);
+    else {
+      getDetails.mockResolvedValueOnce({
+        ...data("a"),
+        cached: { files: [], pull: report },
+      });
+      await controller.open(pr);
+      void reviews.review(pr.number);
+    }
+
+    const other = { ...pr, number: 8, title: "Another reviewed PR" };
+    const saved = { ...report, summary: "Other review." };
+    getDetails.mockResolvedValue({
+      ...data("b"),
+      title: other.title,
+      cached: { files: [], pull: saved },
+    });
+    await controller.open(other);
+    expect(controller.selected.value?.number).toBe(other.number);
+    expect(controller.details.value?.title).toBe(other.title);
+    expect(summarise.mock.calls.map((call) => call[1])).toEqual([pr.number]);
+    expect(summarise.mock.calls[0][2].aborted).toBe(false);
+    summarise.mock.calls[0][7]?.({ kind: "synthesis", revision: "a" });
+    expect(reviews.states.get(pr.number)?.phase).toBe("running");
+    expect(reviews.states.get(other.number)?.phase).toBeUndefined();
+
+    first.resolve({ ...report, revision: "a" });
+    await vi.waitFor(() =>
+      expect(reviews.states.get(pr.number)?.report).toEqual(report),
+    );
+    expect(reviews.states.get(other.number)?.report).toEqual(saved);
+  },
+);
+
+it("keeps a head commit review on its PR even when it finishes while another PR opens", async () => {
+  const { controller, getDetails, summarise } = launch();
+  const head = "a".repeat(40);
+  const commit = deferred<PullReviewResult>();
+  onTestFinished(() => commit.resolve({ ...report, revision: head }));
+  summarise.mockReturnValueOnce(commit.promise);
+  getDetails.mockResolvedValueOnce({
+    ...data("a"),
+    headCommit: head,
+    cached: { files: [], pull: report },
+  });
+  await controller.open(pr);
+  const next = deferred<ReviewedPullDetails>();
+  getDetails.mockReturnValueOnce(next.promise);
+  const opening = controller.open({ ...pr, number: 8 });
+  expect(summarise.mock.calls[0][2].aborted).toBe(false);
+  expect(controller.commitsByPull.get(pr.number)?.remaining).toBe(1);
+  expect(controller.commitReviews.value).toBeUndefined();
+  commit.resolve({ ...report, revision: head });
+  await vi.waitFor(() =>
+    expect(controller.commitsByPull.get(pr.number)?.current.report).toEqual(
+      report,
+    ),
+  );
+  next.resolve({ ...data("b"), cached: { files: [], pull: report } });
+  await opening;
+  expect(summarise.mock.calls.map((call) => [call[1], call[3]])).toEqual([
+    [pr.number, { commit: head }],
+  ]);
+});
 
 it("withholds progress and results for a newer revision until matching details are loaded", async () => {
   const { controller, getDetails, summarise } = launch();
@@ -952,7 +1040,101 @@ it("keeps manual file work and queued PRs, and captures the new panel for subseq
   expect(files.completed.get(change.path)?.report.previous).toBeUndefined();
 });
 
-it("reloads idle details for a model change but still drops pending work when switching repository", async () => {
+it("keeps background PR progress and its head follow-up in the originating repository", async () => {
+  const { controller, mountRepository, getDetails, summarise } = launch();
+  const other = "https://github.com/example/second";
+  const settings = useWorkspaceProfile().settings;
+  settings.repositories = [repo, other];
+  const overall = deferred<PullReviewResult>();
+  const commit = deferred<PullReviewResult>();
+  const head = "c".repeat(40);
+  summarise
+    .mockReturnValueOnce(overall.promise)
+    .mockReturnValueOnce(commit.promise);
+  await controller.open(pr);
+  const [, , signal, , , , , progress] = summarise.mock.calls[0];
+  settings.selectedRepository = other;
+  const second = mountRepository(other);
+  const saved = { ...report, summary: "Review in the second repository." };
+  getDetails.mockResolvedValueOnce({
+    ...data("b"),
+    cached: { files: [], pull: saved },
+  });
+  await second.open(pr);
+  expect(signal.aborted).toBe(false);
+  progress?.({
+    kind: "checking-description",
+    report,
+    key: "key",
+    headCommit: head,
+    revision: "a",
+  });
+  expect(
+    summarise.mock.calls.map(([url, number, , target]) => [
+      url,
+      number,
+      target,
+    ]),
+  ).toEqual([
+    [repo, pr.number, undefined],
+    [repo, pr.number, { commit: head }],
+  ]);
+  expect(second.pullReviews.value?.states.get(pr.number)).toMatchObject({
+    report: saved,
+  });
+  expect(
+    second.pullReviews.value?.states.get(pr.number)?.phase,
+  ).toBeUndefined();
+  expect(second.commitsByPull.size).toBe(0);
+  settings.selectedRepository = repo;
+  await nextTick();
+  expect(controller.pullReviews.value?.states.get(pr.number)?.phase).toBe(
+    "description",
+  );
+  expect(summarise.mock.calls[1][2].aborted).toBe(false);
+  overall.resolve({ ...report, revision: "a", headCommit: head });
+  commit.resolve({ ...report, revision: head });
+  await vi.waitFor(() =>
+    expect(controller.commitsByPull.get(pr.number)?.current.report).toEqual(
+      report,
+    ),
+  );
+  expect(
+    controller.pullReviews.value?.states.get(pr.number)?.phase,
+  ).toBeUndefined();
+  expect(summarise).toHaveBeenCalledTimes(2);
+});
+
+it("keeps a standalone file review attached to its repository across a dropdown change", async () => {
+  const { controller, prefs, summarise } = launch();
+  prefs.autoSummarise = false;
+  await controller.open(pr);
+  const files = controller.fileReviews.value;
+  assert.isDefined(files);
+  const done = deferred<FileReport>();
+  summarise.mockReturnValueOnce(done.promise);
+  const change = {
+    kind: "patch",
+    path: "a.ts",
+    status: "modified",
+    patch: "+a",
+    partial: false,
+    fingerprint: "only-here",
+  } as const;
+  const pending = files.review(change.path, change);
+  const other = "https://github.com/example/second";
+  const settings = useWorkspaceProfile().settings;
+  settings.repositories = [repo, other];
+  settings.selectedRepository = other;
+  await nextTick();
+  expect(summarise.mock.calls[0][2].aborted).toBe(false);
+  const file = { ...report, findings: [] };
+  done.resolve(file);
+  await pending;
+  expect(files.completed.get(change.path)?.report).toEqual(file);
+});
+
+it("reloads idle details for a model change but still drops pending work on sign-out", async () => {
   const { controller, prefs, session, getDetails, summarise } = launch();
   prefs.autoSummarise = false;
   await controller.open(pr);
@@ -970,7 +1152,7 @@ it("reloads idle details for a model change but still drops pending work when sw
   const active = deferred<PullReport>();
   summarise.mockReturnValueOnce(active.promise);
   const running = controller.pullReviews.value?.review(pr.number);
-  controller.repository.value = "https://github.com/example/second";
+  session.status = { mode: "signed-out" };
   expect(summarise.mock.calls[0][2].aborted).toBe(true);
   late.resolve(data("old-repo"));
   active.resolve({ ...report, model: "stale" });

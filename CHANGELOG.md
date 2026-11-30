@@ -14,6 +14,10 @@
 - Refreshing the PR queue shows just the counts of new, updated and closed PRs in a blue notice that dismisses after 3.5 seconds.
 - Reorganised the [user guide](USERGUIDE.md) into chapters covering installation, model selection, repository access and the review workflow. It now explains review order, Rubberduck second opinions and how concurrency affects reviews.
 
+### Fixed
+
+- A PR's review button shows progress only for its own PR review, not for a separate file or commit review. Switching repositories in the dropdown no longer cancels in-flight reviews.
+
 ## 1.0.0
 
 Initial release of Hodges, a read-only tool for reviewing GitHub and Azure DevOps pull requests.
