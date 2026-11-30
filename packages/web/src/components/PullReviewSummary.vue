@@ -17,7 +17,7 @@ const issueColours = {
 </script>
 
 <template>
-  <section class="grid gap-2 py-1 text-xs @min-[24rem]:grid-cols-2" aria-label="Review summary">
+  <section class="grid gap-2 py-1 text-xs @sm:grid-cols-2" aria-label="Review summary">
     <div>
       <div class="flex flex-wrap items-center gap-1 pb-2">
         <h3 class="mb-0! font-semibold">File risk count</h3>
