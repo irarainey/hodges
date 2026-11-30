@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useApiClient } from "../api/injection";
 import { usePreferences } from "../stores/preferences";
 import ConversationList from "./ConversationList.vue";
+import CopyButton from "./CopyButton.vue";
 import MarkdownText from "./MarkdownText";
 import RepositoryLink from "./RepositoryLink.vue";
 
@@ -29,6 +30,7 @@ const currentThread = computed(() => !!thread.value && isCurrent(thread.value));
 const initialLines = shallowRef<LineChatSelection>();
 const sending = ref("");
 const partialReply = ref("");
+const retrying = ref(false);
 const thinking = computed(() => !!sending.value && !partialReply.value);
 const messages = computed(() => thread.value ? [
   { speaker: "Hodges", text: thread.value.reviewSummary },
@@ -63,6 +65,7 @@ async function request(action: ReviewChatRequest): Promise<void> {
   busy.value = action.action === "ask" ? "sending" : "loading";
   sending.value = action.action === "ask" ? action.question : "";
   partialReply.value = "";
+  retrying.value = false;
   if (action.action === "ask") {
     question.value = "";
     void scrollToLatest();
@@ -72,7 +75,8 @@ async function request(action: ReviewChatRequest): Promise<void> {
     const result = await api.reviewChat(props.repository, props.pullNumber, action, action.action === "ask" ? (delta) => {
       if (!current() || !sending.value) return;
       const follow = nearLatest();
-      partialReply.value += delta;
+      retrying.value = delta === null;
+      partialReply.value = delta === null ? "" : partialReply.value + delta;
       if (follow) void scrollToLatest();
     } : undefined);
     if (action.action === "list") {
@@ -203,11 +207,13 @@ function composerKey(event: KeyboardEvent) {
       </div>
       <div v-if="thread" class="px-4 py-4 text-sm sm:px-6">
         <ol aria-label="Conversation, oldest first" class="flex flex-col gap-3">
-          <li v-for="(message, index) in messages" :key="index" class="flex min-w-0 max-w-[88%] flex-col gap-1 wrap-anywhere"
+          <li v-for="(message, index) in messages" :key="index" class="group/message flex min-w-0 max-w-[88%] flex-col gap-1 wrap-anywhere"
             :class="message.speaker === 'You' ? 'items-end self-end' : 'items-start self-start'">
-            <div class="muted px-1 text-xs">
+            <div class="muted flex flex-wrap items-center gap-x-1 px-1 text-xs">
               <strong>{{ message.speaker }}</strong>
               <span v-if="index === 0 && thread.head" class="ml-2">Review at <RepositoryLink :repository="repository" :reference="thread.head" /></span>
+              <CopyButton v-if="index !== messages.length - 1 || !partialReply" :text="message.text" label="Copy message" :aria-label="`Copy message ${index + 1} from ${message.speaker === 'You' ? 'you' : 'Hodges'}`"
+                class="opacity-60 group-hover/message:opacity-100 focus-visible:opacity-100" />
             </div>
             <div class="min-w-0 max-w-full rounded-xl border px-3 py-2 shadow-xs"
               :class="message.speaker === 'You' ? 'rounded-br-sm border-transparent bg-(--selected)' : 'rounded-bl-sm bg-background'">
@@ -232,7 +238,7 @@ function composerKey(event: KeyboardEvent) {
       </div>
       <form v-if="currentThread" class="grid shrink-0 gap-1 border-t px-4 pb-1.5" :class="thinking ? 'pt-2' : 'pt-3'" @submit.prevent="send">
         <p v-if="thinking" role="status" class="mb-1 flex items-center gap-2 text-xs font-normal text-primary">
-          Hodges is thinking
+          {{ retrying ? "Hodges is retrying" : "Hodges is thinking" }}
           <span aria-hidden="true" class="inline-flex items-center gap-1.5">
             <span v-for="dot in 3" :key="dot" class="thinking-dot"></span>
           </span>

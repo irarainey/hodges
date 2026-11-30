@@ -79,7 +79,9 @@ export async function loggedInvoke<T>(
         ? "reviewFile"
         : "commit" in arg
           ? "reviewCommit"
-          : "summarisePull";
+          : "resumeDescription" in arg
+            ? "checkDescription"
+            : "summarisePull";
   const finish = log(action);
   if (!trusted) {
     finish("denied");

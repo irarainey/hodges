@@ -10,6 +10,10 @@ import {
   withinFileFindingLimit,
 } from "@workspace/core/contracts";
 import {
+  isQueueDescriptionStatus,
+  type PullPage,
+} from "@workspace/core/repositories";
+import {
   isRiskScores,
   overallRisk,
   type RiskScores,
@@ -21,6 +25,32 @@ export type ReviewScope = "file" | "pull";
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function checkPullFeedback<T>(value: T): T {
+  if (
+    record(value) &&
+    value.descriptionStatus !== undefined &&
+    !isQueueDescriptionStatus(value.descriptionStatus)
+  )
+    throw new Error("Invalid PR description check status.");
+  if (
+    value !== null &&
+    (!record(value) ||
+      (value.version !== undefined && typeof value.version !== "string") ||
+      (value.descriptionVersion !== undefined &&
+        typeof value.descriptionVersion !== "string") ||
+      (value.approvedByMe !== undefined &&
+        typeof value.approvedByMe !== "boolean") ||
+      (value.hasComments != null && typeof value.hasComments !== "boolean"))
+  )
+    throw new Error("Invalid PR comment or approval status.");
+  return value;
+}
+
+export function checkPullPage(page: PullPage) {
+  page.items.forEach(checkPullFeedback);
+  return page;
 }
 
 function validPanelCoverage(value: unknown) {
@@ -144,6 +174,9 @@ export function isReviewResult(
       (record(value.descriptionCheck) &&
         validPanelCoverage(value.descriptionCheck.panelCoverage) &&
         isDescriptionKey(value.descriptionCheck.key) &&
+        (value.descriptionCheck.timedOut === undefined ||
+          (value.descriptionCheck.timedOut === true &&
+            value.descriptionCheck.verdict === null)) &&
         (value.descriptionCheck.verdict === null ||
           isDescriptionVerdict(value.descriptionCheck.verdict)))) &&
     (value.coverage === undefined || coverage(value.coverage)) &&

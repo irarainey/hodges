@@ -63,7 +63,9 @@ export function loggedWebClient(api: ApiClient): ApiClient {
           ? "commit" in selection
             ? "reviewCommit"
             : "reviewFile"
-          : "summarisePull",
+          : args[6]?.resumeDescription !== undefined
+            ? "checkDescription"
+            : "summarisePull",
         api.summarisePull,
       )(...args);
     },

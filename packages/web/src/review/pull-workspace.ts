@@ -23,14 +23,14 @@ import { createFileReviews } from "./file-reviews";
 import { createPullQueue } from "./pull-queue";
 import { createPullReviews, type PullReviewState } from "./pull-reviews";
 
-export function usePullWorkspace() {
+export function usePullWorkspace(repository: string) {
   const api = useApiClient();
   const workspace = useWorkspace();
   const session = useSession();
   const preferences = usePreferences();
   const reviewModel = toRef(preferences, "reviewModel");
-  const repository = ref(workspace.selectedRepository);
-  const selected = toRef(workspace, "selectedPull");
+  const active = computed(() => workspace.selectedRepository === repository);
+  const selected = ref<PullSummary>();
   const selectedFile = ref<string>();
   const details = shallowRef<ReviewedPullDetails>();
   const detailError = ref("");
@@ -59,7 +59,6 @@ export function usePullWorkspace() {
   });
   let detailVersion = 0;
   let retryLoad: (() => Promise<void>) | undefined;
-  let cancelAuto: (() => void) | undefined;
 
   function closeFileFor(number: number) {
     if (selected.value?.number === number) selectedFile.value = undefined;
@@ -70,7 +69,7 @@ export function usePullWorkspace() {
     if (!commits) {
       commits = createCommitReviews(
         api,
-        repository.value,
+        repository,
         number,
         reviewModel,
         preferences.reviewLength,
@@ -91,15 +90,16 @@ export function usePullWorkspace() {
     commitsByPull.get(number)?.cancelAutomatic();
   }
 
-  function clearDetails() {
+  function clearDetails(keepPullWork = false) {
     ++detailVersion;
     retryLoad = undefined;
     selectedFile.value = undefined;
-    cancelAuto?.();
-    cancelAuto = undefined;
+    if (!keepPullWork && selected.value) {
+      pullReviews.value?.cancelAutomatic(selected.value.number);
+      commitReviews.value?.cancel();
+    }
     fileReviews.value?.dispose();
     fileReviews.value = undefined;
-    commitReviews.value?.cancel();
     commitReviews.value = undefined;
     details.value = undefined;
     detailError.value = "";
@@ -121,31 +121,40 @@ export function usePullWorkspace() {
   function maybeAutoReview(refreshOverview = false) {
     const number = selected.value?.number;
     const reviews = pullReviews.value;
-    if (!details.value || !reviews || number === undefined) return;
+    if (!active.value || !details.value || !reviews || number === undefined)
+      return;
     const state = reviews.states.get(number);
     if (state?.phase || !autoReviewEnabled(state)) return;
     if (state?.report && !refreshOverview && !state.outdatedHead) {
-      if (!state.report.previous && preferences.autoReviewCommits)
-        commitReviews.value?.reviewMissing();
+      if (!state.report.previous) {
+        const key = details.value.descriptionKey;
+        if (
+          key &&
+          state.report.coverage?.reviewed &&
+          !state.report.descriptionCheck
+        )
+          void reviews.review(number, "automatic", key);
+        if (preferences.autoReviewCommits) commitReviews.value?.reviewMissing();
+      }
       return;
     }
-    const request = new AbortController();
-    cancelAuto = () => reviews.cancel(number, request);
-    void reviews.review(number, request, "automatic");
+    void reviews.review(number, "automatic");
   }
 
   async function load(
     pr: PullSummary,
-    intent: "open" | "refresh",
+    intent: "open" | "refresh" | "new-head",
     manualFile?: string,
   ) {
-    clearDetails();
+    clearDetails(intent === "open");
     selected.value = pr;
     const version = detailVersion;
     const reviews = pullReviews.value;
     if (!reviews) return;
-    const url = repository.value;
     const { number } = pr;
+    const listed = pullQueue.value?.items.value.find(
+      (item) => item.number === number,
+    );
     const { reviewModel: model, reviewLength: length } = preferences;
     try {
       let data: ReviewedPullDetails;
@@ -154,7 +163,7 @@ export function usePullWorkspace() {
       for (let attempt = 1; ; attempt++) {
         const initial = reviews.states.get(number);
         const commit = commitsByPull.get(number)?.current;
-        data = await api.getPullDetails(url, number, model, length);
+        data = await api.getPullDetails(repository, number, model, length);
         if (version !== detailVersion) return;
         const state = reviews.states.get(number);
         const current = commitsByPull.get(number)?.current;
@@ -172,6 +181,7 @@ export function usePullWorkspace() {
           break;
       }
       details.value = data;
+      if (listed) pullQueue.value?.applyFeedback(listed, data);
       if (restoreCurrent) {
         const report = data.cached?.pull;
         reviews.update(number, {
@@ -200,7 +210,7 @@ export function usePullWorkspace() {
       if (data.files.items.length) {
         const files = createFileReviews(
           api,
-          url,
+          repository,
           number,
           restoreCurrent ? (data.cached?.files ?? []) : [],
           (report) => {
@@ -243,6 +253,8 @@ export function usePullWorkspace() {
       )
         selectedFile.value = manualFile;
       if (intent === "open") maybeAutoReview();
+      if (intent === "new-head" && preferences.autoReviewNewHead)
+        maybeAutoReview(reviews.states.get(number)?.report?.previous);
     } catch (cause) {
       if (version === detailVersion) {
         retryLoad = () => load(pr, intent, manualFile);
@@ -256,7 +268,11 @@ export function usePullWorkspace() {
 
   function generated(result: PullReviewResult, number: number) {
     if (selected.value?.number === number && details.value) {
-      if (details.value.revision !== result.revision) {
+      if (
+        details.value.revision !== result.revision ||
+        ((result.descriptionCheck || result.coverage?.reviewed) &&
+          details.value.descriptionKey !== result.descriptionCheck?.key)
+      ) {
         void load(selected.value, "refresh");
         return;
       }
@@ -305,12 +321,6 @@ export function usePullWorkspace() {
     }
   }
 
-  watch(
-    () => workspace.selectedRepository,
-    (url) => {
-      if (url) repository.value = url;
-    },
-  );
   const account = computed(() =>
     JSON.stringify([
       session.status?.mode,
@@ -321,18 +331,13 @@ export function usePullWorkspace() {
     ]),
   );
   watch(
-    [
-      repository,
-      account,
-      () => preferences.reviewLength,
-      () => preferences.reviewGuidance,
-    ],
-    ([url, identity, length], [oldUrl, oldIdentity], onCleanup) => {
-      if (url !== oldUrl || identity !== oldIdentity) close();
+    [account, () => preferences.reviewLength, () => preferences.reviewGuidance],
+    ([identity, length], [oldIdentity], onCleanup) => {
+      if (identity !== oldIdentity) close();
       if (!session.status || session.status.mode === "signed-out") return;
       const reviews = createPullReviews(
         api,
-        url,
+        repository,
         reviewModel,
         generated,
         length,
@@ -371,25 +376,59 @@ export function usePullWorkspace() {
       if (!reviews) return;
       const list = createPullQueue(
         api,
-        repository.value,
+        repository,
         model,
         preferences.reviewLength,
-        (number, current) => {
+        (number, current, change) => {
+          const data =
+            selected.value?.number === number ? details.value : undefined;
+          const running = reviews.states.get(number);
+          if (
+            current &&
+            data &&
+            change === "New commits" &&
+            current.headCommit === data.headCommit &&
+            (!running?.phase || running.revision === data.revision)
+          ) {
+            // Opening details can already have picked up the push. Don't cancel
+            // work on that revision just because the queue has now caught up.
+            if (
+              current.version === data.version &&
+              current.title === data.title &&
+              (!current.descriptionVersion ||
+                current.descriptionVersion === data.descriptionVersion)
+            ) {
+              selected.value = current;
+              return;
+            }
+            change = "Updated";
+          }
           reviews.cancel(number);
           reviews.states.delete(number);
           commitsByPull.get(number)?.reset();
           if (!current) commitsByPull.delete(number);
           if (selected.value?.number !== number) return;
-          if (current) void load(current, "refresh");
-          else close();
+          if (!current) return close();
+          const reviewNewHead =
+            change === "New commits" &&
+            preferences.autoSummarise &&
+            preferences.autoReviewNewHead;
+          void load(current, reviewNewHead ? "new-head" : "refresh");
         },
+        () =>
+          selected.value && {
+            ...selected.value,
+            descriptionVersion:
+              details.value?.descriptionVersion ??
+              selected.value.descriptionVersion,
+          },
       );
       pullQueue.value = list;
       onCleanup(() => {
         list.dispose();
         pullQueue.value = undefined;
       });
-      void list.refresh();
+      if (active.value) void list.refresh();
       const pr = selected.value;
       const state = pr && reviews.states.get(pr.number);
       // Reload cached ratings for the new model, but never tear down a live review to do it.
@@ -416,12 +455,38 @@ export function usePullWorkspace() {
     },
     { immediate: true, flush: "sync" },
   );
+  watch(active, (visible) => {
+    if (visible) void pullQueue.value?.refresh();
+    else fileReviews.value?.preload([]);
+  });
+  watch(
+    [
+      () =>
+        active.value && preferences.autoRefreshPulls
+          ? pullQueue.value
+          : undefined,
+      () => preferences.pullRefreshMinutes,
+    ],
+    ([queue, minutes], _, onCleanup) => {
+      if (!queue) return;
+      const polling = new AbortController();
+      const timer = setInterval(() => {
+        if (!queue.error.value?.reconnect)
+          void queue.refresh(undefined, polling.signal);
+      }, minutes * 60_000);
+      onCleanup(() => {
+        clearInterval(timer);
+        polling.abort();
+      });
+    },
+    { immediate: true, flush: "sync" },
+  );
   watch(
     () => preferences.autoSummarise,
     (enabled) => {
       if (!enabled) {
-        cancelAuto?.();
-        commitReviews.value?.cancelAutomatic();
+        pullReviews.value?.cancelAutomatic();
+        for (const commits of commitsByPull.values()) commits.cancelAutomatic();
       } else if (details.value) {
         // Review the displayed details, unless the same preferences save changes their profile.
         const version = detailVersion;

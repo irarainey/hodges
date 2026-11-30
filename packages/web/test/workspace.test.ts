@@ -49,7 +49,12 @@ it("reopens the last picked repository's queue and falls back when that reposito
     await useWorkspaceProfile(pinia).load();
     useSession(pinia).status = { mode: "github" };
     const view = effectScope();
-    view.run(() => app.runWithContext(usePullWorkspace));
+    view.run(() =>
+      app.runWithContext(() => {
+        for (const url of useWorkspace(pinia).repositories)
+          usePullWorkspace(url);
+      }),
+    );
     onTestFinished(() => {
       view.stop();
       disposePinia(pinia);

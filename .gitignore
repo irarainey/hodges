@@ -8,3 +8,4 @@ coverage/
 .env.*
 hodges.sqlite*
 session.key
+.mypy_cache/

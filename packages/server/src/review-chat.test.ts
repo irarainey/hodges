@@ -244,17 +244,43 @@ it("delivers chat text before completion and saves only a finished turn", async 
   expect(saved.thread?.turns).toEqual([
     { question: "Why?", answer: "Only its wording." },
   ]);
-  answer.mockImplementationOnce(
-    async (_credentials, _input, _signal, _model, emit) => {
-      emit?.("Unfinished");
-      throw new Error("private provider error");
-    },
+  answer
+    .mockImplementationOnce(
+      async (_credentials, _input, _signal, _model, emit) => {
+        emit?.("Unfinished");
+        throw new Error("private provider error");
+      },
+    )
+    .mockImplementationOnce(
+      async (_credentials, _input, _signal, _model, emit) => {
+        emit?.("Recovered.");
+        return "Recovered.";
+      },
+    );
+  onText.mockClear();
+  const recovered = await client.reviewChat(
+    github,
+    7,
+    { ...ask, expectedTurns: 1 },
+    onText,
   );
+  expect(onText.mock.calls.flat()).toEqual(["Unfinished", null, "Recovered."]);
+  expect(recovered.thread?.turns).toEqual([
+    { question: ask.question, answer: "Only its wording." },
+    { question: ask.question, answer: "Recovered." },
+  ]);
+  answer
+    .mockClear()
+    .mockRejectedValue(
+      new DOMException("private upstream error", "TimeoutError"),
+    );
+  onText.mockClear();
   await expect(
-    client.reviewChat(github, 7, { ...ask, expectedTurns: 1 }, onText),
-  ).rejects.toThrow("Could not load review chat");
-  expect(onText).toHaveBeenLastCalledWith("Unfinished");
-  expect((await read()).thread?.turns).toEqual(saved.thread?.turns);
+    client.reviewChat(github, 7, { ...ask, expectedTurns: 2 }, onText),
+  ).rejects.toThrow("timed out after four attempts");
+  expect(answer).toHaveBeenCalledTimes(4);
+  expect(onText.mock.calls.flat()).toEqual([null, null, null]);
+  expect((await read()).thread?.turns).toEqual(recovered.thread?.turns);
 });
 
 it("scopes chat history to its login, shares model admission, and discards late answers after repository revocation", async () => {

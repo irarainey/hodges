@@ -1,67 +1,84 @@
 <script setup lang="ts">
-import { ArrowDown, ArrowUp, GitMerge, GitPullRequest, LoaderCircle, Play, RefreshCw, X } from "@lucide/vue";
+import { ArrowDown, ArrowRight, ArrowUp, Ellipsis, GitBranch, GitPullRequestDraft, LoaderCircle, MessageSquare, Play, RefreshCw, TriangleAlert, X } from "@lucide/vue";
 import type { PullSummary } from "@workspace/core/repositories";
-import { queueRiskQualifier } from "@workspace/core/risk";
+import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from "reka-ui";
 import { computed } from "vue";
 import { Button } from "@/components/ui/button";
 import { type PullReviewState, reviewActionLabel } from "../review/pull-reviews";
+import type { queueAssessment } from "../review/queue-assessments";
+import DescriptionStatusPill from "./DescriptionStatusPill.vue";
 import RepositoryLink from "./RepositoryLink.vue";
 import RiskPill from "./RiskPill.vue";
 
-const props = defineProps<{ repository: string; pr: PullSummary; selected: boolean; state?: PullReviewState; reviewingItems: boolean; remainingCommits?: number; change?: string; refreshing: boolean; refreshDisabled: boolean }>();
+const props = defineProps<{ repository: string; pr: PullSummary; assessment: ReturnType<typeof queueAssessment>; selected: boolean; state?: PullReviewState; itemActivity?: string; remainingCommits?: number; change?: string; refreshing: boolean; refreshDisabled: boolean }>();
 const emit = defineEmits<{ open: []; refresh: []; review: []; cancel: [] }>();
-const level = computed(() => props.state?.run ? props.state.level : props.state?.level ?? props.pr.reviewLevel);
-const qualifier = computed(() => props.state?.outdatedHead ? "Review out of date: the PR head changed" : props.state?.report?.previous ? "Previous review" : props.state?.report ? queueRiskQualifier(props.state.report) : props.pr.reviewQualifier);
-const cancellable = computed(() => !!props.state?.phase || !!props.remainingCommits);
-const busy = computed(() => cancellable.value || props.reviewingItems);
-const reviewLabel = computed(() => reviewActionLabel("PR", !!level.value, props.state?.error));
-const cancelLabel = computed(() => `${props.remainingCommits && !props.state?.phase ? "Cancel commit review for" : "Cancel review of"} PR #${props.pr.number}`);
+const busy = computed(() => !!props.state?.phase);
+const reviewLabel = computed(() => reviewActionLabel("PR", !!props.assessment.level, props.state?.error));
+const activity = computed(() => {
+  switch (props.state?.phase) {
+    case "queued": return "Review queued";
+    case "files": return "Reviewing files";
+    case "running": return "Generating overview";
+    case "description": return "Checking description";
+    default: return props.itemActivity;
+  }
+});
 const branchLabel = computed(() => {
-  const { target, comparison } = props.pr;
-  return `Merge target: ${target}. ${comparison?.ahead ?? "Unknown"} ahead, ${comparison?.behind ?? "unknown"} behind.${comparison?.unavailable ? ` ${comparison.unavailable}` : ""}`;
+  const { source, target, comparison } = props.pr;
+  return `From ${source} to ${target}. ${comparison?.ahead ?? "Unknown"} ahead, ${comparison?.behind ?? "unknown"} behind.${comparison?.unavailable ? ` ${comparison.unavailable}` : ""}`;
 });
 </script>
 
 <template>
-  <li class="queue-item" :class="{ 'is-selected': selected }">
-    <div class="pull-row" :title="change ? `${change}. ${branchLabel}` : branchLabel">
-      <GitPullRequest aria-hidden="true" />
-      <span class="min-w-0">
-        <button type="button" class="pull-select block text-left" :aria-pressed="selected" :aria-describedby="`queue-status-${pr.number}`" @click="emit('open')"><strong>{{ pr.title }}</strong></button>
-        <small><RepositoryLink class="relative" :repository="repository" :reference="pr.number" /> · {{ pr.author }}</small>
-        <small class="queue-branches">
-          <span class="sr-only">{{ branchLabel }}</span>
-          <span class="queue-target" aria-hidden="true"><GitMerge /><code class="truncate">{{ pr.target }}</code></span>
-          <span class="queue-count" aria-hidden="true"><ArrowUp />{{ pr.comparison?.ahead ?? "—" }}</span>
-          <span class="queue-count" aria-hidden="true"><ArrowDown />{{ pr.comparison?.behind ?? "—" }}</span>
-        </small>
-      </span>
-    </div>
-    <div class="queue-footer">
-      <div class="queue-actions">
-        <Button type="button" size="icon-xs" variant="outline" :aria-label="`Refresh PR #${pr.number}`"
-          :title="`Refresh PR #${pr.number}`" :disabled="refreshDisabled" @click="emit('refresh')">
-          <RefreshCw :class="{ 'motion-safe:animate-spin': refreshing }" />
-        </Button>
-        <Button type="button" size="xs" variant="outline" :aria-label="`${reviewLabel} #${pr.number}`"
-          :aria-busy="busy" :disabled="busy" @click="emit('review')">
-          <LoaderCircle v-if="busy" class="motion-safe:animate-spin" aria-hidden="true" />
-          <Play v-else aria-hidden="true" />
-          {{ reviewLabel }}
-        </Button>
-        <span class="inline-flex size-6">
-          <Button v-if="cancellable" type="button" size="icon-xs" variant="outline"
-            :aria-label="cancelLabel" :title="cancelLabel" @click="emit('cancel')">
-            <X aria-hidden="true" />
+  <li class="queue-item" :class="{ 'is-selected': selected }" :title="change ? `${change}. ${branchLabel}` : branchLabel">
+    <div class="pull-row">
+      <button :id="`open-pr-${pr.number}`" type="button" class="pull-select min-w-0 flex-1 text-left" :aria-pressed="selected"
+        :aria-label="pr.title" :aria-describedby="`pr-flags-${pr.number} queue-status-${pr.number}`" @click="emit('open')"><strong>{{ pr.title }}</strong></button>
+      <DropdownMenuRoot>
+        <DropdownMenuTrigger as-child>
+          <Button type="button" variant="ghost" size="icon-xs" class="relative shrink-0 text-muted-foreground"
+            :aria-label="`Actions for PR #${pr.number}`" :title="`Actions for PR #${pr.number}`">
+            <RefreshCw v-if="refreshing" class="motion-safe:animate-spin" /><Ellipsis v-else />
           </Button>
-        </span>
-      </div>
-      <div class="queue-review-status" :id="`queue-status-${pr.number}`">
-        <span class="sr-only">{{ change }}</span>
-        <span v-if="busy" class="sr-only" role="status">Review in progress</span>
-        <RiskPill v-if="level" :level="level" :qualifier="qualifier" />
-        <span v-else class="sr-only">{{ pr.partiallyReviewed || state?.partial ? "Partially reviewed" : "Not reviewed" }}</span>
-      </div>
+        </DropdownMenuTrigger>
+        <DropdownMenuPortal>
+          <DropdownMenuContent align="end" :side-offset="4" class="queue-action-menu">
+            <DropdownMenuItem :disabled="busy" @select="emit('review')"><Play />{{ reviewLabel }}</DropdownMenuItem>
+            <DropdownMenuItem :disabled="refreshDisabled" @select="emit('refresh')"><RefreshCw />Refresh PR</DropdownMenuItem>
+            <DropdownMenuItem v-if="busy || remainingCommits" @select="emit('cancel')"><X />{{ busy ? "Cancel review" : "Cancel commit review" }}</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenuPortal>
+      </DropdownMenuRoot>
+    </div>
+    <div class="queue-meta">
+      <RepositoryLink class="relative shrink-0" :repository="repository" :reference="pr.number" />
+      <span class="truncate" :title="pr.author">{{ pr.author }}</span>
+      <label :id="`pr-flags-${pr.number}`" :for="`open-pr-${pr.number}`" class="ml-auto inline-flex shrink-0 items-center gap-1">
+        <span v-if="pr.hasComments" class="queue-flag bg-sky-200 text-sky-950 dark:bg-sky-900 dark:text-sky-100" title="Comments"><MessageSquare /><span class="sr-only">Comments</span></span>
+        <span v-if="pr.draft" class="queue-flag" title="Draft"><GitPullRequestDraft /><span class="sr-only">Draft</span></span>
+        <span v-if="pr.hasConflicts" class="queue-flag text-amber-800 dark:text-amber-300" :title="`Merge conflicts with ${pr.target}`"><TriangleAlert /><span class="sr-only">Merge conflicts</span></span>
+      </label>
+    </div>
+    <div class="queue-branches" :title="branchLabel">
+      <span class="sr-only">{{ branchLabel }}</span>
+      <span class="queue-branch-pair" aria-hidden="true"><GitBranch /><code class="truncate">{{ pr.source }}</code><ArrowRight /><code class="truncate">{{ pr.target }}</code></span>
+      <span class="queue-count" aria-hidden="true"><ArrowUp />{{ pr.comparison?.ahead ?? "—" }}</span>
+      <span class="queue-count" aria-hidden="true"><ArrowDown />{{ pr.comparison?.behind ?? "—" }}</span>
+    </div>
+    <div :id="`queue-status-${pr.number}`" class="queue-assessment">
+      <span v-if="change" class="sr-only">{{ change }}</span>
+      <span v-if="activity" role="status" class="inline-flex items-center gap-1">
+        <LoaderCircle aria-hidden="true" class="size-3 motion-safe:animate-spin" />{{ activity }}
+      </span>
+      <span v-if="assessment.level && assessment.description !== 'Checking'" class="inline-flex items-center gap-1">
+        <span aria-hidden="true">Description:</span>
+        <DescriptionStatusPill :status="assessment.description ?? 'Not checked'" />
+      </span>
+      <span v-if="assessment.level" class="ml-auto inline-flex items-center gap-1">
+        {{ assessment.previous ? "Previous risk" : "Overview risk" }}
+        <RiskPill :level="assessment.level" :qualifier="assessment.qualifier" />
+      </span>
+      <span v-else-if="!busy && !state?.error">{{ pr.partiallyReviewed || state?.partial ? "Partially reviewed" : "Not reviewed" }}</span>
     </div>
     <p v-if="state?.error" role="alert" class="notice">{{ state.error }}</p>
   </li>

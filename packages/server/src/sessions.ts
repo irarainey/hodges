@@ -5,13 +5,11 @@ import {
   type GitHubLogin,
 } from "@workspace/core/github-login";
 import {
+  PendingRepositoryConnections,
   PreparedPulls,
   RepositoryLifetimes,
 } from "@workspace/core/pull-details";
-import {
-  RepositoryError,
-  type RepositoryGrant,
-} from "@workspace/core/repositories";
+import type { RepositoryGrant } from "@workspace/core/repositories";
 import { ReviewCache } from "@workspace/core/review-cache";
 import { ReviewChats } from "@workspace/core/review-chat";
 import { SessionReviewSlots } from "@workspace/core/review-scheduler";
@@ -42,7 +40,7 @@ class Session implements AuthProvider {
   readonly expires: number;
   private credentials: Credentials | null;
   private timer: ReturnType<typeof setTimeout>;
-  private readonly connecting = new Map<string, AbortController>();
+  private readonly connecting = new PendingRepositoryConnections();
 
   constructor(
     private state: SavedSession,
@@ -109,28 +107,16 @@ class Session implements AuthProvider {
     this.transientChats?.scope(this.id).forget(url);
     this.prepared.clear();
   }
-  async connect(
+  connect(
     grant: RepositoryGrant,
     validate: (signal: AbortSignal) => Promise<unknown>,
   ) {
-    const { url } = grant;
-    this.connecting.get(url)?.abort();
-    const attempt = new AbortController();
-    this.connecting.set(url, attempt);
-    const signal = AbortSignal.any([this.lifetime.signal, attempt.signal]);
-    try {
-      await validate(signal);
-      signal.throwIfAborted();
-      this.setGrant(grant);
-    } catch (error) {
-      if (attempt.signal.aborted)
-        throw new RepositoryError(
-          "This repository connection has changed. Reconnect it in Setup.",
-        );
-      throw error;
-    } finally {
-      if (this.connecting.get(url) === attempt) this.connecting.delete(url);
-    }
+    return this.connecting.connect(
+      grant.url,
+      this.lifetime.signal,
+      validate,
+      () => this.setGrant(grant),
+    );
   }
   setGrant(grant: RepositoryGrant) {
     if (this.grant(grant.url)) this.clearRepository(grant.url);
@@ -143,7 +129,7 @@ class Session implements AuthProvider {
     });
   }
   forget(url: string) {
-    this.connecting.get(url)?.abort();
+    this.connecting.cancel(url);
     this.clearRepository(url);
     if (this.grant(url))
       this.save({

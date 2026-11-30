@@ -1,4 +1,5 @@
 import type {
+  ChatDelta,
   ReviewChatResult,
   ReviewProgress,
   ReviewResult,
@@ -70,7 +71,7 @@ function isChatReply(value: unknown, id: string): value is ReviewChatResult {
 export async function readChatStream(
   body: ReadableStream<Uint8Array>,
   id: string,
-  onText: (delta: string) => void,
+  onText: (delta: ChatDelta) => void,
 ): Promise<ReviewChatResult> {
   let result: ReviewChatResult | undefined;
   await readEvents(
@@ -80,6 +81,10 @@ export async function readChatStream(
       const value: unknown = JSON.parse(data.join("\n"));
       if (event === "error" && typeof value === "string")
         throw new Error(value);
+      if (event === "retry" && value === null) {
+        onText(null);
+        return "continue";
+      }
       if (event === "text" && typeof value === "string") {
         onText(value);
         return "continue";

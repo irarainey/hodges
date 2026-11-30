@@ -3,7 +3,7 @@ import { Clock3, LoaderCircle } from "@lucide/vue";
 import { computed } from "vue";
 import type { ReviewCount } from "../review/pull-reviews";
 
-const props = defineProps<{ label?: string; queued?: boolean; preparing?: boolean; reviewingPr?: boolean; compact?: boolean; count?: ReviewCount; unit?: "Files" | "Commits" }>();
+const props = defineProps<{ label?: string; queued?: boolean; preparing?: boolean; compact?: boolean; count?: ReviewCount; unit?: "Files" | "Commits" }>();
 const status = computed(() => {
   if (props.label) return props.label;
   if (props.queued) return "Queued";
@@ -12,7 +12,6 @@ const status = computed(() => {
     return props.unit === "Commits" ? `Commits reviewed: ${checked} of ${total}`
       : `Files checked: ${checked} of ${total}${reused ? ` (${reused} reused)` : ""}`;
   }
-  if (props.reviewingPr) return "Reviewing PR";
   return props.preparing ? "Loading review evidence…" : "Reviewing…";
 });
 </script>

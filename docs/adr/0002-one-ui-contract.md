@@ -1,6 +1,6 @@
 # 0002 — Share the UI contract, not the wire protocol
 
-**Decision.** Browser and desktop pages use the same `ApiClient` for account and review requests. Its adapters translate HTTP and IPC so pages don't need to know the transport. This is not a rule against platform-specific UI actions: the [sign-in page](../../packages/web/src/pages/SignInPage.vue) uses the browser clipboard or a named desktop bridge method to copy a device code.
+**Decision.** Browser and desktop pages use the same `ApiClient` for account and review requests. Its adapters translate HTTP and IPC so pages don't need to know the transport. This is not a rule against platform-specific UI actions: the [device sign-in component](../../packages/web/src/components/GitHubDeviceChallenge.vue) uses the browser clipboard or a named desktop bridge method to copy a device code.
 
 **Why.** The [bootstrap](../../packages/web/src/main.ts) serves one UI on both hosts. The [bridge contract](../../packages/core/src/contracts.ts) records a concrete limit: Electron can proxy a callback but not an `AbortSignal`. The desktop adapter translates cancellation instead of passing the signal through preload.
 

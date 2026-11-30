@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type {
   AnalysisEngine,
   CachedFileReport,
+  ChatDelta,
   Credentials,
   ReviewChatRequest,
   ReviewChatResult,
@@ -13,9 +14,15 @@ import type {
 import { isReviewChatId, usedFileContents } from "./contracts";
 import { readFileChange, snapshotChange } from "./file-change";
 import { isLineSelection, lineEvidence } from "./line-explanation";
-import { fileLookup, fileSource, pullContext } from "./pull-details";
-import { reviewMetadata } from "./pull-report";
 import {
+  isReviewInterruption,
+  reviewFailureKind,
+  waitForModelRetry,
+} from "./model-retries";
+import { fileLookup, fileSource, pullContext } from "./pull-details";
+import { ReviewError, ReviewTimeoutError, reviewMetadata } from "./pull-report";
+import {
+  maxReviewRetries,
   parseRepository,
   RepositoryError,
   type RepositoryGrant,
@@ -273,7 +280,7 @@ export class ReviewChats {
       guidance?: string;
     },
     input: unknown,
-    onText?: (delta: string) => void,
+    onText?: (delta: ChatDelta) => void,
   ): Promise<ReviewChatResult> {
     const op = request(input);
     const url = grant.url;
@@ -427,32 +434,60 @@ export class ReviewChats {
           }
         }
       }
-      const answer = await slots.run(signal, () =>
-        answerReview(
-          credentials,
-          {
-            evidence: {
-              prNumber: number,
-              scope: chat.label,
-              reviewedHead: chat.head,
-              report: chat.report,
-              context: chat.evidence,
-            },
-            recentTurns: chat.turns.slice(-6),
-            question: op.question,
-          },
-          signal,
-          chat.report ? chat.report.model : chat.model,
-          onText &&
-            ((delta) => {
-              if (!signal.aborted) onText(delta);
-            }),
-          guidance,
-        ),
-      );
+      const input = {
+        evidence: {
+          prNumber: number,
+          scope: chat.label,
+          reviewedHead: chat.head,
+          report: chat.report,
+          context: chat.evidence,
+        },
+        recentTurns: chat.turns.slice(-6),
+        question: op.question,
+      };
+      let answer: string;
+      for (let attempt = 0; ; attempt++) {
+        let active = true;
+        try {
+          answer = await slots.run(signal, () =>
+            answerReview(
+              credentials,
+              input,
+              signal,
+              chat.report ? chat.report.model : chat.model,
+              onText &&
+                ((delta) => {
+                  if (active && !signal.aborted) onText(delta);
+                }),
+              guidance,
+            ),
+          );
+          signal.throwIfAborted();
+          if (!answer.trim() || answer.length > 4000)
+            throw new ReviewError("The model returned an invalid chat answer.");
+          break;
+        } catch (error) {
+          active = false;
+          signal.throwIfAborted();
+          const failure = reviewFailureKind(error);
+          if (isReviewInterruption(error) || failure === "permanent")
+            throw error;
+          if (attempt === maxReviewRetries) {
+            if (failure === "timeout")
+              throw new ReviewTimeoutError(
+                "Hodges timed out after four attempts. Try sending your question again.",
+              );
+            throw new ReviewError(
+              "Hodges couldn't finish the reply after four attempts. Check your connection and try again.",
+            );
+          }
+          onText?.(null);
+          await waitForModelRetry(attempt, signal);
+        } finally {
+          active = false;
+        }
+      }
       signal.throwIfAborted();
-      if (!answer.trim() || answer.length > 4000)
-        throw new RepositoryError("The model returned an invalid chat answer.");
       return this.store.transaction(() => {
         if (
           this.store.get<StoredChat>(url, kind, op.id)?.turns.length !==

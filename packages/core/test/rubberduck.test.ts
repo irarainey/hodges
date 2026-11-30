@@ -64,7 +64,7 @@ it("retries timeouts if there are no drafts and fails explicitly after three ret
   const assess = vi.fn(async () => {
     throw new DOMException("Deadline expired", "TimeoutError");
   });
-  await expect(panel(assess)).rejects.toThrow("None of the selected models");
+  await expect(panel(assess)).rejects.toThrow("timed out");
   expect(assess).toHaveBeenCalledTimes(12);
 });
 

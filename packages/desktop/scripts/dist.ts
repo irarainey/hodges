@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { displayName, appName as name } from "../../core/src/constants.ts";
 import manifest from "../package.json" with { type: "json" };
+import { windowsAppId } from "../src/windows-app-id.ts";
 
 const { build } = createRequire(import.meta.url)(
   "electron-builder",
@@ -38,7 +39,7 @@ process.env.SIGNTOOL_PATH = signing.signTool;
 await build({
   projectDir: join(desktop, "dist", "app"),
   config: {
-    appId: `app.${name}.desktop`,
+    appId: windowsAppId,
     productName: displayName,
     electronVersion: manifest.devDependencies.electron,
     directories: {
@@ -48,7 +49,7 @@ await build({
     files: ["**/*", "!**/node_modules{,/**/*}"],
     npmRebuild: false,
     win: {
-      icon: "web/android-chrome-512x512.png",
+      icon: "icon.ico",
       target: mode === "zip" ? ["zip"] : ["appx", "zip"],
       artifactName: `${displayName}-\${version}-\${arch}.\${ext}`,
       forceCodeSigning: true,
@@ -58,6 +59,7 @@ await build({
       },
     },
     appx: {
+      backgroundColor: "#f3f3f3",
       applicationId: displayName,
       displayName,
       identityName: `${name}.Local`,

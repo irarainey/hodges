@@ -1,6 +1,8 @@
 import {
   type Credentials,
+  type DescriptionVerdict,
   defaultReviewLength,
+  isDescriptionVerdict,
   type PullReport,
   type ReviewLength,
   reviewLengths,
@@ -53,9 +55,13 @@ export function validateReviewModel(model: unknown): string | undefined {
 }
 
 export const maxReviewModels = 3;
-export const maxRubberduckRetries = 3;
-export const assessmentTimeoutMs = 90_000;
-export const panelAssessmentTimeoutMs = 180_000;
+export const maxReviewRetries = 3;
+export const assessmentTimeoutMs = 180_000;
+export const panelAssessmentTimeoutMs = 240_000;
+export const chatAttemptTimeoutMs = 120_000;
+// Allow for repository reads, slot admission and backoff as well as model time.
+export const chatRequestTimeoutMs =
+  (1 + maxReviewRetries) * chatAttemptTimeoutMs + 30_000;
 
 // Commas cannot occur in a model ID. Single-model preference, API and cache
 // keys therefore stay unchanged, while a panel keeps its lead model and order.
@@ -87,30 +93,59 @@ export function reviewRequestTimeout(
   const count = profile?.split(",").length ?? 1;
   if (!file) return (count === 1 ? 30 : 60) * 60_000;
   // With one available slot the reviewers and reconciliation run serially.
-  return count === 1
-    ? 2 * assessmentTimeoutMs
-    : (count + 1) * (maxRubberduckRetries + 1) * panelAssessmentTimeoutMs +
-        assessmentTimeoutMs +
-        30_000;
+  // A serious finding also needs a single-model validation pass.
+  const attempts = maxReviewRetries + 1;
+  return (
+    (count === 1
+      ? 2 * attempts * assessmentTimeoutMs
+      : (count + 2) * attempts * panelAssessmentTimeoutMs) + 30_000
+  );
 }
 
 export type RepositoryInput =
   | { url: string; auth: "github" }
   | { url: string; auth: "token"; token: string };
 export type RepositoryGrant = RepositoryInput;
-export interface PullSummary {
+export interface PullFeedback {
+  approvedByMe?: boolean;
+  hasComments?: boolean | null;
+}
+export type QueueDescriptionStatus =
+  | DescriptionVerdict
+  | "Out of date"
+  | "Timed out"
+  | "Unavailable"
+  | "Not checked";
+export function isQueueDescriptionStatus(
+  value: unknown,
+): value is QueueDescriptionStatus {
+  return (
+    isDescriptionVerdict(value) ||
+    value === "Out of date" ||
+    value === "Timed out" ||
+    value === "Unavailable" ||
+    value === "Not checked"
+  );
+}
+export interface PullVersions {
+  version?: string;
+  descriptionVersion?: string;
+}
+export interface PullSummary extends PullFeedback, PullVersions {
   number: number;
   title: string;
   author: string;
   source: string;
   target: string;
+  draft?: true;
+  hasConflicts?: boolean;
   comparison?:
     | { ahead: number; behind: number; unavailable?: never }
     | { ahead?: number; behind?: number; unavailable: string };
   headCommit?: string;
-  version?: string;
   reviewLevel?: PullReport["level"];
   reviewQualifier?: string;
+  descriptionStatus?: QueueDescriptionStatus;
   partiallyReviewed?: true;
 }
 export const pullPageSize = 30;
@@ -412,6 +447,8 @@ function field(obj: unknown, key: string): unknown {
   return obj && typeof obj === "object" ? Reflect.get(obj, key) : undefined;
 }
 
+const azureListDescriptionLimit = 400;
+
 // Use metadata available on both list and detail responses. Azure truncates
 // descriptions in the list; opening the PR still checks the full review evidence.
 export function queueStamp(row: unknown, github: boolean): string | undefined {
@@ -425,8 +462,33 @@ export function queueStamp(row: unknown, github: boolean): string | undefined {
     commit(github ? "base" : "lastMergeTargetCommit"),
     github ? field(field(row, "base"), "ref") : field(row, "targetRefName"),
     field(row, "title"),
-    typeof body === "string" ? (github ? body : body.slice(0, 400)) : "",
+    typeof body === "string"
+      ? github
+        ? body
+        : body.slice(0, azureListDescriptionLimit)
+      : "",
   ]);
+}
+
+// The stamp contains PR text. Only return an opaque comparison key to the queue.
+export async function queueVersion(stamp: string | undefined) {
+  if (stamp === undefined) return;
+  return btoa(
+    String.fromCharCode(
+      ...new Uint8Array(
+        await crypto.subtle.digest("SHA-256", new TextEncoder().encode(stamp)),
+      ),
+    ),
+  );
+}
+
+// Only a detail read can certify an Azure description at or beyond the list limit.
+export function azureDescriptionVersion(description: unknown) {
+  if (
+    typeof description === "string" &&
+    description.length >= azureListDescriptionLimit
+  )
+    return queueVersion(description);
 }
 
 export type QueueRating = (
@@ -434,11 +496,22 @@ export type QueueRating = (
   stamp?: string,
 ) => PullReport | "partial" | undefined;
 
-export function queueReview(report: ReturnType<QueueRating>) {
+export function queueReview(
+  report: ReturnType<QueueRating>,
+): Pick<
+  PullSummary,
+  "reviewLevel" | "reviewQualifier" | "descriptionStatus" | "partiallyReviewed"
+> {
   if (report === "partial") return { partiallyReviewed: true as const };
   if (!report) return {};
   return {
     reviewLevel: report.level,
+    descriptionStatus: report.previous
+      ? "Out of date"
+      : report.descriptionCheck
+        ? (report.descriptionCheck.verdict ??
+          (report.descriptionCheck.timedOut ? "Timed out" : "Unavailable"))
+        : "Not checked",
     reviewQualifier: report.previous
       ? "Previous review"
       : queueRiskQualifier(report),
@@ -453,6 +526,18 @@ export function isEntityTag(tag: unknown): tag is string {
     tag.length <= 256 &&
     /^(?:W\/)?"[\x21\x23-\x7e]*"$/u.test(tag)
   );
+}
+
+function mergeConflicts(row: unknown, github: boolean): boolean | undefined {
+  if (github) {
+    const mergeable = field(row, "mergeable");
+    if (typeof mergeable === "boolean") return !mergeable;
+    if (field(row, "mergeable_state") === "dirty") return true;
+  } else {
+    const status = field(row, "mergeStatus");
+    if (status === "conflicts") return true;
+    if (status === "succeeded") return false;
+  }
 }
 
 export async function queueItem(
@@ -491,27 +576,17 @@ export async function queueItem(
   );
   const stamp = queueStamp(row, github);
   const report = rating?.(number, stamp);
-  // The stamp contains PR text. Send a compact comparison key, not the description.
-  const version =
-    stamp &&
-    btoa(
-      String.fromCharCode(
-        ...new Uint8Array(
-          await crypto.subtle.digest(
-            "SHA-256",
-            new TextEncoder().encode(stamp),
-          ),
-        ),
-      ),
-    );
+  const hasConflicts = mergeConflicts(row, github);
   return {
     number,
     title,
     author: typeof author === "string" ? author : "Unknown author",
     source: source.replace(/^refs\/heads\//, ""),
     target: target.replace(/^refs\/heads\//, ""),
+    ...(field(row, github ? "draft" : "isDraft") === true && { draft: true }),
+    ...(hasConflicts !== undefined && { hasConflicts }),
     ...(typeof head === "string" && head && { headCommit: head }),
-    ...(version && { version }),
+    ...(stamp && { version: await queueVersion(stamp) }),
     ...queueReview(report),
   };
 }

@@ -11,18 +11,16 @@ const titles = { code: "Code", document: "Documentation", configuration: "Config
 <template>
   <div class="@container">
     <p class="muted text-xs">{{ titles[scorecardProfile(scores)] }} scorecard · Expand an area to check its reasoning against the diff. Only scored areas count. A score of 3 or 4 is never averaged down.</p>
-    <div class="grid items-start gap-2 py-1 @sm:grid-cols-2 @2xl:grid-cols-3">
+    <div class="grid auto-cols-fr grid-flow-col items-start gap-1 py-1">
       <details v-for="{ key, label, weight, score, reason } in areas" :key="key" class="risk-tile group" :data-score="score">
         <summary>
-          <span class="flex items-center justify-between gap-2 font-semibold">
-            {{ label }}
-            <ChevronDown aria-hidden="true" class="size-4 shrink-0 text-muted-foreground group-open:rotate-180" />
-          </span>
-          <span class="flex items-center gap-2">
-            <span v-if="score !== null" aria-hidden="true" class="grid flex-1 grid-cols-4 gap-1">
+          <span class="font-semibold">{{ label }}</span>
+          <span class="flex items-center gap-1">
+            <span v-if="score !== null" aria-hidden="true" class="hidden flex-1 grid-cols-4 gap-0.5 @sm:grid">
               <span v-for="step in 4" :key="step" class="risk-segment" :class="{ filled: step <= score }" />
             </span>
             <span class="text-xs tabular-nums"><template v-if="score === 0">OK · </template>{{ score === null ? "Not scored" : `${score}/4` }}</span>
+            <ChevronDown aria-hidden="true" class="ml-auto size-3 shrink-0 text-muted-foreground group-open:rotate-180" />
           </span>
         </summary>
         <p>{{ reason }}</p>

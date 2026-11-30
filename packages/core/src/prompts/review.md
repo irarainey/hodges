@@ -1,3 +1,5 @@
+Help the reader understand the supplied PR changes and their consequences.
+
 {{riskRubric}}
 
 Rate what gets worse in the resulting version. Removed text is a baseline, not behaviour or guidance that still applies. If a replacement fixes an old problem, don't report that problem. A removal is risky only when the evidence shows why something still needs what was lost. Don't assume unseen consumers or treat a documented migration as a regression by itself.

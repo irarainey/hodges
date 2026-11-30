@@ -29,13 +29,54 @@ function drain() {
 export class SessionReviewSlots {
   private running = 0;
   private limit: number = defaultReviewConcurrency;
+  private readonly increases = new Set<() => void>();
   get capacity() {
     return this.limit;
   }
 
   setLimit(limit: number) {
+    const previous = this.limit;
     this.limit = validatedConcurrency(limit);
     drain();
+    if (this.limit > previous) for (const wake of this.increases) wake();
+  }
+
+  async runFileWorkers(
+    files: number,
+    signal: AbortSignal,
+    worker: () => Promise<void>,
+  ) {
+    const parked = new Set<() => void>();
+    const wake = () => {
+      for (const resume of parked) resume();
+      parked.clear();
+    };
+    let finished = false;
+    this.increases.add(wake);
+    try {
+      const results = await Promise.allSettled(
+        Array.from(
+          { length: Math.min(files, reviewConcurrency) },
+          async (_, lane) => {
+            while (!finished && lane >= this.limit)
+              await new Promise<void>((resume) => parked.add(resume));
+            if (finished) return;
+            try {
+              await worker();
+            } finally {
+              // A worker returns only when the file queue is exhausted or stopped.
+              finished = true;
+              wake();
+            }
+          },
+        ),
+      );
+      signal.throwIfAborted();
+      for (const result of results)
+        if (result.status === "rejected") throw result.reason;
+    } finally {
+      this.increases.delete(wake);
+    }
   }
   runIfAvailable(signal: AbortSignal, task: () => Promise<void>) {
     if (this.running < this.limit && hostRunning < reviewConcurrency)

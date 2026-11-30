@@ -5,7 +5,6 @@ import { CopilotClient, RuntimeConnection } from "@github/copilot-sdk";
 import { type activityLog, trackWork } from "./activity-log";
 import { appName, type Credentials, validateCredentials } from "./contracts";
 import { GitHubConnection } from "./github-login";
-import { assessmentTimeoutMs, panelAssessmentTimeoutMs } from "./repositories";
 import { recordReviewMetric } from "./review-metrics";
 
 export interface RuntimeOptions {
@@ -20,6 +19,7 @@ export type ClientTask<T> = (
   credentials: Credentials,
   signal: AbortSignal,
   home: string,
+  timeoutMs: number,
 ) => Promise<T>;
 export type UseClient = <T>(task: ClientTask<T>) => Promise<T>;
 
@@ -57,6 +57,7 @@ export async function withCopilotRuntime<T>(
   input: Credentials,
   signal: AbortSignal,
   work: (use: UseClient) => Promise<T>,
+  timeoutMs: number,
   isolateConcurrent = false,
 ): Promise<T> {
   signal.throwIfAborted();
@@ -73,21 +74,16 @@ export async function withCopilotRuntime<T>(
     // Panel attempts must not share a process concurrently: a hard deadline
     // force-stops that process, including any other sessions it owns.
     let runtime = Array.from(runtimes).find(
-      (r) => !isolateConcurrent || (!r.busy && !r.lifetime.aborted),
+      (r) => !r.lifetime.aborted && (!isolateConcurrent || !r.busy),
     );
     if (!runtime) {
-      runtime = reviewRuntime(
-        options,
-        credentials,
-        signal,
-        isolateConcurrent ? panelAssessmentTimeoutMs : assessmentTimeoutMs,
-      );
+      runtime = reviewRuntime(options, credentials, signal, timeoutMs);
       runtimes.add(runtime);
     }
     try {
       return await runtime.use(task);
     } finally {
-      if (isolateConcurrent && runtime.lifetime.aborted) {
+      if (runtime.lifetime.aborted) {
         await runtime.close();
         runtimes.delete(runtime);
       }
@@ -212,6 +208,7 @@ function reviewRuntime(
         credentials,
         lifetime,
         ready.home,
+        timeoutMs,
       );
       lifetime.throwIfAborted();
       return result;

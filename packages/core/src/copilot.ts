@@ -4,8 +4,8 @@ import {
   type AnalysisEngine,
   type Credentials,
   type DescriptionVerdict,
+  descriptionVerdicts,
   type FileReport,
-  isDescriptionVerdict,
   type PullAssessments,
   type PullReport,
   type ReviewChatInput,
@@ -20,6 +20,7 @@ import {
   withCopilotRuntime,
 } from "./copilot-runtime";
 import { type ReviewPatch, reviewContext } from "./file-change";
+import { ModelRetryBudget } from "./model-retries";
 import {
   chatPrompt,
   connectionPrompt,
@@ -42,6 +43,11 @@ import type {
   RiskAssessment,
 } from "./pull-requests";
 import type { PullEvidence } from "./pull-synthesis";
+import {
+  assessmentTimeoutMs,
+  chatAttemptTimeoutMs,
+  panelAssessmentTimeoutMs,
+} from "./repositories";
 import { recordReviewMetric } from "./review-metrics";
 import { isReviewProse } from "./review-prose";
 import { fileReviewProfile, scorecardAreas } from "./risk";
@@ -59,7 +65,6 @@ export class CopilotService implements AnalysisEngine {
         input: Credentials;
         signal: AbortSignal;
         use: UseClient;
-        panel: boolean;
       }
     | "closed";
   constructor(private readonly options: RuntimeOptions = {}) {}
@@ -76,7 +81,7 @@ export class CopilotService implements AnalysisEngine {
       signal,
       async (use) => {
         const scoped = new CopilotService(this.options);
-        scoped.job = { input, signal, use, panel: isolateConcurrent };
+        scoped.job = { input, signal, use };
         try {
           return await run({
             prepareRuntime: () => use(async () => undefined),
@@ -88,6 +93,7 @@ export class CopilotService implements AnalysisEngine {
           scoped.job = "closed";
         }
       },
+      isolateConcurrent ? panelAssessmentTimeoutMs : assessmentTimeoutMs,
       isolateConcurrent,
     );
   }
@@ -196,9 +202,19 @@ export class CopilotService implements AnalysisEngine {
         },
       },
       (content) => {
-        const verdict = content.trim();
-        if (!isDescriptionVerdict(verdict))
-          throw new Error("The model returned an invalid description verdict.");
+        // Accept a formatted label, never extract a verdict from free-form prose.
+        const label = content
+          .trim()
+          .replace(/\.$/u, "")
+          .replace(/^\*\*(.+)\*\*$/u, "$1")
+          .toLowerCase();
+        const verdict = descriptionVerdicts.find(
+          (v) => v.toLowerCase() === label,
+        );
+        if (!verdict)
+          throw new ReviewFormatError(
+            "Return just one label: Clear, Good description, Misleading, or Incorrect. Do not return JSON or an explanation.",
+          );
         return verdict;
       },
     );
@@ -218,8 +234,6 @@ export class CopilotService implements AnalysisEngine {
     let received = "";
     let emitted = 0;
     let blocked = false;
-    const scopeReminder =
-      "I can only help explain this PR, its changes, and the risks in this review.";
     return this.assessEvidence(
       credentials,
       signal,
@@ -266,11 +280,12 @@ export class CopilotService implements AnalysisEngine {
       },
       (content) => {
         if (/^OUT_OF_SCOPE(?:\r?\n|$)/.test(content.trim()))
-          return scopeReminder;
+          return "I can help with software engineering questions, whether they're about this change or a different topic.";
         const match = header.exec(content);
         const answer = match && content.slice(match[0].length);
         if (answer && answer.length <= 4000 && answer.trim()) {
-          if (blocked || !isReviewProse(answer)) return scopeReminder;
+          if (blocked || !isReviewProse(answer))
+            return "I can explain how an approach works and compare alternatives in prose, but I can't provide implementations or commands.";
           if (onText && answer.length > emitted) onText(answer.slice(emitted));
           return answer.trim();
         }
@@ -369,6 +384,7 @@ export class CopilotService implements AnalysisEngine {
       signal,
       () =>
         this.runAgent(input, signal, {
+          action: task.action,
           model: task.model,
           maxOutputTokens: task.maxOutputTokens,
           instruction: task.drafts
@@ -402,6 +418,7 @@ export class CopilotService implements AnalysisEngine {
     input: Credentials,
     signal: AbortSignal,
     run: ClientTask<T>,
+    timeoutMs = 90_000,
   ): Promise<T> {
     if (this.job === "closed")
       throw new Error("This review runtime is closed.");
@@ -410,13 +427,20 @@ export class CopilotService implements AnalysisEngine {
         throw new Error("This assessment belongs to a different review.");
       return this.job.use(run);
     }
-    return withCopilotRuntime(this.options, input, signal, (use) => use(run));
+    return withCopilotRuntime(
+      this.options,
+      input,
+      signal,
+      (use) => use(run),
+      timeoutMs,
+    );
   }
 
   private async runAgent<T>(
     input: Credentials,
     signal: AbortSignal,
     task: {
+      action?: Activity;
       model?: string;
       tool?: typeof mockDiff;
       guidance?: string;
@@ -430,7 +454,7 @@ export class CopilotService implements AnalysisEngine {
     return this.withClient(
       input,
       signal,
-      async (client, credentials, lifetime, home) => {
+      async (client, credentials, lifetime, home, timeoutMs) => {
         const model =
           task.model ??
           (credentials.mode === "byok" ? credentials.model : undefined);
@@ -496,9 +520,7 @@ export class CopilotService implements AnalysisEngine {
             recordReviewMetric("sdkSends");
             const result = await session.sendAndWait(
               withUserGuidance(prompt, task.guidance),
-              this.job && this.job !== "closed" && this.job.panel
-                ? 120_000
-                : 60_000,
+              task.tool ? 60_000 : timeoutMs,
             );
             lifetime.throwIfAborted();
             if (task.onText && !streamed) {
@@ -514,9 +536,17 @@ export class CopilotService implements AnalysisEngine {
                   : (result?.data.model ?? model),
               );
             } catch (error) {
-              if (attempt || !(error instanceof ReviewFormatError)) throw error;
+              if (
+                attempt ||
+                !(error instanceof ReviewFormatError) ||
+                !ModelRetryBudget.allowFormatCorrection()
+              )
+                throw error;
               recordReviewMetric("formatRetries");
-              prompt = reviewCorrection(error.correction);
+              prompt =
+                task.action === "checkDescription"
+                  ? error.correction
+                  : reviewCorrection(error.correction);
             }
           }
         } finally {
@@ -525,6 +555,11 @@ export class CopilotService implements AnalysisEngine {
           await session.disconnect();
         }
       },
+      task.tool
+        ? undefined
+        : task.action === "answerQuestion"
+          ? chatAttemptTimeoutMs
+          : assessmentTimeoutMs,
     );
   }
 }

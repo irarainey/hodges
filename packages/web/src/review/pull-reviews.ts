@@ -40,16 +40,57 @@ export interface PullReviewState {
   error?: string;
 }
 
+type ItemReviewPhase = "queued" | "running";
+const activityList = new Intl.ListFormat("en", { type: "conjunction" });
+
+export function reviewActivityLabel(
+  pull: PullReviewState["phase"],
+  file?: ItemReviewPhase,
+  commit?: ItemReviewPhase,
+) {
+  const actions: string[] = [];
+  if (pull === "queued") actions.push("waiting to start the PR review");
+  if (pull === "files" || file === "running") actions.push("reviewing files");
+  else if (file === "queued") actions.push("waiting to review files");
+  if (pull === "running") actions.push("generating the overview");
+  if (commit === "running") actions.push("reviewing the latest commit");
+  else if (commit === "queued")
+    actions.push("waiting to review the latest commit");
+  if (pull === "description")
+    actions.push("checking the PR title and description");
+  if (actions.length) return `Hodges is ${activityList.format(actions)}.`;
+}
+
 export function currentDescriptionStatus(
   state: PullReviewState | undefined,
   key: string | undefined,
 ) {
-  if (!key || !state?.report || state.report.previous || state.outdatedHead)
-    return;
+  if (!state?.report) return;
+  if (!key || state.report.previous || state.outdatedHead) return "Not checked";
   if (state.phase === "description" && state.checkingDescriptionKey === key)
     return "Checking";
   const check = state.report.descriptionCheck;
-  if (check?.key === key) return check.verdict ?? "Unavailable";
+  if (check?.key === key)
+    return check.verdict ?? (check.timedOut ? "Timed out" : "Unavailable");
+  return "Not checked";
+}
+
+export function missingDescriptionReason(
+  state: PullReviewState | undefined,
+  key: string | undefined,
+) {
+  if (state?.outdatedHead)
+    return "The PR has new commits. Review again to check the title and description against them.";
+  if (!key)
+    return "The repository did not provide a revision for checking the title and description.";
+  const check = state?.report?.descriptionCheck;
+  if (check && check.key !== key)
+    return "The PR text or code has changed since the last check. Review again to check the current version.";
+  if (state?.report?.previous)
+    return "This overview is from a previous review. Review again to check the wording against the current changes and review settings.";
+  if (state?.report?.coverage?.reviewed === 0)
+    return "Not checked: no reviewed files to compare.";
+  return "The overview was saved without a title and description check.";
 }
 
 // The queue and detail pane share requests for this repository.
@@ -69,7 +110,10 @@ export function createPullReviews(
   matchesRevision: (number: number, revision?: string) => boolean = () => true,
 ) {
   const states = shallowReactive(new Map<number, PullReviewState>());
-  const jobs = new Map<number, AbortController>();
+  const jobs = new Map<
+    number,
+    { request: AbortController; automatic: boolean }
+  >();
 
   function update(number: number, patch: PullReviewState) {
     states.set(number, { ...states.get(number), ...patch });
@@ -79,9 +123,10 @@ export function createPullReviews(
       if (number !== keep && !jobs.has(number)) states.delete(number);
     }
   }
-  function cancel(number: number, request = jobs.get(number)) {
-    if (!request || jobs.get(number) !== request) return;
-    request.abort();
+  function cancel(number: number) {
+    const job = jobs.get(number);
+    if (!job) return;
+    job.request.abort();
     jobs.delete(number);
     update(number, {
       phase: undefined,
@@ -89,12 +134,18 @@ export function createPullReviews(
       fileCount: undefined,
     });
   }
+  function cancelAutomatic(number?: number) {
+    for (const [id, job] of jobs) {
+      if (job.automatic && (number === undefined || id === number)) cancel(id);
+    }
+  }
   async function review(
     number: number,
-    request = new AbortController(),
     trigger: "manual" | "automatic" = "manual",
+    resumeDescription?: string,
   ) {
     if (jobs.has(number)) return;
+    const request = new AbortController();
     const requestedModel = toValue(model);
     const displayFile = (file: CachedFileReport): CachedFileReport =>
       requestedModel === toValue(model)
@@ -102,28 +153,32 @@ export function createPullReviews(
         : { ...file, report: { ...file.report, previous: true } };
     const previous = states.get(number);
     const fresh =
+      !resumeDescription &&
       trigger === "manual" &&
       !previous?.outdatedHead &&
       !previous?.error &&
       (!previous?.partial || !!previous.report);
-    jobs.set(number, request);
+    jobs.set(number, { request, automatic: trigger === "automatic" });
     const files = shallowReactive(new Map<string, ReviewProgress>());
     update(number, {
-      phase: "queued",
+      phase: resumeDescription ? "description" : "queued",
+      checkingDescriptionKey: resumeDescription,
       files,
       error: undefined,
       run: Symbol(),
       model: requestedModel,
-      report: undefined,
-      level: undefined,
-      partial: false,
+      ...(!resumeDescription && {
+        report: undefined,
+        level: undefined,
+        partial: false,
+      }),
       fileCount: undefined,
     });
-    started?.(number, fresh, trigger);
+    if (!resumeDescription) started?.(number, fresh, trigger);
     let completed: PullReviewResult | undefined;
     try {
       const result = await queueSummary(request.signal, () => {
-        update(number, { phase: "files" });
+        if (!resumeDescription) update(number, { phase: "files" });
         return api.summarisePull(
           repository,
           number,
@@ -131,53 +186,68 @@ export function createPullReviews(
           undefined,
           requestedModel,
           length,
-          { ...options?.(number), fresh },
-          (event) => {
-            if (
-              request.signal.aborted ||
-              !matchesRevision(number, event.revision)
-            )
-              return;
-            if (
-              event.kind === "checking-description" &&
-              requestedModel !== toValue(model)
-            )
-              event = { ...event, report: { ...event.report, previous: true } };
-            if (event.kind === "file-done")
-              event = { ...event, file: displayFile(event.file) };
-            if (event.kind === "files-listed") {
-              update(number, { fileCount: { checked: 0, total: event.total } });
-            } else if (event.kind === "synthesis") {
-              update(number, { phase: "running", fileCount: undefined });
-            } else if (event.kind === "checking-description") {
-              update(number, {
-                phase: "description",
-                checkingDescriptionKey: event.key,
-                revision: event.revision,
-                report: event.report,
-                level: event.report.level,
-                outdatedHead: undefined,
-              });
-            } else {
-              const path =
-                event.kind === "file-done" ? event.file.path : event.path;
-              files.set(path, event);
-              if (event.kind === "file-done") update(number, { partial: true });
-              if (event.kind !== "file-start") {
-                const count = states.get(number)?.fileCount;
-                if (count)
-                  update(number, {
-                    fileCount: {
-                      ...count,
-                      checked: count.checked + 1,
-                      ...(event.kind === "file-done" &&
-                        event.reused && { reused: (count.reused ?? 0) + 1 }),
-                    },
-                  });
-              }
-            }
-            progressed?.(number, event);
+          {
+            ...options?.(number),
+            fresh,
+            ...(resumeDescription && { resumeDescription }),
           },
+          resumeDescription
+            ? undefined
+            : (event) => {
+                if (
+                  request.signal.aborted ||
+                  !matchesRevision(number, event.revision)
+                )
+                  return;
+                if (
+                  event.kind === "checking-description" &&
+                  requestedModel !== toValue(model)
+                )
+                  event = {
+                    ...event,
+                    report: { ...event.report, previous: true },
+                  };
+                if (event.kind === "file-done")
+                  event = { ...event, file: displayFile(event.file) };
+                if (event.kind === "files-listed") {
+                  update(number, {
+                    revision: event.revision,
+                    fileCount: { checked: 0, total: event.total },
+                  });
+                } else if (event.kind === "synthesis") {
+                  update(number, { phase: "running", fileCount: undefined });
+                } else if (event.kind === "checking-description") {
+                  update(number, {
+                    phase: "description",
+                    checkingDescriptionKey: event.key,
+                    revision: event.revision,
+                    report: event.report,
+                    level: event.report.level,
+                    outdatedHead: undefined,
+                  });
+                } else {
+                  const path =
+                    event.kind === "file-done" ? event.file.path : event.path;
+                  files.set(path, event);
+                  if (event.kind === "file-done")
+                    update(number, { partial: true });
+                  if (event.kind !== "file-start") {
+                    const count = states.get(number)?.fileCount;
+                    if (count)
+                      update(number, {
+                        fileCount: {
+                          ...count,
+                          checked: count.checked + 1,
+                          ...(event.kind === "file-done" &&
+                            event.reused && {
+                              reused: (count.reused ?? 0) + 1,
+                            }),
+                        },
+                      });
+                  }
+                }
+                progressed?.(number, event);
+              },
         );
       });
       request.signal.throwIfAborted();
@@ -205,7 +275,7 @@ export function createPullReviews(
               : "Could not review this PR.",
         });
     } finally {
-      if (jobs.get(number) === request) {
+      if (jobs.get(number)?.request === request) {
         jobs.delete(number);
         update(number, {
           phase: undefined,
@@ -216,10 +286,10 @@ export function createPullReviews(
     }
     // A revision mismatch can reload details; the finished job must no longer
     // look active when that load decides whether to restore the host's cache.
-    if (completed) generated(completed, number);
+    if (completed && !resumeDescription) generated(completed, number);
   }
   function dispose() {
     for (const number of jobs.keys()) cancel(number);
   }
-  return { states, update, loadPage, review, cancel, dispose };
+  return { states, update, loadPage, review, cancel, cancelAutomatic, dispose };
 }

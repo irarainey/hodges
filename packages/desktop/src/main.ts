@@ -45,8 +45,12 @@ import {
 } from "./repository-handlers";
 import { Vault } from "./vault";
 import { loadWindowState, saveWindowState } from "./window-state";
+import { windowsAppId } from "./windows-app-id";
 
 app.setName(appName);
+// Installed APPX windows use the shell's package identity; the ZIP has none.
+if (process.platform === "win32" && !process.windowsStore)
+  app.setAppUserModelId(windowsAppId);
 app.enableSandbox();
 protocol.registerSchemesAsPrivileged([
   { scheme: "app", privileges: { standard: true, secure: true } },
@@ -117,7 +121,7 @@ function installApi() {
             value: await fn(input, (id, progress) => {
               if (trusted(event))
                 event.senderFrame?.send(
-                  typeof progress === "string"
+                  progress === null || typeof progress === "string"
                     ? channels.chatText
                     : channels.progress,
                   id,
@@ -282,7 +286,10 @@ async function openWindow() {
     resizable: true,
     movable: true,
     title: displayName,
-    icon: join(app.getAppPath(), "web", "android-chrome-512x512.png"),
+    icon:
+      process.platform === "win32"
+        ? join(app.getAppPath(), "icon.ico")
+        : join(app.getAppPath(), "web", "android-chrome-512x512.png"),
     frame: false,
     webPreferences: {
       preload: join(app.getAppPath(), "preload.cjs"),

@@ -1,5 +1,11 @@
 import type { Credentials } from "./contracts";
 import {
+  azureApprovers,
+  githubCountedComments,
+  pullFeedbackReader,
+} from "./pull-feedback";
+import {
+  azureDescriptionVersion,
   isEntityTag,
   type PullPage,
   type PullSummary,
@@ -8,6 +14,7 @@ import {
   queueItem,
   queueReview,
   queueStamp,
+  RepositoryAccessError,
   RepositoryError,
   type RepositoryGrant,
   repositoryReader,
@@ -104,6 +111,8 @@ async function describeRow(row: unknown, github: boolean) {
     stamp: queueStamp(row, github),
     base: typeof base === "string" ? base : undefined,
     commits: isCount(commits) ? commits : undefined,
+    approvers: github ? undefined : azureApprovers(row),
+    countedComments: github ? githubCountedComments(row) : undefined,
     useSourceBranch:
       !github &&
       !(row && typeof row === "object" && Reflect.get(row, "forkSource")),
@@ -162,19 +171,28 @@ async function compareUsingPullCommits(
 }
 
 export async function readQueueItem(
-  row: unknown,
+  row: Record<string, unknown>,
   root: URL,
   reader: Reader,
   signal?: AbortSignal,
   rating?: QueueRating,
 ): Promise<PullSummary> {
-  return compareRow(
-    await describeRow(row, reader.github),
-    root,
-    reader,
-    signal,
-    rating,
-  );
+  const described = await describeRow(row, reader.github);
+  const [item, feedback] = await Promise.all([
+    compareRow(described, root, reader, signal, rating),
+    pullFeedbackReader(reader, root, signal)(
+      described.item.number,
+      described.approvers,
+      described.countedComments,
+    ),
+  ]);
+  return {
+    ...item,
+    ...feedback,
+    ...(!reader.github && {
+      descriptionVersion: await azureDescriptionVersion(row.description),
+    }),
+  };
 }
 
 function rated(row: QueueRow, rating?: QueueRating) {
@@ -284,6 +302,70 @@ function isCount(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
+// GitHub normally omits comment counts and mergeability from list responses.
+// One conditional metadata read supplies both, without loading files or commits.
+async function githubListMetadata(
+  item: PullSummary,
+  row: QueueRow,
+  root: URL,
+  reader: Reader,
+  signal?: AbortSignal,
+  cache?: CacheEntry,
+) {
+  const metadata = {
+    hasConflicts: item.hasConflicts,
+    countedComments: row.countedComments,
+  };
+  const needConflicts =
+    item.hasConflicts === undefined &&
+    !!item.headCommit &&
+    item.comparison?.ahead !== 0 &&
+    item.comparison?.behind !== 0;
+  if (!needConflicts && metadata.countedComments !== undefined) return metadata;
+  try {
+    const { value } = await validatedRead(
+      reader,
+      new URL(`${root.href}/${item.number}`),
+      async (data) => {
+        const {
+          item: detail,
+          base,
+          countedComments,
+        } = await describeRow(data, true);
+        return {
+          number: detail.number,
+          head: detail.headCommit,
+          target: detail.target,
+          base,
+          conflicts: detail.hasConflicts,
+          countedComments,
+        };
+      },
+      signal,
+      cache,
+    );
+    if (value.number !== item.number) return metadata;
+    metadata.countedComments ??= value.countedComments;
+    if (
+      needConflicts &&
+      value.head === item.headCommit &&
+      value.target === item.target &&
+      value.base === row.base &&
+      value.conflicts !== undefined
+    )
+      metadata.hasConflicts = value.conflicts;
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (
+      !(error instanceof RepositoryError) ||
+      (needConflicts && error instanceof RepositoryAccessError)
+    )
+      throw error;
+    // Missing optional metadata is not evidence that there are no comments.
+  }
+  return metadata;
+}
+
 export async function readPullPage(
   grant: RepositoryGrant,
   credentials: Credentials,
@@ -343,23 +425,46 @@ export async function readPullPage(
       };
     },
     signal,
-    compare ? entry("queue-page-v1", page) : undefined,
+    compare ? entry("queue-page-v3", page) : undefined,
   );
   const items: PullSummary[] = [];
+  const feedback = pullFeedbackReader(reader, root, signal);
   let next = 0;
   async function worker() {
     while (next < pageRows.length) {
       const i = next++;
-      items[i] = compare
-        ? await compareRow(
-            pageRows[i],
+      const row = pageRows[i];
+      if (!compare) {
+        items[i] = rated(row, rating);
+        continue;
+      }
+      const item = await compareRow(
+        row,
+        root,
+        reader,
+        signal,
+        rating,
+        entry("queue-comparison-v1", row.item.number),
+      );
+      const metadata = github
+        ? await githubListMetadata(
+            item,
+            row,
             root,
             reader,
             signal,
-            rating,
-            entry("queue-comparison-v1", pageRows[i].item.number),
+            entry("queue-github-metadata-v1", item.number),
           )
-        : rated(pageRows[i], rating);
+        : { hasConflicts: item.hasConflicts, countedComments: undefined };
+      items[i] = {
+        ...item,
+        hasConflicts: metadata.hasConflicts,
+        ...(await feedback(
+          item.number,
+          row.approvers,
+          metadata.countedComments,
+        )),
+      };
     }
   }
   await Promise.all(

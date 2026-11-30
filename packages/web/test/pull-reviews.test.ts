@@ -8,6 +8,8 @@ import { fixtureScores } from "../../core/test/risk-fixture";
 import {
   createPullReviews,
   currentDescriptionStatus,
+  missingDescriptionReason,
+  reviewActivityLabel,
 } from "../src/review/pull-reviews";
 
 const report: PullReport = {
@@ -15,6 +17,25 @@ const report: PullReport = {
   scores: fixtureScores(null),
   summary: "Changed behaviour.\n\nThe caller is not shown.",
 };
+
+it("describes overlapping reviews in one sentence without counting files twice", () => {
+  expect(reviewActivityLabel("files", "running")).toBe(
+    "Hodges is reviewing files.",
+  );
+  expect(reviewActivityLabel("description", "running", "running")).toBe(
+    "Hodges is reviewing files, reviewing the latest commit, and checking the PR title and description.",
+  );
+});
+
+it("distinguishes queued work from running reviews and clears the label when idle", () => {
+  expect(reviewActivityLabel("running", undefined, "queued")).toBe(
+    "Hodges is generating the overview and waiting to review the latest commit.",
+  );
+  expect(reviewActivityLabel(undefined, undefined, "running")).toBe(
+    "Hodges is reviewing the latest commit.",
+  );
+  expect(reviewActivityLabel(undefined)).toBeUndefined();
+});
 
 it("shares one in-flight PR assessment between the queue and details", async () => {
   let finish!: (value: PullReport) => void;
@@ -107,14 +128,14 @@ it("tracks host file progress and ignores events arriving after cancellation", a
   expect(currentDescriptionStatus(reviews.states.get(7), "original")).toBe(
     "Checking",
   );
-  expect(
-    currentDescriptionStatus(reviews.states.get(7), "edited"),
-  ).toBeUndefined();
+  expect(currentDescriptionStatus(reviews.states.get(7), "edited")).toBe(
+    "Not checked",
+  );
   reviews.cancel(7);
   expect(reviews.states.get(7)?.report).toEqual(report);
-  expect(
-    currentDescriptionStatus(reviews.states.get(7), "original"),
-  ).toBeUndefined();
+  expect(currentDescriptionStatus(reviews.states.get(7), "original")).toBe(
+    "Not checked",
+  );
   progress({ kind: "file-start", path: "late.ts" });
   expect(reviews.states.get(7)?.files).toBeUndefined();
   finish(report);
@@ -136,21 +157,50 @@ it("shows only the verdict for the displayed PR text and current review", () => 
   expect(currentDescriptionStatus({ report: checked }, "original")).toBe(
     "Misleading",
   );
-  expect(
-    currentDescriptionStatus({ report: checked }, "edited"),
-  ).toBeUndefined();
+  expect(currentDescriptionStatus({ report: checked }, "edited")).toBe(
+    "Not checked",
+  );
   expect(
     currentDescriptionStatus(
       { report: { ...checked, previous: true } },
       "original",
     ),
-  ).toBeUndefined();
+  ).toBe("Not checked");
   expect(
     currentDescriptionStatus(
       { report: checked, outdatedHead: "old" },
       "original",
     ),
-  ).toBeUndefined();
+  ).toBe("Not checked");
+  expect(currentDescriptionStatus({ report }, "original")).toBe("Not checked");
+  expect(currentDescriptionStatus(undefined, "original")).toBeUndefined();
+  expect(missingDescriptionReason({ report: checked }, "edited")).toContain(
+    "text or code has changed",
+  );
+  expect(
+    missingDescriptionReason(
+      { report: checked, outdatedHead: "old" },
+      "edited",
+    ),
+  ).toContain("new commits");
+  expect(
+    missingDescriptionReason(
+      { report: { ...checked, previous: true } },
+      "original",
+    ),
+  ).toContain("review settings");
+  for (const timedOut of [true, undefined] as const)
+    expect(
+      currentDescriptionStatus(
+        {
+          report: {
+            ...report,
+            descriptionCheck: { key: "original", verdict: null, timedOut },
+          },
+        },
+        "original",
+      ),
+    ).toBe(timedOut ? "Timed out" : "Unavailable");
 });
 
 it("keeps the rating clear on failure or cancellation and ignores a cancelled result", async () => {

@@ -1,16 +1,23 @@
 <script setup lang="ts">
 import { displayName } from "@workspace/core/contracts";
-import { watch } from "vue";
+import { computed, onBeforeUnmount, watch } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import { Button } from "@/components/ui/button";
 import logo from "../../../../images/logo-512.png";
 import { useSession } from "../stores/session";
 import { useWorkspace } from "../stores/workspace";
-import PullWorkspace from "./PullWorkspace.vue";
+import RepositoryWorkspace from "./RepositoryWorkspace.vue";
 
 const workspace = useWorkspace();
 const session = useSession();
 const router = useRouter();
+const visitedRepositories = computed<string[]>((previous = []) =>
+  workspace.repositories.filter(url => url === workspace.selectedRepository || previous.includes(url)),
+);
+onBeforeUnmount(() => {
+  workspace.queueCollapsed = false;
+  workspace.mobileQueueVisible = true;
+});
 watch([() => workspace.repositories.length, () => session.status?.mode], ([count, mode], [previous]) => {
   if (!count && mode && mode !== "signed-out")
     void router.replace(previous ? { path: "/setup", query: { step: "repositories" } } : "/setup");
@@ -25,5 +32,7 @@ watch([() => workspace.repositories.length, () => session.status?.mode], ([count
       ><RouterLink to="/setup">Set up Hodges</RouterLink></Button
     >
   </div>
-  <PullWorkspace v-else-if="workspace.repositories.length" />
+  <template v-else>
+    <RepositoryWorkspace v-for="url in visitedRepositories" :key="url" :repository="url" />
+  </template>
 </template>

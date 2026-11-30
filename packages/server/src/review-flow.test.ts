@@ -51,6 +51,8 @@ function fixture(
     const url = new URL(String(address));
     reads.push(url.pathname);
     await beforeRead?.(url);
+    if (url.pathname === "/user") return Response.json({ id: 21 });
+    if (url.pathname.endsWith("/reviews")) return Response.json([]);
     if (url.pathname.endsWith("/pulls")) return Response.json([]);
     if (url.pathname.endsWith("/files")) {
       const offset = 100 * (Number(url.searchParams.get("page") ?? 1) - 1);
@@ -262,6 +264,102 @@ it.each([null, "", " \r\n\t"])(
     expect(details.cached?.pull?.descriptionCheck).toBeUndefined();
   },
 );
+
+it("resumes an interrupted description check without repeating assessments or replacing the head review", async () => {
+  const logs: string[] = [];
+  vi.spyOn(console, "info").mockImplementation((line) => logs.push(line));
+  vi.spyOn(console, "error").mockImplementation((line) => logs.push(line));
+  const check = vi
+    .fn<NonNullable<AnalysisEngine["checkDescription"]>>()
+    .mockRejectedValueOnce(
+      new DOMException("private-interruption", "AbortError"),
+    )
+    .mockResolvedValue("Clear");
+  const f = fixture(2, 80, undefined, undefined, check);
+  f.describe("private-restart-policy");
+  await expect(f.client.summarisePull(repo, 1, signal())).rejects.toThrow();
+  const {
+    descriptionKey: key,
+    headCommit: head,
+    cached,
+  } = await f.client.getPullDetails(repo, 1);
+  if (!key || !head) throw Error("Expected a versioned description");
+  expect(cached?.pull).toMatchObject(report);
+  expect(cached?.pull?.descriptionCheck).toBeUndefined();
+  await f.client.summarisePull(repo, 1, signal(), { commit: head });
+  const before = (await f.client.getPullDetails(repo, 1)).cached;
+  f.summariseFile.mockClear();
+  f.summarisePull.mockClear();
+  const resume = () =>
+    f.client.summarisePull(repo, 1, signal(), undefined, undefined, undefined, {
+      resumeDescription: key,
+    });
+  const descriptionCheck = { key, verdict: "Clear" };
+  await expect(resume()).resolves.toMatchObject({
+    ...before?.pull,
+    descriptionCheck,
+  });
+  expect(check.mock.calls[1][1].changes).toMatchObject([
+    { path: "f0.ts", review: { summary: fileReport.summary } },
+    { path: "f1.ts", review: { summary: fileReport.summary } },
+  ]);
+  expect((await f.client.getPullDetails(repo, 1)).cached).toEqual({
+    ...before,
+    pull: { ...before?.pull, descriptionCheck },
+  });
+  await expect(resume()).resolves.toMatchObject({ descriptionCheck });
+  f.describe("private-edited-wording");
+  await expect(resume()).rejects.toThrow(/no longer matches/);
+  expect(f.summariseFile).not.toHaveBeenCalled();
+  expect(f.summarisePull).not.toHaveBeenCalled();
+  expect(check).toHaveBeenCalledTimes(2);
+  const actions = logs
+    .map((line) => JSON.parse(line))
+    .filter((row) => row.action === "checkDescription");
+  expect(actions.map((row) => row.outcome)).toEqual([
+    "started",
+    "completed",
+    "started",
+    "completed",
+    "started",
+    "failed",
+  ]);
+  expect(logs.join(" ")).not.toContain(key);
+  expect(logs.join(" ")).not.toContain("private-");
+});
+
+it("keeps the completed overview and reports an exhausted description timeout on reopen", async () => {
+  const check = vi
+    .fn<NonNullable<AnalysisEngine["checkDescription"]>>()
+    .mockRejectedValue(
+      new DOMException("private-provider-response", "TimeoutError"),
+    );
+  const f = fixture(1, 80, undefined, undefined, check);
+  f.describe("The job resumes after an interruption.");
+  const { descriptionKey: key } = await f.client.getPullDetails(repo, 1);
+  const result = await f.client.summarisePull(
+    repo,
+    1,
+    signal(),
+    undefined,
+    undefined,
+    undefined,
+    {},
+    () => {},
+  );
+  const expected = {
+    ...report,
+    descriptionCheck: { key, verdict: null, timedOut: true },
+  };
+  expect(result).toMatchObject(expected);
+  expect(JSON.stringify(result)).not.toContain("private-provider-response");
+  expect((await f.client.getPullDetails(repo, 1)).cached?.pull).toMatchObject(
+    expected,
+  );
+  expect(check).toHaveBeenCalledTimes(4);
+  expect(f.summariseFile).toHaveBeenCalledOnce();
+  expect(f.summarisePull).toHaveBeenCalledOnce();
+});
 
 it("reviews the head while the description check is pending and retains both results", async () => {
   const release = gate();
@@ -558,7 +656,10 @@ it("opens and reviews one snapshot, streams progress before completion, and veri
   expect(result.coverage?.reviewed).toBe(20);
   expect(events.filter((e) => e.kind === "file-done")).toHaveLength(20);
   expect(events.at(-1)?.kind).toBe("synthesis");
-  expect(f.reads).toHaveLength(5);
+  expect(
+    f.reads.filter((p) => p !== "/user" && !p.endsWith("/reviews")),
+  ).toHaveLength(5);
+  expect(f.reads.filter((p) => p.endsWith("/reviews"))).toHaveLength(1);
   expect(f.reads.filter((p) => p.endsWith("/files"))).toHaveLength(1);
   expect(f.summariseFile).toHaveBeenCalledTimes(20);
   expect(f.summarisePull).toHaveBeenCalledOnce();
@@ -587,8 +688,10 @@ it.each([false, true])(
   async (failed) => {
     const f = fixture(3, 80);
     if (failed) {
-      f.summarisePull.mockRejectedValueOnce(new Error("Overview interrupted"));
+      const error = new Error("Overview interrupted");
+      f.summarisePull.mockRejectedValue(error);
       await expect(f.client.summarisePull(repo, 1, signal())).rejects.toThrow();
+      f.summarisePull.mockResolvedValue(report);
     } else {
       await f.client.summarisePull(repo, 1, signal());
     }
@@ -688,6 +791,29 @@ it.each([300, 1500])(
     expect(omitted?.report).toEqual(fileReport);
   },
 );
+
+it("uses newly available slots for pending files without waiting for the first file to finish", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const f = fixture(5, 80, async () => {
+    await gate;
+    return fileReport;
+  });
+  await f.client.setReviewConcurrency(1);
+  const reviewing = f.client.summarisePull(repo, 1, signal());
+  try {
+    await vi.waitFor(() => expect(f.summariseFile).toHaveBeenCalledTimes(1));
+    await f.client.setReviewConcurrency(3);
+    await vi.waitFor(() => expect(f.summariseFile).toHaveBeenCalledTimes(3));
+  } finally {
+    release();
+    await reviewing;
+  }
+  expect(f.summariseFile).toHaveBeenCalledTimes(5);
+  expect((await reviewing).coverage?.reviewed).toBe(5);
+});
 
 it("applies a lower limit mid-review and cancels queued work without publishing a PR", async () => {
   const release: (() => void)[] = [];

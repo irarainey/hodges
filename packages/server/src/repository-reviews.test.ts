@@ -85,10 +85,7 @@ it("summarises only granted PRs on an explicit POST and does not expose model fa
     level: "low",
     scores: fixtureScores(1),
   } as const;
-  const model = vi
-    .fn()
-    .mockRejectedValueOnce(new Error("private SDK response"))
-    .mockResolvedValue(report);
+  const model = vi.fn().mockRejectedValue(new Error("private SDK response"));
   const api = createApp(
     {
       listReviewModels: vi.fn(),
@@ -125,6 +122,7 @@ it("summarises only granted PRs on an explicit POST and does not expose model fa
   const failed = await request(cookie);
   expect(failed.status).toBe(502);
   expect(await failed.text()).not.toContain("private SDK response");
+  model.mockResolvedValue(report);
   expect(await (await request(cookie)).json()).toMatchObject({
     level: "unrated",
     coverage: { reviewed: 0, listed: 0 },
@@ -174,7 +172,7 @@ it("restores reviews for this session and head and reuses only verified files on
     .fn()
     .mockResolvedValueOnce(pull)
     .mockResolvedValueOnce(updated)
-    .mockRejectedValueOnce(new Error("offline"));
+    .mockRejectedValue(new Error("offline"));
   const summariseFile = vi.fn().mockResolvedValue(file);
   const api = createApp(
     {
@@ -401,8 +399,7 @@ it("does not publish a combined review after a file failure and reuses finished 
   const summariseFile = vi
     .fn()
     .mockResolvedValueOnce(file)
-    .mockRejectedValueOnce(new Error("private model failure"))
-    .mockResolvedValue(file);
+    .mockRejectedValue(new Error("private model failure"));
   const summarisePull = vi.fn().mockResolvedValue(report);
   const api = createApp(
     {
@@ -445,6 +442,7 @@ it("does not publish a combined review after a file failure and reuses finished 
     );
   expect((await generate()).ok).toBe(false);
   expect(summarisePull).not.toHaveBeenCalled();
+  summariseFile.mockResolvedValue(file);
   const result = await (await generate()).json();
   expect(result.coverage).toEqual({
     listed: 2,
@@ -456,8 +454,7 @@ it("does not publish a combined review after a file failure and reuses finished 
   });
   expect(summariseFile.mock.calls.map(([, change]) => change.path)).toEqual([
     "writer.ts",
-    "reader.ts",
-    "reader.ts",
+    ...Array(5).fill("reader.ts"),
   ]);
   const evidence = {
     summary: report.summary,

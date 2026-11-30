@@ -1,8 +1,14 @@
 import { createHash } from "node:crypto";
 import type { Credentials } from "./contracts";
 import { reviewPatchChars, seedGithubPreviews } from "./file-preview";
+import {
+  azureApprovers,
+  githubCountedComments,
+  pullFeedbackReader,
+} from "./pull-feedback";
 import { githubLastPage, readQueueItem } from "./pull-queue";
 import {
+  type PullFeedback,
   type QueueRating,
   queueStamp,
   RepositoryError,
@@ -532,6 +538,42 @@ export async function selectedFile(
   };
 }
 
+// Validate a replacement before disturbing the current grant. A newer
+// connection attempt or removal must win even if validation finishes late.
+export class PendingRepositoryConnections {
+  private readonly attempts = new Map<string, AbortController>();
+
+  cancel(url: string) {
+    this.attempts.get(url)?.abort();
+  }
+
+  async connect(
+    url: string,
+    lifetime: AbortSignal,
+    validate: (signal: AbortSignal) => Promise<unknown>,
+    save: () => void | Promise<void>,
+  ) {
+    this.cancel(url);
+    const attempt = new AbortController();
+    this.attempts.set(url, attempt);
+    const signal = AbortSignal.any([lifetime, attempt.signal]);
+    try {
+      await validate(signal);
+      signal.throwIfAborted();
+      await save();
+      signal.throwIfAborted();
+    } catch (error) {
+      if (attempt.signal.aborted)
+        throw new RepositoryError(
+          "This repository connection has changed. Reconnect it in Setup.",
+        );
+      throw error;
+    } finally {
+      if (this.attempts.get(url) === attempt) this.attempts.delete(url);
+    }
+  }
+}
+
 // Grant replacement must also cancel readers that have not reached the cache yet.
 export class RepositoryLifetimes {
   private grants = new Map<string, AbortController>();
@@ -597,7 +639,11 @@ export class PreparedPulls {
     credentials: Credentials,
     number: number,
     signal: AbortSignal,
-  ) {
+  ): Promise<{
+    details: PullDetails;
+    feedback: PullFeedback;
+    snapshot?: string;
+  }> {
     this.clear();
     const generation = this.generation;
     let reads = 0;
@@ -614,7 +660,14 @@ export class PreparedPulls {
       this.cache,
     );
     signal.throwIfAborted();
-    if (displayOnly || generation !== this.generation) return { details };
+    const feedback = await pullFeedbackReader(ctx, ctx.root, signal)(
+      number,
+      azureApprovers(ctx.pr),
+      githubCountedComments(ctx.pr),
+    );
+    signal.throwIfAborted();
+    const display = { details, feedback };
+    if (displayOnly || generation !== this.generation) return display;
     const remaining = maxSnapshotChars - metadataChars(details);
     const base = ctx.github ? ctx.pr.base : ctx.pr.lastMergeTargetCommit;
     if (
@@ -623,7 +676,7 @@ export class PreparedPulls {
       typeof base[ctx.github ? "sha" : "commitId"] !== "string" ||
       remaining < 0
     )
-      return { details };
+      return display;
     const deferred = retainPatches(entries, remaining);
     const id = crypto.randomUUID();
     this.pending = {
@@ -635,7 +688,7 @@ export class PreparedPulls {
     };
     this.expiry = setTimeout(() => this.clear(), 30_000);
     this.expiry.unref();
-    return { details, snapshot: id };
+    return { ...display, snapshot: id };
   }
   take(url: string, number: number, id: unknown) {
     const entry = this.pending;

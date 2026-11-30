@@ -145,7 +145,7 @@ export class ReviewCache {
   private order = 0;
   private readonly running = new Map<
     string,
-    Map<AbortController, "pull" | "commit" | "file">
+    Map<AbortController, "pull" | "commit" | "file" | "description">
   >();
 
   constructor(private readonly sourceStore?: CacheScope) {}
@@ -153,7 +153,7 @@ export class ReviewCache {
   async runReview<T>(
     url: string,
     number: number,
-    scope: "pull" | "commit" | "file",
+    scope: "pull" | "commit" | "file" | "description",
     fresh: boolean,
     signal: AbortSignal,
     run: (signal: AbortSignal) => Promise<T>,
@@ -162,9 +162,13 @@ export class ReviewCache {
     const key = JSON.stringify([url, number]);
     const jobs =
       this.running.get(key) ??
-      new Map<AbortController, "pull" | "commit" | "file">();
+      new Map<AbortController, "pull" | "commit" | "file" | "description">();
     for (const [previous, kind] of jobs)
-      if (fresh || (scope !== "file" && kind === "commit")) previous.abort();
+      if (
+        fresh ||
+        ((scope === "pull" || scope === "commit") && kind === "commit")
+      )
+        previous.abort();
     const job = new AbortController();
     jobs.set(job, scope);
     this.running.set(key, jobs);
@@ -715,6 +719,11 @@ export class ReviewCache {
     };
     return {
       files,
+      currentPull: entry?.pull?.report,
+      currentFile(path: string) {
+        assertCurrent();
+        return files.get(path) ?? slot?.storedFile(path);
+      },
       reuseFile(
         path: string,
         fingerprint: string,

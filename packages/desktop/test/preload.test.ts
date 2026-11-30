@@ -162,6 +162,8 @@ it("routes chat deltas to their own request and removes the listener after an er
   mock.invoke.mockImplementationOnce(async (_, { streamId }) => {
     events.emit(channels.chatText, {}, "another request", "wrong reply");
     events.emit(channels.chatText, {}, streamId, "A partial reply");
+    events.emit(channels.chatText, {}, "another request", null);
+    events.emit(channels.chatText, {}, streamId, null);
     return { error: "Connection lost" };
   });
   const result = new IpcApiClient(bridge).reviewChat(
@@ -175,7 +177,7 @@ it("routes chat deltas to their own request and removes the listener after an er
     },
     onText,
   );
-  expect(onText).toHaveBeenCalledExactlyOnceWith("A partial reply");
+  expect(onText.mock.calls.flat()).toEqual(["A partial reply", null]);
   await expect(result).rejects.toThrow("Connection lost");
   expect(events.listenerCount(channels.chatText)).toBe(0);
 });
@@ -318,7 +320,7 @@ it("delivers only matching review progress and removes the listener on cancellat
     undefined,
     undefined,
     "long",
-    { concurrency: 2, snapshot: "fixture" },
+    { concurrency: 2, snapshot: "fixture", resumeDescription: "a".repeat(64) },
     onProgress,
   );
   const input = mock.invoke.mock.calls[0][1];
@@ -326,8 +328,17 @@ it("delivers only matching review progress and removes the listener on cancellat
     stream: true,
     concurrency: 2,
     snapshot: "fixture",
+    resumeDescription: "a".repeat(64),
   });
-  const event = { kind: "file-start", path: "a.ts" };
+  const event = {
+    kind: "checking-description",
+    key: input.resumeDescription,
+    report: {
+      level: "low",
+      scores: fixtureScores(1),
+      summary: "Changes restart handling.\n\nInterrupted jobs now resume.",
+    },
+  };
   events.emit(channels.progress, {}, "other", event);
   events.emit(channels.progress, {}, input.id, event);
   controller.abort();

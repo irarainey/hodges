@@ -6,15 +6,23 @@ If an explanation skips the step you're trying to understand, you don't have to 
 
 Choose **Ask Hodges** on a PR, file or commit review. For example: “I see how storage reports a timeout. Where does the editor use that result?” Hodges can use the review, its changes and the file context it received. It can't search the rest of the repository or run a test. Asking doesn't change the rating.
 
-Choose the review that has the evidence for your question. Ask the **PR** how the editor and storage changes fit together. Ask the **file** what a particular error handler does. Ask the **commit** what the latest fix does differently from its parent. If the reply assumes the draft survives, ask “Which changed line supports that?” rather than asking for another verdict.
+You can take the same conversation beyond the change. “How would retries work with RabbitMQ instead?” is a useful question even if the project doesn't use RabbitMQ. You can also ask “What makes an operation safe to retry?” without tying it to a file. Hodges can explain the trade-offs from general knowledge. If you ask how another service in your repository handles retries, it may need you to describe that service before it can give a specific answer.
+
+For a question about the code itself, choose the review that has the evidence. Ask the **PR** how the editor and storage changes fit together. Ask the **file** what a particular error handler does. Ask the **commit** what the latest fix does differently from its parent. If the reply assumes the draft survives, ask “Which changed line supports that?” rather than asking for another verdict.
+
+Each reply attempt has up to two minutes. If the model times out or has a temporary failure, Hodges can retry up to three times. You don't need to resend your question. The chat clears any unfinished text before retrying and saves only the completed reply.
 
 If you already know the spot, right-click a line in **Files**, or drag across several lines and right-click the selection. **Selecting text sends nothing.** Choosing **Explain these lines** sends the selection and nearby changes to the primary model, even if the file hasn't been reviewed. The reply cites **Before** or **After** line numbers so you can check it. If that conversation already has an explanation, Hodges opens it without another model call.
 
+## Copy a message
+
+To keep a question or answer for your own notes, use the copy icon beside the speaker's name. It becomes clearer when you hover over the message or focus the button with the keyboard. It copies only that message, including any Markdown or code blocks. For a live reply, the icon appears when the answer finishes.
+
 ## Return to a conversation
 
-Select the speech bubble beside the file. **Current conversations** match the review or lines you're reading. **Outdated conversations** can help you remember why you asked, but check the new diff before relying on an old answer.
+Choose **Conversations** beside the **Overview**, **Files** and **Commits** tabs to browse saved discussions. This button is disabled while reviews for the selected PR are queued or running. **Ask Hodges** opens the conversation attached to a particular review, including one in commit history. If the review has no conversation yet, the button is disabled. **Current conversations** accept follow-up questions; **Outdated conversations** are read-only because their answers may no longer match the diff.
 
-Reading a saved chat doesn't call the model. Sending a follow-up shares your question, recent messages and saved evidence with the model for that conversation. [How long chats stay available](saved-work.md) depends on where you use Hodges.
+Reading a saved chat doesn't call the model. A follow-up sends your question, the saved review evidence and up to the last six question-and-answer pairs, not the entire transcript. If you need the model to consider an older detail, quote it in your question. [How long chats stay available](saved-work.md) depends on where you use Hodges.
 
 For example, yesterday's answer may describe a line that cleared the draft. After a fix, use that conversation to remember the failure you were checking, then select the replacement lines to ask about today's behaviour. The old answer isn't evidence about the new code.
 

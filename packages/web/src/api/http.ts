@@ -1,6 +1,7 @@
 import type {
   ApiClient,
   AuthStatus,
+  ChatDelta,
   Credentials,
   GitHubChallenge,
   ReviewChatRequest,
@@ -25,7 +26,12 @@ import type {
   PreferenceUpdate,
   WorkspacePreferences,
 } from "@workspace/core/workspace-preferences";
-import { checkCachedReviews, isReviewResult } from "./review-payload";
+import {
+  checkCachedReviews,
+  checkPullFeedback,
+  checkPullPage,
+  isReviewResult,
+} from "./review-payload";
 import {
   readChatStream,
   readConnectionStream,
@@ -112,7 +118,9 @@ export class HttpApiClient implements ApiClient {
         `repositories?${new URLSearchParams({ url, page: String(page), ...(model && { model }), ...(length && { length }) })}`,
         { cache: "no-store" },
       )
-    ).json();
+    )
+      .json()
+      .then(checkPullPage);
   }
 
   async getPullDetails(
@@ -128,7 +136,7 @@ export class HttpApiClient implements ApiClient {
       )
     ).json();
     checkCachedReviews(details.cached);
-    return details;
+    return checkPullFeedback(details);
   }
 
   async getOpenPull(
@@ -142,7 +150,9 @@ export class HttpApiClient implements ApiClient {
         `repositories?${new URLSearchParams({ url, pull: String(number), view: "status", ...(model && { model }), ...(length && { length }) })}`,
         { cache: "no-store" },
       )
-    ).json();
+    )
+      .json()
+      .then(checkPullFeedback);
   }
 
   async listReviewModels(): Promise<ReviewModel[]> {
@@ -152,7 +162,7 @@ export class HttpApiClient implements ApiClient {
     url: string,
     number: number,
     request: ReviewChatRequest,
-    onText?: (delta: string) => void,
+    onText?: (delta: ChatDelta) => void,
   ): Promise<ReviewChatResult> {
     const stream = request.action === "ask" && onText;
     const response = await this.request(
@@ -209,7 +219,7 @@ export class HttpApiClient implements ApiClient {
   ): Promise<ReviewResult> {
     const file = selection && !("commit" in selection) ? selection : undefined;
     const scope = file ? "file" : "pull";
-    const path = `repositories/summary?${new URLSearchParams({ url, pull: String(number), ...(model && { model }), ...(length && { length }), ...(options?.concurrency !== undefined && { concurrency: String(options.concurrency) }), ...(options?.snapshot && { snapshot: options.snapshot }), ...(options?.fresh && { fresh: "true" }), ...(file && { file: file.path, fingerprint: file.fingerprint }), ...(selection && "commit" in selection && { commit: selection.commit }) })}`;
+    const path = `repositories/summary?${new URLSearchParams({ url, pull: String(number), ...(model && { model }), ...(length && { length }), ...(options?.concurrency !== undefined && { concurrency: String(options.concurrency) }), ...(options?.snapshot && { snapshot: options.snapshot }), ...(options?.fresh && { fresh: "true" }), ...(options?.resumeDescription !== undefined && { resumeDescription: options.resumeDescription }), ...(file && { file: file.path, fingerprint: file.fingerprint }), ...(selection && "commit" in selection && { commit: selection.commit }) })}`;
     // Fetch can abort before the host finishes releasing the previous model.
     // Only retry 409: the host declined the request before starting a model call.
     for (let attempt = 0; ; attempt++) {

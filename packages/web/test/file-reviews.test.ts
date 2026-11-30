@@ -1,5 +1,6 @@
 import {
   type ApiClient,
+  type CachedFileReport,
   defaultReviewConcurrency,
   type FileReport,
 } from "@workspace/core/contracts";
@@ -12,6 +13,7 @@ import {
   createFileReviews,
   groupChangedFiles,
   nearbyPreviews,
+  summariseFileReviews,
 } from "../src/review/file-reviews";
 
 const report: FileReport = {
@@ -40,6 +42,52 @@ function api() {
     summarisePull: vi.fn<ApiClient["summarisePull"]>(async () => report),
   };
 }
+
+it("counts files and diff notes separately using only current reviews for the selected PR's eligible files", () => {
+  const note = {
+    area: "correctness",
+    kind: "incorrect",
+    side: "after",
+    startLine: 1,
+    endLine: 1,
+    comment: "Returns a stale result.",
+  } as const;
+  const risky: FileReport = {
+    ...report,
+    level: "risky",
+    scores: fixtureScores(3),
+    findings: [note, { ...note, startLine: 3, endLine: 3 }],
+  };
+  const cached = new Map<string, CachedFileReport>();
+  for (const [path, saved] of [
+    ["a.ts", risky],
+    ["b.ts", report],
+    ["old.ts", { ...risky, previous: true }],
+    ["removed.ts", risky],
+    ["rows.csv", risky],
+  ] as const)
+    cached.set(path, { path, fingerprint: path, report: saved });
+  const files = ["a.ts", "b.ts", "old.ts", "pending.ts", "rows.csv"].map(
+    (path) => ({ path, status: "modified" }),
+  );
+  const summary = summariseFileReviews(files, cached);
+  expect(summary).toMatchObject({
+    eligible: 4,
+    reviewed: 2,
+    risk: { risky: 1, low: 1 },
+    notes: 2,
+  });
+  expect([...summary.byKind]).toEqual([["incorrect", 2]]);
+  cached.delete("a.ts");
+  expect(summariseFileReviews(files, cached).highest).toBe("low");
+  cached.delete("b.ts");
+  expect(summariseFileReviews(files, cached).highest).toBeUndefined();
+  expect(summariseFileReviews(files)).toMatchObject({
+    eligible: 4,
+    reviewed: 0,
+    notes: 0,
+  });
+});
 
 it("reviews requested files but does not send unavailable or unreadable diffs to the model", async () => {
   const client = api();

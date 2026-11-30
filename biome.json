@@ -6,6 +6,7 @@
   "files": {
     "includes": [
       "**",
+      "!**/.mypy_cache",
       "!**/dist",
       "!**/release",
       "!**/out",

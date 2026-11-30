@@ -1,8 +1,39 @@
 # Changelog
 
+## 1.1.0
+
+### Added
+
+- The selected repository's open PRs refresh every ten minutes by default. Change the interval or turn it off in **Preferences → General**. Manual and automatic refresh close the pane if its PR has closed or merged. A new source commit triggers a review of the open PR only when both automatic PR review settings are on.
+- The completed PR overview includes **File risk count** and **Diff notes issues** below the review text. These count reviewed files by rating and diff notes by issue type.
+- Filter the PR queue by author, PR number, draft state, title or **My approval** using removable tags. Filtering for **Unapproved** keeps PRs whose approval status is unknown.
+- Queue cards distinguish unreviewed and partially reviewed PRs. The open PR indicates whether it has comments, whether you've approved it, whether it's a draft and whether it has confirmed merge conflicts.
+- Copy individual questions and answers from a review chat, including code blocks, without selecting text.
+
+### Changed
+
+- **Ask Hodges** now welcomes general software engineering questions and comparisons with other tools, even when they aren't part of the selected change.
+- Reviewed PR cards show **Overview risk** beside the **Description** pill. Description verdicts use the same colours as in the overview. Icons beside the author indicate comments, drafts and merge conflicts; the **…** menu holds review, refresh and cancel actions.
+- **Ask Hodges** now allows two minutes per reply attempt. Chat and reviews retry temporary model failures up to three times per assessment; an unfinished chat reply is replaced, not saved twice.
+- **Ask Hodges** and **Review again** now use compact outlined buttons on PR, file and commit reviews. **Conversations** has a matching outline on the main tab bar.
+- The PR queue now starts at a quarter of the workspace width, giving the review more room. Saved divider positions are unchanged.
+- Each PR queue card now shows both the source and target branches, with an arrow indicating the merge direction, just like the main PR pane.
+- Refreshing the PR queue briefly shows the counts of new, updated and closed PRs.
+- Reorganised the [user guide](USERGUIDE.md) into chapters covering installation, model selection, repository access and the review workflow. It now explains review order, Rubberduck second opinions and how concurrency affects reviews.
+
+### Fixed
+
+- Raising **Concurrent reviews** during a PR review now lets pending files start without waiting for the current files to finish. Standalone file reviews also reuse their model connection when double-checking a finding, without sharing conversation history between the two checks.
+- The Windows installer and Start tiles now use artwork sized for the display. The installed and portable apps use transparent Hodges icons on the taskbar.
+- The PR overview no longer shows a stale verdict after the title or description changes. A note distinguishes stale checks from failures and timeouts. With automatic reviews enabled, reopening a current overview with an interrupted description check resumes just that check.
+- **Ask Hodges** on a completed review can reopen its saved conversation, including one from an earlier review. Outdated conversations remain read-only.
+- Each PR card distinguishes progress on its overview, description, file and commit reviews. Switching repositories in the dropdown doesn't cancel in-flight reviews.
+
 ## 1.0.0
 
 Initial release of Hodges, a read-only tool for reviewing GitHub and Azure DevOps pull requests.
+
+### Added
 
 - Explore changes at the pull request, commit, or file level and check review findings against the diff.
 - Use GitHub Copilot or your own model provider to summarise changes and answer follow-up questions.

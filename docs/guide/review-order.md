@@ -6,7 +6,7 @@
 
 Hodges looks at the changed files for this version of the PR. For each eligible file, it reuses a completed review if the evidence and settings still match. Otherwise, it asks about the changed lines, using the updated file for context when available. It reviews code, configuration and documentation against different [scorecards](risk.md); it skips images, data files and PDFs.
 
-Open **Files** while **Files checked** is counting up. Results appear as they finish, not necessarily in the order the files are listed. “Checked” doesn't mean a new model call for every file: a result can be reused or a diff can be unavailable. If a review finds a potentially serious problem, Hodges checks the claim again, using nearby evidence such as a changed caller or test when available, before showing a line note.
+The counter on the **Files** tab shows how many files Hodges has checked. Open the tab to read results as they finish, not necessarily in the order the files are listed. “Checked” doesn't mean a new model call for every file: a result can be reused or a diff can be unavailable. If a review finds a potentially serious problem, Hodges checks the claim again, using nearby evidence such as a changed caller or test when available, before showing a line note.
 
 ## 2. Overview: how do the edits work together?
 
@@ -16,11 +16,13 @@ If a PR is too large for all the diffs to fit, Hodges uses selected summaries an
 
 ## 3. After the overview: two separate questions
 
-| Result            | What it checks                                                                                                                                                                                                               | When to read it                                                                                                                                                                                   |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Latest commit** | The changes in the head commit compared with its parent, not the whole PR. Hodges considers the files changed in that comparison and then explains the commit as a whole. It doesn't review every historical commit in turn. | Open **Commits** if you've read the PR before and want to understand the last update. This runs by default; turn off **Review the head commit after a PR review** to request it only when needed. |
-| **Description**   | The PR title and description against the completed overview and changed-file evidence. The badge describes the accuracy of the wording, not the risk of the change.                                                          | Look beside the description if you want to check the author's promise. With a blank description there's no badge; if the check is unavailable, you can still read the completed risk review.      |
+- **Latest commit: what did this commit change?** Open **Commits** to read the head commit's changes relative to its parent, even if several commits were pushed together. Hodges doesn't review every historical commit in turn. This step is on by default; turn off **Review the head commit after a PR review** to request it manually.
+- **Description: does the wording match the change?** In **Overview**, look beside the description for the result of checking the PR title and description against the reviewed changes. If there's no description, Hodges skips this check. A missing verdict doesn't invalidate the risk review.
 
-Neither check needs the other one's answer. With review capacity available, the commit can start while the description is still being checked. With a limit of one, work waits its turn. A pending badge doesn't mean that the overview is unfinished.
+Neither check needs the other one's answer. When they overlap, the review card says **Hodges is reviewing the latest commit and checking the PR title and description.** Once the PR overview appears, any remaining commit review is shown in the **Hodges says…** header. You can read the explanation and risk counts without waiting for it.
+
+If the overview was saved but the description check was interrupted, reopening the PR with automatic reviews on resumes just that check. If it failed or timed out, choose **Review again** for a fresh review. If the PR or review settings changed, a note explains why the previous verdict no longer applies.
+
+A single-model assessment has up to three minutes per attempt; a Rubberduck assessment has up to four. Each model gets at most three retries per assessment, including any request to correct an unreadable response.
 
 [How Rubberduck changes the work](models.md#what-three-models-do-for-one-file) · [Control concurrent reviews](preferences.md#how-many-calls-run-at-once) · [Guide contents](../../USERGUIDE.md)

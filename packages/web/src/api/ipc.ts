@@ -1,5 +1,6 @@
 import type {
   ApiClient,
+  ChatDelta,
   Credentials,
   DesktopBridge,
   RepositoryReply,
@@ -17,6 +18,8 @@ import {
 import type { PreferenceUpdate } from "@workspace/core/workspace-preferences";
 import {
   checkCachedReviews,
+  checkPullFeedback,
+  checkPullPage,
   isReviewProgress,
   isReviewResult,
 } from "./review-payload";
@@ -60,7 +63,7 @@ export class IpcApiClient implements ApiClient {
   ) {
     return this.repositoryResult(
       this.bridge.listPullRequests(url, page, model, length),
-    );
+    ).then(checkPullPage);
   }
   listReviewModels() {
     return this.bridge.listReviewModels();
@@ -73,7 +76,7 @@ export class IpcApiClient implements ApiClient {
   ) {
     return this.repositoryResult(
       this.bridge.getOpenPull(url, number, model, length),
-    );
+    ).then(checkPullFeedback);
   }
   setReviewConcurrency(value: number) {
     return this.bridge.setReviewConcurrency(value);
@@ -82,7 +85,7 @@ export class IpcApiClient implements ApiClient {
     url: string,
     number: number,
     request: ReviewChatRequest,
-    onText?: (delta: string) => void,
+    onText?: (delta: ChatDelta) => void,
   ) {
     // Electron cannot clone Vue's reactive selection across the desktop bridge.
     const payload =
@@ -104,7 +107,7 @@ export class IpcApiClient implements ApiClient {
       length,
     );
     checkCachedReviews(details.cached);
-    return details;
+    return checkPullFeedback(details);
   }
   getFileChange(
     url: string,

@@ -19,6 +19,7 @@ import {
   snapshotChange,
 } from "./file-change";
 import { findingContext } from "./finding-check";
+import { isReviewInterruption, reviewFailureKind } from "./model-retries";
 import { overviewContext } from "./overview-context";
 import {
   descriptionKey,
@@ -31,16 +32,19 @@ import {
   selectedFile,
   verifyDescriptionSource,
 } from "./pull-details";
-import { ReviewError, reviewMetadata } from "./pull-report";
+import { ReviewError, ReviewTimeoutError, reviewMetadata } from "./pull-report";
 import {
   type ChangeEvidence,
   maxPullEvidenceBytes,
   type PullEvidence,
+  pullEvidence,
   synthesisePull,
 } from "./pull-synthesis";
 import {
+  azureDescriptionVersion,
   parseRepository,
   queueStamp,
+  queueVersion,
   RepositoryError,
   type RepositoryGrant,
   repositoryReader,
@@ -56,7 +60,7 @@ import {
 } from "./review-metrics";
 import { SessionReviewSlots } from "./review-scheduler";
 import { excludedFileCategory, overallRisk } from "./risk";
-import { isReviewInterruption, reviewWithModels } from "./rubberduck";
+import { reviewWithModels } from "./rubberduck";
 import type { ProviderFile } from "./snapshot-patches";
 
 interface ReviewExecution extends ReviewOptions {
@@ -81,6 +85,34 @@ interface ReviewRequest {
   execution?: ReviewExecution;
 }
 
+async function canReadReviewedCommit(
+  get: ReturnType<typeof repositoryReader>["get"],
+  endpoint: string,
+  witness?: string,
+) {
+  if (!witness) return false;
+  try {
+    const { data } = await get(new URL(`${endpoint}/git/commits/${witness}`));
+    if (
+      !data ||
+      typeof data !== "object" ||
+      !("sha" in data) ||
+      data.sha !== witness
+    )
+      throw new RepositoryError(
+        "GitHub did not confirm access to the reviewed commit.",
+      );
+    return true;
+  } catch (error) {
+    if (
+      error instanceof RepositoryError &&
+      (error.status === 403 || error.status === 404)
+    )
+      return false;
+    throw error;
+  }
+}
+
 export async function openReviewedPull(
   prepared: PreparedPulls,
   reviews: ReviewCache,
@@ -95,7 +127,7 @@ export async function openReviewedPull(
     chats,
   }: ReviewRequest,
 ) {
-  const { details, snapshot } = await prepared.open(
+  const { details, snapshot, feedback } = await prepared.open(
     grant,
     credentials,
     number,
@@ -112,8 +144,13 @@ export async function openReviewedPull(
   );
   const cached = restored.cached;
   restored.descriptionKey = descriptionKey(details);
-  if (!cached) return { ...restored, snapshot };
   const repo = parseRepository(grant.url);
+  restored.version = await queueVersion(details.queueStamp);
+  if (repo.provider === "azure")
+    restored.descriptionVersion = await azureDescriptionVersion(
+      details.description,
+    );
+  if (!cached) return { ...restored, ...feedback, snapshot };
   const ids = new Set(
     [...(cached.commits ?? []), ...(cached.commitHistory ?? [])].map(
       ({ id }) => id,
@@ -128,31 +165,7 @@ export async function openReviewedPull(
     // A live PR read establishes Pull requests permission, not Contents permission,
     // which was needed for commit diffs and whole-file context.
     const { get } = repositoryReader(grant, credentials, signal);
-    let allowed = false;
-    if (witness) {
-      try {
-        const { data } = await get(
-          new URL(`${repo.endpoint}/git/commits/${witness}`),
-        );
-        if (
-          !data ||
-          typeof data !== "object" ||
-          !("sha" in data) ||
-          data.sha !== witness
-        )
-          throw new RepositoryError(
-            "GitHub did not confirm access to the reviewed commit.",
-          );
-        allowed = true;
-      } catch (error) {
-        if (
-          !(error instanceof RepositoryError) ||
-          (error.status !== 403 && error.status !== 404)
-        )
-          throw error;
-      }
-    }
-    if (!allowed) {
+    if (!(await canReadReviewedCommit(get, repo.endpoint, witness))) {
       if (cached.pull?.coverage?.contextualFiles) delete cached.pull;
       cached.files = cached.files.filter(
         (file) => !usedFileContents(file.report),
@@ -175,7 +188,7 @@ export async function openReviewedPull(
     signal.throwIfAborted();
   }
   chats?.restore(grant.url, number, restored);
-  return { ...restored, snapshot };
+  return { ...restored, ...feedback, snapshot };
 }
 
 export function summariseSelection(
@@ -203,12 +216,20 @@ export function summariseSelection(
   )
     throw new RepositoryError("Select a single commit from the pull request.");
   const sha = commit;
+  const resume = execution.resumeDescription;
+  if (
+    resume !== undefined &&
+    (!/^[a-f0-9]{64}$/.test(resume) ||
+      sha ||
+      selection !== undefined ||
+      execution.fresh)
+  )
+    throw new RepositoryError("Invalid title and description check request.");
   const models = validateReviewModelProfile(model)?.split(",") ?? [];
   async function run(engine: PullAssessments, signal: AbortSignal) {
     const slots = execution.slots ?? new SessionReviewSlots();
     if (execution.concurrency !== undefined)
       slots.setLimit(execution.concurrency);
-    const concurrency = slots.capacity;
     const checkedCommitSources = new Map<string, FindingCheck["related"]>();
     function chatMetadata(ctx: {
       github: boolean;
@@ -289,16 +310,23 @@ export function summariseSelection(
               )
             : [];
         const check = { draft: report, related: checkedSources };
-        final = await slots.run(signal, () =>
-          engine.summariseFile(
-            credentials,
-            { ...change, findingCheck: check },
-            signal,
-            report.model ?? models[0],
-            length,
-            guidance,
-          ),
+        const checkModel = report.model ?? models[0];
+        const checked = await reviewWithModels<FileReport>(
+          checkModel ? [checkModel] : [],
+          slots,
+          signal,
+          (id, ...drafts) =>
+            engine.summariseFile(
+              credentials,
+              { ...change, findingCheck: check },
+              signal,
+              id,
+              length,
+              guidance,
+              ...drafts,
+            ),
         );
+        final = checked.value;
         signal.throwIfAborted();
         if (sha && final.findings.length && checkedSources.length)
           checkedCommitSources.set(change.path, checkedSources);
@@ -342,9 +370,20 @@ export function summariseSelection(
               prepared,
             ),
         models.length <= 1 &&
+        !resume &&
         engine.prepareRuntime &&
         prepared?.entries.some(({ file }) => !excludedFileCategory(file.path))
-          ? slots.runIfAvailable(signal, engine.prepareRuntime)
+          ? slots
+              .runIfAvailable(signal, engine.prepareRuntime)
+              ?.catch((error: unknown) => {
+                // Warmup is optional. A real assessment can start a fresh runtime.
+                signal.throwIfAborted();
+                if (
+                  isReviewInterruption(error) ||
+                  reviewFailureKind(error) === "permanent"
+                )
+                  throw error;
+              })
           : undefined,
       ]);
       signal.throwIfAborted();
@@ -371,6 +410,33 @@ export function summariseSelection(
             fresh,
             guidance,
           );
+      const saved = resume ? snapshot?.currentPull : undefined;
+      if (resume) {
+        if (
+          !saved?.coverage?.reviewed ||
+          saved.previous ||
+          descriptionKey(details) !== resume
+        )
+          throw new RepositoryError(
+            "The saved overview no longer matches this PR or the review settings. Refresh and review the PR again.",
+          );
+        if (
+          ctx.github &&
+          saved.coverage.contextualFiles &&
+          !(await canReadReviewedCommit(
+            ctx.get,
+            parseRepository(grant.url).endpoint,
+            details.headCommit,
+          ))
+        )
+          throw new RepositoryError(
+            "Cannot resume the description check. Check Contents: Read-only access on GitHub.",
+          );
+        if (!engine.checkDescription)
+          throw new ReviewError(
+            "The title and description check is unavailable.",
+          );
+      }
       const reviewed =
         sha &&
         cache?.reviewedTip(
@@ -396,6 +462,7 @@ export function summariseSelection(
       let reviewFailure: ReviewError | undefined;
       const progress = async (event: ReviewProgress) => {
         signal.throwIfAborted();
+        if (resume && event.kind !== "checking-description") return;
         await execution.progress?.({ ...event, revision: details.revision });
       };
       async function processEntry(index: number) {
@@ -412,17 +479,30 @@ export function summariseSelection(
           await progress({ kind: "file-unavailable", path: change.path });
           return;
         }
-        let file =
-          snapshot?.reuseFile(
-            change.path,
-            change.fingerprint,
-            reviewContext(change),
-          ) ??
-          tip?.matchingFile(
-            change.path,
-            change.fingerprint,
-            reviewContext(change),
-          );
+        let file = resume
+          ? snapshot?.currentFile(change.path)
+          : (snapshot?.reuseFile(
+              change.path,
+              change.fingerprint,
+              reviewContext(change),
+            ) ??
+            tip?.matchingFile(
+              change.path,
+              change.fingerprint,
+              reviewContext(change),
+            ));
+        if (
+          resume &&
+          (!file ||
+            file.fingerprint !== change.fingerprint ||
+            file.report.context !== reviewContext(change))
+        ) {
+          changes[index] = {
+            ...entry.file,
+            unavailable: "No matching saved file review.",
+          };
+          return;
+        }
         const reused = !!file;
         if (!file) {
           const report = await assessFile(
@@ -453,7 +533,7 @@ export function summariseSelection(
           }
           file = { path: change.path, fingerprint: change.fingerprint, report };
           snapshot?.saveFile(file);
-        } else {
+        } else if (!resume) {
           recordReviewMetric("fileCacheHits");
           reusedFiles++;
           if (!sha && chats && !file.report.chatId) {
@@ -512,12 +592,82 @@ export function summariseSelection(
         }
       }
       await progress({ kind: "files-listed", total: entries.length });
-      const workers = await Promise.allSettled(
-        Array.from({ length: Math.min(concurrency, entries.length) }, worker),
-      );
-      signal.throwIfAborted();
-      for (const job of workers)
-        if (job.status === "rejected") throw job.reason;
+      await slots.runFileWorkers(entries.length, signal, worker);
+      async function finishDescription(
+        report: PullReport,
+        evidence: PullEvidence,
+        key: string,
+        check: NonNullable<AnalysisEngine["checkDescription"]>,
+      ) {
+        await progress({
+          kind: "checking-description",
+          key,
+          report,
+          headCommit: details.headCommit,
+        });
+        const { value: verdict, ...checkStatus } =
+          await reviewWithModels<DescriptionVerdict>(
+            models,
+            slots,
+            signal,
+            (id, ...drafts) =>
+              check(
+                credentials,
+                evidence,
+                report.summary,
+                signal,
+                id,
+                guidance,
+                ...drafts,
+              ),
+          ).catch((error: unknown) => {
+            signal.throwIfAborted();
+            if (isReviewInterruption(error)) throw error;
+            return {
+              value: null,
+              ...(reviewFailureKind(error) === "timeout" && {
+                timedOut: true as const,
+              }),
+            };
+          });
+        signal.throwIfAborted();
+        await verifyDescriptionSource(ctx, details, signal);
+        const checked = {
+          ...report,
+          descriptionCheck: { key, verdict, ...checkStatus },
+        };
+        snapshot?.savePull(checked);
+        return checked;
+      }
+      if (resume && saved && engine.checkDescription) {
+        const evidence = pullEvidence(
+          details,
+          changes,
+          "whole PR",
+          listed.length - entries.length,
+          null,
+          0,
+        );
+        if (evidence.coverage.reviewed !== saved.coverage?.reviewed)
+          throw new RepositoryError(
+            "The saved file reviews no longer match the available changes. Review the PR again to check its description.",
+          );
+        await verifyDescriptionSource(ctx, details, signal);
+        const checked =
+          saved.descriptionCheck?.key === resume
+            ? saved
+            : await finishDescription(
+                saved,
+                evidence,
+                resume,
+                engine.checkDescription.bind(engine),
+              );
+        return {
+          ...checked,
+          revision: details.revision,
+          headCommit: details.headCommit,
+        };
+      }
       if (
         reviewFailure &&
         !changes.some(
@@ -613,39 +763,12 @@ export function summariseSelection(
       snapshot?.savePull(report);
       const key = descriptionEvidence && descriptionKey(details);
       if (engine.checkDescription && descriptionEvidence && key) {
-        const check = engine.checkDescription.bind(engine);
-        const evidence = descriptionEvidence;
-        await progress({
-          kind: "checking-description",
-          key,
+        report = await finishDescription(
           report,
-          headCommit: details.headCommit,
-        });
-        const { value: verdict, ...panel } =
-          await reviewWithModels<DescriptionVerdict>(
-            models,
-            slots,
-            signal,
-            (id, ...drafts) =>
-              check(
-                credentials,
-                evidence,
-                assessment.summary,
-                signal,
-                id,
-                guidance,
-                ...drafts,
-              ),
-          ).catch((error: unknown) => {
-            // A failed optional check must not discard the completed risk review.
-            signal.throwIfAborted();
-            if (isReviewInterruption(error)) throw error;
-            return { value: null };
-          });
-        signal.throwIfAborted();
-        await verifyDescriptionSource(ctx, details, signal);
-        report = { ...report, descriptionCheck: { key, verdict, ...panel } };
-        snapshot?.savePull(report);
+          descriptionEvidence,
+          key,
+          engine.checkDescription.bind(engine),
+        );
       }
       // Streaming callers already received every file report.
       return {
@@ -712,11 +835,11 @@ export function summariseSelection(
   }
   const fresh = execution.fresh === true && !sha && selection === undefined;
   const execute = (signal: AbortSignal) => {
-    if (selection === undefined)
+    if (selection === undefined && !resume)
       cache?.clearCurrentCommit(grant.url, number, sha);
     return measureReview(
       () =>
-        (selection === undefined || models.length > 1) && service.withPullReview
+        service.withPullReview
           ? service.withPullReview(
               credentials,
               signal,
@@ -727,14 +850,29 @@ export function summariseSelection(
       execution.metrics,
     );
   };
-  return cache
+  const result = cache
     ? cache.runReview(
         grant.url,
         number,
-        sha ? "commit" : selection === undefined ? "pull" : "file",
+        resume
+          ? "description"
+          : sha
+            ? "commit"
+            : selection === undefined
+              ? "pull"
+              : "file",
         fresh,
         signal,
         execute,
       )
     : execute(signal);
+  return result.catch((error: unknown) => {
+    if (
+      signal.aborted &&
+      signal.reason instanceof Error &&
+      signal.reason.name === "TimeoutError"
+    )
+      throw new ReviewTimeoutError();
+    throw error;
+  });
 }

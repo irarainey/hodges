@@ -16,11 +16,11 @@ Hodges helps you understand a pull request (PR): what the code did before, how i
 ### Use the workspace
 
 - <a name="open-a-pull-request"></a><a name="read-the-results"></a><a name="overview-understand-the-change"></a>[Understand your first PR](docs/guide/first-review.md). Follow a promised change from the description through the overview to the lines that implement it.
-- [See how a review runs](docs/guide/review-order.md). Know why file results arrive first, what goes into the overview, and when the commit and description checks run.
-- <a name="files-follow-a-finding-to-the-diff"></a><a name="interpret-a-rating"></a><a name="where-the-score-comes-from"></a>[Read risk ratings and line notes](docs/guide/risk.md). Find the reason for a rating and check whether it holds across files.
+- [See how a review runs](docs/guide/review-order.md). Read individual file results while the PR review runs and see when the overview is ready.
+- <a name="files-follow-a-finding-to-the-diff"></a><a name="interpret-a-rating"></a><a name="where-the-score-comes-from"></a>[Read risk ratings and line notes](docs/guide/risk.md). Use **File risk count** and **Diff notes issues** to decide which changes to inspect.
 - <a name="ask-follow-up-questions"></a><a name="comment-on-selected-lines"></a>[Ask about a change](docs/guide/questions.md). Discuss a review, select lines for an explanation or return to an earlier question.
 - <a name="commits-check-the-latest-update"></a><a name="revisit-or-rerun-a-review"></a>[Catch up after a push](docs/guide/updates.md). See what the latest commit changed and which file reviews you can reuse.
 - <a name="preferences-and-workspace"></a>[Make reviews work for you](docs/guide/preferences.md). Choose when reviews run, how much to read, what to focus on and how the workspace looks.
 - <a name="manage-access-and-saved-data"></a>[Manage your saved work](docs/guide/saved-work.md). Learn what stays saved, when to reconnect and what signing out clears.
 
-This guide covers [Hodges 1.0.0](https://github.com/irarainey/hodges/releases/tag/1.0.0). In the app, **Help → Documentation** opens this page without closing your workspace.
+This guide covers [Hodges 1.1.0](CHANGELOG.md#110). In the app, **Help → Documentation** opens this page without closing your workspace.

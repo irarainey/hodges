@@ -1,17 +1,20 @@
 import { randomUUID } from "node:crypto";
 import {
   type AnalysisEngine,
+  type ChatDelta,
   type ReviewProgress,
   reviewConcurrency,
 } from "@workspace/core/contracts";
 import { readFileChange } from "@workspace/core/file-change";
 import {
+  PendingRepositoryConnections,
   PreparedPulls,
   RepositoryLifetimes,
   readOpenPull,
 } from "@workspace/core/pull-details";
 import { readPullPage } from "@workspace/core/pull-queue";
 import {
+  chatRequestTimeoutMs,
   parseRepository,
   RepositoryAccessError,
   RepositoryError,
@@ -52,7 +55,7 @@ export type RegisterRepositoryHandler = (
   errorMessage: string,
   fn: (
     input: unknown,
-    sendProgress: (id: string, progress: ReviewProgress | string) => void,
+    sendProgress: (id: string, progress: ReviewProgress | ChatDelta) => void,
   ) => Promise<unknown>,
 ) => void;
 
@@ -77,6 +80,7 @@ export function registerRepositoryHandlers(
   const slots = new SessionReviewSlots();
   const prepared = new PreparedPulls(store);
   const sources = new RepositoryLifetimes();
+  const connecting = new PendingRepositoryConnections();
   let chats: ReviewChats | undefined;
   let transientChats: SqliteStore | undefined;
   function reviewChats() {
@@ -157,14 +161,20 @@ export function registerRepositoryHandlers(
     channels.connectRepository,
     "Unable to save repository access",
     async (input) => {
-      const signal = sourceLifetime.signal;
       const grant = validateGrant(input);
-      const credentials = await vault.read();
-      if (!credentials) throw new RepositoryError("Sign in first.");
-      await readPullPage(grant, credentials, 1, { signal, compare: false });
-      signal.throwIfAborted();
-      await vault.saveRepository(grant);
-      forgetRepository(grant.url);
+      await connecting.connect(
+        grant.url,
+        sourceLifetime.signal,
+        async (signal) => {
+          const credentials = await vault.read();
+          if (!credentials) throw new RepositoryError("Sign in first.");
+          await readPullPage(grant, credentials, 1, { signal, compare: false });
+        },
+        async () => {
+          await vault.saveRepository(grant);
+          forgetRepository(grant.url);
+        },
+      );
       return grant.url;
     },
   );
@@ -173,6 +183,7 @@ export function registerRepositoryHandlers(
     "Unable to remove saved repository access",
     async (input) => {
       const { url } = parseRepository(input);
+      connecting.cancel(url);
       await vault.removeRepository(url);
       forgetRepository(url);
     },
@@ -357,7 +368,7 @@ export function registerRepositoryHandlers(
       const id = ask ? randomUUID() : undefined;
       requests.chatReads ??= new AbortController();
       const controller = id ? new AbortController() : requests.chatReads;
-      const timeout = AbortSignal.timeout(90_000);
+      const timeout = AbortSignal.timeout(ask ? chatRequestTimeoutMs : 90_000);
       if (id) requests.activeReviews.set(id, controller);
       try {
         const {
@@ -409,6 +420,15 @@ export function registerRepositoryHandlers(
       const controller = new AbortController();
       requests.activeReviews.set(id, controller);
       try {
+        const resumeDescription =
+          "resumeDescription" in input ? input.resumeDescription : undefined;
+        if (
+          resumeDescription !== undefined &&
+          typeof resumeDescription !== "string"
+        )
+          throw new RepositoryError(
+            "Invalid title and description check request.",
+          );
         const {
           grant,
           credentials,
@@ -444,6 +464,7 @@ export function registerRepositoryHandlers(
             slots,
             prepared,
             fresh: "fresh" in input && input.fresh === true,
+            resumeDescription,
             snapshot:
               "snapshot" in input && typeof input.snapshot === "string"
                 ? input.snapshot

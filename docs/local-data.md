@@ -1,10 +1,12 @@
 # Local data and logs
 
-See the README to [run Hodges with Docker](../README.md#run-with-docker) or [start it from source](../README.md#run-locally).
+This page is for people hosting the browser app, whether [with Docker](../DEVELOPERGUIDE.md#run-with-docker) or [from source](../DEVELOPERGUIDE.md#run-locally). For the Windows app or the effects of signing out, see [Manage your saved work](guide/saved-work.md).
 
 ## Startup and activity logs
 
 After the server binds its socket it prints `Hodges is listening on port 3000.` (or the configured port). This is the port inside the container; your `-p` mapping determines the port to open on the host. For a detached container, use `docker logs --tail 100 -f <container-name-or-id>`. Without Docker, use the server terminal.
+
+If you serve Hodges behind an HTTPS reverse proxy, set `PUBLIC_ORIGIN` on the server to the exact origin users open, such as `https://hodges.example.com` (no path or trailing slash). Hodges uses it to check request origins and mark cookies Secure, even when the proxy talks to the server over HTTP.
 
 Activity records are one JSON object per line. Match `started` and the final `outcome` using `source` and `operation` within a process. For example, `listReviewModels` followed by `failed` with `reason: "tls"` points to a certificate or trust-store problem rather than an empty catalogue. HTTP failures include the status when available. Reviews, chat and connection tests report stream failure or cancellation even after HTTP headers were sent. No individual tokens or progress chunks are logged.
 
@@ -18,7 +20,7 @@ An opaque HttpOnly, SameSite cookie identifies the session and is marked Secure 
 
 Review preferences and saved repository URLs use a separate SQLite record identified by a signed, HttpOnly browser cookie. They remain available after sign-out or session expiry, and expire after a year without reading or saving preferences. Clearing the cookie disconnects that browser from its settings. This cookie cannot authenticate requests to repositories or restore credentials or reviews.
 
-The server creates `hodges.sqlite` and a random `session.key`. It encrypts model credentials (including rotating GitHub refresh tokens) and repository grants with AES-256-GCM before writing them. Cached review text and source metadata/previews are **not encrypted by the application**; protect the volume and backups as private source data, using disk encryption if required. Never put this directory in source control or a web-served directory.
+The server creates `hodges.sqlite` and a random `session.key`. It encrypts model credentials (including rotating GitHub refresh tokens) and repository grants with AES-256-GCM before writing them. **Review text, conversations and cached source are not encrypted by Hodges.** Protect the volume and backups as private source data, using disk encryption if required. Never put this directory in source control or a web-served directory.
 
 On POSIX the directory and key must be owned by the server account, with no group or other access (normally `0700` and `0600`). On Windows, startup uses Windows PowerShell to verify that the directory and key are owned by the server account, `SYSTEM` or the local `Administrators` group, and grant access only to those identities. This includes inherited permissions and permissions the directory grants to new files. If Hodges cannot verify the ACLs, it refuses to start. Use a private parent directory and correct the permissions in **Properties → Security → Advanced**; for an existing installation, keep the original key. Tightening permissions does not revoke any credentials that were already exposed.
 
@@ -28,4 +30,4 @@ To back up, stop the server and copy the whole directory, including its key and 
 
 The browser version allows API-key connections to `https://api.openai.com/v1` and `https://api.anthropic.com` by default. To use another trusted endpoint, such as an Azure deployment, set `BYOK_BASE_URLS` to its exact base URL (comma-separated for multiple endpoints). Use only providers approved for your repository's contents. See [What a review shares](guide/first-review.md#what-a-review-shares) before reviewing private code.
 
-With Docker, set `BYOK_BASE_URLS` in your shell and insert `--env BYOK_BASE_URLS` **before the image name** in the [run command](../README.md#run-with-docker). Recreate the container for changes to take effect. Without Docker, restart the local server with the new environment. The variable contains endpoint URLs, not credentials; enter the provider API key in Hodges.
+With Docker, set `BYOK_BASE_URLS` in your shell and insert `--env BYOK_BASE_URLS` **before the image name** in the [run command](../DEVELOPERGUIDE.md#run-with-docker). Recreate the container for changes to take effect. Without Docker, restart the local server with the new environment. The variable contains endpoint URLs, not credentials; enter the provider API key in Hodges.

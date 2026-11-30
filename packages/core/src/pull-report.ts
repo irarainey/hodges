@@ -43,6 +43,13 @@ export function reviewMetadata<
 /** Review failures with a safe, actionable message for either host. */
 export class ReviewError extends Error {}
 
+export class ReviewTimeoutError extends ReviewError {
+  override name = "TimeoutError";
+  constructor(message = "The review timed out. Try the review again.") {
+    super(message);
+  }
+}
+
 export class ReviewFormatError extends ReviewError {
   constructor(readonly correction: string) {
     super(

@@ -21,7 +21,13 @@ export {
 import type { FileChange, FileSelection, ReviewPatch } from "./file-change";
 import type { PullDetails } from "./pull-details";
 import type { PullEvidence } from "./pull-synthesis";
-import type { PullPage, PullSummary, RepositoryInput } from "./repositories";
+import type {
+  PullFeedback,
+  PullPage,
+  PullSummary,
+  PullVersions,
+  RepositoryInput,
+} from "./repositories";
 
 export type Credentials =
   | { mode: "github"; token: string }
@@ -116,6 +122,7 @@ export interface PullReport extends ReviewSummary {
   descriptionCheck?: {
     key: string;
     verdict: DescriptionVerdict | null;
+    timedOut?: true;
     panelCoverage?: PanelCoverage;
   };
   coverage?: {
@@ -175,6 +182,8 @@ export type ReviewChatRequest =
   | { action: "lines"; selection: LineChatSelection; model?: string }
   | { action: "read"; id: string }
   | { action: "ask"; id: string; question: string; expectedTurns: number };
+// null starts a retry: discard the preceding attempt's partial text.
+export type ChatDelta = string | null;
 export interface ReviewChatResult {
   threads?: ReviewChatSummary[];
   thread?: ReviewChatSummary & {
@@ -255,6 +264,7 @@ export type ReviewProgress = { revision?: string } & (
 
 export interface ReviewOptions {
   fresh?: boolean;
+  resumeDescription?: string;
   concurrency?: number;
   snapshot?: string;
 }
@@ -275,7 +285,10 @@ export interface CommitAuditEntry {
   reviewedAt?: number;
 }
 
-export interface ReviewedPullDetails extends PullDetails {
+export interface ReviewedPullDetails
+  extends PullDetails,
+    PullFeedback,
+    PullVersions {
   snapshot?: string;
   descriptionKey?: string;
   cached?: {
@@ -357,7 +370,7 @@ export interface ApiClient {
     url: string,
     number: number,
     request: ReviewChatRequest,
-    onText?: (delta: string) => void,
+    onText?: (delta: ChatDelta) => void,
   ): Promise<ReviewChatResult>;
   getPreferences(): Promise<WorkspacePreferences | null>;
   updatePreferences(input: PreferenceUpdate): Promise<WorkspacePreferences>;
