@@ -559,6 +559,7 @@ export function createApp(
               prepared: session.prepared,
               snapshot,
               fresh: c.req.query("fresh") === "true",
+              resumeDescription: c.req.query("resumeDescription"),
               concurrency,
               slots: session.slots,
             },

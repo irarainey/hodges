@@ -262,7 +262,7 @@ function digest(
   return evidence;
 }
 
-function pullEvidence(
+export function pullEvidence(
   details: PullDetails,
   changes: ChangeEvidence[],
   scope: PullEvidence["scope"],

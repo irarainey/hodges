@@ -54,6 +54,24 @@ export function currentDescriptionStatus(
   return "Not checked";
 }
 
+export function missingDescriptionReason(
+  state: PullReviewState | undefined,
+  key: string | undefined,
+) {
+  if (state?.outdatedHead)
+    return "The PR has new commits. Review again to check the title and description against them.";
+  if (!key)
+    return "The repository did not provide a revision for checking the title and description.";
+  const check = state?.report?.descriptionCheck;
+  if (check && check.key !== key)
+    return "The PR text or code has changed since the last check. Review again to check the current version.";
+  if (state?.report?.previous)
+    return "This overview is from a previous review. Review again to check the wording against the current changes and review settings.";
+  if (state?.report?.coverage?.reviewed === 0)
+    return "Not checked: no reviewed files to compare.";
+  return "The overview was saved without a title and description check.";
+}
+
 // The queue and detail pane share requests for this repository.
 export function createPullReviews(
   api: Pick<ApiClient, "summarisePull">,
@@ -103,6 +121,7 @@ export function createPullReviews(
   async function review(
     number: number,
     trigger: "manual" | "automatic" = "manual",
+    resumeDescription?: string,
   ) {
     if (jobs.has(number)) return;
     const request = new AbortController();
@@ -113,6 +132,7 @@ export function createPullReviews(
         : { ...file, report: { ...file.report, previous: true } };
     const previous = states.get(number);
     const fresh =
+      !resumeDescription &&
       trigger === "manual" &&
       !previous?.outdatedHead &&
       !previous?.error &&
@@ -120,21 +140,24 @@ export function createPullReviews(
     jobs.set(number, { request, automatic: trigger === "automatic" });
     const files = shallowReactive(new Map<string, ReviewProgress>());
     update(number, {
-      phase: "queued",
+      phase: resumeDescription ? "description" : "queued",
+      checkingDescriptionKey: resumeDescription,
       files,
       error: undefined,
       run: Symbol(),
       model: requestedModel,
-      report: undefined,
-      level: undefined,
-      partial: false,
+      ...(!resumeDescription && {
+        report: undefined,
+        level: undefined,
+        partial: false,
+      }),
       fileCount: undefined,
     });
-    started?.(number, fresh, trigger);
+    if (!resumeDescription) started?.(number, fresh, trigger);
     let completed: PullReviewResult | undefined;
     try {
       const result = await queueSummary(request.signal, () => {
-        update(number, { phase: "files" });
+        if (!resumeDescription) update(number, { phase: "files" });
         return api.summarisePull(
           repository,
           number,
@@ -142,53 +165,67 @@ export function createPullReviews(
           undefined,
           requestedModel,
           length,
-          { ...options?.(number), fresh },
-          (event) => {
-            if (
-              request.signal.aborted ||
-              !matchesRevision(number, event.revision)
-            )
-              return;
-            if (
-              event.kind === "checking-description" &&
-              requestedModel !== toValue(model)
-            )
-              event = { ...event, report: { ...event.report, previous: true } };
-            if (event.kind === "file-done")
-              event = { ...event, file: displayFile(event.file) };
-            if (event.kind === "files-listed") {
-              update(number, { fileCount: { checked: 0, total: event.total } });
-            } else if (event.kind === "synthesis") {
-              update(number, { phase: "running", fileCount: undefined });
-            } else if (event.kind === "checking-description") {
-              update(number, {
-                phase: "description",
-                checkingDescriptionKey: event.key,
-                revision: event.revision,
-                report: event.report,
-                level: event.report.level,
-                outdatedHead: undefined,
-              });
-            } else {
-              const path =
-                event.kind === "file-done" ? event.file.path : event.path;
-              files.set(path, event);
-              if (event.kind === "file-done") update(number, { partial: true });
-              if (event.kind !== "file-start") {
-                const count = states.get(number)?.fileCount;
-                if (count)
-                  update(number, {
-                    fileCount: {
-                      ...count,
-                      checked: count.checked + 1,
-                      ...(event.kind === "file-done" &&
-                        event.reused && { reused: (count.reused ?? 0) + 1 }),
-                    },
-                  });
-              }
-            }
-            progressed?.(number, event);
+          {
+            ...options?.(number),
+            fresh,
+            ...(resumeDescription && { resumeDescription }),
           },
+          resumeDescription
+            ? undefined
+            : (event) => {
+                if (
+                  request.signal.aborted ||
+                  !matchesRevision(number, event.revision)
+                )
+                  return;
+                if (
+                  event.kind === "checking-description" &&
+                  requestedModel !== toValue(model)
+                )
+                  event = {
+                    ...event,
+                    report: { ...event.report, previous: true },
+                  };
+                if (event.kind === "file-done")
+                  event = { ...event, file: displayFile(event.file) };
+                if (event.kind === "files-listed") {
+                  update(number, {
+                    fileCount: { checked: 0, total: event.total },
+                  });
+                } else if (event.kind === "synthesis") {
+                  update(number, { phase: "running", fileCount: undefined });
+                } else if (event.kind === "checking-description") {
+                  update(number, {
+                    phase: "description",
+                    checkingDescriptionKey: event.key,
+                    revision: event.revision,
+                    report: event.report,
+                    level: event.report.level,
+                    outdatedHead: undefined,
+                  });
+                } else {
+                  const path =
+                    event.kind === "file-done" ? event.file.path : event.path;
+                  files.set(path, event);
+                  if (event.kind === "file-done")
+                    update(number, { partial: true });
+                  if (event.kind !== "file-start") {
+                    const count = states.get(number)?.fileCount;
+                    if (count)
+                      update(number, {
+                        fileCount: {
+                          ...count,
+                          checked: count.checked + 1,
+                          ...(event.kind === "file-done" &&
+                            event.reused && {
+                              reused: (count.reused ?? 0) + 1,
+                            }),
+                        },
+                      });
+                  }
+                }
+                progressed?.(number, event);
+              },
         );
       });
       request.signal.throwIfAborted();
@@ -227,7 +264,7 @@ export function createPullReviews(
     }
     // A revision mismatch can reload details; the finished job must no longer
     // look active when that load decides whether to restore the host's cache.
-    if (completed) generated(completed, number);
+    if (completed && !resumeDescription) generated(completed, number);
   }
   function dispose() {
     for (const number of jobs.keys()) cancel(number);

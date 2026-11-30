@@ -8,6 +8,7 @@ import { fixtureScores } from "../../core/test/risk-fixture";
 import {
   createPullReviews,
   currentDescriptionStatus,
+  missingDescriptionReason,
 } from "../src/review/pull-reviews";
 
 const report: PullReport = {
@@ -153,6 +154,21 @@ it("shows only the verdict for the displayed PR text and current review", () => 
   ).toBe("Not checked");
   expect(currentDescriptionStatus({ report }, "original")).toBe("Not checked");
   expect(currentDescriptionStatus(undefined, "original")).toBeUndefined();
+  expect(missingDescriptionReason({ report: checked }, "edited")).toContain(
+    "text or code has changed",
+  );
+  expect(
+    missingDescriptionReason(
+      { report: checked, outdatedHead: "old" },
+      "edited",
+    ),
+  ).toContain("new commits");
+  expect(
+    missingDescriptionReason(
+      { report: { ...checked, previous: true } },
+      "original",
+    ),
+  ).toContain("review settings");
   for (const timedOut of [true, undefined] as const)
     expect(
       currentDescriptionStatus(

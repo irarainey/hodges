@@ -126,8 +126,16 @@ export function usePullWorkspace(repository: string) {
     const state = reviews.states.get(number);
     if (state?.phase || !autoReviewEnabled(state)) return;
     if (state?.report && !refreshOverview && !state.outdatedHead) {
-      if (!state.report.previous && preferences.autoReviewCommits)
-        commitReviews.value?.reviewMissing();
+      if (!state.report.previous) {
+        const key = details.value.descriptionKey;
+        if (
+          key &&
+          state.report.coverage?.reviewed &&
+          !state.report.descriptionCheck
+        )
+          void reviews.review(number, "automatic", key);
+        if (preferences.autoReviewCommits) commitReviews.value?.reviewMissing();
+      }
       return;
     }
     void reviews.review(number, "automatic");

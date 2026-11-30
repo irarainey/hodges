@@ -265,6 +265,69 @@ it.each([null, "", " \r\n\t"])(
   },
 );
 
+it("resumes an interrupted description check without repeating assessments or replacing the head review", async () => {
+  const logs: string[] = [];
+  vi.spyOn(console, "info").mockImplementation((line) => logs.push(line));
+  vi.spyOn(console, "error").mockImplementation((line) => logs.push(line));
+  const check = vi
+    .fn<NonNullable<AnalysisEngine["checkDescription"]>>()
+    .mockRejectedValueOnce(
+      new DOMException("private-interruption", "AbortError"),
+    )
+    .mockResolvedValue("Clear");
+  const f = fixture(2, 80, undefined, undefined, check);
+  f.describe("private-restart-policy");
+  await expect(f.client.summarisePull(repo, 1, signal())).rejects.toThrow();
+  const {
+    descriptionKey: key,
+    headCommit: head,
+    cached,
+  } = await f.client.getPullDetails(repo, 1);
+  if (!key || !head) throw Error("Expected a versioned description");
+  expect(cached?.pull).toMatchObject(report);
+  expect(cached?.pull?.descriptionCheck).toBeUndefined();
+  await f.client.summarisePull(repo, 1, signal(), { commit: head });
+  const before = (await f.client.getPullDetails(repo, 1)).cached;
+  f.summariseFile.mockClear();
+  f.summarisePull.mockClear();
+  const resume = () =>
+    f.client.summarisePull(repo, 1, signal(), undefined, undefined, undefined, {
+      resumeDescription: key,
+    });
+  const descriptionCheck = { key, verdict: "Clear" };
+  await expect(resume()).resolves.toMatchObject({
+    ...before?.pull,
+    descriptionCheck,
+  });
+  expect(check.mock.calls[1][1].changes).toMatchObject([
+    { path: "f0.ts", review: { summary: fileReport.summary } },
+    { path: "f1.ts", review: { summary: fileReport.summary } },
+  ]);
+  expect((await f.client.getPullDetails(repo, 1)).cached).toEqual({
+    ...before,
+    pull: { ...before?.pull, descriptionCheck },
+  });
+  await expect(resume()).resolves.toMatchObject({ descriptionCheck });
+  f.describe("private-edited-wording");
+  await expect(resume()).rejects.toThrow(/no longer matches/);
+  expect(f.summariseFile).not.toHaveBeenCalled();
+  expect(f.summarisePull).not.toHaveBeenCalled();
+  expect(check).toHaveBeenCalledTimes(2);
+  const actions = logs
+    .map((line) => JSON.parse(line))
+    .filter((row) => row.action === "checkDescription");
+  expect(actions.map((row) => row.outcome)).toEqual([
+    "started",
+    "completed",
+    "started",
+    "completed",
+    "started",
+    "failed",
+  ]);
+  expect(logs.join(" ")).not.toContain(key);
+  expect(logs.join(" ")).not.toContain("private-");
+});
+
 it("keeps the completed overview and reports an exhausted description timeout on reopen", async () => {
   const check = vi
     .fn<NonNullable<AnalysisEngine["checkDescription"]>>()

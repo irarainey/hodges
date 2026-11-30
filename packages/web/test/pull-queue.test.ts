@@ -69,6 +69,40 @@ it("filters across loaded pages, combining field types and allowing alternatives
   expect(logs).not.toMatch(/private-|97031/i);
 });
 
+it.each(["manual", "poll"])(
+  "keeps all active filters across a %s list refresh, even through zero matches",
+  async (mode) => {
+    const { api, queue } = setup();
+    onTestFinished(queue.dispose);
+    const poll = mode === "poll" ? new AbortController().signal : undefined;
+    const approved = { ...pr(1), approvedByMe: true };
+    api.listPullRequests.mockResolvedValueOnce({
+      items: [approved],
+      more: false,
+    });
+    await queue.refresh();
+    queue.setTags([
+      { field: "author", value: approved.author },
+      { field: "approval", value: "Approved" },
+    ]);
+    const filters = [...queue.tags.value];
+    api.listPullRequests.mockResolvedValueOnce({ items: [pr(1)], more: false });
+    await queue.refresh(undefined, poll);
+    expect(queue.tags.value).toEqual(filters);
+    expect(queue.filteredItems.value).toEqual([]);
+    const newMatch = { ...approved, number: 2 };
+    api.listPullRequests
+      .mockResolvedValueOnce({
+        items: [pr(1), { ...approved, number: 3, author: "Another author" }],
+        more: true,
+      })
+      .mockResolvedValueOnce({ items: [newMatch], more: false });
+    await queue.refresh(undefined, poll);
+    expect(queue.tags.value).toEqual(filters);
+    expect(queue.filteredItems.value).toEqual([newMatch]);
+  },
+);
+
 it("flags a GitHub description edit past character 3200 even when the head is unchanged", async () => {
   const { api, queue, changed } = setup();
   const item = (ending: string) =>

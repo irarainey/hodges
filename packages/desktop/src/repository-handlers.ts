@@ -411,6 +411,15 @@ export function registerRepositoryHandlers(
       const controller = new AbortController();
       requests.activeReviews.set(id, controller);
       try {
+        const resumeDescription =
+          "resumeDescription" in input ? input.resumeDescription : undefined;
+        if (
+          resumeDescription !== undefined &&
+          typeof resumeDescription !== "string"
+        )
+          throw new RepositoryError(
+            "Invalid title and description check request.",
+          );
         const {
           grant,
           credentials,
@@ -446,6 +455,7 @@ export function registerRepositoryHandlers(
             slots,
             prepared,
             fresh: "fresh" in input && input.fresh === true,
+            resumeDescription,
             snapshot:
               "snapshot" in input && typeof input.snapshot === "string"
                 ? input.snapshot

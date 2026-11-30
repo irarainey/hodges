@@ -48,7 +48,9 @@ function requestAction({ req }: Context): Activity {
       if (req.query("file") !== undefined) return "reviewFile";
       return req.query("commit") !== undefined
         ? "reviewCommit"
-        : "summarisePull";
+        : req.query("resumeDescription") !== undefined
+          ? "checkDescription"
+          : "summarisePull";
     case "POST /api/repositories/chat":
       return "reviewChat";
     default:

@@ -325,6 +325,60 @@ it("shows the verdict for a PR description edited without a new commit", async (
   expect(summarise).toHaveBeenCalledOnce();
 });
 
+it("resumes only a missing description check on open and keeps the saved overview and head review visible", async () => {
+  const { controller, prefs, getDetails, summarise } = launch();
+  const key = "a".repeat(64);
+  const head = "b".repeat(40);
+  const saved = {
+    ...report,
+    coverage: { reviewed: 1, listed: 1, partialDiffs: 0, listTruncated: false },
+  };
+  const checked = {
+    ...saved,
+    descriptionCheck: { key, verdict: "Clear" as const },
+  };
+  const details = {
+    ...data("a"),
+    description: "Updated text.",
+    descriptionKey: key,
+    headCommit: head,
+    cached: { files: [], pull: saved, commits: [{ id: head, report }] },
+  };
+  getDetails.mockResolvedValue(details);
+  prefs.autoSummarise = false;
+  await controller.open(pr);
+  expect(summarise).not.toHaveBeenCalled();
+  const finish = deferred<PullReviewResult>();
+  summarise.mockReturnValueOnce(finish.promise);
+  prefs.autoSummarise = true;
+  await vi.waitFor(() => expect(summarise).toHaveBeenCalledOnce());
+  expect(summarise.mock.calls[0][6]).toMatchObject({
+    fresh: false,
+    resumeDescription: key,
+  });
+  const state = () => controller.pullReviews.value?.states.get(pr.number);
+  expect(currentDescriptionStatus(state(), key)).toBe("Checking");
+  expect(state()?.report).toEqual(saved);
+  expect(controller.commitReviews.value?.current.report).toEqual(report);
+  finish.resolve({ ...checked, revision: "a", headCommit: head });
+  await vi.waitFor(() =>
+    expect(currentDescriptionStatus(state(), key)).toBe("Clear"),
+  );
+  for (const pull of [
+    checked,
+    { ...checked, descriptionCheck: { key, verdict: null } },
+    { ...saved, previous: true as const },
+    { ...saved, coverage: { ...saved.coverage, reviewed: 0 } },
+  ]) {
+    getDetails.mockResolvedValueOnce({
+      ...details,
+      cached: { ...details.cached, pull },
+    });
+    await controller.open(pr);
+  }
+  expect(summarise).toHaveBeenCalledOnce();
+});
+
 it("does not reassess a changed file on opening it when new-head reviews are disabled", async () => {
   const { controller, prefs, getDetails, summarise } = launch();
   prefs.autoReviewNewHead = false;

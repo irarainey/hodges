@@ -51,7 +51,7 @@ import ReviewChatPanel from "../components/ReviewChatPanel.vue";
 import ReviewProgress from "../components/ReviewProgress.vue";
 import RiskPill from "../components/RiskPill.vue";
 import { groupChangedFiles, nearbyPreviews, type RankedGroup } from "../review/file-reviews";
-import { currentDescriptionStatus } from "../review/pull-reviews";
+import { currentDescriptionStatus, missingDescriptionReason } from "../review/pull-reviews";
 import type { usePullWorkspace } from "../review/pull-workspace";
 import { useSession } from "../stores/session";
 import { queueWidth, useWorkspace } from "../stores/workspace";
@@ -406,7 +406,7 @@ function goToPage(index: number) {
                     {{ descriptionStatus === "Timed out" ? "The title and description check timed out." : "The title and description check failed." }} Choose Review again to retry.
                   </small>
                   <small v-else-if="descriptionStatus === 'Not checked'" class="muted">
-                    {{ selectedReview?.report?.coverage?.reviewed === 0 ? "Not checked: no reviewed files to compare." : "No title and description check for this version." }}
+                    {{ missingDescriptionReason(selectedReview, details.descriptionKey) }}
                   </small>
                   <Badge v-else-if="descriptionStatus" as="span" variant="secondary" class="risk-label"
                     :data-level="descriptionBadges[descriptionStatus].level"
