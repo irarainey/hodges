@@ -7,7 +7,7 @@ You can reopen a saved review or conversation without asking the model again. Ho
 | Windows app    | Reviews and chats are cached on this device for up to 90 days after they're saved. Older entries can be removed sooner to keep the cache within its size limit. Credentials are kept separately in an OS-protected vault.                                                                                                                            |
 | Browser        | Reviews and chats belong to a session that expires one hour after it's created, even while you're using it. For GitHub sign-in that clock starts when Hodges issues the sign-in code, not when you approve it. The same browser can resume an unexpired session after a restart if the [server data](../local-data.md#sessions-and-storage) is kept. |
 
-Reviews can contain private code. Protect the device, the server's data directory and any backups as you would the repository. Browser preferences belong to that browser, not to your GitHub account.
+The credential vault does not protect review text, conversations or cached source: Hodges stores those separately without encrypting them. Protect the device, the server's data directory and any backups as you would the repository. Browser preferences belong to that browser, not to your GitHub account.
 
 ## Reconnect, remove a repository or sign out
 

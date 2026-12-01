@@ -19,13 +19,13 @@ Suppose two changes touch the same failure path: one releases a resource and ano
 
 ### What three models do for one file
 
-Imagine the first model thinks a retry keeps the draft, while the second says that a timeout still clears it. Here's what happens with three models selected:
+Imagine the first model thinks a retry keeps the draft, while the second says that a timeout still clears it. For a diff that fits in one change block, here's what happens with three models selected:
 
 1. **Three independent reads.** Each model gets the same file evidence and writes its own assessment without seeing the others' answers. The reads can overlap if your [concurrency limit](preferences.md#how-many-calls-run-at-once) allows it.
 2. **One more pass to resolve differences.** The lead model, normally your primary, receives the usable drafts and the original evidence. Its job is to check the timeout path, not to take a vote or average three scores. You see one assessment. With all three responding, that's **three draft assessments plus one combining pass** for that file, before any retries or serious-finding check.
 3. **A check on a serious claim.** If the combined assessment still identifies a Risky or Dangerous finding, one model checks it again with related code when available. Three models repeating a claim isn't evidence that the draft is lost.
 
-The same draft-and-combine approach applies to new [PR and commit overviews and the description check](review-order.md). It isn't just three calls for the entire PR. Each selected model receives review evidence, and extra passes take time and use more of your allowance or API budget. A cap on simultaneous calls spreads that work out; it doesn't remove any of the opinions you requested.
+For a larger diff, Hodges repeats those steps for each change block. The lead model then combines the block summaries into one file explanation. New [PR and commit overviews and the description check](review-order.md) also use independent drafts and a combining pass. Each selected model receives review evidence, and extra passes take time and use more of your allowance or API budget.
 
 ### If a model doesn't answer
 

@@ -11,7 +11,7 @@ If you haven't opened Hodges yet, [choose an installation](install.md). On the w
 Pick a provider your team allows to receive repository content. [What a review shares](first-review.md#what-a-review-shares) explains what that includes. Choose **one** of these routes in **Setup → Account connection**:
 
 - **Use GitHub Copilot** if you want to use your [Copilot allowance](https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/billing). Choose **Sign in with GitHub**, then **Sign in**. Open the verification page Hodges shows you, enter the one-time code **on GitHub** and approve the connection. You don't need an API key or your own GitHub App.
-- **Use an API key** if you want reviews billed to your OpenAI, Anthropic or Azure account. Select the provider and enter its base URL (the address it gives you for requests), default model or deployment ID, and API key. Choose **Connect provider**. For Azure in the browser app, the person running Hodges must [allow that address](../local-data.md#model-provider-endpoints) first.
+- **Use an API key** if you want reviews billed to your OpenAI, Anthropic or Azure account. Select the provider, check its base URL (the address it gives you for requests), and enter your default model or deployment ID and API key. Choose **Connect provider**. In the browser app, the standard OpenAI and Anthropic addresses are allowed by default. For Azure or any other custom base URL, the person running Hodges must [allow that address](../local-data.md#model-provider-endpoints) first.
 
 When the connection succeeds, setup takes you to **Review model**. If you're unsure whether the model can reply, you can [test the connection with a sample diff](preferences.md#check-or-change-your-account).
 

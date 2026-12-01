@@ -1,6 +1,6 @@
 # How a PR review runs
 
-**Files first, then the PR overview, then the description check.** You can read each result as it finishes. Reviewing the latest commit separately is a manual action, not part of this sequence.
+**Files first, then the PR overview, then the description check.** You can read completed file reviews while the rest of the PR review runs. Reviewing the latest commit separately is a manual action, not part of this sequence.
 
 ## 1. Files: what changed here?
 
@@ -22,6 +22,6 @@ If the overview was saved but the description check was interrupted, reopening t
 
 A single-model assessment has up to three minutes per attempt; a Rubberduck assessment has up to four. Each model gets at most three retries per assessment, including any request to correct an unreadable response.
 
-**To review only the latest commit**, open **Commits**, expand **HEAD** and choose **Review commit**. This compares the commit with its parent. The row shows when the review is waiting, loading changes, checking files or writing the summary.
+**To review only the latest commit**, follow [the head commit review steps](updates.md#find-whats-new). The commit row shows when the review is waiting, loading changes, checking files or writing the summary.
 
 [How Rubberduck changes the work](models.md#what-three-models-do-for-one-file) · [Control concurrent reviews](preferences.md#how-many-calls-run-at-once) · [Guide contents](../../USERGUIDE.md)

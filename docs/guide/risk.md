@@ -42,7 +42,7 @@ A file review looks at one file. The PR overview asks how the changes work toget
 | Configuration                    | Validity and effective settings 30%, access and exposure 30%, consumer compatibility 25%, rollout and recovery 15%. |
 | Mixed or incomplete PR or commit | End-to-end behaviour 35%, agreement across files 25%, safety and access 25%, rollout and recovery 15%.              |
 
-Hodges rounds the weighted average of the areas it could score. Missing evidence doesn't count as zero. A regression can't round down to OK, and a 3 or 4 in any area sets a minimum for the overall score. In documentation, clarity or completeness issues alone rate at most Medium. Hodges assesses the supplied text; it doesn't verify external facts.
+For a file reviewed in several change blocks, each area's score is the highest supported score for that area in any block. Hodges then combines the areas: if any area scores 3 or 4, the highest score is the overall rating. Otherwise it rounds the weighted average of the scored areas, without rounding a regression down to OK. Missing evidence doesn't count as zero. In documentation, clarity or completeness issues alone rate at most Medium. Hodges assesses the supplied text; it doesn't verify external facts.
 
 </details>
 

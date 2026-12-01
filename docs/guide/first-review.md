@@ -26,7 +26,7 @@ A review sends your model provider the PR title, description, file paths and cha
 
 Read the PR description for the author's reason for the change. If that context is in a linked issue or work item, open it separately; Hodges doesn't read the linked discussion.
 
-While the PR review runs, a spinner and a sentence beneath **Hodges says…** tell you what Hodges is working on. To stop the PR review, choose **Cancel PR review** beside **Ask Hodges** in that heading bar. To read file explanations as they finish, open **Files**. [How a PR review runs](review-order.md) shows what finishes first and why.
+While the PR review runs, **Hodges says…** shows its progress. Choose **Cancel PR review** beside **Ask Hodges** to stop it, or open **Files** to read explanations as they finish. [How a PR review runs](review-order.md) shows what finishes first and why.
 
 When the review finishes, read **Hodges says…** to follow how the storage code reports a failed save and what the editor does next. Below the explanation, [**File risk count** and **Diff notes issues**](risk.md#find-the-reason-behind-a-rating) summarise this PR, regardless of queue filters.
 
@@ -36,7 +36,7 @@ Check the coverage note beneath the summary for missing or partial diffs. On a l
 
 A large file with a small change can still get a single review. For a large diff, Hodges reviews every change block, then combines their explanations into one file review. The progress label shows which block is running. A failed block or failed consolidation does not produce a new file rating. Retrying in the same session can reuse completed blocks for the same revision and settings; blocks that relied on related-file access are checked again.
 
-The preview stays bounded independently. Choose **Show full unified diff** or **Show larger unified excerpt** to inspect more text. Notes outside the preview link to the original lines in the provider. If Hodges cannot obtain a complete text diff, the file list explains why it was not reviewed.
+The diff you see can be shorter than the diff Hodges reviewed. When available, choose **Show full unified diff** or **Show larger unified excerpt** to inspect more text. This view is read-only: choose **Back to review excerpt** for line actions and review notes. Notes outside the excerpt link to the lines on the provider's website. If Hodges cannot obtain a complete text diff, the file list explains why it was not reviewed.
 
 ## Follow one behaviour into the diff
 

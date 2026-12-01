@@ -2,7 +2,7 @@
 
 Hodges helps engineers understand GitHub and Azure DevOps pull requests, especially in large codebases built with coding agents. When changes arrive faster than people can understand them, review becomes the bottleneck. Help the engineer follow the behaviour across files and check it in the diff. Success is an engineer who can explain the change, not a bot that fills a PR with comments.
 
-Use ratings and diff notes to guide the reader, not to decide whether a change is ready to merge. Assess what the change does; don't guess who wrote it or treat agent authorship as evidence of risk. An explanation can find no issues; don't invent a warning or follow-up to fill space. Reserve local diff notes for concrete, serious problems in the change, not style preferences or speculative edge cases. The workspace opens diff locations on the provider website for commenting. It does not draft or post PR comments.
+Use ratings and diff notes to guide the reader, not to decide whether a change is ready to merge. Assess what the change does; don't guess who wrote it or treat agent authorship as evidence of risk. An explanation can find no issues; don't invent a warning or follow-up to fill space. Reserve local diff notes for concrete, serious problems in the change, not style preferences or speculative edge cases.
 
 Apply [Human-First Engineering](https://humanfirstengineering.dev/framework) when designing features, writing UI copy or changing prompts. Could someone new to this code follow the explanation back to the change, see where the evidence ends and disagree with the model? Keep that path open. A model rating describes the supplied change; it is not a measure of the author's skill or a team approval policy.
 
@@ -21,4 +21,4 @@ Apply [Human-First Engineering](https://humanfirstengineering.dev/framework) whe
 - `IMPORTANT` — Changing responsibilities or a cross-host operation: [architecture and component map](ARCHITECTURE.md).
 - `IMPORTANT` — Reviewing a design or deciding whether to split or share code: [architecture review checklist](.github/instructions/architecture-review.instructions.md).
 - `IMPORTANT` — Reconsidering a constraint: [decision index](DECISIONS.md). Open only the relevant record.
-- `REFERENCE` — Setup, deployment and checks: [developer guide](DEVELOPERGUIDE.md). Shared API shapes: [contracts](packages/core/src/contracts.ts). Live repository reads: [PR queue](packages/core/src/pull-queue.ts).
+- `REFERENCE` — Setup, deployment and checks: [developer guide](DEVELOPERGUIDE.md). Shared API shapes: [contracts](packages/core/src/contracts.ts). Live repository reads: [open PR list](packages/core/src/pull-queue.ts).

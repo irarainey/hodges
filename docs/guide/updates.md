@@ -16,10 +16,8 @@ Reopening a current review doesn't repeat completed assessments. After a push, H
 
 Suppose yesterday's review covered the editor, storage and tests. Today's commit changes only the editor's timeout handler. With the same settings and unchanged evidence for the other two files, Hodges can reuse those reviews. Read the editor diff to inspect the fix, **Commits** for what this commit did, and **Overview** for whether the combined change now keeps the draft. There's no need to choose **Review again** just because someone pushed.
 
-The [automatic review switches](preferences.md#choose-when-to-spend-a-model-call) let you keep the PR overview current without also requesting a separate explanation of the latest commit.
-
 ## Ask for a fresh explanation
 
-**Review again** on a completed PR reviews its files again and writes a new overview, even at the same commit. Use it on just one file if that's all you want to reconsider. The previous overview is then out of date; in manual mode, choose **Review PR** to update it. **Retry review** starts another attempt after a failure. Both make new model calls; neither is needed just to reread a saved review.
+At the same commit, **Review again** on a completed PR reviews its files again and writes a new overview. To reconsider one file, choose **Review again** on that file instead. This marks any saved PR overview as previous. With automatic reviews on, Hodges updates the overview when needed; in manual mode, choose **Review again** on the previous overview when you're ready. **Retry review** starts another attempt after a failure. You don't need either action to reread a saved review.
 
 [Adjust your review preferences](preferences.md) · [Guide contents](../../USERGUIDE.md)
