@@ -22,15 +22,14 @@ Use **General → Review guidance** to say who the explanation is for or what to
 
 ## Choose when to spend a model call
 
-Under **General**, three switches answer different questions. All are on by default:
+Under **General**, both automatic PR review switches are on by default:
 
-| Switch                                       | Leave it on if…                                                                                    | Turn it off if…                                                                                                                        |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| **Automatically review PRs and files**       | You want opening a PR to reuse a matching review or start one when needed.                         | You want to browse diffs before sending code to the provider. Choose **Review PR** or **Review file** yourself.                        |
-| **Re-review when the PR head changes**       | You want the review updated when you open a PR after a push or a refresh finds a new commit on it. | You want the saved review marked out of date until you ask for a new one. This switch is only available when automatic reviews are on. |
-| **Review the head commit after a PR review** | You want a second explanation of just the latest commit after the PR overview is ready.            | The whole-PR explanation is usually enough. You can still choose **Review commit** when a particular update matters.                   |
+| Switch                                 | Leave it on if…                                                                                    | Turn it off if…                                                                                                                        |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| **Automatically review PRs and files** | You want opening a PR to reuse a matching review or start one when needed.                         | You want to browse diffs before sending code to the provider. Choose **Review PR** or **Review file** yourself.                        |
+| **Re-review when the PR head changes** | You want the review updated when you open a PR after a push or a refresh finds a new commit on it. | You want the saved review marked out of date until you ask for a new one. This switch is only available when automatic reviews are on. |
 
-For example, to keep the overview current but skip the extra commit review, leave the first two switches on and turn off the third. See [what happens after a push](updates.md).
+Neither switch starts a separate commit review. To understand just the latest update, open **Commits**, expand **HEAD** and choose **Review commit**. See [what happens after a push](updates.md).
 
 Opening another PR doesn't move an ongoing PR review to it. A saved PR review stays available even if its head commit is being reviewed separately. You can also switch repositories while a review runs and switch back to follow its progress.
 

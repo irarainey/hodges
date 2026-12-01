@@ -51,7 +51,7 @@ const rows = computed(() => {
         <RepositoryLink class="commit-sha relative" :repository="repository" :reference="id" />
         <span class="flex-1 truncate text-sm">{{ subject }}</span>
         <Badge v-if="head" as="span" variant="outline" title="Current head">HEAD</Badge>
-        <ReviewProgress v-if="review?.phase" :queued="review.phase === 'queued'" />
+        <ReviewProgress v-if="review?.phase" :queued="review.phase === 'queued'" :label="reviews.progressLabel" />
         <small v-else-if="review?.error" class="muted">Review failed</small>
         <RiskPill v-if="review?.report" :level="review.report.level" />
         <RiskPill v-else-if="!head && history?.length" :level="history[0].report.level" qualifier="Historical review" />

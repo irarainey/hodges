@@ -8,10 +8,12 @@
 
 ### Changed
 
+- Separate reviews of the latest commit now run only when you choose **Review commit**. New commits can still trigger a review of the whole PR.
 - Draft PRs in the list now have a shaded pencil icon to distinguish them from the actions menu.
 
 ### Fixed
 
+- The Commits tab no longer shows a fixed `0/1` while reviewing. The head commit shows file progress and when Hodges is writing its summary.
 ## 1.1.0
 
 ### Added

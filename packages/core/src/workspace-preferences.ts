@@ -32,7 +32,6 @@ export interface WorkspacePreferences {
   pullRefreshMinutes: (typeof pullRefreshIntervals)[number];
   autoSummarise: boolean;
   autoReviewNewHead: boolean;
-  autoReviewCommits: boolean;
 }
 export type PreferenceChanges = Partial<
   Omit<WorkspacePreferences, "models" | "repositories">
@@ -56,7 +55,6 @@ export function defaultPreferences(): WorkspacePreferences {
     pullRefreshMinutes: 10,
     autoSummarise: true,
     autoReviewNewHead: true,
-    autoReviewCommits: true,
   };
 }
 
@@ -89,7 +87,7 @@ function apply(
       "pullRefreshMinutes",
       "autoSummarise",
       "autoReviewNewHead",
-      "autoReviewCommits",
+      ...(importing ? ["autoReviewCommits"] : []),
       "selectedRepository",
       importing ? "repositories" : "repository",
     ])
@@ -185,7 +183,6 @@ function apply(
     "autoRefreshPulls",
     "autoSummarise",
     "autoReviewNewHead",
-    "autoReviewCommits",
   ] as const) {
     if (!(key in input)) continue;
     if (typeof input[key] !== "boolean") return invalid();

@@ -87,7 +87,6 @@ export function usePullWorkspace(repository: string) {
 
   function cancelReview(number: number) {
     pullReviews.value?.cancel(number);
-    commitsByPull.get(number)?.cancelAutomatic();
   }
 
   function clearDetails(keepPullWork = false) {
@@ -134,7 +133,6 @@ export function usePullWorkspace(repository: string) {
           !state.report.descriptionCheck
         )
           void reviews.review(number, "automatic", key);
-        if (preferences.autoReviewCommits) commitReviews.value?.reviewMissing();
       }
       return;
     }
@@ -223,7 +221,6 @@ export function usePullWorkspace(repository: string) {
                 report: { ...state.report, previous: true },
               });
               if (!state.phase && preferences.autoSummarise) {
-                commitReviews.value?.cancelAutomatic();
                 maybeAutoReview(true);
               }
             }
@@ -280,27 +277,9 @@ export function usePullWorkspace(repository: string) {
         fileReviews.value?.completed.set(file.path, file);
     }
     if (!result.previous) session.reviewModel = result.model;
-    reviewHead(number, result.headCommit, result.revision);
-  }
-
-  function reviewHead(number: number, head?: string, revision?: string) {
-    if (!preferences.autoReviewCommits || !head) return;
-    if (
-      selected.value?.number === number &&
-      details.value &&
-      details.value.revision !== revision
-    )
-      return;
-    commitsFor(number, head).reviewAfterOverview(
-      pullReviews.value?.states.get(number)?.model,
-    );
   }
 
   function progressed(number: number, event: ReviewProgress) {
-    if (event.kind === "checking-description") {
-      reviewHead(number, event.headCommit, event.revision);
-      return;
-    }
     const files = fileReviews.value;
     if (
       !files ||
@@ -486,26 +465,8 @@ export function usePullWorkspace(repository: string) {
     (enabled) => {
       if (!enabled) {
         pullReviews.value?.cancelAutomatic();
-        for (const commits of commitsByPull.values()) commits.cancelAutomatic();
       } else if (details.value) {
         // Review the displayed details, unless the same preferences save changes their profile.
-        const version = detailVersion;
-        queueMicrotask(() => {
-          if (version === detailVersion) maybeAutoReview();
-        });
-      }
-    },
-    { flush: "sync" },
-  );
-  watch(
-    () => preferences.autoReviewCommits,
-    (enabled) => {
-      if (!enabled) {
-        for (const commits of commitsByPull.values()) commits.cancelAutomatic();
-      } else if (
-        selected.value &&
-        pullReviews.value?.states.get(selected.value.number)?.report
-      ) {
         const version = detailVersion;
         queueMicrotask(() => {
           if (version === detailVersion) maybeAutoReview();

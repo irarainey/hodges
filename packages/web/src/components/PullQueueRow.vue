@@ -11,7 +11,7 @@ import DescriptionStatusPill from "./DescriptionStatusPill.vue";
 import RepositoryLink from "./RepositoryLink.vue";
 import RiskPill from "./RiskPill.vue";
 
-const props = defineProps<{ repository: string; pr: PullSummary; assessment: ReturnType<typeof queueAssessment>; selected: boolean; state?: PullReviewState; itemActivity?: string; remainingCommits?: number; change?: string; refreshing: boolean; refreshDisabled: boolean }>();
+const props = defineProps<{ repository: string; pr: PullSummary; assessment: ReturnType<typeof queueAssessment>; selected: boolean; state?: PullReviewState; itemActivity?: string; change?: string; refreshing: boolean; refreshDisabled: boolean }>();
 const emit = defineEmits<{ open: []; refresh: []; review: []; cancel: [] }>();
 const busy = computed(() => !!props.state?.phase);
 const reviewLabel = computed(() => reviewActionLabel("PR", !!props.assessment.level, props.state?.error));
@@ -46,7 +46,7 @@ const branchLabel = computed(() => {
           <DropdownMenuContent align="end" :side-offset="4" class="queue-action-menu">
             <DropdownMenuItem :disabled="busy" @select="emit('review')"><Play />{{ reviewLabel }}</DropdownMenuItem>
             <DropdownMenuItem :disabled="refreshDisabled" @select="emit('refresh')"><RefreshCw />Refresh PR</DropdownMenuItem>
-            <DropdownMenuItem v-if="busy || remainingCommits" @select="emit('cancel')"><X />{{ busy ? "Cancel review" : "Cancel commit review" }}</DropdownMenuItem>
+            <DropdownMenuItem v-if="busy" @select="emit('cancel')"><X />Cancel review</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenuPortal>
       </DropdownMenuRoot>

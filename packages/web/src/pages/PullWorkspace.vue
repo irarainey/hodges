@@ -267,8 +267,7 @@ function goToPage(index: number) {
               <PullQueueRow v-for="{ pr, assessment } in pageItems" :key="pr.number" :pr="pr" :assessment="assessment" :repository="repository"
                 :selected="selected?.number === pr.number" :state="pullReviews?.states.get(pr.number)"
                 :change="pullQueue.badges.value.get(pr.number)" :refreshing="refreshing === pr.number" :refresh-disabled="refreshing !== undefined"
-                :item-activity="commitsByPull.get(pr.number)?.count ? 'Reviewing commit' : fileReviews?.pullNumber === pr.number && fileActivity ? 'Reviewing files' : undefined"
-                :remaining-commits="commitsByPull.get(pr.number)?.remaining"
+                :item-activity="commitsByPull.get(pr.number)?.progressLabel ?? (fileReviews?.pullNumber === pr.number && fileActivity ? 'Reviewing files' : undefined)"
                 @open="openPull(pr)" @refresh="pullQueue.refresh(pr.number)" @review="pullReviews?.review(pr.number)" @cancel="cancelReview(pr.number)" />
             </ul>
             <div v-if="pageCount > 1" class="pagination">
@@ -378,10 +377,9 @@ function goToPage(index: number) {
                   <RiskPill v-if="reviewCounts.highest" class="tab-risk" :level="reviewCounts.highest" title="Highest risk among current file reviews" />
                 </TabsTrigger>
                 <TabsTrigger value="commits">
-                  <ReviewProgress v-if="commitReviews?.count" compact unit="Commits" :count="commitReviews.count" /><GitCommitHorizontal v-else /> Commits
+                  <ReviewProgress v-if="commitReviews?.progressLabel" compact :queued="commitReviews.current.phase === 'queued'" :label="commitReviews.progressLabel" /><GitCommitHorizontal v-else /> Commits
                   <Badge as="span" variant="outline" class="min-w-7 border-muted-foreground/60 bg-background tabular-nums">
-                    <template v-if="commitReviews?.count">{{ commitReviews.count.checked }}/{{ commitReviews.count.total }}</template>
-                    <template v-else>{{ details.commits.items.length }}{{ details.commits.truncated ? "+" : "" }}</template>
+                    {{ details.commits.items.length }}{{ details.commits.truncated ? "+" : "" }}
                   </Badge>
                   <RiskPill v-if="commitRisk" class="tab-risk" :level="commitRisk" title="Latest review of the current head commit" />
                 </TabsTrigger>

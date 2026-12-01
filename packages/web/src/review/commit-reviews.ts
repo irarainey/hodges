@@ -12,6 +12,8 @@ interface CommitReviewState {
   report?: PullReport;
   error?: string;
   phase?: "queued" | "running";
+  fileCount?: { checked: number; total: number };
+  synthesising?: boolean;
 }
 
 export function createCommitReviews(
@@ -29,33 +31,27 @@ export function createCommitReviews(
   const history = shallowRef<CommitAuditEntry[]>([]);
   const errors = shallowRef(new Map<string, string>());
   let request: AbortController | undefined;
-  let automatic = false;
-  let followedOverview = false;
 
   function cancel() {
     request?.abort();
     request = undefined;
-    automatic = false;
     if (current.value.phase) current.value = {};
   }
   function reset() {
     cancel();
-    followedOverview = false;
     current.value = {};
   }
   function setHead(id?: string) {
     if (head.value !== id) reset();
     head.value = id;
   }
-  async function review(requestedModel: string | undefined, auto: boolean) {
+  async function review() {
     const commit = head.value;
     if (!commit || request) return;
-    if (!auto && (current.value.report || current.value.error))
-      onManualRestart?.();
-    followedOverview = true;
+    const requestedModel = toValue(model);
+    if (current.value.report || current.value.error) onManualRestart?.();
     const job = new AbortController();
     request = job;
-    automatic = auto;
     const { signal } = job;
     current.value = { phase: "queued" };
     try {
@@ -69,6 +65,29 @@ export function createCommitReviews(
           requestedModel,
           length,
           { concurrency: concurrency() },
+          (event) => {
+            if (signal.aborted || (event.revision && event.revision !== commit))
+              return;
+            if (event.kind === "files-listed")
+              current.value = {
+                phase: "running",
+                fileCount: { checked: 0, total: event.total },
+              };
+            else if (event.kind === "synthesis")
+              current.value = { phase: "running", synthesising: true };
+            else if (
+              current.value.fileCount &&
+              (event.kind === "file-done" ||
+                event.kind === "file-error" ||
+                event.kind === "file-unavailable")
+            ) {
+              const { checked, total } = current.value.fileCount;
+              current.value = {
+                phase: "running",
+                fileCount: { checked: checked + 1, total },
+              };
+            }
+          },
         );
       });
       signal.throwIfAborted();
@@ -91,16 +110,13 @@ export function createCommitReviews(
               : "Could not review this commit.",
         };
     } finally {
-      if (request === job) {
-        request = undefined;
-        automatic = false;
-      }
+      if (request === job) request = undefined;
     }
   }
   return {
     setHead,
     reset,
-    review: () => review(toValue(model), false),
+    review,
     cancel,
     get head() {
       return head.value;
@@ -114,11 +130,14 @@ export function createCommitReviews(
     get errors() {
       return errors.value;
     },
-    get count() {
-      return current.value.phase ? { checked: 0, total: 1 } : undefined;
-    },
-    get remaining() {
-      return current.value.phase && automatic ? 1 : 0;
+    get progressLabel() {
+      const { phase, synthesising, fileCount } = current.value;
+      if (!phase) return undefined;
+      if (phase === "queued") return "Waiting to review the latest commit";
+      if (synthesising) return "Writing the commit summary";
+      if (fileCount)
+        return `Commit files checked: ${fileCount.checked} of ${fileCount.total}`;
+      return "Loading commit changes";
     },
     markPrevious() {
       if (current.value.report)
@@ -136,18 +155,6 @@ export function createCommitReviews(
         current.value = saved?.error
           ? { error: saved.error }
           : { report: saved?.report };
-    },
-    reviewMissing() {
-      if (!current.value.report && !current.value.error)
-        void review(toValue(model), true);
-    },
-    reviewAfterOverview(requestedModel: string | undefined) {
-      // Description progress and the final result announce the same overview.
-      // A completed, failed or cancelled commit review must not be started twice.
-      if (!followedOverview) void review(requestedModel, true);
-    },
-    cancelAutomatic() {
-      if (automatic) cancel();
     },
   };
 }
