@@ -4,13 +4,14 @@
 
 ### Added
 
-- The Comments pill in the open PR shows the number of comments when the provider supplies a complete count. Hover over the comments icon in the PR list to see the same count in the status bar.
+- Filter the PR list by risk status. Combine ratings such as **Risky** and **Dangerous**, or choose **Not reviewed** to find PRs still awaiting review.
+- The Comments pill in the open PR shows the number of comments when the provider supplies a complete count. Hover over the comments icon in the PR list to see the same count in its tooltip.
 - Each repository remembers its PR filters when you switch repositories or reopen Hodges. Clearing filters or removing a repository forgets only that repository's filters.
 - The **Approved by you** pill shows the total number of individual reviewers who currently approve the PR, including you. The PR list shows the same count beside the author.
 
 ### Changed
 
-- PR list refresh results and card hover details now appear in the status bar instead of interrupting the list.
+- PR list refresh results appear briefly in the status bar instead of interrupting the list. Hovering over a card shows its branch details in a tooltip; icons with their own tooltips show those instead.
 - Applied author, draft state and approval filters stay visible but are disabled in the filter picker until you remove them.
 - Separate reviews of the latest commit now run only when you choose **Review commit**. New commits can still trigger a review of the whole PR.
 - Draft PRs in the list now have a shaded pencil icon to distinguish them from the actions menu.

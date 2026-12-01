@@ -408,6 +408,7 @@ export function usePullWorkspace(repository: string) {
               details.value?.descriptionVersion ??
               selected.value.descriptionVersion,
           },
+        (number) => reviews.states.get(number),
       );
       pullQueue.value = list;
       onCleanup(() => {

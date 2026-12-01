@@ -98,11 +98,6 @@ watch(() => pullQueue.value?.tags.value, () => { page.value = 1; });
 watch(pageCount, count => { if (page.value > count) page.value = count; });
 const refreshing = computed(() => pullQueue.value?.busy.value);
 const refreshResult = computed(() => pullQueue.value?.notice.value);
-const hoveredHint = ref("");
-const focusedHint = ref("");
-function statusHint(target: EventTarget | null) {
-  return target instanceof Element ? target.closest<HTMLElement>("[data-status-hint]")?.dataset.statusHint ?? "" : "";
-}
 const queueError = computed(() => pullQueue.value?.error.value);
 const detailPane = ref<HTMLElement>();
 const detailLayout = useTemplateRef<{ $el: HTMLElement }>("detailLayout");
@@ -196,7 +191,6 @@ function goToPage(index: number) {
       {{ typeof refreshing === "number" ? `Refreshing PR #${refreshing}…` : "Refreshing PRs…" }}
     </span>
     <span v-else-if="refreshResult" class="ms-3"><template v-if="refreshResult.number">PR <RepositoryLink :repository="repository" :reference="refreshResult.number" />: </template>{{ refreshResult.text }}</span>
-    <span v-else-if="workspace.queueVisible && pageItems.length && (hoveredHint || focusedHint)" class="ms-3">{{ hoveredHint || focusedHint }}</span>
   </Teleport>
   <ResizablePanelGroup
     direction="horizontal"
@@ -266,9 +260,7 @@ function goToPage(index: number) {
             <p v-if="!pageItems.length && !queueError && (refreshing === undefined || refreshing === 'poll')" class="notice">
               {{ items.length ? "No pull requests match these filters." : "No open pull requests." }}
             </p>
-            <ul v-if="pageItems.length" class="pull-list workspace-scroll"
-              @pointerover="hoveredHint = statusHint($event.target)" @pointerleave="hoveredHint = ''"
-              @focusin="focusedHint = statusHint($event.target)" @focusout="focusedHint = ''">
+            <ul v-if="pageItems.length" class="pull-list workspace-scroll">
               <PullQueueRow v-for="{ pr, assessment } in pageItems" :key="pr.number" :pr="pr" :assessment="assessment" :repository="repository"
                 :selected="selected?.number === pr.number" :state="pullReviews?.states.get(pr.number)"
                 :change="pullQueue.badges.value.get(pr.number)" :refreshing="refreshing === pr.number" :refresh-disabled="refreshing !== undefined"

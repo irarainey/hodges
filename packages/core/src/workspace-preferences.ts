@@ -10,6 +10,7 @@ import {
   validateReviewModelProfile,
 } from "./repositories";
 import { validatedConcurrency } from "./review-scheduler";
+import { riskLevelLabels } from "./risk";
 import type { CacheScope } from "./sqlite-store";
 
 export const modelProviders = [
@@ -21,9 +22,15 @@ export const modelProviders = [
 type ModelProvider = (typeof modelProviders)[number];
 export const maxReviewGuidanceChars = 2000;
 export const pullRefreshIntervals = [1, 5, 10, 20, 30] as const;
+export const riskFilterOptions = [
+  ...Object.values(riskLevelLabels),
+  "Not reviewed",
+  "Partially reviewed",
+] as const;
 export type PullFilterTag =
   | { field: "author" | "title"; value: string }
   | { field: "number"; value: number }
+  | { field: "risk"; value: (typeof riskFilterOptions)[number] }
   | { field: "approval"; value: "Approved" | "Unapproved" }
   | { field: "state"; value: "Draft" | "Not draft" };
 export interface WorkspacePreferences {
@@ -157,6 +164,11 @@ function apply(
       next.pullFilters[url] = tags.map((tag): PullFilterTag => {
         if (!record(tag, ["field", "value"])) return invalid();
         const { field, value } = tag;
+        if (field === "risk") {
+          const option = riskFilterOptions.find((label) => label === value);
+          if (!option) return invalid();
+          return { field, value: option };
+        }
         if (field === "author" || field === "title") {
           if (typeof value !== "string" || !value.trim() || value.length > 1024)
             throw new RepositoryError(

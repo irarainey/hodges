@@ -132,6 +132,7 @@ it("restores filters per repository after switching and reopening, and forgets c
   await first.setTags([
     { field: "author", value: pr.author },
     { field: "number", value: pr.number },
+    { field: "risk", value: "Not reviewed" },
   ]);
   await workspace.selectRepository(other);
   await second.setTags([{ field: "title", value: "private-no-match" }]);
@@ -142,7 +143,7 @@ it("restores filters per repository after switching and reopening, and forgets c
   db = new SqliteStore(path);
   const restored = await reopen();
   expect(restored.first.tags.value).toEqual(first.tags.value);
-  expect(restored.first.tags.value).toHaveLength(2);
+  expect(restored.first.tags.value).toHaveLength(3);
   expect(restored.second.tags.value).toEqual([
     { field: "title", value: "private-no-match" },
   ]);

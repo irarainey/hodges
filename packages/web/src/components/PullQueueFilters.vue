@@ -1,23 +1,25 @@
 <script setup lang="ts">
 import { X } from "@lucide/vue";
 import type { PullSummary } from "@workspace/core/repositories";
-import type { PullFilterTag } from "@workspace/core/workspace-preferences";
+import { type PullFilterTag, riskFilterOptions } from "@workspace/core/workspace-preferences";
 import { computed, ref, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 const props = defineProps<{ items: PullSummary[]; tags: PullFilterTag[]; matches: number; saving: boolean; error: string }>();
 const emit = defineEmits<{ change: [tags: PullFilterTag[]] }>();
-const fields = { author: "Author", number: "PR number", state: "State", title: "Title", approval: "My approval" } as const;
+const fields = { author: "Author", number: "PR number", state: "State", title: "Title", approval: "My approval", risk: "Risk status" } as const;
 const field = ref<PullFilterTag["field"]>("author");
 const text = ref("");
 const stateOptions = ["Draft", "Not draft"] as const;
 const state = ref<(typeof stateOptions)[number]>("Draft");
+const risk = ref<(typeof riskFilterOptions)[number]>("Risky");
 const approvalOptions = ["Approved", "Unapproved"] as const;
 const approval = ref<(typeof approvalOptions)[number]>("Unapproved");
 const authors = computed(() => [...new Set(props.items.map(pr => pr.author))].sort((a, b) => a.localeCompare(b)));
 watch(field, () => { text.value = ""; });
 const candidate = computed<PullFilterTag | undefined>(() => {
+  if (field.value === "risk") return { field: "risk", value: risk.value };
   if (field.value === "state") return { field: "state", value: state.value };
   if (field.value === "approval") return { field: "approval", value: approval.value };
   if (field.value === "author") return authors.value.includes(text.value) ? { field: "author", value: text.value } : undefined;
@@ -53,6 +55,9 @@ function addTag() {
         <select v-if="field === 'author'" v-model="text" class="select-control filter-field flex-1 basis-24" aria-label="Author">
           <option disabled value="">Choose author</option>
           <option v-for="author in authors" :key="author" :value="author" :disabled="isApplied({ field: 'author', value: author })">{{ author }}</option>
+        </select>
+        <select v-else-if="field === 'risk'" v-model="risk" class="select-control filter-field" aria-label="Risk status">
+          <option v-for="option in riskFilterOptions" :key="option" :value="option" :disabled="isApplied({ field: 'risk', value: option })">{{ option }}</option>
         </select>
         <fieldset v-else-if="field === 'state'" class="flex flex-wrap gap-2">
           <legend class="sr-only">PR state</legend>

@@ -152,6 +152,29 @@ it("filters across loaded pages, combining field types and allowing alternatives
   expect(logs).not.toMatch(/private-|97031/i);
 });
 
+it("combines overview risk levels and distinguishes unreviewed, partially reviewed and unrated PRs", async () => {
+  const { queue, api } = setup();
+  onTestFinished(queue.dispose);
+  api.listPullRequests.mockResolvedValueOnce({
+    items: [
+      pr(1),
+      { ...pr(2), partiallyReviewed: true },
+      { ...pr(3), reviewLevel: "unrated" },
+      { ...pr(4), reviewLevel: "risky" },
+      { ...pr(5), reviewLevel: "dangerous" },
+    ],
+    more: false,
+  });
+  await queue.refresh();
+  await queue.setTags([
+    { field: "risk", value: "Risky" },
+    { field: "risk", value: "Dangerous" },
+  ]);
+  expect(queue.filteredItems.value.map((item) => item.number)).toEqual([4, 5]);
+  await queue.setTags([{ field: "risk", value: "Not reviewed" }]);
+  expect(queue.filteredItems.value.map((item) => item.number)).toEqual([1]);
+});
+
 it.each(["manual", "poll"])(
   "keeps all active filters across a %s list refresh, even through zero matches",
   async (mode) => {
