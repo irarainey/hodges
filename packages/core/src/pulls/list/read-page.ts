@@ -33,11 +33,11 @@ export async function readQueueItem(
   const described = await describeRow(row, reader.github);
   const [item, feedback] = await Promise.all([
     compareRow(described, root, reader, signal, rating),
-    pullFeedbackReader(reader, root, signal)(
-      described.item.number,
-      described.approvers,
-      described.countedComments,
-    ),
+    pullFeedbackReader(
+      reader,
+      root,
+      signal,
+    )(described.item.number, described.countedComments),
   ]);
   return {
     ...item,
@@ -171,7 +171,7 @@ export async function readPullPage(
       };
     },
     signal,
-    compare ? entry("queue-page-v5", page) : undefined,
+    compare ? entry("queue-page-v6", page) : undefined,
   );
   const items: PullSummary[] = [];
   const feedback = pullFeedbackReader(reader, root, signal);
@@ -205,11 +205,7 @@ export async function readPullPage(
       items[i] = {
         ...item,
         hasConflicts: metadata.hasConflicts,
-        ...(await feedback(
-          item.number,
-          row.approvers,
-          metadata.countedComments,
-        )),
+        ...(await feedback(item.number, metadata.countedComments)),
       };
     }
   }

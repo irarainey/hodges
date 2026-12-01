@@ -20,7 +20,8 @@ it.each([github, azure])(
       cookie = await login(api);
     const repositoryId = "00000000-0000-0000-0000-000000000007";
     let vote = "APPROVED",
-      identifiable = true;
+      identifiable = true,
+      incomplete = false;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (address, init) => {
       const endpoint = new URL(String(address));
       const path = endpoint.pathname;
@@ -54,6 +55,19 @@ it.each([github, azure])(
             ]);
       }
       if (path.endsWith("/Changes")) return Response.json({ id: repositoryId });
+      if (path.endsWith("/reviewers"))
+        return Response.json({
+          value: [
+            { id: "group", isContainer: true, vote: 10 },
+            { id: "model-user", displayName: "Same Name", vote: 10 },
+            {
+              id: "REPO-USER",
+              displayName: "Same Name",
+              vote: vote === "APPROVED" ? 5 : 0,
+            },
+            ...(incomplete ? [{ id: "unknown" }] : []),
+          ],
+        });
       if (path.endsWith("/diffs/commits"))
         return Response.json({ aheadCount: 1, behindCount: 0 });
       if (path.endsWith("/threads")) return Response.json({ value: [] });
@@ -75,15 +89,6 @@ it.each([github, azure])(
               repository: { id: repositoryId },
               sourceRefName: "topic",
               targetRefName: "main",
-              reviewers: [
-                { id: "group", isContainer: true, vote: 10 },
-                { id: "model-user", displayName: "Same Name", vote: 10 },
-                {
-                  id: "REPO-USER",
-                  displayName: "Same Name",
-                  vote: vote === "APPROVED" ? 5 : 0,
-                },
-              ],
             };
       if (path.endsWith("/7")) return Response.json(row);
       if (path.endsWith("/pulls") || path.endsWith("/pullrequests"))
@@ -120,6 +125,13 @@ it.each([github, azure])(
       expect(JSON.stringify(item)).not.toMatch(
         /private review text|model-user|Same Name/,
       );
+    }
+    if (url === azure) {
+      incomplete = true;
+      vote = "APPROVED";
+      const partial = await listed();
+      expect(partial.approvedByMe).toBe(true);
+      expect(partial).not.toHaveProperty("approvalCount");
     }
     identifiable = false;
     expect(await listed()).not.toHaveProperty("approvedByMe");
@@ -238,7 +250,7 @@ it.each([github, azure])(
     });
     provider.mockClear();
     expect(await (await check()).json()).toEqual(listed);
-    expect(provider).toHaveBeenCalledTimes(4);
+    expect(provider).toHaveBeenCalledTimes(url === github ? 4 : 5);
     if (url === azure) {
       description = `${"x".repeat(400)} private first ending`;
       const original = await (await check()).json();

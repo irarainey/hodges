@@ -3,11 +3,7 @@ import type { Credentials } from "../../contracts/account";
 import { reviewPatchChars } from "../../diff/preview";
 import type { RepositoryGrant } from "../../repository/address";
 import { isRecord, type PullDetails } from "../context";
-import {
-  azureApprovers,
-  githubCountedComments,
-  pullFeedbackReader,
-} from "../feedback";
+import { githubCountedComments, pullFeedbackReader } from "../feedback";
 import type { PullFeedback } from "../list/item";
 import { retainPatches } from "./patches";
 import {
@@ -61,11 +57,11 @@ export class PreparedPulls {
       this.cache,
     );
     signal.throwIfAborted();
-    const feedback = await pullFeedbackReader(ctx, ctx.root, signal)(
-      number,
-      azureApprovers(ctx.pr),
-      githubCountedComments(ctx.pr),
-    );
+    const feedback = await pullFeedbackReader(
+      ctx,
+      ctx.root,
+      signal,
+    )(number, githubCountedComments(ctx.pr));
     signal.throwIfAborted();
     const display = { details, feedback };
     if (displayOnly || generation !== this.generation) return display;

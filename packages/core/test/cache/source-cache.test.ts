@@ -216,7 +216,7 @@ it("checks Azure's latest iteration and item permissions before using a stored p
   }
 });
 
-it("keeps personal approvals and distinct reviewer counts on a revalidated Azure PR list", async () => {
+it("refreshes personal approvals and counts even when Azure returns an unchanged PR list", async () => {
   const db = new SqliteStore(":memory:");
   try {
     const azure = {
@@ -225,12 +225,21 @@ it("keeps personal approvals and distinct reviewer counts on a revalidated Azure
       token: "pat",
     } as const;
     const id = "00000000-0000-0000-0000-000000000001";
-    let reused = false;
+    let reused = false,
+      vote = 0;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (address, init) => {
       const route = new URL(String(address)).pathname.split("/").at(-1);
       if (route === "demo") return Response.json({ id });
       if (route === "connectionData")
         return Response.json({ authenticatedUser: { id: "viewer" } });
+      if (route === "reviewers")
+        return Response.json({
+          value: [
+            { id: "VIEWER", vote },
+            { id: "viewer", vote },
+            { id: "peer", vote: 10 },
+          ],
+        });
       if (route === "threads") return Response.json({ value: [] });
       if (route === "commits")
         return Response.json({ aheadCount: 1, behindCount: 0 });
@@ -247,11 +256,7 @@ it("keeps personal approvals and distinct reviewer counts on a revalidated Azure
               title: "PR",
               sourceRefName: "refs/heads/topic",
               targetRefName: "refs/heads/main",
-              reviewers: [
-                { id: "VIEWER", vote: 10 },
-                { id: "viewer", vote: 5 },
-                { id: "peer", vote: 10 },
-              ],
+              reviewers: [],
             },
           ],
         },
@@ -263,10 +268,16 @@ it("keeps personal approvals and distinct reviewer counts on a revalidated Azure
         cache: db.scope("signed-in"),
         signal,
       });
-    const approved = { approvedByMe: true, approvalCount: 2 };
-    expect((await page()).items[0]).toMatchObject(approved);
-    expect((await page()).items[0]).toMatchObject(approved);
+    const unapproved = { approvedByMe: false, approvalCount: 1 };
+    expect((await page()).items[0]).toMatchObject(unapproved);
+    vote = 10;
+    expect((await page()).items[0]).toMatchObject({
+      approvedByMe: true,
+      approvalCount: 2,
+    });
     expect(reused).toBe(true);
+    vote = 0;
+    expect((await page()).items[0]).toMatchObject(unapproved);
   } finally {
     db.close();
   }

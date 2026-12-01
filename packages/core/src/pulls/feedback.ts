@@ -32,21 +32,27 @@ async function optional<T>(read: () => Promise<T>, signal?: AbortSignal) {
   }
 }
 
-// Keep only individual approval IDs from the Azure list, not the reviewer objects.
-export function azureApprovers(row: unknown) {
-  if (!record(row) || !Array.isArray(row.reviewers)) return;
+// An incomplete reviewer list can prove a personal approval, but not a total
+// or the absence of a vote. Never retain reviewer objects or team roll-ups.
+function azureApprovers(reviewers: unknown, complete: boolean) {
+  if (!Array.isArray(reviewers)) return;
   const ids = new Set<string>();
-  for (const reviewer of row.reviewers) {
+  for (const reviewer of reviewers) {
+    if (record(reviewer) && reviewer.isContainer === true) continue;
     if (
       !record(reviewer) ||
       typeof reviewer.id !== "string" ||
+      !reviewer.id ||
+      (reviewer.isContainer !== undefined && reviewer.isContainer !== false) ||
       typeof reviewer.vote !== "number"
-    )
-      return;
-    if (!reviewer.isContainer && (reviewer.vote === 10 || reviewer.vote === 5))
+    ) {
+      complete = false;
+      continue;
+    }
+    if (reviewer.vote === 10 || reviewer.vote === 5)
       ids.add(reviewer.id.toLowerCase());
   }
-  return [...ids];
+  return { ids, complete };
 }
 
 // The repository token can belong to a different person from the model account.
@@ -85,7 +91,6 @@ export function pullFeedbackReader(
     }, signal));
   return async (
     number: number,
-    approvers?: string[],
     countedComments?: ReturnType<typeof githubCountedComments>,
   ) => {
     if (reader.github) {
@@ -110,13 +115,12 @@ export function pullFeedbackReader(
               : null,
       };
     }
-    const [id, comments] = await Promise.all([
-      approvers && viewer(),
+    const [approval, comments] = await Promise.all([
+      azureApproval(reader, root, number, viewer, signal),
       azureComments(reader, root, number, signal),
     ]);
     return {
-      approvedByMe: id ? approvers?.includes(id) : undefined,
-      approvalCount: approvers?.length,
+      ...approval,
       commentCount: comments?.count,
       hasComments: comments?.hasComments ?? null,
     };
@@ -182,6 +186,41 @@ function githubReviews(
         };
     }
     return { hasBody: bodyCount > 0 || undefined };
+  }, signal);
+}
+
+// Votes can change without changes to the PR itself. Read the reviewer
+// resource even when the list or the file snapshot was revalidated.
+function azureApproval(
+  reader: Reader,
+  root: URL,
+  number: number,
+  viewer: () => Promise<string | undefined>,
+  signal?: AbortSignal,
+) {
+  return optional(async () => {
+    const { data, headers } = await reader.get(
+      new URL(`${root.href}/${number}/reviewers?api-version=7.1`),
+    );
+    if (!record(data)) return;
+    const votes = azureApprovers(
+      data.value,
+      !headers.has("x-ms-continuationtoken"),
+    );
+    if (!votes) return;
+    // X-VSS-UserData is "GUID:name". Use only the ID from this PAT's
+    // response; never return, cache or log the header.
+    const id =
+      /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}):/i
+        .exec(headers.get("x-vss-userdata") ?? "")?.[1]
+        ?.toLowerCase() ?? (await viewer());
+    return {
+      approvedByMe:
+        id && (votes.complete || votes.ids.has(id))
+          ? votes.ids.has(id)
+          : undefined,
+      approvalCount: votes.complete ? votes.ids.size : undefined,
+    };
   }, signal);
 }
 

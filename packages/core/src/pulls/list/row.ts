@@ -1,4 +1,4 @@
-import { azureApprovers, githubCountedComments } from "../feedback";
+import { githubCountedComments } from "../feedback";
 import { queueItem, queueStamp } from "./item";
 
 export async function describeRow(row: unknown, github: boolean) {
@@ -10,7 +10,6 @@ export async function describeRow(row: unknown, github: boolean) {
     stamp: queueStamp(row, github),
     base: typeof base === "string" ? base : undefined,
     commits: isCount(commits) ? commits : undefined,
-    approvers: github ? undefined : azureApprovers(row),
     countedComments: github ? githubCountedComments(row) : undefined,
     useSourceBranch:
       !github &&

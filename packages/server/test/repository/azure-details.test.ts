@@ -42,6 +42,7 @@ it.each([true, false])(
       after = "b".repeat(40);
     const itemReads: [string | null, string | null][] = [];
     let largeBytes = 400_000;
+    const viewer = "12345678-1000-4000-8000-0123456789ab";
     vi.spyOn(globalThis, "fetch").mockImplementation(async (address, init) => {
       const url = new URL(String(address));
       expect(init).toMatchObject({
@@ -75,6 +76,21 @@ it.each([true, false])(
             lastMergeTargetCommit: { commitId: "base" },
             lastMergeSourceCommit: { commitId: after },
           });
+        case `${id}/pullrequests/7/reviewers`:
+          return Response.json(
+            {
+              value: [
+                { id: viewer, vote: 5 },
+                { id: "peer", vote: 10 },
+                { id: "team", isContainer: true, vote: 10 },
+              ],
+            },
+            {
+              headers: {
+                "X-VSS-UserData": `${viewer.toUpperCase()}:private@example.test`,
+              },
+            },
+          );
         case `${id}/pullrequests/7/commits`:
           return url.searchParams.get("continuationToken") === "more+1"
             ? Response.json({
@@ -198,6 +214,8 @@ it.each([true, false])(
     expect(await (await details(api, cookie, azure)).json()).toEqual({
       snapshot: expect.any(String),
       version: expect.any(String),
+      approvedByMe: true,
+      approvalCount: 2,
       hasComments: supportsIterations,
       commentCount: supportsIterations ? 2 : 0,
       headCommit: after,

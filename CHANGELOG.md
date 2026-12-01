@@ -10,6 +10,10 @@
 
 - Reorganized the core, desktop, server and web code and tests by feature, and added file-size checks to keep modules focused.
 
+### Fixed
+
+- The PR list and open PR now read Azure DevOps approvals directly from the reviewers list, so refreshing shows a new or withdrawn vote even when the PR itself hasn't changed.
+
 ## 1.2.1
 
 ### Fixed
