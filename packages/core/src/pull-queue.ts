@@ -425,7 +425,7 @@ export async function readPullPage(
       };
     },
     signal,
-    compare ? entry("queue-page-v4", page) : undefined,
+    compare ? entry("queue-page-v5", page) : undefined,
   );
   const items: PullSummary[] = [];
   const feedback = pullFeedbackReader(reader, root, signal);

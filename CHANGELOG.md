@@ -1,8 +1,14 @@
 # Changelog
 
-## 1.2.0
+## 1.2.1
 
 **Current release.**
+
+### Fixed
+
+- Refreshing an Azure DevOps PR no longer hides your approval tick or the approval count in the PR list or the open PR.
+
+## 1.2.0
 
 ### Added
 

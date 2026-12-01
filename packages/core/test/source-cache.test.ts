@@ -216,6 +216,62 @@ it("checks Azure's latest iteration and item permissions before using a stored p
   }
 });
 
+it("keeps personal approvals and distinct reviewer counts on a revalidated Azure PR list", async () => {
+  const db = new SqliteStore(":memory:");
+  try {
+    const azure = {
+      url: "https://dev.azure.com/acme/proj/_git/demo",
+      auth: "token",
+      token: "pat",
+    } as const;
+    const id = "00000000-0000-0000-0000-000000000001";
+    let reused = false;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (address, init) => {
+      const route = new URL(String(address)).pathname.split("/").at(-1);
+      if (route === "demo") return Response.json({ id });
+      if (route === "connectionData")
+        return Response.json({ authenticatedUser: { id: "viewer" } });
+      if (route === "threads") return Response.json({ value: [] });
+      if (route === "commits")
+        return Response.json({ aheadCount: 1, behindCount: 0 });
+      if (route !== "pullrequests") throw Error("Unexpected provider read");
+      if (new Headers(init?.headers).get("if-none-match") === '"page"') {
+        reused = true;
+        return new Response(null, { status: 304 });
+      }
+      return Response.json(
+        {
+          value: [
+            {
+              pullRequestId: 7,
+              title: "PR",
+              sourceRefName: "refs/heads/topic",
+              targetRefName: "refs/heads/main",
+              reviewers: [
+                { id: "VIEWER", vote: 10 },
+                { id: "viewer", vote: 5 },
+                { id: "peer", vote: 10 },
+              ],
+            },
+          ],
+        },
+        { headers: { etag: '"page"' } },
+      );
+    });
+    const page = () =>
+      readPullPage(azure, credentials, 1, {
+        cache: db.scope("signed-in"),
+        signal,
+      });
+    const approved = { approvedByMe: true, approvalCount: 2 };
+    expect((await page()).items[0]).toMatchObject(approved);
+    expect((await page()).items[0]).toMatchObject(approved);
+    expect(reused).toBe(true);
+  } finally {
+    db.close();
+  }
+});
+
 it("reuses only proven queue counts after rechecking list and Contents access", async () => {
   const db = new SqliteStore(":memory:");
   try {

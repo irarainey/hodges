@@ -1,6 +1,6 @@
 # Hodges user guide
 
-**Current release: [Hodges 1.2.0](CHANGELOG.md#120).** In the app, **Help → Documentation** opens this guide without closing your workspace.
+**Current release: [Hodges 1.2.1](CHANGELOG.md#121).** In the app, **Help → Documentation** opens this guide without closing your workspace.
 
 Hodges helps you understand a pull request (PR): what the code did before, how it works now and what that means for someone using it. It reads GitHub and Azure DevOps repositories. It doesn't change code, write comments or approve PRs.
 
