@@ -9,6 +9,7 @@
 
 ### Changed
 
+- Applied author, draft state and approval filters stay visible but are disabled in the filter picker until you remove them.
 - Separate reviews of the latest commit now run only when you choose **Review commit**. New commits can still trigger a review of the whole PR.
 - Draft PRs in the list now have a shaded pencil icon to distinguish them from the actions menu.
 

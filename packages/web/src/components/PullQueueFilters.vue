@@ -11,7 +11,8 @@ const emit = defineEmits<{ change: [tags: PullFilterTag[]] }>();
 const fields = { author: "Author", number: "PR number", state: "State", title: "Title", approval: "My approval" } as const;
 const field = ref<PullFilterTag["field"]>("author");
 const text = ref("");
-const state = ref<"Draft" | "Not draft">("Draft");
+const stateOptions = ["Draft", "Not draft"] as const;
+const state = ref<(typeof stateOptions)[number]>("Draft");
 const approvalOptions = ["Approved", "Unapproved"] as const;
 const approval = ref<(typeof approvalOptions)[number]>("Unapproved");
 const authors = computed(() => [...new Set(props.items.map(pr => pr.author))].sort((a, b) => a.localeCompare(b)));
@@ -29,11 +30,11 @@ const candidate = computed<PullFilterTag | undefined>(() => {
   }
   return { field: field.value, value };
 });
-const canAdd = computed(() => {
-  const tag = candidate.value;
-  return tag && !props.tags.some(t => t.field === tag.field &&
+function isApplied(tag: PullFilterTag) {
+  return props.tags.some(t => t.field === tag.field &&
     (tag.field === "title" ? String(t.value).toLowerCase() === tag.value.toLowerCase() : t.value === tag.value));
-});
+}
+const canAdd = computed(() => candidate.value && !isApplied(candidate.value));
 function addTag() {
   if (!canAdd.value || !candidate.value) return;
   emit("change", [...props.tags, candidate.value]);
@@ -51,18 +52,18 @@ function addTag() {
         </select>
         <select v-if="field === 'author'" v-model="text" class="select-control filter-field flex-1 basis-24" aria-label="Author">
           <option disabled value="">Choose author</option>
-          <option v-for="author in authors" :key="author" :value="author">{{ author }}</option>
+          <option v-for="author in authors" :key="author" :value="author" :disabled="isApplied({ field: 'author', value: author })">{{ author }}</option>
         </select>
         <fieldset v-else-if="field === 'state'" class="flex flex-wrap gap-2">
           <legend class="sr-only">PR state</legend>
-          <label v-for="option in ['Draft', 'Not draft']" :key="option" class="inline-flex items-center gap-1">
-            <input v-model="state" type="radio" name="draft-state" :value="option">{{ option }}
+          <label v-for="option in stateOptions" :key="option" class="inline-flex items-center gap-1">
+            <input v-model="state" type="radio" name="draft-state" :value="option" :disabled="isApplied({ field: 'state', value: option })">{{ option }}
           </label>
         </fieldset>
         <fieldset v-else-if="field === 'approval'" class="flex flex-wrap gap-2">
           <legend class="sr-only">My approval</legend>
           <label v-for="option in approvalOptions" :key="option" class="inline-flex items-center gap-1">
-            <input v-model="approval" type="radio" name="my-approval" :value="option">{{ option }}
+            <input v-model="approval" type="radio" name="my-approval" :value="option" :disabled="isApplied({ field: 'approval', value: option })">{{ option }}
           </label>
         </fieldset>
         <Input v-else v-model="text" type="text" :inputmode="field === 'number' ? 'numeric' : 'text'"
