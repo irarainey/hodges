@@ -19,7 +19,9 @@ COPY packages/server/package.json packages/server/package.json
 COPY packages/web/package.json packages/web/package.json
 COPY packages/desktop/package.json packages/desktop/package.json
 RUN --mount=type=cache,target=/root/.bun/install/cache \
+    --mount=type=bind,source=packages/core/scripts/trim-sdk-tools.ts,target=/tmp/trim-sdk-tools.ts \
     bun install --frozen-lockfile --production --filter @workspace/server \
+    && bun /tmp/trim-sdk-tools.ts /app packages/core \
     && find ./node_modules ./packages -type f \
        \( -name '*.d.ts' -o -name '*.d.cts' -o -name '*.d.mts' -o -name '*.map' \
           -o -path '*/node_modules/zod/src/*' \) -delete

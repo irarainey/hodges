@@ -9,6 +9,7 @@
 ### Changed
 
 - Smaller production packages: the Windows app ships US and UK English Electron language resources. Both Windows and hosted builds omit dependency type declarations and source maps while retaining the native Copilot runtime.
+- Windows and Linux x64 packages also omit the SDK's unused search tools and automation plugins.
 - Reorganized the core, desktop, server and web code and tests by feature, and added file-size checks to keep modules focused.
 
 ### Fixed

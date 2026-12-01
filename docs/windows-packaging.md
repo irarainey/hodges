@@ -22,7 +22,7 @@ If you can't install a certificate, use the [portable ZIP](#use-the-portable-zip
 
 ## Build the Windows packages
 
-Build from the repository root on Windows x64 or ARM64, matching the target architecture. Install the [local prerequisites and dependencies](../DEVELOPERGUIDE.md#run-locally) and the Windows 10/11 SDK Signing Tools. Both build commands sign the executable and use the version in the root [`package.json`](../package.json).
+Build the release packages from the repository root on Windows x64 with x64 Bun and Node. Install the [local prerequisites and dependencies](../DEVELOPERGUIDE.md#run-locally) and the Windows 10/11 SDK Signing Tools. Both build commands sign the executable and use the version in the root [`package.json`](../package.json).
 
 | Command            | Output in the repository's top-level `dist` directory                                                        |
 | ------------------ | ------------------------------------------------------------------------------------------------------------ |
@@ -30,6 +30,8 @@ Build from the repository root on Windows x64 or ARM64, matching the target arch
 | `bun run dist:zip` | Portable ZIP and public certificate; no APPX.                                                                |
 
 Both formats ship the native Copilot runtime outside the app archive. They keep US and UK English for Electron's built-in UI and omit dependency type declarations, source maps and Zod's development sources. The local debug build can still include source maps. The build does not install the app, trust a certificate or publish a release.
+
+Hodges releases only Windows x64 packages. They omit the SDK's unused search tools and automation plugins. On an Arm PC, the same x64 Electron and SDK binaries rely on [Windows 11 x64 emulation](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation); Windows 10 on Arm does not support x64 emulation.
 
 The Windows executable and its windows use the same multi-size `icon.ico`. The APPX ships opaque, DPI-scaled installer and Start tiles, plus transparent taskbar and app-list icons for light and dark surfaces. If you change [`images/logo-1000.png`](../images/logo-1000.png), regenerate the Windows artwork with Python and Pillow from the repository root:
 
