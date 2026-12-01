@@ -14,11 +14,17 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists
 COPY package.json bun.lock app.config.json ./
 COPY patches patches
-COPY packages/core packages/core
-COPY packages/server packages/server
+COPY packages/core/package.json packages/core/package.json
+COPY packages/server/package.json packages/server/package.json
 COPY packages/web/package.json packages/web/package.json
 COPY packages/desktop/package.json packages/desktop/package.json
-RUN bun install --frozen-lockfile --production --filter @workspace/server
+RUN --mount=type=cache,target=/root/.bun/install/cache \
+    bun install --frozen-lockfile --production --filter @workspace/server \
+    && find ./node_modules ./packages -type f \
+       \( -name '*.d.ts' -o -name '*.d.cts' -o -name '*.d.mts' -o -name '*.map' \
+          -o -path '*/node_modules/zod/src/*' \) -delete
+COPY packages/core/src packages/core/src
+COPY packages/server/src packages/server/src
 COPY --from=web /app/packages/web/dist packages/web/dist
 RUN install -d -m 0700 -o node -g node /var/lib/hodges
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 HODGES_DATA_DIR=/var/lib/hodges

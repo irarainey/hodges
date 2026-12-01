@@ -50,6 +50,7 @@ await build({
     npmRebuild: false,
     win: {
       icon: "icon.ico",
+      electronLanguages: ["en-US", "en-GB"],
       target: mode === "zip" ? ["zip"] : ["appx", "zip"],
       artifactName: `${displayName}-\${version}-\${arch}.\${ext}`,
       forceCodeSigning: true,

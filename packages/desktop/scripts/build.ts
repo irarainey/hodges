@@ -13,8 +13,8 @@ await readFile(resolve(web, "index.html")).catch(() => {
   throw new Error("Build @workspace/web first; its dist is the desktop UI");
 });
 await rm("dist/app", { recursive: true, force: true });
-// A previous packaging run may have staged an older SDK ahead of workspace resolution.
-await rm("dist/runtime/node_modules", { recursive: true, force: true });
+// Do not carry old SDKs, prompts or debug artifacts into a new build.
+await rm("dist/runtime", { recursive: true, force: true });
 await mkdir("dist/app", { recursive: true });
 await mkdir("dist/runtime", { recursive: true });
 await cp("../core/src/copilot/prompts", "dist/runtime/prompts", {
@@ -32,7 +32,8 @@ for (const [entry, format, out] of [
       "--target=node",
       `--format=${format}`,
       `--outfile=${resolve(out)}`,
-      ...(process.env.HODGES_DEBUG_SOURCEMAPS === "1"
+      ...(!process.argv.includes("--release") &&
+      process.env.HODGES_DEBUG_SOURCEMAPS === "1"
         ? ["--sourcemap=inline"]
         : []),
       "--external=electron",

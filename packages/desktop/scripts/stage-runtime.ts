@@ -58,7 +58,11 @@ async function stage(
   await cp(source, target, {
     recursive: true,
     dereference: true,
-    filter: (path) => path !== join(source, "node_modules"),
+    filter: (path) =>
+      path !== join(source, "node_modules") &&
+      !/(\.d\.[cm]?ts|\.map)$/i.test(path) &&
+      // Zod's production exports use the compiled JS, not its TS sources and tests.
+      !(name === "zod" && path === join(source, "src")),
   });
   for (const child of Object.keys(manifest.dependencies ?? {}))
     await stage(child, source);

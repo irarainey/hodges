@@ -29,7 +29,7 @@ Build from the repository root on Windows x64 or ARM64, matching the target arch
 | `bun run dist:win` | Signed `Hodges-<version>-<arch>.appx`, portable `Hodges-<version>-<arch>.zip` and public `Hodges-Local.cer`. |
 | `bun run dist:zip` | Portable ZIP and public certificate; no APPX.                                                                |
 
-All formats ship the native Copilot runtime outside the app archive. The build does not install the app, trust a certificate or publish a release.
+Both formats ship the native Copilot runtime outside the app archive. They keep US and UK English for Electron's built-in UI and omit dependency type declarations, source maps and Zod's development sources. The local debug build can still include source maps. The build does not install the app, trust a certificate or publish a release.
 
 The Windows executable and its windows use the same multi-size `icon.ico`. The APPX ships opaque, DPI-scaled installer and Start tiles, plus transparent taskbar and app-list icons for light and dark surfaces. If you change [`images/logo-1000.png`](../images/logo-1000.png), regenerate the Windows artwork with Python and Pillow from the repository root:
 
