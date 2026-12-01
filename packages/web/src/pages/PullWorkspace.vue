@@ -413,7 +413,7 @@ function goToPage(index: number) {
                   <DescriptionStatusPill v-else-if="descriptionStatus" :status="descriptionStatus" />
                 </span>
               </div>
-              <MarkdownText v-if="details.description.trim()" :text="details.description" />
+              <MarkdownText v-if="details.description.trim()" :text="details.description" reflow class="max-w-none! wrap-anywhere" />
               <p v-else class="muted">No description provided.</p>
             </TabsContent>
             <TabsContent value="commits" class="section-body">

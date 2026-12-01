@@ -45,7 +45,7 @@ export function azureApprovers(row: unknown) {
     if (!reviewer.isContainer && (reviewer.vote === 10 || reviewer.vote === 5))
       ids.add(reviewer.id.toLowerCase());
   }
-  return ids;
+  return [...ids];
 }
 
 // The repository token can belong to a different person from the model account.
@@ -84,7 +84,7 @@ export function pullFeedbackReader(
     }, signal));
   return async (
     number: number,
-    approvers?: Set<string>,
+    approvers?: string[],
     countedComments?: ReturnType<typeof githubCountedComments>,
   ) => {
     if (reader.github) {
@@ -114,8 +114,8 @@ export function pullFeedbackReader(
       azureComments(reader, root, number, signal),
     ]);
     return {
-      approvedByMe: id ? approvers?.has(id) : undefined,
-      approvalCount: approvers?.size,
+      approvedByMe: id ? approvers?.includes(id) : undefined,
+      approvalCount: approvers?.length,
       commentCount: comments?.count,
       hasComments: comments?.hasComments ?? null,
     };
