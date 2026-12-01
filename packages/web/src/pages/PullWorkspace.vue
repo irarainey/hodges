@@ -64,6 +64,7 @@ const session = useSession();
 const props = defineProps<{ controller: ReturnType<typeof usePullWorkspace> }>();
 const { repository, selected, selectedFile, details, detailError, pullQueue, pullReviews, fileReviews, commitReviews, commitsByPull, currentChatIds, cancelReview, open, refreshDetails, retryDetails, close } = props.controller;
 const repo = parseRepository(repository);
+const { collapsedFileGroups } = props.controller;
 const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
 const overviewResult = computed(() => selectedReview.value?.phase ? undefined : selectedReview.value);
 const reviewCounts = computed(() => summariseFileReviews(details.value?.files.items ?? [], fileReviews.value?.completed));
@@ -428,6 +429,7 @@ function goToPage(index: number) {
                 v-if="fileReviews"
                 :pull-url="pullRequestUrl(repository, selected.number)"
                 v-model:selected="selectedFile"
+                v-model:collapsed-groups="collapsedFileGroups"
                 :reviews="fileReviews"
                 :files="details.files.items"
                 :ranked-groups="rankedGroups"

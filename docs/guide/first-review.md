@@ -40,6 +40,8 @@ The preview stays bounded independently. Choose **Show full unified diff** or **
 
 ## Follow one behaviour into the diff
 
+Select a section heading such as **Code** or **Configuration** to hide or show its files. The count stays visible. Hodges remembers collapsed sections when you leave and return to the PR in this workspace. Starting a new PR review opens them all again.
+
 1. In **Files**, expand the editor file. Read its explanation, then choose **Diff** to see the additions and deletions. You can read them side by side or in one column. Switching views doesn't call the model.
 2. Find the line that clears the draft. Does it run after every save attempt, or only after a successful one? Select the lines and choose **Explain these lines** if you need help with the condition.
 3. Check whether autosave uses the same function as the **Save** button. If it does, the change matters in both places. If a caller isn't in the diff, read it in the repository.

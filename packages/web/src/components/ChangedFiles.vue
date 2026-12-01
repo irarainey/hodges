@@ -31,6 +31,15 @@ const props = defineProps<{
 const emit = defineEmits<{ cancelPr: []; refresh: [path: string]; chat: [id: string]; explain: [selection: LineChatSelection] }>();
 const zoom = useUiZoom();
 const selected = defineModel<string>("selected");
+const collapsedGroups = defineModel<string[]>("collapsedGroups", { required: true });
+function toggleGroup(group: RankedGroup) {
+  if (collapsedGroups.value.includes(group.label)) {
+    collapsedGroups.value = collapsedGroups.value.filter(label => label !== group.label);
+  } else {
+    if (group.ranked.some(({ file }) => file.path === selected.value)) selected.value = undefined;
+    collapsedGroups.value = [...collapsedGroups.value, group.label];
+  }
+}
 const reviewExpanded = ref(true);
 const retry = ref(0);
 const change = ref<FileChange>();
@@ -65,9 +74,9 @@ const displayedReport = computed(() => {
 });
 const visibleGroups = computed(() => {
   let remaining = visibleCount.value;
-  return props.rankedGroups.flatMap(({ label, ranked }) => {
-    if (!remaining) return [];
-    const rows = ranked.slice(0, remaining).map(({ file, report: cached }) => {
+  return props.rankedGroups.map(group => {
+    const collapsed = collapsedGroups.value.includes(group.label);
+    const rows = (collapsed ? [] : group.ranked.slice(0, remaining)).map(({ file, report: cached }) => {
       const excluded = excludedFileCategory(file.path);
       if (excluded) return { file, excluded };
       const report = cached;
@@ -77,13 +86,13 @@ const visibleGroups = computed(() => {
       return { file, excluded, report, discussionId: props.reviews.discussionId(file.path), hostState, state: props.reviews.states.get(file.path) ?? (hostState && {kind: hostState, chunk: progress?.kind === "file-start" ? progress.chunk : undefined, reason: progress?.kind === "file-unavailable" ? progress.reason : undefined}) };
     });
     remaining -= rows.length;
-    return [{ label, total: ranked.length, rows }];
+    return { ...group, collapsed, rows };
   });
 });
 
 const expanded = useTemplateRef<HTMLElement[]>("expanded");
 const neighbours = computed(() => selected.value === undefined ? undefined :
-  adjacentFileReviews(props.rankedGroups.flatMap(group => group.ranked), selected.value));
+  adjacentFileReviews(props.rankedGroups.flatMap(group => collapsedGroups.value.includes(group.label) ? [] : group.ranked), selected.value));
 const alignment = ref<{ path: string; direction?: "previous" | "next" }>();
 function showReview(path: string, direction?: "previous" | "next") {
   selected.value = path;
@@ -171,11 +180,14 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
 
 <template>
   <section v-for="group in visibleGroups" :key="group.label" class="not-first:mt-4">
-    <h3 class="flex items-center gap-2">
-      {{ group.label }}
-      <Badge variant="secondary">{{ group.total }}<span class="sr-only"> {{ group.total === 1 ? "file" : "files" }}</span></Badge>
+    <h3>
+      <button type="button" class="flex w-full items-center gap-2 text-left" :aria-expanded="!group.collapsed" @click="toggleGroup(group)">
+        <ChevronRight class="size-4" :class="{ 'rotate-90': !group.collapsed }" aria-hidden="true" />
+        {{ group.label }}
+        <Badge variant="secondary">{{ group.ranked.length }}<span class="sr-only"> {{ group.ranked.length === 1 ? "file" : "files" }}</span></Badge>
+      </button>
     </h3>
-    <TransitionGroup tag="ul" name="file-rank" class="change-list file-list" :aria-label="group.label">
+    <TransitionGroup v-if="!group.collapsed" tag="ul" name="file-rank" class="change-list file-list" :aria-label="group.label">
       <li v-for="{ file, excluded, state, report, hostState, discussionId } in group.rows" :key="file.path" :class="{ 'file-open': selected === file.path }">
         <div class="file-header change-toggle" :class="{ 'is-open': selected === file.path }">
           <button

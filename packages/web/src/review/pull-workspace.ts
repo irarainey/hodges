@@ -14,6 +14,7 @@ import {
   toRef,
   watch,
 } from "vue";
+import { webActivity } from "../api/activity";
 import { useApiClient } from "../api/injection";
 import { usePreferences } from "../stores/preferences";
 import { useSession } from "../stores/session";
@@ -34,6 +35,18 @@ export function usePullWorkspace(repository: string) {
   const active = computed(() => workspace.selectedRepository === repository);
   const selected = ref<PullSummary>();
   const selectedFile = ref<string>();
+  const collapsedByPull = shallowReactive(new Map<number, string[]>());
+  const collapsedFileGroups = computed({
+    get: () =>
+      (selected.value && collapsedByPull.get(selected.value.number)) ?? [],
+    set(groups: string[]) {
+      if (!selected.value) return;
+      const finish = webActivity("toggleFileGroup");
+      if (groups.length) collapsedByPull.set(selected.value.number, groups);
+      else collapsedByPull.delete(selected.value.number);
+      finish("completed");
+    },
+  });
   const details = shallowRef<ReviewedPullDetails>();
   const detailError = ref("");
   const pullQueue = shallowRef<ReturnType<typeof createPullQueue>>();
@@ -317,7 +330,10 @@ export function usePullWorkspace(repository: string) {
   watch(
     [account, () => preferences.reviewLength, () => preferences.reviewGuidance],
     ([identity, length], [oldIdentity], onCleanup) => {
-      if (identity !== oldIdentity) close();
+      if (identity !== oldIdentity) {
+        collapsedByPull.clear();
+        close();
+      }
       if (!session.status || session.status.mode === "signed-out") return;
       const reviews = createPullReviews(
         api,
@@ -334,6 +350,7 @@ export function usePullWorkspace(repository: string) {
         }),
         progressed,
         (number, fresh, trigger) => {
+          collapsedByPull.delete(number);
           if (trigger === "manual") closeFileFor(number);
           commitsByPull.get(number)?.reset();
           if (fresh && selected.value?.number === number)
@@ -491,6 +508,7 @@ export function usePullWorkspace(repository: string) {
     repository,
     selected,
     selectedFile,
+    collapsedFileGroups,
     details,
     detailError,
     pullQueue,

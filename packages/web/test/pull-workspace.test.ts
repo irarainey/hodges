@@ -101,6 +101,43 @@ function launch() {
   };
 }
 
+it("remembers collapsed file groups per PR until that PR starts another review", async () => {
+  const { controller, prefs } = launch();
+  prefs.autoSummarise = false;
+  await controller.open(pr);
+  expect(controller.collapsedFileGroups.value).toEqual([]);
+  controller.collapsedFileGroups.value = ["Code", "Configuration"];
+  await controller.refreshDetails();
+  expect(controller.collapsedFileGroups.value).toEqual([
+    "Code",
+    "Configuration",
+  ]);
+  const other = { ...pr, number: pr.number + 1 };
+  await controller.open(other);
+  expect(controller.collapsedFileGroups.value).toEqual([]);
+  controller.collapsedFileGroups.value = ["Code"];
+  await controller.open(pr);
+  expect(controller.collapsedFileGroups.value).toEqual([
+    "Code",
+    "Configuration",
+  ]);
+  await controller.pullReviews.value?.review(pr.number);
+  expect(controller.collapsedFileGroups.value).toEqual([]);
+  await controller.open(other);
+  expect(controller.collapsedFileGroups.value).toEqual(["Code"]);
+  const info = vi.spyOn(console, "info").mockImplementation(() => {});
+  try {
+    controller.collapsedFileGroups.value = ["private-group"];
+    expect(info.mock.calls.map(([line]) => JSON.parse(line).action)).toEqual([
+      "toggleFileGroup",
+      "toggleFileGroup",
+    ]);
+    expect(JSON.stringify(info.mock.calls)).not.toContain("private-group");
+  } finally {
+    info.mockRestore();
+  }
+});
+
 it("restores filters per repository after switching and reopening, and forgets cleared or removed filters", async () => {
   const other = "https://github.com/example/second";
   const path = join(tmpdir(), `hodges-filters-${randomUUID()}.sqlite`);
