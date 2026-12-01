@@ -19,6 +19,6 @@ The credential vault does not protect review text, conversations or cached sourc
 
 For a repository connection problem, start with the [provider-specific access steps](repository-access.md). For a model connection problem, try **Preferences → Account → Test connection** with the sample change.
 
-If you need to report a problem, note the action, time and outcome. You can find these in the browser's developer tools under **Console**, in `logs\activity.log` in the Windows app's user-data folder, or in the [Docker logs](../local-data.md#startup-and-activity-logs). Don't share tokens, sign-in codes or a browser network trace.
+If you need to report a problem, [enable diagnostic logging](preferences.md#record-diagnostics) before reproducing it. Note the action, time and outcome from your chosen desktop log folder or the hosted server console. Don't share tokens, sign-in codes or a browser network trace.
 
 [Guide contents](../../USERGUIDE.md)

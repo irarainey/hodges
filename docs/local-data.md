@@ -2,13 +2,13 @@
 
 This page is for people hosting the browser app, whether [with Docker](../DEVELOPERGUIDE.md#run-with-docker) or [from source](../DEVELOPERGUIDE.md#run-locally). For the Windows app or the effects of signing out, see [Manage your saved work](guide/saved-work.md).
 
-## Startup and activity logs
+## Diagnostic logging
 
-After the server binds its socket it prints `Hodges is listening on port 3000.` (or the configured port). This is the port inside the container; your `-p` mapping determines the port to open on the host. For a detached container, use `docker logs --tail 100 -f <container-name-or-id>`. Without Docker, use the server terminal.
+Hodges writes no application logs by default, including at startup. Enable **Preferences → Developer → Write diagnostic logs** and save in the browser workspace you want to troubleshoot. In Docker, `docker logs --tail 100 -f <container-name-or-id>` streams new entries. Without Docker, use the server terminal. The hosted app does not open a log file. Turning logging off stops output for that workspace, including further events from running jobs; it does not erase earlier console output.
 
 If you serve Hodges behind an HTTPS reverse proxy, set `PUBLIC_ORIGIN` on the server to the exact origin users open, such as `https://hodges.example.com` (no path or trailing slash). Hodges uses it to check request origins and mark cookies Secure, even when the proxy talks to the server over HTTP.
 
-Activity records are one JSON object per line. Match `started` and the final `outcome` using `source` and `operation` within a process. For example, `listReviewModels` followed by `failed` with `reason: "tls"` points to a certificate or trust-store problem rather than an empty catalogue. HTTP failures include the status when available. Reviews, chat and connection tests report stream failure or cancellation even after HTTP headers were sent. No individual tokens or progress chunks are logged.
+Each line has a UTC timestamp, level, source, operation number and outcome. For example, `list review models: failed` with `(tls)` points to a certificate or trust-store problem rather than an empty catalogue. Server and renderer events both reach the server console. HTTP failures include the status when available. Reviews, chat and connection tests report stream failure or cancellation even after HTTP headers were sent. No individual tokens or progress chunks are logged.
 
 These are operational logs, not an audit trail of who did what. They omit accounts, credentials, device codes, cookies, URLs, repository and file identifiers, model IDs, prompts, diffs, answers, and raw exception text. Container log retention is managed by your Docker logging driver.
 

@@ -8,7 +8,7 @@ Open ARCHITECTURE.md, DECISIONS.md, an individual ADR, or any other linked sourc
 
 For a non-trivial change, identify the behaviour a person should see and how to verify it. Use model suggestions to explore alternatives, not as evidence that the implementation is correct. For changes to access, privacy, irreversible operations, architecture or concurrency, a human needs to trace the consequences and own the trade-off; a passing test or model review is not a substitute. Record lasting decisions and their reasons where the next contributor can find and challenge them.
 
-When adding a user or host action, use the [activity logger](packages/core/src/observability/activity-log.ts) with a fixed action name. Never pass through request or response data, identifiers, URLs or exception text. For streams, log the actual terminal outcome, not the initial HTTP status. Test with private-looking fixture values and assert they are absent from captured logs.
+When adding a user or host action, use the [activity logger](packages/core/src/observability/activity-log.ts) with a fixed action name. Do not write application logs outside the user's opt-in diagnostic destination. Never pass through request or response data, identifiers, URLs or exception text. For streams, log the actual terminal outcome, not the initial HTTP status. Test with private-looking fixture values and assert they are absent from captured logs.
 
 ## Formatting and lint
 

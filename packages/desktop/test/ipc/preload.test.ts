@@ -8,6 +8,15 @@ import { IpcApiClient } from "../../../web/src/api/ipc";
 import { channels } from "../../src/ipc/channels";
 import { bridge, mock } from "./bridge-fixture";
 
+it("turns safe host failure replies into caller errors without a rejected Electron handler", async () => {
+  mock.invoke.mockResolvedValue({
+    desktopError: "Cannot save diagnostic settings.",
+  });
+  await expect(
+    bridge.updateDiagnostics(true, "private-folder"),
+  ).rejects.toThrow("Cannot save diagnostic settings.");
+});
+
 it("delivers the repository access explanation without Electron's invoke-error prefix and permits retry", async () => {
   const input = {
     url: "https://github.com/example/project",

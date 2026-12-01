@@ -1,6 +1,8 @@
 import { queueReview } from "@workspace/core/repositories";
-import { expect, it, onTestFinished, vi } from "vitest";
+import { expect, it, onTestFinished } from "vitest";
+import { captureActivity } from "../../../../core/test/fixtures/capture-activity";
 import { fixtureScores } from "../../../../core/test/fixtures/risk-scores";
+import { webActivity } from "../../../src/api/activity";
 import { checkPullPage } from "../../../src/api/review-payload";
 import { queueAssessment } from "../../../src/review/queue/queue-assessments";
 import { pr, setup } from "./fixture";
@@ -71,8 +73,7 @@ it("replaces a queued verdict with live PR progress and checks it against the se
 it("filters across loaded pages, combining field types and allowing alternatives within a field", async () => {
   const { api, queue, changed } = setup();
   onTestFinished(queue.dispose);
-  const info = vi.spyOn(console, "info").mockImplementation(() => {});
-  onTestFinished(() => info.mockRestore());
+  const records = captureActivity(webActivity);
   const author = "private-author";
   const title = "Private-roadmap update";
   const first = { ...pr(970316), author, title, draft: true as const };
@@ -107,7 +108,7 @@ it("filters across loaded pages, combining field types and allowing alternatives
   ]);
   expect(changed).not.toHaveBeenCalled();
   expect(api.listPullRequests).toHaveBeenCalledTimes(2);
-  const logs = JSON.stringify(info.mock.calls);
+  const logs = JSON.stringify(records);
   expect(logs).toContain("filterPullQueue");
   expect(logs).not.toMatch(/private-|97031/i);
 });

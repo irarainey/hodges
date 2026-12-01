@@ -8,7 +8,18 @@ import type {
 } from "@workspace/core/contracts";
 import type { WorkspacePreferences } from "@workspace/core/workspace-preferences";
 import { contextBridge, ipcRenderer } from "electron";
-import { channels } from "./channels";
+import { channels, type InvokeChannel } from "./channels";
+
+async function invoke(channel: InvokeChannel, ...args: [] | [unknown]) {
+  const reply = await ipcRenderer.invoke(channel, ...args);
+  if (
+    reply &&
+    typeof reply === "object" &&
+    typeof reply.desktopError === "string"
+  )
+    throw new Error(reply.desktopError);
+  return reply;
+}
 
 async function repositoryRequest<T>(
   channel:
@@ -22,7 +33,7 @@ async function repositoryRequest<T>(
     | typeof channels.reviewChat,
   input: unknown,
 ): Promise<T> {
-  const reply: RepositoryReply<T> = await ipcRenderer.invoke(channel, input);
+  const reply: RepositoryReply<T> = await invoke(channel, input);
   if ("error" in reply) throw new Error(reply.error);
   return reply.value;
 }
@@ -49,6 +60,11 @@ async function cancellable<T>(
 }
 
 const bridge: DesktopBridge = {
+  getDiagnostics: () => invoke(channels.getDiagnostics),
+  chooseDiagnosticFolder: () => invoke(channels.chooseDiagnosticFolder),
+  updateDiagnostics: (enabled, directory) =>
+    invoke(channels.updateDiagnostics, { enabled, directory }),
+  recordActivity: (record) => ipcRenderer.send(channels.recordActivity, record),
   getPreferences: () =>
     repositoryRequest<WorkspacePreferences | null>(
       channels.getPreferences,
@@ -65,7 +81,7 @@ const bridge: DesktopBridge = {
   removeRepository: (url) =>
     repositoryRequest<void>(channels.removeRepository, url),
   listPullRequests: (url, page, model, length) =>
-    ipcRenderer.invoke(channels.listPullRequests, {
+    invoke(channels.listPullRequests, {
       url,
       page,
       model,
@@ -79,7 +95,7 @@ const bridge: DesktopBridge = {
       length,
     }),
   getOpenPull: (url, number, model, length) =>
-    ipcRenderer.invoke(channels.getOpenPull, {
+    invoke(channels.getOpenPull, {
       url,
       number,
       model,
@@ -87,7 +103,7 @@ const bridge: DesktopBridge = {
     }),
   getFileChange: (url, number, path, register) =>
     cancellable(register, (id) =>
-      ipcRenderer.invoke(channels.getFileChange, {
+      invoke(channels.getFileChange, {
         url,
         number,
         path,
@@ -129,7 +145,7 @@ const bridge: DesktopBridge = {
       };
       if (onProgress) ipcRenderer.on(channels.progress, receive);
       try {
-        return await ipcRenderer.invoke(channels.summarisePull, {
+        return await invoke(channels.summarisePull, {
           url,
           number,
           id,
@@ -151,15 +167,15 @@ const bridge: DesktopBridge = {
         if (onProgress) ipcRenderer.removeListener(channels.progress, receive);
       }
     }),
-  controlWindow: (action) => ipcRenderer.invoke(channels.windowControl, action),
-  status: () => ipcRenderer.invoke(channels.status),
-  signIn: (credentials) => ipcRenderer.invoke(channels.signIn, credentials),
-  startGitHubSignIn: () => ipcRenderer.invoke(channels.startGitHub),
+  controlWindow: (action) => invoke(channels.windowControl, action),
+  status: () => invoke(channels.status),
+  signIn: (credentials) => invoke(channels.signIn, credentials),
+  startGitHubSignIn: () => invoke(channels.startGitHub),
   copyGitHubUserCode: (displayedCode) =>
-    ipcRenderer.invoke(channels.copyGitHubUserCode, displayedCode),
-  checkGitHubSignIn: () => ipcRenderer.invoke(channels.checkGitHub),
-  cancelGitHubSignIn: () => ipcRenderer.invoke(channels.cancelGitHub),
-  signOut: () => ipcRenderer.invoke(channels.signOut),
+    invoke(channels.copyGitHubUserCode, displayedCode),
+  checkGitHubSignIn: () => invoke(channels.checkGitHub),
+  cancelGitHubSignIn: () => invoke(channels.cancelGitHub),
+  signOut: () => invoke(channels.signOut),
   async testConnection(onText, registerCancel) {
     let cancelled = false;
     await cancellable(
@@ -176,7 +192,7 @@ const bridge: DesktopBridge = {
         };
         try {
           ipcRenderer.on(channels.text, receive);
-          await ipcRenderer.invoke(channels.test, id);
+          await invoke(channels.test, id);
         } finally {
           ipcRenderer.removeListener(channels.text, receive);
         }

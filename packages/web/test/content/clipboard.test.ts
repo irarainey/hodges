@@ -1,4 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { captureActivity } from "../../../core/test/fixtures/capture-activity";
+import { webActivity } from "../../src/api/activity";
 import { copyText } from "../../src/content/clipboard";
 
 afterEach(() => {
@@ -8,8 +10,7 @@ afterEach(() => {
 
 it("copies the exact message and logs outcomes without message or error text", async () => {
   const message = "Private draft\n\n```ts\nconst id = 'private-123';\n```";
-  const info = vi.spyOn(console, "info").mockImplementation(() => {});
-  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const records = captureActivity(webActivity);
   const writeText = vi
     .fn<(text: string) => Promise<void>>()
     .mockResolvedValueOnce(undefined)
@@ -20,22 +21,21 @@ it("copies the exact message and logs outcomes without message or error text", a
   await copyText(message);
   expect(writeText).toHaveBeenCalledWith(message);
   await expect(copyText(message)).rejects.toThrow("private-provider-error");
-  expect(info.mock.calls.map(([line]) => JSON.parse(line).outcome)).toEqual([
+  expect(records.map((record) => record.outcome)).toEqual([
     "started",
     "completed",
     "started",
+    "failed",
   ]);
-  expect(JSON.parse(error.mock.calls[0][0])).toMatchObject({
+  expect(records.at(-1)).toMatchObject({
     action: "copyText",
     outcome: "failed",
   });
-  expect(JSON.stringify([info.mock.calls, error.mock.calls])).not.toMatch(
-    /private/i,
-  );
+  expect(JSON.stringify(records)).not.toMatch(/private/i);
 });
 
 it("supplies plain text for the desktop copy gesture and removes its handler afterwards", async () => {
-  const info = vi.spyOn(console, "info").mockImplementation(() => {});
+  const records = captureActivity(webActivity);
   const setData = vi.fn();
   const copy = () =>
     Object.assign(new Event("copy", { cancelable: true }), {
@@ -52,5 +52,5 @@ it("supplies plain text for the desktop copy gesture and removes its handler aft
   expect(setData).toHaveBeenCalledWith("text/plain", "private desktop answer");
   expect(doc.dispatchEvent(copy())).toBe(true);
   expect(setData).toHaveBeenCalledTimes(1);
-  expect(JSON.stringify(info.mock.calls)).not.toContain("private");
+  expect(JSON.stringify(records)).not.toContain("private");
 });

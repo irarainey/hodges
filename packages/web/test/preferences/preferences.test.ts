@@ -56,6 +56,7 @@ it("imports device preferences only once, does not drop them on failure, and pre
   await profile.load();
   expect(profile.ready).toBe(true);
   expect(profile.settings).toEqual({
+    diagnosticLogging: false,
     pullFilters: {},
     autoRefreshPulls: true,
     pullRefreshMinutes: 10,

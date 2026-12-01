@@ -30,16 +30,12 @@ function start() {
   );
   const root = fileURLToPath(new URL("../../../web/dist/", import.meta.url));
   app.use("*", serveStatic({ root }));
-  const server = serve(
-    {
-      fetch: app.fetch,
-      hostname: process.env.HOST ?? "127.0.0.1",
-      port: Number(process.env.PORT ?? 3000),
-    },
-    ({ port }) => console.info(`Hodges is listening on port ${port}.`),
-  );
+  const server = serve({
+    fetch: app.fetch,
+    hostname: process.env.HOST ?? "127.0.0.1",
+    port: Number(process.env.PORT ?? 3000),
+  });
   server.on("error", () => {
-    console.error("Hodges server failed. Check the bind address and port.");
     process.exitCode = 1;
     shutdown();
   });
@@ -49,7 +45,6 @@ function start() {
     clearInterval(sweep);
     server.close(() => {
       sessions.close();
-      console.info("Hodges server stopped.");
     });
   }
   process.once("SIGTERM", shutdown);
@@ -58,10 +53,7 @@ function start() {
 
 try {
   start();
-} catch (error) {
-  serverActivity("application")("failed", undefined, error);
-  console.error(
-    "Hodges could not start. Check the server configuration, private data directory permissions and session key.",
-  );
+} catch {
+  // There is no opted-in browser workspace during startup.
   process.exitCode = 1;
 }

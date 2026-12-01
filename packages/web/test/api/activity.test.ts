@@ -1,11 +1,12 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { loggedWebClient } from "../../src/api/activity";
+import { captureActivity } from "../../../core/test/fixtures/capture-activity";
+import { loggedWebClient, webActivity } from "../../src/api/activity";
 import { HttpApiClient } from "../../src/api/http";
 
 afterEach(() => vi.restoreAllMocks());
 
 it("logs the repository list read used by polling without identifying the repo or its PRs", async () => {
-  const info = vi.spyOn(console, "info").mockImplementation(() => {});
+  const entries = captureActivity(webActivity);
   const api = new HttpApiClient();
   vi.spyOn(api, "listPullRequests").mockResolvedValue({
     items: [
@@ -23,7 +24,6 @@ it("logs the repository list read used by polling without identifying the repo o
     "https://github.com/private-org/private-repo",
     1,
   );
-  const entries = info.mock.calls.map(([line]) => JSON.parse(line));
   expect(entries.map(({ action, outcome }) => [action, outcome])).toEqual([
     ["listPullRequests", "started"],
     ["listPullRequests", "completed"],
@@ -32,8 +32,7 @@ it("logs the repository list read used by polling without identifying the repo o
 });
 
 it("logs a failed web operation without its arguments, response body or exception message", async () => {
-  const info = vi.spyOn(console, "info").mockImplementation(() => {});
-  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const records = captureActivity(webActivity);
   const api = loggedWebClient(
     new HttpApiClient(async () =>
       Response.json({ error: "private-provider-message" }, { status: 502 }),
@@ -47,18 +46,16 @@ it("logs a failed web operation without its arguments, response body or exceptio
       expectedTurns: 0,
     }),
   ).rejects.toThrow("private-provider-message");
-  expect(JSON.parse(info.mock.calls[0][0])).toMatchObject({
+  expect(records[0]).toMatchObject({
     source: "web",
     action: "reviewChat",
     outcome: "started",
   });
-  expect(JSON.parse(error.mock.calls[0][0])).toMatchObject({
+  expect(records[1]).toMatchObject({
     source: "web",
     action: "reviewChat",
     outcome: "failed",
     httpStatus: 502,
   });
-  expect(JSON.stringify([info.mock.calls, error.mock.calls])).not.toContain(
-    "private-",
-  );
+  expect(JSON.stringify(records)).not.toContain("private-");
 });

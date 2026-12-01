@@ -11,6 +11,8 @@ import { SqliteStore } from "@workspace/core/sqlite-store";
 import { workspacePreferences } from "@workspace/core/workspace-preferences";
 import { assert, expect, it, onTestFinished, vi } from "vitest";
 import { nextTick } from "vue";
+import { captureActivity } from "../../../core/test/fixtures/capture-activity";
+import { webActivity } from "../../src/api/activity";
 import { useWorkspaceProfile } from "../../src/preferences/workspace-profile";
 import { useWorkspace } from "../../src/workspace/workspace";
 import { data, deferred, launch, pr, repo, report } from "./fixture";
@@ -39,17 +41,13 @@ it("remembers collapsed file groups per PR until that PR starts another review",
   expect(controller.collapsedFileGroups.value).toEqual([]);
   await controller.open(other);
   expect(controller.collapsedFileGroups.value).toEqual(["Code"]);
-  const info = vi.spyOn(console, "info").mockImplementation(() => {});
-  try {
-    controller.collapsedFileGroups.value = ["private-group"];
-    expect(info.mock.calls.map(([line]) => JSON.parse(line).action)).toEqual([
-      "toggleFileGroup",
-      "toggleFileGroup",
-    ]);
-    expect(JSON.stringify(info.mock.calls)).not.toContain("private-group");
-  } finally {
-    info.mockRestore();
-  }
+  const records = captureActivity(webActivity);
+  controller.collapsedFileGroups.value = ["private-group"];
+  expect(records.map((record) => record.action)).toEqual([
+    "toggleFileGroup",
+    "toggleFileGroup",
+  ]);
+  expect(JSON.stringify(records)).not.toContain("private-group");
 });
 
 it("restores filters per repository after switching and reopening, and forgets cleared or removed filters", async () => {

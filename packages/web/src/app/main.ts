@@ -5,6 +5,7 @@ import { loggedWebClient, webActivity } from "../api/activity";
 import { HttpApiClient } from "../api/http";
 import { apiKey } from "../api/injection";
 import { IpcApiClient } from "../api/ipc";
+import { loadDesktopDiagnostics } from "../preferences/diagnostic-settings";
 import App from "./App.vue";
 import "../styles/index.css";
 
@@ -26,7 +27,6 @@ const api = window.desktopApi
   ? new IpcApiClient(window.desktopApi)
   : loggedWebClient(new HttpApiClient());
 const app = createApp(App);
-const ready = webActivity("application");
 app.config.errorHandler = (error) =>
   webActivity("application")("failed", undefined, error);
 router.onError((error) =>
@@ -37,5 +37,17 @@ router.afterEach((to, _from, failure) => {
     failure ? "cancelled" : "completed",
   );
 });
-app.provide(apiKey, api).use(createPinia()).use(router).mount("#app");
-ready("completed");
+async function start() {
+  if (window.desktopApi) {
+    try {
+      await loadDesktopDiagnostics(window.desktopApi);
+    } catch {
+      // Preferences reports a read failure. Diagnostics must never block use of the app.
+      webActivity.setSink();
+    }
+  }
+  const ready = webActivity("application");
+  app.provide(apiKey, api).use(createPinia()).use(router).mount("#app");
+  ready("completed");
+}
+void start();

@@ -8,6 +8,7 @@ import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 import { Button } from "@/components/ui/button";
 import { version } from "../../../desktop/package.json";
 import { providerNames, useSession } from "../account/session";
+import { enableHostedDiagnostics } from "../api/hosted-diagnostics";
 import ApplicationPreferences from "../preferences/ApplicationPreferences.vue";
 import { usePreferences } from "../preferences/preferences";
 import { useWorkspaceProfile } from "../preferences/workspace-profile";
@@ -42,6 +43,9 @@ const connectionLabel = computed(() => {
 });
 const workspace = useWorkspace();
 const profile = useWorkspaceProfile();
+if (!desktop) watch(() => profile.ready && profile.settings.diagnosticLogging, (enabled, _, cleanup) => {
+  cleanup(enableHostedDiagnostics(enabled));
+}, { immediate: true, flush: "sync" });
 const caption = computed(() => workspace.selectedPull?.title ? `${displayName} — ${workspace.selectedPull.title}` : displayName);
 watchEffect(() => { document.title = caption.value; });
 const route = useRoute();

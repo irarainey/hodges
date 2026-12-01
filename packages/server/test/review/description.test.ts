@@ -1,5 +1,7 @@
 import type { AnalysisEngine, ReviewProgress } from "@workspace/core/contracts";
 import { afterEach, expect, it, vi } from "vitest";
+import { captureActivity } from "../../../core/test/fixtures/capture-activity";
+import { serverActivity } from "../../src/observability/activity";
 import {
   fileReport,
   fixture,
@@ -44,9 +46,7 @@ it.each([null, "", " \r\n\t"])(
 );
 
 it("resumes an interrupted description check without repeating assessments or replacing the head review", async () => {
-  const logs: string[] = [];
-  vi.spyOn(console, "info").mockImplementation((line) => logs.push(line));
-  vi.spyOn(console, "error").mockImplementation((line) => logs.push(line));
+  const logs = captureActivity(serverActivity);
   const check = vi
     .fn<NonNullable<AnalysisEngine["checkDescription"]>>()
     .mockRejectedValueOnce(
@@ -91,9 +91,7 @@ it("resumes an interrupted description check without repeating assessments or re
   expect(f.summariseFile).not.toHaveBeenCalled();
   expect(f.summarisePull).not.toHaveBeenCalled();
   expect(check).toHaveBeenCalledTimes(2);
-  const actions = logs
-    .map((line) => JSON.parse(line))
-    .filter((row) => row.action === "checkDescription");
+  const actions = logs.filter((row) => row.action === "checkDescription");
   expect(actions.map((row) => row.outcome)).toEqual([
     "started",
     "completed",
@@ -102,8 +100,8 @@ it("resumes an interrupted description check without repeating assessments or re
     "started",
     "failed",
   ]);
-  expect(logs.join(" ")).not.toContain(key);
-  expect(logs.join(" ")).not.toContain("private-");
+  expect(JSON.stringify(logs)).not.toContain(key);
+  expect(JSON.stringify(logs)).not.toContain("private-");
 });
 
 it("keeps the completed overview and reports an exhausted description timeout on reopen", async () => {

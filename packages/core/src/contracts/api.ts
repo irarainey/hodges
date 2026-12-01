@@ -3,6 +3,7 @@ import type {
   WorkspacePreferences,
 } from "../config/workspace-preferences";
 import type { FileChange } from "../diff/patch";
+import type { ActivityRecord } from "../observability/diagnostic-record";
 import type { PullPage, PullSummary } from "../pulls/list/item";
 import type { RepositoryInput } from "../repository/address";
 import type { AuthStatus, Credentials, GitHubChallenge } from "./account";
@@ -94,6 +95,12 @@ export type RepositoryReply<T> =
   | { error: string; reconnect?: true; staleFileDiff?: true };
 
 // Electron can proxy callbacks across contextBridge, but not AbortSignal.
+export interface DiagnosticSettings {
+  enabled: boolean;
+  directory: string;
+  unavailable?: boolean;
+}
+
 export interface DesktopBridge
   extends Omit<
     ApiClient,
@@ -103,6 +110,13 @@ export interface DesktopBridge
     | "listPullRequests"
     | "getOpenPull"
   > {
+  getDiagnostics(): Promise<DiagnosticSettings>;
+  chooseDiagnosticFolder(): Promise<string | null>;
+  updateDiagnostics(
+    enabled: boolean,
+    directory: string,
+  ): Promise<DiagnosticSettings>;
+  recordActivity(record: ActivityRecord): void;
   listPullRequests(
     ...args: Parameters<ApiClient["listPullRequests"]>
   ): Promise<RepositoryReply<PullPage>>;

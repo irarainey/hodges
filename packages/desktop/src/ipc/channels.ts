@@ -1,4 +1,8 @@
 export const channels = {
+  getDiagnostics: "desktop:get-diagnostics",
+  chooseDiagnosticFolder: "desktop:choose-diagnostic-folder",
+  updateDiagnostics: "desktop:update-diagnostics",
+  recordActivity: "desktop:record-activity",
   getPreferences: "desktop:get-preferences",
   updatePreferences: "desktop:update-preferences",
   listReviewModels: "desktop:list-review-models",
@@ -30,6 +34,7 @@ type Channel = (typeof channels)[keyof typeof channels];
 export type InvokeChannel = Exclude<
   Channel,
   | typeof channels.cancel
+  | typeof channels.recordActivity
   | typeof channels.text
   | typeof channels.chatText
   | typeof channels.progress

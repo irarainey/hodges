@@ -1,13 +1,23 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import {
   type Activity,
   activityLog,
+  diagnosticConsole,
   type FinishActivity,
   failureOutcome,
+  isRendererRecord,
 } from "@workspace/core/activity-log";
 import type { Context, MiddlewareHandler } from "hono";
+import { getSignedCookie } from "hono/cookie";
 import { streamSSE } from "hono/streaming";
+import type { ServerApp } from "../app/app";
+import { isJsonRequest } from "../http/json";
+import type { Sessions } from "../sessions/sessions";
 
-export const serverActivity = activityLog("server");
+const consent = new AsyncLocalStorage<(() => boolean) | undefined>();
+export const serverActivity = activityLog("server", (record) => {
+  if (consent.getStore()?.()) diagnosticConsole(record);
+});
 export type ActivityEnv = { Variables: { finish: FinishActivity } };
 
 function requestAction({ req }: Context): Activity {
@@ -58,9 +68,58 @@ function requestAction({ req }: Context): Activity {
   }
 }
 
-export const logRequest: MiddlewareHandler<ActivityEnv> = async (c, next) => {
+const rendererPath = "/api/diagnostics/renderer";
+async function workspaceConsent(c: Context, sessions: Sessions) {
+  const key = await getSignedCookie(
+    c,
+    sessions.preferenceSigningKey,
+    "workspace",
+  );
+  return key ? sessions.preferences(key).diagnosticsEnabled : undefined;
+}
+
+export function registerRendererDiagnostics(
+  app: ServerApp,
+  sessions: Sessions,
+) {
+  app.post(rendererPath, async (c) => {
+    const enabled = await workspaceConsent(c, sessions);
+    if (!enabled?.()) return c.body(null, 403);
+    if (!isJsonRequest(c)) return c.body(null, 415);
+    let batch: unknown;
+    try {
+      batch = await c.req.json();
+    } catch {
+      return c.body(null, 400);
+    }
+    if (
+      !Array.isArray(batch) ||
+      batch.length > 64 ||
+      !batch.every(isRendererRecord)
+    )
+      return c.body(null, 400);
+    if (!enabled()) return c.body(null, 403);
+    for (const record of batch) diagnosticConsole(record);
+    return c.body(null, 204);
+  });
+}
+
+export function logRequests(
+  sessions: Sessions,
+): MiddlewareHandler<ActivityEnv> {
+  return async (c, next) => {
+    if (c.req.path === rendererPath) return next();
+    const enabled = await workspaceConsent(c, sessions);
+    await consent.run(enabled?.() ? enabled : undefined, () =>
+      logRequest(c, next),
+    );
+  };
+}
+
+const logRequest: MiddlewareHandler<ActivityEnv> = async (c, next) => {
   const finish = serverActivity(requestAction(c));
-  c.set("finish", finish);
+  // An SSE reader may cancel outside the request's async context.
+  c.set("finish", AsyncLocalStorage.bind(finish));
   await next();
   // The SSE callback owns the outcome, not the initial response headers.
   if (c.res.headers.get("Content-Type")?.startsWith("text/event-stream"))

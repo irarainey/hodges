@@ -1,14 +1,14 @@
-import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
-import { join } from "node:path";
 import {
   type Activity,
-  activityLog,
-  consoleSink,
+  type activityLog,
   failureOutcome,
 } from "@workspace/core/activity-log";
 import { channels, type InvokeChannel } from "../ipc/channels";
 
 const actions = {
+  [channels.getDiagnostics]: "getDiagnostics",
+  [channels.chooseDiagnosticFolder]: "chooseDiagnosticFolder",
+  [channels.updateDiagnostics]: "updateDiagnostics",
   [channels.status]: "status",
   [channels.startGitHub]: "startGitHubSignIn",
   [channels.cancelGitHub]: "cancelGitHubSignIn",
@@ -31,26 +31,6 @@ const actions = {
   [channels.summarisePull]: "summarisePull",
   [channels.reviewChat]: "reviewChat",
 } as const satisfies Record<InvokeChannel, Activity>;
-
-export function desktopLog(directory: string) {
-  const file = join(directory, "activity.log");
-  let unavailable = false;
-  return activityLog("desktop", (line, failure) => {
-    consoleSink(line, failure);
-    if (unavailable) return;
-    try {
-      mkdirSync(directory, { recursive: true, mode: 0o700 });
-      if ((statSync(file, { throwIfNoEntry: false })?.size ?? 0) >= 1024 * 1024)
-        renameSync(file, `${file}.1`);
-      appendFileSync(file, `${line}\n`, { mode: 0o600 });
-    } catch {
-      unavailable = true;
-      console.error(
-        "Cannot write the desktop activity log. Continuing with console logging.",
-      );
-    }
-  });
-}
 
 export async function loggedInvoke<T>(
   log: ReturnType<typeof activityLog>,

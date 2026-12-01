@@ -8,6 +8,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import LinkedAccounts from "../account/LinkedAccounts.vue";
 import { useSession } from "../account/session";
+import { diagnosticDeliveryFailed } from "../api/hosted-diagnostics";
+import { useDiagnosticSettings } from "./diagnostic-settings";
 import { usePreferences } from "./preferences";
 import ReviewModelPicker from "./ReviewModelPicker.vue";
 
@@ -20,6 +22,9 @@ const props = defineProps<{
 const dialog = ref<HTMLDialogElement>();
 const preferences = usePreferences();
 const session = useSession();
+const diagnostics = useDiagnosticSettings();
+const desktop = !!window.desktopApi;
+const { enabled: writeLogs, directory: logDirectory, error: logError, saved: logSettings } = diagnostics;
 const showing = ref(false);
 const tab = ref("general");
 const draftRefresh = ref(preferences.autoRefreshPulls);
@@ -43,11 +48,12 @@ const newHeadChanged = computed(() => draftNewHead.value !== preferences.autoRev
 const limitChanged = computed(() => draftLimit.value !== preferences.concurrentReviews);
 const lengthChanged = computed(() => draftLength.value !== preferences.reviewLength);
 const guidanceChanged = computed(() => draftGuidance.value.trim() !== preferences.reviewGuidance);
-const hasChanges = computed(() => refreshChanged.value || minutesChanged.value || modelChanged.value || autoChanged.value || newHeadChanged.value || limitChanged.value || lengthChanged.value || guidanceChanged.value || draftTheme.value !== props.theme);
+const hasChanges = computed(() => diagnostics.changed.value || refreshChanged.value || minutesChanged.value || modelChanged.value || autoChanged.value || newHeadChanged.value || limitChanged.value || lengthChanged.value || guidanceChanged.value || draftTheme.value !== props.theme);
 watch([() => preferences.githubConnection, () => session.status?.provider, () => session.status?.mode], () => {
   draftModels.value = [...preferences.selectedModels];
 });
 async function open(section: "general" | "model" | "accounts" = "general") {
+  void diagnostics.reset();
   draftRefresh.value = preferences.autoRefreshPulls;
   draftMinutes.value = preferences.pullRefreshMinutes;
   draftAuto.value = preferences.autoSummarise;
@@ -89,6 +95,15 @@ async function save() {
     tab.value = "general";
     return;
   }
+  if (diagnostics.changed.value) {
+    saving.value = true;
+    const saved = await diagnostics.save();
+    saving.value = false;
+    if (!saved) {
+      tab.value = "developer";
+      return;
+    }
+  }
   dialog.value?.close();
 }
 // A normal app quit retains the selected model; Cancel and Escape close the dialog first.
@@ -107,6 +122,7 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
           <TabsTrigger value="general">General</TabsTrigger>
           <TabsTrigger value="model">Models</TabsTrigger>
           <TabsTrigger value="accounts">Account</TabsTrigger>
+          <TabsTrigger value="developer">Developer</TabsTrigger>
         </TabsList>
         <TabsContent value="general" class="preferences-panel">
           <fieldset>
@@ -162,6 +178,22 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
         </TabsContent>
         <TabsContent value="accounts" class="preferences-panel">
           <LinkedAccounts v-if="showing" />
+        </TabsContent>
+        <TabsContent value="developer" class="preferences-panel">
+          <h3 class="eyebrow">Diagnostics</h3>
+          <label class="choice"><input v-model="writeLogs" type="checkbox" :disabled="!logSettings || saving" aria-describedby="logging-help">Write diagnostic logs</label>
+          <p id="logging-help" class="muted">Save to start or stop recording. Logs include actions, timing and outcomes, not repository content or credentials.</p>
+          <template v-if="desktop">
+            <p class="muted">Each session writes to a new subfolder.</p>
+            <label for="diagnostic-folder">Log folder</label>
+            <div class="flex items-center gap-2">
+              <input id="diagnostic-folder" class="select-control min-w-0" :value="logDirectory" placeholder="Choose a local folder" readonly :disabled="!writeLogs">
+              <Button type="button" size="sm" variant="outline" :disabled="!writeLogs || saving" @click="diagnostics.browse">Browse…</Button>
+            </div>
+          </template>
+          <p v-else class="muted">Your workspace writes diagnostics to the server console. The host operator can stream them with Docker logs. No log files are created by Hodges.</p>
+          <p v-if="logError" class="notice" role="alert">{{ logError }}</p>
+          <p v-if="!desktop && diagnosticDeliveryFailed" class="notice" role="alert">Some browser diagnostics did not reach the server. Check the connection and reload to retry.</p>
         </TabsContent>
       </Tabs>
       <footer class="preferences-footer">

@@ -13,6 +13,7 @@ import { SqliteStore } from "@workspace/core/sqlite-store";
 import {
   app,
   BrowserWindow,
+  dialog,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
   ipcMain,
@@ -26,7 +27,7 @@ import { Vault } from "../account/vault";
 import { channels } from "../ipc/channels";
 import { trustedHandlers } from "../ipc/main-handlers";
 import { type DesktopRequests, isRequestId } from "../ipc/requests";
-import { desktopLog } from "../observability/activity";
+import { desktopDiagnostics } from "../observability/diagnostics";
 import { registerRepositoryHandlers } from "../repository/handlers";
 import { loadWindowState, saveWindowState } from "../window/state";
 import { windowsAppId } from "../window/windows-app-id";
@@ -42,7 +43,7 @@ protocol.registerSchemesAsPrivileged([
 ]);
 const page = `app://${appName}/index.html`;
 let window: BrowserWindow | null = null;
-let log = activityLog("desktop");
+const log = activityLog("desktop");
 const requests: DesktopRequests = { activeReviews: new Map() };
 
 function abortModelRequests() {
@@ -64,17 +65,41 @@ function trusted(event: IpcMainEvent | IpcMainInvokeEvent) {
   );
 }
 
-function installApi() {
+function installApi(
+  database: SqliteStore,
+  diagnostics: ReturnType<typeof desktopDiagnostics>,
+) {
   const vault = new Vault(join(app.getPath("userData"), "credentials.bin"));
-  const database = new SqliteStore(
-    join(app.getPath("userData"), "hodges.sqlite"),
-  );
-  app.once("will-quit", () => database.close());
   const service = new CopilotService({
     activity: log,
     stateDirectory: join(app.getPath("userData"), "runtime"),
   });
   const { handle, handleRepository } = trustedHandlers(log, trusted);
+  handle(channels.getDiagnostics, "Cannot read diagnostic settings", async () =>
+    diagnostics.settings(),
+  );
+  handle(
+    channels.updateDiagnostics,
+    "Cannot save diagnostic settings. Choose a writable folder and try again.",
+    async (_, input) => diagnostics.update(input),
+  );
+  handle(
+    channels.chooseDiagnosticFolder,
+    "Cannot choose a log folder",
+    async () =>
+      diagnostics.choose(async () => {
+        if (!window) throw new Error("Window unavailable");
+        const result = await dialog.showOpenDialog(window, {
+          title: "Choose diagnostic log folder",
+          defaultPath: diagnostics.settings().directory,
+          properties: ["openDirectory", "createDirectory"],
+        });
+        return result.canceled ? null : (result.filePaths[0] ?? null);
+      }),
+  );
+  ipcMain.on(channels.recordActivity, (event, record: unknown) => {
+    if (trusted(event)) diagnostics.renderer(record);
+  });
   const resetRepositoryAccess = registerRepositoryHandlers(
     handleRepository,
     vault,
@@ -152,13 +177,17 @@ function installApi() {
 async function openWindow() {
   const placementPath = join(app.getPath("userData"), "window-state.json");
   const primary = screen.getPrimaryDisplay();
-  const placement = loadWindowState(placementPath, [
-    primary.workArea,
-    ...screen
-      .getAllDisplays()
-      .filter((display) => display.id !== primary.id)
-      .map((display) => display.workArea),
-  ]);
+  const placement = loadWindowState(
+    placementPath,
+    [
+      primary.workArea,
+      ...screen
+        .getAllDisplays()
+        .filter((display) => display.id !== primary.id)
+        .map((display) => display.workArea),
+    ],
+    () => log("restoreWindow")("failed"),
+  );
   const view = new BrowserWindow({
     x: placement.x,
     y: placement.y,
@@ -189,11 +218,15 @@ async function openWindow() {
     view.show();
   });
   view.on("close", () =>
-    saveWindowState(placementPath, {
-      ...view.getNormalBounds(),
-      maximized: view.isMaximized(),
-      fullScreen: view.isFullScreen(),
-    }),
+    saveWindowState(
+      placementPath,
+      {
+        ...view.getNormalBounds(),
+        maximized: view.isMaximized(),
+        fullScreen: view.isFullScreen(),
+      },
+      () => log("saveWindow")("failed"),
+    ),
   );
   if (process.platform !== "darwin") view.removeMenu();
   view.webContents.setWindowOpenHandler(({ url }) => {
@@ -237,7 +270,18 @@ if (!app.requestSingleInstanceLock()) {
   app
     .whenReady()
     .then(async () => {
-      log = desktopLog(join(app.getPath("userData"), "logs"));
+      const database = new SqliteStore(
+        join(app.getPath("userData"), "hodges.sqlite"),
+      );
+      const diagnostics = desktopDiagnostics(
+        database.scope("desktop-diagnostics"),
+        join(app.getPath("home"), "Hodges", "log"),
+        log,
+      );
+      app.once("will-quit", () => {
+        diagnostics.close();
+        database.close();
+      });
       finishStartup = log("application");
       session.defaultSession.setPermissionCheckHandler(() => false);
       session.defaultSession.setPermissionRequestHandler(
@@ -250,7 +294,7 @@ if (!app.requestSingleInstanceLock()) {
         "app",
         await webAssets(join(app.getAppPath(), "web"), appName),
       );
-      installApi();
+      installApi(database, diagnostics);
       await openWindow();
       finishStartup("completed");
       app.on("activate", () => {
@@ -259,7 +303,10 @@ if (!app.requestSingleInstanceLock()) {
     })
     .catch(() => {
       (finishStartup ?? log("application"))("failed");
-      console.error("Unable to start the desktop application");
+      dialog.showErrorBox(
+        displayName,
+        "Unable to start Hodges. Check that its local data folder is accessible.",
+      );
       app.exit(1);
     });
   app.on("window-all-closed", () => {

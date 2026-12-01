@@ -34,6 +34,7 @@ export type PullFilterTag =
   | { field: "approval"; value: "Approved" | "Unapproved" }
   | { field: "state"; value: "Draft" | "Not draft" };
 export interface WorkspacePreferences {
+  diagnosticLogging: boolean;
   repositories: string[];
   pullFilters: Record<string, PullFilterTag[]>;
   selectedRepository: string | null;
@@ -59,6 +60,7 @@ export type PreferenceUpdate =
 
 export function defaultPreferences(): WorkspacePreferences {
   return {
+    diagnosticLogging: false,
     repositories: [],
     pullFilters: {},
     selectedRepository: null,
@@ -94,6 +96,7 @@ function apply(
 ) {
   if (
     !record(input, [
+      "diagnosticLogging",
       "models",
       "reviewLength",
       "reviewGuidance",
@@ -113,6 +116,7 @@ function apply(
     importing &&
     !Object.keys(current).every(
       (key) =>
+        key === "diagnosticLogging" ||
         key === "autoReviewNewHead" ||
         key === "autoRefreshPulls" ||
         key === "pullRefreshMinutes" ||
@@ -253,6 +257,7 @@ function apply(
     next.pullRefreshMinutes = minutes;
   }
   for (const key of [
+    "diagnosticLogging",
     "autoRefreshPulls",
     "autoSummarise",
     "autoReviewNewHead",
@@ -273,16 +278,28 @@ export function workspacePreferences(
   scope: CacheScope,
   expiresAt = Number.MAX_SAFE_INTEGER,
 ) {
-  const write = (value: WorkspacePreferences) =>
-    scope.set("workspace", "preferences", "v1", value, expiresAt);
+  // Request and stream logging can check consent without loading repository URLs,
+  // review guidance or filters. This flag and the rest of the profile commit together.
+  const diagnosticsEnabled = () =>
+    scope.has("workspace", "diagnostics", "enabled");
+  function write({ diagnosticLogging, ...value }: WorkspacePreferences) {
+    scope.transaction(() => {
+      scope.set("workspace", "preferences", "v1", value, expiresAt);
+      if (diagnosticLogging)
+        scope.set("workspace", "diagnostics", "enabled", true, expiresAt);
+      else scope.delete("workspace", "diagnostics", "enabled");
+    });
+  }
   const read = (renew = false) => {
     const raw = scope.get<unknown>("workspace", "preferences", "v1");
     const saved = raw === undefined ? null : validateWorkspacePreferences(raw);
+    if (saved) saved.diagnosticLogging = diagnosticsEnabled();
     if (saved && renew) write(saved);
     return saved;
   };
   return {
     read,
+    diagnosticsEnabled,
     update(input: unknown) {
       return scope.transaction(() => {
         const current = read();

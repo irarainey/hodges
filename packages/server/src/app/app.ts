@@ -4,7 +4,11 @@ import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import { registerAccountRoutes } from "../account/routes";
 import { registerModelRoutes } from "../models/routes";
-import { type ActivityEnv, logRequest } from "../observability/activity";
+import {
+  type ActivityEnv,
+  logRequests,
+  registerRendererDiagnostics,
+} from "../observability/activity";
 import { registerPreferenceRoutes } from "../preferences/routes";
 import { registerRepositoryRoutes } from "../repository/routes";
 import { registerChatRoute } from "../review/chat";
@@ -38,7 +42,7 @@ export function createApp(
       ? error.getResponse()
       : c.text("Internal Server Error", 500),
   );
-  app.use("/api/*", logRequest);
+  app.use("/api/*", logRequests(sessions));
   app.use("/api/*", async (c, next) => {
     c.header("Cache-Control", "no-store");
     if (c.req.method !== "GET") {
@@ -55,6 +59,8 @@ export function createApp(
   app.use("/api/repositories", bodyLimit({ maxSize: 16000 }));
   app.use("/api/repositories/chat", bodyLimit({ maxSize: 32 * 1024 }));
   app.use("/api/preferences", bodyLimit({ maxSize: 1024 * 1024 }));
+  app.use("/api/diagnostics/renderer", bodyLimit({ maxSize: 16 * 1024 }));
+  registerRendererDiagnostics(app, sessions);
   const cookies = createSessionCookies(sessions, options);
   const { currentSession } = cookies;
   const reviewGuidance = registerPreferenceRoutes(

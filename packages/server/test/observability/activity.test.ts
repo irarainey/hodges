@@ -1,13 +1,13 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { captureActivity } from "../../../core/test/fixtures/capture-activity";
 import { createApp } from "../../src/app/app";
+import { serverActivity } from "../../src/observability/activity";
 import { login } from "../fixtures/repository";
 
 afterEach(() => vi.restoreAllMocks());
 
 it("correlates terminal stream failures without logging requests, chunks or exceptions", async () => {
-  const output: string[] = [];
-  vi.spyOn(console, "info").mockImplementation((line) => output.push(line));
-  vi.spyOn(console, "error").mockImplementation((line) => output.push(line));
+  const records = captureActivity(serverActivity);
   const api = createApp(
     {
       testConnection: async (_, emit) => {
@@ -34,7 +34,6 @@ it("correlates terminal stream failures without logging requests, chunks or exce
   await api.request("/api/repositories/summary?commit=private-sha", {
     method: "POST",
   });
-  const records = output.map((line) => JSON.parse(line));
   const stream = records.filter((r) => r.action === "testConnection");
   expect(stream).toMatchObject([
     { source: "server", outcome: "started" },
@@ -55,13 +54,12 @@ it("correlates terminal stream failures without logging requests, chunks or exce
       httpStatus: 401,
     }),
   );
-  expect(output.join(" ")).not.toMatch(/private-|device-test-token/);
-  expect(output.join(" ")).not.toContain(cookie.split("=")[1]);
+  expect(JSON.stringify(records)).not.toMatch(/private-|device-test-token/);
+  expect(JSON.stringify(records)).not.toContain(cookie.split("=")[1]);
 });
 
 it("records a cancelled SSE job only once, without waiting for a successful response", async () => {
-  const output: string[] = [];
-  vi.spyOn(console, "info").mockImplementation((line) => output.push(line));
+  const records = captureActivity(serverActivity);
   const api = createApp(
     {
       testConnection: async (_, emit, signal) => {
@@ -85,9 +83,6 @@ it("records a cancelled SSE job only once, without waiting for a successful resp
   await reader.read();
   await reader.cancel();
   expect(
-    output
-      .map((line) => JSON.parse(line))
-      .filter((r) => r.action === "testConnection")
-      .map((r) => r.outcome),
+    records.filter((r) => r.action === "testConnection").map((r) => r.outcome),
   ).toEqual(["started", "cancelled"]);
 });

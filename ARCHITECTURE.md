@@ -13,6 +13,10 @@ The [shared API contract](packages/core/src/contracts/api.ts) serves both hosts.
 
 Inside core, follow a review from [provider reads and snapshot assembly](packages/core/src/pulls/snapshots/pull.ts), through [patch construction](packages/core/src/diff/snapshot-change.ts), to [assessment and synthesis](packages/core/src/review/overview/assessment.ts). The cache keeps [reusable revision evidence](packages/core/src/cache/revision-entries.ts) separate from [display history](packages/core/src/cache/history.ts): a report can be useful to read without being safe to reuse. Both hosts still import the same `@workspace/core` entry points; the [core maintenance guide](.github/instructions/core-maintainability.instructions.md) covers where new implementation code belongs.
 
+## Diagnostic logging
+
+Diagnostic output is opt-in. Desktop main owns the persisted setting and the files; a trusted renderer can select a destination only through the native folder picker. In a hosted deployment, one visitor must not switch logging on for others or select paths on the server. The signed workspace preference gates both HTTP/model activity and a bounded batch of allowlisted renderer events sent to the server console. Rechecking consent before output lets disabling logging take effect for running work. Both hosts format only fixed event fields, never request bodies, URLs or exception text.
+
 ## Follow one connection test
 
 1. The page calls the injected client with a text callback and cancellation signal. It does not select the host or parse a wire message.

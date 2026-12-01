@@ -1,6 +1,6 @@
 # Make reviews work for you
 
-A quick check on familiar code calls for a different explanation from a first visit to an unfamiliar service. Press `Ctrl` + `P` to open **Preferences**. **General** controls how you read and when reviews run. **Models** chooses who explains the change; **Account** manages the connection that pays for those requests. Use **Save** for changes to General or Models, or **Cancel** to leave them as they were.
+A quick check on familiar code calls for a different explanation from a first visit to an unfamiliar service. Press `Ctrl` + `P` to open **Preferences**. **General** controls how you read and when reviews run. **Models** chooses who explains the change; **Account** manages the connection that pays for those requests. **Developer** controls diagnostic logging. Use **Save** to apply changes or **Cancel** to discard them.
 
 ## Refresh the list of open PRs
 
@@ -56,5 +56,13 @@ The **Models** tab has the same [primary model and Rubberduck choices](models.md
 Open **Account** to see which connection is in use. **Test connection** asks the default model to explain a sample diff: useful if you aren't sure the provider can reply. It doesn't send your PR or test access to the repository. It may incur a charge; **Cancel test** stops waiting for the result.
 
 Use **Reconnect GitHub** to renew an existing GitHub connection. Use **Sign out** to end the session or switch providers. Both clear saved reviews and chats; [manage your saved work](saved-work.md#reconnect-remove-a-repository-or-sign-out) explains what happens to repository access in each case.
+
+## Record diagnostics
+
+Logging is off by default. To troubleshoot, open **Preferences → Developer**, check **Write diagnostic logs**, choose **Save**, then reproduce the problem. Uncheck it and save to stop immediately.
+
+On desktop, **Browse…** lets you choose the parent folder. The Windows default is `%USERPROFILE%\Hodges\log`. Each launch with logging enabled, or change of destination, creates a timestamped subfolder containing `main.log` and `renderer.log`. Turning logging off doesn't delete existing files.
+
+In the web app, diagnostics for your browser workspace go to the server console, not to files on your device. The host operator can [stream them with Docker](../local-data.md#diagnostic-logging). Both versions omit credentials, paths, prompts, diffs, answers and raw error messages.
 
 [Ask about specific lines](questions.md) · [Guide contents](../../USERGUIDE.md)

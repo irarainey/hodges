@@ -57,22 +57,29 @@ export function restoreBounds(
   };
 }
 
-export function loadWindowState(path: string, workAreas: Rectangle[]) {
+export function loadWindowState(
+  path: string,
+  workAreas: Rectangle[],
+  onFailure?: () => void,
+) {
   let saved: unknown;
   try {
     saved = JSON.parse(readFileSync(path, "utf8"));
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT")
-      console.warn("Couldn't read saved window placement; using the default.");
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") onFailure?.();
   }
   return restoreBounds(saved, workAreas);
 }
 
-export function saveWindowState(path: string, state: WindowState) {
+export function saveWindowState(
+  path: string,
+  state: WindowState,
+  onFailure?: () => void,
+) {
   try {
     writeFileSync(`${path}.tmp`, JSON.stringify(state), { mode: 0o600 });
     renameSync(`${path}.tmp`, path);
   } catch {
-    console.warn("Couldn't save the window placement.");
+    onFailure?.();
   }
 }

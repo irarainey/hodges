@@ -25,10 +25,15 @@ export function trustedHandlers(
           fn(event, arg),
         );
       } catch (error) {
-        if (!allowed) throw new Error("Access denied");
-        if (error instanceof GitHubLoginError) throw new Error(error.message);
-        // Never send filesystem paths, SDK errors, or provider responses over IPC.
-        throw new Error(errorMessage);
+        // Electron prints rejected invoke handlers to stderr. Return only the
+        // public failure; preload restores the rejection for the caller.
+        return {
+          desktopError: !allowed
+            ? "Access denied"
+            : error instanceof GitHubLoginError
+              ? error.message
+              : errorMessage,
+        };
       }
     });
   }

@@ -1,48 +1,20 @@
-import type { ApiClient } from "../contracts/api";
+import type { Activity, ActivityRecord, Outcome } from "./diagnostic-record";
 
-export type Activity =
-  | keyof ApiClient
-  | "reviewFile"
-  | "reviewCommit"
-  | "application"
-  | "openSetup"
-  | "openWorkspace"
-  | "filterPullQueue"
-  | "toggleFileGroup"
-  | "openDocumentation"
-  | "openProviderPage"
-  | "windowControl"
-  | "copyDeviceCode"
-  | "copyText"
-  | "cancelRequest"
-  | "unknownRequest"
-  | "startModelRuntime"
-  | "assessFile"
-  | "validateFinding"
-  | "assessPull"
-  | "assessCommit"
-  | "checkDescription"
-  | "answerQuestion"
-  | "combineModelReviews";
-export type Outcome =
-  | "completed"
-  | "pending"
-  | "failed"
-  | "denied"
-  | "cancelled"
-  | "timedOut";
+export {
+  type Activity,
+  type ActivityRecord,
+  diagnosticConsole,
+  diagnosticLine,
+  isRendererRecord,
+  type Outcome,
+} from "./diagnostic-record";
 export type FinishActivity = (
   outcome: Outcome,
   httpStatus?: number,
   cause?: unknown,
 ) => void;
-type Source = "web" | "desktop" | "server";
-export type LogSink = (line: string, failure: boolean) => void;
-
-export const consoleSink: LogSink = (line, failure) => {
-  if (failure) console.error(line);
-  else console.info(line);
-};
+export type LogSink = (record: ActivityRecord) => void;
+const ignore: FinishActivity = () => {};
 
 // Only return fixed categories. SDK exceptions can contain an entire upstream
 // response, credentials, paths or prompts, including in their nested cause.
@@ -67,44 +39,44 @@ export function failureOutcome(error: unknown, signal?: AbortSignal): Outcome {
   return "failed";
 }
 
-export function activityLog(source: Source, write: LogSink = consoleSink) {
+export function activityLog(source: ActivityRecord["source"], sink?: LogSink) {
   let sequence = 0;
+  let generation = 0;
   function begin(action: Activity): FinishActivity {
+    const write = sink;
+    if (!write) return ignore;
+    const session = generation;
     const operation = ++sequence;
     const started = performance.now();
     const fixed = { source, action, operation };
-    write(
-      JSON.stringify({
-        time: new Date().toISOString(),
-        ...fixed,
-        outcome: "started",
-      }),
-      false,
-    );
+    write({ ...fixed, outcome: "started" });
     let finished = false;
     return (outcome, httpStatus, cause) => {
-      if (finished) return;
+      if (finished || session !== generation) return;
       finished = true;
-      write(
-        JSON.stringify({
-          time: new Date().toISOString(),
-          ...fixed,
-          outcome,
-          durationMs: Math.round(performance.now() - started),
-          httpStatus:
-            typeof httpStatus === "number" &&
-            Number.isInteger(httpStatus) &&
-            httpStatus >= 100 &&
-            httpStatus <= 599
-              ? httpStatus
-              : undefined,
-          reason: outcome === "failed" ? diagnostic(cause) : undefined,
-        }),
-        outcome === "failed" || outcome === "timedOut",
-      );
+      write({
+        ...fixed,
+        outcome,
+        durationMs: Math.round(performance.now() - started),
+        httpStatus:
+          typeof httpStatus === "number" &&
+          Number.isInteger(httpStatus) &&
+          httpStatus >= 100 &&
+          httpStatus <= 599
+            ? httpStatus
+            : undefined,
+        reason: outcome === "failed" ? diagnostic(cause) : undefined,
+      });
     };
   }
-  return begin;
+  return Object.assign(begin, {
+    setSink(write?: LogSink) {
+      const previous = sink;
+      if (write !== previous) generation++;
+      sink = write;
+      return previous;
+    },
+  });
 }
 
 export async function trackWork<T>(

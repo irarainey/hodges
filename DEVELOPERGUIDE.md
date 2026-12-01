@@ -47,7 +47,7 @@ docker build -t hodges:local .
 docker run -d --rm --name hodges -p 127.0.0.1:3000:3000 -v hodges-data:/var/lib/hodges hodges:local
 ```
 
-Open [http://localhost:3000](http://localhost:3000). `docker logs -f hodges` shows startup and activity; look for `Hodges is listening on port 3000.` The port mapping limits access to your machine. Run `docker stop hodges` to stop and remove the container. Both routes reuse the `hodges-data` volume, so recreating the container doesn't discard settings or end an unexpired session. [Local data and logs](docs/local-data.md) explains what the volume contains and how to configure model endpoints.
+Open [http://localhost:3000](http://localhost:3000). The port mapping limits access to your machine. For diagnostics, enable **Preferences → Developer → Write diagnostic logs** in the browser and run `docker logs -f hodges`. Run `docker stop hodges` to stop and remove the container. Both routes reuse the `hodges-data` volume, so recreating the container doesn't discard settings or end an unexpired session. [Local data and logs](docs/local-data.md) explains what the volume contains and how to configure model endpoints.
 
 ## Package a release
 
@@ -74,7 +74,5 @@ Start with the [PR prompt](packages/core/src/copilot/prompts/pull-request.md) or
 The [core adapter](packages/core/src/copilot/service.ts) uses `@github/copilot-sdk`, pinned in the [core manifest](packages/core/package.json). Upstream deprecated it in favour of `@microsoft/copilot-sdk`; don't silently substitute the successor. Keep the matching optional platform package installed: it contains the CLI runtime. No separate CLI login or download is needed.
 
 Bun hosts the SDK on the web server and in Docker; Electron uses its built-in Node main process. `bun run sdk:smoke` exercises the real SDK, platform CLI, tool calls and streamed text in an isolated temporary directory with a loopback provider and dummy key. It doesn't use your account or contact a live model provider.
-
-Set `HODGES_REVIEW_METRICS=1` on the host to log source reads, cache hits, file and final assessments, time to the first file report and total review time. SDK metrics distinguish startup and shutdown, session creation, prompt sends, format retries, agent turns and model dispatches. They do not count provider HTTP requests. Times for overlapping SDK calls are summed. Metrics omit repository names, paths, prompts, credentials and responses.
 
 Run `bun run bench:batch` to compare individual file calls with small batches using the real SDK and a loopback provider. It checks which response belongs to which file, malformed responses and call counts, not live-model quality. Production reviews files individually.

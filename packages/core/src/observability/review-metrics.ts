@@ -29,9 +29,7 @@ export function measureReview<T>(
       return result;
     } finally {
       counts.totalMs = Math.round(performance.now() - start);
-      if (report) report(counts);
-      else if (process.env.HODGES_REVIEW_METRICS === "1")
-        console.info("review metrics", JSON.stringify(counts));
+      report?.(counts);
     }
   });
 }
