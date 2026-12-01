@@ -54,6 +54,7 @@ export async function assessListedFiles(
       true,
     );
     if (change.kind === "unavailable") {
+      recordReviewMetric("filesUnavailable");
       changes[index] = { ...entry.file, unavailable: change.reason };
       await progress({
         kind: "file-unavailable",
@@ -84,9 +85,11 @@ export async function assessListedFiles(
         ...entry.file,
         unavailable: "No matching saved file review.",
       };
+      recordReviewMetric("filesUnavailable");
       return;
     }
     const reused = !!file;
+    if (reused) recordReviewMetric("fileCacheHits");
     if (!file) {
       const report = await assessFile(
         change,
@@ -103,6 +106,7 @@ export async function assessListedFiles(
       });
       signal.throwIfAborted();
       if (report instanceof ReviewError) {
+        recordReviewMetric("filesFailed");
         reviewFailure ??= report;
         changes[index] = {
           ...entry.file,
@@ -119,7 +123,6 @@ export async function assessListedFiles(
       file = { path: change.path, fingerprint: change.fingerprint, report };
       snapshot?.saveFile(file);
     } else if (!resume) {
-      recordReviewMetric("fileCacheHits");
       reusedFiles++;
       if (!sha && chats && !file.report.chatId) {
         file = {
@@ -159,6 +162,7 @@ export async function assessListedFiles(
       partial: change.partial,
       review: file.report,
     };
+    recordReviewMetric("filesReviewed");
     if (change.fileContext !== undefined)
       postChangeFiles.set(change.path, change.fileContext);
   }
@@ -170,7 +174,8 @@ export async function assessListedFiles(
         await processEntry(index);
       } catch (error) {
         stopped = true;
-        if (!signal.aborted)
+        if (!signal.aborted) {
+          if (!changes[index]) recordReviewMetric("filesFailed");
           await progress({
             kind: "file-error",
             path: entries[index].file.path,
@@ -179,6 +184,7 @@ export async function assessListedFiles(
                 ? error.message
                 : "Could not review this file.",
           });
+        }
         throw error;
       }
     }

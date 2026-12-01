@@ -6,7 +6,11 @@ import type {
 } from "../../contracts/reports";
 import type { ReviewProgress } from "../../contracts/review-options";
 import { reviewPatchChars } from "../../diff/preview";
-import { recordReviewMetric } from "../../observability/review-metrics";
+import { trackWork } from "../../observability/activity-log";
+import {
+  recordReviewFileList,
+  recordReviewMetric,
+} from "../../observability/review-metrics";
 import { queueStamp } from "../../pulls/list/item";
 import { descriptionKey, verifyDescriptionSource } from "../../pulls/revision";
 import { readCommitSnapshot } from "../../pulls/snapshots/commit";
@@ -58,16 +62,18 @@ export async function assessPull(
   // An explicit review can start its private CLI while the host rechecks a
   // recent ticket. Never queue a warmup or open a model session for it.
   const [read] = await Promise.all([
-    sha
-      ? readCommitSnapshot(grant, credentials, number, sha, signal)
-      : readPullSnapshot(
-          grant,
-          credentials,
-          number,
-          signal,
-          reviewPatchChars,
-          prepared,
-        ),
+    trackWork(execution.activity, "readReviewSnapshot", signal, async () =>
+      sha
+        ? readCommitSnapshot(grant, credentials, number, sha, signal)
+        : readPullSnapshot(
+            grant,
+            credentials,
+            number,
+            signal,
+            reviewPatchChars,
+            prepared,
+          ),
+    ),
     models.length <= 1 &&
     !resume &&
     engine.prepareRuntime &&
@@ -88,6 +94,11 @@ export async function assessPull(
   signal.throwIfAborted();
   const { details, ctx, entries: listed } = read;
   const entries = listed.filter(({ file }) => !excludedFileCategory(file.path));
+  recordReviewFileList(
+    listed.length,
+    listed.length - entries.length,
+    details.files.truncated,
+  );
   // Commit patches are parent-relative and must never seed PR or file ratings.
   const snapshot = sha
     ? undefined

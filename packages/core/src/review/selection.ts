@@ -3,7 +3,11 @@ import type {
   PullAssessments,
 } from "../contracts/analysis-engine";
 import { snapshotChange } from "../diff/snapshot-change";
-import { firstFileReady, measureReview } from "../observability/review-metrics";
+import {
+  firstFileReady,
+  measureReview,
+  recordReviewMetric,
+} from "../observability/review-metrics";
 import { selectedFile } from "../pulls/changed-files";
 import { RepositoryError, StaleFileDiffError } from "../repository/errors";
 import { isGitObjectId } from "../repository/object-id";
@@ -41,6 +45,8 @@ export function summariseSelection(
     const slots = execution.slots ?? new SessionReviewSlots();
     if (execution.concurrency !== undefined)
       slots.setLimit(execution.concurrency);
+    recordReviewMetric("concurrencyLimit", slots.capacity);
+    recordReviewMetric("modelCount", models.length || 1);
     const job = {
       ...request,
       execution,

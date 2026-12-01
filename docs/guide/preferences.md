@@ -67,6 +67,8 @@ Each destination holds up to 32 MiB of diagnostic output and up to 128 sessions.
 
 If a review fails on desktop, compare the two files: `main.log` records what the host finished; `renderer.log` records whether the UI accepted the result. A renderer process exit is recorded by the host even when the renderer can no longer write.
 
+The `main.log` header identifies the Hodges build, platform, CPU architecture and runtime versions, not the user or computer. To follow a slow review, start with `queue manual PR review` or `queue automatic PR review` in `renderer.log`: its duration is the wait for a review slot, not the model time. In `main.log`, `read review snapshot` times the host's read of the PR or commit. The final `review execution` line counts listed, excluded, reviewed, unavailable and failed files; cache hits are included in reviewed files. A cancelled review may stop before every listed file has an outcome.
+
 In the web app, diagnostics for your browser workspace go to the server console, not to files on your device. The host operator can [stream them with Docker](../local-data.md#diagnostic-logging). Both versions omit credentials, paths, prompts, diffs, answers and raw error messages.
 
 [Ask about specific lines](questions.md) · [Guide contents](../../USERGUIDE.md)

@@ -56,7 +56,7 @@ export function createCommitReviews(
     const { signal } = job;
     current.value = { phase: "queued" };
     try {
-      const result = await queueSummary(signal, () => {
+      const result = await queueSummary("queueCommit", signal, () => {
         current.value = { phase: "running" };
         return api.summarisePull(
           repository,

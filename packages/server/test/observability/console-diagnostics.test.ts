@@ -1,8 +1,10 @@
+import { ReviewFormatError } from "@workspace/core/pull-report";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { createApp } from "../../src/app/app";
 import { Sessions } from "../../src/sessions/sessions";
 import { login } from "../fixtures/repository";
 import {
+  fileReport,
   repo,
   fixture as reviewFixture,
   signal,
@@ -21,16 +23,43 @@ function fixture() {
 
 it("reports review timing and work counts to the opted-in workspace without provider data", async () => {
   const { out } = fixture();
-  const { client } = reviewFixture(2, 20);
+  let broken = true;
+  const { client } = reviewFixture(2, 20, async (_, file) => {
+    if (broken && file.path === "f1.ts")
+      throw new ReviewFormatError("private-correction");
+    return fileReport;
+  });
   await client.getPreferences();
   await client.updatePreferences({ changes: { diagnosticLogging: true } });
-  await client.summarisePull(repo, 1, signal());
+  const review = () =>
+    client.summarisePull(
+      repo,
+      1,
+      signal(),
+      undefined,
+      "private-model",
+      undefined,
+      { concurrency: 2 },
+    );
+  await review();
   const lines = out.mock.calls.flat().join("\n");
   expect(lines).toMatch(
     /review execution: completed[^\n]*totalMs=\d+[^\n]*firstFileMs=\d+/,
   );
   expect(lines).toMatch(/fileAssessments=2\b/);
+  expect(lines).toContain("read review snapshot: completed");
+  expect(lines).toMatch(/modelCount=1 concurrencyLimit=2\b/);
+  expect(lines).toMatch(
+    /filesListed=2 filesExcluded=0 filesReviewed=1 filesUnavailable=0 filesFailed=1\b/,
+  );
   expect(lines).not.toContain(repo);
+  broken = false;
+  out.mockClear();
+  await review();
+  const retry = out.mock.calls.flat().join("\n");
+  expect(retry).toMatch(/filesReviewed=2 filesUnavailable=0 filesFailed=0\b/);
+  expect(retry).toContain("fileCacheHits=1");
+  expect(lines + retry).not.toMatch(/private-|f[01]\.ts/);
 });
 
 it("stops logging an already-running stream when its workspace turns diagnostics off", async () => {

@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { type activityLog, failureOutcome, type Outcome } from "./activity-log";
-import type { MetricName } from "./diagnostic-details";
+import type { DiagnosticMetrics, MetricName } from "./diagnostic-details";
 
 const active = new AsyncLocalStorage<{
   start: number;
@@ -16,6 +16,24 @@ export function firstFileReady() {
   const data = active.getStore();
   if (data && data.counts.firstFileMs === undefined)
     data.counts.firstFileMs = Math.round(performance.now() - data.start);
+}
+
+export function recordReviewFileList(
+  listed: number,
+  excluded: number,
+  truncated: boolean,
+) {
+  const data = active.getStore();
+  if (data)
+    Object.assign(data.counts, {
+      filesListed: listed,
+      filesExcluded: excluded,
+      fileListTruncated: Number(truncated),
+      filesReviewed: 0,
+      filesUnavailable: 0,
+      filesFailed: 0,
+      fileCacheHits: 0,
+    } satisfies DiagnosticMetrics);
 }
 
 export function measureReview<T>(

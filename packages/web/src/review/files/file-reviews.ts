@@ -125,7 +125,7 @@ export function createFileReviews(
     )
       onManualRestart?.();
     const job = new AbortController();
-    const done = run(path, job, displayed).finally(() => {
+    const done = run(path, job, automatic, displayed).finally(() => {
       if (jobs.get(path)?.controller === job) jobs.delete(path);
     });
     jobs.set(path, { controller: job, done });
@@ -135,6 +135,7 @@ export function createFileReviews(
   async function run(
     path: string,
     job: AbortController,
+    automatic: boolean,
     displayed?: FileChange,
   ) {
     const requestedModel = toValue(model);
@@ -148,7 +149,8 @@ export function createFileReviews(
         return;
       }
       const { fingerprint } = change;
-      const report = await queueSummary(job.signal, () => {
+      const action = automatic ? "queueAutomaticFile" : "queueManualFile";
+      const report = await queueSummary(action, job.signal, () => {
         states.set(path, { kind: "running" });
         return api.summarisePull(
           repository,

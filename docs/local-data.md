@@ -14,6 +14,8 @@ These are operational logs, not an audit trail of who did what. They omit accoun
 
 For slow reviews, find `review execution` in the host output. `firstFileMs` measures time to the first file result; `totalMs` includes cleanup. Counts such as `fileCacheHits`, `sdkSends` and `formatRetries` distinguish reuse from additional model work. UI records also distinguish a rejected result, a diff editor fallback, and failures copying a sign-in code or saving device settings. They never include the value involved.
 
+The renderer's `queue` entry distinguishes a manual review from an automatic one and times the wait for a slot. The host times the PR or commit snapshot separately. The `review execution` line gives the initial concurrency limit and model count (not model names). For a PR or commit it includes file counts once the snapshot is available. `filesListed` includes excluded files; `filesReviewed` includes cache hits. `fileListTruncated=1` means the listing was incomplete, even if every eligible file in it was reviewed.
+
 ## Sessions and storage
 
 An opaque HttpOnly, SameSite cookie identifies the session and is marked Secure for HTTPS. The server stores only a hash of that bearer in SQLite. The same cookie resumes its credentials, repository grants and completed reviews after a restart; no other session shares its cache. Sign-out deletes the session and its cached data. Removing a repository deletes its grant and cached data. Each session expires **one hour after creation**: requests, token renewal and restarts do not extend it. Expired records are pruned on startup and while the server runs. Pending device codes, snapshot tickets and running reviews do not resume.

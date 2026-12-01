@@ -177,7 +177,9 @@ export function createPullReviews(
     if (!resumeDescription) started?.(number, fresh, trigger);
     let completed: PullReviewResult | undefined;
     try {
-      const result = await queueSummary(request.signal, () => {
+      const action =
+        trigger === "automatic" ? "queueAutomaticPull" : "queueManualPull";
+      const result = await queueSummary(action, request.signal, () => {
         if (!resumeDescription) update(number, { phase: "files" });
         return api.summarisePull(
           repository,

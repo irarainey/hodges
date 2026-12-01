@@ -1,10 +1,13 @@
 import type { FileReport, PullReport } from "@workspace/core/contracts";
 import { expect, it, vi } from "vitest";
+import { captureActivity } from "../../../core/test/fixtures/capture-activity";
 import { fixtureScores } from "../../../core/test/fixtures/risk-scores";
+import { webActivity } from "../../src/api/activity";
 import { queueSummary, setQueueLimit } from "../../src/api/summary-queue";
 
 it("shares three slots across reviews, skips cancelled waiters and releases a slot on failure", async () => {
   setQueueLimit(3);
+  const records = captureActivity(webActivity);
   const report: PullReport = {
     level: "low",
     scores: fixtureScores(1),
@@ -21,7 +24,7 @@ it("shares three slots across reviews, skips cancelled waiters and releases a sl
           fail = reject;
         }),
     );
-    const result = queueSummary(active, run);
+    const result = queueSummary("queueManualPull", active, run);
     return {
       run,
       result,
@@ -38,15 +41,24 @@ it("shares three slots across reviews, skips cancelled waiters and releases a sl
     findings: [],
   };
   const file = vi.fn(async () => fileReport);
-  const skipped = queueSummary(closed.signal, file);
-  const last = queueSummary(active, file);
-  closed.abort();
+  const skipped = queueSummary("queueAutomaticFile", closed.signal, file);
+  const last = queueSummary("queueManualFile", active, file);
+  closed.abort(new DOMException("private-file-name", "AbortError"));
   await expect(skipped).rejects.toMatchObject({ name: "AbortError" });
   expect(file).not.toHaveBeenCalled();
   slots[1].fail();
   await expect(slots[1].result).rejects.toThrow("Disconnected");
   await expect(last).resolves.toEqual(fileReport);
   expect(file).toHaveBeenCalledOnce();
+  expect(
+    records
+      .filter((r) => r.action === "queueAutomaticFile")
+      .map((r) => r.outcome),
+  ).toEqual(["started", "cancelled"]);
+  expect(
+    records.filter((r) => r.action === "queueManualFile").map((r) => r.outcome),
+  ).toEqual(["started", "completed"]);
+  expect(JSON.stringify(records)).not.toContain("private-file-name");
   slots[0].finish();
   slots[2].finish();
   await Promise.all([slots[0].result, slots[2].result]);
@@ -58,7 +70,7 @@ it("admits queued work when the limit rises and drains existing work when it fal
   const started: number[] = [];
   const finish: Array<() => void> = [];
   const jobs = Array.from({ length: 9 }, (_, i) =>
-    queueSummary(new AbortController().signal, async () => {
+    queueSummary("queueManualPull", new AbortController().signal, async () => {
       started.push(i);
       await new Promise<void>((resolve) => {
         finish[i] = resolve;

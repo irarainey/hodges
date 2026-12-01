@@ -40,6 +40,22 @@ export async function loggedInvoke<T>(
   run: () => Promise<T>,
 ) {
   let action: Activity = actions[channel];
+  if (trusted && channel === channels.windowControl) {
+    switch (arg) {
+      case "minimize":
+        action = "minimizeWindow";
+        break;
+      case "toggle-maximize":
+        action = "toggleWindowMaximize";
+        break;
+      case "close":
+        action = "closeWindow";
+        break;
+      case "quit":
+        action = "quitApplication";
+        break;
+    }
+  }
   if (
     trusted &&
     channel === channels.summarisePull &&

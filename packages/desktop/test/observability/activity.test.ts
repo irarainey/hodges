@@ -61,6 +61,24 @@ it("writes nothing until Save; persists the chosen folder, separates sources and
     { file: "private-path" },
     run,
   );
+  await loggedInvoke(
+    log,
+    channels.windowControl,
+    true,
+    "close",
+    async () => {},
+  );
+  await expect(
+    loggedInvoke(
+      log,
+      channels.windowControl,
+      true,
+      "private-control",
+      async () => {
+        throw new Error("private-reason");
+      },
+    ),
+  ).rejects.toThrow("private-reason");
   const record = {
     source: "web",
     action: "copyText",
@@ -80,6 +98,12 @@ it("writes nothing until Save; persists the chosen folder, separates sources and
   const session = join(chosen, readdirSync(chosen)[0]);
   const read = (file: string) => readFileSync(join(session, file), "utf8");
   const main = read("main.log");
+  expect(main.split("\n")[0]).toMatch(
+    /^# Hodges \d+\.\d+\.\d+ .*Copilot SDK \d+\.\d+\.\d+/,
+  );
+  expect(main.match(/^# Hodges /gm)).toHaveLength(1);
+  expect(main).toContain("request window close: completed");
+  expect(main).toContain("change window: failed");
   expect(main).toMatch(/WARN +\[desktop #\d+\] sign in: denied/);
   expect(main).toMatch(/ERROR \[desktop #\d+\] review file: failed/);
   expect(main).toMatch(/renderer process exit: failed.*\(oom\)/);

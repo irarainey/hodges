@@ -12,6 +12,7 @@ import {
   type ActivityRecord,
   diagnosticLine,
 } from "@workspace/core/activity-log";
+import manifest from "../../package.json";
 
 const maxBytes = 32 * 1024 * 1024;
 const maxSessions = 128;
@@ -52,13 +53,18 @@ export function openDiagnosticFiles(parent: string) {
     closeSync(main);
     throw error;
   }
+  // Only release/runtime facts, never OS user, machine name or installation
+  // paths. Defer the header until a host record is written with saved consent.
+  let header = `# Hodges ${manifest.version} | ${process.platform} ${process.arch} | Copilot SDK ${manifest.dependencies["@github/copilot-sdk"]}${process.versions.electron ? ` | Electron ${process.versions.electron}` : ""}\n`;
   return {
     write(record: ActivityRecord) {
-      const line = diagnosticLine(record);
+      const rendererRecord = record.source === "web";
+      const line = (rendererRecord ? "" : header) + diagnosticLine(record);
       const bytes = Buffer.byteLength(line);
       if (bytes > remaining)
         throw new Error("Diagnostic folder limit reached.");
-      writeFileSync(record.source === "web" ? renderer : main, line);
+      writeFileSync(rendererRecord ? renderer : main, line);
+      if (!rendererRecord) header = "";
       remaining -= bytes;
     },
     close() {
