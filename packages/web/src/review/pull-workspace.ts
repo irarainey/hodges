@@ -18,6 +18,7 @@ import { useApiClient } from "../api/injection";
 import { usePreferences } from "../stores/preferences";
 import { useSession } from "../stores/session";
 import { useWorkspace } from "../stores/workspace";
+import { useWorkspaceProfile } from "../stores/workspace-profile";
 import { createCommitReviews } from "./commit-reviews";
 import { createFileReviews } from "./file-reviews";
 import { createPullQueue } from "./pull-queue";
@@ -26,6 +27,7 @@ import { createPullReviews, type PullReviewState } from "./pull-reviews";
 export function usePullWorkspace(repository: string) {
   const api = useApiClient();
   const workspace = useWorkspace();
+  const profile = useWorkspaceProfile();
   const session = useSession();
   const preferences = usePreferences();
   const reviewModel = toRef(preferences, "reviewModel");
@@ -393,6 +395,11 @@ export function usePullWorkspace(repository: string) {
             preferences.autoSummarise &&
             preferences.autoReviewNewHead;
           void load(current, reviewNewHead ? "new-head" : "refresh");
+        },
+        {
+          read: () => profile.settings.pullFilters[repository] ?? [],
+          save: (tags) =>
+            profile.update({ repositoryFilters: { url: repository, tags } }),
         },
         () =>
           selected.value && {

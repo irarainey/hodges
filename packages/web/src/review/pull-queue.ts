@@ -6,14 +6,9 @@ import {
   RepositoryAccessError,
   validatePage,
 } from "@workspace/core/repositories";
+import type { PullFilterTag } from "@workspace/core/workspace-preferences";
 import { computed, ref, shallowRef } from "vue";
 import { webActivity } from "../api/activity";
-
-export type PullFilterTag =
-  | { field: "author" | "title"; value: string }
-  | { field: "number"; value: number }
-  | { field: "approval"; value: "Approved" | "Unapproved" }
-  | { field: "state"; value: "Draft" | "Not draft" };
 
 function matchesTag(pr: PullSummary, tag: PullFilterTag) {
   switch (tag.field) {
@@ -64,6 +59,10 @@ export function createPullQueue(
   model: string | undefined,
   length: ReviewLength,
   changed: (number: number, current?: PullSummary, change?: Change) => void,
+  filters: {
+    read: () => PullFilterTag[];
+    save: (tags: PullFilterTag[]) => Promise<void>;
+  },
   selected?: () => PullSummary | undefined,
 ) {
   const items = shallowRef<PullSummary[]>([]);
@@ -87,7 +86,9 @@ export function createPullQueue(
         : pr,
     );
   }
-  const tags = shallowRef<PullFilterTag[]>([]);
+  const tags = computed(filters.read);
+  const savingFilters = ref(false);
+  const filterError = ref("");
   const filteredItems = computed(() => {
     if (!tags.value.length) return items.value;
     const groups = Array.from(
@@ -98,10 +99,22 @@ export function createPullQueue(
       groups.every((group) => group.some((tag) => matchesTag(pr, tag))),
     );
   });
-  function setTags(next: PullFilterTag[]) {
+  async function setTags(next: PullFilterTag[]) {
     const finish = webActivity("filterPullQueue");
-    tags.value = next;
-    finish("completed");
+    savingFilters.value = true;
+    filterError.value = "";
+    try {
+      await filters.save(next.map((tag) => ({ ...tag })));
+      finish("completed");
+    } catch (cause) {
+      filterError.value =
+        cause instanceof Error
+          ? cause.message
+          : "Could not save filters. Try again.";
+      finish("failed");
+    } finally {
+      savingFilters.value = false;
+    }
   }
   const badges = shallowRef(new Map<number, Change>());
   const busy = ref<"all" | "poll" | number>();
@@ -269,6 +282,8 @@ export function createPullQueue(
     applyFeedback,
     tags,
     setTags,
+    savingFilters,
+    filterError,
     badges,
     busy,
     notice,

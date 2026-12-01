@@ -233,6 +233,7 @@ function goToPage(index: number) {
             >
           </div>
           <PullQueueFilters v-if="pullQueue" :items="items" :tags="pullQueue.tags.value"
+            :saving="pullQueue.savingFilters.value" :error="pullQueue.filterError.value"
             :matches="filteredItems.length" @change="pullQueue.setTags" />
         </header>
         <p v-if="workspace.layoutNotice" class="notice" role="status">{{ workspace.layoutNotice }}</p>

@@ -1,3 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type {
   CachedFileReport,
   FileReport,
@@ -7,6 +11,8 @@ import type {
 } from "@workspace/core/contracts";
 import type { PullSummary } from "@workspace/core/repositories";
 import { StaleFileDiffError } from "@workspace/core/repositories";
+import { SqliteStore } from "@workspace/core/sqlite-store";
+import { workspacePreferences } from "@workspace/core/workspace-preferences";
 import { createPinia, disposePinia } from "pinia";
 import { assert, expect, it, onTestFinished, vi } from "vitest";
 import { createApp, effectScope, nextTick } from "vue";
@@ -54,7 +60,7 @@ function deferred<T>() {
 }
 
 function launch() {
-  vi.stubGlobal("localStorage", { getItem: () => null });
+  vi.stubGlobal("localStorage", { getItem: () => null, removeItem: () => {} });
   const api = new HttpApiClient(vi.fn());
   vi.spyOn(api, "listPullRequests").mockResolvedValue({
     items: [pr],
@@ -94,6 +100,57 @@ function launch() {
     api,
   };
 }
+
+it("restores filters per repository after switching and reopening, and forgets cleared or removed filters", async () => {
+  const other = "https://github.com/example/second";
+  const path = join(tmpdir(), `hodges-filters-${randomUUID()}.sqlite`);
+  let db = new SqliteStore(path);
+  onTestFinished(() => {
+    db.close();
+    rmSync(path);
+  });
+  const saved = () => workspacePreferences(db.scope("profile"));
+  for (const url of [repo, other])
+    saved().update({ changes: { repository: { action: "add", url } } });
+  async function reopen() {
+    const app = launch();
+    vi.spyOn(app.api, "getPreferences").mockImplementation(async () =>
+      saved().read(),
+    );
+    vi.spyOn(app.api, "updatePreferences").mockImplementation(async (update) =>
+      saved().update(update),
+    );
+    await useWorkspaceProfile().load();
+    const first = app.controller.pullQueue.value;
+    const second = app.mountRepository(other).pullQueue.value;
+    assert.isDefined(first);
+    assert.isDefined(second);
+    return { first, second, workspace: useWorkspace() };
+  }
+  const { first, second, workspace } = await reopen();
+  await workspace.selectRepository(repo);
+  await first.setTags([
+    { field: "author", value: pr.author },
+    { field: "number", value: pr.number },
+  ]);
+  await workspace.selectRepository(other);
+  await second.setTags([{ field: "title", value: "private-no-match" }]);
+  await workspace.selectRepository(repo);
+  expect(first.filteredItems.value).toEqual([pr]);
+  expect(second.filteredItems.value).toEqual([]);
+  db.close();
+  db = new SqliteStore(path);
+  const restored = await reopen();
+  expect(restored.first.tags.value).toEqual(first.tags.value);
+  expect(restored.first.tags.value).toHaveLength(2);
+  expect(restored.second.tags.value).toEqual([
+    { field: "title", value: "private-no-match" },
+  ]);
+  await restored.first.setTags([]);
+  await restored.workspace.forget(other);
+  await restored.workspace.remember(other);
+  expect(saved().read()?.pullFilters).toEqual({});
+});
 
 it("polls only the selected repository at the saved interval without starting a review", async () => {
   vi.useFakeTimers();

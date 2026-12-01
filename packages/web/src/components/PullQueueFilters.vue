@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { X } from "@lucide/vue";
 import type { PullSummary } from "@workspace/core/repositories";
+import type { PullFilterTag } from "@workspace/core/workspace-preferences";
 import { computed, ref, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import type { PullFilterTag } from "../review/pull-queue";
 
-const props = defineProps<{ items: PullSummary[]; tags: PullFilterTag[]; matches: number }>();
+const props = defineProps<{ items: PullSummary[]; tags: PullFilterTag[]; matches: number; saving: boolean; error: string }>();
 const emit = defineEmits<{ change: [tags: PullFilterTag[]] }>();
 const fields = { author: "Author", number: "PR number", state: "State", title: "Title", approval: "My approval" } as const;
 const field = ref<PullFilterTag["field"]>("author");
@@ -42,7 +42,7 @@ function addTag() {
 </script>
 
 <template>
-  <div class="mt-2 text-xs">
+  <fieldset class="mt-2 min-w-0 text-xs" :disabled="saving" aria-label="Pull request filters">
     <details>
       <summary class="w-fit rounded font-medium text-primary">Filter pull requests</summary>
       <form class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1" aria-label="Add a pull request filter" @submit.prevent="addTag">
@@ -80,7 +80,8 @@ function addTag() {
       <Button type="button" size="xs" variant="ghost" @click="emit('change', [])">Clear filters</Button>
     </fieldset>
     <p v-if="tags.length" role="status" class="mt-1 text-muted-foreground">{{ matches }} of {{ items.length }} open PRs</p>
-  </div>
+    <p v-if="error" role="alert" class="notice">{{ error }}</p>
+  </fieldset>
 </template>
 
 <style scoped>

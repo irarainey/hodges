@@ -4,6 +4,7 @@
 
 ### Added
 
+- Each repository remembers its PR filters when you switch repositories or reopen Hodges. Clearing filters or removing a repository forgets only that repository's filters.
 - The **Approved by you** pill shows the total number of individual reviewers who currently approve the PR, including you. The PR list shows the same count beside the author.
 
 ### Changed

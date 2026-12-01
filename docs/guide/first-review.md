@@ -10,6 +10,8 @@ Choose a repository to list its open PRs. Each card shows the source and target 
 
 Choose **Filter pull requests**, select a field and choose **Filter** to add it. An author tag and a draft tag show only that author's drafts; two author tags match either author. PR numbers match exactly; titles match part of the text regardless of case. **My approval → Approved** uses your connected repository account's vote, not a teammate's. **Unapproved** includes unknowns. Remove a tag or choose **Clear filters** to widen the list without closing the PR you're reading.
 
+Hodges remembers the applied filters for each repository when you switch repositories or reopen the app. **Clear filters** clears only this repository's saved filters. Removing the repository also forgets them.
+
 In both the list and the open PR, a tick means you've approved. The number beside it counts all individual reviewers who currently approve, including you. If the total can't be confirmed, only the tick appears. A pencil on a shaded background marks a draft in the list.
 
 On a reviewed card, **Overview risk** rates the change; **Description** rates the wording. The description pill uses the same label and colour as the verdict beside the description in **Overview**. A low-risk change can have an **Incorrect** description. A neutral pill such as **Not checked** or **Out of date** means there's no current verdict. **Previous risk** belongs to an earlier review. **Partially reviewed** means some files have results but there's no completed overview for the current review. Use the card's **…** menu to refresh, review or cancel without opening it.

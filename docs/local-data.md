@@ -18,7 +18,7 @@ An opaque HttpOnly, SameSite cookie identifies the session and is marked Secure 
 
 `HODGES_DATA_DIR` selects a **private, persistent directory**, defaulting to `~/.hodges/server` for a local install or `/var/lib/hodges` in the image. Keep the named volume in the Docker examples when recreating the container. Use a single server process with a local filesystem; sharing this directory between replicas is unsupported.
 
-Review preferences and saved repository URLs use a separate SQLite record identified by a signed, HttpOnly browser cookie. They remain available after sign-out or session expiry, and expire after a year without reading or saving preferences. Clearing the cookie disconnects that browser from its settings. This cookie cannot authenticate requests to repositories or restore credentials or reviews.
+Review preferences, saved repository URLs and their applied PR filters (including author and title text) use a separate SQLite record identified by a signed, HttpOnly browser cookie. They remain available after sign-out or session expiry, and expire after a year without reading or saving preferences. Clearing the cookie disconnects that browser from its settings. This cookie cannot authenticate requests to repositories or restore credentials or reviews.
 
 The server creates `hodges.sqlite` and a random `session.key`. It encrypts model credentials (including rotating GitHub refresh tokens) and repository grants with AES-256-GCM before writing them. **Review text, conversations and cached source are not encrypted by Hodges.** Protect the volume and backups as private source data, using disk encryption if required. Never put this directory in source control or a web-served directory.
 

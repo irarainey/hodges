@@ -5,7 +5,9 @@ import {
   queueReview,
   RepositoryAccessError,
 } from "@workspace/core/repositories";
+import type { PullFilterTag } from "@workspace/core/workspace-preferences";
 import { expect, it, onTestFinished, vi } from "vitest";
+import { shallowRef } from "vue";
 import { fixtureScores } from "../../core/test/risk-fixture";
 import { checkPullPage } from "../src/api/review-payload";
 import { createPullQueue } from "../src/review/pull-queue";
@@ -25,12 +27,19 @@ function setup(selected?: () => PullSummary | undefined) {
     getOpenPull: vi.fn<ApiClient["getOpenPull"]>(),
   };
   const changed = vi.fn();
+  const tags = shallowRef<PullFilterTag[]>([]);
   const queue = createPullQueue(
     api,
     "repo",
     "model",
     "medium",
     changed,
+    {
+      read: () => tags.value,
+      save: async (next) => {
+        tags.value = next;
+      },
+    },
     selected,
   );
   return { api, queue, changed };

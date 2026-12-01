@@ -56,6 +56,7 @@ it("imports device preferences only once, does not drop them on failure, and pre
   await profile.load();
   expect(profile.ready).toBe(true);
   expect(profile.settings).toEqual({
+    pullFilters: {},
     autoRefreshPulls: true,
     pullRefreshMinutes: 10,
     autoSummarise: false,
@@ -108,6 +109,7 @@ it("defaults head-change reviews on for existing preferences without overriding 
     autoRefreshPulls: _poll,
     pullRefreshMinutes: _minutes,
     autoReviewNewHead: _,
+    pullFilters: _filters,
     reviewGuidance: _guidance,
     ...old
   } = defaultPreferences();
