@@ -14,7 +14,7 @@ import { validatedConcurrency } from "@workspace/core/review-scheduler";
 import { summariseSelection } from "@workspace/core/review-selection";
 import type { ServerApp, ServerEngine } from "../app/app";
 import { compressibleJson } from "../http/json";
-import { activityStream } from "../observability/activity";
+import { activityStream, serverActivity } from "../observability/activity";
 import type { ReviewGuidance } from "../preferences/routes";
 import type { CurrentSession } from "../sessions/cookies";
 import type { ReviewJobs } from "./jobs";
@@ -97,6 +97,7 @@ export function registerSummaryRoute(
             model,
             length,
             execution: {
+              activity: serverActivity,
               progress,
               prepared: session.prepared,
               snapshot,

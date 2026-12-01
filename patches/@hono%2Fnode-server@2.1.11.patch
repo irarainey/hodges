@@ -1,0 +1,80 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index cdcc6c4cacd4e71fc83b71d5d686fcf6044ee616..1b08f97463affe86a70430fff70c78955c2ede82 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -898,16 +898,13 @@ const handleRequestError = () => new Response(null, { status: 400 });
+ const handleFetchError = (e) => new Response(null, { status: e instanceof Error && (e.name === "TimeoutError" || e.constructor.name === "TimeoutError") ? 504 : 500 });
+ const handleResponseError = (e, outgoing) => {
+ 	const err = e instanceof Error ? e : new Error("unknown error", { cause: e });
+-	if (err.code === "ERR_STREAM_PREMATURE_CLOSE") console.info("The user aborted a request.");
+-	else {
+-		console.error(e);
+-		if (!outgoing.headersSent) {
+-			if (outgoing instanceof node_http.ServerResponse) outgoing._contentLength = null;
+-			outgoing.writeHead(500, { "Content-Type": "text/plain" });
+-		}
+-		outgoing.end(`Error: ${err.message}`);
+-		outgoing.destroy(err);
+-	}
++	const cancelled = err.code === "ERR_STREAM_PREMATURE_CLOSE";
++	outgoing.emit("hodges:response-error", cancelled);
++	if (cancelled) return;
++	if (outgoing.headersSent) return outgoing.destroy();
++	if (outgoing instanceof node_http.ServerResponse) outgoing._contentLength = null;
++	outgoing.writeHead(500, { "Content-Type": "text/plain" });
++	outgoing.end("Internal Server Error");
+ };
+ const flushHeaders = (outgoing) => {
+ 	if ("flushHeaders" in outgoing && outgoing.writable) outgoing.flushHeaders();
+diff --git a/dist/index.mjs b/dist/index.mjs
+index 14580ca99202553726934d135c59ee949f3e6918..c47f6aeebd708e64bc0594eb9abde049f23e64fa 100644
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -897,16 +897,13 @@ const handleRequestError = () => new Response(null, { status: 400 });
+ const handleFetchError = (e) => new Response(null, { status: e instanceof Error && (e.name === "TimeoutError" || e.constructor.name === "TimeoutError") ? 504 : 500 });
+ const handleResponseError = (e, outgoing) => {
+ 	const err = e instanceof Error ? e : new Error("unknown error", { cause: e });
+-	if (err.code === "ERR_STREAM_PREMATURE_CLOSE") console.info("The user aborted a request.");
+-	else {
+-		console.error(e);
+-		if (!outgoing.headersSent) {
+-			if (outgoing instanceof ServerResponse) outgoing._contentLength = null;
+-			outgoing.writeHead(500, { "Content-Type": "text/plain" });
+-		}
+-		outgoing.end(`Error: ${err.message}`);
+-		outgoing.destroy(err);
+-	}
++	const cancelled = err.code === "ERR_STREAM_PREMATURE_CLOSE";
++	outgoing.emit("hodges:response-error", cancelled);
++	if (cancelled) return;
++	if (outgoing.headersSent) return outgoing.destroy();
++	if (outgoing instanceof ServerResponse) outgoing._contentLength = null;
++	outgoing.writeHead(500, { "Content-Type": "text/plain" });
++	outgoing.end("Internal Server Error");
+ };
+ const flushHeaders = (outgoing) => {
+ 	if ("flushHeaders" in outgoing && outgoing.writable) outgoing.flushHeaders();
+diff --git a/dist/serve-static.cjs b/dist/serve-static.cjs
+index e49d761a910cef5386a507213842027105fd0d31..7fe2e4e5d861bc249524573b067c60375ac24d0d 100644
+--- a/dist/serve-static.cjs
++++ b/dist/serve-static.cjs
+@@ -71,7 +71,6 @@ const tryDecodeURI = (str) => tryDecode(str, decodeURI);
+ const serveStatic = (options = { root: "" }) => {
+ 	const root = options.root || "";
+ 	const optionPath = options.path;
+-	if (root !== "" && !(0, node_fs.existsSync)(root)) console.error(`serveStatic: root path '${root}' is not found, are you sure it's correct?`);
+ 	return async (c, next) => {
+ 		if (c.finalized) return next();
+ 		if (c.req.method !== "GET" && c.req.method !== "HEAD") return next();
+diff --git a/dist/serve-static.mjs b/dist/serve-static.mjs
+index 2db5f6345c0d0538cc9e0b3ae007143a8a1eddeb..a7141a52fe5bde49135088abd9ec8098f7876fa1 100644
+--- a/dist/serve-static.mjs
++++ b/dist/serve-static.mjs
+@@ -70,7 +70,6 @@ const tryDecodeURI = (str) => tryDecode(str, decodeURI);
+ const serveStatic = (options = { root: "" }) => {
+ 	const root = options.root || "";
+ 	const optionPath = options.path;
+-	if (root !== "" && !existsSync(root)) console.error(`serveStatic: root path '${root}' is not found, are you sure it's correct?`);
+ 	return async (c, next) => {
+ 		if (c.finalized) return next();
+ 		if (c.req.method !== "GET" && c.req.method !== "HEAD") return next();

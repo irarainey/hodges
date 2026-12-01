@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { activityLog } from "@workspace/core/activity-log";
 import {
   type AnalysisEngine,
   reviewConcurrency,
@@ -39,6 +40,7 @@ export function registerReviewHandlers(
   }: RepositorySession,
   engine: ReviewEngine,
   requests: DesktopRequests,
+  activity?: ReturnType<typeof activityLog>,
 ) {
   const reviewBusy = () =>
     requests.connectionTest || requests.activeReviews.size >= reviewConcurrency;
@@ -158,6 +160,7 @@ export function registerReviewHandlers(
             "length" in input ? input.length : undefined,
           ),
           execution: {
+            activity,
             concurrency:
               "concurrency" in input && input.concurrency !== undefined
                 ? validatedConcurrency(input.concurrency)

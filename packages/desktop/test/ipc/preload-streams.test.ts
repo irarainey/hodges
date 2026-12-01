@@ -1,8 +1,39 @@
 import { expect, it, vi } from "vitest";
+import { captureActivity } from "../../../core/test/fixtures/capture-activity";
 import { fixtureScores } from "../../../core/test/fixtures/risk-scores";
+import { loggedWebClient, webActivity } from "../../../web/src/api/activity";
 import { IpcApiClient } from "../../../web/src/api/ipc";
 import { channels } from "../../src/ipc/channels";
 import { bridge, events, mock } from "./bridge-fixture";
+
+it("reports renderer rejection of malformed progress even when main returns a valid result", async () => {
+  const records = captureActivity(webActivity);
+  const api = loggedWebClient(new IpcApiClient(bridge));
+  mock.invoke.mockImplementationOnce(async (_, input) => {
+    events.emit(channels.progress, {}, input.id, { kind: "private-event" });
+    return {
+      value: {
+        level: "low",
+        scores: fixtureScores(1),
+        summary: "First paragraph.\n\nSecond paragraph.",
+      },
+    };
+  });
+  await expect(
+    api.summarisePull(
+      "private-repo",
+      1,
+      new AbortController().signal,
+      undefined,
+      undefined,
+      undefined,
+      {},
+      vi.fn(),
+    ),
+  ).rejects.toThrow("Invalid review event");
+  expect(records.map(({ outcome }) => outcome)).toEqual(["started", "failed"]);
+  expect(JSON.stringify(records)).not.toContain("private-");
+});
 
 it("handles a pre-aborted renderer signal without sending IPC", async () => {
   await expect(

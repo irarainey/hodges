@@ -1,4 +1,8 @@
 import type { ApiClient } from "../contracts/api";
+import type {
+  DiagnosticMetrics,
+  rendererExitReason,
+} from "./diagnostic-details";
 
 const apiActions = {
   reviewChat: "review conversation",
@@ -33,6 +37,7 @@ const actions = {
   toggleFileGroup: "toggle file group",
   openDocumentation: "open documentation",
   openProviderPage: "open provider page",
+  handOffLink: "hand off external link",
   windowControl: "change window",
   copyDeviceCode: "copy sign-in code",
   copyText: "copy text",
@@ -51,6 +56,19 @@ const actions = {
   updateDiagnostics: "save diagnostic settings",
   restoreWindow: "restore window position",
   saveWindow: "save window position",
+  rendererExit: "renderer process exit",
+  reviewExecution: "review execution",
+  renderSplitDiff: "render split diff",
+  renderExtendedDiff: "render extended diff",
+  prepareFileLink: "prepare file link",
+  restoreDivider: "restore divider position",
+  saveDivider: "save divider position",
+  restoreZoom: "restore zoom",
+  saveZoom: "save zoom",
+  restoreTheme: "restore theme",
+  saveTheme: "save theme",
+  importPreferences: "import old preferences",
+  clearOldPreferences: "remove old preferences",
 };
 export type Activity = keyof typeof actions;
 const outcomes = [
@@ -71,6 +89,8 @@ export interface ActivityRecord {
   durationMs?: number;
   httpStatus?: number;
   reason?: "tls" | "authentication" | "network";
+  metrics?: DiagnosticMetrics;
+  rendererExit?: ReturnType<typeof rendererExitReason>;
 }
 
 function natural(value: unknown): value is number {
@@ -84,6 +104,8 @@ export function isRendererRecord(record: unknown): record is ActivityRecord {
     record as Partial<ActivityRecord>;
   return (
     source === "web" &&
+    !("metrics" in record) &&
+    !("rendererExit" in record) &&
     typeof action === "string" &&
     Object.hasOwn(actions, action) &&
     outcomes.some((value) => value === outcome) &&
@@ -106,7 +128,12 @@ export function diagnosticLine(record: ActivityRecord) {
       : outcome === "denied"
         ? "WARN "
         : "INFO ";
-  return `${new Date().toISOString()} ${level} [${record.source} #${operation}] ${actions[action]}: ${outcome === "timedOut" ? "timed out" : outcome}${durationMs === undefined ? "" : ` (${durationMs} ms)`}${httpStatus ? ` HTTP ${httpStatus}` : ""}${reason ? ` (${reason})` : ""}\n`;
+  const metrics = record.metrics
+    ? Object.entries(record.metrics)
+        .map(([key, value]) => ` ${key}=${value}`)
+        .join("")
+    : "";
+  return `${new Date().toISOString()} ${level} [${record.source} #${operation}] ${actions[action]}: ${outcome === "timedOut" ? "timed out" : outcome}${durationMs === undefined ? "" : ` (${durationMs} ms)`}${httpStatus ? ` HTTP ${httpStatus}` : ""}${reason ? ` (${reason})` : ""}${record.rendererExit ? ` (${record.rendererExit})` : ""}${metrics}\n`;
 }
 
 export function diagnosticConsole(record: ActivityRecord) {

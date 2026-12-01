@@ -6,7 +6,9 @@ import {
 import { createPinia, disposePinia } from "pinia";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { createApp, effectScope } from "vue";
+import { captureActivity } from "../../../core/test/fixtures/capture-activity";
 import { useSession } from "../../src/account/session";
+import { webActivity } from "../../src/api/activity";
 import { HttpApiClient } from "../../src/api/http";
 import { apiKey } from "../../src/api/injection";
 import { useWorkspaceProfile } from "../../src/preferences/workspace-profile";
@@ -98,10 +100,22 @@ it("restores an existing splitter layout until a resize saves its replacement im
 });
 
 it("uses the default split and reports an unusable saved position", () => {
-  vi.stubGlobal("localStorage", { getItem: () => "100" });
+  const records = captureActivity(webActivity);
+  vi.stubGlobal("localStorage", {
+    getItem: () => "private-value",
+    setItem: () => {
+      throw new Error("private-storage-path");
+    },
+  });
   const workspace = launch();
   expect(workspace.readQueueWidth()).toBe(queueWidth.initial);
   expect(workspace.layoutNotice).toContain("invalid");
+  workspace.saveQueueWidth(30);
+  workspace.saveQueueWidth(31);
+  expect(
+    records.filter((r) => r.outcome === "failed").map((r) => r.action),
+  ).toEqual(["restoreDivider", "saveDivider"]);
+  expect(JSON.stringify(records)).not.toContain("private-");
 });
 
 it("keeps the database list intact on a failed removal and displays the committed result on retry", async () => {

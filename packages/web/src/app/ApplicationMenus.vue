@@ -3,7 +3,6 @@ import { ExternalLink } from "@lucide/vue";
 import { useEventListener } from "@vueuse/core";
 import { displayName, userGuideUrl } from "@workspace/core/contracts";
 import { ref } from "vue";
-import { webActivity } from "../api/activity";
 import { useWorkspaceProfile } from "../preferences/workspace-profile";
 import { useWorkspace } from "../workspace/workspace";
 import { useUiZoom } from "./ui-zoom";
@@ -17,7 +16,6 @@ const helpMenu = ref<HTMLElement>();
 
 function openDocumentation() {
   helpMenu.value?.hidePopover();
-  if (!props.desktop) webActivity("openDocumentation")("completed");
 }
 
 useEventListener(window, "keydown", (event) => {

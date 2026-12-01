@@ -8,6 +8,7 @@ import { azureFileSelectionUrl, type DiffLineRange, preparePullDiffLink } from "
 import { excludedFileCategory } from "@workspace/core/risk";
 import { computed, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { Button } from "@/components/ui/button";
+import { webActivity } from "../api/activity";
 import { useWorkspace } from "../workspace/workspace";
 import { type DiffAnnotation, patchAnnotations } from "./annotations";
 import { bindCommentDrag, createDiffSelection, type SelectedRows } from "./comment-drag";
@@ -41,7 +42,10 @@ watch(extendedHost, async (host, _, cleanup) => {
     const { showUnifiedPatch } = await import("./editor/monaco");
     if (active) dispose = showUnifiedPatch(host, props.change.patch + props.change.extra);
   } catch {
-    if (active) extendedError.value = true;
+    if (active) {
+      webActivity("renderExtendedDiff")("failed");
+      extendedError.value = true;
+    }
   }
 }, { flush: "post" });
 const linkFor = shallowRef<(location: DiffLineRange) => string>();
@@ -57,7 +61,10 @@ watch(() => [props.pullUrl, props.change] as const, async ([pull, file], _, onCl
     const link = await preparePullDiffLink(pull, file);
     if (current) linkFor.value = link;
   } catch {
-    if (current) linkError.value = "No direct link to these lines. Open the PR and find the file there.";
+    if (current) {
+      webActivity("prepareFileLink")("failed");
+      linkError.value = "No direct link to these lines. Open the PR and find the file there.";
+    }
   }
 }, { immediate: true, flush: "sync" });
 function openMenu(request: CommentMenuRequest, rows?: SelectedRows) {
@@ -78,6 +85,7 @@ function openLine(selected: DiffLineRange) {
   }
   selectionNotice.value = "";
   window.open(pr, "_blank", "noopener,noreferrer");
+  if (!window.desktopApi) webActivity("handOffLink")("completed");
 }
 function outsideLink(range: DiffLineRange) {
   if (props.pullUrl.startsWith("https://dev.azure.com/"))
@@ -176,6 +184,7 @@ const blocks = computed(() => split.value
   ? parsed.value
   : [{ offset: 0, length: rows.value.length, hunk: undefined }]);
 function showUnifiedOnFailure() {
+  if (!failed.value) webActivity("renderSplitDiff")("failed");
   failed.value = true;
   preference.value = "unified";
 }

@@ -63,7 +63,7 @@ export class HttpApiClient implements ApiClient {
           if (response.status === 412)
             throw new StaleFileDiffError(detail.error);
           if (detail.reconnect === true)
-            throw new RepositoryAccessError(detail.error);
+            throw new RepositoryAccessError(detail.error, response.status);
           throw new HttpError(response.status, detail.error);
         }
       }

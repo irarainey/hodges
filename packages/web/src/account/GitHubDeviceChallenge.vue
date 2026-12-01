@@ -3,6 +3,7 @@ import { Copy, ExternalLink } from "@lucide/vue";
 import { githubDeviceUrl } from "@workspace/core/contracts";
 import { ref, watch } from "vue";
 import { Button } from "@/components/ui/button";
+import { webActivity } from "../api/activity";
 import { useSession } from "./session";
 
 const session = useSession();
@@ -10,17 +11,21 @@ const codeElement = ref<HTMLElement>();
 const copyFailed = ref(false);
 watch(() => session.githubCode, () => { copyFailed.value = false; });
 async function copyCode() {
+  const finish = webActivity("copyDeviceCode");
   const element = codeElement.value;
   const code = element?.textContent;
   if (!element || !code || code !== session.currentGitHubCode()) {
+    finish("denied");
     copyFailed.value = true;
     return;
   }
   try {
     if (window.desktopApi) await window.desktopApi.copyGitHubUserCode(code);
     else await navigator.clipboard.writeText(code);
+    finish("completed");
     if (code === session.currentGitHubCode()) copyFailed.value = false;
   } catch {
+    finish("failed");
     if (code !== session.currentGitHubCode()) return;
     const range = document.createRange();
     range.selectNodeContents(element);

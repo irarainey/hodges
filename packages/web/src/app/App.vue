@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { Info, Minus, Plus, SlidersHorizontal } from "@lucide/vue";
 import { useEventListener } from "@vueuse/core";
-import { appName, displayName } from "@workspace/core/contracts";
+import { appName, displayName, userGuideUrl } from "@workspace/core/contracts";
 import { TooltipContent, TooltipProvider, TooltipRoot, TooltipTrigger } from "reka-ui";
 import { computed, nextTick, onMounted, ref, watch, watchEffect } from "vue";
 import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 import { Button } from "@/components/ui/button";
 import { version } from "../../../desktop/package.json";
 import { providerNames, useSession } from "../account/session";
+import { webActivity } from "../api/activity";
 import { enableHostedDiagnostics } from "../api/hosted-diagnostics";
 import ApplicationPreferences from "../preferences/ApplicationPreferences.vue";
 import { usePreferences } from "../preferences/preferences";
@@ -18,6 +19,11 @@ import DesktopTitleBar from "./DesktopTitleBar.vue";
 import { useUiZoom } from "./ui-zoom";
 
 const desktop = window.desktopApi;
+if (!desktop) useEventListener(document, ["click", "auxclick"], (event: MouseEvent) => {
+  if (event.defaultPrevented || event.button > 1 || !(event.target instanceof Element)) return;
+  const link = event.target.closest<HTMLAnchorElement>('a[target="_blank"][href]');
+  if (link) webActivity(link.href === userGuideUrl ? "openDocumentation" : "handOffLink")("completed");
+});
 const zoom = useUiZoom();
 zoom.restore();
 watchEffect(() => document.documentElement.style.setProperty("--ui-zoom", String(zoom.factor)));
@@ -80,6 +86,7 @@ function storageUnavailable(error: unknown) {
 try {
   if (localStorage.getItem(themeKey) === "light") theme.value = "light";
 } catch (error) {
+  webActivity("restoreTheme")("failed");
   storageUnavailable(error);
 }
 
@@ -92,8 +99,10 @@ function setTheme(value: "dark" | "light") {
     localStorage.setItem(themeKey, value);
     theme.value = value;
     themeNotice.value = "";
+    webActivity("saveTheme")("completed");
     return true;
   } catch (error) {
+    webActivity("saveTheme")("failed");
     storageUnavailable(error);
     return false;
   }

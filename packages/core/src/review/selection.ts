@@ -128,6 +128,8 @@ export function summariseSelection(
             )
           : run(service, signal),
       execution.metrics,
+      execution.activity,
+      signal,
     );
   };
   const result = cache

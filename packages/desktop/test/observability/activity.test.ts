@@ -66,11 +66,20 @@ it("writes nothing until Save; persists the chosen folder, separates sources and
   };
   diagnostics.renderer(record);
   diagnostics.renderer({ ...record, action: "private-renderer\ninjection" });
+  diagnostics.renderer({ ...record, metrics: { "private-injected": 1 } });
+  diagnostics.renderer({ ...record, rendererExit: "private-exception" });
+  log("rendererExit")("failed", undefined, undefined, { rendererExit: "oom" });
+  log("reviewExecution")("failed", undefined, undefined, {
+    metrics: { sdkSends: 4, modelDispatches: NaN, "private-counter": 7 },
+  });
   const session = join(chosen, readdirSync(chosen)[0]);
   const read = (file: string) => readFileSync(join(session, file), "utf8");
   const main = read("main.log");
   expect(main).toMatch(/WARN +\[desktop #\d+\] sign in: denied/);
   expect(main).toMatch(/ERROR \[desktop #\d+\] review file: failed/);
+  expect(main).toMatch(/renderer process exit: failed.*\(oom\)/);
+  expect(main).toMatch(/review execution: failed.*sdkSends=4/);
+  expect(main).not.toContain("modelDispatches");
   expect(main).not.toMatch(/application|private-|copy text/);
   expect(read("renderer.log").trim().split("\n")).toHaveLength(1);
   expect(read("renderer.log")).toContain("copy text: completed");

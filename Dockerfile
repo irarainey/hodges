@@ -13,6 +13,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists
 COPY package.json bun.lock app.config.json ./
+COPY patches patches
 COPY packages/core packages/core
 COPY packages/server packages/server
 COPY packages/web/package.json packages/web/package.json

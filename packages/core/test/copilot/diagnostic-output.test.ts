@@ -1,0 +1,68 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect, it, onTestFinished } from "vitest";
+
+it.each([false, true])(
+  "contains real SDK output with diagnostics enabled=%s",
+  (enabled) => {
+    const root = mkdtempSync(join(tmpdir(), "hodges-output-"));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const cli = join(root, "fixture.js");
+    writeFileSync(
+      cli,
+      `
+    require("node:fs").writeFileSync(__filename + ".ran", "yes");
+    process.stderr.write("Authorization: Bearer private-cli-token\\n");
+    process.exitCode = 1;
+  `,
+    );
+    const probe = `
+    import { CopilotSession } from "@github/copilot-sdk";
+    import { withCopilotRuntime } from "./src/copilot/runtime";
+    import { activityLog, diagnosticConsole } from "./src/observability/activity-log";
+    const log = activityLog("server", ${enabled ? "diagnosticConsole" : "undefined"});
+    // This SDK path normally prints both private identifiers to the console.
+    const session = new CopilotSession("private-session");
+    session._dispatchEvent({
+      type: "mcp.oauth_required", data: { requestId: "private-request" }
+    });
+    session.permissionHandler = () => { throw new Error("private-callback-secret"); };
+    Object.defineProperty(session, "rpc", { value: { permissions: {
+      handlePendingPermissionRequest: async () => { throw new Error("private-delivery-error"); }
+    }}});
+    const failed = new Promise(resolve => session.pendingResponseWaits.add(resolve));
+    session._dispatchEvent({ type: "permission.requested", data: {
+      requestId: "private-request", permissionRequest: {}
+    }});
+    if ((await failed).message !== "SDK callback delivery failed") process.exitCode = 4;
+    try {
+      await withCopilotRuntime(
+        { activity: log, cliPath: process.env.PROBE_CLI, stateDirectory: process.env.PROBE_ROOT },
+        { mode: "github", token: "private-token" }, new AbortController().signal,
+        use => use(async () => {}), 4000
+      );
+      process.exitCode = 2;
+    } catch (error) {
+      if (String(error).includes("private-")) process.exitCode = 3;
+    }
+  `;
+    const result = spawnSync("bun", ["--eval", probe], {
+      cwd: fileURLToPath(new URL("../../", import.meta.url)),
+      env: { ...process.env, PROBE_CLI: cli, PROBE_ROOT: root },
+      encoding: "utf8",
+      timeout: 10_000,
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.status, result.stderr).toBe(0);
+    expect(readFileSync(`${cli}.ran`, "utf8")).toBe("yes");
+    const output = result.stdout + result.stderr;
+    expect(output).not.toMatch(/private-|Authorization|CLI subprocess|OAuth/i);
+    if (enabled) {
+      expect(result.stdout).toContain("start model runtime: started");
+      expect(result.stderr).toContain("start model runtime: failed");
+    } else expect(output).toBe("");
+  },
+);

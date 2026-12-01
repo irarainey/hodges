@@ -13,6 +13,8 @@ await readFile(resolve(web, "index.html")).catch(() => {
   throw new Error("Build @workspace/web first; its dist is the desktop UI");
 });
 await rm("dist/app", { recursive: true, force: true });
+// A previous packaging run may have staged an older SDK ahead of workspace resolution.
+await rm("dist/runtime/node_modules", { recursive: true, force: true });
 await mkdir("dist/app", { recursive: true });
 await mkdir("dist/runtime", { recursive: true });
 await cp("../core/src/copilot/prompts", "dist/runtime/prompts", {

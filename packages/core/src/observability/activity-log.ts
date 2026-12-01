@@ -1,3 +1,4 @@
+import { diagnosticMetrics, rendererExitReason } from "./diagnostic-details";
 import type { Activity, ActivityRecord, Outcome } from "./diagnostic-record";
 
 export {
@@ -12,6 +13,10 @@ export type FinishActivity = (
   outcome: Outcome,
   httpStatus?: number,
   cause?: unknown,
+  details?: {
+    metrics?: Readonly<Record<string, number>>;
+    rendererExit?: string;
+  },
 ) => void;
 export type LogSink = (record: ActivityRecord) => void;
 const ignore: FinishActivity = () => {};
@@ -51,7 +56,7 @@ export function activityLog(source: ActivityRecord["source"], sink?: LogSink) {
     const fixed = { source, action, operation };
     write({ ...fixed, outcome: "started" });
     let finished = false;
-    return (outcome, httpStatus, cause) => {
+    return (outcome, httpStatus, cause, details) => {
       if (finished || session !== generation) return;
       finished = true;
       write({
@@ -66,6 +71,15 @@ export function activityLog(source: ActivityRecord["source"], sink?: LogSink) {
             ? httpStatus
             : undefined,
         reason: outcome === "failed" ? diagnostic(cause) : undefined,
+        ...(action === "reviewExecution" &&
+          source !== "web" &&
+          details?.metrics && {
+            metrics: diagnosticMetrics(details.metrics),
+          }),
+        ...(action === "rendererExit" &&
+          source === "desktop" && {
+            rendererExit: rendererExitReason(details?.rendererExit),
+          }),
       });
     };
   }

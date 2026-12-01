@@ -62,7 +62,13 @@ export async function loggedInvoke<T>(
   try {
     const result = await run();
     if (result && typeof result === "object" && "error" in result)
-      finish("failed");
+      finish(
+        "reconnect" in result && result.reconnect === true
+          ? "denied"
+          : "failed",
+      );
+    else if (channel === channels.chooseDiagnosticFolder && result === null)
+      finish("cancelled");
     else
       finish(
         channel === channels.checkGitHub && result === false

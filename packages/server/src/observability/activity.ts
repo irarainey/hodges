@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { Http2Bindings, HttpBindings } from "@hono/node-server";
 import {
   type Activity,
   activityLog,
@@ -18,7 +19,10 @@ const consent = new AsyncLocalStorage<(() => boolean) | undefined>();
 export const serverActivity = activityLog("server", (record) => {
   if (consent.getStore()?.()) diagnosticConsole(record);
 });
-export type ActivityEnv = { Variables: { finish: FinishActivity } };
+export type ActivityEnv = {
+  Bindings: HttpBindings | Http2Bindings;
+  Variables: { finish: FinishActivity };
+};
 
 function requestAction({ req }: Context): Activity {
   switch (`${req.method} ${req.path}`) {
@@ -117,9 +121,26 @@ export function logRequests(
 }
 
 const logRequest: MiddlewareHandler<ActivityEnv> = async (c, next) => {
-  const finish = serverActivity(requestAction(c));
-  // An SSE reader may cancel outside the request's async context.
-  c.set("finish", AsyncLocalStorage.bind(finish));
+  const terminal = AsyncLocalStorage.bind(serverActivity(requestAction(c)));
+  const outgoing = c.env?.outgoing;
+  let delivered: (() => void) | undefined;
+  // The adapter can still fail after fetch returns or the last SSE event is queued.
+  const finish: FinishActivity = (outcome, status, cause) => {
+    if (outcome === "completed" && outgoing && !outgoing.writableFinished)
+      delivered = () => terminal(outcome, status);
+    else terminal(outcome, status, cause);
+  };
+  outgoing?.once("finish", () => delivered?.());
+  outgoing?.once("hodges:response-error", (cancelled: boolean) =>
+    terminal(
+      cancelled ? "cancelled" : "failed",
+      outgoing.headersSent ? outgoing.statusCode : cancelled ? undefined : 500,
+    ),
+  );
+  outgoing?.once("close", () => {
+    if (!outgoing.writableFinished) terminal("cancelled");
+  });
+  c.set("finish", finish);
   await next();
   // The SSE callback owns the outcome, not the initial response headers.
   if (c.res.headers.get("Content-Type")?.startsWith("text/event-stream"))

@@ -1,6 +1,7 @@
 import { appName } from "@workspace/core/contracts";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
+import { webActivity } from "../api/activity";
 
 const steps = [50, 58, 69, 83, 100, 120, 144, 173, 200];
 const normal = steps.indexOf(100);
@@ -16,8 +17,12 @@ export const useUiZoom = defineStore("ui-zoom", () => {
       if (saved === null) return;
       const i = steps.indexOf(Number(saved));
       if (i !== -1) index.value = i;
-      else notice.value = "The saved zoom is invalid. Using 100%.";
+      else {
+        webActivity("restoreZoom")("failed");
+        notice.value = "The saved zoom is invalid. Using 100%.";
+      }
     } catch {
+      webActivity("restoreZoom")("failed");
       notice.value = "Could not read the saved zoom for this device.";
     }
   }
@@ -27,8 +32,10 @@ export const useUiZoom = defineStore("ui-zoom", () => {
     try {
       if (i === normal) localStorage.removeItem(storageKey);
       else localStorage.setItem(storageKey, String(percent.value));
+      webActivity("saveZoom")("completed");
       notice.value = "";
     } catch {
+      webActivity("saveZoom")("failed");
       notice.value = "Zoom changed, but could not be saved on this device.";
     }
   }

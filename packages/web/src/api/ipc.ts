@@ -202,6 +202,9 @@ export class IpcApiClient implements ApiClient {
       });
       signal.throwIfAborted();
       return result;
+    } catch (error) {
+      signal.throwIfAborted();
+      throw error;
     } finally {
       if (cancel) signal.removeEventListener("abort", cancel);
     }

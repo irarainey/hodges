@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { setImmediate } from "node:timers/promises";
+import { activityLog } from "@workspace/core/activity-log";
 import {
   type ReviewedPullDetails,
   reviewConcurrency,
@@ -66,6 +67,7 @@ it("restores desktop reviews across restarts and identifies previous results aft
     rmSync(directory, { recursive: true, force: true });
   });
   const answerReview = vi.fn(async () => "Only its name changed.");
+  const record = vi.fn();
   function host(withChat = false) {
     const handlers = new Map<
       string,
@@ -83,6 +85,7 @@ it("restores desktop reviews across restarts and identifies previous results aft
       { activeReviews: new Map() },
       db.scope("desktop"),
       db.scope("desktop-preferences"),
+      activityLog("desktop", record),
     );
     return (channel: string, input: unknown) => {
       const handler = handlers.get(channel);
@@ -103,6 +106,18 @@ it("restores desktop reviews across restarts and identifies previous results aft
   };
   await first(channels.updatePreferences, preference);
   await first(channels.summarisePull, { ...pr, id: randomUUID() });
+  expect(record).toHaveBeenCalledWith(
+    expect.objectContaining({
+      source: "desktop",
+      action: "reviewExecution",
+      outcome: "completed",
+      metrics: expect.objectContaining({
+        fileAssessments: 1,
+        totalMs: expect.any(Number),
+      }),
+    }),
+  );
+  expect(JSON.stringify(record.mock.calls)).not.toContain(url);
   await first(channels.summarisePull, { ...pr, id: randomUUID(), commit: sha });
   expect(engine.summarisePull.mock.lastCall?.at(-1)).toBe(guidance);
   db.close();

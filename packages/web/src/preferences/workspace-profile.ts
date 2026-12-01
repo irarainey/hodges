@@ -12,6 +12,7 @@ import {
 } from "@workspace/core/workspace-preferences";
 import { defineStore } from "pinia";
 import { reactive, ref } from "vue";
+import { webActivity } from "../api/activity";
 import { useApiClient } from "../api/injection";
 import { validReviewLimit } from "../api/summary-queue";
 
@@ -78,6 +79,7 @@ export const useWorkspaceProfile = defineStore("workspace-profile", () => {
           try {
             legacy = legacyPreferences();
           } catch (cause) {
+            webActivity("importPreferences")("failed");
             migrationFailed.value = true;
             throw new Error(
               "Could not import this device’s old workspace settings.",
@@ -100,6 +102,7 @@ export const useWorkspaceProfile = defineStore("workspace-profile", () => {
         try {
           for (const key of legacyKeys) localStorage.removeItem(key);
         } catch {
+          webActivity("clearOldPreferences")("failed");
           notice.value =
             "Database preferences are in use, but the old device settings could not be removed.";
         }

@@ -23,9 +23,9 @@ const router = createRouter({
   ],
 });
 
-const api = window.desktopApi
-  ? new IpcApiClient(window.desktopApi)
-  : loggedWebClient(new HttpApiClient());
+const api = loggedWebClient(
+  window.desktopApi ? new IpcApiClient(window.desktopApi) : new HttpApiClient(),
+);
 const app = createApp(App);
 app.config.errorHandler = (error) =>
   webActivity("application")("failed", undefined, error);

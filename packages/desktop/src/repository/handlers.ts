@@ -1,3 +1,4 @@
+import type { activityLog } from "@workspace/core/activity-log";
 import type { AnalysisEngine, ReviewLength } from "@workspace/core/contracts";
 import { readFileChange } from "@workspace/core/file-change";
 import { readOpenPull } from "@workspace/core/pull-details";
@@ -31,6 +32,7 @@ export function registerRepositoryHandlers(
   requests: DesktopRequests,
   store?: CacheScope,
   preferenceScope?: CacheScope,
+  activity?: ReturnType<typeof activityLog>,
 ) {
   const session = createRepositorySession(vault, store, preferenceScope);
   const {
@@ -228,6 +230,6 @@ export function registerRepositoryHandlers(
       }
     },
   );
-  registerReviewHandlers(handleRepository, session, engine, requests);
+  registerReviewHandlers(handleRepository, session, engine, requests, activity);
   return session.reset;
 }

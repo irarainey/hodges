@@ -63,6 +63,8 @@ Logging is off by default. To troubleshoot, open **Preferences → Developer**, 
 
 On desktop, **Browse…** lets you choose the parent folder. The Windows default is `%USERPROFILE%\Hodges\log`. Each launch with logging enabled, or change of destination, creates a timestamped subfolder containing `main.log` and `renderer.log`. Turning logging off doesn't delete existing files.
 
+If a review fails on desktop, compare the two files: `main.log` records what the host finished; `renderer.log` records whether the UI accepted the result. A renderer process exit is recorded by the host even when the renderer can no longer write.
+
 In the web app, diagnostics for your browser workspace go to the server console, not to files on your device. The host operator can [stream them with Docker](../local-data.md#diagnostic-logging). Both versions omit credentials, paths, prompts, diffs, answers and raw error messages.
 
 [Ask about specific lines](questions.md) · [Guide contents](../../USERGUIDE.md)

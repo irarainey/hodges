@@ -7,6 +7,7 @@ import type {
   ReviewOptions,
   ReviewProgress,
 } from "../contracts/review-options";
+import type { activityLog } from "../observability/activity-log";
 import type { PreparedPulls } from "../pulls/snapshots/prepared-pulls";
 import type { RepositoryGrant } from "../repository/address";
 import type { SessionReviewSlots } from "./scheduler";
@@ -16,6 +17,7 @@ interface ReviewExecution extends ReviewOptions {
   prepared?: PreparedPulls;
   progress?: (event: ReviewProgress) => void | Promise<void>;
   metrics?: (counts: Readonly<Record<string, number>>) => void;
+  activity?: ReturnType<typeof activityLog>;
 }
 
 export interface ReviewRequest {

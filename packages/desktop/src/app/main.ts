@@ -107,6 +107,7 @@ function installApi(
     requests,
     database.scope("desktop"),
     database.scope("desktop-preferences"),
+    log,
   );
   function resetAccess() {
     resetRepositoryAccess();
@@ -248,7 +249,17 @@ async function openWindow() {
   });
   view.webContents.on("will-navigate", (event) => event.preventDefault());
   view.webContents.on("will-attach-webview", (event) => event.preventDefault());
-  view.webContents.on("render-process-gone", abortModelRequests);
+  view.webContents.on("render-process-gone", (_, details) => {
+    abortModelRequests();
+    log("rendererExit")(
+      details.reason === "clean-exit" ? "completed" : "failed",
+      undefined,
+      undefined,
+      {
+        rendererExit: details.reason,
+      },
+    );
+  });
   view.webContents.on("did-start-navigation", (_event, _url, sameDocument) => {
     if (!sameDocument) abortModelRequests();
   });

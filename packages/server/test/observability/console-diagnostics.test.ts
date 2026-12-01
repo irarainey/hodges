@@ -2,6 +2,11 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { createApp } from "../../src/app/app";
 import { Sessions } from "../../src/sessions/sessions";
 import { login } from "../fixtures/repository";
+import {
+  repo,
+  fixture as reviewFixture,
+  signal,
+} from "../fixtures/review-flow";
 
 function fixture() {
   const out = vi.spyOn(console, "info").mockImplementation(() => {});
@@ -13,6 +18,20 @@ function fixture() {
   });
   return { out, err, sessions };
 }
+
+it("reports review timing and work counts to the opted-in workspace without provider data", async () => {
+  const { out } = fixture();
+  const { client } = reviewFixture(2, 20);
+  await client.getPreferences();
+  await client.updatePreferences({ changes: { diagnosticLogging: true } });
+  await client.summarisePull(repo, 1, signal());
+  const lines = out.mock.calls.flat().join("\n");
+  expect(lines).toMatch(
+    /review execution: completed[^\n]*totalMs=\d+[^\n]*firstFileMs=\d+/,
+  );
+  expect(lines).toMatch(/fileAssessments=2\b/);
+  expect(lines).not.toContain(repo);
+});
 
 it("stops logging an already-running stream when its workspace turns diagnostics off", async () => {
   const { out, err, sessions } = fixture();

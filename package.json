@@ -27,5 +27,9 @@
     "concurrently": "^9.2.1",
     "typescript": "~5.9.3",
     "vitest": "^4.0.0"
+  },
+  "patchedDependencies": {
+    "@github/copilot-sdk@1.0.34": "patches/@github%2Fcopilot-sdk@1.0.34.patch",
+    "@hono/node-server@2.1.11": "patches/@hono%2Fnode-server@2.1.11.patch"
   }
 }

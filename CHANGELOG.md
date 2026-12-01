@@ -2,6 +2,10 @@
 
 ## 1.3.0
 
+### Added
+
+- Turn on [diagnostic logging](docs/guide/preferences.md#record-diagnostics) in **Preferences → Developer** to troubleshoot failed actions and slow reviews. The desktop app writes logs to a folder you choose; the web app sends logs for your workspace to the server console. Logging is off by default and excludes credentials, file paths, prompts, diffs and model responses.
+
 ### Changed
 
 - Reorganized the core, desktop, server and web code and tests by feature, and added file-size checks to keep modules focused.

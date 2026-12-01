@@ -17,6 +17,8 @@ Inside core, follow a review from [provider reads and snapshot assembly](package
 
 Diagnostic output is opt-in. Desktop main owns the persisted setting and the files; a trusted renderer can select a destination only through the native folder picker. In a hosted deployment, one visitor must not switch logging on for others or select paths on the server. The signed workspace preference gates both HTTP/model activity and a bounded batch of allowlisted renderer events sent to the server console. Rechecking consent before output lets disabling logging take effect for running work. Both hosts format only fixed event fields, never request bodies, URLs or exception text.
 
+The pinned [Bun dependency patches](patches) block two output paths that bypass the host logger: the SDK's subprocess stderr and session console, and the HTTP adapter's error output. A response-write failure signals the request logger without forwarding the exception. Before headers it returns a generic 500; after headers it interrupts the stream rather than appending an error to a successful body. Keep these patches in the hosted install and stage the same SDK on desktop. Re-run the SDK and HTTP process-output tests when updating either dependency; do not redirect the process-wide console.
+
 ## Follow one connection test
 
 1. The page calls the injected client with a text callback and cancellation signal. It does not select the host or parse a wire message.

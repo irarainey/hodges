@@ -3,6 +3,7 @@ import { appName } from "@workspace/core/contracts";
 import type { PullSummary } from "@workspace/core/repositories";
 import { defineStore } from "pinia";
 import { computed, ref, toRef } from "vue";
+import { webActivity } from "../api/activity";
 import { useUiZoom } from "../app/ui-zoom";
 import { useWorkspaceProfile } from "../preferences/workspace-profile";
 
@@ -39,6 +40,7 @@ export const useWorkspace = defineStore("workspace", () => {
     } catch {
       layoutNotice.value = "Could not read the saved divider position.";
     }
+    webActivity("restoreDivider")("failed");
     return queueWidth.initial;
   }
   function saveQueueWidth(width: number) {
@@ -46,8 +48,10 @@ export const useWorkspace = defineStore("workspace", () => {
       localStorage.setItem(widthKey, String(width));
       layoutNotice.value = "";
     } catch {
-      layoutNotice.value =
+      const notice =
         "Could not save the divider position. Check storage settings and resize the queue again.";
+      if (layoutNotice.value !== notice) webActivity("saveDivider")("failed");
+      layoutNotice.value = notice;
     }
   }
   const repositories = toRef(profile.settings, "repositories");
