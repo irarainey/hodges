@@ -15,7 +15,6 @@ import {
   Plus,
   RefreshCw,
   UserRound,
-  X,
 } from "@lucide/vue";
 import { useElementSize } from "@vueuse/core";
 import type { LineChatSelection } from "@workspace/core/contracts";
@@ -98,6 +97,12 @@ const pageItems = computed(() => filteredItems.value.slice((page.value - 1) * pu
 watch(() => pullQueue.value?.tags.value, () => { page.value = 1; });
 watch(pageCount, count => { if (page.value > count) page.value = count; });
 const refreshing = computed(() => pullQueue.value?.busy.value);
+const refreshResult = computed(() => pullQueue.value?.notice.value);
+const hoveredHint = ref("");
+const focusedHint = ref("");
+function statusHint(target: EventTarget | null) {
+  return target instanceof Element ? target.closest<HTMLElement>("[data-status-hint]")?.dataset.statusHint ?? "" : "";
+}
 const queueError = computed(() => pullQueue.value?.error.value);
 const detailPane = ref<HTMLElement>();
 const detailLayout = useTemplateRef<{ $el: HTMLElement }>("detailLayout");
@@ -185,11 +190,13 @@ function goToPage(index: number) {
 </script>
 
 <template>
-  <Teleport v-if="refreshing !== undefined" defer to="#pr-refresh-status">
-    <span class="ms-3 inline-flex items-center gap-1">
+  <Teleport defer to="#pr-refresh-status">
+    <span v-if="refreshing !== undefined" class="ms-3 inline-flex items-center gap-1">
       <RefreshCw aria-hidden="true" class="size-3 motion-safe:animate-spin" />
       {{ typeof refreshing === "number" ? `Refreshing PR #${refreshing}…` : "Refreshing PRs…" }}
     </span>
+    <span v-else-if="refreshResult" class="ms-3"><template v-if="refreshResult.number">PR <RepositoryLink :repository="repository" :reference="refreshResult.number" />: </template>{{ refreshResult.text }}</span>
+    <span v-else-if="workspace.queueVisible && pageItems.length && (hoveredHint || focusedHint)" class="ms-3">{{ hoveredHint || focusedHint }}</span>
   </Teleport>
   <ResizablePanelGroup
     direction="horizontal"
@@ -247,11 +254,6 @@ function goToPage(index: number) {
         <template v-else>
           <ReviewProgress v-if="refreshing === 'all' && !items.length" aria-hidden="true"
             class="flex-1 justify-center" label="Loading pull requests…" />
-          <div v-else-if="pullQueue?.notice.value" class="notice refresh-result flex items-center justify-between gap-2">
-            <p role="status"><template v-if="pullQueue.notice.value.number">PR <RepositoryLink :repository="repository" :reference="pullQueue.notice.value.number" />: </template>{{ pullQueue.notice.value.text }}</p>
-            <Button type="button" size="icon-xs" variant="ghost" aria-label="Dismiss refresh result"
-              title="Dismiss refresh result" @click="pullQueue.dismissNotice()"><X aria-hidden="true" /></Button>
-          </div>
           <div v-if="queueError" class="notice" role="alert">
             {{ queueError.message }}
             <RouterLink v-if="queueError.reconnect && session.status?.mode === 'github'" :to="{ query: { preferences: 'accounts' } }">Open account preferences</RouterLink>
@@ -264,7 +266,9 @@ function goToPage(index: number) {
             <p v-if="!pageItems.length && !queueError && (refreshing === undefined || refreshing === 'poll')" class="notice">
               {{ items.length ? "No pull requests match these filters." : "No open pull requests." }}
             </p>
-            <ul v-if="pageItems.length" class="pull-list workspace-scroll">
+            <ul v-if="pageItems.length" class="pull-list workspace-scroll"
+              @pointerover="hoveredHint = statusHint($event.target)" @pointerleave="hoveredHint = ''"
+              @focusin="focusedHint = statusHint($event.target)" @focusout="focusedHint = ''">
               <PullQueueRow v-for="{ pr, assessment } in pageItems" :key="pr.number" :pr="pr" :assessment="assessment" :repository="repository"
                 :selected="selected?.number === pr.number" :state="pullReviews?.states.get(pr.number)"
                 :change="pullQueue.badges.value.get(pr.number)" :refreshing="refreshing === pr.number" :refresh-disabled="refreshing !== undefined"
