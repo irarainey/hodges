@@ -42,6 +42,10 @@ export function checkPullFeedback<T>(value: T): T {
         typeof value.descriptionVersion !== "string") ||
       (value.approvedByMe !== undefined &&
         typeof value.approvedByMe !== "boolean") ||
+      (value.commentCount !== undefined &&
+        (typeof value.commentCount !== "number" ||
+          !Number.isSafeInteger(value.commentCount) ||
+          value.commentCount < 0)) ||
       (value.approvalCount !== undefined &&
         (typeof value.approvalCount !== "number" ||
           !Number.isSafeInteger(value.approvalCount) ||

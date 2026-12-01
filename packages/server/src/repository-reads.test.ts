@@ -35,7 +35,10 @@ it("reads only the selected GitHub PR through its saved grant, follows pages and
         case "/user":
           return Response.json({ id: 21 });
         case "/repos/acme/reviews/pulls/7/reviews":
-          return Response.json([{ user: { id: 32 }, state: "APPROVED" }]);
+          return Response.json([
+            { user: { id: 32 }, state: "APPROVED", body: "Review summary" },
+            { user: { id: 21 }, state: "PENDING", body: "Unpublished" },
+          ]);
         case "/repos/acme/reviews/pulls/7":
           return Response.json({
             number: 7,
@@ -44,7 +47,7 @@ it("reads only the selected GitHub PR through its saved grant, follows pages and
             commits: 3,
             changed_files: 3,
             review_comments: 1,
-            comments: 0,
+            comments: 2,
           });
         case "/repos/acme/reviews/pulls/7/commits":
           return Response.json([
@@ -99,6 +102,7 @@ it("reads only the selected GitHub PR through its saved grant, follows pages and
   expect(await (await details(api, cookie, github)).json()).toEqual({
     title: "Rename files",
     hasComments: true,
+    commentCount: 4,
     approvedByMe: false,
     approvalCount: 1,
     description: "First line\n\nSecond line",
@@ -307,6 +311,7 @@ it.each([true, false])(
                     {
                       comments: [
                         { commentType: "text", content: "private thread body" },
+                        { commentType: "text", content: "private reply" },
                       ],
                     },
                   ]
@@ -385,6 +390,7 @@ it.each([true, false])(
       snapshot: expect.any(String),
       version: expect.any(String),
       hasComments: supportsIterations,
+      commentCount: supportsIterations ? 2 : 0,
       headCommit: after,
       revision: JSON.stringify([after, supportsIterations ? before : "base"]),
       description: "",
@@ -664,7 +670,7 @@ it.each([github, azure])(
     });
     provider.mockClear();
     expect(await (await check()).json()).toEqual(listed);
-    expect(provider).toHaveBeenCalledTimes(url === github ? 3 : 4);
+    expect(provider).toHaveBeenCalledTimes(4);
     if (url === azure) {
       description = `${"x".repeat(400)} private first ending`;
       const original = await (await check()).json();
@@ -725,6 +731,7 @@ it("verifies a GitHub connection with the session's token and returns only open 
       if (pathname.endsWith("/pulls/4"))
         return Response.json({ ...row, comments: 1, review_comments: 0 });
       if (pathname === "/user") return new Response(null, { status: 403 });
+      if (pathname.endsWith("/reviews")) return Response.json([]);
       return Response.json([row], {
         headers: { Link: '<https://api.github.com/>; rel="next"' },
       });
@@ -742,6 +749,7 @@ it("verifies a GitHub connection with the session's token and returns only open 
         title: "Change",
         author: "reviewer",
         hasComments: true,
+        commentCount: 1,
         source: "topic",
         target: "main",
         comparison: { unavailable: expect.any(String) },
@@ -765,7 +773,7 @@ it("verifies a GitHub connection with the session's token and returns only open 
     headers: { Cookie: cookie },
   });
   expect((await queue(api, cookie, github)).status).toBe(401);
-  expect(fetcher).toHaveBeenCalledTimes(4);
+  expect(fetcher).toHaveBeenCalledTimes(5);
 });
 
 it("keeps PRs readable when comparisons are denied or counts are incomplete", async () => {
@@ -930,6 +938,7 @@ it("keeps an Azure Code: Read token on the host and pages active PRs without fol
     target: "main",
     comparison: { ahead: 5, behind: 0 },
     hasComments: true,
+    commentCount: 1,
   });
   expect(data.items[1].hasComments).toBe(false);
   expect(data.items[2].hasComments).toBeNull();

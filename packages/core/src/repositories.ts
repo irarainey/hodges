@@ -110,6 +110,7 @@ export interface PullFeedback {
   approvedByMe?: boolean;
   approvalCount?: number;
   hasComments?: boolean | null;
+  commentCount?: number;
 }
 export type QueueDescriptionStatus =
   | DescriptionVerdict

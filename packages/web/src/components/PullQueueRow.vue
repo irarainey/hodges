@@ -4,6 +4,7 @@ import type { PullSummary } from "@workspace/core/repositories";
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from "reka-ui";
 import { computed } from "vue";
 import { Button } from "@/components/ui/button";
+import { commentCountLabel } from "../review/pull-queue";
 import { type PullReviewState, reviewActionLabel } from "../review/pull-reviews";
 import type { queueAssessment } from "../review/queue-assessments";
 import ApprovalPill from "./ApprovalPill.vue";
@@ -55,7 +56,7 @@ const branchLabel = computed(() => {
       <RepositoryLink class="relative shrink-0" :repository="repository" :reference="pr.number" />
       <span class="truncate" :title="pr.author">{{ pr.author }}</span>
       <label :id="`pr-flags-${pr.number}`" :for="`open-pr-${pr.number}`" class="ml-auto inline-flex shrink-0 items-center gap-1">
-        <span v-if="pr.hasComments" class="queue-flag bg-sky-200 text-sky-950 dark:bg-sky-900 dark:text-sky-100" title="Comments"><MessageSquare /><span class="sr-only">Comments</span></span>
+        <span v-if="pr.hasComments" class="queue-flag bg-sky-200 text-sky-950 dark:bg-sky-900 dark:text-sky-100" :title="commentCountLabel(pr.commentCount)"><MessageSquare aria-hidden="true" /><span class="sr-only">{{ commentCountLabel(pr.commentCount) }}</span></span>
         <ApprovalPill v-if="pr.approvedByMe" :count="pr.approvalCount" />
         <span v-if="pr.draft" class="queue-flag bg-zinc-200 text-zinc-900 dark:bg-zinc-700 dark:text-zinc-100" title="Draft"><FilePenLine aria-hidden="true" /><span class="sr-only">Draft</span></span>
         <span v-if="pr.hasConflicts" class="queue-flag text-amber-800 dark:text-amber-300" :title="`Merge conflicts with ${pr.target}`"><TriangleAlert /><span class="sr-only">Merge conflicts</span></span>

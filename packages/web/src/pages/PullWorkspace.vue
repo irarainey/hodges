@@ -79,8 +79,8 @@ const page = ref(1);
 const items = computed(() => pullQueue.value?.items.value ?? []);
 const selectedQueueItem = computed(() => items.value.find(pr => pr.number === selected.value?.number));
 const feedback = computed(() => selectedQueueItem.value ?? details.value ?? selected.value);
-const hasComments = computed(() => selectedQueueItem.value?.hasComments === undefined
-  ? details.value?.hasComments : selectedQueueItem.value.hasComments);
+const comments = computed(() => selectedQueueItem.value?.hasComments === undefined
+  ? details.value : selectedQueueItem.value);
 provide(reviewReferences, computed(() => ({
   repository,
   pulls: new Set(items.value.map(pr => pr.number)),
@@ -345,8 +345,8 @@ function goToPage(index: number) {
               <ArrowRight aria-hidden="true" /><span class="sr-only">to branch</span>
               <code>{{ selected.target }}</code>
               <span class="ml-auto inline-flex flex-wrap justify-end gap-1 empty:hidden">
-                <PullStatusBadges :pr="selectedQueueItem ?? selected" :has-comments="hasComments === true">
-                  <small v-if="hasComments === null" class="text-muted-foreground" title="Open the PR on the repository website to check.">Comments unavailable</small>
+                <PullStatusBadges :pr="selectedQueueItem ?? selected" :has-comments="comments?.hasComments === true" :comment-count="comments?.commentCount">
+                  <small v-if="comments?.hasComments === null" class="text-muted-foreground" title="Open the PR on the repository website to check.">Comments unavailable</small>
                   <ApprovalPill v-if="feedback?.approvedByMe" :count="feedback.approvalCount" />
                   <small v-else-if="details && feedback?.approvedByMe === undefined" class="text-muted-foreground" title="Hodges couldn't confirm your repository account's approval.">Your approval unavailable</small>
                 </PullStatusBadges>

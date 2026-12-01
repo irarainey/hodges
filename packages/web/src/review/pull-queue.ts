@@ -10,6 +10,12 @@ import type { PullFilterTag } from "@workspace/core/workspace-preferences";
 import { computed, ref, shallowRef } from "vue";
 import { webActivity } from "../api/activity";
 
+export function commentCountLabel(count?: number) {
+  return count === undefined
+    ? "Comments"
+    : `${count} ${count === 1 ? "comment" : "comments"}`;
+}
+
 function matchesTag(pr: PullSummary, tag: PullFilterTag) {
   switch (tag.field) {
     case "author":
@@ -82,6 +88,7 @@ export function createPullQueue(
             approvedByMe: feedback.approvedByMe,
             approvalCount: feedback.approvalCount,
             hasComments: feedback.hasComments,
+            commentCount: feedback.commentCount,
           }
         : pr,
     );

@@ -4,6 +4,7 @@
 
 ### Added
 
+- The Comments pill in the open PR and the comments icon's tooltip in the PR list show the number of comments when the provider supplies a complete count.
 - Each repository remembers its PR filters when you switch repositories or reopen Hodges. Clearing filters or removing a repository forgets only that repository's filters.
 - The **Approved by you** pill shows the total number of individual reviewers who currently approve the PR, including you. The PR list shows the same count beside the author.
 
@@ -16,6 +17,7 @@
 ### Fixed
 
 - The Commits tab no longer shows a fixed `0/1` while reviewing. The head commit shows file progress and when Hodges is writing its summary.
+
 ## 1.1.0
 
 ### Added

@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import type { PullSummary } from "@workspace/core/repositories";
 import { Badge } from "@/components/ui/badge";
+import { commentCountLabel } from "../review/pull-queue";
 
-defineProps<{ pr: PullSummary; hasComments: boolean }>();
+defineProps<{ pr: PullSummary; hasComments: boolean; commentCount?: number }>();
 </script>
 
 <template>
   <Badge v-if="hasComments" as="span" variant="secondary" class="bg-sky-200 text-sky-950 dark:bg-sky-900 dark:text-sky-100" title="Comments">
-    Comments
+    {{ commentCountLabel(commentCount) }}
   </Badge>
   <slot />
   <Badge v-if="pr.draft" as="span" variant="secondary" class="bg-muted-foreground px-2.5 font-semibold text-background" title="Draft">

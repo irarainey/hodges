@@ -68,7 +68,12 @@ it("reopens authorized details and previews from disk, without restoring a revie
     comments = 0;
     expect(await open()).toEqual({
       details: first.details,
-      feedback: { hasComments: false, approvedByMe: false, approvalCount: 0 },
+      feedback: {
+        hasComments: false,
+        commentCount: 0,
+        approvedByMe: false,
+        approvalCount: 0,
+      },
     });
     expect(await preview()).toEqual(change);
     expect(reads).toEqual(["1", "user", "reviews", "1"]);
