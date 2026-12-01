@@ -30,6 +30,7 @@ const report = {
   summary: "Sets a retry limit.\n\nRequests stop after three attempts.",
 } as const;
 const engine = {
+  combineFileSummaries: async () => ({ summary: report.summary }),
   summariseFile: vi.fn<AnalysisEngine["summariseFile"]>(async () => ({
     ...report,
     findings: [],
@@ -212,7 +213,7 @@ it.each([true, false])(
     const chats = new ReviewChats(store);
     const original = "a".repeat(40);
     let head = original;
-    const largePatch = `+${"x".repeat(25_000)}`;
+    const largePatch = `@@ -0,0 +1 @@\n+${"x".repeat(25_000)}`;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
       const { pathname } = new URL(String(address));
       if (pathname.endsWith("/pulls/1"))
@@ -275,7 +276,7 @@ it.each([true, false])(
     assert("fileReviews" in second);
     expect(
       engine.summariseFile.mock.calls.map(([, f]) => f.path).sort(),
-    ).toEqual(["large.ts", "new.ts"]);
+    ).toEqual(["large.ts", "large.ts", "new.ts"]);
     expect(second.fileReviews?.find((f) => f.path === "retry.ts")).toEqual({
       ...unchanged,
       discussed: true,
@@ -305,7 +306,7 @@ it.each([true, false])(
     const rerun = await review();
     assert("fileReviews" in rerun);
     expect(rerun.fileReviews?.some((f) => f.discussed)).toBe(false);
-    expect(engine.summariseFile).toHaveBeenCalledTimes(3);
+    expect(engine.summariseFile).toHaveBeenCalledTimes(4);
   },
 );
 

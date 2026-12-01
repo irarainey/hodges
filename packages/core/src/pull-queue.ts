@@ -425,7 +425,7 @@ export async function readPullPage(
       };
     },
     signal,
-    compare ? entry("queue-page-v3", page) : undefined,
+    compare ? entry("queue-page-v4", page) : undefined,
   );
   const items: PullSummary[] = [];
   const feedback = pullFeedbackReader(reader, root, signal);
@@ -453,7 +453,7 @@ export async function readPullPage(
             root,
             reader,
             signal,
-            entry("queue-github-metadata-v1", item.number),
+            entry("queue-github-metadata-v2", item.number),
           )
         : { hasConflicts: item.hasConflicts, countedComments: undefined };
       items[i] = {

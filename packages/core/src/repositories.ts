@@ -108,7 +108,9 @@ export type RepositoryInput =
 export type RepositoryGrant = RepositoryInput;
 export interface PullFeedback {
   approvedByMe?: boolean;
+  approvalCount?: number;
   hasComments?: boolean | null;
+  commentCount?: number;
 }
 export type QueueDescriptionStatus =
   | DescriptionVerdict
@@ -222,6 +224,7 @@ export function azureFileSelectionUrl(
   pull: string,
   file: Pick<FilePatch, "path" | "previousPath" | "commits" | "patch">,
   range: DiffLineRange,
+  lineAnchorOnly = false,
 ) {
   const commit = file.commits?.[range.side];
   if (!commit || !/^[a-f0-9]{40}$/i.test(commit)) return;
@@ -233,7 +236,15 @@ export function azureFileSelectionUrl(
     _a: "contents",
     path: path.startsWith("/") ? path : `/${path}`,
     version: `GC${commit}`,
-    ...azureLineParams(file.patch, range),
+    ...(lineAnchorOnly
+      ? {
+          line: String(range.start),
+          lineEnd: String(range.start),
+          lineStartColumn: "1",
+          lineEndColumn: "1",
+          lineStyle: "plain",
+        }
+      : azureLineParams(file.patch, range)),
   });
   return `${parsed.repository}?${params}`;
 }
@@ -617,7 +628,7 @@ export function repositoryReader(
   async function request(
     endpoint: URL,
     ifNoneMatch?: string,
-    accept?: "application/vnd.github.raw+json",
+    accept?: "application/vnd.github.raw+json" | "application/octet-stream",
   ) {
     if (ifNoneMatch !== undefined && !isEntityTag(ifNoneMatch))
       throw new RepositoryError("Invalid provider cache validator.");

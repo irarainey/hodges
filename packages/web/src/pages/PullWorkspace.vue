@@ -15,7 +15,6 @@ import {
   Plus,
   RefreshCw,
   UserRound,
-  X,
 } from "@lucide/vue";
 import { useElementSize } from "@vueuse/core";
 import type { LineChatSelection } from "@workspace/core/contracts";
@@ -36,6 +35,7 @@ import {
   ResizablePanelGroup,
 } from "@/components/ui/resizable";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import ApprovalPill from "../components/ApprovalPill.vue";
 import ChangedFiles from "../components/ChangedFiles.vue";
 import CommitList from "../components/CommitList.vue";
 import DescriptionStatusPill from "../components/DescriptionStatusPill.vue";
@@ -64,6 +64,7 @@ const session = useSession();
 const props = defineProps<{ controller: ReturnType<typeof usePullWorkspace> }>();
 const { repository, selected, selectedFile, details, detailError, pullQueue, pullReviews, fileReviews, commitReviews, commitsByPull, currentChatIds, cancelReview, open, refreshDetails, retryDetails, close } = props.controller;
 const repo = parseRepository(repository);
+const { collapsedFileGroups } = props.controller;
 const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
 const overviewResult = computed(() => selectedReview.value?.phase ? undefined : selectedReview.value);
 const reviewCounts = computed(() => summariseFileReviews(details.value?.files.items ?? [], fileReviews.value?.completed));
@@ -77,9 +78,9 @@ const commitRisk = computed(() => commitReviews.value?.current.report?.level);
 const page = ref(1);
 const items = computed(() => pullQueue.value?.items.value ?? []);
 const selectedQueueItem = computed(() => items.value.find(pr => pr.number === selected.value?.number));
-const approvedByMe = computed(() => (selectedQueueItem.value ?? details.value ?? selected.value)?.approvedByMe);
-const hasComments = computed(() => selectedQueueItem.value?.hasComments === undefined
-  ? details.value?.hasComments : selectedQueueItem.value.hasComments);
+const feedback = computed(() => selectedQueueItem.value ?? details.value ?? selected.value);
+const comments = computed(() => selectedQueueItem.value?.hasComments === undefined
+  ? details.value : selectedQueueItem.value);
 provide(reviewReferences, computed(() => ({
   repository,
   pulls: new Set(items.value.map(pr => pr.number)),
@@ -97,6 +98,7 @@ const pageItems = computed(() => filteredItems.value.slice((page.value - 1) * pu
 watch(() => pullQueue.value?.tags.value, () => { page.value = 1; });
 watch(pageCount, count => { if (page.value > count) page.value = count; });
 const refreshing = computed(() => pullQueue.value?.busy.value);
+const refreshResult = computed(() => pullQueue.value?.notice.value);
 const queueError = computed(() => pullQueue.value?.error.value);
 const detailPane = ref<HTMLElement>();
 const detailLayout = useTemplateRef<{ $el: HTMLElement }>("detailLayout");
@@ -184,11 +186,12 @@ function goToPage(index: number) {
 </script>
 
 <template>
-  <Teleport v-if="refreshing !== undefined" defer to="#pr-refresh-status">
-    <span class="ms-3 inline-flex items-center gap-1">
+  <Teleport defer to="#pr-refresh-status">
+    <span v-if="refreshing !== undefined" class="ms-3 inline-flex items-center gap-1">
       <RefreshCw aria-hidden="true" class="size-3 motion-safe:animate-spin" />
       {{ typeof refreshing === "number" ? `Refreshing PR #${refreshing}…` : "Refreshing PRs…" }}
     </span>
+    <span v-else-if="refreshResult" class="ms-3"><template v-if="refreshResult.number">PR <RepositoryLink :repository="repository" :reference="refreshResult.number" />: </template>{{ refreshResult.text }}</span>
   </Teleport>
   <ResizablePanelGroup
     direction="horizontal"
@@ -232,6 +235,7 @@ function goToPage(index: number) {
             >
           </div>
           <PullQueueFilters v-if="pullQueue" :items="items" :tags="pullQueue.tags.value"
+            :saving="pullQueue.savingFilters.value" :error="pullQueue.filterError.value"
             :matches="filteredItems.length" @change="pullQueue.setTags" />
         </header>
         <p v-if="workspace.layoutNotice" class="notice" role="status">{{ workspace.layoutNotice }}</p>
@@ -245,11 +249,6 @@ function goToPage(index: number) {
         <template v-else>
           <ReviewProgress v-if="refreshing === 'all' && !items.length" aria-hidden="true"
             class="flex-1 justify-center" label="Loading pull requests…" />
-          <div v-else-if="pullQueue?.notice.value" class="notice refresh-result flex items-center justify-between gap-2">
-            <p role="status"><template v-if="pullQueue.notice.value.number">PR <RepositoryLink :repository="repository" :reference="pullQueue.notice.value.number" />: </template>{{ pullQueue.notice.value.text }}</p>
-            <Button type="button" size="icon-xs" variant="ghost" aria-label="Dismiss refresh result"
-              title="Dismiss refresh result" @click="pullQueue.dismissNotice()"><X aria-hidden="true" /></Button>
-          </div>
           <div v-if="queueError" class="notice" role="alert">
             {{ queueError.message }}
             <RouterLink v-if="queueError.reconnect && session.status?.mode === 'github'" :to="{ query: { preferences: 'accounts' } }">Open account preferences</RouterLink>
@@ -266,8 +265,7 @@ function goToPage(index: number) {
               <PullQueueRow v-for="{ pr, assessment } in pageItems" :key="pr.number" :pr="pr" :assessment="assessment" :repository="repository"
                 :selected="selected?.number === pr.number" :state="pullReviews?.states.get(pr.number)"
                 :change="pullQueue.badges.value.get(pr.number)" :refreshing="refreshing === pr.number" :refresh-disabled="refreshing !== undefined"
-                :item-activity="commitsByPull.get(pr.number)?.count ? 'Reviewing commit' : fileReviews?.pullNumber === pr.number && fileActivity ? 'Reviewing files' : undefined"
-                :remaining-commits="commitsByPull.get(pr.number)?.remaining"
+                :item-activity="commitsByPull.get(pr.number)?.progressLabel ?? (fileReviews?.pullNumber === pr.number && fileActivity ? 'Reviewing files' : undefined)"
                 @open="openPull(pr)" @refresh="pullQueue.refresh(pr.number)" @review="pullReviews?.review(pr.number)" @cancel="cancelReview(pr.number)" />
             </ul>
             <div v-if="pageCount > 1" class="pagination">
@@ -344,10 +342,10 @@ function goToPage(index: number) {
               <ArrowRight aria-hidden="true" /><span class="sr-only">to branch</span>
               <code>{{ selected.target }}</code>
               <span class="ml-auto inline-flex flex-wrap justify-end gap-1 empty:hidden">
-                <PullStatusBadges :pr="selectedQueueItem ?? selected" :has-comments="hasComments === true">
-                  <small v-if="hasComments === null" class="text-muted-foreground" title="Open the PR on the repository website to check.">Comments unavailable</small>
-                  <Badge v-if="approvedByMe" as="span" variant="secondary">Approved by you</Badge>
-                  <small v-else-if="details && approvedByMe === undefined" class="text-muted-foreground" title="Hodges couldn't confirm your repository account's approval.">Your approval unavailable</small>
+                <PullStatusBadges :pr="selectedQueueItem ?? selected" :has-comments="comments?.hasComments === true" :comment-count="comments?.commentCount">
+                  <small v-if="comments?.hasComments === null" class="text-muted-foreground" title="Open the PR on the repository website to check.">Comments unavailable</small>
+                  <ApprovalPill v-if="feedback?.approvedByMe" :count="feedback.approvalCount" />
+                  <small v-else-if="details && feedback?.approvedByMe === undefined" class="text-muted-foreground" title="Hodges couldn't confirm your repository account's approval.">Your approval unavailable</small>
                 </PullStatusBadges>
               </span>
             </p>
@@ -377,10 +375,9 @@ function goToPage(index: number) {
                   <RiskPill v-if="reviewCounts.highest" class="tab-risk" :level="reviewCounts.highest" title="Highest risk among current file reviews" />
                 </TabsTrigger>
                 <TabsTrigger value="commits">
-                  <ReviewProgress v-if="commitReviews?.count" compact unit="Commits" :count="commitReviews.count" /><GitCommitHorizontal v-else /> Commits
+                  <ReviewProgress v-if="commitReviews?.progressLabel" compact :queued="commitReviews.current.phase === 'queued'" :label="commitReviews.progressLabel" /><GitCommitHorizontal v-else /> Commits
                   <Badge as="span" variant="outline" class="min-w-7 border-muted-foreground/60 bg-background tabular-nums">
-                    <template v-if="commitReviews?.count">{{ commitReviews.count.checked }}/{{ commitReviews.count.total }}</template>
-                    <template v-else>{{ details.commits.items.length }}{{ details.commits.truncated ? "+" : "" }}</template>
+                    {{ details.commits.items.length }}{{ details.commits.truncated ? "+" : "" }}
                   </Badge>
                   <RiskPill v-if="commitRisk" class="tab-risk" :level="commitRisk" title="Latest review of the current head commit" />
                 </TabsTrigger>
@@ -432,6 +429,7 @@ function goToPage(index: number) {
                 v-if="fileReviews"
                 :pull-url="pullRequestUrl(repository, selected.number)"
                 v-model:selected="selectedFile"
+                v-model:collapsed-groups="collapsedFileGroups"
                 :reviews="fileReviews"
                 :files="details.files.items"
                 :ranked-groups="rankedGroups"

@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import type { Credentials } from "./contracts";
-import { reviewPatchChars, seedGithubPreviews } from "./file-preview";
+import {
+  incompleteHunk,
+  reviewPatchChars,
+  seedGithubPreviews,
+} from "./file-preview";
 import {
   azureApprovers,
   githubCountedComments,
@@ -206,6 +210,21 @@ function githubFile(
               typeof row.patch === "string"
                 ? row.patch.slice(0, patchChars + 1)
                 : undefined,
+            patchId:
+              typeof row.patch === "string" &&
+              row.patch.length > reviewPatchChars
+                ? createHash("sha256").update(row.patch).digest("hex")
+                : undefined,
+            clipped:
+              typeof row.patch === "string" &&
+              row.patch.length > patchChars + 1,
+            providerPartial:
+              typeof row.patch === "string" &&
+              (incompleteHunk(row.patch) ||
+                (typeof row.additions === "number" &&
+                  (row.patch.match(/^\+/gm)?.length ?? 0) < row.additions) ||
+                (typeof row.deletions === "number" &&
+                  (row.patch.match(/^-/gm)?.length ?? 0) < row.deletions)),
             additions:
               typeof row.additions === "number" ? row.additions : undefined,
             deletions:
@@ -434,7 +453,12 @@ async function changedFiles(
     const files = await pages(
       ctx,
       "/files",
-      (row, page) => githubFile(row, page, patchChars),
+      (row, page) =>
+        githubFile(
+          row,
+          page,
+          selected && row.filename !== selected ? undefined : patchChars,
+        ),
       match,
     );
     return { ...files, revision };
@@ -503,8 +527,8 @@ export async function fileLookup(
       return items;
     },
     verify: () => (stamp ? verifySource(ctx, stamp, signal) : undefined),
-    async locate() {
-      const files = await changedFiles(ctx, path, reviewPatchChars, source);
+    async locate(patchChars = reviewPatchChars) {
+      const files = await changedFiles(ctx, path, patchChars, source);
       const [entry] = files.items;
       if (!entry)
         throw new StaleFileDiffError(
@@ -534,6 +558,16 @@ export async function selectedFile(
     ctx: lookup.ctx,
     entry: await lookup.locate(),
     revision: lookup.revision,
+    verifyRevision: async () => {
+      if (!lookup.revision) return;
+      const current = {
+        ...lookup.ctx,
+        pr: object((await lookup.ctx.read("")).data),
+      };
+      if ((await fileSource(current)).revision !== lookup.revision)
+        throw new StaleFileDiffError();
+      signal.throwIfAborted();
+    },
     relatedEntries: lookup.relatedEntries,
   };
 }
@@ -786,9 +820,13 @@ export async function readCommitSnapshot(
       if (row.sha !== sha) return invalid();
       if (page === 1) message = text(object(row.commit).message);
       return {
-        items: list(row.files).map((file) =>
-          githubFile(object(file), page, reviewPatchChars),
-        ),
+        items: list(row.files).map((file) => ({
+          ...githubFile(object(file), page, reviewPatchChars),
+          before: Array.isArray(row.parents)
+            ? object(row.parents[0] ?? {}).sha
+            : undefined,
+          after: sha,
+        })),
         next: headers.get("link")?.includes('rel="next"')
           ? String(page + 1)
           : null,

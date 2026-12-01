@@ -25,9 +25,11 @@ const reviewFooter = computed(() => {
   const { report, commit } = props;
   const sentences: string[] = [];
   if (report?.findings) {
-    if (report.context === "deleted") sentences.push("Reviewed the file’s removal.");
+    if (report.reviewedChunks) sentences.push(`Reviewed the complete diff in ${report.reviewedChunks} change blocks.`);
+    else if (report.context === "deleted") sentences.push("Reviewed the file’s removal.");
     else if (report.context === "whole-file") sentences.push("Reviewed only the changed lines, using the full updated file for context.");
     else sentences.push("Reviewed the available diff.");
+    if (report.partialDiff) sentences.push("Only part of the diff was available to the model.");
     if (report.findingCheck === "related") sentences.push("Hodges checked possible serious findings against related files.");
     else if (report.findingCheck === "local") sentences.push("Hodges checked possible serious findings using only this file. No related files were available.");
   } else if (report?.coverage) {
@@ -50,6 +52,12 @@ const reviewFooter = computed(() => {
     if (partialDiffs) sentences.push(`Partial diffs: ${partialDiffs}.`);
     if (listTruncated) sentences.push("The provider’s file list is incomplete.");
     if (metadataPartial) sentences.push(commit ? "The commit message was shortened." : "Some PR text was shortened.");
+  }
+  const models = report?.usedModels ?? (report?.model ? [report.model] : []);
+  if (models.length || report?.reviewedAt !== undefined) {
+    const by = models.length ? ` by ${new Intl.ListFormat().format(models)}` : "";
+    const at = report?.reviewedAt !== undefined ? ` at ${new Date(report.reviewedAt).toLocaleString()}` : "";
+    sentences.unshift(`Review generated${by}${at}.`);
   }
   return sentences.join(" ");
 });
@@ -93,7 +101,7 @@ function panelNote(panel: PanelCoverage, subject: string) {
       </div>
       <slot name="navigation" />
     </fieldset>
-    <p v-if="progressLabel && !report" class="flex justify-center pt-4">
+    <p v-if="progressLabel && !report" class="report-progress flex justify-center py-4">
       <ReviewProgress class="max-w-full" :label="progressLabel" />
     </p>
     <p v-if="repository && outdatedHead && headCommit" class="muted pt-[0.55rem] text-xs" role="status">

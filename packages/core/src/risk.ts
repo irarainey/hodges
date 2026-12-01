@@ -98,6 +98,14 @@ const levels = {
 } as const;
 export type RiskScore = keyof typeof levels;
 export type RiskLevel = (typeof levels)[RiskScore];
+export const riskLevelLabels = {
+  ok: "OK",
+  low: "Low",
+  medium: "Medium",
+  risky: "Risky",
+  dangerous: "Dangerous",
+  unrated: "Not rated",
+} as const satisfies Record<ReviewReport["level"], string>;
 export const riskLevelsAscending: readonly RiskLevel[] = Object.values(levels);
 export function highestReviewLevel(
   levels: readonly (ReviewReport["level"] | undefined)[],

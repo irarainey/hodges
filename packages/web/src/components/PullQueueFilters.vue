@@ -1,22 +1,25 @@
 <script setup lang="ts">
 import { X } from "@lucide/vue";
 import type { PullSummary } from "@workspace/core/repositories";
+import { type PullFilterTag, riskFilterOptions } from "@workspace/core/workspace-preferences";
 import { computed, ref, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import type { PullFilterTag } from "../review/pull-queue";
 
-const props = defineProps<{ items: PullSummary[]; tags: PullFilterTag[]; matches: number }>();
+const props = defineProps<{ items: PullSummary[]; tags: PullFilterTag[]; matches: number; saving: boolean; error: string }>();
 const emit = defineEmits<{ change: [tags: PullFilterTag[]] }>();
-const fields = { author: "Author", number: "PR number", state: "State", title: "Title", approval: "My approval" } as const;
+const fields = { author: "Author", number: "PR number", state: "State", title: "Title", approval: "My approval", risk: "Risk status" } as const;
 const field = ref<PullFilterTag["field"]>("author");
 const text = ref("");
-const state = ref<"Draft" | "Not draft">("Draft");
+const stateOptions = ["Draft", "Not draft"] as const;
+const state = ref<(typeof stateOptions)[number]>("Draft");
+const risk = ref<(typeof riskFilterOptions)[number]>("Risky");
 const approvalOptions = ["Approved", "Unapproved"] as const;
 const approval = ref<(typeof approvalOptions)[number]>("Unapproved");
 const authors = computed(() => [...new Set(props.items.map(pr => pr.author))].sort((a, b) => a.localeCompare(b)));
 watch(field, () => { text.value = ""; });
 const candidate = computed<PullFilterTag | undefined>(() => {
+  if (field.value === "risk") return { field: "risk", value: risk.value };
   if (field.value === "state") return { field: "state", value: state.value };
   if (field.value === "approval") return { field: "approval", value: approval.value };
   if (field.value === "author") return authors.value.includes(text.value) ? { field: "author", value: text.value } : undefined;
@@ -29,11 +32,11 @@ const candidate = computed<PullFilterTag | undefined>(() => {
   }
   return { field: field.value, value };
 });
-const canAdd = computed(() => {
-  const tag = candidate.value;
-  return tag && !props.tags.some(t => t.field === tag.field &&
+function isApplied(tag: PullFilterTag) {
+  return props.tags.some(t => t.field === tag.field &&
     (tag.field === "title" ? String(t.value).toLowerCase() === tag.value.toLowerCase() : t.value === tag.value));
-});
+}
+const canAdd = computed(() => candidate.value && !isApplied(candidate.value));
 function addTag() {
   if (!canAdd.value || !candidate.value) return;
   emit("change", [...props.tags, candidate.value]);
@@ -42,7 +45,7 @@ function addTag() {
 </script>
 
 <template>
-  <div class="mt-2 text-xs">
+  <fieldset class="mt-2 min-w-0 text-xs" :disabled="saving" aria-label="Pull request filters">
     <details>
       <summary class="w-fit rounded font-medium text-primary">Filter pull requests</summary>
       <form class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1" aria-label="Add a pull request filter" @submit.prevent="addTag">
@@ -51,18 +54,21 @@ function addTag() {
         </select>
         <select v-if="field === 'author'" v-model="text" class="select-control filter-field flex-1 basis-24" aria-label="Author">
           <option disabled value="">Choose author</option>
-          <option v-for="author in authors" :key="author" :value="author">{{ author }}</option>
+          <option v-for="author in authors" :key="author" :value="author" :disabled="isApplied({ field: 'author', value: author })">{{ author }}</option>
+        </select>
+        <select v-else-if="field === 'risk'" v-model="risk" class="select-control filter-field" aria-label="Risk status">
+          <option v-for="option in riskFilterOptions" :key="option" :value="option" :disabled="isApplied({ field: 'risk', value: option })">{{ option }}</option>
         </select>
         <fieldset v-else-if="field === 'state'" class="flex flex-wrap gap-2">
           <legend class="sr-only">PR state</legend>
-          <label v-for="option in ['Draft', 'Not draft']" :key="option" class="inline-flex items-center gap-1">
-            <input v-model="state" type="radio" name="draft-state" :value="option">{{ option }}
+          <label v-for="option in stateOptions" :key="option" class="inline-flex items-center gap-1">
+            <input v-model="state" type="radio" name="draft-state" :value="option" :disabled="isApplied({ field: 'state', value: option })">{{ option }}
           </label>
         </fieldset>
         <fieldset v-else-if="field === 'approval'" class="flex flex-wrap gap-2">
           <legend class="sr-only">My approval</legend>
           <label v-for="option in approvalOptions" :key="option" class="inline-flex items-center gap-1">
-            <input v-model="approval" type="radio" name="my-approval" :value="option">{{ option }}
+            <input v-model="approval" type="radio" name="my-approval" :value="option" :disabled="isApplied({ field: 'approval', value: option })">{{ option }}
           </label>
         </fieldset>
         <Input v-else v-model="text" type="text" :inputmode="field === 'number' ? 'numeric' : 'text'"
@@ -80,7 +86,8 @@ function addTag() {
       <Button type="button" size="xs" variant="ghost" @click="emit('change', [])">Clear filters</Button>
     </fieldset>
     <p v-if="tags.length" role="status" class="mt-1 text-muted-foreground">{{ matches }} of {{ items.length }} open PRs</p>
-  </div>
+    <p v-if="error" role="alert" class="notice">{{ error }}</p>
+  </fieldset>
 </template>
 
 <style scoped>

@@ -10,6 +10,7 @@ import {
   validateReviewModelProfile,
 } from "./repositories";
 import { validatedConcurrency } from "./review-scheduler";
+import { riskLevelLabels } from "./risk";
 import type { CacheScope } from "./sqlite-store";
 
 export const modelProviders = [
@@ -21,8 +22,20 @@ export const modelProviders = [
 type ModelProvider = (typeof modelProviders)[number];
 export const maxReviewGuidanceChars = 2000;
 export const pullRefreshIntervals = [1, 5, 10, 20, 30] as const;
+export const riskFilterOptions = [
+  ...Object.values(riskLevelLabels),
+  "Not reviewed",
+  "Partially reviewed",
+] as const;
+export type PullFilterTag =
+  | { field: "author" | "title"; value: string }
+  | { field: "number"; value: number }
+  | { field: "risk"; value: (typeof riskFilterOptions)[number] }
+  | { field: "approval"; value: "Approved" | "Unapproved" }
+  | { field: "state"; value: "Draft" | "Not draft" };
 export interface WorkspacePreferences {
   repositories: string[];
+  pullFilters: Record<string, PullFilterTag[]>;
   selectedRepository: string | null;
   models: Partial<Record<ModelProvider, string>>;
   reviewLength: ReviewLength;
@@ -32,11 +45,11 @@ export interface WorkspacePreferences {
   pullRefreshMinutes: (typeof pullRefreshIntervals)[number];
   autoSummarise: boolean;
   autoReviewNewHead: boolean;
-  autoReviewCommits: boolean;
 }
 export type PreferenceChanges = Partial<
-  Omit<WorkspacePreferences, "models" | "repositories">
+  Omit<WorkspacePreferences, "models" | "repositories" | "pullFilters">
 > & {
+  repositoryFilters?: { url: string; tags: PullFilterTag[] };
   models?: Partial<Record<ModelProvider, string | null>>;
   repository?: { action: "add" | "remove"; url: string };
 };
@@ -47,6 +60,7 @@ export type PreferenceUpdate =
 export function defaultPreferences(): WorkspacePreferences {
   return {
     repositories: [],
+    pullFilters: {},
     selectedRepository: null,
     models: {},
     reviewLength: defaultReviewLength,
@@ -56,7 +70,6 @@ export function defaultPreferences(): WorkspacePreferences {
     pullRefreshMinutes: 10,
     autoSummarise: true,
     autoReviewNewHead: true,
-    autoReviewCommits: true,
   };
 }
 
@@ -89,9 +102,10 @@ function apply(
       "pullRefreshMinutes",
       "autoSummarise",
       "autoReviewNewHead",
-      "autoReviewCommits",
+      ...(importing ? ["autoReviewCommits"] : []),
       "selectedRepository",
       importing ? "repositories" : "repository",
+      importing ? "pullFilters" : "repositoryFilters",
     ])
   )
     return invalid();
@@ -103,12 +117,17 @@ function apply(
         key === "autoRefreshPulls" ||
         key === "pullRefreshMinutes" ||
         key === "reviewGuidance" ||
+        key === "pullFilters" ||
         key === "selectedRepository" ||
         Object.hasOwn(input, key),
     )
   )
     return invalid();
-  const next = { ...current, models: { ...current.models } };
+  const next = {
+    ...current,
+    models: { ...current.models },
+    pullFilters: { ...current.pullFilters },
+  };
   if ("repositories" in input) {
     if (!Array.isArray(input.repositories) || input.repositories.length > 512)
       return invalid();
@@ -125,11 +144,63 @@ function apply(
         next.repositories = [url, ...current.repositories];
         next.selectedRepository = url;
       }
-    } else if (change.action === "remove")
+    } else if (change.action === "remove") {
       next.repositories = current.repositories.filter((item) => item !== url);
-    else return invalid();
+      delete next.pullFilters[url];
+    } else return invalid();
     if (next.repositories.length > 512)
       throw new RepositoryError("The workspace repository list is full.");
+  }
+  function setFilters(repository: unknown, tags: unknown) {
+    const url = parseRepository(repository).url;
+    if (!next.repositories.includes(url))
+      throw new RepositoryError(
+        "That repository is no longer in the workspace.",
+      );
+    if (!Array.isArray(tags) || tags.length > 64)
+      throw new RepositoryError("Use at most 64 filters per repository.");
+    if (!tags.length) delete next.pullFilters[url];
+    else
+      next.pullFilters[url] = tags.map((tag): PullFilterTag => {
+        if (!record(tag, ["field", "value"])) return invalid();
+        const { field, value } = tag;
+        if (field === "risk") {
+          const option = riskFilterOptions.find((label) => label === value);
+          if (!option) return invalid();
+          return { field, value: option };
+        }
+        if (field === "author" || field === "title") {
+          if (typeof value !== "string" || !value.trim() || value.length > 1024)
+            throw new RepositoryError(
+              "Filter text must be between 1 and 1024 characters.",
+            );
+          return { field, value };
+        }
+        if (
+          field === "number" &&
+          typeof value === "number" &&
+          Number.isSafeInteger(value) &&
+          value > 0
+        )
+          return { field, value };
+        if (
+          field === "approval" &&
+          (value === "Approved" || value === "Unapproved")
+        )
+          return { field, value };
+        if (field === "state" && (value === "Draft" || value === "Not draft"))
+          return { field, value };
+        return invalid();
+      });
+  }
+  if ("pullFilters" in input) {
+    if (!record(input.pullFilters, next.repositories)) return invalid();
+    for (const [url, tags] of Object.entries(input.pullFilters))
+      setFilters(url, tags);
+  }
+  if ("repositoryFilters" in input) {
+    if (!record(input.repositoryFilters, ["url", "tags"])) return invalid();
+    setFilters(input.repositoryFilters.url, input.repositoryFilters.tags);
   }
   if ("selectedRepository" in input) {
     const url = input.selectedRepository;
@@ -185,7 +256,6 @@ function apply(
     "autoRefreshPulls",
     "autoSummarise",
     "autoReviewNewHead",
-    "autoReviewCommits",
   ] as const) {
     if (!(key in input)) continue;
     if (typeof input[key] !== "boolean") return invalid();

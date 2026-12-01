@@ -42,6 +42,14 @@ export function checkPullFeedback<T>(value: T): T {
         typeof value.descriptionVersion !== "string") ||
       (value.approvedByMe !== undefined &&
         typeof value.approvedByMe !== "boolean") ||
+      (value.commentCount !== undefined &&
+        (typeof value.commentCount !== "number" ||
+          !Number.isSafeInteger(value.commentCount) ||
+          value.commentCount < 0)) ||
+      (value.approvalCount !== undefined &&
+        (typeof value.approvalCount !== "number" ||
+          !Number.isSafeInteger(value.approvalCount) ||
+          value.approvalCount < 0)) ||
       (value.hasComments != null && typeof value.hasComments !== "boolean"))
   )
     throw new Error("Invalid PR comment or approval status.");
@@ -81,6 +89,14 @@ function report(
     (value.chatId === undefined || isReviewChatId(value.chatId)) &&
     !("rationale" in value) &&
     (value.model === undefined || typeof value.model === "string") &&
+    (value.usedModels === undefined ||
+      (Array.isArray(value.usedModels) &&
+        value.usedModels.length > 0 &&
+        value.usedModels.every(
+          (id) => typeof id === "string" && id.trim().length > 0,
+        ))) &&
+    (value.reviewedAt === undefined ||
+      (count(value.reviewedAt) && value.reviewedAt <= 8.64e15)) &&
     (value.previous === undefined || value.previous === true) &&
     (value.partialDiff === undefined || value.partialDiff === true) &&
     isRiskScores(value.scores) &&
@@ -98,7 +114,6 @@ function fileReport(value: unknown): value is FileReport {
       "descriptionCheck" in value ||
       "revision" in value ||
       "headCommit" in value ||
-      "reviewedAt" in value ||
       "fileReviews" in value
     ) &&
     (value.context === undefined ||
@@ -107,6 +122,11 @@ function fileReport(value: unknown): value is FileReport {
     (value.findingCheck === undefined ||
       value.findingCheck === "local" ||
       value.findingCheck === "related") &&
+    (value.contentsDiff === undefined || value.contentsDiff === true) &&
+    (value.reviewedChunks === undefined ||
+      (count(value.reviewedChunks) &&
+        value.reviewedChunks > 0 &&
+        !value.partialDiff)) &&
     Array.isArray(findings) &&
     withinFileFindingLimit(findings) &&
     findings.every((finding) => isFileFinding(finding, scores))
@@ -184,7 +204,6 @@ export function isReviewResult(
     (value.headCommit === undefined ||
       (typeof value.headCommit === "string" &&
         /^[a-f0-9]{40}$/i.test(value.headCommit))) &&
-    (value.reviewedAt === undefined || count(value.reviewedAt)) &&
     (value.fileReviews === undefined ||
       (Array.isArray(value.fileReviews) && value.fileReviews.every(cachedFile)))
   );
@@ -252,7 +271,15 @@ export function isReviewProgress(value: unknown): value is ReviewProgress {
       (value.kind === "file-error" &&
         typeof value.path === "string" &&
         typeof value.message === "string") ||
-      ((value.kind === "file-start" || value.kind === "file-unavailable") &&
+      (((value.kind === "file-start" &&
+        (value.chunk === undefined ||
+          (record(value.chunk) &&
+            count(value.chunk.completed) &&
+            count(value.chunk.total) &&
+            value.chunk.total > 0 &&
+            value.chunk.completed <= value.chunk.total))) ||
+        (value.kind === "file-unavailable" &&
+          (value.reason === undefined || typeof value.reason === "string"))) &&
         typeof value.path === "string"))
   );
 }

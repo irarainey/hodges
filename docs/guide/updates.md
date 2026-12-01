@@ -8,7 +8,7 @@ While the workspace is open, Hodges checks the selected repository every ten min
 
 If the PR you're reading has closed or merged, its detail pane closes. If its source branch has a new commit, Hodges updates the review without waiting for you to reopen it, provided **Automatically review PRs and files** and **Re-review when the PR head changes** are both on. Refreshing another PR, or finding only a title, comment or approval change, doesn't start a review.
 
-Open **Commits** and expand the latest commit (the **head**). Its review compares that commit with the one immediately before it, not with the whole PR. For a merge commit it compares with the first parent. If several commits arrived together, use **Overview** for the combined PR change. **Review history** keeps earlier commit explanations separate from the current rating.
+Open **Commits**, expand the latest commit (the **head**) and choose **Review commit**. Its review compares that commit with the one immediately before it, not with the whole PR. For a merge commit it compares with the first parent. If several commits arrived together, use **Overview** for the combined PR change. **Review history** keeps earlier commit explanations separate from the current rating.
 
 ## Know what gets reviewed again
 
@@ -16,10 +16,8 @@ Reopening a current review doesn't repeat completed assessments. After a push, H
 
 Suppose yesterday's review covered the editor, storage and tests. Today's commit changes only the editor's timeout handler. With the same settings and unchanged evidence for the other two files, Hodges can reuse those reviews. Read the editor diff to inspect the fix, **Commits** for what this commit did, and **Overview** for whether the combined change now keeps the draft. There's no need to choose **Review again** just because someone pushed.
 
-The [automatic review switches](preferences.md#choose-when-to-spend-a-model-call) let you keep the PR overview current without also requesting a separate explanation of the latest commit.
-
 ## Ask for a fresh explanation
 
-**Review again** on a completed PR reviews its files again and writes a new overview, even at the same commit. Use it on just one file if that's all you want to reconsider. The previous overview is then out of date; in manual mode, choose **Review PR** to update it. **Retry review** starts another attempt after a failure. Both make new model calls; neither is needed just to reread a saved review.
+At the same commit, **Review again** on a completed PR reviews its files again and writes a new overview. To reconsider one file, choose **Review again** on that file instead. This marks any saved PR overview as previous. With automatic reviews on, Hodges updates the overview when needed; in manual mode, choose **Review again** on the previous overview when you're ready. **Retry review** starts another attempt after a failure. You don't need either action to reread a saved review.
 
 [Adjust your review preferences](preferences.md) · [Guide contents](../../USERGUIDE.md)

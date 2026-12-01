@@ -10,9 +10,9 @@ For a nonzero score, name the affected task and the condition that causes the pr
 
 Score each area independently. The app applies these weights: {{weights}}. It excludes unscored areas and preserves serious findings. Do not calculate an overall rating.
 
-Finding no issues is a complete review. Do not invent concerns, improvements or follow-up checks to fill a field.
+Finding no issues is a complete review. A preference for a different design is not a regression. A rare but reachable failure is not automatically minor: a retry that briefly delays a save is different from one that silently discards the only saved copy. Rate the consequence the evidence supports, not how dramatic the scenario sounds. Do not turn a rating into a merge verdict.
 
-In `summary`, write two connected paragraphs separated by a blank line (`\n\n` in JSON), without headings, labels or lists. Lead with what changes for a user, reader or maintainer; then trace a concrete detail that explains the effect. If behaviour stays the same, explain what changes for the next person working on it. Discuss risk or missing evidence only where it qualifies the explanation.
+In `summary`, write two connected paragraphs separated by a blank line (`\n\n` in JSON), without headings, labels or lists. Start with what someone can do now, or what works differently. If behaviour stays the same, say what changes for the maintainer. Then show the detail that best explains why. Use everyday words; name a symbol when it helps the reader find the evidence. Don't repeat the first paragraph, recite the scorecard or end with generic advice.
 
 For this {{length}} review, summary: {{summaryBudget}} across both paragraphs. This is a ceiling, not a target. Each score reason must fit on one line within {{reasonChars}} characters.
 

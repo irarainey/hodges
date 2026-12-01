@@ -39,7 +39,7 @@ python packages\desktop\scripts\build-windows-art.py
 
 Commit the regenerated `packages/desktop/resources` files with the logo. Normal builds use those files and don't require Python.
 
-The build reuses or creates a non-exportable code-signing key in `Cert:\CurrentUser\My`. Only the public certificate is exported. To install your own build, follow the [APPX installation steps](#install-the-appx-from-a-release) using the files in `dist` and verify the thumbprint against the build machine's certificate.
+The [signing script](../packages/desktop/scripts/local-signing.ps1) reuses a valid matching self-issued code-signing certificate with a private key in `Cert:\CurrentUser\My`. If none exists, it creates one with a non-exportable key. Only the public certificate is copied to `dist`. A build on a different machine may have the same publisher name but a different certificate. Before trusting your own build, verify the exported certificate's thumbprint against the build machine's certificate, then follow the [APPX installation steps](#install-the-appx-from-a-release).
 
 ## Use the portable ZIP
 

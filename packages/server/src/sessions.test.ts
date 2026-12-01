@@ -164,7 +164,6 @@ it("restores browser-scoped preferences across restart and sign-out without rest
     repositories: [github, previous],
     autoSummarise: false,
     models: { github: "chosen" },
-    autoReviewCommits: true,
   });
   const reconnected = await put(signedIn, {
     changes: { repository: { action: "add", url: previous } },

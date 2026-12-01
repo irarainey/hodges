@@ -110,7 +110,7 @@ function parseData(content: string): Record<string, unknown> {
   return { ...data };
 }
 
-function narrative(value: unknown, budget: ReviewBudget) {
+export function narrative(value: unknown, budget: ReviewBudget) {
   const { max, chars } = budget.summary;
   const text =
     typeof value === "string" ? value.trim().replaceAll("\r\n", "\n") : "";

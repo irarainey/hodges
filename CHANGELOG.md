@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.2.0
+
+**Current release.**
+
+### Added
+
+- In **Files**, select a heading such as **Code** or **Configuration** to collapse its section. The file count stays visible. Hodges remembers the choice for that PR in the current workspace and reopens all sections when a new PR review starts.
+- PR, file and commit review footers show which models contributed and when the review ran, in your local time.
+- Filter the PR list by risk status. Combine ratings such as **Risky** and **Dangerous**, or choose **Not reviewed** to find PRs still awaiting review.
+- The Comments pill in the open PR shows the number of comments when the provider supplies a complete count. Hover over the comments icon in the PR list to see the same count in its tooltip.
+- Each repository remembers its PR filters when you switch repositories or reopen Hodges. Clearing filters or removing a repository forgets only that repository's filters.
+- When you've approved a PR, **Approved by you** shows the total number of individual approvals, including yours, if the provider supplies a count. The PR list shows the same pill beside the author.
+
+### Changed
+
+- File reviews explain what changes for a user or maintainer; the PR overview connects those changes rather than listing files. Risk notes focus on what can go wrong and when. The scoring scale is unchanged.
+- **Ask Hodges** can now answer engineering questions with code examples, commands and configuration snippets instead of prose alone. It shows examples as text; it does not run them, draft PR comments or post them.
+- In-progress review messages now end with an ellipsis, such as “Reviewing…” and “Hodges is generating an overview…”.
+- Hodges reviews large text diffs in blocks and combines them into one file report. A shortened preview does not shorten the review. If any block cannot be assessed, the file gets no new rating; retrying in the same session can reuse completed blocks.
+- PR list refresh results appear briefly in the status bar instead of interrupting the list. Hovering over a card shows its branch details in a tooltip; icons with their own tooltips show those instead.
+- Applied author, draft state, approval and risk options stay visible in the filter picker but cannot be added twice.
+- Separate reviews of the latest commit now run only when you choose **Review commit**. New commits can still trigger a review of the whole PR.
+- Draft PRs in the list now have a shaded pencil icon to distinguish them from the actions menu.
+
+### Fixed
+
+- The Commits tab no longer shows a fixed `0/1` while reviewing. The head commit shows file progress and when Hodges is writing its summary.
+
 ## 1.1.0
 
 ### Added

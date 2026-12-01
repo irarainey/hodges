@@ -10,7 +10,7 @@ const titles = { code: "Code", document: "Documentation", configuration: "Config
 
 <template>
   <div class="@container">
-    <p class="muted text-xs">{{ titles[scorecardProfile(scores)] }} scorecard · Expand an area to check its reasoning against the diff. Only scored areas count. A score of 3 or 4 is never averaged down.</p>
+    <p class="muted py-1 text-xs">{{ titles[scorecardProfile(scores)] }} scorecard · Expand an area to check its reasoning against the diff. Only scored areas count. A score of 3 or 4 is never averaged down.</p>
     <div class="grid auto-cols-fr grid-flow-col items-start gap-1 py-1">
       <details v-for="{ key, label, weight, score, reason } in areas" :key="key" class="risk-tile group" :data-score="score">
         <summary>

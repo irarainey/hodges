@@ -90,6 +90,8 @@ export interface PanelCoverage {
 }
 
 interface ReviewSummary {
+  reviewedAt?: number;
+  usedModels?: string[];
   panelCoverage?: PanelCoverage;
   chatId?: string;
   previous?: true;
@@ -100,6 +102,8 @@ interface ReviewSummary {
   partialDiff?: true;
 }
 export interface FileReport extends ReviewSummary {
+  reviewedChunks?: number;
+  contentsDiff?: true;
   context?: "whole-file" | "deleted";
   findingCheck?: "local" | "related";
   findings: FileFinding[];
@@ -148,9 +152,13 @@ export interface PullReport extends ReviewSummary {
 export type ReviewReport = FileReport | PullReport;
 
 export function usedFileContents(
-  report: Pick<FileReport, "context" | "findingCheck">,
+  report: Pick<FileReport, "context" | "findingCheck" | "contentsDiff">,
 ) {
-  return report.context === "whole-file" || report.findingCheck === "related";
+  return (
+    report.contentsDiff ||
+    report.context === "whole-file" ||
+    report.findingCheck === "related"
+  );
 }
 
 export interface ReviewChatTurn {
@@ -250,7 +258,12 @@ export interface CachedFileReport {
 
 export type ReviewProgress = { revision?: string } & (
   | { kind: "files-listed"; total: number }
-  | { kind: "file-start" | "file-unavailable"; path: string }
+  | {
+      kind: "file-start";
+      path: string;
+      chunk?: { completed: number; total: number };
+    }
+  | { kind: "file-unavailable"; path: string; reason?: string }
   | { kind: "file-error"; path: string; message: string }
   | { kind: "file-done"; file: CachedFileReport; reused?: true }
   | { kind: "synthesis" }
@@ -273,7 +286,6 @@ export type ReviewSelection = FileSelection | { commit: string; path?: never };
 
 export interface PullReviewResult extends PullReport {
   headCommit?: string;
-  reviewedAt?: number;
   fileReviews?: CachedFileReport[];
   revision?: string;
 }
@@ -305,10 +317,22 @@ export interface ReviewedPullDetails
 
 export type PullAssessments = Pick<
   AnalysisEngine,
-  "summariseFile" | "summarisePull" | "checkDescription"
+  | "summariseFile"
+  | "summarisePull"
+  | "checkDescription"
+  | "combineFileSummaries"
 > & { prepareRuntime?(): Promise<void> };
 
 export interface AnalysisEngine {
+  combineFileSummaries?(
+    credentials: Credentials,
+    path: string,
+    summaries: string[],
+    signal: AbortSignal,
+    model?: string,
+    length?: ReviewLength,
+    guidance?: string,
+  ): Promise<{ summary: string; model?: string }>;
   checkDescription?(
     credentials: Credentials,
     evidence: PullEvidence,

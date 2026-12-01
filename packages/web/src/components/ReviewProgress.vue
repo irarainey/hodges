@@ -5,12 +5,12 @@ import type { ReviewCount } from "../review/pull-reviews";
 
 const props = defineProps<{ label?: string; queued?: boolean; preparing?: boolean; compact?: boolean; count?: ReviewCount; unit?: "Files" | "Commits" }>();
 const status = computed(() => {
-  if (props.label) return props.label;
-  if (props.queued) return "Queued";
+  if (props.label) return props.label.endsWith("…") ? props.label : `${props.label}…`;
+  if (props.queued) return "Queued…";
   if (props.count) {
     const { checked, total, reused } = props.count;
-    return props.unit === "Commits" ? `Commits reviewed: ${checked} of ${total}`
-      : `Files checked: ${checked} of ${total}${reused ? ` (${reused} reused)` : ""}`;
+    return props.unit === "Commits" ? `Commits reviewed: ${checked} of ${total}…`
+      : `Files checked: ${checked} of ${total}${reused ? ` (${reused} reused)` : ""}…`;
   }
   return props.preparing ? "Loading review evidence…" : "Reviewing…";
 });

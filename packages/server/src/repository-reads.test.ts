@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
+import { fixtureScores } from "../../core/test/risk-fixture";
 import { createApp } from "./app";
 import {
   app,
@@ -35,7 +37,10 @@ it("reads only the selected GitHub PR through its saved grant, follows pages and
         case "/user":
           return Response.json({ id: 21 });
         case "/repos/acme/reviews/pulls/7/reviews":
-          return Response.json([{ user: { id: 32 }, state: "APPROVED" }]);
+          return Response.json([
+            { user: { id: 32 }, state: "APPROVED", body: "Review summary" },
+            { user: { id: 21 }, state: "PENDING", body: "Unpublished" },
+          ]);
         case "/repos/acme/reviews/pulls/7":
           return Response.json({
             number: 7,
@@ -44,7 +49,7 @@ it("reads only the selected GitHub PR through its saved grant, follows pages and
             commits: 3,
             changed_files: 3,
             review_comments: 1,
-            comments: 0,
+            comments: 2,
           });
         case "/repos/acme/reviews/pulls/7/commits":
           return Response.json([
@@ -99,7 +104,9 @@ it("reads only the selected GitHub PR through its saved grant, follows pages and
   expect(await (await details(api, cookie, github)).json()).toEqual({
     title: "Rename files",
     hasComments: true,
+    commentCount: 4,
     approvedByMe: false,
+    approvalCount: 1,
     description: "First line\n\nSecond line",
     commits: {
       items: [
@@ -142,13 +149,14 @@ it("loads only the selected file's bounded patch and checks it again before call
       testConnection: vi.fn(),
       summarisePull: vi.fn(),
       summariseFile,
+      combineFileSummaries: async () => ({ summary: fileReport.summary }),
     },
     { origin, byokUrls: [] },
   );
   const cookie = await login(api),
     other = await login(api);
   const path = "docs/a & b#1.md";
-  let patch = `@@ -1 +1 @@\n-old\n+new\n${"+context\n".repeat(1500)}`;
+  let patch = `@@ -1 +1,1501 @@\n-old\n+new\n${"+context\n".repeat(1500)}`;
   const provider = vi
     .spyOn(globalThis, "fetch")
     .mockImplementation(async (address) => {
@@ -214,8 +222,19 @@ it("loads only the selected file's bounded patch and checks it again before call
     preview.fingerprint,
   );
   expect(reviewed.ok).toBe(true);
-  expect(await reviewed.json()).toEqual({ ...fileReport, partialDiff: true });
-  expect(summariseFile.mock.calls[0][1]).toEqual(preview);
+  expect(await reviewed.json()).toEqual({
+    ...fileReport,
+    reviewedChunks: 2,
+    reviewedAt: expect.any(Number),
+  });
+  const { extra, displayComplete } = preview;
+  expect(preview.patch + extra).toBe(patch);
+  expect(displayComplete).toBe(true);
+  expect(
+    summariseFile.mock.calls.flatMap(([, part]) =>
+      part.patch.split("\n").slice(1),
+    ),
+  ).toEqual(patch.trimEnd().split("\n").slice(1));
   expect(JSON.stringify(preview)).not.toMatch(
     /private contents|Other metadata/,
   );
@@ -223,18 +242,94 @@ it("loads only the selected file's bounded patch and checks it again before call
   expect(
     (await fileRequest(api, cookie, github, path, preview.fingerprint)).status,
   ).toBe(412);
-  expect(summariseFile).toHaveBeenCalledTimes(1);
+  expect(summariseFile).toHaveBeenCalledTimes(2);
 });
+
+it.each([undefined, "@@ -1 +1 @@\n-old"])(
+  "reconstructs a missing or truncated GitHub lockfile patch against the merge base (%s)",
+  async (patch) => {
+    const api = app(),
+      cookie = await login(api);
+    const head = "1".repeat(40),
+      base = "2".repeat(40),
+      common = "3".repeat(40);
+    const unchanged = "dependency: unchanged\n".repeat(14_000);
+    const after = `${unchanged}version: 2\n`;
+    const blob = createHash("sha1")
+      .update(`blob ${after.length}\0${after}`)
+      .digest("hex");
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
+      const url = new URL(String(address));
+      if (url.pathname.endsWith("/pulls")) return Response.json([]);
+      if (url.pathname.endsWith("/pulls/7"))
+        return Response.json({
+          number: 7,
+          head: { sha: head },
+          base: { sha: base },
+        });
+      if (url.pathname.endsWith("/pulls/7/files"))
+        return Response.json([
+          {
+            filename: "example.lock",
+            status: "modified",
+            sha: blob,
+            patch,
+            additions: 1,
+            deletions: 1,
+          },
+        ]);
+      if (url.pathname.endsWith(`/git/blobs/${blob}`))
+        return new Response(after);
+      if (url.pathname.endsWith(`/compare/${base}...${head}`))
+        return Response.json({ merge_base_commit: { sha: common } });
+      if (
+        url.pathname.endsWith("/contents/example.lock") &&
+        url.searchParams.get("ref") === common
+      )
+        return new Response(`${unchanged}version: 1\n`);
+      throw new Error("Unexpected endpoint");
+    });
+    expect(
+      (await connect(api, cookie, { url: github, auth: "github" })).ok,
+    ).toBe(true);
+    expect(
+      await (await fileRequest(api, cookie, github, "example.lock")).json(),
+    ).toMatchObject({
+      kind: "patch",
+      partial: false,
+      patch: expect.stringContaining("-version: 1\n+version: 2"),
+    });
+  },
+);
 
 it.each([true, false])(
   "reads Azure commits and PR-wide changes (iteration support: %s)",
   async (supportsIterations) => {
-    const api = app(),
+    const summariseFile = vi.fn().mockResolvedValue({
+      findings: [],
+      scores: fixtureScores(0),
+      summary: "Review excerpt.",
+      level: "unrated",
+    });
+    const api = createApp(
+        {
+          listReviewModels: vi.fn(),
+          testConnection: vi.fn(),
+          summarisePull: vi.fn(),
+          summariseFile,
+          combineFileSummaries: async () => ({
+            summary:
+              "Reviewed all segments.\n\nThe file contains one long line.",
+          }),
+        },
+        { origin, byokUrls: [] },
+      ),
       cookie = await login(api),
       id = "00000000-0000-0000-0000-000000000007",
       before = "a".repeat(40),
       after = "b".repeat(40);
     const itemReads: [string | null, string | null][] = [];
+    let largeBytes = 400_000;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (address, init) => {
       const url = new URL(String(address));
       expect(init).toMatchObject({
@@ -306,6 +401,7 @@ it.each([true, false])(
                     {
                       comments: [
                         { commentType: "text", content: "private thread body" },
+                        { commentType: "text", content: "private reply" },
                       ],
                     },
                   ]
@@ -361,8 +457,15 @@ it.each([true, false])(
           ]);
           if (file === "/binary")
             return Response.json({ contentMetadata: { isBinary: true } });
+          if (
+            file === "/large" &&
+            url.searchParams.get("$format") === "octetStream"
+          )
+            return new Response("x".repeat(largeBytes), {
+              headers: { "content-type": "application/octet-stream" },
+            });
           if (file === "/large")
-            return Response.json({ content: "x".repeat(400_000) });
+            return Response.json({ content: "x".repeat(largeBytes) });
           return Response.json({
             content: file === "/src/test.ts" ? "new line\n" : "old line\n",
           });
@@ -384,6 +487,7 @@ it.each([true, false])(
       snapshot: expect.any(String),
       version: expect.any(String),
       hasComments: supportsIterations,
+      commentCount: supportsIterations ? 2 : 0,
       headCommit: after,
       revision: JSON.stringify([after, supportsIterations ? before : "base"]),
       description: "",
@@ -423,11 +527,22 @@ it.each([true, false])(
     expect(
       await (await fileRequest(api, cookie, azure, "/removed.ts")).json(),
     ).toMatchObject({ patch: expect.stringContaining("-old line") });
-    for (const path of ["/binary", "/large"]) {
-      expect(
-        await (await fileRequest(api, cookie, azure, path)).json(),
-      ).toMatchObject({ kind: "unavailable" });
-    }
+    expect(
+      await (await fileRequest(api, cookie, azure, "/binary")).json(),
+    ).toMatchObject({
+      kind: "unavailable",
+      reason: expect.stringContaining("Binary"),
+    });
+    const large = await (
+      await fileRequest(api, cookie, azure, "/large")
+    ).json();
+    expect(large).toMatchObject({
+      kind: "patch",
+      partial: true,
+      displayComplete: true,
+    });
+    expect(large.patch.length).toBeLessThanOrEqual(24_000);
+    expect(large.extra.length).toBeGreaterThan(300_000);
     expect(itemReads).toEqual([
       ["/old.ts", before],
       ["/src/test.ts", after],
@@ -435,6 +550,24 @@ it.each([true, false])(
       ["/binary", after],
       ["/large", after],
     ]);
+    expect(
+      await (
+        await fileRequest(api, cookie, azure, "/large", large.fingerprint)
+      ).json(),
+    ).toMatchObject({ reviewedChunks: summariseFile.mock.calls.length });
+    expect(
+      summariseFile.mock.calls
+        .map(([, part]) => part.patch.split("\n")[1].slice(1))
+        .join(""),
+    ).toBe("x".repeat(largeBytes));
+    expect(summariseFile.mock.calls[0][1]).not.toHaveProperty("extra");
+    largeBytes = 4 * 1024 * 1024 + 1;
+    expect(
+      await (await fileRequest(api, cookie, azure, "/large")).json(),
+    ).toMatchObject({
+      kind: "patch",
+      partial: true,
+    });
   },
 );
 
@@ -501,6 +634,7 @@ it.each([github, azure])(
               sourceRefName: "topic",
               targetRefName: "main",
               reviewers: [
+                { id: "group", isContainer: true, vote: 10 },
                 { id: "model-user", displayName: "Same Name", vote: 10 },
                 {
                   id: "REPO-USER",
@@ -527,6 +661,7 @@ it.each([github, azure])(
       (await (await queue(api, cookie, url)).json()).items[0];
     expect(await listed()).toMatchObject({
       approvedByMe: true,
+      approvalCount: 2,
       hasComments: url === github,
     });
     for (vote of ["CHANGES_REQUESTED", "DISMISSED"]) {
@@ -537,6 +672,7 @@ it.each([github, azure])(
       const item = await response.json();
       expect(item).toMatchObject({
         approvedByMe: false,
+        approvalCount: 1,
         hasComments: url === github,
       });
       expect(JSON.stringify(item)).not.toMatch(
@@ -660,7 +796,7 @@ it.each([github, azure])(
     });
     provider.mockClear();
     expect(await (await check()).json()).toEqual(listed);
-    expect(provider).toHaveBeenCalledTimes(url === github ? 3 : 4);
+    expect(provider).toHaveBeenCalledTimes(4);
     if (url === azure) {
       description = `${"x".repeat(400)} private first ending`;
       const original = await (await check()).json();
@@ -721,6 +857,7 @@ it("verifies a GitHub connection with the session's token and returns only open 
       if (pathname.endsWith("/pulls/4"))
         return Response.json({ ...row, comments: 1, review_comments: 0 });
       if (pathname === "/user") return new Response(null, { status: 403 });
+      if (pathname.endsWith("/reviews")) return Response.json([]);
       return Response.json([row], {
         headers: { Link: '<https://api.github.com/>; rel="next"' },
       });
@@ -738,6 +875,7 @@ it("verifies a GitHub connection with the session's token and returns only open 
         title: "Change",
         author: "reviewer",
         hasComments: true,
+        commentCount: 1,
         source: "topic",
         target: "main",
         comparison: { unavailable: expect.any(String) },
@@ -761,7 +899,7 @@ it("verifies a GitHub connection with the session's token and returns only open 
     headers: { Cookie: cookie },
   });
   expect((await queue(api, cookie, github)).status).toBe(401);
-  expect(fetcher).toHaveBeenCalledTimes(4);
+  expect(fetcher).toHaveBeenCalledTimes(5);
 });
 
 it("keeps PRs readable when comparisons are denied or counts are incomplete", async () => {
@@ -926,6 +1064,7 @@ it("keeps an Azure Code: Read token on the host and pages active PRs without fol
     target: "main",
     comparison: { ahead: 5, behind: 0 },
     hasComments: true,
+    commentCount: 1,
   });
   expect(data.items[1].hasComments).toBe(false);
   expect(data.items[2].hasComments).toBeNull();

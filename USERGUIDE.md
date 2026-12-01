@@ -1,5 +1,7 @@
 # Hodges user guide
 
+**Current release: [Hodges 1.2.0](CHANGELOG.md#120).** In the app, **Help → Documentation** opens this guide without closing your workspace.
+
 Hodges helps you understand a pull request (PR): what the code did before, how it works now and what that means for someone using it. It reads GitHub and Azure DevOps repositories. It doesn't change code, write comments or approve PRs.
 
 ## Table of contents
@@ -22,5 +24,3 @@ Hodges helps you understand a pull request (PR): what the code did before, how i
 - <a name="commits-check-the-latest-update"></a><a name="revisit-or-rerun-a-review"></a>[Catch up after a push](docs/guide/updates.md). See what the latest commit changed and which file reviews you can reuse.
 - <a name="preferences-and-workspace"></a>[Make reviews work for you](docs/guide/preferences.md). Choose when reviews run, how much to read, what to focus on and how the workspace looks.
 - <a name="manage-access-and-saved-data"></a>[Manage your saved work](docs/guide/saved-work.md). Learn what stays saved, when to reconnect and what signing out clears.
-
-This guide covers [Hodges 1.1.0](CHANGELOG.md#110). In the app, **Help → Documentation** opens this page without closing your workspace.

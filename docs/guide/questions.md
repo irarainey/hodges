@@ -20,7 +20,7 @@ To keep a question or answer for your own notes, use the copy icon beside the sp
 
 ## Return to a conversation
 
-Choose **Conversations** beside the **Overview**, **Files** and **Commits** tabs to browse saved discussions. This button is disabled while reviews for the selected PR are queued or running. **Ask Hodges** opens the conversation attached to a particular review, including one in commit history. If the review has no conversation yet, the button is disabled. **Current conversations** accept follow-up questions; **Outdated conversations** are read-only because their answers may no longer match the diff.
+Choose **Conversations** beside the **Overview**, **Files** and **Commits** tabs to browse saved discussions. This button is disabled while reviews for the selected PR are queued or running. To ask the first question about a completed review, choose **Ask Hodges** on the review itself. The same button opens an existing conversation, including one in commit history. **Current conversations** accept follow-up questions; **Outdated conversations** are read-only because their answers may no longer match the diff.
 
 Reading a saved chat doesn't call the model. A follow-up sends your question, the saved review evidence and up to the last six question-and-answer pairs, not the entire transcript. If you need the model to consider an older detail, quote it in your question. [How long chats stay available](saved-work.md) depends on where you use Hodges.
 

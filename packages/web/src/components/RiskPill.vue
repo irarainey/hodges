@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import type { ReviewReport } from "@workspace/core/contracts";
+import { riskLevelLabels as labels } from "@workspace/core/risk";
 import { Badge } from "@/components/ui/badge";
 
 defineProps<{ level: ReviewReport["level"]; qualifier?: string; count?: number }>();
-const labels = { ok: "OK", low: "Low", medium: "Medium", risky: "Risky", dangerous: "Dangerous", unrated: "Not rated" };
 </script>
 
 <template>

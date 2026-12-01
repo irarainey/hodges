@@ -10,6 +10,12 @@ Choose a repository to list its open PRs. Each card shows the source and target 
 
 Choose **Filter pull requests**, select a field and choose **Filter** to add it. An author tag and a draft tag show only that author's drafts; two author tags match either author. PR numbers match exactly; titles match part of the text regardless of case. **My approval → Approved** uses your connected repository account's vote, not a teammate's. **Unapproved** includes unknowns. Remove a tag or choose **Clear filters** to widen the list without closing the PR you're reading.
 
+Choose **Risk status** to filter by the overview rating on each card. Add both **Risky** and **Dangerous** to see either rating. **Not reviewed** finds cards with no review yet; **Partially reviewed** and **Not rated** are separate choices.
+
+Hodges remembers the applied filters for each repository when you switch repositories or reopen the app. **Clear filters** clears only this repository's saved filters. Removing the repository also forgets them.
+
+In both the list and the open PR, a tick means you've approved. The number beside it counts all individual reviewers who currently approve, including you. If the total can't be confirmed, only the tick appears. A pencil on a shaded background marks a draft in the list.
+
 On a reviewed card, **Overview risk** rates the change; **Description** rates the wording. The description pill uses the same label and colour as the verdict beside the description in **Overview**. A low-risk change can have an **Incorrect** description. A neutral pill such as **Not checked** or **Out of date** means there's no current verdict. **Previous risk** belongs to an earlier review. **Partially reviewed** means some files have results but there's no completed overview for the current review. Use the card's **…** menu to refresh, review or cancel without opening it.
 
 ### What a review shares
@@ -20,7 +26,7 @@ A review sends your model provider the PR title, description, file paths and cha
 
 Read the PR description for the author's reason for the change. If that context is in a linked issue or work item, open it separately; Hodges doesn't read the linked discussion.
 
-While the PR review runs, a spinner and a sentence beneath **Hodges says…** tell you what Hodges is working on. To stop the PR review, choose **Cancel PR review** beside **Ask Hodges** in that heading bar. To read file explanations as they finish, open **Files**. [How a PR review runs](review-order.md) shows what finishes first and why.
+While the PR review runs, **Hodges says…** shows its progress. Choose **Cancel PR review** beside **Ask Hodges** to stop it, or open **Files** to read explanations as they finish. [How a PR review runs](review-order.md) shows what finishes first and why.
 
 When the review finishes, read **Hodges says…** to follow how the storage code reports a failed save and what the editor does next. Below the explanation, [**File risk count** and **Diff notes issues**](risk.md#find-the-reason-behind-a-rating) summarise this PR, regardless of queue filters.
 
@@ -28,7 +34,13 @@ The **Description** badge compares the PR's title and description with the chang
 
 Check the coverage note beneath the summary for missing or partial diffs. On a large PR, the overview may use selected file summaries instead of full diffs. If the editor file was left out of the overview, go to **Files** for its own review. If the diff itself is incomplete, check the missing part in the repository.
 
+A large file with a small change can still get a single review. For a large diff, Hodges reviews every change block, then combines their explanations into one file review. The progress label shows which block is running. A failed block or failed consolidation does not produce a new file rating. Retrying in the same session can reuse completed blocks for the same revision and settings; blocks that relied on related-file access are checked again.
+
+The diff you see can be shorter than the diff Hodges reviewed. When available, choose **Show full unified diff** or **Show larger unified excerpt** to inspect more text. This view is read-only: choose **Back to review excerpt** for line actions and review notes. Notes outside the excerpt link to the lines on the provider's website. If Hodges cannot obtain a complete text diff, the file list explains why it was not reviewed.
+
 ## Follow one behaviour into the diff
+
+Select a section heading such as **Code** or **Configuration** to hide or show its files. The count stays visible. Hodges remembers collapsed sections when you leave and return to the PR in this workspace. Starting a new PR review opens them all again.
 
 1. In **Files**, expand the editor file. Read its explanation, then choose **Diff** to see the additions and deletions. You can read them side by side or in one column. Switching views doesn't call the model.
 2. Find the line that clears the draft. Does it run after every save attempt, or only after a successful one? Select the lines and choose **Explain these lines** if you need help with the condition.

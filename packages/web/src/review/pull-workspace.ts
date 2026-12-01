@@ -14,10 +14,12 @@ import {
   toRef,
   watch,
 } from "vue";
+import { webActivity } from "../api/activity";
 import { useApiClient } from "../api/injection";
 import { usePreferences } from "../stores/preferences";
 import { useSession } from "../stores/session";
 import { useWorkspace } from "../stores/workspace";
+import { useWorkspaceProfile } from "../stores/workspace-profile";
 import { createCommitReviews } from "./commit-reviews";
 import { createFileReviews } from "./file-reviews";
 import { createPullQueue } from "./pull-queue";
@@ -26,12 +28,25 @@ import { createPullReviews, type PullReviewState } from "./pull-reviews";
 export function usePullWorkspace(repository: string) {
   const api = useApiClient();
   const workspace = useWorkspace();
+  const profile = useWorkspaceProfile();
   const session = useSession();
   const preferences = usePreferences();
   const reviewModel = toRef(preferences, "reviewModel");
   const active = computed(() => workspace.selectedRepository === repository);
   const selected = ref<PullSummary>();
   const selectedFile = ref<string>();
+  const collapsedByPull = shallowReactive(new Map<number, string[]>());
+  const collapsedFileGroups = computed({
+    get: () =>
+      (selected.value && collapsedByPull.get(selected.value.number)) ?? [],
+    set(groups: string[]) {
+      if (!selected.value) return;
+      const finish = webActivity("toggleFileGroup");
+      if (groups.length) collapsedByPull.set(selected.value.number, groups);
+      else collapsedByPull.delete(selected.value.number);
+      finish("completed");
+    },
+  });
   const details = shallowRef<ReviewedPullDetails>();
   const detailError = ref("");
   const pullQueue = shallowRef<ReturnType<typeof createPullQueue>>();
@@ -87,7 +102,6 @@ export function usePullWorkspace(repository: string) {
 
   function cancelReview(number: number) {
     pullReviews.value?.cancel(number);
-    commitsByPull.get(number)?.cancelAutomatic();
   }
 
   function clearDetails(keepPullWork = false) {
@@ -134,7 +148,6 @@ export function usePullWorkspace(repository: string) {
           !state.report.descriptionCheck
         )
           void reviews.review(number, "automatic", key);
-        if (preferences.autoReviewCommits) commitReviews.value?.reviewMissing();
       }
       return;
     }
@@ -223,7 +236,6 @@ export function usePullWorkspace(repository: string) {
                 report: { ...state.report, previous: true },
               });
               if (!state.phase && preferences.autoSummarise) {
-                commitReviews.value?.cancelAutomatic();
                 maybeAutoReview(true);
               }
             }
@@ -280,27 +292,9 @@ export function usePullWorkspace(repository: string) {
         fileReviews.value?.completed.set(file.path, file);
     }
     if (!result.previous) session.reviewModel = result.model;
-    reviewHead(number, result.headCommit, result.revision);
-  }
-
-  function reviewHead(number: number, head?: string, revision?: string) {
-    if (!preferences.autoReviewCommits || !head) return;
-    if (
-      selected.value?.number === number &&
-      details.value &&
-      details.value.revision !== revision
-    )
-      return;
-    commitsFor(number, head).reviewAfterOverview(
-      pullReviews.value?.states.get(number)?.model,
-    );
   }
 
   function progressed(number: number, event: ReviewProgress) {
-    if (event.kind === "checking-description") {
-      reviewHead(number, event.headCommit, event.revision);
-      return;
-    }
     const files = fileReviews.value;
     if (
       !files ||
@@ -312,11 +306,14 @@ export function usePullWorkspace(repository: string) {
       files.completed.set(event.file.path, event.file);
       files.states.delete(event.file.path);
     } else if ("path" in event) {
-      if (event.kind === "file-error")
+      if (event.kind === "file-error") {
         files.states.set(event.path, { kind: "error", message: event.message });
-      else if (event.kind === "file-unavailable") {
+      } else if (event.kind === "file-unavailable") {
         files.markPrevious(event.path);
-        files.states.set(event.path, { kind: "unavailable" });
+        files.states.set(event.path, {
+          kind: "unavailable",
+          reason: event.reason,
+        });
       }
     }
   }
@@ -333,7 +330,10 @@ export function usePullWorkspace(repository: string) {
   watch(
     [account, () => preferences.reviewLength, () => preferences.reviewGuidance],
     ([identity, length], [oldIdentity], onCleanup) => {
-      if (identity !== oldIdentity) close();
+      if (identity !== oldIdentity) {
+        collapsedByPull.clear();
+        close();
+      }
       if (!session.status || session.status.mode === "signed-out") return;
       const reviews = createPullReviews(
         api,
@@ -350,6 +350,7 @@ export function usePullWorkspace(repository: string) {
         }),
         progressed,
         (number, fresh, trigger) => {
+          collapsedByPull.delete(number);
           if (trigger === "manual") closeFileFor(number);
           commitsByPull.get(number)?.reset();
           if (fresh && selected.value?.number === number)
@@ -415,6 +416,11 @@ export function usePullWorkspace(repository: string) {
             preferences.autoReviewNewHead;
           void load(current, reviewNewHead ? "new-head" : "refresh");
         },
+        {
+          read: () => profile.settings.pullFilters[repository] ?? [],
+          save: (tags) =>
+            profile.update({ repositoryFilters: { url: repository, tags } }),
+        },
         () =>
           selected.value && {
             ...selected.value,
@@ -422,6 +428,7 @@ export function usePullWorkspace(repository: string) {
               details.value?.descriptionVersion ??
               selected.value.descriptionVersion,
           },
+        (number) => reviews.states.get(number),
       );
       pullQueue.value = list;
       onCleanup(() => {
@@ -486,26 +493,8 @@ export function usePullWorkspace(repository: string) {
     (enabled) => {
       if (!enabled) {
         pullReviews.value?.cancelAutomatic();
-        for (const commits of commitsByPull.values()) commits.cancelAutomatic();
       } else if (details.value) {
         // Review the displayed details, unless the same preferences save changes their profile.
-        const version = detailVersion;
-        queueMicrotask(() => {
-          if (version === detailVersion) maybeAutoReview();
-        });
-      }
-    },
-    { flush: "sync" },
-  );
-  watch(
-    () => preferences.autoReviewCommits,
-    (enabled) => {
-      if (!enabled) {
-        for (const commits of commitsByPull.values()) commits.cancelAutomatic();
-      } else if (
-        selected.value &&
-        pullReviews.value?.states.get(selected.value.number)?.report
-      ) {
         const version = detailVersion;
         queueMicrotask(() => {
           if (version === detailVersion) maybeAutoReview();
@@ -519,6 +508,7 @@ export function usePullWorkspace(repository: string) {
     repository,
     selected,
     selectedFile,
+    collapsedFileGroups,
     details,
     detailError,
     pullQueue,

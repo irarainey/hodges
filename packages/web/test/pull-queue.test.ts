@@ -5,7 +5,9 @@ import {
   queueReview,
   RepositoryAccessError,
 } from "@workspace/core/repositories";
+import type { PullFilterTag } from "@workspace/core/workspace-preferences";
 import { expect, it, onTestFinished, vi } from "vitest";
+import { shallowRef } from "vue";
 import { fixtureScores } from "../../core/test/risk-fixture";
 import { checkPullPage } from "../src/api/review-payload";
 import { createPullQueue } from "../src/review/pull-queue";
@@ -25,12 +27,19 @@ function setup(selected?: () => PullSummary | undefined) {
     getOpenPull: vi.fn<ApiClient["getOpenPull"]>(),
   };
   const changed = vi.fn();
+  const tags = shallowRef<PullFilterTag[]>([]);
   const queue = createPullQueue(
     api,
     "repo",
     "model",
     "medium",
     changed,
+    {
+      read: () => tags.value,
+      save: async (next) => {
+        tags.value = next;
+      },
+    },
     selected,
   );
   return { api, queue, changed };
@@ -141,6 +150,29 @@ it("filters across loaded pages, combining field types and allowing alternatives
   const logs = JSON.stringify(info.mock.calls);
   expect(logs).toContain("filterPullQueue");
   expect(logs).not.toMatch(/private-|97031/i);
+});
+
+it("combines overview risk levels and distinguishes unreviewed, partially reviewed and unrated PRs", async () => {
+  const { queue, api } = setup();
+  onTestFinished(queue.dispose);
+  api.listPullRequests.mockResolvedValueOnce({
+    items: [
+      pr(1),
+      { ...pr(2), partiallyReviewed: true },
+      { ...pr(3), reviewLevel: "unrated" },
+      { ...pr(4), reviewLevel: "risky" },
+      { ...pr(5), reviewLevel: "dangerous" },
+    ],
+    more: false,
+  });
+  await queue.refresh();
+  await queue.setTags([
+    { field: "risk", value: "Risky" },
+    { field: "risk", value: "Dangerous" },
+  ]);
+  expect(queue.filteredItems.value.map((item) => item.number)).toEqual([4, 5]);
+  await queue.setTags([{ field: "risk", value: "Not reviewed" }]);
+  expect(queue.filteredItems.value.map((item) => item.number)).toEqual([1]);
 });
 
 it.each(["manual", "poll"])(

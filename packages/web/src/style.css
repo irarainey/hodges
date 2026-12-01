@@ -147,10 +147,6 @@
   color: var(--danger);
   background: color-mix(in srgb, var(--danger) 9%, var(--background));
 }
-.notice.refresh-result {
-  background: light-dark(var(--color-sky-100), var(--color-sky-950));
-  border: 1px solid light-dark(var(--color-sky-300), var(--color-sky-700));
-}
 .notice a,
 .guide a,
 .page-footer a {
@@ -1089,7 +1085,7 @@
 .hodges-report > :not(.report-bar) {
   margin-inline: 0.75rem;
 }
-.hodges-report > :last-child:not(.report-bar) {
+.hodges-report > :last-child:not(.report-bar, .report-progress) {
   margin-bottom: 0.55rem;
 }
 .warden-label {

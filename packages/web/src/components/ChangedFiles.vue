@@ -31,6 +31,15 @@ const props = defineProps<{
 const emit = defineEmits<{ cancelPr: []; refresh: [path: string]; chat: [id: string]; explain: [selection: LineChatSelection] }>();
 const zoom = useUiZoom();
 const selected = defineModel<string>("selected");
+const collapsedGroups = defineModel<string[]>("collapsedGroups", { required: true });
+function toggleGroup(group: RankedGroup) {
+  if (collapsedGroups.value.includes(group.label)) {
+    collapsedGroups.value = collapsedGroups.value.filter(label => label !== group.label);
+  } else {
+    if (group.ranked.some(({ file }) => file.path === selected.value)) selected.value = undefined;
+    collapsedGroups.value = [...collapsedGroups.value, group.label];
+  }
+}
 const reviewExpanded = ref(true);
 const retry = ref(0);
 const change = ref<FileChange>();
@@ -65,25 +74,25 @@ const displayedReport = computed(() => {
 });
 const visibleGroups = computed(() => {
   let remaining = visibleCount.value;
-  return props.rankedGroups.flatMap(({ label, ranked }) => {
-    if (!remaining) return [];
-    const rows = ranked.slice(0, remaining).map(({ file, report: cached }) => {
-      const excluded = !!excludedFileCategory(file.path);
+  return props.rankedGroups.map(group => {
+    const collapsed = collapsedGroups.value.includes(group.label);
+    const rows = (collapsed ? [] : group.ranked.slice(0, remaining)).map(({ file, report: cached }) => {
+      const excluded = excludedFileCategory(file.path);
       if (excluded) return { file, excluded };
       const report = cached;
       const progress = props.hostFiles?.get(file.path);
       const kind = progress?.revision === props.revision ? progress?.kind : undefined;
       const hostState = kind === "file-start" ? "running" : kind === "file-unavailable" ? "unavailable" : undefined;
-      return { file, excluded, report, discussionId: props.reviews.discussionId(file.path), hostState, state: props.reviews.states.get(file.path) ?? (hostState && {kind: hostState}) };
+      return { file, excluded, report, discussionId: props.reviews.discussionId(file.path), hostState, state: props.reviews.states.get(file.path) ?? (hostState && {kind: hostState, chunk: progress?.kind === "file-start" ? progress.chunk : undefined, reason: progress?.kind === "file-unavailable" ? progress.reason : undefined}) };
     });
     remaining -= rows.length;
-    return [{ label, total: ranked.length, rows }];
+    return { ...group, collapsed, rows };
   });
 });
 
 const expanded = useTemplateRef<HTMLElement[]>("expanded");
 const neighbours = computed(() => selected.value === undefined ? undefined :
-  adjacentFileReviews(props.rankedGroups.flatMap(group => group.ranked), selected.value));
+  adjacentFileReviews(props.rankedGroups.flatMap(group => collapsedGroups.value.includes(group.label) ? [] : group.ranked), selected.value));
 const alignment = ref<{ path: string; direction?: "previous" | "next" }>();
 function showReview(path: string, direction?: "previous" | "next") {
   selected.value = path;
@@ -171,11 +180,14 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
 
 <template>
   <section v-for="group in visibleGroups" :key="group.label" class="not-first:mt-4">
-    <h3 class="flex items-center gap-2">
-      {{ group.label }}
-      <Badge variant="secondary">{{ group.total }}<span class="sr-only"> {{ group.total === 1 ? "file" : "files" }}</span></Badge>
+    <h3>
+      <button type="button" class="flex w-full items-center gap-2 text-left" :aria-expanded="!group.collapsed" @click="toggleGroup(group)">
+        <ChevronRight class="size-4" :class="{ 'rotate-90': !group.collapsed }" aria-hidden="true" />
+        {{ group.label }}
+        <Badge variant="secondary">{{ group.ranked.length }}<span class="sr-only"> {{ group.ranked.length === 1 ? "file" : "files" }}</span></Badge>
+      </button>
     </h3>
-    <TransitionGroup tag="ul" name="file-rank" class="change-list file-list" :aria-label="group.label">
+    <TransitionGroup v-if="!group.collapsed" tag="ul" name="file-rank" class="change-list file-list" :aria-label="group.label">
       <li v-for="{ file, excluded, state, report, hostState, discussionId } in group.rows" :key="file.path" :class="{ 'file-open': selected === file.path }">
         <div class="file-header change-toggle" :class="{ 'is-open': selected === file.path }">
           <button
@@ -194,13 +206,14 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
           <CopyButton class="copy-file-path" :text="file.path" :label="`Copy file path: ${file.path}`" />
           <span class="ml-auto"></span>
           <ReviewProgress v-if="state?.kind === 'running' || state?.kind === 'queued'" compact :queued="state.kind === 'queued'" />
+          <small v-if="state?.kind === 'running' && state.chunk" class="muted" role="status">{{ state.chunk.completed === state.chunk.total ? "Combining file review" : `Reviewing block ${state.chunk.completed + 1} of ${state.chunk.total}` }}…</small>
           <Button v-if="discussionId" type="button" class="relative" variant="ghost" size="icon-xs"
             aria-controls="review-chat-panel" :aria-label="`Open review and conversation for ${file.path}`" title="Open review and conversation"
             @click="openFileChat(file.path, discussionId)"><MessagesSquare aria-hidden="true" /></Button>
-          <small v-if="excluded" class="muted">Excluded from review</small>
-          <small v-else-if="state?.kind === 'error'" class="muted">Review failed</small>
+          <Badge v-if="excluded" variant="secondary">Not reviewed: {{ excluded.toUpperCase() }} files are excluded</Badge>
+          <Badge v-else-if="state?.kind === 'error'" variant="secondary" class="whitespace-normal">Review failed: {{ state.message }}</Badge>
           <small v-else-if="state?.kind === 'stale'" class="muted">Diff changed</small>
-          <small v-else-if="state?.kind === 'unavailable'" class="muted">Diff unavailable</small>
+          <Badge v-else-if="state?.kind === 'unavailable'" variant="secondary" class="whitespace-normal">Not reviewed: {{ state.reason ?? "No text diff available." }}</Badge>
           <RiskPill v-if="report" :level="report.level" :qualifier="report.previous ? 'Previous review' : undefined" />
           <Badge variant="secondary" :data-change="file.status">{{ file.status }}</Badge>
         </div>
@@ -245,8 +258,8 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
           </template>
           <ReviewProgress v-else-if="!change" label="Loading diff…" class="notice mx-3" />
           <template v-else>
-            <p v-if="change.kind === 'patch' && change.partial" class="notice">
-              Only part of the diff is shown. <a :href="pullUrl" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">Open the PR</a> to see the full change.
+            <p v-if="change.kind === 'patch' && change.partial" class="notice mx-3">
+              Only part of the diff is displayed here. <a :href="pullUrl" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">Open the PR</a> for the provider’s view.
             </p>
             <Tabs default-value="diff" :unmount-on-hide="false">
               <TabsList :aria-label="`Views for ${file.path}`" class="mx-3 mt-2">
@@ -256,13 +269,13 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
               <TabsContent value="diff">
                 <FileComparison v-if="change.kind === 'patch'" :key="`${pullUrl}:${change.fingerprint}`" :change="change" :pull-url="pullUrl"
                   :report="displayedReport" :revision="change.revision" @explain="emit('explain', $event)" />
-                <p v-else class="notice">{{ change.reason }}</p>
+                <div v-else class="px-3 py-2"><p class="notice">{{ change.reason }} <a :href="pullUrl" target="_blank" rel="noopener noreferrer">Open the PR</a></p></div>
               </TabsContent>
               <TabsContent v-if="!excluded" value="scores" class="px-3 pb-3">
                 <RiskBreakdown v-if="report" :scores="report.scores" />
                 <p v-else-if="change.kind === 'unavailable'" class="muted">This file cannot be scored without a text diff. {{ change.reason }}</p>
-                <p v-else-if="state?.kind === 'queued' || state?.kind === 'running'" class="muted" role="status">Scores will appear when the file review finishes.</p>
-                <p v-else-if="preparing" class="muted">The PR review is in progress.</p>
+                <p v-else-if="state?.kind === 'queued' || state?.kind === 'running'" class="muted" role="status">Waiting for file review scores…</p>
+                <p v-else-if="preparing" class="muted">PR review in progress…</p>
                 <p v-else-if="state?.kind === 'error'" class="muted">The file review failed. Choose <strong>Retry review</strong> to try again.</p>
                 <p v-else class="muted">Choose <strong>Review file</strong> to see the scores for this change.</p>
               </TabsContent>

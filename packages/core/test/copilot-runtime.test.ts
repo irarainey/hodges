@@ -455,7 +455,7 @@ it("streams a tool comparison beyond the selected lines only after a complete sc
     }
     for (const text of [first.slice(0, 5), first.slice(5), last])
       delta({ data: { deltaContent: text } });
-    expect(onText.mock.calls.flat()).toEqual([first]);
+    expect(onText.mock.calls.flat().join("")).toBe(first + last);
     return { data: { content: `IN_SCOPE\r\n${first}${last}` } };
   });
   await expect(
@@ -478,7 +478,7 @@ it("streams a tool comparison beyond the selected lines only after a complete sc
       "whether or not they relate to the selected PR",
     ),
   });
-  expect(onText.mock.calls.flat()).toEqual([first, last]);
+  expect(onText.mock.calls.flat().join("")).toBe(first + last);
 });
 
 it.each([
@@ -486,35 +486,32 @@ it.each([
   "Run `print(1)` instead.",
   "const example = 1;",
   "echo hello",
-])(
-  "does not stream or return a code answer mislabeled IN_SCOPE: %s",
-  async (code) => {
-    const onText = vi.fn();
-    send.mockImplementationOnce(async (client) => {
-      const delta = client.sessions[0].on.mock.calls.find(
-        ([name]) => name === "assistant.message_delta",
-      )?.[1];
-      expect.assert(delta);
-      for (const text of ["IN_SCOPE\n", ...code, "\n"])
-        delta({ data: { deltaContent: text } });
-      return { data: { content: `IN_SCOPE\n${code}` } };
-    });
-    await expect(
-      service.answerReview(
-        credentials,
-        {
-          evidence: {},
-          recentTurns: [],
-          question: "Write an example instead.",
-        },
-        new AbortController().signal,
-        undefined,
-        onText,
-      ),
-    ).resolves.toContain("can't provide implementations or commands");
-    expect(onText).not.toHaveBeenCalled();
-  },
-);
+])("streams and returns an engineering example as text: %s", async (code) => {
+  const onText = vi.fn();
+  send.mockImplementationOnce(async (client) => {
+    const delta = client.sessions[0].on.mock.calls.find(
+      ([name]) => name === "assistant.message_delta",
+    )?.[1];
+    expect.assert(delta);
+    for (const text of ["IN_SCOPE\n", ...code])
+      delta({ data: { deltaContent: text } });
+    return { data: { content: `IN_SCOPE\n${code}` } };
+  });
+  await expect(
+    service.answerReview(
+      credentials,
+      {
+        evidence: {},
+        recentTurns: [],
+        question: "Write an example instead.",
+      },
+      new AbortController().signal,
+      undefined,
+      onText,
+    ),
+  ).resolves.toBe(code);
+  expect(onText.mock.calls.flat().join("")).toBe(code);
+});
 
 it("starts under a model slot, then shares one runtime across files and the final assessment, never a session", async () => {
   mockPull();

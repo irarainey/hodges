@@ -8,6 +8,7 @@ export type Activity =
   | "openSetup"
   | "openWorkspace"
   | "filterPullQueue"
+  | "toggleFileGroup"
   | "openDocumentation"
   | "openProviderPage"
   | "windowControl"

@@ -56,11 +56,11 @@ it("imports device preferences only once, does not drop them on failure, and pre
   await profile.load();
   expect(profile.ready).toBe(true);
   expect(profile.settings).toEqual({
+    pullFilters: {},
     autoRefreshPulls: true,
     pullRefreshMinutes: 10,
     autoSummarise: false,
     autoReviewNewHead: true,
-    autoReviewCommits: false,
     concurrentReviews: 2,
     reviewLength: "long",
     reviewGuidance: "",
@@ -76,7 +76,6 @@ it("imports device preferences only once, does not drop them on failure, and pre
       {
         autoRefreshPulls: false,
         pullRefreshMinutes: 20,
-        autoReviewCommits: true,
         autoReviewNewHead: false,
         reviewGuidance: "  Explain compatibility.  ",
       },
@@ -89,7 +88,6 @@ it("imports device preferences only once, does not drop them on failure, and pre
   await next.profile.load();
   expect(next.prefs.autoRefreshPulls).toBe(false);
   expect(next.prefs.pullRefreshMinutes).toBe(20);
-  expect(next.prefs.autoReviewCommits).toBe(true);
   expect(next.prefs.autoReviewNewHead).toBe(false);
   expect(next.prefs.autoSummarise).toBe(false);
   expect(next.prefs.reviewGuidance).toBe("Explain compatibility.");
@@ -111,11 +109,17 @@ it("defaults head-change reviews on for existing preferences without overriding 
     autoRefreshPulls: _poll,
     pullRefreshMinutes: _minutes,
     autoReviewNewHead: _,
+    pullFilters: _filters,
     reviewGuidance: _guidance,
     ...old
   } = defaultPreferences();
-  scope.set("workspace", "preferences", "v1", { ...old, autoSummarise: false });
+  scope.set("workspace", "preferences", "v1", {
+    ...old,
+    autoSummarise: false,
+    autoReviewCommits: true,
+  });
   const prefs = workspacePreferences(scope);
+  expect(prefs.read()).not.toHaveProperty("autoReviewCommits");
   expect(prefs.read()).toMatchObject({
     autoRefreshPulls: true,
     pullRefreshMinutes: 10,

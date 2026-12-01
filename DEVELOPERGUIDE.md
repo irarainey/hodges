@@ -59,11 +59,11 @@ See the [architecture map](ARCHITECTURE.md) for how the web and desktop apps wor
 
 Changing `name` in [`app.config.json`](app.config.json) renames the application, not just its display label. It also changes the desktop app identity and the device keys used for theme, layout and legacy settings migration. Plan how to carry those over for existing users. The `@workspace/*` imports do not change.
 
-See the [shared contracts](packages/core/src/contracts.ts) for the request and result types. `GET /api/auth` returns connection status and display details, never tokens or API keys. `PUT /api/auth` replaces credentials; `DELETE /api/auth` signs out. `POST /api/connection` tests the model connection rather than reviewing a PR.
+See the [shared contracts](packages/core/src/contracts.ts) for the request and result types. `GET /api/auth` returns connection status and display details, never tokens or API keys. `PUT /api/auth` starts a new session and discards the old session's grants, reviews and chats; it is not an in-place credential update. `DELETE /api/auth` signs out. `POST /api/connection` tests the model connection rather than reviewing a PR.
 
 ### Review prompts
 
-The [pair-programmer guidance](packages/core/src/prompts/pair-programmer.md) applies to file reviews, PR and commit overviews, and [review chat](packages/core/src/prompts/review-chat.md).
+The [prompt builder](packages/core/src/prompts.ts) gives assessments and [review chat](packages/core/src/prompts/review-chat.md) the same read-only boundary. File, PR and commit assessments use the [pair-programmer guidance](packages/core/src/prompts/pair-programmer.md) and must return prose explanations, not code or commands. Chat shares that guidance but may show a short example in response to an engineering question. It cannot run the example or inspect the repository on demand.
 
 The [review length setting](docs/guide/preferences.md#choose-the-length-and-focus) controls how much room file, commit and PR summaries get. Larger commits and PRs get more room automatically; scorecards and line notes have separate limits.
 

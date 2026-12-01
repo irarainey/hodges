@@ -27,7 +27,7 @@ const issueColours = {
           <template v-else>No eligible files listed</template>
         </Badge>
       </div>
-      <ul class="flex flex-wrap gap-1">
+      <ul class="flex flex-wrap gap-1 pt-1">
         <li v-for="(n, level) in counts.risk" :key="level"><RiskPill :level="level" :count="n" /></li>
       </ul>
       <p v-if="!counts.reviewed" class="muted mt-1">No current file reviews.</p>
@@ -40,7 +40,7 @@ const issueColours = {
           {{ counts.notes }} diff {{ counts.notes === 1 ? "note" : "notes" }}
         </Badge>
       </div>
-      <ul v-if="counts.notes" class="flex flex-wrap gap-1">
+      <ul v-if="counts.notes" class="flex flex-wrap gap-1 pt-1">
         <Badge v-for="[kind, n] in counts.byKind" :key="kind" as="li" variant="secondary"
           class="summary-pill max-w-full whitespace-normal" :class="issueColours[kind]">
           {{ findingKindLabels[kind] }} <span class="tabular-nums">{{ n }}</span>

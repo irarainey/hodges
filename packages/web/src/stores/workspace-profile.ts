@@ -38,13 +38,11 @@ function legacyPreferences() {
     if (!Array.isArray(urls)) throw new Error("Invalid saved repository list.");
     values.repositories = urls.map((url) => parseRepository(url).url);
   }
-  for (const name of ["autoSummarise", "autoReviewCommits"] as const) {
-    const text = read(name);
-    if (text !== null) {
-      if (text !== "true" && text !== "false")
-        throw new Error("Invalid automatic review setting.");
-      values[name] = text === "true";
-    }
+  const auto = read("autoSummarise");
+  if (auto !== null) {
+    if (auto !== "true" && auto !== "false")
+      throw new Error("Invalid automatic review setting.");
+    values.autoSummarise = auto === "true";
   }
   values.reviewLength = validateReviewLength(read("reviewLength") ?? undefined);
   const limit = read("concurrentReviews");

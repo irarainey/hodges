@@ -6,17 +6,39 @@ import {
   RepositoryAccessError,
   validatePage,
 } from "@workspace/core/repositories";
+import { riskLevelLabels } from "@workspace/core/risk";
+import type { PullFilterTag } from "@workspace/core/workspace-preferences";
 import { computed, ref, shallowRef } from "vue";
 import { webActivity } from "../api/activity";
+import type { PullReviewState } from "./pull-reviews";
+import { queueAssessment } from "./queue-assessments";
 
-export type PullFilterTag =
-  | { field: "author" | "title"; value: string }
-  | { field: "number"; value: number }
-  | { field: "approval"; value: "Approved" | "Unapproved" }
-  | { field: "state"; value: "Draft" | "Not draft" };
+export function commentCountLabel(count?: number) {
+  return count === undefined
+    ? "Comments"
+    : `${count} ${count === 1 ? "comment" : "comments"}`;
+}
 
-function matchesTag(pr: PullSummary, tag: PullFilterTag) {
+const queueStatusDurationMs = 3_500;
+
+function matchesTag(
+  pr: PullSummary,
+  tag: PullFilterTag,
+  reviewState?: (number: number) => PullReviewState | undefined,
+) {
   switch (tag.field) {
+    case "risk": {
+      const state = reviewState?.(pr.number);
+      const { level } = queueAssessment(pr, state);
+      if (level) return tag.value === riskLevelLabels[level];
+      if (state?.phase || state?.error) return false;
+      return (
+        tag.value ===
+        (pr.partiallyReviewed || state?.partial
+          ? "Partially reviewed"
+          : "Not reviewed")
+      );
+    }
     case "author":
       return pr.author === tag.value;
     case "number":
@@ -64,7 +86,12 @@ export function createPullQueue(
   model: string | undefined,
   length: ReviewLength,
   changed: (number: number, current?: PullSummary, change?: Change) => void,
+  filters: {
+    read: () => PullFilterTag[];
+    save: (tags: PullFilterTag[]) => Promise<void>;
+  },
   selected?: () => PullSummary | undefined,
+  reviewState?: (number: number) => PullReviewState | undefined,
 ) {
   const items = shallowRef<PullSummary[]>([]);
   function applyFeedback(
@@ -81,12 +108,16 @@ export function createPullQueue(
                 descriptionVersion: feedback.descriptionVersion,
               }),
             approvedByMe: feedback.approvedByMe,
+            approvalCount: feedback.approvalCount,
             hasComments: feedback.hasComments,
+            commentCount: feedback.commentCount,
           }
         : pr,
     );
   }
-  const tags = shallowRef<PullFilterTag[]>([]);
+  const tags = computed(filters.read);
+  const savingFilters = ref(false);
+  const filterError = ref("");
   const filteredItems = computed(() => {
     if (!tags.value.length) return items.value;
     const groups = Array.from(
@@ -94,13 +125,27 @@ export function createPullQueue(
       (field) => tags.value.filter((tag) => tag.field === field),
     );
     return items.value.filter((pr) =>
-      groups.every((group) => group.some((tag) => matchesTag(pr, tag))),
+      groups.every((group) =>
+        group.some((tag) => matchesTag(pr, tag, reviewState)),
+      ),
     );
   });
-  function setTags(next: PullFilterTag[]) {
+  async function setTags(next: PullFilterTag[]) {
     const finish = webActivity("filterPullQueue");
-    tags.value = next;
-    finish("completed");
+    savingFilters.value = true;
+    filterError.value = "";
+    try {
+      await filters.save(next.map((tag) => ({ ...tag })));
+      finish("completed");
+    } catch (cause) {
+      filterError.value =
+        cause instanceof Error
+          ? cause.message
+          : "Could not save filters. Try again.";
+      finish("failed");
+    } finally {
+      savingFilters.value = false;
+    }
   }
   const badges = shallowRef(new Map<number, Change>());
   const busy = ref<"all" | "poll" | number>();
@@ -217,6 +262,7 @@ export function createPullQueue(
               change ||
               old.draft !== pr.draft ||
               old.approvedByMe !== pr.approvedByMe ||
+              old.approvalCount !== pr.approvalCount ||
               (old.hasComments !== undefined &&
                 pr.hasComments !== undefined &&
                 old.hasComments !== pr.hasComments) ||
@@ -243,7 +289,8 @@ export function createPullQueue(
                 : "Source commit unavailable"));
           notice.value = { number, text: `${status}.` };
         }
-        if (notice.value) noticeTimer = setTimeout(dismissNotice, 3_500);
+        if (notice.value)
+          noticeTimer = setTimeout(dismissNotice, queueStatusDurationMs);
       }
       items.value = [...next.values()];
       if (number === undefined) initialized = true;
@@ -267,6 +314,8 @@ export function createPullQueue(
     applyFeedback,
     tags,
     setTags,
+    savingFilters,
+    filterError,
     badges,
     busy,
     notice,

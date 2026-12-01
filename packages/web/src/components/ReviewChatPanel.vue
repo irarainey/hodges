@@ -238,7 +238,8 @@ function composerKey(event: KeyboardEvent) {
       </div>
       <form v-if="currentThread" class="grid shrink-0 gap-1 border-t px-4 pb-1.5" :class="thinking ? 'pt-2' : 'pt-3'" @submit.prevent="send">
         <p v-if="thinking" role="status" class="mb-1 flex items-center gap-2 text-xs font-normal text-primary">
-          {{ retrying ? "Hodges is retrying" : "Hodges is thinking" }}
+          <span class="sr-only">{{ retrying ? "Hodges is retrying…" : "Hodges is thinking…" }}</span>
+          <span aria-hidden="true">{{ retrying ? "Hodges is retrying" : "Hodges is thinking" }}</span>
           <span aria-hidden="true" class="inline-flex items-center gap-1.5">
             <span v-for="dot in 3" :key="dot" class="thinking-dot"></span>
           </span>

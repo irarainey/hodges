@@ -1,3 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type {
   CachedFileReport,
   FileReport,
@@ -7,6 +11,8 @@ import type {
 } from "@workspace/core/contracts";
 import type { PullSummary } from "@workspace/core/repositories";
 import { StaleFileDiffError } from "@workspace/core/repositories";
+import { SqliteStore } from "@workspace/core/sqlite-store";
+import { workspacePreferences } from "@workspace/core/workspace-preferences";
 import { createPinia, disposePinia } from "pinia";
 import { assert, expect, it, onTestFinished, vi } from "vitest";
 import { createApp, effectScope, nextTick } from "vue";
@@ -54,7 +60,7 @@ function deferred<T>() {
 }
 
 function launch() {
-  vi.stubGlobal("localStorage", { getItem: () => null });
+  vi.stubGlobal("localStorage", { getItem: () => null, removeItem: () => {} });
   const api = new HttpApiClient(vi.fn());
   vi.spyOn(api, "listPullRequests").mockResolvedValue({
     items: [pr],
@@ -94,6 +100,95 @@ function launch() {
     api,
   };
 }
+
+it("remembers collapsed file groups per PR until that PR starts another review", async () => {
+  const { controller, prefs } = launch();
+  prefs.autoSummarise = false;
+  await controller.open(pr);
+  expect(controller.collapsedFileGroups.value).toEqual([]);
+  controller.collapsedFileGroups.value = ["Code", "Configuration"];
+  await controller.refreshDetails();
+  expect(controller.collapsedFileGroups.value).toEqual([
+    "Code",
+    "Configuration",
+  ]);
+  const other = { ...pr, number: pr.number + 1 };
+  await controller.open(other);
+  expect(controller.collapsedFileGroups.value).toEqual([]);
+  controller.collapsedFileGroups.value = ["Code"];
+  await controller.open(pr);
+  expect(controller.collapsedFileGroups.value).toEqual([
+    "Code",
+    "Configuration",
+  ]);
+  await controller.pullReviews.value?.review(pr.number);
+  expect(controller.collapsedFileGroups.value).toEqual([]);
+  await controller.open(other);
+  expect(controller.collapsedFileGroups.value).toEqual(["Code"]);
+  const info = vi.spyOn(console, "info").mockImplementation(() => {});
+  try {
+    controller.collapsedFileGroups.value = ["private-group"];
+    expect(info.mock.calls.map(([line]) => JSON.parse(line).action)).toEqual([
+      "toggleFileGroup",
+      "toggleFileGroup",
+    ]);
+    expect(JSON.stringify(info.mock.calls)).not.toContain("private-group");
+  } finally {
+    info.mockRestore();
+  }
+});
+
+it("restores filters per repository after switching and reopening, and forgets cleared or removed filters", async () => {
+  const other = "https://github.com/example/second";
+  const path = join(tmpdir(), `hodges-filters-${randomUUID()}.sqlite`);
+  let db = new SqliteStore(path);
+  onTestFinished(() => {
+    db.close();
+    rmSync(path);
+  });
+  const saved = () => workspacePreferences(db.scope("profile"));
+  for (const url of [repo, other])
+    saved().update({ changes: { repository: { action: "add", url } } });
+  async function reopen() {
+    const app = launch();
+    vi.spyOn(app.api, "getPreferences").mockImplementation(async () =>
+      saved().read(),
+    );
+    vi.spyOn(app.api, "updatePreferences").mockImplementation(async (update) =>
+      saved().update(update),
+    );
+    await useWorkspaceProfile().load();
+    const first = app.controller.pullQueue.value;
+    const second = app.mountRepository(other).pullQueue.value;
+    assert.isDefined(first);
+    assert.isDefined(second);
+    return { first, second, workspace: useWorkspace() };
+  }
+  const { first, second, workspace } = await reopen();
+  await workspace.selectRepository(repo);
+  await first.setTags([
+    { field: "author", value: pr.author },
+    { field: "number", value: pr.number },
+    { field: "risk", value: "Not reviewed" },
+  ]);
+  await workspace.selectRepository(other);
+  await second.setTags([{ field: "title", value: "private-no-match" }]);
+  await workspace.selectRepository(repo);
+  expect(first.filteredItems.value).toEqual([pr]);
+  expect(second.filteredItems.value).toEqual([]);
+  db.close();
+  db = new SqliteStore(path);
+  const restored = await reopen();
+  expect(restored.first.tags.value).toEqual(first.tags.value);
+  expect(restored.first.tags.value).toHaveLength(3);
+  expect(restored.second.tags.value).toEqual([
+    { field: "title", value: "private-no-match" },
+  ]);
+  await restored.first.setTags([]);
+  await restored.workspace.forget(other);
+  await restored.workspace.remember(other);
+  expect(saved().read()?.pullFilters).toEqual({});
+});
 
 it("polls only the selected repository at the saved interval without starting a review", async () => {
   vi.useFakeTimers();
@@ -227,11 +322,14 @@ it("keeps a head commit review on its PR even when it finishes while another PR 
     cached: { files: [], pull: report },
   });
   await controller.open(pr);
+  void controller.commitReviews.value?.review();
   const next = deferred<ReviewedPullDetails>();
   getDetails.mockReturnValueOnce(next.promise);
   const opening = controller.open({ ...pr, number: 8 });
   expect(summarise.mock.calls[0][2].aborted).toBe(false);
-  expect(controller.commitsByPull.get(pr.number)?.remaining).toBe(1);
+  expect(controller.commitsByPull.get(pr.number)?.current.phase).toBe(
+    "running",
+  );
   expect(controller.commitReviews.value).toBeUndefined();
   commit.resolve({ ...report, revision: head });
   await vi.waitFor(() =>
@@ -510,8 +608,7 @@ it("replaces an in-flight review once when Refresh PR detects a different head",
 it.each(["pane", "queue"])(
   "keeps the active %s review and file pane when the queue catches up to the displayed revision",
   async (origin) => {
-    const { controller, api, getDetails, summarise, prefs } = launch();
-    prefs.autoReviewCommits = false;
+    const { controller, api, getDetails, summarise } = launch();
     const pushed = { ...pr, headCommit: "b", version: "pushed" };
     getDetails.mockResolvedValue({
       ...data("b"),
@@ -703,7 +800,6 @@ it.each([
     const { controller, prefs, getDetails, summarise } = launch();
     prefs.autoSummarise = auto;
     prefs.autoReviewNewHead = newHead;
-    prefs.autoReviewCommits = false;
     const outdatedHead = "a".repeat(40),
       headCommit = "b".repeat(40);
     const state = () => controller.pullReviews.value?.states.get(pr.number);
@@ -789,7 +885,6 @@ it("keeps the out-of-date notice when the saved report is unavailable and a manu
 it("does not restore a stale commit pill when opening details races a new queue review", async () => {
   const { controller, getDetails, summarise, prefs } = launch();
   prefs.autoSummarise = false;
-  prefs.autoReviewCommits = false;
   const headCommit = "f".repeat(40);
   const stale = {
     ...data("tip"),
@@ -819,12 +914,12 @@ it("does not cancel a running commit retry when delayed details contain its earl
   const { controller, getDetails, summarise, prefs } = launch();
   prefs.autoSummarise = false;
   const head = "e".repeat(40);
-  summarise
-    .mockResolvedValueOnce({ ...report, revision: "tip", headCommit: head })
-    .mockRejectedValueOnce(new Error("Earlier failure"));
-  await controller.pullReviews.value?.review(pr.number);
+  getDetails.mockResolvedValueOnce({ ...data("tip"), headCommit: head });
+  await controller.open(pr);
+  summarise.mockRejectedValueOnce(new Error("Earlier failure"));
   const commits = controller.commitsByPull.get(pr.number);
   assert.isDefined(commits);
+  await commits.review();
   await vi.waitFor(() => expect(commits.current.error).toBe("Earlier failure"));
   const stale = deferred<ReviewedPullDetails>();
   getDetails.mockReturnValueOnce(stale.promise);
@@ -976,7 +1071,7 @@ it("keeps an in-flight refresh metadata-only if automatic reviews become enabled
   expect(summarise).not.toHaveBeenCalled();
 });
 
-it("keeps commit assessments manual when only automatic commit reviews are disabled", async () => {
+it("keeps commit assessments manual and shows progress for the selected commit", async () => {
   const { controller, prefs, getDetails, summarise } = launch();
   const commit = "d".repeat(40);
   getDetails.mockResolvedValue({
@@ -988,7 +1083,6 @@ it("keeps commit assessments manual when only automatic commit reviews are disab
     },
   });
   prefs.autoSummarise = true;
-  prefs.autoReviewCommits = false;
   summarise.mockResolvedValueOnce({
     ...report,
     revision: "tip",
@@ -1019,18 +1113,26 @@ it("keeps commit assessments manual when only automatic commit reviews are disab
   expect(controller.selectedFile.value).toBeUndefined();
   await reviews.review();
   expect(reviews.current.report).toBeUndefined();
-  expect(reviews.count).toEqual({ checked: 0, total: 1 });
+  const progress = summarise.mock.lastCall?.[7];
+  assert.isDefined(progress);
+  expect(reviews.progressLabel).toBe("Loading commit changes");
+  progress({ kind: "files-listed", revision: commit, total: 2 });
+  progress({ kind: "file-unavailable", revision: commit, path: "one.ts" });
+  expect(reviews.progressLabel).toBe("Commit files checked: 1 of 2");
+  progress({ kind: "synthesis", revision: commit });
+  expect(reviews.progressLabel).toBe("Writing the commit summary");
   expect(summarise).toHaveBeenCalledTimes(3);
   controller.close();
   expect(summarise.mock.lastCall?.[2].aborted).toBe(true);
   late.resolve({ ...result, summary: "Stale" });
   await running;
-  expect(reviews.count).toBeUndefined();
+  progress({ kind: "files-listed", revision: commit, total: 2 });
+  expect(reviews.progressLabel).toBeUndefined();
   expect(reviews.current.report).toBeUndefined();
   expect(reviews.history[0].report.summary).toBe(result.summary);
 });
 
-it("starts commits only after successful PR synthesis and skips finished SHAs on reopen", async () => {
+it("does not start a commit review after PR synthesis or when reopening a saved PR", async () => {
   const { controller, getDetails, summarise } = launch();
   const commit = "e".repeat(40);
   const details = {
@@ -1040,14 +1142,7 @@ it("starts commits only after successful PR synthesis and skips finished SHAs on
   };
   getDetails.mockResolvedValue(details);
   const overall = deferred<PullReviewResult>();
-  const commitResult = {
-    ...report,
-    revision: commit,
-    summary: "Only the commit.",
-  };
-  summarise
-    .mockReturnValueOnce(overall.promise)
-    .mockResolvedValueOnce(commitResult);
+  summarise.mockReturnValueOnce(overall.promise);
   await controller.open(pr);
   const progress = summarise.mock.lastCall?.[7];
   assert.isDefined(progress);
@@ -1070,12 +1165,9 @@ it("starts commits only after successful PR synthesis and skips finished SHAs on
   expect(summarise.mock.calls.map((call) => call[3])).toEqual([undefined]);
   overall.resolve({ ...report, revision: "tip", headCommit: commit });
   await vi.waitFor(() =>
-    expect(controller.commitReviews.value?.current.report?.summary).toBe(
-      commitResult.summary,
+    expect(controller.pullReviews.value?.states.get(pr.number)?.report).toEqual(
+      report,
     ),
-  );
-  expect(controller.pullReviews.value?.states.get(pr.number)?.report).toEqual(
-    report,
   );
   controller.close();
   getDetails.mockResolvedValue({
@@ -1083,15 +1175,11 @@ it("starts commits only after successful PR synthesis and skips finished SHAs on
     cached: {
       files: [],
       pull: report,
-      commits: [{ id: commit, report: commitResult }],
     },
   });
   await controller.open(pr);
-  expect(controller.commitReviews.value?.current.report).toEqual(commitResult);
-  expect(summarise.mock.calls.map((call) => call[3])).toEqual([
-    undefined,
-    { commit },
-  ]);
+  expect(controller.commitReviews.value?.current.report).toBeUndefined();
+  expect(summarise.mock.calls.map((call) => call[3])).toEqual([undefined]);
 });
 
 it("reviews only the provider head even when it is not the last listed commit", async () => {
@@ -1109,6 +1197,8 @@ it("reviews only the provider head even when it is not the last listed commit", 
   });
   summarise.mockResolvedValueOnce({ ...report, revision: second });
   await controller.open(pr);
+  expect(summarise).not.toHaveBeenCalled();
+  await controller.commitReviews.value?.review();
   expect(
     controller.commitReviews.value?.history.find(({ id }) => id === first)
       ?.report,
@@ -1120,78 +1210,6 @@ it("reviews only the provider head even when it is not the last listed commit", 
     { commit: second },
   ]);
 });
-
-it("follows a manual queue review without opening the PR, and cancels its head review on opt-out", async () => {
-  const { controller, prefs, summarise } = launch();
-  prefs.autoSummarise = false;
-  const head = "1".repeat(40);
-  const pending = deferred<PullReviewResult>();
-  summarise
-    .mockResolvedValueOnce({
-      ...report,
-      revision: "tip",
-      headCommit: head,
-    })
-    .mockReturnValue(pending.promise);
-  await controller.pullReviews.value?.review(pr.number);
-  const group = controller.commitsByPull.get(pr.number);
-  expect(group?.remaining).toBe(1);
-  expect(group?.count).toEqual({ checked: 0, total: 1 });
-  expect(summarise).toHaveBeenCalledTimes(2);
-  const requests = summarise.mock.calls.slice(1);
-  expect(requests.map((call) => call[3])).toEqual([{ commit: head }]);
-  prefs.autoReviewCommits = false;
-  expect(group?.remaining).toBe(0);
-  expect(group?.count).toBeUndefined();
-  expect(requests.every((call) => call[2].aborted)).toBe(true);
-  pending.resolve({ ...report, revision: head });
-  await nextTick();
-  expect(summarise).toHaveBeenCalledTimes(2);
-  expect(group?.current.report).toBeUndefined();
-});
-
-it.each([1, 2])(
-  "schedules the head at description-check start, respecting a concurrency limit of %i",
-  async (limit) => {
-    const { controller, prefs, summarise } = launch();
-    prefs.concurrentReviews = limit;
-    const head = "b".repeat(40);
-    const description = deferred<PullReviewResult>();
-    const commit = deferred<PullReviewResult>();
-    summarise
-      .mockReturnValueOnce(description.promise)
-      .mockReturnValueOnce(commit.promise);
-    const reviewing = controller.pullReviews.value?.review(pr.number);
-    const progress = summarise.mock.calls[0][7];
-    assert.isDefined(progress);
-    progress({
-      kind: "checking-description",
-      report,
-      key: "key",
-      headCommit: head,
-      revision: "tip",
-    });
-    const commits = controller.commitsByPull.get(pr.number);
-    expect(commits?.current.phase).toBe(limit === 1 ? "queued" : "running");
-    if (limit === 2) {
-      expect(summarise.mock.lastCall?.[3]).toEqual({ commit: head });
-      commit.resolve({ ...report, revision: head });
-      await vi.waitFor(() => expect(commits?.current.report).toEqual(report));
-      expect(controller.pullReviews.value?.states.get(pr.number)?.phase).toBe(
-        "description",
-      );
-    } else {
-      expect(summarise).toHaveBeenCalledOnce();
-    }
-    description.resolve({ ...report, revision: "tip", headCommit: head });
-    await reviewing;
-    expect(summarise.mock.calls.map((call) => call[3])).toEqual([
-      undefined,
-      { commit: head },
-    ]);
-    commit.resolve({ ...report, revision: head });
-  },
-);
 
 it("clears the commit tab rating immediately, never using audit ratings during or after a failed run", async () => {
   const { controller, prefs, getDetails, summarise } = launch();
@@ -1231,7 +1249,9 @@ it("clears the commit tab rating immediately, never using audit ratings during o
     controller.pullReviews.value?.states.get(pr.number)?.report,
   ).toBeUndefined();
   await running;
-  expect(reviews.count).toEqual({ checked: 0, total: 1 });
+  expect(reviews.current.phase).toBeUndefined();
+  void reviews.review();
+  expect(reviews.current.phase).toBe("running");
   expect(reviews.current.report).toBeUndefined();
   pending.resolve({ ...report, revision: head });
   await vi.waitFor(() => expect(reviews.current.report?.level).toBe("low"));
@@ -1285,7 +1305,7 @@ it("does not retry a cancelled review or start a commit review for a title-only 
   ]);
 });
 
-it("keeps a running PR and its queued head follow-up on their original models when preferences change", async () => {
+it("keeps a running PR and a manually queued commit on their original models when preferences change", async () => {
   const { controller, prefs, getDetails, summarise } = launch();
   prefs.concurrentReviews = 1;
   const models = useWorkspaceProfile().settings.models;
@@ -1298,6 +1318,7 @@ it("keeps a running PR and its queued head follow-up on their original models wh
     .mockReturnValueOnce(commit.promise);
   await controller.open(pr);
   const first = summarise.mock.calls[0];
+  void controller.commitReviews.value?.review();
   models.github = "lead,second";
   expect(controller.pullReviews.value?.states.get(pr.number)?.phase).toBe(
     "files",
@@ -1384,17 +1405,14 @@ it("keeps manual file work and queued PRs, and captures the new panel for subseq
   expect(files.completed.get(change.path)?.report.previous).toBeUndefined();
 });
 
-it("keeps background PR progress and its head follow-up in the originating repository", async () => {
+it("keeps background PR progress in its repository without launching a head review", async () => {
   const { controller, mountRepository, getDetails, summarise } = launch();
   const other = "https://github.com/example/second";
   const settings = useWorkspaceProfile().settings;
   settings.repositories = [repo, other];
   const overall = deferred<PullReviewResult>();
-  const commit = deferred<PullReviewResult>();
   const head = "c".repeat(40);
-  summarise
-    .mockReturnValueOnce(overall.promise)
-    .mockReturnValueOnce(commit.promise);
+  summarise.mockReturnValueOnce(overall.promise);
   await controller.open(pr);
   const [, , signal, , , , , progress] = summarise.mock.calls[0];
   settings.selectedRepository = other;
@@ -1419,10 +1437,7 @@ it("keeps background PR progress and its head follow-up in the originating repos
       number,
       target,
     ]),
-  ).toEqual([
-    [repo, pr.number, undefined],
-    [repo, pr.number, { commit: head }],
-  ]);
+  ).toEqual([[repo, pr.number, undefined]]);
   expect(second.pullReviews.value?.states.get(pr.number)).toMatchObject({
     report: saved,
   });
@@ -1435,18 +1450,13 @@ it("keeps background PR progress and its head follow-up in the originating repos
   expect(controller.pullReviews.value?.states.get(pr.number)?.phase).toBe(
     "description",
   );
-  expect(summarise.mock.calls[1][2].aborted).toBe(false);
   overall.resolve({ ...report, revision: "a", headCommit: head });
-  commit.resolve({ ...report, revision: head });
   await vi.waitFor(() =>
-    expect(controller.commitsByPull.get(pr.number)?.current.report).toEqual(
-      report,
-    ),
+    expect(
+      controller.pullReviews.value?.states.get(pr.number)?.phase,
+    ).toBeUndefined(),
   );
-  expect(
-    controller.pullReviews.value?.states.get(pr.number)?.phase,
-  ).toBeUndefined();
-  expect(summarise).toHaveBeenCalledTimes(2);
+  expect(summarise).toHaveBeenCalledOnce();
 });
 
 it("keeps a standalone file review attached to its repository across a dropdown change", async () => {

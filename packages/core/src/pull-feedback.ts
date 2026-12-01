@@ -9,13 +9,14 @@ function record(value: unknown): value is Record<string, unknown> {
 export function githubCountedComments(row: unknown) {
   if (!record(row)) return;
   const counts = [row.comments, row.review_comments];
-  if (
-    counts.some(
-      (n) => typeof n === "number" && Number.isSafeInteger(n) && n > 0,
-    )
-  )
-    return true;
-  if (counts.every((n) => n === 0)) return false;
+  const known = counts.filter(
+    (n): n is number =>
+      typeof n === "number" && Number.isSafeInteger(n) && n >= 0,
+  );
+  const sum = known.reduce((total, n) => total + n, 0);
+  if (known.length === counts.length && Number.isSafeInteger(sum))
+    return { hasComments: sum > 0, total: sum };
+  if (sum > 0) return { hasComments: true };
 }
 
 async function optional<T>(read: () => Promise<T>, signal?: AbortSignal) {
@@ -33,7 +34,7 @@ async function optional<T>(read: () => Promise<T>, signal?: AbortSignal) {
 // Keep only individual approval IDs from the Azure list, not the reviewer objects.
 export function azureApprovers(row: unknown) {
   if (!record(row) || !Array.isArray(row.reviewers)) return;
-  const ids: string[] = [];
+  const ids = new Set<string>();
   for (const reviewer of row.reviewers) {
     if (
       !record(reviewer) ||
@@ -42,7 +43,7 @@ export function azureApprovers(row: unknown) {
     )
       return;
     if (!reviewer.isContainer && (reviewer.vote === 10 || reviewer.vote === 5))
-      ids.push(reviewer.id.toLowerCase());
+      ids.add(reviewer.id.toLowerCase());
   }
   return ids;
 }
@@ -83,32 +84,40 @@ export function pullFeedbackReader(
     }, signal));
   return async (
     number: number,
-    approvers?: string[],
-    countedComments?: boolean,
+    approvers?: Set<string>,
+    countedComments?: ReturnType<typeof githubCountedComments>,
   ) => {
     if (reader.github) {
       const id = await viewer();
-      const reviews =
-        id || countedComments !== true
-          ? await githubReviews(reader, root, number, signal, id)
+      const reviews = await githubReviews(reader, root, number, signal, id);
+      const total = countedComments?.total;
+      const commentCount =
+        total !== undefined && reviews?.bodyCount !== undefined
+          ? total + reviews.bodyCount
           : undefined;
       return {
         approvedByMe: reviews?.approved,
+        approvalCount: reviews?.approvalCount,
+        commentCount: Number.isSafeInteger(commentCount)
+          ? commentCount
+          : undefined,
         hasComments:
-          countedComments || reviews?.hasBody
+          countedComments?.hasComments || reviews?.hasBody
             ? true
-            : countedComments === false
+            : total === 0
               ? (reviews?.hasBody ?? null)
               : null,
       };
     }
-    const [id, hasComments] = await Promise.all([
+    const [id, comments] = await Promise.all([
       approvers && viewer(),
-      azureHasComments(reader, root, number, signal),
+      azureComments(reader, root, number, signal),
     ]);
     return {
-      approvedByMe: id ? approvers?.includes(id) : undefined,
-      hasComments: hasComments ?? null,
+      approvedByMe: id ? approvers?.has(id) : undefined,
+      approvalCount: approvers?.size,
+      commentCount: comments?.count,
+      hasComments: comments?.hasComments ?? null,
     };
   };
 }
@@ -123,8 +132,9 @@ function githubReviews(
   viewer?: string,
 ) {
   return optional(async () => {
-    let approved = false;
-    let hasBody = false;
+    const approvers = new Set<string>();
+    let countKnown = true;
+    let bodyCount = 0;
     for (let page = 1; page <= 30; page++) {
       signal?.throwIfAborted();
       const { data, headers } = await reader.get(
@@ -138,57 +148,74 @@ function githubReviews(
           typeof review.body === "string" &&
           review.body.trim()
         ) {
-          hasBody = true;
-          if (!viewer) return { hasBody };
+          bodyCount++;
         }
-        if (
-          viewer &&
-          record(review.user) &&
-          String(review.user.id) === viewer
-        ) {
+        if (viewer) {
+          if (review.state === "COMMENTED" || review.state === "PENDING")
+            continue;
+          if (!record(review.user) || !Number.isSafeInteger(review.user.id)) {
+            countKnown = false;
+            continue;
+          }
+          const id = String(review.user.id);
           switch (review.state) {
             case "APPROVED":
-              approved = true;
+              approvers.add(id);
               break;
             case "CHANGES_REQUESTED":
             case "DISMISSED":
-              approved = false;
-              break;
-            case "COMMENTED":
-            case "PENDING":
+              approvers.delete(id);
               break;
             default:
-              return;
+              if (id === viewer) return;
+              countKnown = false;
           }
         }
       }
       if (!headers.get("link")?.includes('rel="next"'))
-        return { approved: viewer ? approved : undefined, hasBody };
+        return {
+          approved: viewer ? approvers.has(viewer) : undefined,
+          approvalCount: viewer && countKnown ? approvers.size : undefined,
+          bodyCount,
+          hasBody: bodyCount > 0,
+        };
     }
-    return { hasBody: hasBody || undefined };
+    return { hasBody: bodyCount > 0 || undefined };
   }, signal);
 }
 
-function azureHasComments(
+function azureComments(
   reader: Reader,
   root: URL,
   number: number,
   signal?: AbortSignal,
 ) {
   return optional(async () => {
-    const { data } = await reader.get(
+    const { data, headers } = await reader.get(
       new URL(`${root.href}/${number}/threads?api-version=7.1`),
     );
     if (!record(data) || !Array.isArray(data.value)) return;
+    let count = 0;
+    let complete = !headers.get("x-ms-continuationtoken");
     for (const thread of data.value) {
-      if (!record(thread)) return;
+      if (!record(thread)) {
+        complete = false;
+        continue;
+      }
       if (thread.isDeleted) continue;
-      if (!Array.isArray(thread.comments)) return;
+      if (!Array.isArray(thread.comments)) {
+        complete = false;
+        continue;
+      }
       for (const comment of thread.comments) {
-        if (!record(comment) || typeof comment.commentType !== "string") return;
-        if (!comment.isDeleted && comment.commentType === "text") return true;
+        if (!record(comment) || typeof comment.commentType !== "string")
+          complete = false;
+        else if (!comment.isDeleted && comment.commentType === "text") count++;
       }
     }
-    return false;
+    return {
+      count: complete ? count : undefined,
+      hasComments: count > 0 || (complete ? false : null),
+    };
   }, signal);
 }
