@@ -93,7 +93,7 @@ function panelNote(panel: PanelCoverage, subject: string) {
       </div>
       <slot name="navigation" />
     </fieldset>
-    <p v-if="progressLabel && !report" class="flex justify-center pt-4">
+    <p v-if="progressLabel && !report" class="report-progress flex justify-center py-4">
       <ReviewProgress class="max-w-full" :label="progressLabel" />
     </p>
     <p v-if="repository && outdatedHead && headCommit" class="muted pt-[0.55rem] text-xs" role="status">

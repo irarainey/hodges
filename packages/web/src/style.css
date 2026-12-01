@@ -1089,7 +1089,7 @@
 .hodges-report > :not(.report-bar) {
   margin-inline: 0.75rem;
 }
-.hodges-report > :last-child:not(.report-bar) {
+.hodges-report > :last-child:not(.report-bar, .report-progress) {
   margin-bottom: 0.55rem;
 }
 .warden-label {

@@ -29,7 +29,7 @@ it("describes overlapping reviews in one sentence without counting files twice",
 
 it("distinguishes queued work from running reviews and clears the label when idle", () => {
   expect(reviewActivityLabel("running", undefined, "queued")).toBe(
-    "Hodges is generating the overview and waiting to review the latest commit.",
+    "Hodges is generating an overview and waiting to review the latest commit.",
   );
   expect(reviewActivityLabel(undefined, undefined, "running")).toBe(
     "Hodges is reviewing the latest commit.",
