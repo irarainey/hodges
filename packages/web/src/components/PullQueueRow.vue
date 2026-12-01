@@ -71,7 +71,7 @@ const branchLabel = computed(() => {
     <div :id="`queue-status-${pr.number}`" class="queue-assessment">
       <span v-if="change" class="sr-only">{{ change }}</span>
       <span v-if="activity" role="status" class="inline-flex items-center gap-1">
-        <LoaderCircle aria-hidden="true" class="size-3 motion-safe:animate-spin" />{{ activity }}
+        <LoaderCircle aria-hidden="true" class="size-3 motion-safe:animate-spin" />{{ activity }}…
       </span>
       <span v-if="assessment.level && assessment.description !== 'Checking'" class="inline-flex items-center gap-1">
         <span aria-hidden="true">Description:</span>

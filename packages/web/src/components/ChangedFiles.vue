@@ -194,7 +194,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
           <CopyButton class="copy-file-path" :text="file.path" :label="`Copy file path: ${file.path}`" />
           <span class="ml-auto"></span>
           <ReviewProgress v-if="state?.kind === 'running' || state?.kind === 'queued'" compact :queued="state.kind === 'queued'" />
-          <small v-if="state?.kind === 'running' && state.chunk" class="muted" role="status">{{ state.chunk.completed === state.chunk.total ? "Combining file review" : `Reviewing block ${state.chunk.completed + 1} of ${state.chunk.total}` }}</small>
+          <small v-if="state?.kind === 'running' && state.chunk" class="muted" role="status">{{ state.chunk.completed === state.chunk.total ? "Combining file review" : `Reviewing block ${state.chunk.completed + 1} of ${state.chunk.total}` }}…</small>
           <Button v-if="discussionId" type="button" class="relative" variant="ghost" size="icon-xs"
             aria-controls="review-chat-panel" :aria-label="`Open review and conversation for ${file.path}`" title="Open review and conversation"
             @click="openFileChat(file.path, discussionId)"><MessagesSquare aria-hidden="true" /></Button>
@@ -262,8 +262,8 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
               <TabsContent v-if="!excluded" value="scores" class="px-3 pb-3">
                 <RiskBreakdown v-if="report" :scores="report.scores" />
                 <p v-else-if="change.kind === 'unavailable'" class="muted">This file cannot be scored without a text diff. {{ change.reason }}</p>
-                <p v-else-if="state?.kind === 'queued' || state?.kind === 'running'" class="muted" role="status">Scores will appear when the file review finishes.</p>
-                <p v-else-if="preparing" class="muted">The PR review is in progress.</p>
+                <p v-else-if="state?.kind === 'queued' || state?.kind === 'running'" class="muted" role="status">Waiting for file review scores…</p>
+                <p v-else-if="preparing" class="muted">PR review in progress…</p>
                 <p v-else-if="state?.kind === 'error'" class="muted">The file review failed. Choose <strong>Retry review</strong> to try again.</p>
                 <p v-else class="muted">Choose <strong>Review file</strong> to see the scores for this change.</p>
               </TabsContent>

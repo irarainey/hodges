@@ -58,7 +58,7 @@ export function reviewActivityLabel(
     actions.push("waiting to review the latest commit");
   if (pull === "description")
     actions.push("checking the PR title and description");
-  if (actions.length) return `Hodges is ${activityList.format(actions)}.`;
+  if (actions.length) return `Hodges is ${activityList.format(actions)}…`;
 }
 
 export function currentDescriptionStatus(
