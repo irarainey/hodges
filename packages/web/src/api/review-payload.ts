@@ -42,6 +42,10 @@ export function checkPullFeedback<T>(value: T): T {
         typeof value.descriptionVersion !== "string") ||
       (value.approvedByMe !== undefined &&
         typeof value.approvedByMe !== "boolean") ||
+      (value.approvalCount !== undefined &&
+        (typeof value.approvalCount !== "number" ||
+          !Number.isSafeInteger(value.approvalCount) ||
+          value.approvalCount < 0)) ||
       (value.hasComments != null && typeof value.hasComments !== "boolean"))
   )
     throw new Error("Invalid PR comment or approval status.");

@@ -100,6 +100,7 @@ it("reads only the selected GitHub PR through its saved grant, follows pages and
     title: "Rename files",
     hasComments: true,
     approvedByMe: false,
+    approvalCount: 1,
     description: "First line\n\nSecond line",
     commits: {
       items: [
@@ -501,6 +502,7 @@ it.each([github, azure])(
               sourceRefName: "topic",
               targetRefName: "main",
               reviewers: [
+                { id: "group", isContainer: true, vote: 10 },
                 { id: "model-user", displayName: "Same Name", vote: 10 },
                 {
                   id: "REPO-USER",
@@ -527,6 +529,7 @@ it.each([github, azure])(
       (await (await queue(api, cookie, url)).json()).items[0];
     expect(await listed()).toMatchObject({
       approvedByMe: true,
+      approvalCount: 2,
       hasComments: url === github,
     });
     for (vote of ["CHANGES_REQUESTED", "DISMISSED"]) {
@@ -537,6 +540,7 @@ it.each([github, azure])(
       const item = await response.json();
       expect(item).toMatchObject({
         approvedByMe: false,
+        approvalCount: 1,
         hasComments: url === github,
       });
       expect(JSON.stringify(item)).not.toMatch(

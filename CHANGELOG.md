@@ -4,10 +4,13 @@
 
 ### Added
 
+- The **Approved by you** pill shows the total number of individual reviewers who currently approve the PR, including you. The PR list shows the same count beside the author.
+
 ### Changed
 
-### Fixed
+- Draft PRs in the list now have a shaded pencil icon to distinguish them from the actions menu.
 
+### Fixed
 
 ## 1.1.0
 

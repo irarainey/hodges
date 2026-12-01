@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { ArrowDown, ArrowRight, ArrowUp, Ellipsis, GitBranch, GitPullRequestDraft, LoaderCircle, MessageSquare, Play, RefreshCw, TriangleAlert, X } from "@lucide/vue";
+import { ArrowDown, ArrowRight, ArrowUp, Ellipsis, FilePenLine, GitBranch, LoaderCircle, MessageSquare, Play, RefreshCw, TriangleAlert, X } from "@lucide/vue";
 import type { PullSummary } from "@workspace/core/repositories";
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from "reka-ui";
 import { computed } from "vue";
 import { Button } from "@/components/ui/button";
 import { type PullReviewState, reviewActionLabel } from "../review/pull-reviews";
 import type { queueAssessment } from "../review/queue-assessments";
+import ApprovalPill from "./ApprovalPill.vue";
 import DescriptionStatusPill from "./DescriptionStatusPill.vue";
 import RepositoryLink from "./RepositoryLink.vue";
 import RiskPill from "./RiskPill.vue";
@@ -55,7 +56,8 @@ const branchLabel = computed(() => {
       <span class="truncate" :title="pr.author">{{ pr.author }}</span>
       <label :id="`pr-flags-${pr.number}`" :for="`open-pr-${pr.number}`" class="ml-auto inline-flex shrink-0 items-center gap-1">
         <span v-if="pr.hasComments" class="queue-flag bg-sky-200 text-sky-950 dark:bg-sky-900 dark:text-sky-100" title="Comments"><MessageSquare /><span class="sr-only">Comments</span></span>
-        <span v-if="pr.draft" class="queue-flag" title="Draft"><GitPullRequestDraft /><span class="sr-only">Draft</span></span>
+        <ApprovalPill v-if="pr.approvedByMe" :count="pr.approvalCount" />
+        <span v-if="pr.draft" class="queue-flag bg-zinc-200 text-zinc-900 dark:bg-zinc-700 dark:text-zinc-100" title="Draft"><FilePenLine aria-hidden="true" /><span class="sr-only">Draft</span></span>
         <span v-if="pr.hasConflicts" class="queue-flag text-amber-800 dark:text-amber-300" :title="`Merge conflicts with ${pr.target}`"><TriangleAlert /><span class="sr-only">Merge conflicts</span></span>
       </label>
     </div>

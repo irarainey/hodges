@@ -108,6 +108,7 @@ export type RepositoryInput =
 export type RepositoryGrant = RepositoryInput;
 export interface PullFeedback {
   approvedByMe?: boolean;
+  approvalCount?: number;
   hasComments?: boolean | null;
 }
 export type QueueDescriptionStatus =

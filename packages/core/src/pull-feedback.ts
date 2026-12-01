@@ -33,7 +33,7 @@ async function optional<T>(read: () => Promise<T>, signal?: AbortSignal) {
 // Keep only individual approval IDs from the Azure list, not the reviewer objects.
 export function azureApprovers(row: unknown) {
   if (!record(row) || !Array.isArray(row.reviewers)) return;
-  const ids: string[] = [];
+  const ids = new Set<string>();
   for (const reviewer of row.reviewers) {
     if (
       !record(reviewer) ||
@@ -42,7 +42,7 @@ export function azureApprovers(row: unknown) {
     )
       return;
     if (!reviewer.isContainer && (reviewer.vote === 10 || reviewer.vote === 5))
-      ids.push(reviewer.id.toLowerCase());
+      ids.add(reviewer.id.toLowerCase());
   }
   return ids;
 }
@@ -83,7 +83,7 @@ export function pullFeedbackReader(
     }, signal));
   return async (
     number: number,
-    approvers?: string[],
+    approvers?: Set<string>,
     countedComments?: boolean,
   ) => {
     if (reader.github) {
@@ -94,6 +94,7 @@ export function pullFeedbackReader(
           : undefined;
       return {
         approvedByMe: reviews?.approved,
+        approvalCount: reviews?.approvalCount,
         hasComments:
           countedComments || reviews?.hasBody
             ? true
@@ -107,7 +108,8 @@ export function pullFeedbackReader(
       azureHasComments(reader, root, number, signal),
     ]);
     return {
-      approvedByMe: id ? approvers?.includes(id) : undefined,
+      approvedByMe: id ? approvers?.has(id) : undefined,
+      approvalCount: approvers?.size,
       hasComments: hasComments ?? null,
     };
   };
@@ -123,7 +125,8 @@ function githubReviews(
   viewer?: string,
 ) {
   return optional(async () => {
-    let approved = false;
+    const approvers = new Set<string>();
+    let countKnown = true;
     let hasBody = false;
     for (let page = 1; page <= 30; page++) {
       signal?.throwIfAborted();
@@ -141,29 +144,34 @@ function githubReviews(
           hasBody = true;
           if (!viewer) return { hasBody };
         }
-        if (
-          viewer &&
-          record(review.user) &&
-          String(review.user.id) === viewer
-        ) {
+        if (viewer) {
+          if (review.state === "COMMENTED" || review.state === "PENDING")
+            continue;
+          if (!record(review.user) || !Number.isSafeInteger(review.user.id)) {
+            countKnown = false;
+            continue;
+          }
+          const id = String(review.user.id);
           switch (review.state) {
             case "APPROVED":
-              approved = true;
+              approvers.add(id);
               break;
             case "CHANGES_REQUESTED":
             case "DISMISSED":
-              approved = false;
-              break;
-            case "COMMENTED":
-            case "PENDING":
+              approvers.delete(id);
               break;
             default:
-              return;
+              if (id === viewer) return;
+              countKnown = false;
           }
         }
       }
       if (!headers.get("link")?.includes('rel="next"'))
-        return { approved: viewer ? approved : undefined, hasBody };
+        return {
+          approved: viewer ? approvers.has(viewer) : undefined,
+          approvalCount: viewer && countKnown ? approvers.size : undefined,
+          hasBody,
+        };
     }
     return { hasBody: hasBody || undefined };
   }, signal);

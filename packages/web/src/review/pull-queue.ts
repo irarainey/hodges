@@ -81,6 +81,7 @@ export function createPullQueue(
                 descriptionVersion: feedback.descriptionVersion,
               }),
             approvedByMe: feedback.approvedByMe,
+            approvalCount: feedback.approvalCount,
             hasComments: feedback.hasComments,
           }
         : pr,
@@ -217,6 +218,7 @@ export function createPullQueue(
               change ||
               old.draft !== pr.draft ||
               old.approvedByMe !== pr.approvedByMe ||
+              old.approvalCount !== pr.approvalCount ||
               (old.hasComments !== undefined &&
                 pr.hasComments !== undefined &&
                 old.hasComments !== pr.hasComments) ||

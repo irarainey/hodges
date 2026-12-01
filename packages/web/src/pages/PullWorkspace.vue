@@ -36,6 +36,7 @@ import {
   ResizablePanelGroup,
 } from "@/components/ui/resizable";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import ApprovalPill from "../components/ApprovalPill.vue";
 import ChangedFiles from "../components/ChangedFiles.vue";
 import CommitList from "../components/CommitList.vue";
 import DescriptionStatusPill from "../components/DescriptionStatusPill.vue";
@@ -77,7 +78,7 @@ const commitRisk = computed(() => commitReviews.value?.current.report?.level);
 const page = ref(1);
 const items = computed(() => pullQueue.value?.items.value ?? []);
 const selectedQueueItem = computed(() => items.value.find(pr => pr.number === selected.value?.number));
-const approvedByMe = computed(() => (selectedQueueItem.value ?? details.value ?? selected.value)?.approvedByMe);
+const feedback = computed(() => selectedQueueItem.value ?? details.value ?? selected.value);
 const hasComments = computed(() => selectedQueueItem.value?.hasComments === undefined
   ? details.value?.hasComments : selectedQueueItem.value.hasComments);
 provide(reviewReferences, computed(() => ({
@@ -346,8 +347,8 @@ function goToPage(index: number) {
               <span class="ml-auto inline-flex flex-wrap justify-end gap-1 empty:hidden">
                 <PullStatusBadges :pr="selectedQueueItem ?? selected" :has-comments="hasComments === true">
                   <small v-if="hasComments === null" class="text-muted-foreground" title="Open the PR on the repository website to check.">Comments unavailable</small>
-                  <Badge v-if="approvedByMe" as="span" variant="secondary">Approved by you</Badge>
-                  <small v-else-if="details && approvedByMe === undefined" class="text-muted-foreground" title="Hodges couldn't confirm your repository account's approval.">Your approval unavailable</small>
+                  <ApprovalPill v-if="feedback?.approvedByMe" :count="feedback.approvalCount" />
+                  <small v-else-if="details && feedback?.approvedByMe === undefined" class="text-muted-foreground" title="Hodges couldn't confirm your repository account's approval.">Your approval unavailable</small>
                 </PullStatusBadges>
               </span>
             </p>
