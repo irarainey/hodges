@@ -1,0 +1,156 @@
+import { sourceDiffLines } from "../diff/lines";
+import type { FilePatch } from "../diff/patch";
+import { parseRepository, validatePullNumber } from "./address";
+import { RepositoryError } from "./errors";
+import { isGitObjectId } from "./object-id";
+
+export function pullRequestUrl(repository: string, number: number) {
+  validatePullNumber(number);
+  const repo = parseRepository(repository);
+  return `${repo.url}/${repo.provider === "github" ? "pull" : "pullrequest"}/${number}`;
+}
+
+export function commitUrl(repository: string, hash: string) {
+  if (!isGitObjectId(hash)) return;
+  return `${parseRepository(repository).url}/commit/${hash}`;
+}
+
+export function parsePullRequestUrl(url: string) {
+  const match = /^(https:\/\/.+)\/(?:pull|pullrequest)\/([1-9]\d*)$/.exec(url);
+  if (!match) return;
+  try {
+    const number = Number(match[2]);
+    if (pullRequestUrl(match[1], number) === url)
+      return { repository: match[1], number };
+  } catch (error) {
+    if (!(error instanceof RepositoryError)) throw error;
+  }
+}
+
+export interface DiffLineRange {
+  side: "before" | "after";
+  start: number;
+  end: number;
+}
+
+function validateDiffRange({ start, end }: DiffLineRange) {
+  if (
+    !Number.isSafeInteger(start) ||
+    !Number.isSafeInteger(end) ||
+    start < 1 ||
+    end < start ||
+    end === Number.MAX_SAFE_INTEGER
+  )
+    throw new RepositoryError("Invalid PR comment location.");
+}
+
+function azureLineParams(patch: string, range: DiffLineRange) {
+  const endRow = Array.from(sourceDiffLines(patch)).find(
+    ([, line]) => line[range.side] === range.end,
+  );
+  if (!endRow)
+    throw new RepositoryError("Selected lines are not in this file diff.");
+  // Azure takes inclusive line numbers and an exclusive UTF-16 end column.
+  // The diff prefix contributes the extra column; CR from CRLF does not.
+  const endColumn = patch.split("\n")[endRow[0]].replace(/\r$/, "").length;
+  return {
+    line: String(range.start),
+    lineEnd: String(range.end),
+    lineStartColumn: "1",
+    lineEndColumn: String(Math.max(1, endColumn)),
+    lineStyle: "plain",
+  };
+}
+
+export function azureFileSelectionUrl(
+  pull: string,
+  file: Pick<FilePatch, "path" | "previousPath" | "commits" | "patch">,
+  range: DiffLineRange,
+  lineAnchorOnly = false,
+) {
+  const commit = file.commits?.[range.side];
+  if (!isGitObjectId(commit)) return;
+  const parsed = parsePullRequestUrl(pull);
+  if (!parsed?.repository.startsWith("https://dev.azure.com/")) return;
+  validateDiffRange(range);
+  const path = (range.side === "before" && file.previousPath) || file.path;
+  const params = new URLSearchParams({
+    _a: "contents",
+    path: path.startsWith("/") ? path : `/${path}`,
+    version: `GC${commit}`,
+    ...(lineAnchorOnly
+      ? {
+          line: String(range.start),
+          lineEnd: String(range.start),
+          lineStartColumn: "1",
+          lineEndColumn: "1",
+          lineStyle: "plain",
+        }
+      : azureLineParams(file.patch, range)),
+  });
+  return `${parsed.repository}?${params}`;
+}
+
+// The provider handles authentication and posting. Only navigate to the diff.
+export async function preparePullDiffLink(
+  pull: string,
+  { path, patch }: Pick<FilePatch, "path" | "patch">,
+) {
+  const parsed = parsePullRequestUrl(pull);
+  if (!parsed || !path)
+    throw new RepositoryError("Invalid PR comment location.");
+  let githubAnchor: string | undefined;
+  if (parseRepository(parsed.repository).provider === "github") {
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(path),
+    );
+    const hash = Array.from(new Uint8Array(digest), (byte) =>
+      byte.toString(16).padStart(2, "0"),
+    ).join("");
+    githubAnchor = `${pull}/files#diff-${hash}`;
+  }
+  return (range: DiffLineRange) => {
+    validateDiffRange(range);
+    if (githubAnchor) {
+      const side = range.side === "before" ? "L" : "R";
+      return `${githubAnchor}${side}${range.start}${range.start === range.end ? "" : `-${side}${range.end}`}`;
+    }
+    const params = new URLSearchParams({
+      _a: "files",
+      path: path.startsWith("/") ? path : `/${path}`,
+      ...(range.side === "after" && azureLineParams(patch, range)),
+    });
+    return `${pull}?${params}`;
+  };
+}
+
+// Only open canonical repository, PR, diff and commit pages outside the desktop app.
+export function isRepositoryPageUrl(url: string) {
+  if (parsePullRequestUrl(url)) return true;
+  const githubDiff =
+    /^(https:\/\/github\.com\/[^?#]+)\/files#diff-[a-f0-9]{64}([LR])[1-9]\d*(?:-\2[1-9]\d*)?$/.exec(
+      url,
+    );
+  if (githubDiff) return !!parsePullRequestUrl(githubDiff[1]);
+  const azureDiff =
+    /^(https:\/\/dev\.azure\.com\/[^?#]+)\?_a=files&path=%2F(?:%[0-9A-F]{2}|[\w.*+-])+(?:&line=[1-9]\d*&lineEnd=[1-9]\d*&lineStartColumn=1&lineEndColumn=[1-9]\d*&lineStyle=plain)?$/.exec(
+      url,
+    );
+  if (azureDiff) return !!parsePullRequestUrl(azureDiff[1]);
+  const azureContents =
+    /^(https:\/\/dev\.azure\.com\/[^?#]+)\?_a=contents&path=%2F(?:%[0-9A-F]{2}|[\w.*+-])+&version=GC[\da-fA-F]{40}&line=[1-9]\d*&lineEnd=[1-9]\d*&lineStartColumn=1&lineEndColumn=[1-9]\d*&lineStyle=plain$/.exec(
+      url,
+    );
+  const match = /^(https:\/\/[^/]+\/.+)\/commit\/([a-fA-F0-9]{40})$/.exec(url);
+  try {
+    if (azureContents)
+      return parseRepository(azureContents[1]).url === azureContents[1];
+    return match
+      ? commitUrl(match[1], match[2]) === url
+      : parseRepository(url).url === url;
+  } catch (error) {
+    if (error instanceof RepositoryError) return false;
+    throw error;
+  }
+}

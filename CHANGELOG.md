@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0
+
+### Changed
+
+- Reorganized the core, desktop, server and web code and tests by feature, and added file-size checks to keep modules focused.
+
 ## 1.2.1
 
 ### Fixed

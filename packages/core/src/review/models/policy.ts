@@ -1,0 +1,79 @@
+import {
+  defaultReviewLength,
+  type ReviewLength,
+  reviewLengths,
+} from "../../contracts/review-options";
+import { RepositoryError } from "../../repository/errors";
+
+export function validateReviewLength(value: unknown): ReviewLength {
+  if (value === undefined) return defaultReviewLength;
+  const length = reviewLengths.find((option) => option === value);
+  if (!length)
+    throw new RepositoryError("Choose a short, medium or long review.");
+  return length;
+}
+
+export function validateReviewModel(model: unknown): string | undefined {
+  if (model === undefined) return undefined;
+  if (
+    typeof model !== "string" ||
+    !/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,199}$/.test(model)
+  )
+    throw new RepositoryError(
+      "Enter a valid model or deployment ID (up to 200 characters, without spaces).",
+    );
+  return model;
+}
+
+export const maxReviewModels = 3;
+
+export const maxReviewRetries = 3;
+
+export const assessmentTimeoutMs = 180_000;
+
+export const panelAssessmentTimeoutMs = 240_000;
+
+export const chatAttemptTimeoutMs = 120_000;
+
+// Allow for repository reads, slot admission and backoff as well as model time.
+export const chatRequestTimeoutMs =
+  (1 + maxReviewRetries) * chatAttemptTimeoutMs + 30_000;
+
+// Commas cannot occur in a model ID. Single-model preference, API and cache
+// keys therefore stay unchanged, while a panel keeps its lead model and order.
+export function reviewModelProfile(ids: readonly string[]): string | undefined {
+  if (ids.length === 1 && ids[0] === "") return undefined;
+  if (!ids.length || ids.length > maxReviewModels || ids.some((id) => !id))
+    throw new RepositoryError("Choose one to three models for Rubberduck.");
+  if (new Set(ids).size !== ids.length)
+    throw new RepositoryError("Choose each model only once.");
+  ids.forEach(validateReviewModel);
+  return ids.join(",");
+}
+
+export function validateReviewModelProfile(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (
+    typeof value !== "string" ||
+    !value ||
+    value.length > maxReviewModels * 201 - 1
+  )
+    throw new RepositoryError("Invalid review model selection.");
+  return reviewModelProfile(value.split(","));
+}
+
+export function reviewRequestTimeout(
+  profile: string | undefined,
+  file: boolean,
+) {
+  const count = profile?.split(",").length ?? 1;
+  if (!file) return (count === 1 ? 30 : 60) * 60_000;
+  // With one available slot the reviewers and reconciliation run serially.
+  // A serious finding also needs a single-model validation pass.
+  const attempts = maxReviewRetries + 1;
+  return (
+    (count === 1
+      ? 2 * attempts * assessmentTimeoutMs
+      : (count + 2) * attempts * panelAssessmentTimeoutMs) + 30_000
+  );
+}

@@ -1,0 +1,116 @@
+import { expect, it, vi } from "vitest";
+import type {
+  CommentTarget,
+  HumanConfirmedComment,
+  RiskAssessment,
+} from "../../src/comment-prototype/pull-request";
+import { ReviewSession } from "../../src/comment-prototype/session";
+import { CopilotService } from "../../src/copilot/service";
+
+const target: CommentTarget = {
+  pullRequestUrl: "https://example.test/project/pull/12",
+  commit: "revision",
+  path: "store.ts",
+  side: "right",
+  line: 14,
+};
+
+const assessment: RiskAssessment = {
+  level: "risky",
+  confidence: 0.8,
+  reasons: [
+    "Concurrent updates can overwrite this value.",
+    "Retries are unbounded.",
+  ],
+};
+
+// Stand in for a Send captured from the editor, not an application token factory.
+function sent(body: string, location = target) {
+  return {
+    action: "send-reviewed-edit",
+    sendId: crypto.randomUUID(),
+    target: location,
+    body,
+  } as HumanConfirmedComment;
+}
+
+function setup() {
+  const reader = {
+    getPullRequest: vi.fn(async () => ({
+      id: "12",
+      title: "Update",
+      files: [],
+    })),
+  };
+  const writer = {
+    postReviewComment: vi.fn(async (_comment: HumanConfirmedComment) => {}),
+  };
+  const authorization = {
+    requestRead: vi.fn(async () => reader),
+    requestComment: vi.fn(async (_comment: HumanConfirmedComment) => writer),
+  };
+  return { authorization, writer };
+}
+
+it("produces at most one grounded draft and none for OK or low risk", async () => {
+  const engine = new CopilotService();
+  for (const level of ["ok", "low"] as const)
+    expect(
+      await engine.draftComment(target, { ...assessment, level }),
+    ).toBeNull();
+  expect(
+    await engine.draftComment(target, { ...assessment, reasons: [] }),
+  ).toBeNull();
+  expect(await engine.draftComment(target, assessment)).toEqual({
+    target,
+    body: expect.stringContaining(assessment.reasons[0]),
+    severity: "consider",
+    confidence: assessment.confidence,
+    rationale: assessment.reasons[0],
+  });
+});
+
+it("requests read access first; drafts and confirmations for another PR cannot escalate it", async () => {
+  const { authorization } = setup();
+  const session = await ReviewSession.open(
+    target.pullRequestUrl,
+    authorization,
+  );
+  expect(authorization.requestRead).toHaveBeenCalledWith(target.pullRequestUrl);
+  const draft = await new CopilotService().draftComment(target, assessment);
+  if (!draft) throw new Error("Expected a risky draft");
+  // @ts-expect-error A draft is not a human confirmation.
+  await expect(session.send(draft)).rejects.toThrow("confirmation");
+  await expect(
+    session.send(sent("Edited", { ...target, pullRequestUrl: "another PR" })),
+  ).rejects.toThrow("confirmation");
+  expect(authorization.requestComment).not.toHaveBeenCalled();
+});
+
+it("reuses the comment grant but never a Send, even after denial", async () => {
+  const { authorization, writer } = setup();
+  const session = await ReviewSession.open(
+    target.pullRequestUrl,
+    authorization,
+  );
+  authorization.requestComment.mockRejectedValueOnce(
+    new Error("Access declined"),
+  );
+  const declined = sent("Please guard concurrent writes.");
+  await expect(session.send(declined)).rejects.toThrow("Access declined");
+  await expect(session.send(declined)).rejects.toThrow("confirmation");
+  expect(writer.postReviewComment).not.toHaveBeenCalled();
+  const first = sent("Please serialize writes.");
+  await session.send(first);
+  await expect(
+    // @ts-expect-error A copy is not a new UI confirmation, even if its text changes.
+    session.send({ ...first, body: "Different text" }),
+  ).rejects.toThrow("confirmation");
+  const second = sent("Please bound the retry count.");
+  await session.send(second);
+  expect(authorization.requestComment.mock.calls).toEqual([
+    [declined],
+    [first],
+  ]);
+  expect(writer.postReviewComment.mock.calls).toEqual([[first], [second]]);
+});

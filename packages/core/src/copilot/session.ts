@@ -1,0 +1,128 @@
+import { defineTool } from "@github/copilot-sdk";
+import type { Activity } from "../observability/activity-log";
+import { recordReviewMetric } from "../observability/review-metrics";
+import { ModelRetryBudget } from "../review/models/retries";
+import { ReviewFormatError } from "../review/reports/parse";
+import { reviewCorrection, withUserGuidance } from "./prompts";
+import type { ClientTask } from "./runtime";
+
+export const mockDiff = defineTool("get_pr_diff", {
+  description: "Return a fixed demonstration diff, not a real repository.",
+  parameters: { type: "object", properties: {}, additionalProperties: false },
+  skipPermission: true,
+  handler: () => "@@ -1 +1 @@\n-Hello\n+Hello, reviewer!",
+});
+
+export interface AgentTask<T> {
+  action?: Activity;
+  model?: string;
+  tool?: typeof mockDiff;
+  guidance?: string;
+  maxOutputTokens?: number;
+  instruction: string;
+  prompt: string;
+  onText?: (text: string) => void;
+  result: (content: string, model?: string) => T;
+}
+
+export function sessionTask<T>(task: AgentTask<T>): ClientTask<T> {
+  return async (client, credentials, lifetime, home, timeoutMs) => {
+    const model =
+      task.model ??
+      (credentials.mode === "byok" ? credentials.model : undefined);
+    const creating = performance.now();
+    recordReviewMetric("sdkSessions");
+    const session = await client
+      .createSession({
+        model,
+        ...(credentials.mode === "byok" && {
+          provider: {
+            type: credentials.provider,
+            baseUrl: credentials.baseUrl,
+            apiKey: credentials.apiKey,
+            maxOutputTokens: task.maxOutputTokens,
+            ...(credentials.provider === "openai" && {
+              wireApi: "completions" as const,
+            }),
+          },
+        }),
+        availableTools: task.tool ? [`custom:${task.tool.name}`] : [],
+        excludedTools: ["builtin:*", "mcp:*"],
+        tools: task.tool ? [task.tool] : [],
+        toolSearch: { enabled: false },
+        onPermissionRequest: () => ({
+          kind: "denied-no-approval-rule-and-could-not-request-from-user",
+        }),
+        streaming: true,
+        enableConfigDiscovery: false,
+        enableFileHooks: false,
+        enableSkills: false,
+        enableSessionTelemetry: false,
+        workingDirectory: home,
+        infiniteSessions: { enabled: false },
+        systemMessage: {
+          mode: "replace",
+          content: task.instruction,
+        },
+      })
+      .finally(() =>
+        recordReviewMetric("sessionCreateMs", performance.now() - creating),
+      );
+    let dispatches = 0;
+    let turns = 0;
+    try {
+      lifetime.throwIfAborted();
+      let streamed = false;
+      session.on("assistant.message_delta", ({ data }) => {
+        if (task.onText && !lifetime.aborted && data.deltaContent) {
+          streamed = true;
+          task.onText(data.deltaContent);
+        }
+      });
+      session.on("assistant.turn_start", () => {
+        turns++;
+      });
+      // SDK logical dispatches may include internal reconnects/fallbacks;
+      // only the provider itself can count actual HTTP requests.
+      session.on("model.call_finished", () => {
+        dispatches++;
+      });
+      let prompt = task.prompt;
+      for (let attempt = 0; ; attempt++) {
+        recordReviewMetric("sdkSends");
+        const result = await session.sendAndWait(
+          withUserGuidance(prompt, task.guidance),
+          task.tool ? 60_000 : timeoutMs,
+        );
+        lifetime.throwIfAborted();
+        if (task.onText && !streamed) {
+          if (!result?.data.content)
+            throw new Error("The provider returned no text.");
+          task.onText?.(result.data.content);
+        }
+        try {
+          return task.result(
+            result?.data.content ?? "",
+            credentials.mode === "byok" ? model : (result?.data.model ?? model),
+          );
+        } catch (error) {
+          if (
+            attempt ||
+            !(error instanceof ReviewFormatError) ||
+            !ModelRetryBudget.allowFormatCorrection()
+          )
+            throw error;
+          recordReviewMetric("formatRetries");
+          prompt =
+            task.action === "checkDescription"
+              ? error.correction
+              : reviewCorrection(error.correction);
+        }
+      }
+    } finally {
+      if (turns) recordReviewMetric("agentTurns", turns);
+      if (dispatches) recordReviewMetric("modelDispatches", dispatches);
+      await session.disconnect();
+    }
+  };
+}

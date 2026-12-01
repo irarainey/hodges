@@ -1,0 +1,241 @@
+import type { CacheScope } from "../../cache/sqlite-store";
+import type { Credentials } from "../../contracts/account";
+import { reviewPatchChars, seedGithubPreviews } from "../../diff/preview";
+import { recordReviewMetric } from "../../observability/review-metrics";
+import type { RepositoryGrant } from "../../repository/address";
+import { isGitObjectId } from "../../repository/object-id";
+import { changedFiles, githubFile } from "../changed-files";
+import {
+  type CommitSummary,
+  type DetailList,
+  isRecord,
+  list,
+  object,
+  type PullContext,
+  type PullDetails,
+  pullContext,
+  text,
+} from "../context";
+import { queueStamp } from "../list/item";
+import { collect, pages } from "../pagination";
+import { fileSource, sourceStamp, verifySource } from "../revision";
+import {
+  deferredEntryReader,
+  type ProviderFile,
+  type retainPatches,
+} from "./patches";
+
+export type PreparedSnapshot = {
+  details: PullDetails;
+  entries: ProviderFile[];
+  deferred: ReturnType<typeof retainPatches>;
+  root: string;
+  reads: number;
+};
+
+export const maxSnapshotChars = 2_000_000;
+
+export function metadataChars(details: PullDetails) {
+  return details.files.items.reduce(
+    (sum, f) =>
+      sum + f.path.length + f.status.length + (f.previousPath?.length ?? 0),
+    details.description.length +
+      details.title.length +
+      details.commits.items.reduce(
+        (sum, c) => sum + c.message.length + c.id.length,
+        0,
+      ),
+  );
+}
+
+async function pullCommits(
+  ctx: PullContext,
+): Promise<DetailList<CommitSummary>> {
+  function summary(
+    id: unknown,
+    message: unknown,
+    commit: Record<string, unknown>,
+  ) {
+    let time = -Infinity;
+    for (const actor of [commit.committer, commit.author]) {
+      if (!isRecord(actor) || typeof actor.date !== "string") continue;
+      const parsed = Date.parse(actor.date);
+      if (Number.isFinite(parsed)) {
+        time = parsed;
+        break;
+      }
+    }
+    return { id: text(id), message: text(message), time };
+  }
+  const { items, truncated } = ctx.github
+    ? await pages(ctx, "/commits", (row) => {
+        const commit = object(row.commit);
+        return summary(row.sha, commit.message, commit);
+      })
+    : await collect(async (cursor) => {
+        const { data, headers } = await ctx.read("/commits", {
+          $top: "100",
+          ...(cursor && { continuationToken: cursor }),
+        });
+        const items = list(object(data).value).map((value) => {
+          const row = object(value);
+          return summary(row.commitId, row.comment, row);
+        });
+        return { items, next: headers.get("x-ms-continuationtoken") || null };
+      });
+  // GitHub lists PR commits oldest first. Break ties (including missing
+  // dates) in newest-first provider order, after collecting every page.
+  if (ctx.github) items.reverse();
+  items.sort((a, b) => (a.time === b.time ? 0 : b.time - a.time));
+  return {
+    items: items.map(({ id, message }) => ({ id, message })),
+    truncated,
+  };
+}
+
+export async function loadSnapshot(
+  grant: RepositoryGrant,
+  credentials: Credentials,
+  number: number,
+  lifetime?: AbortSignal,
+  patchChars?: number,
+  prepared?: PreparedSnapshot,
+  onRead?: () => void,
+  cache?: CacheScope,
+) {
+  const stopReads = new AbortController();
+  const readSignal = lifetime
+    ? AbortSignal.any([lifetime, stopReads.signal])
+    : stopReads.signal;
+  const ctx = await pullContext(grant, credentials, number, readSignal, onRead);
+  const { github, pr, read } = ctx;
+  const body = github ? pr.body : pr.description;
+  const description = body == null ? "" : text(body);
+  const title = text(pr.title);
+  const stamp = queueStamp(pr, github);
+  const source = await fileSource(ctx);
+  readSignal.throwIfAborted();
+  if (
+    prepared &&
+    stamp &&
+    prepared.root === ctx.root.href &&
+    prepared.details.queueStamp === stamp &&
+    description === prepared.details.description &&
+    prepared.details.revision === source.revision
+  ) {
+    recordReviewMetric("snapshotHits");
+    recordReviewMetric("sourceReads", prepared.reads);
+    return {
+      ctx,
+      details: prepared.details,
+      entries: prepared.entries,
+      resolveEntry: deferredEntryReader(prepared.deferred, async (page) => {
+        const { data } = await read("/files", {
+          per_page: "100",
+          page: String(page),
+        });
+        return list(data).map((row) =>
+          githubFile(object(row), page, reviewPatchChars),
+        );
+      }),
+    };
+  }
+  // Legacy Azure PRs expose last-merge tips but no independent iteration
+  // witness for their mutable PR commits endpoint.
+  const binding =
+    cache && (github || source.iteration) && sourceStamp(ctx, source);
+  const cacheKind = "pr-details-v3";
+  const key = String(number);
+  if (binding) {
+    const hit = cache?.get<{ binding: string; details: PullDetails }>(
+      grant.url,
+      cacheKind,
+      key,
+    );
+    if (hit?.binding === binding)
+      return { details: hit.details, ctx, entries: [], displayOnly: true };
+  }
+  const [commits, entries] = await Promise.all([
+    pullCommits(ctx),
+    changedFiles(ctx, undefined, patchChars, source),
+  ]).catch((error: unknown) => {
+    stopReads.abort();
+    throw error;
+  });
+  const files = {
+    items: entries.items.map(({ file }) => file),
+    truncated: entries.truncated,
+  };
+  if (github) {
+    if (typeof pr.commits === "number" && pr.commits > commits.items.length)
+      commits.truncated = true;
+    if (
+      typeof pr.changed_files === "number" &&
+      pr.changed_files > files.items.length
+    )
+      files.truncated = true;
+  }
+  const details: PullDetails = {
+    ...(isGitObjectId(source.after) && { headCommit: source.after }),
+    title,
+    description,
+    commits,
+    files,
+    revision: entries.revision,
+    queueStamp: stamp,
+  };
+  if (
+    binding &&
+    metadataChars(details) <= maxSnapshotChars &&
+    Buffer.byteLength(JSON.stringify(details)) <= maxSnapshotChars
+  ) {
+    // GitHub's paginated files/commits endpoints are mutable PR views. Never
+    // label their output with a tip that moved while pages were in flight.
+    await verifySource(ctx, binding, readSignal);
+    readSignal.throwIfAborted();
+    cache?.transaction(() => {
+      cache.set(grant.url, cacheKind, key, { binding, details });
+      if (github && patchChars === reviewPatchChars)
+        seedGithubPreviews(
+          cache,
+          grant.url,
+          number,
+          binding,
+          details.revision,
+          entries.items,
+        );
+    });
+  }
+  return { details, ctx, entries: entries.items };
+}
+
+// Review callers may use a verified in-memory handoff, never a display-only
+// cache entry with no patch evidence.
+export function readPullSnapshot(
+  grant: RepositoryGrant,
+  credentials: Credentials,
+  number: number,
+  lifetime?: AbortSignal,
+  patchChars?: number,
+  prepared?: PreparedSnapshot,
+  onRead?: () => void,
+) {
+  return loadSnapshot(
+    grant,
+    credentials,
+    number,
+    lifetime,
+    patchChars,
+    prepared,
+    onRead,
+  );
+}
+
+export async function readPullDetails(
+  grant: RepositoryGrant,
+  credentials: Credentials,
+  number: number,
+  lifetime?: AbortSignal,
+): Promise<PullDetails> {
+  return (await readPullSnapshot(grant, credentials, number, lifetime)).details;
+}

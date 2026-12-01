@@ -1,0 +1,96 @@
+import { expect, it } from "vitest";
+import { reviewBudget } from "../../../src/contracts/api";
+import {
+  parseFileReport,
+  parsePullReport,
+  ReviewFormatError,
+  reviewMetadata,
+} from "../../../src/review/reports/parse";
+import { fixtureScores } from "../../fixtures/risk-scores";
+
+it("bounds evidence, discloses omissions and never defaults an invalid response to low risk", () => {
+  const evidence = reviewMetadata({
+    title: "Change",
+    description: "x".repeat(10_000),
+    commits: { items: [], truncated: false },
+    files: {
+      items: Array.from({ length: 61 }, (_, i) => ({
+        path: `file-${i}`,
+        status: "added",
+      })),
+      truncated: false,
+    },
+  });
+  expect(evidence.partial).toBe(true);
+  expect(evidence.description.length).toBeLessThan(3500);
+  for (const value of [
+    { level: "low", summary: "Change", rationale: " " },
+    { level: "approved", summary: "Looks good", rationale: "Routine" },
+  ]) {
+    expect(() =>
+      parsePullReport(JSON.stringify(value), reviewBudget("whole PR")),
+    ).toThrow();
+  }
+  const report = {
+    scores: fixtureScores(null),
+    summary:
+      "The diff updates deployment settings.\n\nIt doesn't show which service reads those settings.",
+  };
+  expect(
+    parsePullReport(JSON.stringify(report), reviewBudget("whole PR", "short")),
+  ).toEqual({ ...report, level: "unrated" });
+});
+
+it("rejects an incomplete or invalid scorecard and a model-selected level", () => {
+  const paragraph = Array(30).fill("evidence").join(" ");
+  const report = {
+    summary: `${paragraph}\n\n${paragraph}`,
+    scores: fixtureScores(1),
+  };
+  const { correctness, ...missingArea } = report.scores;
+  const invalid = [
+    missingArea,
+    { ...report.scores, architecture: correctness, complexity: correctness },
+    { ...report.scores, other: correctness },
+    ...[-1, 5, 1.5, "0", "4", undefined].map((score) => ({
+      ...report.scores,
+      correctness: { ...correctness, score },
+    })),
+    { ...report.scores, correctness: { score: null, reason: " " } },
+    { ...report.scores, correctness: { score: 2, reason: "x".repeat(241) } },
+  ];
+  for (const payload of [
+    ...invalid.map((scores) => ({ ...report, scores })),
+    { ...report, level: "dangerous" },
+  ]) {
+    expect(() =>
+      parsePullReport(
+        JSON.stringify(payload),
+        reviewBudget("whole PR", "short"),
+      ),
+    ).toThrow(ReviewFormatError);
+  }
+});
+
+it("requests the appropriate score format when a model returns a bare null", () => {
+  const data = {
+    summary: "Updates a fixture.\n\nOnly the label changes.",
+    scores: { ...fixtureScores(0), correctness: null },
+  };
+  for (const scope of ["file", "commit", "whole PR"] as const) {
+    const budget = reviewBudget(scope);
+    expect(() =>
+      scope === "file"
+        ? parseFileReport(JSON.stringify({ ...data, findings: [] }), budget, "")
+        : parsePullReport(JSON.stringify(data), budget),
+    ).toThrow(
+      expect.objectContaining({
+        correction: expect.stringContaining(
+          scope === "file"
+            ? "an object with score and reason for 1, 2 or null"
+            : "Each area needs an object with score and reason",
+        ),
+      }),
+    );
+  }
+});

@@ -1,0 +1,196 @@
+import type { FileFinding } from "@workspace/core/contracts";
+import { describe, expect, it, vi } from "vitest";
+import { fixtureScores } from "../../../core/test/fixtures/risk-scores";
+import { HttpApiClient } from "../../src/api/http";
+
+describe("review stream payloads", () => {
+  const finding: FileFinding = {
+    area: "correctness",
+    kind: "failure",
+    side: "after",
+    startLine: 7,
+    endLine: 8,
+    comment:
+      "Interrupted jobs remain stuck because this path never resets the flag.",
+  };
+  const scores = {
+    ...fixtureScores(1),
+    correctness: { score: 3, reason: "Interrupted jobs can remain stuck." },
+  };
+  const pull = {
+    summary: "Changes job dispatch.\n\nInterrupted jobs can remain stuck.",
+    scores,
+    level: "risky",
+  };
+  const file = { ...pull, findings: [finding] };
+  const selection = { path: "jobs.ts", fingerprint: "f".repeat(64) };
+  const fileDone = (report: unknown) => ({
+    kind: "file-done",
+    file: { ...selection, report },
+  });
+  const event = (kind: string, payload: unknown) =>
+    `event: ${kind}\ndata: ${JSON.stringify(payload)}\n\n`;
+  function read(body: string, standalone: boolean, progress = vi.fn()) {
+    const client = new HttpApiClient(
+      async () =>
+        new Response(body, {
+          headers: { "Content-Type": "text/event-stream" },
+        }),
+    );
+    return client.summarisePull(
+      "repo",
+      1,
+      new AbortController().signal,
+      standalone ? selection : undefined,
+      undefined,
+      undefined,
+      {},
+      progress,
+    );
+  }
+  it("preserves file findings in standalone results and in PR progress", async () => {
+    await expect(read(event("done", file), true)).resolves.toEqual(file);
+    const progress = vi.fn();
+    await expect(
+      read(
+        event("progress", fileDone(file)) + event("done", pull),
+        false,
+        progress,
+      ),
+    ).resolves.toEqual(pull);
+    expect(progress).toHaveBeenCalledExactlyOnceWith(fileDone(file));
+  });
+  it("accepts four line notes when each supports a different serious area", async () => {
+    const scores = fixtureScores(3);
+    const four = {
+      ...file,
+      scores,
+      findings: Object.keys(scores).map((area, i) => ({
+        ...finding,
+        area,
+        startLine: i + 1,
+        endLine: i + 1,
+      })),
+    };
+    await expect(read(event("done", four), true)).resolves.toEqual(four);
+  });
+  it("accepts a settings review inside a mixed PR but not a mixed scorecard as a file review", async () => {
+    const ok = { score: 0, reason: "No change to this behaviour." };
+    const config = {
+      ...file,
+      scores: {
+        validity: ok,
+        compatibility: ok,
+        exposure: {
+          score: 3,
+          reason: "The service now accepts anonymous requests.",
+        },
+        operations: ok,
+      },
+      findings: [
+        {
+          ...finding,
+          area: "exposure",
+          kind: "access",
+          comment: "The service now accepts anonymous requests.",
+        },
+      ],
+    };
+    const mixed = {
+      ...pull,
+      scores: {
+        outcome: ok,
+        alignment: ok,
+        protection: config.scores.exposure,
+        recovery: ok,
+      },
+    };
+    const progress = vi.fn();
+    const fileEvent = {
+      kind: "file-done",
+      file: { ...selection, path: "service.yaml", report: config },
+    };
+    await expect(
+      read(
+        event("progress", fileEvent) + event("done", mixed),
+        false,
+        progress,
+      ),
+    ).resolves.toEqual(mixed);
+    expect(progress).toHaveBeenCalledWith(fileEvent);
+    await expect(
+      read(event("done", { ...mixed, findings: [] }), true),
+    ).rejects.toThrow("Invalid review event");
+  });
+  it("rejects a cached PR substituted for a file when reopening details", async () => {
+    const client = new HttpApiClient(async () =>
+      Response.json({
+        cached: { pull, files: [{ ...selection, report: pull }] },
+      }),
+    );
+    await expect(client.getPullDetails("repo", 1)).rejects.toThrow(
+      "Invalid cached review",
+    );
+  });
+  it.each([
+    ["file instead of a PR", "done", file, false],
+    ["PR instead of a file", "done", pull, true],
+    [
+      "legacy rating section",
+      "done",
+      { ...file, rationale: "Extra section." },
+      true,
+    ],
+    [
+      "single-paragraph file review",
+      "done",
+      { ...file, summary: "Changes dispatch." },
+      true,
+    ],
+    ["incorrect PR label", "done", { ...pull, level: "dangerous" }, false],
+    ["malformed PR coverage", "done", { ...pull, coverage: {} }, false],
+    [
+      "incorrect file label",
+      "progress",
+      fileDone({ ...file, level: "dangerous" }),
+      false,
+    ],
+    ["PR in file progress", "progress", fileDone(pull), false],
+    [
+      "PR in completed file list",
+      "done",
+      { ...pull, fileReviews: [{ ...selection, report: pull }] },
+      false,
+    ],
+    [
+      "finding on a low-scoring area",
+      "done",
+      { ...file, findings: [{ ...finding, area: "maintainability" }] },
+      true,
+    ],
+    [
+      "awareness as a finding",
+      "done",
+      { ...file, findings: [{ ...finding, kind: "awareness" }] },
+      true,
+    ],
+    [
+      "finding outside the scorecard",
+      "done",
+      { ...file, findings: [{ ...finding, area: "clarity" }] },
+      true,
+    ],
+    [
+      "too many findings",
+      "done",
+      { ...file, findings: Array(4).fill(finding) },
+      true,
+    ],
+  ] as const)("rejects %s", async (_, kind, payload, standalone) => {
+    const progress = vi.fn();
+    await expect(
+      read(event(kind, payload), standalone, progress),
+    ).rejects.toThrow("Invalid review event");
+    expect(progress).not.toHaveBeenCalled();
+  });
+});

@@ -1,0 +1,129 @@
+<script setup lang="ts">
+import { ChevronLeft, ChevronRight, Plus, RefreshCw } from "@lucide/vue";
+import { type PullSummary, pullPageSize } from "@workspace/core/repositories";
+import { computed, ref, watch } from "vue";
+import { RouterLink } from "vue-router";
+import { Button } from "@/components/ui/button";
+import { useSession } from "../account/session";
+import RemoveRepositoryButton from "../repository/RemoveRepositoryButton.vue";
+import RepositoryLink from "../repository/RepositoryLink.vue";
+import RepositoryPicker from "../repository/RepositoryPicker.vue";
+import PullQueueFilters from "../review/queue/PullQueueFilters.vue";
+import PullQueueRow from "../review/queue/PullQueueRow.vue";
+import { queueAssessment } from "../review/queue/queue-assessments";
+import ReviewProgress from "../review/reports/ReviewProgress.vue";
+import type { PullWorkspaceController } from "./pull-workspace";
+import { useWorkspace } from "./workspace";
+
+const props = defineProps<{ controller: PullWorkspaceController }>();
+const emit = defineEmits<{ open: [pr: PullSummary] }>();
+const workspace = useWorkspace();
+const session = useSession();
+const { repository, selected, details, pullQueue, pullReviews, fileReviews, commitsByPull, cancelReview, close } = props.controller;
+const fileActivity = computed(() => fileReviews.value?.activity.value);
+const page = ref(1);
+const items = computed(() => pullQueue.value?.items.value ?? []);
+const filteredItems = computed(() => pullQueue.value?.filteredItems.value ?? []);
+const pageCount = computed(() => Math.max(1, Math.ceil(filteredItems.value.length / pullPageSize)));
+const pageItems = computed(() => filteredItems.value.slice((page.value - 1) * pullPageSize, page.value * pullPageSize).map(pr => ({
+  pr,
+  assessment: queueAssessment(pr, pullReviews.value?.states.get(pr.number), selected.value?.number === pr.number ? details.value : undefined),
+})));
+watch(() => pullQueue.value?.tags.value, () => { page.value = 1; });
+watch(pageCount, count => { if (page.value > count) page.value = count; });
+const refreshing = computed(() => pullQueue.value?.busy.value);
+const refreshResult = computed(() => pullQueue.value?.notice.value);
+const queueError = computed(() => pullQueue.value?.error.value);
+function goToPage(index: number) {
+  page.value = index;
+  close();
+}
+</script>
+
+<template>
+  <Teleport defer to="#pr-refresh-status">
+    <span v-if="refreshing !== undefined" class="ms-3 inline-flex items-center gap-1">
+      <RefreshCw aria-hidden="true" class="size-3 motion-safe:animate-spin" />
+      {{ typeof refreshing === "number" ? `Refreshing PR #${refreshing}…` : "Refreshing PRs…" }}
+    </span>
+    <span v-else-if="refreshResult" class="ms-3"><template v-if="refreshResult.number">PR <RepositoryLink :repository="repository" :reference="refreshResult.number" />: </template>{{ refreshResult.text }}</span>
+  </Teleport>
+  <header class="queue-head">
+    <h1>Pull requests</h1>
+    <div class="repo-tools">
+      <RepositoryPicker :model-value="repository" :repositories="workspace.repositories" @update:model-value="workspace.selectRepository" />
+      <Button as-child size="icon-sm" variant="ghost"
+        ><RouterLink
+          to="/setup"
+          aria-label="Connect repository"
+          title="Connect repository"
+          ><Plus /></RouterLink
+        ></Button
+      >
+      <RemoveRepositoryButton :url="repository" />
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        aria-label="Refresh all pull requests"
+        title="Refresh all pull requests"
+        :disabled="!pullQueue || refreshing !== undefined"
+        @click="pullQueue?.refresh()"
+        ><RefreshCw :class="{ 'motion-safe:animate-spin': refreshing === 'all' }" /></Button
+      >
+    </div>
+    <PullQueueFilters v-if="pullQueue" :items="items" :tags="pullQueue.tags.value"
+      :saving="pullQueue.savingFilters.value" :error="pullQueue.filterError.value"
+      :matches="filteredItems.length" @change="pullQueue.setTags" />
+  </header>
+  <p v-if="workspace.layoutNotice" class="notice" role="status">{{ workspace.layoutNotice }}</p>
+  <p v-if="workspace.repositoryNotice" class="notice" role="alert">{{ workspace.repositoryNotice }}</p>
+  <p v-if="session.status?.mode === 'signed-out'" class="notice">
+    Sign in again to read your saved repositories.
+    <RouterLink :to="{ path: '/setup', query: { repository } }"
+      >Sign in</RouterLink
+    >
+  </p>
+  <template v-else>
+    <ReviewProgress v-if="refreshing === 'all' && !items.length" aria-hidden="true"
+      class="flex-1 justify-center" label="Loading pull requests…" />
+    <div v-if="queueError" class="notice" role="alert">
+      {{ queueError.message }}
+      <RouterLink v-if="queueError.reconnect && session.status?.mode === 'github'" :to="{ query: { preferences: 'accounts' } }">Open account preferences</RouterLink>
+      <RouterLink v-if="queueError.reconnect" :to="{ path: '/setup', query: { repository } }"
+        >Reconnect repository</RouterLink
+      >
+      <Button v-else size="sm" variant="outline" @click="pullQueue?.refresh(queueError.number)">Retry refresh</Button>
+    </div>
+    <template v-if="pullQueue">
+      <p v-if="!pageItems.length && !queueError && (refreshing === undefined || refreshing === 'poll')" class="notice">
+        {{ items.length ? "No pull requests match these filters." : "No open pull requests." }}
+      </p>
+      <ul v-if="pageItems.length" class="pull-list workspace-scroll">
+        <PullQueueRow v-for="{ pr, assessment } in pageItems" :key="pr.number" :pr="pr" :assessment="assessment" :repository="repository"
+          :selected="selected?.number === pr.number" :state="pullReviews?.states.get(pr.number)"
+          :change="pullQueue.badges.value.get(pr.number)" :refreshing="refreshing === pr.number" :refresh-disabled="refreshing !== undefined"
+          :item-activity="commitsByPull.get(pr.number)?.progressLabel ?? (fileReviews?.pullNumber === pr.number && fileActivity ? 'Reviewing files' : undefined)"
+          @open="emit('open', pr)" @refresh="pullQueue.refresh(pr.number)" @review="pullReviews?.review(pr.number)" @cancel="cancelReview(pr.number)" />
+      </ul>
+      <div v-if="pageCount > 1" class="pagination">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Previous page"
+          :disabled="page === 1"
+          @click="goToPage(page - 1)"
+          ><ChevronLeft /></Button
+        >
+        <span>Page {{ page }}</span>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Next page"
+          :disabled="page >= pageCount"
+          @click="goToPage(page + 1)"
+          ><ChevronRight /></Button
+        >
+      </div>
+    </template>
+  </template>
+</template>

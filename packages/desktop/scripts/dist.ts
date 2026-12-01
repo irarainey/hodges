@@ -2,9 +2,9 @@ import { execFileSync } from "node:child_process";
 import { cp } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
-import { displayName, appName as name } from "../../core/src/constants.ts";
+import { displayName, appName as name } from "../../core/src/config/app.ts";
 import manifest from "../package.json" with { type: "json" };
-import { windowsAppId } from "../src/windows-app-id.ts";
+import { windowsAppId } from "../src/window/windows-app-id.ts";
 
 const { build } = createRequire(import.meta.url)(
   "electron-builder",

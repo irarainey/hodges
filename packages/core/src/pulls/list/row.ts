@@ -1,0 +1,25 @@
+import { azureApprovers, githubCountedComments } from "../feedback";
+import { queueItem, queueStamp } from "./item";
+
+export async function describeRow(row: unknown, github: boolean) {
+  const item = await queueItem(row, github);
+  const base = row && typeof row === "object" && Reflect.get(row, "base")?.sha;
+  const commits = row && typeof row === "object" && Reflect.get(row, "commits");
+  return {
+    item,
+    stamp: queueStamp(row, github),
+    base: typeof base === "string" ? base : undefined,
+    commits: isCount(commits) ? commits : undefined,
+    approvers: github ? undefined : azureApprovers(row),
+    countedComments: github ? githubCountedComments(row) : undefined,
+    useSourceBranch:
+      !github &&
+      !(row && typeof row === "object" && Reflect.get(row, "forkSource")),
+  };
+}
+
+export type QueueRow = Awaited<ReturnType<typeof describeRow>>;
+
+export function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}

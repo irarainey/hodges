@@ -1,0 +1,143 @@
+import { failureOutcome } from "@workspace/core/activity-log";
+import type { ChatDelta } from "@workspace/core/contracts";
+import { ReviewError } from "@workspace/core/pull-report";
+import {
+  chatRequestTimeoutMs,
+  parseRepository,
+  RepositoryAccessError,
+  RepositoryError,
+  validatePullNumber,
+} from "@workspace/core/repositories";
+import type { ServerApp, ServerEngine } from "../app/app";
+import { compressibleJson, isJsonRequest } from "../http/json";
+import { activityStream } from "../observability/activity";
+import type { ReviewGuidance } from "../preferences/routes";
+import type { CurrentSession } from "../sessions/cookies";
+import type { ReviewJobs } from "./jobs";
+
+export function registerChatRoute(
+  app: ServerApp,
+  engine: ServerEngine,
+  currentSession: CurrentSession,
+  reviewGuidance: ReviewGuidance,
+  { reviewBusy, reviewJob }: ReviewJobs,
+) {
+  app.post("/api/repositories/chat", async (c) => {
+    const session = currentSession(c);
+    const credentials = await session?.read();
+    if (!session || !credentials)
+      return c.json(
+        { error: "Sign in to open review chat.", reconnect: true },
+        401,
+      );
+    if (!isJsonRequest(c)) return c.text("Expected JSON", 415);
+    let input: unknown;
+    try {
+      input = await c.req.json();
+    } catch {
+      return c.json({ error: "Invalid review chat request." }, 400);
+    }
+    const failure = (error: unknown) => {
+      if (session.lifetime.signal.aborted)
+        return {
+          error: "Your session ended. Sign in again.",
+          reconnect: true,
+          status: 401 as const,
+        };
+      if (error instanceof RepositoryError)
+        return {
+          error: error.message,
+          ...(error instanceof RepositoryAccessError && { reconnect: true }),
+          status: 400 as const,
+        };
+      return {
+        error:
+          error instanceof ReviewError
+            ? error.message
+            : "Could not load review chat. Check your connection and try again.",
+        status: 502 as const,
+      };
+    };
+    try {
+      const { url } = parseRepository(c.req.query("url"));
+      const number = validatePullNumber(Number(c.req.query("pull")));
+      const grant = session.grant(url);
+      if (!grant)
+        return c.json(
+          { error: "Reconnect this repository in Setup.", reconnect: true },
+          403,
+        );
+      const disconnect = new AbortController();
+      const ask =
+        input &&
+        typeof input === "object" &&
+        "action" in input &&
+        input.action === "ask";
+      const signal = AbortSignal.any([
+        session.sources.signal(url, session.lifetime.signal),
+        c.req.raw.signal,
+        disconnect.signal,
+        AbortSignal.timeout(ask ? chatRequestTimeoutMs : 90_000),
+      ]);
+      if (ask && reviewBusy(session))
+        return c.json(
+          { error: "All review slots are busy. Try again shortly." },
+          409,
+        );
+      const guidance = ask ? await reviewGuidance(c) : undefined;
+      const run = (onText?: (delta: ChatDelta) => void) =>
+        session.chats.request(
+          engine,
+          {
+            grant,
+            credentials,
+            number,
+            signal,
+            slots: session.slots,
+            guidance,
+          },
+          input,
+          onText,
+        );
+      c.header("Vary", "Accept", { append: true });
+      if (ask && c.req.header("Accept") === "text/event-stream")
+        return activityStream(c, async (stream) => {
+          stream.onAbort(() => disconnect.abort());
+          let pending = Promise.resolve();
+          try {
+            const result = await reviewJob(session, () =>
+              run((delta) => {
+                pending = pending.then(async () => {
+                  if (!signal.aborted)
+                    await stream.writeSSE({
+                      event: delta === null ? "retry" : "text",
+                      data: JSON.stringify(delta),
+                    });
+                });
+              }),
+            );
+            await pending;
+            signal.throwIfAborted();
+            await stream.writeSSE({
+              event: "done",
+              data: JSON.stringify(result),
+            });
+          } catch (error) {
+            c.var.finish(failureOutcome(error, signal), undefined, error);
+            await pending;
+            if (!stream.aborted)
+              await stream.writeSSE({
+                event: "error",
+                data: JSON.stringify(failure(error).error),
+              });
+          }
+        });
+      const result = await (ask ? reviewJob(session, run) : run());
+      signal.throwIfAborted();
+      return compressibleJson(c, result);
+    } catch (error) {
+      const { status, ...body } = failure(error);
+      return c.json(body, status);
+    }
+  });
+}

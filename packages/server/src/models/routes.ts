@@ -1,0 +1,112 @@
+import { failureOutcome } from "@workspace/core/activity-log";
+import { RepositoryError } from "@workspace/core/repositories";
+import {
+  hostModelSlots,
+  validatedConcurrency,
+} from "@workspace/core/review-scheduler";
+import type { ServerApp, ServerEngine } from "../app/app";
+import { compressibleJson } from "../http/json";
+import { activityStream } from "../observability/activity";
+import type { CurrentSession } from "../sessions/cookies";
+
+export function registerModelRoutes(
+  app: ServerApp,
+  engine: ServerEngine,
+  currentSession: CurrentSession,
+) {
+  app.put("/api/review-concurrency", (c) => {
+    const session = currentSession(c);
+    if (!session)
+      return c.json({ error: "Sign in to change active review limits." }, 401);
+    try {
+      session.slots.setLimit(
+        validatedConcurrency(Number(c.req.query("limit"))),
+      );
+    } catch (error) {
+      if (error instanceof RepositoryError)
+        return c.json({ error: error.message }, 400);
+      throw error;
+    }
+    return c.body(null, 204);
+  });
+  app.get("/api/review-models", async (c) => {
+    const session = currentSession(c);
+    const credentials = await session?.read();
+    if (!session || !credentials)
+      return c.json({ error: "Sign in to list review models." }, 401);
+    if (session.listingModels)
+      return c.json(
+        { error: "Already loading review models. Try again shortly." },
+        409,
+      );
+    session.listingModels = true;
+    const signal = AbortSignal.any([
+      session.lifetime.signal,
+      c.req.raw.signal,
+      AbortSignal.timeout(30_000),
+    ]);
+    try {
+      const models = await hostModelSlots.run(signal, () =>
+        engine.listReviewModels(credentials, signal),
+      );
+      signal.throwIfAborted();
+      return compressibleJson(c, models);
+    } catch (error) {
+      c.var.finish(failureOutcome(error, signal), 502, error);
+      return c.json(
+        {
+          error:
+            "Could not load review models. Check your connection and try again.",
+        },
+        502,
+      );
+    } finally {
+      session.listingModels = false;
+    }
+  });
+  app.post("/api/connection", async (c) => {
+    const session = currentSession(c);
+    const credentials = await session?.read();
+    if (!session || !credentials) return c.text("Sign in first", 401);
+    if (session.testingConnection || session.activeReviews)
+      return c.text("A model request is already running", 409);
+    session.testingConnection = true;
+    return activityStream(c, async (stream) => {
+      const disconnect = new AbortController();
+      stream.onAbort(() => disconnect.abort());
+      const signal = AbortSignal.any([
+        disconnect.signal,
+        session.lifetime.signal,
+        AbortSignal.timeout(90000),
+      ]);
+      let pending = Promise.resolve();
+      try {
+        await hostModelSlots.run(signal, () =>
+          engine.testConnection(
+            credentials,
+            (text) => {
+              pending = pending.then(() =>
+                stream.writeSSE({ event: "text", data: JSON.stringify(text) }),
+              );
+            },
+            signal,
+          ),
+        );
+        await pending;
+        signal.throwIfAborted();
+        await stream.writeSSE({ event: "done", data: "null" });
+      } catch (error) {
+        c.var.finish(failureOutcome(error, signal), undefined, error);
+        if (!stream.aborted)
+          await stream.writeSSE({
+            event: "error",
+            data: JSON.stringify(
+              "Connection test failed. Check your credentials and model.",
+            ),
+          });
+      } finally {
+        session.testingConnection = false;
+      }
+    });
+  });
+}

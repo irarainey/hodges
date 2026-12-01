@@ -1,0 +1,68 @@
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--foreground);
+  --color-muted: var(--secondary);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-destructive: var(--danger);
+}
+
+:root {
+  --ui-zoom: 1;
+  --ui-height: calc(100dvh / var(--ui-zoom));
+  zoom: var(--ui-zoom);
+  color-scheme: dark;
+  --background: light-dark(#ffffff, #121519);
+  --panel: light-dark(#f6f7f9, #181c21);
+  --foreground: light-dark(#1d252e, #e7ecf2);
+  --muted-foreground: light-dark(#546171, #a1adbb);
+  --secondary: light-dark(#eaf0f4, #262c34);
+  --accent: light-dark(#e0ebf3, #283542);
+  --border: light-dark(#dce2e8, #303740);
+  --input: light-dark(#bac5d0, #485360);
+  --primary: light-dark(#215b79, #9dcee8);
+  --primary-foreground: light-dark(#fff, #112633);
+  --ring: light-dark(#31769b, #88bdda);
+  --selected: light-dark(#e4eff7, #223340);
+  --danger: light-dark(#a22c25, #ffaaa4);
+  --success: light-dark(#1b654f, #93d9b7);
+  font-family: "Segoe UI", system-ui, sans-serif;
+  background: var(--background);
+  color: var(--foreground);
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border);
+  }
+  body {
+    margin: 0;
+    font-size: 14px;
+  }
+  button:not(:disabled),
+  select,
+  summary {
+    cursor: pointer;
+  }
+  :where(a, button, select, input, textarea, [tabindex="0"]):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  input {
+    accent-color: var(--primary);
+  }
+}

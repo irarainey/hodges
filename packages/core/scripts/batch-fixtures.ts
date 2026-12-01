@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import type { CachedFileReport, FileReport } from "../src/contracts";
-import type { FilePatch } from "../src/file-change";
-import type { RiskLevel } from "../src/risk";
+import type { CachedFileReport, FileReport } from "../src/contracts/api";
+import type { FilePatch } from "../src/diff/file-change";
+import type { RiskLevel } from "../src/review/reports/risk";
 
 const noContext = {
   score: null,

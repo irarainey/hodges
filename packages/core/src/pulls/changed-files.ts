@@ -1,0 +1,270 @@
+import { createHash } from "node:crypto";
+import type { Credentials } from "../contracts/account";
+import { incompleteHunk, reviewPatchChars } from "../diff/preview";
+import type { RepositoryGrant } from "../repository/address";
+import { RepositoryError, StaleFileDiffError } from "../repository/errors";
+import { isGitObjectId } from "../repository/object-id";
+import {
+  invalid,
+  list,
+  object,
+  type PullContext,
+  pullContext,
+  text,
+} from "./context";
+import { collect, pages } from "./pagination";
+import {
+  type FileSource,
+  fileSource,
+  sourceStamp,
+  verifySource,
+} from "./revision";
+import type { ProviderFile } from "./snapshots/patches";
+
+export function githubFile(
+  row: Record<string, unknown>,
+  page: number,
+  patchChars?: number,
+): ProviderFile {
+  return {
+    githubPage: page,
+    row:
+      patchChars === undefined
+        ? {}
+        : {
+            sha: isGitObjectId(row.sha) ? row.sha : undefined,
+            patch:
+              typeof row.patch === "string"
+                ? row.patch.slice(0, patchChars + 1)
+                : undefined,
+            patchId:
+              typeof row.patch === "string" &&
+              row.patch.length > reviewPatchChars
+                ? createHash("sha256").update(row.patch).digest("hex")
+                : undefined,
+            clipped:
+              typeof row.patch === "string" &&
+              row.patch.length > patchChars + 1,
+            providerPartial:
+              typeof row.patch === "string" &&
+              (incompleteHunk(row.patch) ||
+                (typeof row.additions === "number" &&
+                  (row.patch.match(/^\+/gm)?.length ?? 0) < row.additions) ||
+                (typeof row.deletions === "number" &&
+                  (row.patch.match(/^-/gm)?.length ?? 0) < row.deletions)),
+            additions:
+              typeof row.additions === "number" ? row.additions : undefined,
+            deletions:
+              typeof row.deletions === "number" ? row.deletions : undefined,
+          },
+    file: {
+      path: text(row.filename),
+      status: text(row.status),
+      previousPath:
+        typeof row.previous_filename === "string"
+          ? row.previous_filename
+          : undefined,
+    },
+  };
+}
+
+export function azureFileEntries(
+  rows: unknown[],
+  before: unknown,
+  after: unknown,
+) {
+  const items: ProviderFile[] = [];
+  for (const row of rows) {
+    const change = object(row),
+      item = object(change.item);
+    if (item.isFolder === true || item.gitObjectType === "tree") continue;
+    items.push({
+      row: {},
+      before,
+      after,
+      file: {
+        path: text(item.path),
+        status: text(change.changeType),
+        previousPath:
+          typeof change.originalPath === "string"
+            ? change.originalPath
+            : undefined,
+      },
+    });
+  }
+  return items;
+}
+
+export function azureComparison(
+  { root, get }: PullContext,
+  baseVersion: string,
+  targetVersion: string,
+  commonBase: boolean,
+  match?: (entry: ProviderFile) => boolean,
+) {
+  return collect(async (cursor) => {
+    const url = new URL("diffs/commits", root);
+    const skip = Number(cursor);
+    url.search = new URLSearchParams({
+      "api-version": "7.1",
+      diffCommonCommit: String(commonBase),
+      baseVersionType: "commit",
+      targetVersionType: "commit",
+      baseVersion,
+      targetVersion,
+      $skip: String(skip),
+      $top: "100",
+    }).toString();
+    const data = object((await get(url)).data),
+      changes = list(data.changes);
+    return {
+      items: azureFileEntries(
+        changes,
+        commonBase ? data.commonCommit : baseVersion,
+        targetVersion,
+      ),
+      next:
+        data.allChangesIncluded === true ||
+        !changes.length ||
+        (data.allChangesIncluded !== false && changes.length < 100)
+          ? null
+          : String(skip + changes.length),
+    };
+  }, match);
+}
+
+export async function changedFiles(
+  ctx: PullContext,
+  selected?: string,
+  patchChars?: number,
+  source?: FileSource,
+) {
+  const { github, read } = ctx;
+  const { before, after, iteration, revision } =
+    source ?? (await fileSource(ctx));
+  const match =
+    selected === undefined
+      ? undefined
+      : (entry: ProviderFile) => entry.file.path === selected;
+  if (github) {
+    const files = await pages(
+      ctx,
+      "/files",
+      (row, page) =>
+        githubFile(
+          row,
+          page,
+          selected && row.filename !== selected ? undefined : patchChars,
+        ),
+      match,
+    );
+    return { ...files, revision };
+  }
+  if (!iteration) {
+    const files = await azureComparison(
+      ctx,
+      text(before),
+      text(after),
+      true,
+      match,
+    );
+    return { ...files, revision };
+  }
+  const files = await collect(async (cursor) => {
+    const data = object(
+      (
+        await read(`/iterations/${iteration}/changes`, {
+          $compareTo: "0",
+          $top: "100",
+          $skip: cursor || "0",
+        })
+      ).data,
+    );
+    const items = azureFileEntries(list(data.changeEntries), before, after);
+    const skip = data.nextSkip;
+    if (
+      skip != null &&
+      (typeof skip !== "number" || !Number.isSafeInteger(skip) || skip < 0)
+    )
+      return invalid();
+    return { items, next: skip ? String(skip) : null };
+  }, match);
+  return { ...files, revision };
+}
+
+export async function fileLookup(
+  grant: RepositoryGrant,
+  credentials: Credentials,
+  number: number,
+  path: unknown,
+  signal: AbortSignal,
+  bind: boolean,
+) {
+  if (
+    typeof path !== "string" ||
+    !path.length ||
+    path.length > 4096 ||
+    path.includes("\0")
+  )
+    throw new RepositoryError("Invalid changed file path.");
+  const ctx = await pullContext(grant, credentials, number, signal);
+  const source = await fileSource(ctx);
+  signal.throwIfAborted();
+  const stamp = bind ? sourceStamp(ctx, source) : undefined;
+  return {
+    ctx,
+    revision: source.revision,
+    stamp,
+    async relatedEntries() {
+      if (!source.revision) return [];
+      const { items } = await changedFiles(ctx, undefined, 4096, source);
+      const current = { ...ctx, pr: object((await ctx.read("")).data) };
+      if ((await fileSource(current)).revision !== source.revision)
+        throw new StaleFileDiffError();
+      return items;
+    },
+    verify: () => (stamp ? verifySource(ctx, stamp, signal) : undefined),
+    async locate(patchChars = reviewPatchChars) {
+      const files = await changedFiles(ctx, path, patchChars, source);
+      const [entry] = files.items;
+      if (!entry)
+        throw new StaleFileDiffError(
+          "This file is not listed in the selected pull request. Refresh its details.",
+        );
+      return entry;
+    },
+  };
+}
+
+export async function selectedFile(
+  grant: RepositoryGrant,
+  credentials: Credentials,
+  number: number,
+  path: unknown,
+  signal: AbortSignal,
+) {
+  const lookup = await fileLookup(
+    grant,
+    credentials,
+    number,
+    path,
+    signal,
+    false,
+  );
+  return {
+    ctx: lookup.ctx,
+    entry: await lookup.locate(),
+    revision: lookup.revision,
+    verifyRevision: async () => {
+      if (!lookup.revision) return;
+      const current = {
+        ...lookup.ctx,
+        pr: object((await lookup.ctx.read("")).data),
+      };
+      if ((await fileSource(current)).revision !== lookup.revision)
+        throw new StaleFileDiffError();
+      signal.throwIfAborted();
+    },
+    relatedEntries: lookup.relatedEntries,
+  };
+}

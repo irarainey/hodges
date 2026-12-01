@@ -10,4 +10,4 @@ Before publishing a file with serious findings, check the candidates in a fresh 
 
 Commit synthesis receives the strongest serious finding from its own parent-relative diff, even when the remaining evidence must be condensed. The reviewer must validate the consequence, not copy its score. A confirmed finding is a minimum; escalation requires a supported cross-file consequence. An unresolved contradiction calls for an explanation and no numeric commit rating, not a forced red flag.
 
-**Consequence.** The [file report parser](../../packages/core/src/pull-report.ts) and [renderer validator](../../packages/web/src/api/review-payload.ts) accept the same four-area exception. The scoring weights do not change; a file with no serious findings has no line notes.
+**Consequence.** The [file report parser](../../packages/core/src/review/reports/parse.ts) and [renderer validator](../../packages/web/src/api/review-payload.ts) accept the same four-area exception. The scoring weights do not change; a file with no serious findings has no line notes.

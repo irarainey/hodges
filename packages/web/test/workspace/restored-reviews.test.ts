@@ -1,0 +1,219 @@
+import type {
+  PullReviewResult,
+  ReviewedPullDetails,
+} from "@workspace/core/contracts";
+import { assert, expect, it, vi } from "vitest";
+import { nextTick } from "vue";
+import { data, deferred, launch, pr, report } from "./fixture";
+
+it("withholds progress and results for a newer revision until matching details are loaded", async () => {
+  const { controller, getDetails, summarise } = launch();
+  const finished = deferred<PullReviewResult>();
+  const refreshed = deferred<ReviewedPullDetails>();
+  getDetails
+    .mockResolvedValueOnce(data("a"))
+    .mockReturnValueOnce(refreshed.promise);
+  summarise.mockReturnValueOnce(finished.promise);
+  await controller.open(pr);
+  const state = () => controller.pullReviews.value?.states.get(pr.number);
+  const file = {
+    path: "a.ts",
+    fingerprint: "b",
+    report: { ...report, findings: [] },
+  };
+  const progress = summarise.mock.calls[0][7];
+  assert.isDefined(progress);
+  progress({ kind: "file-done", file, revision: "b" });
+  progress({
+    kind: "checking-description",
+    report,
+    revision: "b",
+    headCommit: "b",
+    key: "key",
+  });
+  expect(controller.details.value?.revision).toBe("a");
+  expect(state()?.report).toBeUndefined();
+  expect(controller.fileReviews.value?.completed.size).toBe(0);
+  finished.resolve({
+    ...report,
+    revision: "b",
+    headCommit: "b",
+    fileReviews: [file],
+  });
+  await vi.waitFor(() => expect(getDetails).toHaveBeenCalledTimes(2));
+  expect(state()?.report).toBeUndefined();
+  refreshed.resolve({
+    ...data("b"),
+    headCommit: "b",
+    cached: { pull: report, files: [file] },
+  });
+  await vi.waitFor(() => expect(controller.details.value?.revision).toBe("b"));
+  expect(state()?.report).toEqual(report);
+  expect(controller.fileReviews.value?.completed.get("a.ts")).toEqual(file);
+  expect(summarise).toHaveBeenCalledTimes(1);
+});
+
+it("does not let late open details replace or review the superseded revision", async () => {
+  const { controller, getDetails, summarise } = launch();
+  const old = deferred<ReviewedPullDetails>();
+  getDetails.mockReturnValueOnce(old.promise).mockResolvedValue(data("b"));
+  summarise.mockResolvedValueOnce({ ...report, revision: "b" });
+  const opening = controller.open(pr);
+  await nextTick();
+  await controller.pullQueue.value?.refresh(pr.number);
+  old.resolve(data("a"));
+  await opening;
+  expect(controller.details.value?.revision).toBe("b");
+  expect(summarise).toHaveBeenCalledOnce();
+  expect(summarise.mock.calls[0][6]?.snapshot).toBe("snapshot-b");
+});
+
+it.each([
+  [true, true],
+  [false, true],
+  [true, false],
+] as const)(
+  "recognises an outdated saved review on open (automatic reviews %s, re-review new head %s)",
+  async (auto, newHead) => {
+    const { controller, prefs, getDetails, summarise } = launch();
+    prefs.autoSummarise = auto;
+    prefs.autoReviewNewHead = newHead;
+    const outdatedHead = "a".repeat(40),
+      headCommit = "b".repeat(40);
+    const state = () => controller.pullReviews.value?.states.get(pr.number);
+    getDetails.mockResolvedValue({
+      ...data("new"),
+      headCommit,
+      cached: {
+        files: [
+          {
+            path: "a.ts",
+            fingerprint: "saved",
+            report: { ...report, findings: [], previous: true },
+          },
+        ],
+        outdatedHead,
+        pull: { ...report, previous: true },
+      },
+    });
+    const reviewing = deferred<PullReviewResult>();
+    summarise.mockReturnValueOnce(reviewing.promise);
+    await controller.open(pr);
+    expect(state()?.outdatedHead).toBe(outdatedHead);
+    if (!auto || !newHead) {
+      expect(summarise).not.toHaveBeenCalled();
+      expect(state()?.report?.previous).toBe(true);
+      void controller.pullReviews.value?.review(pr.number);
+    }
+    expect(summarise).toHaveBeenCalledTimes(1);
+    expect(summarise.mock.lastCall?.[6]).toMatchObject({
+      fresh: false,
+      snapshot: "snapshot-new",
+    });
+    expect(
+      controller.fileReviews.value?.completed.get("a.ts")?.report.previous,
+    ).toBe(true);
+    expect(state()?.report).toBeUndefined();
+    reviewing.resolve({ ...report, revision: "new", headCommit });
+    await vi.waitFor(() => expect(state()?.report).toEqual(report));
+    expect(state()?.outdatedHead).toBeUndefined();
+    controller.close();
+    // A settings-only fallback is not evidence that the head changed.
+    getDetails.mockResolvedValue({
+      ...data("new"),
+      headCommit,
+      cached: { files: [], pull: { ...report, previous: true } },
+    });
+    await controller.open(pr);
+    expect(summarise).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("keeps the out-of-date notice when the saved report is unavailable and a manual retry fails or is cancelled", async () => {
+  const { controller, prefs, getDetails, summarise } = launch();
+  prefs.autoReviewNewHead = false;
+  const outdatedHead = "a".repeat(40);
+  getDetails.mockResolvedValue({
+    ...data("new"),
+    headCommit: "b".repeat(40),
+    cached: { files: [], outdatedHead },
+  });
+  await controller.open(pr);
+  expect(summarise).not.toHaveBeenCalled();
+  const reviews = controller.pullReviews.value;
+  assert.isDefined(reviews);
+  summarise.mockRejectedValueOnce(new Error("Review failed"));
+  await reviews.review(pr.number);
+  expect(reviews.states.get(pr.number)).toMatchObject({
+    outdatedHead,
+    error: "Review failed",
+  });
+  const pending = deferred<PullReviewResult>();
+  summarise.mockReturnValueOnce(pending.promise);
+  controller.selectedFile.value = "a.ts";
+  const retry = reviews.review(pr.number);
+  expect(controller.selectedFile.value).toBeUndefined();
+  controller.cancelReview(pr.number);
+  pending.resolve(report);
+  await retry;
+  expect(reviews.states.get(pr.number)?.outdatedHead).toBe(outdatedHead);
+  expect(reviews.states.get(pr.number)?.report).toBeUndefined();
+});
+
+it("does not restore a stale commit pill when opening details races a new queue review", async () => {
+  const { controller, getDetails, summarise, prefs } = launch();
+  prefs.autoSummarise = false;
+  const headCommit = "f".repeat(40);
+  const stale = {
+    ...data("tip"),
+    headCommit,
+    cached: { files: [], commits: [{ id: headCommit, report }] },
+  };
+  const waiting = deferred<ReviewedPullDetails>();
+  getDetails.mockReturnValueOnce(waiting.promise).mockResolvedValueOnce({
+    ...data("tip"),
+    headCommit,
+    cached: { files: [], pull: report, commitHistory: stale.cached.commits },
+  });
+
+  const opening = controller.open(pr);
+  summarise.mockResolvedValueOnce({ ...report, revision: "tip", headCommit });
+  await controller.pullReviews.value?.review(pr.number);
+  waiting.resolve(stale);
+  await opening;
+  expect(controller.commitReviews.value?.current.report).toBeUndefined();
+  expect(controller.commitReviews.value?.history).toEqual(stale.cached.commits);
+  expect(controller.pullReviews.value?.states.get(pr.number)?.report).toEqual(
+    report,
+  );
+});
+
+it("does not cancel a running commit retry when delayed details contain its earlier error", async () => {
+  const { controller, getDetails, summarise, prefs } = launch();
+  prefs.autoSummarise = false;
+  const head = "e".repeat(40);
+  getDetails.mockResolvedValueOnce({ ...data("tip"), headCommit: head });
+  await controller.open(pr);
+  summarise.mockRejectedValueOnce(new Error("Earlier failure"));
+  const commits = controller.commitsByPull.get(pr.number);
+  assert.isDefined(commits);
+  await commits.review();
+  await vi.waitFor(() => expect(commits.current.error).toBe("Earlier failure"));
+  const stale = deferred<ReviewedPullDetails>();
+  getDetails.mockReturnValueOnce(stale.promise);
+  const opening = controller.open(pr);
+  const pending = deferred<PullReviewResult>();
+  summarise.mockReturnValueOnce(pending.promise);
+  const retry = commits.review();
+  stale.resolve({
+    ...data("tip"),
+    headCommit: head,
+    cached: { files: [], commits: [{ id: head, error: "Earlier failure" }] },
+  });
+  await opening;
+  expect(commits.current.phase).toBe("running");
+  expect(summarise.mock.lastCall?.[2].aborted).toBe(false);
+  pending.resolve({ ...report, revision: head });
+  await retry;
+  expect(commits.current.report).toEqual(report);
+});

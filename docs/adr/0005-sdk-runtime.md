@@ -1,8 +1,8 @@
 # 0005 — Package the pinned SDK with its platform runtime
 
-**Decision.** Keep the requested SDK pinned behind the [core adapter](../../packages/core/src/copilot.ts). Use Bun in the hosted process and Electron's Node runtime in desktop main. The [core manifest](../../packages/core/package.json) is authoritative for the version.
+**Decision.** Keep the requested SDK pinned behind the [core adapter](../../packages/core/src/copilot/service.ts). Use Bun in the hosted process and Electron's Node runtime in desktop main. The [core manifest](../../packages/core/package.json) is authoritative for the version.
 
-**Why.** The original compatibility probe did not require a Node fallback on the server. The [smoke check](../../DEVELOPERGUIDE.md#copilot-runtime) exercises the installed SDK and CLI on Bun. The [desktop launcher](../../packages/desktop/src/launcher.mjs) requires real filesystem paths for native libraries and the sidecar.
+**Why.** The original compatibility probe did not require a Node fallback on the server. The [smoke check](../../DEVELOPERGUIDE.md#copilot-runtime) exercises the installed SDK and CLI on Bun. The [desktop launcher](../../packages/desktop/src/app/launcher.mjs) requires real filesystem paths for native libraries and the sidecar.
 
 **Packaging consequence.** [Staging](../../packages/desktop/scripts/stage-runtime.ts) resolves dependencies rather than shipping workspace links; [distribution](../../packages/desktop/scripts/dist.ts) places that runtime outside the app archive.
 

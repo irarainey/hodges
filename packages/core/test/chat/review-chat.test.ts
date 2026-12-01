@@ -1,0 +1,370 @@
+import { createHash, randomUUID } from "node:crypto";
+import { rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, assert, expect, it, onTestFinished, vi } from "vitest";
+import { ReviewCache } from "../../src/cache/review-cache";
+import { SqliteStore } from "../../src/cache/sqlite-store";
+import { ReviewChats } from "../../src/chat/review-chats";
+import type {
+  AnalysisEngine,
+  ReviewedPullDetails,
+} from "../../src/contracts/api";
+import { PreparedPulls } from "../../src/pulls/details";
+import { SessionReviewSlots } from "../../src/review/scheduler";
+import {
+  openReviewedPull,
+  summariseSelection,
+} from "../../src/review/selection";
+import { fixtureScores } from "../fixtures/risk-scores";
+
+const grant = {
+  url: "https://github.com/example/chat",
+  auth: "github",
+} as const;
+const credentials = { mode: "github", token: "fixture-token" } as const;
+const opts = {
+  grant,
+  credentials,
+  number: 1,
+  signal: new AbortController().signal,
+  slots: new SessionReviewSlots(),
+};
+const report = {
+  level: "ok",
+  scores: fixtureScores(0),
+  summary: "Sets a retry limit.\n\nRequests stop after three attempts.",
+} as const;
+const engine = {
+  combineFileSummaries: async () => ({ summary: report.summary }),
+  summariseFile: vi.fn<AnalysisEngine["summariseFile"]>(async () => ({
+    ...report,
+    findings: [],
+  })),
+  summarisePull: vi.fn<AnalysisEngine["summarisePull"]>(async () => report),
+  answerReview: vi.fn<AnalysisEngine["answerReview"]>(
+    async () => "It stops after three attempts.",
+  ),
+};
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+});
+
+it("keeps the original PR, file and parent-relative commit evidence and reopens conversations after a fresh review and restart", async () => {
+  const path = join(tmpdir(), `hodges-chat-${randomUUID()}.sqlite`);
+  let db = new SqliteStore(path);
+  onTestFinished(() => {
+    db.close();
+    for (const suffix of ["", "-shm", "-wal"])
+      rmSync(path + suffix, { force: true });
+  });
+  let scope = db.scope("signed-in");
+  let chats = new ReviewChats(scope);
+  const cache = new ReviewCache(scope);
+  const first = "a".repeat(40);
+  let head = first;
+  const file =
+    "const limit = 3;\nexport const mayRetry = attempts => attempts < limit;\n";
+  const blob = createHash("sha1")
+    .update(`blob ${Buffer.byteLength(file)}\0${file}`)
+    .digest("hex");
+  let contents = true;
+  const row = {
+    filename: "retry.ts",
+    status: "modified",
+    sha: blob,
+    patch: "+PR change",
+  };
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
+    const { pathname } = new URL(String(address));
+    if (pathname.endsWith("/pulls/1"))
+      return Response.json({
+        number: 1,
+        title: "Limit retries",
+        body: "Stop retrying forever.",
+        head: { sha: head },
+        base: { sha: "b".repeat(40) },
+      });
+    if (pathname.endsWith("/pulls/1/files")) return Response.json([row]);
+    if (pathname.endsWith("/pulls/1/commits")) return Response.json([]);
+    if (pathname.endsWith(`/git/blobs/${blob}`)) return new Response(file);
+    if (pathname.includes("/git/commits/"))
+      return contents
+        ? Response.json({ sha: pathname.split("/").at(-1) })
+        : new Response(null, { status: 403 });
+    if (pathname.endsWith(`/commits/${first}`))
+      return Response.json({
+        sha: first,
+        commit: { message: "Only the retry loop" },
+        files: [{ ...row, patch: "+commit change" }],
+      });
+    throw Error(`Unexpected provider request: ${pathname}`);
+  });
+  const review = (commit?: string) =>
+    summariseSelection(engine, { ...opts, cache, chats, commit });
+  const pr = await review(),
+    commit = await review(first);
+  assert("fileReviews" in pr);
+  const ids = [pr.chatId, pr.fileReviews?.[0]?.report.chatId, commit.chatId];
+  const ask = (id: string, question: string, expectedTurns = 0) =>
+    chats.request(engine, opts, { action: "ask", id, question, expectedTurns });
+  for (const id of ids) {
+    assert(typeof id === "string");
+    await ask(id, "Why does this matter?");
+  }
+  const inputs = engine.answerReview.mock.calls.map((call) =>
+    JSON.stringify(call[1].evidence),
+  );
+  expect(inputs[0]).toContain("+PR change");
+  expect(inputs[1]).toContain("mayRetry");
+  expect(inputs[2]).toContain("+commit change");
+  expect(inputs[2]).toContain("Only the retry loop");
+  expect(inputs[2]).toContain("mayRetry");
+  expect(inputs[2]).not.toContain("+PR change");
+  expect(
+    inputs.every(
+      (text) =>
+        text.includes("Limit retries") && !text.includes(credentials.token),
+    ),
+  ).toBe(true);
+
+  const cachedFile = pr.fileReviews?.[0];
+  assert(cachedFile);
+  const manual = await summariseSelection(engine, {
+    ...opts,
+    cache,
+    chats,
+    selection: { path: cachedFile.path, fingerprint: cachedFile.fingerprint },
+  });
+  assert(manual.chatId && manual.chatId !== ids[1]);
+  expect(
+    (await chats.request(engine, opts, { action: "read", id: manual.chatId }))
+      .thread,
+  ).toMatchObject({
+    label: "File: retry.ts",
+    head: first,
+    turns: [],
+  });
+  head = "c".repeat(40);
+  const fresh = await summariseSelection(engine, {
+    ...opts,
+    cache,
+    chats,
+    execution: { fresh: true },
+  });
+  expect(fresh.chatId).not.toBe(pr.chatId);
+  const index = JSON.stringify(["chat-history", opts.number]);
+  const listed = (await chats.request(engine, opts, { action: "list" }))
+    .threads;
+  const commitThread = listed?.find((item) => item.id === commit.chatId);
+  assert(commitThread?.commit === first);
+  // Simulate reopening an index saved before commit links were available.
+  scope.set(grant.url, index, commitThread.id, {
+    id: commitThread.id,
+    label: commitThread.label,
+    updatedAt: commitThread.updatedAt,
+  });
+  db.close();
+  db = new SqliteStore(path);
+  scope = db.scope("signed-in");
+  chats = new ReviewChats(scope);
+  const restored = (await chats.request(engine, opts, { action: "list" }))
+    .threads;
+  expect(restored?.map((t) => t.id).sort()).toEqual(ids.slice().sort());
+  expect(restored?.find((item) => item.id === commit.chatId)).toEqual(
+    commitThread,
+  );
+  const old = ids[1];
+  assert(typeof old === "string");
+  const reply = await ask(old, "What happens after that?", 1);
+  expect(reply.thread).toMatchObject({
+    head: first,
+    reviewSummary: report.summary,
+    turns: [
+      {
+        question: "Why does this matter?",
+        answer: "It stops after three attempts.",
+      },
+      {
+        question: "What happens after that?",
+        answer: "It stops after three attempts.",
+      },
+    ],
+  });
+  expect(engine.answerReview.mock.lastCall?.[1].recentTurns).toEqual(
+    reply.thread?.turns.slice(0, 1),
+  );
+  await expect(ask(old, "Stale tab", 0)).rejects.toThrow(/changed/);
+  await expect(
+    new ReviewChats(db.scope("someone-else")).request(engine, opts, {
+      action: "read",
+      id: old,
+    }),
+  ).rejects.toThrow(/no longer available/);
+  contents = false;
+  await expect(
+    chats.request(engine, opts, { action: "read", id: old }),
+  ).rejects.toThrow(/403/);
+  await expect(ask(old, "More?", 2)).rejects.toThrow(/403/);
+  expect(engine.answerReview).toHaveBeenCalledTimes(4);
+});
+
+it.each([true, false])(
+  "reuses unchanged file conversations on a new head and rebuilds the overview (original review had chat: %s)",
+  async (hadChat) => {
+    const db = new SqliteStore(":memory:");
+    onTestFinished(() => db.close());
+    const store = db.scope("signed-in");
+    const chats = new ReviewChats(store);
+    const original = "a".repeat(40);
+    let head = original;
+    const largePatch = `@@ -0,0 +1 @@\n+${"x".repeat(25_000)}`;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
+      const { pathname } = new URL(String(address));
+      if (pathname.endsWith("/pulls/1"))
+        return Response.json({
+          number: 1,
+          title: "Configure retries",
+          head: { sha: head },
+          base: { sha: "b".repeat(40) },
+        });
+      if (pathname.endsWith("/pulls/1/commits")) return Response.json([]);
+      if (pathname.endsWith("/pulls/1/files"))
+        return Response.json([
+          { filename: "retry.ts", status: "added", patch: "+retry()" },
+          // Only the part beyond the preview limit changes on the second head.
+          {
+            filename: "large.ts",
+            status: "added",
+            patch: largePatch + head,
+            sha: head,
+          },
+          {
+            filename: head === original ? "old.ts" : "new.ts",
+            status: "added",
+            patch: "+setup()",
+          },
+        ]);
+      throw Error(`Unexpected provider request: ${pathname}`);
+    });
+    const review = (withChat = true) =>
+      summariseSelection(engine, {
+        ...opts,
+        cache: new ReviewCache(store),
+        chats: withChat ? chats : undefined,
+        execution: { fresh: true },
+      });
+    await review(hadChat);
+    const prepared = new PreparedPulls();
+    onTestFinished(() => prepared.clear());
+    const first = (
+      await openReviewedPull(prepared, new ReviewCache(store), {
+        ...opts,
+        chats,
+      })
+    ).cached;
+    assert(first);
+    const unchanged = first.files.find((f) => f.path === "retry.ts");
+    const id = unchanged?.report.chatId;
+    assert(id);
+    expect(first.files.some((file) => file.discussed)).toBe(false);
+    await chats.request(engine, opts, {
+      action: "ask",
+      id,
+      question: "Why retry?",
+      expectedTurns: 0,
+    });
+
+    head = "c".repeat(40);
+    engine.summariseFile.mockClear();
+    const second = await review();
+    assert("fileReviews" in second);
+    expect(
+      engine.summariseFile.mock.calls.map(([, f]) => f.path).sort(),
+    ).toEqual(["large.ts", "large.ts", "new.ts"]);
+    expect(second.fileReviews?.find((f) => f.path === "retry.ts")).toEqual({
+      ...unchanged,
+      discussed: true,
+    });
+    const reopened = await openReviewedPull(prepared, new ReviewCache(store), {
+      ...opts,
+      chats: new ReviewChats(store),
+    });
+    expect(
+      reopened.cached?.files.filter((f) => f.discussed).map((f) => f.path),
+    ).toEqual(["retry.ts"]);
+    expect(
+      second.fileReviews?.find((f) => f.path === "large.ts")?.report.chatId,
+    ).not.toBe(first.files.find((f) => f.path === "large.ts")?.report.chatId);
+    expect(second.chatId).not.toBe(first.pull?.chatId);
+    expect(engine.summarisePull).toHaveBeenCalledTimes(2);
+    expect(
+      engine.summarisePull.mock.lastCall?.[1].changes.map((f) => f.path).sort(),
+    ).toEqual(["large.ts", "new.ts", "retry.ts"]);
+    expect(
+      (await chats.request(engine, opts, { action: "read", id })).thread?.turns,
+    ).toEqual([
+      { question: "Why retry?", answer: "It stops after three attempts." },
+    ]);
+    // An explicit rerun of an already-current review still starts fresh.
+    engine.summariseFile.mockClear();
+    const rerun = await review();
+    assert("fileReviews" in rerun);
+    expect(rerun.fileReviews?.some((f) => f.discussed)).toBe(false);
+    expect(engine.summariseFile).toHaveBeenCalledTimes(4);
+  },
+);
+
+it("keeps pre-chat reviews distinct by scope and rejects invalid, failed or revoked turns without storing them", async () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const scope = db.scope("session");
+  const chats = new ReviewChats(scope);
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+    Response.json({ number: 1, title: "One" }),
+  );
+  const details = (): ReviewedPullDetails => ({
+    title: "One",
+    description: "",
+    files: { items: [], truncated: false },
+    commits: { items: [], truncated: false },
+    cached: {
+      pull: report,
+      files: [],
+      commitHistory: [{ id: "a".repeat(40), report, reviewedAt: 10 }],
+    },
+  });
+  const before = details(),
+    reopened = details();
+  chats.restore(grant.url, 1, before);
+  chats.restore(grant.url, 1, reopened);
+  const id = before.cached?.pull?.chatId;
+  expect(id).toBeTruthy();
+  expect(reopened.cached?.pull?.chatId).toBe(id);
+  expect(before.cached?.commitHistory?.[0].report.chatId).not.toBe(id);
+  const ask = (question: string) =>
+    chats.request(engine, opts, {
+      action: "ask",
+      id,
+      question,
+      expectedTurns: 0,
+    });
+  await expect(ask(" ")).rejects.toThrow(/Invalid/);
+  engine.answerReview.mockRejectedValueOnce(
+    Object.assign(Error("Provider unavailable"), { status: 403 }),
+  );
+  await expect(ask("Why?")).rejects.toThrow("Provider unavailable");
+  expect(engine.answerReview).toHaveBeenCalledOnce();
+  expect(
+    (await chats.request(engine, opts, { action: "list" })).threads,
+  ).toEqual([]);
+  engine.answerReview.mockImplementationOnce(async () => {
+    scope.forget(grant.url);
+    return "A late answer";
+  });
+  await expect(ask("Why?")).rejects.toThrow(/changed/);
+  await expect(
+    chats.request(engine, opts, { action: "read", id }),
+  ).rejects.toThrow(/no longer available/);
+});

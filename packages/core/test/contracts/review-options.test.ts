@@ -1,0 +1,113 @@
+import { expect, it } from "vitest";
+import { reviewBudget } from "../../src/contracts/api";
+import { reviewPrompt } from "../../src/copilot/prompts";
+import {
+  parseFileReport,
+  parsePullReport,
+  ReviewFormatError,
+} from "../../src/review/reports/parse";
+import { fixtureScores } from "../fixtures/risk-scores";
+
+it.each([
+  ["short", 175, 250, 300],
+  ["medium", 275, 350, 450],
+  ["long", 475, 550, 750],
+] as const)(
+  "requires two paragraphs within the combined %s budget at every scope",
+  (length, fileMax, commitMax, prMax) => {
+    const words = (n: number) => Array(n).fill("changed").join(" ");
+    const limits = { file: fileMax, commit: commitMax, "whole PR": prMax };
+    for (const scope of ["file", "whole PR", "commit"] as const) {
+      const budget = reviewBudget(scope, length);
+      const max = limits[scope];
+      const { instruction } = reviewPrompt(scope, budget);
+      expect(instruction).toContain(`summary: at most ${max} words`);
+      expect(instruction).toContain("two connected paragraphs");
+      expect(instruction).not.toContain("rationale");
+      const parse = (value: unknown) =>
+        scope === "file"
+          ? parseFileReport(JSON.stringify(value), budget, "")
+          : parsePullReport(JSON.stringify(value), budget);
+      const report = {
+        summary: `${words(Math.floor(max / 2))}\n\n${words(Math.ceil(max / 2))}`,
+        scores: fixtureScores(0),
+        ...(scope === "file" && { findings: [] }),
+      };
+      expect(parse(report)).toEqual({
+        ...report,
+        level: "ok",
+      });
+      for (const patch of [
+        { summary: " " },
+        { summary: words(max) },
+        { summary: `${report.summary} more` },
+        { summary: `First.\n\n${"a".repeat(budget.summary.chars)}` },
+        { summary: "First.\nSecond." },
+        { summary: "First.\n\nSecond.\n\nThird." },
+        { summary: "# Heading\n\nSecond." },
+        { summary: "First.\n\n- Bullet" },
+        {
+          summary:
+            "The label changes.\n\nHere is the implementation: `print(1)`.",
+        },
+        { summary: "What changed: a label.\n\nThe handler is unchanged." },
+        {
+          summary:
+            "A label changes.\n\n**Why this rating:** Only the text changes.",
+        },
+        { rationale: "A separate rating explanation." },
+        { extra: "Additional findings" },
+        {
+          scores: {
+            ...report.scores,
+            security: { score: 1, reason: "const label = 1;" },
+          },
+        },
+        {
+          scores: {
+            ...report.scores,
+            security: {
+              score: 0,
+              reason: "a".repeat(budget.reasonChars + 1),
+            },
+          },
+        },
+      ]) {
+        expect(() => parse({ ...report, ...patch })).toThrow(ReviewFormatError);
+      }
+    }
+  },
+);
+
+it.each(["short", "medium", "long"] as const)(
+  "scales %s PR and commit reviews with the same evidence and leaves file reviews unchanged",
+  (length) => {
+    for (const [reviewed, reviewedChangedLines, scale] of [
+      [7, 149, 1],
+      [8, 0, 1.5],
+      [1, 150, 1.5],
+      [25, 10, 2],
+      [1, 600, 2],
+      [1000, 100_000, 2],
+    ]) {
+      const evidence = {
+        coverage: {
+          listed: reviewed,
+          reviewed,
+          partialDiffs: 0,
+          listTruncated: false,
+        },
+        reviewedChangedLines,
+      };
+      for (const scope of ["whole PR", "commit"] as const) {
+        const base = reviewBudget(scope, length);
+        const budget = reviewBudget(scope, length, evidence);
+        expect(budget.summary.max).toBe(base.summary.max * scale);
+        expect(budget.maxOutputTokens).toBe(base.maxOutputTokens * scale);
+      }
+      expect(reviewBudget("file", length, evidence)).toEqual(
+        reviewBudget("file", length),
+      );
+    }
+  },
+);

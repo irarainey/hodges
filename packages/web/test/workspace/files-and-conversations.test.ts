@@ -1,0 +1,253 @@
+import type { CachedFileReport, PullReport } from "@workspace/core/contracts";
+import { StaleFileDiffError } from "@workspace/core/repositories";
+import { assert, expect, it, vi } from "vitest";
+import { fixtureScores } from "../../../core/test/fixtures/risk-scores";
+import { data, deferred, launch, pr, report } from "./fixture";
+
+it("does not reassess a changed file on opening it when new-head reviews are disabled", async () => {
+  const { controller, prefs, getDetails, summarise } = launch();
+  prefs.autoReviewNewHead = false;
+  const file = {
+    path: "a.ts",
+    fingerprint: "old",
+    report: { ...report, findings: [] },
+  };
+  getDetails.mockResolvedValue({
+    ...data("b"),
+    cached: { outdatedHead: "a", files: [file] },
+  });
+  await controller.open(pr);
+  const reviews = controller.fileReviews.value;
+  assert.isDefined(reviews);
+  const change = {
+    path: file.path,
+    kind: "patch",
+    patch: "+new",
+    partial: false,
+    fingerprint: "new",
+    status: "modified",
+  } as const;
+  reviews.displayed(change);
+  expect(reviews.completed.get(file.path)?.report.previous).toBe(true);
+  expect(summarise).not.toHaveBeenCalled();
+  summarise.mockResolvedValueOnce(file.report);
+  controller.selectedFile.value = file.path;
+  const reviewing = reviews.review(file.path, change);
+  expect(controller.selectedFile.value).toBeUndefined();
+  await reviewing;
+  expect(summarise.mock.calls.map((call) => call[3])).toEqual([
+    { path: file.path, fingerprint: "new" },
+  ]);
+});
+
+it("reloads stale file evidence without resubmitting it or automatically reviewing the new diff", async () => {
+  const { controller, api, getDetails, summarise } = launch();
+  const path = "a.ts";
+  const saved = {
+    path,
+    fingerprint: "old",
+    report: { ...report, findings: [] },
+  };
+  const old = {
+    path,
+    kind: "patch",
+    patch: "+old",
+    fingerprint: "old",
+    status: "modified",
+    partial: false,
+    revision: "a",
+  } as const;
+  const latest = { ...old, patch: "+new", fingerprint: "new", revision: "b" };
+  const preview = vi
+    .spyOn(api, "getFileChange")
+    .mockResolvedValueOnce(old)
+    .mockResolvedValueOnce(latest);
+  getDetails
+    .mockResolvedValueOnce({
+      ...data("a"),
+      cached: { pull: report, files: [saved] },
+    })
+    .mockRejectedValueOnce(new Error("Provider unavailable"))
+    .mockResolvedValueOnce({ ...data("b"), cached: { files: [saved] } });
+  await controller.open(pr);
+  const files = controller.fileReviews.value;
+  assert.isDefined(files);
+  const displayed = await files.preview(path);
+  summarise.mockRejectedValueOnce(new StaleFileDiffError());
+  await files.review(path, displayed);
+  expect(files.states.get(path)?.kind).toBe("stale");
+  expect(files.completed.get(path)?.report.previous).toBe(true);
+  await files.review(path, displayed);
+  await controller.refreshDetails(path);
+  expect(controller.detailError.value).toBe("Provider unavailable");
+  await controller.retryDetails();
+  expect(controller.selectedFile.value).toBe(path);
+  const current = controller.fileReviews.value;
+  assert.isDefined(current);
+  const updated = await current.preview(path);
+  expect(updated).toEqual(latest);
+  current.displayed(updated);
+  expect(preview).toHaveBeenCalledTimes(2);
+  expect(summarise).toHaveBeenCalledOnce();
+  summarise.mockResolvedValueOnce(saved.report);
+  await current.review(path, updated);
+  expect(summarise.mock.calls.map((call) => call[3])).toEqual([
+    { path, fingerprint: "old" },
+    { path, fingerprint: "new" },
+  ]);
+});
+
+it("lists conversations by current review identity, not the file path or original commit", async () => {
+  const { controller, prefs, getDetails } = launch();
+  prefs.autoSummarise = false;
+  const stable: CachedFileReport = {
+    path: "a.ts",
+    fingerprint: "unchanged",
+    report: {
+      level: "low",
+      scores: fixtureScores(1),
+      findings: [],
+      summary: "A",
+      chatId: "stable",
+    },
+  };
+  const changed = {
+    ...stable,
+    path: "b.ts",
+    report: { ...stable.report, chatId: "old-file" },
+  };
+  const first = {
+    ...data("a"),
+    headCommit: "a",
+    files: {
+      items: [stable, changed].map(({ path }) => ({
+        path,
+        status: "modified",
+      })),
+      truncated: false,
+    },
+    cached: {
+      files: [stable, changed],
+      pull: { ...report, chatId: "old-pr" },
+      commits: [{ id: "a", report: { ...report, chatId: "old-commit" } }],
+    },
+  };
+  getDetails.mockResolvedValueOnce(first);
+  await controller.open(pr);
+  expect(controller.currentChatIds.value).toEqual(
+    new Set(["stable", "old-file", "old-pr", "old-commit"]),
+  );
+  getDetails.mockResolvedValueOnce({
+    ...first,
+    revision: "b",
+    headCommit: "b",
+    cached: {
+      files: [
+        stable,
+        { ...changed, report: { ...changed.report, previous: true } },
+      ],
+      outdatedHead: "a",
+      pull: { ...report, previous: true, chatId: "old-pr" },
+      commitHistory: first.cached.commits,
+      commits: [{ id: "b", report: { ...report, chatId: "current-commit" } }],
+    },
+  });
+  await controller.open({ ...pr, headCommit: "b" });
+  expect(controller.currentChatIds.value).toEqual(
+    new Set(["stable", "current-commit"]),
+  );
+  controller.fileReviews.value?.completed.set(changed.path, {
+    ...changed,
+    fingerprint: "changed",
+    report: { ...changed.report, chatId: "new-file" },
+  });
+  expect(controller.currentChatIds.value).toEqual(
+    new Set(["stable", "new-file", "current-commit"]),
+  );
+  controller.close();
+  expect(controller.currentChatIds.value).toBeUndefined();
+});
+
+it("clears previous file results on a fresh review and ignores stale progress after cancellation", async () => {
+  const { controller, prefs, getDetails, summarise } = launch();
+  prefs.autoSummarise = false;
+  const cached: CachedFileReport = {
+    path: "a.ts",
+    fingerprint: "old",
+    report: {
+      summary: "Changed job handling.",
+      level: "risky",
+      scores: fixtureScores(3),
+      findings: [
+        {
+          area: "correctness",
+          kind: "failure",
+          side: "after",
+          startLine: 1,
+          endLine: 1,
+          comment: "The job remains pending.",
+        },
+      ],
+    },
+  };
+  getDetails.mockResolvedValue({
+    ...data("a"),
+    cached: { pull: report, files: [cached] },
+  });
+  await controller.open(pr);
+  const host = deferred<PullReport>();
+  summarise.mockReturnValueOnce(host.promise);
+  const reviews = controller.pullReviews.value;
+  controller.selectedFile.value = cached.path;
+  const reviewing = reviews?.review(pr.number);
+  expect(controller.selectedFile.value).toBeUndefined();
+  const progress = summarise.mock.lastCall?.[7];
+  assert.isDefined(progress);
+  const row = () => controller.fileReviews.value?.completed.get(cached.path);
+  progress({ kind: "file-start", revision: "older", path: cached.path });
+  expect(row()).toBeUndefined();
+  expect(summarise.mock.lastCall?.[6]?.fresh).toBe(true);
+  progress({ kind: "file-start", revision: "a", path: cached.path });
+  reviews?.cancel(pr.number);
+  host.resolve(report);
+  await reviewing;
+  expect(row()).toBeUndefined();
+});
+
+it.each([false, true])(
+  "marks the PR report previous after a file review until a replacement starts (automatic reviews: %s)",
+  async (enabled) => {
+    const { controller, prefs, getDetails, summarise } = launch();
+    prefs.autoSummarise = enabled;
+    getDetails.mockResolvedValue({
+      ...data("a"),
+      cached: { pull: report, files: [] },
+    });
+    await controller.open(pr);
+    expect(summarise).not.toHaveBeenCalled();
+    const replacement = deferred<PullReport>();
+    summarise
+      .mockResolvedValueOnce({
+        level: report.level,
+        scores: report.scores,
+        summary: report.summary,
+        findings: [],
+      })
+      .mockReturnValueOnce(replacement.promise);
+    await controller.fileReviews.value?.review("a.ts", {
+      path: "a.ts",
+      kind: "patch",
+      status: "modified",
+      patch: "a",
+      fingerprint: "a",
+      partial: false,
+    });
+    expect(controller.pullReviews.value?.states.get(pr.number)?.report).toEqual(
+      enabled ? undefined : { ...report, previous: true },
+    );
+    expect(summarise.mock.calls.map((call) => call[3]?.path)).toEqual(
+      enabled ? ["a.ts", undefined] : ["a.ts"],
+    );
+    replacement.resolve(report);
+  },
+);

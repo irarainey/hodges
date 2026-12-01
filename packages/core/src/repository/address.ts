@@ -1,0 +1,111 @@
+import { RepositoryError } from "./errors";
+
+export type RepositoryInput =
+  | { url: string; auth: "github" }
+  | { url: string; auth: "token"; token: string };
+
+export type RepositoryGrant = RepositoryInput;
+
+export function validatePullNumber(number: unknown) {
+  if (typeof number !== "number" || !Number.isSafeInteger(number) || number < 1)
+    throw new RepositoryError("Invalid pull request number.");
+  return number;
+}
+
+export function parseRepository(input: unknown) {
+  const invalid = () =>
+    new RepositoryError(
+      "Enter an HTTPS GitHub or Azure DevOps repository URL without credentials, a query or a fragment.",
+    );
+  if (typeof input !== "string" || input.length > 1500) throw invalid();
+  let url: URL;
+  try {
+    url = new URL(input);
+  } catch {
+    throw invalid();
+  }
+  if (
+    url.protocol !== "https:" ||
+    url.port ||
+    url.password ||
+    url.search ||
+    url.hash
+  )
+    throw invalid();
+  const parts = url.pathname
+    .replace(/^\/|\/$/g, "")
+    .split("/")
+    .map((part) => {
+      let name: string;
+      try {
+        name = decodeURIComponent(part);
+      } catch {
+        throw invalid();
+      }
+      if (
+        !/^[\p{L}\p{N}_. ()&'-]+$/u.test(name) ||
+        name === "." ||
+        name === ".." ||
+        name !== name.trim()
+      )
+        throw invalid();
+      return name;
+    });
+  if (url.hostname === "github.com" && !url.username && parts.length === 2) {
+    const [owner, repo] = parts.map((s) => s.toLowerCase());
+    const name = repo.replace(/\.git$/, "");
+    if (
+      !/^[a-z0-9-]+$/.test(owner) ||
+      !/^[a-z0-9_.-]+$/.test(name) ||
+      name === "." ||
+      name === ".."
+    )
+      throw invalid();
+    return {
+      provider: "github" as const,
+      label: `${owner}/${name}`,
+      url: `https://github.com/${owner}/${name}`,
+      endpoint: `https://api.github.com/repos/${owner}/${name}`,
+    };
+  }
+  if (
+    url.hostname === "dev.azure.com" &&
+    parts.length === 4 &&
+    parts[2] === "_git"
+  ) {
+    const [org, project, , repo] = parts.map(encodeURIComponent);
+    // Azure's HTTPS clone URL repeats the organisation before the host.
+    if (url.username && url.username.toLowerCase() !== org.toLowerCase())
+      throw invalid();
+    const base = `https://dev.azure.com/${org}/${project}`;
+    return {
+      provider: "azure" as const,
+      label: `${parts[0]}/${parts[1]}/${parts[3]}`,
+      url: `${base}/_git/${repo}`,
+      endpoint: `${base}/_apis/git/repositories/${repo}`,
+    };
+  }
+  throw invalid();
+}
+
+export function validateGrant(input: unknown): RepositoryGrant {
+  if (
+    !input ||
+    typeof input !== "object" ||
+    !("url" in input) ||
+    !("auth" in input)
+  )
+    throw new RepositoryError("Invalid repository settings.");
+  const repo = parseRepository(input.url);
+  if (input.auth === "github" && repo.provider === "github")
+    return { url: repo.url, auth: "github" };
+  if (
+    input.auth === "token" &&
+    "token" in input &&
+    typeof input.token === "string" &&
+    /^[\x21-\x7e]{1,8192}$/.test(input.token)
+  ) {
+    return { url: repo.url, auth: "token", token: input.token };
+  }
+  throw new RepositoryError("Enter a read-only token for this repository.");
+}

@@ -1,0 +1,128 @@
+import {
+  PendingRepositoryConnections,
+  PreparedPulls,
+  RepositoryLifetimes,
+} from "@workspace/core/pull-details";
+import { readPullPage } from "@workspace/core/pull-queue";
+import {
+  parseRepository,
+  RepositoryAccessError,
+  RepositoryError,
+  validateGrant,
+} from "@workspace/core/repositories";
+import { ReviewCache } from "@workspace/core/review-cache";
+import { ReviewChats } from "@workspace/core/review-chat";
+import { SessionReviewSlots } from "@workspace/core/review-scheduler";
+import { type CacheScope, SqliteStore } from "@workspace/core/sqlite-store";
+import { workspacePreferences } from "@workspace/core/workspace-preferences";
+import type { Vault } from "../account/vault";
+
+export type RepositoryVault = Pick<
+  Vault,
+  "read" | "profile" | "saveRepository" | "removeRepository"
+>;
+
+export function createRepositorySession(
+  vault: RepositoryVault,
+  store?: CacheScope,
+  preferenceScope?: CacheScope,
+) {
+  let sourceLifetime = new AbortController();
+
+  const reviews = new ReviewCache(store);
+  const slots = new SessionReviewSlots();
+  const prepared = new PreparedPulls(store);
+  const sources = new RepositoryLifetimes();
+  const connecting = new PendingRepositoryConnections();
+  let chats: ReviewChats | undefined;
+  let transientChats: SqliteStore | undefined;
+  function reviewChats() {
+    if (!chats) {
+      let scope = store;
+      if (!scope) {
+        transientChats = new SqliteStore(":memory:");
+        scope = transientChats.scope("desktop");
+      }
+      chats = new ReviewChats(scope);
+    }
+    return chats;
+  }
+  function forgetRepository(url: string) {
+    sources.revoke(url);
+    reviews.forget(url);
+    transientChats?.scope("desktop").forget(url);
+    prepared.clear();
+  }
+
+  const preferences = preferenceScope && workspacePreferences(preferenceScope);
+  const reviewGuidance = () => preferences?.read()?.reviewGuidance;
+
+  async function savedRepository(input: unknown) {
+    if (!input || typeof input !== "object" || !("url" in input))
+      throw new RepositoryError("Invalid repository request.");
+    const { url } = parseRepository(input.url);
+    const signal = sources.signal(url, sourceLifetime.signal);
+    const profile = await vault.profile();
+    const grant = profile?.repositories.find((item) => item.url === url);
+    signal.throwIfAborted();
+    if (!profile || !grant) {
+      sources.revoke(url);
+      throw new RepositoryAccessError("Reconnect this repository in Setup.");
+    }
+    return { grant, credentials: profile.credentials, signal };
+  }
+
+  async function connect(input: unknown) {
+    const grant = validateGrant(input);
+    await connecting.connect(
+      grant.url,
+      sourceLifetime.signal,
+      async (signal) => {
+        const credentials = await vault.read();
+        if (!credentials) throw new RepositoryError("Sign in first.");
+        await readPullPage(grant, credentials, 1, { signal, compare: false });
+      },
+      async () => {
+        await vault.saveRepository(grant);
+        forgetRepository(grant.url);
+      },
+    );
+    return grant.url;
+  }
+
+  async function remove(input: unknown) {
+    const { url } = parseRepository(input);
+    connecting.cancel(url);
+    await vault.removeRepository(url);
+    forgetRepository(url);
+  }
+
+  function reset() {
+    sourceLifetime.abort();
+    sources.clear();
+    reviews.clear();
+    prepared.clear();
+    transientChats?.close();
+    transientChats = undefined;
+    chats = undefined;
+    sourceLifetime = new AbortController();
+  }
+
+  return {
+    savedRepository,
+    connect,
+    remove,
+    reset,
+    get signal() {
+      return sourceLifetime.signal;
+    },
+    slots,
+    preferences,
+    reviewGuidance,
+    prepared,
+    reviews,
+    reviewChats,
+  };
+}
+
+export type RepositorySession = ReturnType<typeof createRepositorySession>;

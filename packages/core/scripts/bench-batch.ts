@@ -3,9 +3,9 @@ import { once } from "node:events";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { type CachedFileReport, reviewBudget } from "../src/contracts";
-import { ReviewFormatError } from "../src/pull-report";
-import { measureReview } from "../src/review-metrics";
+import { type CachedFileReport, reviewBudget } from "../src/contracts/api";
+import { measureReview } from "../src/observability/review-metrics";
+import { ReviewFormatError } from "../src/review/reports/parse";
 import { fixtures, score } from "./batch-fixtures";
 import { BatchExperiment, batchLimit } from "./batch-review";
 

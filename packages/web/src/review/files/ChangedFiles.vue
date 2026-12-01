@@ -1,0 +1,289 @@
+<script setup lang="ts">
+import { ArrowDown, ArrowUp, ChevronRight, MessagesSquare } from "@lucide/vue";
+import type { ReviewProgress as HostProgress, LineChatSelection } from "@workspace/core/contracts";
+import type { FileChange } from "@workspace/core/file-change";
+import type { FileSummary } from "@workspace/core/pull-details";
+import { StaleFileDiffError } from "@workspace/core/repositories";
+import { excludedFileCategory } from "@workspace/core/risk";
+import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useUiZoom } from "../../app/ui-zoom";
+import CopyButton from "../../content/CopyButton.vue";
+import FileComparison from "../../diff/FileComparison.vue";
+import ReportCard from "../reports/ReportCard.vue";
+import ReviewProgress from "../reports/ReviewProgress.vue";
+import RiskBreakdown from "../reports/RiskBreakdown.vue";
+import RiskPill from "../reports/RiskPill.vue";
+import FileTypeIcon from "./FileTypeIcon";
+import { adjacentFileReviews, type RankedGroup } from "./file-list";
+import type { createFileReviews } from "./file-reviews";
+
+const props = defineProps<{
+  pullUrl: string;
+  files: FileSummary[];
+  rankedGroups: RankedGroup[];
+  reviews: ReturnType<typeof createFileReviews>;
+  hostFiles?: Map<string, HostProgress>;
+  preparing?: boolean;
+  revision?: string;
+}>();
+const emit = defineEmits<{ cancelPr: []; refresh: [path: string]; chat: [id: string]; explain: [selection: LineChatSelection] }>();
+const zoom = useUiZoom();
+const selected = defineModel<string>("selected");
+const collapsedGroups = defineModel<string[]>("collapsedGroups", { required: true });
+function toggleGroup(group: RankedGroup) {
+  if (collapsedGroups.value.includes(group.label)) {
+    collapsedGroups.value = collapsedGroups.value.filter(label => label !== group.label);
+  } else {
+    if (group.ranked.some(({ file }) => file.path === selected.value)) selected.value = undefined;
+    collapsedGroups.value = [...collapsedGroups.value, group.label];
+  }
+}
+const reviewExpanded = ref(true);
+const retry = ref(0);
+const change = ref<FileChange>();
+const error = ref<Error>();
+const batchSize = 50;
+const visibleCount = ref(batchSize);
+watch(() => props.files, (files, _, onCleanup) => {
+  visibleCount.value = batchSize;
+  if (files.length <= batchSize) return;
+  let frame = requestAnimationFrame(renderMore);
+  function renderMore() {
+    visibleCount.value += batchSize;
+    if (visibleCount.value < files.length) frame = requestAnimationFrame(renderMore);
+  }
+  onCleanup(() => cancelAnimationFrame(frame));
+}, { immediate: true });
+watch(() => props.rankedGroups, async () => {
+  const focused = document.activeElement;
+  if (!(focused instanceof HTMLElement) || !focused.closest(".file-list")) return;
+  await nextTick();
+  // Moving a keyed row can blur its focused control even though it is still mounted.
+  if (focused.isConnected && document.activeElement === document.body)
+    focused.focus({ preventScroll: true });
+});
+// A later PR progress event can replace the cached report while a diff is open.
+const displayedReport = computed(() => {
+  const preview = change.value;
+  if (preview?.kind !== "patch" || preview.path !== selected.value) return;
+  const cached = props.reviews.completed.get(preview.path);
+  if (cached?.path === preview.path && cached.fingerprint === preview.fingerprint)
+    return cached.report;
+});
+const visibleGroups = computed(() => {
+  let remaining = visibleCount.value;
+  return props.rankedGroups.map(group => {
+    const collapsed = collapsedGroups.value.includes(group.label);
+    const rows = (collapsed ? [] : group.ranked.slice(0, remaining)).map(({ file, report: cached }) => {
+      const excluded = excludedFileCategory(file.path);
+      if (excluded) return { file, excluded };
+      const report = cached;
+      const progress = props.hostFiles?.get(file.path);
+      const kind = progress?.revision === props.revision ? progress?.kind : undefined;
+      const hostState = kind === "file-start" ? "running" : kind === "file-unavailable" ? "unavailable" : undefined;
+      return { file, excluded, report, discussionId: props.reviews.discussionId(file.path), hostState, state: props.reviews.states.get(file.path) ?? (hostState && {kind: hostState, chunk: progress?.kind === "file-start" ? progress.chunk : undefined, reason: progress?.kind === "file-unavailable" ? progress.reason : undefined}) };
+    });
+    remaining -= rows.length;
+    return { ...group, collapsed, rows };
+  });
+});
+
+const expanded = useTemplateRef<HTMLElement[]>("expanded");
+const neighbours = computed(() => selected.value === undefined ? undefined :
+  adjacentFileReviews(props.rankedGroups.flatMap(group => collapsedGroups.value.includes(group.label) ? [] : group.ranked), selected.value));
+const alignment = ref<{ path: string; direction?: "previous" | "next" }>();
+function showReview(path: string, direction?: "previous" | "next") {
+  selected.value = path;
+  reviewExpanded.value = true;
+  alignment.value = { path, direction };
+}
+function navigateReview(direction: "previous" | "next") {
+  const target = neighbours.value?.[direction];
+  if (!target) return;
+  visibleCount.value = Math.max(visibleCount.value, target.index + 1);
+  showReview(target.path, direction);
+}
+function openFileChat(path: string, id: string) {
+  showReview(path);
+  emit("chat", id);
+}
+watch([selected, alignment], ([path, target], _, onCleanup) => {
+  if (!target) return;
+  if (path !== target.path) {
+    alignment.value = undefined;
+    return;
+  }
+  // Measure after the expanded row and any newly docked chat have laid out.
+  const frame = requestAnimationFrame(() => {
+    const row = expanded.value?.[0]?.parentElement;
+    const pane = row?.closest<HTMLElement>(".detail-pane");
+    const panel = row?.closest<HTMLElement>('[role="tabpanel"]');
+    if (!row || !pane || !panel) return;
+    // A short or still-loading last diff otherwise clamps scrollTop before its header.
+    const offset = row.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+    panel.style.minHeight = `${offset / zoom.factor + pane.clientHeight}px`;
+    onCleanup(() => panel.style.removeProperty("min-height"));
+    if (target.direction) {
+      const focus = row.querySelector<HTMLButtonElement>(`[data-file-nav="${target.direction}"]:enabled`)
+        ?? row.querySelector<HTMLButtonElement>(".file-disclosure");
+      focus?.focus({ preventScroll: true });
+    }
+    pane.scrollTop += (row.getBoundingClientRect().top - pane.getBoundingClientRect().top) / zoom.factor;
+  });
+  onCleanup(() => cancelAnimationFrame(frame));
+}, { flush: "post" });
+watch(visibleGroups, async () => {
+  const row = expanded.value?.[0]?.parentElement;
+  const pane = row?.closest<HTMLElement>(".detail-pane");
+  if (!row || !pane) return;
+  const bounds = row.getBoundingClientRect();
+  const viewport = pane.getBoundingClientRect();
+  if (bounds.bottom <= viewport.top || bounds.top >= viewport.bottom) return;
+  // Rows can wrap, and a completed review can add text above the diff.
+  const hit = document.elementFromPoint(
+    (bounds.left + bounds.right) / 2, Math.max(bounds.top, viewport.top) + 1,
+  );
+  const anchor = hit instanceof HTMLElement && row.contains(hit) ? hit : row;
+  const top = anchor.getBoundingClientRect().top;
+  const rowTop = bounds.top;
+  await nextTick();
+  if (expanded.value?.[0]?.parentElement !== row) return;
+  pane.scrollTop += (anchor.isConnected
+    ? anchor.getBoundingClientRect().top - top
+    : row.getBoundingClientRect().top - rowTop) / zoom.factor;
+});
+
+watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCleanup) => {
+  reviewExpanded.value = true;
+  change.value = undefined;
+  error.value = undefined;
+  if (path === undefined) return;
+  const controller = new AbortController();
+  onCleanup(() => controller.abort());
+  try {
+    const result = await reviews.preview(path);
+    if (!controller.signal.aborted) {
+      change.value = result;
+      reviews.displayed(result);
+    }
+  } catch (cause) {
+    if (!controller.signal.aborted)
+      error.value =
+        cause instanceof Error
+          ? cause
+          : new Error("Could not load the file diff.");
+  }
+}, { immediate: true });
+</script>
+
+<template>
+  <section v-for="group in visibleGroups" :key="group.label" class="not-first:mt-4">
+    <h3>
+      <button type="button" class="flex w-full items-center gap-2 text-left" :aria-expanded="!group.collapsed" @click="toggleGroup(group)">
+        <ChevronRight class="size-4" :class="{ 'rotate-90': !group.collapsed }" aria-hidden="true" />
+        {{ group.label }}
+        <Badge variant="secondary">{{ group.ranked.length }}<span class="sr-only"> {{ group.ranked.length === 1 ? "file" : "files" }}</span></Badge>
+      </button>
+    </h3>
+    <TransitionGroup v-if="!group.collapsed" tag="ul" name="file-rank" class="change-list file-list" :aria-label="group.label">
+      <li v-for="{ file, excluded, state, report, hostState, discussionId } in group.rows" :key="file.path" :class="{ 'file-open': selected === file.path }">
+        <div class="file-header change-toggle" :class="{ 'is-open': selected === file.path }">
+          <button
+            type="button"
+            class="file-disclosure"
+            :aria-expanded="selected === file.path"
+            @click="selected = selected === file.path ? undefined : file.path"
+          >
+            <ChevronRight class="disclosure-chevron" aria-hidden="true" />
+            <FileTypeIcon :path="file.path" />
+            <span class="file-path">
+              <code>{{ file.path }}</code>
+              <small v-if="file.previousPath">Previously {{ file.previousPath }}</small>
+            </span>
+          </button>
+          <CopyButton class="copy-file-path" :text="file.path" :label="`Copy file path: ${file.path}`" />
+          <span class="ml-auto"></span>
+          <ReviewProgress v-if="state?.kind === 'running' || state?.kind === 'queued'" compact :queued="state.kind === 'queued'" />
+          <small v-if="state?.kind === 'running' && state.chunk" class="muted" role="status">{{ state.chunk.completed === state.chunk.total ? "Combining file review" : `Reviewing block ${state.chunk.completed + 1} of ${state.chunk.total}` }}…</small>
+          <Button v-if="discussionId" type="button" class="relative" variant="ghost" size="icon-xs"
+            aria-controls="review-chat-panel" :aria-label="`Open review and conversation for ${file.path}`" title="Open review and conversation"
+            @click="openFileChat(file.path, discussionId)"><MessagesSquare aria-hidden="true" /></Button>
+          <Badge v-if="excluded" variant="secondary">Not reviewed: {{ excluded.toUpperCase() }} files are excluded</Badge>
+          <Badge v-else-if="state?.kind === 'error'" variant="secondary" class="whitespace-normal">Review failed: {{ state.message }}</Badge>
+          <small v-else-if="state?.kind === 'stale'" class="muted">Diff changed</small>
+          <Badge v-else-if="state?.kind === 'unavailable'" variant="secondary" class="whitespace-normal">Not reviewed: {{ state.reason ?? "No text diff available." }}</Badge>
+          <RiskPill v-if="report" :level="report.level" :qualifier="report.previous ? 'Previous review' : undefined" />
+          <Badge variant="secondary" :data-change="file.status">{{ file.status }}</Badge>
+        </div>
+        <section
+          v-if="selected === file.path"
+          ref="expanded"
+          :aria-label="`Changes to ${file.path}`"
+        >
+          <ReportCard v-if="!excluded && (report || change?.kind === 'patch')" v-model:expanded="reviewExpanded" file
+            :report="report" :can-review="change?.kind === 'patch' && !preparing && state?.kind !== 'stale'"
+            :error="state?.kind === 'error' ? state.message : undefined"
+            :busy="state?.kind === 'queued' || state?.kind === 'running'"
+            :waiting="state?.kind === 'queued'"
+            :cancel-label="hostState ? 'Cancel PR review' : 'Cancel file review'"
+            @chat="id => openFileChat(file.path, id)"
+            @summarise="reviews.review(file.path, change)" @cancel="hostState ? $emit('cancelPr') : reviews.cancel(file.path)">
+            <template #navigation>
+              <nav v-if="neighbours?.previous || neighbours?.next" aria-label="File review navigation"
+                class="inline-flex items-center gap-0.5 border-l pl-1">
+                <Button type="button" size="icon-xs" variant="ghost" data-file-nav="previous" aria-label="Previous file review"
+                  :title="neighbours.previous ? `Previous file review: ${neighbours.previous.path}` : 'No previous file review'"
+                  :disabled="!neighbours.previous" @click="navigateReview('previous')"><ArrowUp aria-hidden="true" /></Button>
+                <Button type="button" size="icon-xs" variant="ghost" data-file-nav="next" aria-label="Next file review"
+                  :title="neighbours.next ? `Next file review: ${neighbours.next.path}` : 'No next file review'"
+                  :disabled="!neighbours.next" @click="navigateReview('next')"><ArrowDown aria-hidden="true" /></Button>
+              </nav>
+            </template>
+          </ReportCard>
+          <details v-if="report?.findings.length && (change || error) && !displayedReport" class="px-3 pb-3">
+            <summary>Notes from the previous diff</summary>
+            <ul><li v-for="finding in report.findings" :key="`${finding.side}:${finding.startLine}:${finding.comment}`">{{ finding.comment }}</li></ul>
+          </details>
+          <template v-if="state?.kind === 'stale' || error instanceof StaleFileDiffError">
+            <p role="alert" class="notice">{{ state?.kind === 'stale' ? state.message : error?.message }}</p>
+            <Button size="sm" variant="outline" @click="emit('refresh', file.path)">Refresh PR details</Button>
+          </template>
+          <template v-else-if="error">
+            <p role="alert" class="notice">{{ error.message }}</p>
+            <Button size="sm" variant="outline" @click="retry++"
+              >Retry loading diff</Button
+            >
+          </template>
+          <ReviewProgress v-else-if="!change" label="Loading diff…" class="notice mx-3" />
+          <template v-else>
+            <p v-if="change.kind === 'patch' && change.partial" class="notice mx-3">
+              Only part of the diff is displayed here. <a :href="pullUrl" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">Open the PR</a> for the provider’s view.
+            </p>
+            <Tabs default-value="diff" :unmount-on-hide="false">
+              <TabsList :aria-label="`Views for ${file.path}`" class="mx-3 mt-2">
+                <TabsTrigger value="diff">Diff</TabsTrigger>
+                <TabsTrigger v-if="!excluded" value="scores">Risk by area</TabsTrigger>
+              </TabsList>
+              <TabsContent value="diff">
+                <FileComparison v-if="change.kind === 'patch'" :key="`${pullUrl}:${change.fingerprint}`" :change="change" :pull-url="pullUrl"
+                  :report="displayedReport" :revision="change.revision" @explain="emit('explain', $event)" />
+                <div v-else class="px-3 py-2"><p class="notice">{{ change.reason }} <a :href="pullUrl" target="_blank" rel="noopener noreferrer">Open the PR</a></p></div>
+              </TabsContent>
+              <TabsContent v-if="!excluded" value="scores" class="px-3 pb-3">
+                <RiskBreakdown v-if="report" :scores="report.scores" />
+                <p v-else-if="change.kind === 'unavailable'" class="muted">This file cannot be scored without a text diff. {{ change.reason }}</p>
+                <p v-else-if="state?.kind === 'queued' || state?.kind === 'running'" class="muted" role="status">Waiting for file review scores…</p>
+                <p v-else-if="preparing" class="muted">PR review in progress…</p>
+                <p v-else-if="state?.kind === 'error'" class="muted">The file review failed. Choose <strong>Retry review</strong> to try again.</p>
+                <p v-else class="muted">Choose <strong>Review file</strong> to see the scores for this change.</p>
+              </TabsContent>
+            </Tabs>
+          </template>
+        </section>
+      </li>
+    </TransitionGroup>
+  </section>
+</template>

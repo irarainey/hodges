@@ -1,0 +1,203 @@
+.change-list {
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  overflow: clip;
+}
+.change-list > li + li {
+  border-top: 1px solid var(--border);
+}
+.file-list > .file-open {
+  position: relative;
+  z-index: 1;
+  background: var(--background);
+  /* Cancel any move already in progress before measuring the open row. */
+  transition-property: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .file-rank-move:not(:has(> section)) {
+    transition: transform 220ms ease-out;
+  }
+}
+.change-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.55rem 0.7rem;
+  text-align: left;
+}
+.change-toggle [data-change] {
+  min-inline-size: 4.75rem;
+}
+.change-toggle:hover,
+.file-header.is-open,
+.change-toggle[aria-expanded="true"] {
+  background: var(--panel);
+}
+.change-toggle:focus-visible {
+  outline-offset: -2px;
+}
+.file-header {
+  position: relative;
+}
+.file-disclosure {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  min-width: 0;
+  text-align: start;
+}
+.file-disclosure::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.copy-file-path {
+  position: relative;
+  opacity: 0.55;
+}
+.copy-file-path:is(:hover, :focus-visible) {
+  opacity: 1;
+}
+.change-toggle svg {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  color: var(--muted-foreground);
+}
+:is(.change-toggle, .file-disclosure)[aria-expanded="true"]
+  .disclosure-chevron {
+  transform: rotate(90deg);
+}
+.file-path {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.file-report {
+  border: 0;
+  border-radius: 0;
+  border-block: 1px solid var(--border);
+  background: var(--background);
+}
+.segmented {
+  display: inline-flex;
+  padding: 0.15rem;
+  gap: 0.1rem;
+  background: var(--secondary);
+  border-radius: 0.35rem;
+}
+.segmented button {
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.25rem;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+.segmented [aria-pressed="true"] {
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: 0 1px 3px #0002;
+}
+.split-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.block-range {
+  padding: 0.25rem 0.65rem;
+  background: var(--accent);
+  color: var(--primary);
+  font-size: 0.72rem;
+}
+.block-preview {
+  grid-area: 2 / 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  pointer-events: none;
+  font: 13px / 20px monospace;
+}
+.block-preview pre {
+  align-self: start;
+  overflow: hidden;
+  padding-inline: 0.65rem;
+}
+.comparison-labels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  background: var(--panel);
+  color: var(--muted-foreground);
+  font-size: 0.72rem;
+}
+.comparison-labels span {
+  padding: 0.3rem 0.6rem;
+}
+.monaco-comparison {
+  grid-area: 2 / 1;
+  overflow: hidden;
+  overflow-wrap: normal;
+}
+.note-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  padding: 0.3rem 0.75rem;
+  font-size: 0.78rem;
+}
+.note-nav button {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.annotated-line {
+  background: color-mix(in srgb, var(--note-accent) 18%, transparent);
+}
+.annotated-gutter {
+  border-inline-start: 3px solid var(--note-accent);
+}
+.comment-range {
+  background-color: color-mix(in srgb, var(--primary) 30%, transparent);
+}
+.monaco-comparison .glyph-margin {
+  touch-action: none;
+}
+.file-comparison {
+  --note-accent: light-dark(#a15a08, #f3ba5c);
+}
+.diff-note {
+  box-sizing: border-box;
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--note-accent);
+  border-inline-start-width: 4px;
+  border-radius: 0.3rem;
+  background: light-dark(#fff0cc, #46351e);
+  color: var(--foreground);
+  font:
+    0.8rem / 1.4 "Segoe UI",
+    system-ui,
+    sans-serif;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.diff-note:focus {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.file-diff {
+  overflow: auto;
+  padding: 0.75rem;
+  background: var(--panel);
+  tab-size: 4;
+  font-size: 0.78rem;
+}
+.file-diff .added {
+  color: var(--success);
+}
+.file-diff .removed {
+  color: var(--danger);
+}
+.file-diff .hunk {
+  color: var(--primary);
+}

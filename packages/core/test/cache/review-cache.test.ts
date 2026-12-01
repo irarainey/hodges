@@ -1,0 +1,444 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { expect, it, onTestFinished } from "vitest";
+import { ReviewCache } from "../../src/cache/review-cache";
+import { SqliteStore } from "../../src/cache/sqlite-store";
+import type { PullDetails } from "../../src/pulls/details";
+import { fixtureScores } from "../fixtures/risk-scores";
+
+const url = "https://github.com/example/repo";
+const report = {
+  level: "low",
+  scores: fixtureScores(1),
+  summary: "First review.\n\nThe guide uses the new name.",
+} as const;
+const file = {
+  path: "guide.md",
+  fingerprint: "guide-patch",
+  report: {
+    level: report.level,
+    summary: report.summary,
+    scores: report.scores,
+    findings: [],
+  },
+};
+const details: PullDetails = {
+  revision: "old",
+  title: "Guide",
+  description: "",
+  commits: { items: [], truncated: false },
+  files: { items: [{ path: file.path, status: "modified" }], truncated: false },
+};
+
+it("promotes previous revisions' reports only after matching the current patch, path and profile", () => {
+  const cache = new ReviewCache();
+  cache.fileWriter(url, 1, details.revision)(file);
+  const next = { ...details, revision: "next" };
+  expect(cache.restore(url, 1, next).cached).toBeUndefined();
+  const snapshot = cache.beginPull(url, 1, next);
+  expect(snapshot.files.size).toBe(0);
+  expect(snapshot.reuseFile(file.path, "different patch")).toBeUndefined();
+  expect(snapshot.reuseFile("renamed.md", file.fingerprint)).toBeUndefined();
+  for (const scoped of [
+    cache.beginPull(`${url}-other`, 1, next),
+    cache.beginPull(url, 2, next),
+    cache.beginPull(url, 1, next, "another-model"),
+    cache.beginPull(url, 1, next, undefined, "short"),
+    cache.beginPull(
+      url,
+      1,
+      next,
+      undefined,
+      undefined,
+      false,
+      "Focus on compatibility.",
+    ),
+    new ReviewCache().beginPull(url, 1, next),
+  ]) {
+    expect(scoped.reuseFile(file.path, file.fingerprint)).toBeUndefined();
+  }
+  expect(cache.restore(url, 1, next).cached).toBeUndefined();
+  expect(snapshot.reuseFile(file.path, file.fingerprint)).toBe(file);
+  expect(cache.restore(url, 1, next).cached?.files).toEqual([file]);
+  expect(cache.restore(url, 1, details).cached).toBeUndefined();
+});
+
+it("drops the former aggregate immediately if the provider disproves a current fingerprint", () => {
+  const cache = new ReviewCache();
+  const run = cache.beginPull(url, 1, details);
+  run.saveFile(file);
+  run.savePull(report);
+  const slow = cache.fileWriter(url, 1, details.revision);
+  const retry = cache.beginPull(url, 1, details);
+  expect(retry.reuseFile(file.path, "new patch")).toBeUndefined();
+  slow(file);
+  expect(cache.restore(url, 1, details).cached).toBeUndefined();
+});
+
+it("does not promote a dismissed finding when the file is unchanged but its caller may have changed", () => {
+  const cache = new ReviewCache();
+  cache.fileWriter(
+    url,
+    1,
+    details.revision,
+  )({
+    ...file,
+    report: { ...file.report, findingCheck: "related" },
+  });
+  expect(
+    cache
+      .beginPull(url, 1, { ...details, revision: "new-caller" })
+      .reuseFile(file.path, file.fingerprint),
+  ).toBeUndefined();
+});
+
+it("keeps reviews made with other guidance as history, not current PR or commit evidence", () => {
+  const cache = new ReviewCache();
+  const pr = { ...details, headCommit: "abc", queueStamp: "stamp" };
+  const previous = cache.beginPull(
+    url,
+    1,
+    pr,
+    undefined,
+    "short",
+    false,
+    "Focus on upgrades.",
+  );
+  previous.saveFile(file);
+  previous.savePull(report);
+  cache.saveCommit(
+    url,
+    1,
+    pr.headCommit,
+    report,
+    pr.revision,
+    pr.queueStamp,
+    undefined,
+    "short",
+    "Focus on upgrades.",
+  );
+  const restored = (guidance: string) =>
+    cache.restoreDisplayed(url, 1, pr, undefined, "short", guidance).cached;
+  expect(restored("Focus on readers.")).toMatchObject({
+    pull: { previous: true },
+    files: [{ report: { previous: true } }],
+    commitHistory: [{ id: pr.headCommit }],
+  });
+  expect(restored("Focus on readers.")?.commits).toBeUndefined();
+  expect(
+    cache.reviewedTip(
+      url,
+      1,
+      pr.queueStamp,
+      undefined,
+      "short",
+      "Focus on readers.",
+    ),
+  ).toBeUndefined();
+  expect(restored("Focus on upgrades.")).toMatchObject({
+    pull: report,
+    files: [file],
+    commits: [{ id: pr.headCommit }],
+  });
+});
+
+it("rejects stale synthesis across metadata changes, even if metadata reverts", () => {
+  const cache = new ReviewCache();
+  const old = cache.beginPull(url, 1, details);
+  const changed = { ...details, title: "Different intent" };
+  cache.restore(url, 1, changed, "other profile");
+  cache.restore(url, 1, details);
+  expect(() => old.savePull(report)).toThrow();
+  expect(cache.restore(url, 1, details).cached).toBeUndefined();
+});
+
+it("does not let an overlapping PR or older file writer overwrite an explicit file refresh", () => {
+  const cache = new ReviewCache();
+  const old = cache.beginPull(url, 1, details);
+  old.saveFile(file);
+  const slow = cache.fileWriter(url, 1, details.revision);
+  const otherPath = cache.fileWriter(url, 1, details.revision);
+  const fresh = { ...file, report: { ...file.report, summary: "New review" } };
+  cache.fileWriter(url, 1, details.revision)(fresh);
+  slow(file);
+  otherPath({ ...file, path: "other.md", fingerprint: "other" });
+  expect(() => old.saveFile(file)).toThrow();
+  expect(() => old.savePull(report)).toThrow();
+  expect(cache.restore(url, 1, details).cached?.files).toEqual([
+    fresh,
+    expect.objectContaining({ path: "other.md" }),
+  ]);
+  expect(cache.restore(url, 1, details).cached?.pull).toBeUndefined();
+});
+
+it("detaches writers even after a revision reverts or a repo grant is replaced", () => {
+  const cache = new ReviewCache();
+  const other = `${url}-other`;
+  cache.beginPull(other, 1, details).saveFile(file);
+  const writer = cache.fileWriter(url, 1, details.revision);
+  const old = cache.beginPull(url, 1, details);
+  cache.restore(url, 1, { ...details, revision: "next" });
+  const current = cache.beginPull(url, 1, details);
+  writer(file);
+  expect(() => old.saveFile(file)).toThrow();
+  expect(current.reuseFile(file.path, file.fingerprint)).toBeUndefined();
+  current.saveFile(file);
+  const revoked = cache.fileWriter(url, 1, details.revision);
+  cache.forget(url);
+  revoked(file);
+  expect(() => current.savePull(report)).toThrow();
+  expect(
+    cache.beginPull(url, 1, details).reuseFile(file.path, file.fingerprint),
+  ).toBeUndefined();
+  expect(cache.restore(other, 1, details).cached?.files).toEqual([file]);
+});
+
+it("bounds restored files and historical fingerprints independently of input size", () => {
+  const cache = new ReviewCache();
+  const snapshot = cache.beginPull(url, 1, details);
+  for (let index = 0; index < 300; index++) {
+    const key = String(index);
+    snapshot.saveFile({ path: key, fingerprint: key, report: file.report });
+  }
+  expect(cache.restore(url, 1, details).cached?.files.length).toBeLessThan(300);
+  const next = cache.beginPull(url, 1, { ...details, revision: "next" });
+  expect(next.reuseFile("0", "0")).toBeUndefined();
+  expect(next.reuseFile("299", "299")?.report).toBe(file.report);
+});
+
+it("reopens completed assessments beyond the memory window without trusting changed PRs or crossing scopes", () => {
+  const dir = mkdtempSync(join(tmpdir(), "hodges-review-cache-"));
+  const path = join(dir, "cache.sqlite");
+  let db = new SqliteStore(path);
+  onTestFinished(() => {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const restart = () => {
+    db.close();
+    db = new SqliteStore(path);
+    return new ReviewCache(db.scope("one"));
+  };
+  const sha = "1".repeat(40);
+  const listed = {
+    ...details,
+    headCommit: sha,
+    queueStamp: "stamp",
+    commits: { items: [{ id: sha, message: "Change" }], truncated: false },
+    files: {
+      items: Array.from({ length: 160 }, (_, i) => ({
+        path: `${i}.ts`,
+        status: "modified",
+      })),
+      truncated: false,
+    },
+  };
+  let cache = new ReviewCache(db.scope("one"));
+  const writer = cache.beginPull(url, 1, listed);
+  for (const { path } of listed.files.items)
+    writer.saveFile({ ...file, path, fingerprint: `hash:${path}` });
+  writer.savePull(report);
+  cache.saveCommit(url, 1, sha, report, listed.revision, listed.queueStamp);
+  cache = restart();
+  const restored = cache.restore(url, 1, listed).cached;
+  expect(restored?.files).toHaveLength(160);
+  expect(restored?.pull).toEqual(report);
+  expect(restored?.commits).toEqual([{ id: sha, report }]);
+  expect(cache.rating(url, 1, "stamp")).toEqual(report);
+  expect(
+    cache.restore(url, 1, listed, "different-model").cached,
+  ).toBeUndefined();
+  expect(
+    new ReviewCache(db.scope("two")).restore(url, 1, listed).cached,
+  ).toBeUndefined();
+  expect(cache.rating(url, 1, "new-stamp")).toBeUndefined();
+  expect(cache.displayRating(url, 1, "new-stamp")).toEqual({
+    ...report,
+    previous: true,
+  });
+  cache = restart();
+  const changed = {
+    ...listed,
+    revision: "new",
+    headCommit: "2".repeat(40),
+    queueStamp: "new-stamp",
+    commits: { items: [], truncated: false },
+  };
+  expect(cache.restore(url, 1, changed).cached).toBeUndefined();
+  const visible = cache.restoreDisplayed(url, 1, changed, "other-model").cached;
+  expect(visible?.pull).toEqual({ ...report, previous: true });
+  expect(visible?.outdatedHead).toBe(sha);
+  expect(visible?.files).toHaveLength(160);
+  expect(visible?.commits).toBeUndefined();
+  expect(cache.restoreDisplayed(url, 10, changed).cached).toBeUndefined();
+  const next = cache.beginPull(url, 1, changed);
+  expect(next.reuseFile("0.ts", "other-hash")).toBeUndefined();
+  expect(next.reuseFile("0.ts", "hash:0.ts")?.report).toEqual(file.report);
+  next.savePull(report);
+  const retry = cache.beginPull(url, 1, changed);
+  expect(retry.reuseFile("0.ts", "replaced")).toBeUndefined();
+  cache = restart();
+  expect(cache.restore(url, 1, changed).cached).toBeUndefined();
+  expect(cache.restoreDisplayed(url, 1, changed).cached?.pull).toEqual({
+    ...report,
+    previous: true,
+  });
+
+  cache.forget(url);
+  cache = restart();
+  expect(cache.restore(url, 1, listed).cached).toBeUndefined();
+  expect(cache.restoreDisplayed(url, 1, listed).cached).toBeUndefined();
+  expect(
+    cache.beginPull(url, 1, listed).reuseFile("0.ts", "hash:0.ts"),
+  ).toBeUndefined();
+});
+
+it("recovers provable heads from pre-upgrade reviews without mistaking Azure's merge metadata for its reviewed iteration", () => {
+  const dir = mkdtempSync(join(tmpdir(), "hodges-head-upgrade-"));
+  const path = join(dir, "cache.sqlite");
+  let db = new SqliteStore(path);
+  onTestFinished(() => {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const old = "a".repeat(40),
+    current = "b".repeat(40);
+  const azure = "https://dev.azure.com/acme/project/_git/demo";
+  const store = db.scope("one");
+  store.set(azure, "review-head", "1", {
+    revision: { id: JSON.stringify([old, current]) },
+    pullGeneration: "generation",
+    fileGeneration: "files",
+  });
+  for (const [repo, number, generation] of [
+    [azure, 1, "generation"],
+    [azure, 2, "archived"],
+    [url, 1, "archived"],
+  ] as const) {
+    store.set(
+      repo,
+      "review-pull",
+      JSON.stringify([number, "profile", generation]),
+      {
+        stamp: JSON.stringify([
+          repo === url ? old : current,
+          null,
+          "main",
+          "Title",
+          "",
+        ]),
+        report,
+      },
+    );
+  }
+  db.close();
+  const legacy = new DatabaseSync(path);
+  legacy.exec("PRAGMA user_version=1");
+  legacy.close();
+  db = new SqliteStore(path);
+  const cache = new ReviewCache(db.scope("one"));
+  const open = (repo: string, number: number, headCommit?: string) =>
+    cache.restoreDisplayed(repo, number, {
+      ...details,
+      headCommit,
+      revision: headCommit,
+    }).cached;
+  expect(open(url, 1, current)?.outdatedHead).toBe(old);
+  expect(open(azure, 1, current)?.outdatedHead).toBe(old);
+  expect(open(azure, 2, current)?.outdatedHead).toBeUndefined();
+  expect(open(url, 1, old)?.outdatedHead).toBeUndefined();
+  expect(open(url, 1)?.outdatedHead).toBeUndefined();
+});
+
+it("retains repeated commit reviews across fresh runs and restarts only as audit entries", async () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const store = db.scope("one");
+  const sha = "a".repeat(40);
+  const current = {
+    ...details,
+    headCommit: sha,
+    commits: { items: [{ id: sha, message: "Old change" }], truncated: false },
+  };
+  const cache = new ReviewCache(store);
+  const old = cache.beginPull(url, 1, current);
+  old.saveFile(file);
+  old.savePull(report);
+  const high = {
+    ...report,
+    level: "dangerous",
+    scores: fixtureScores(4),
+  } as const;
+  store.set(url, JSON.stringify(["review-commit", 1, "legacy-profile"]), sha, {
+    id: sha,
+    report,
+  });
+  cache.saveCommit(
+    url,
+    1,
+    sha,
+    high,
+    current.revision,
+    current.queueStamp,
+    "first-model",
+  );
+  cache.saveCommit(url, 1, sha, report, current.revision, current.queueStamp);
+  expect(
+    cache.restore(url, 1, current, "first-model").cached?.commits,
+  ).toBeUndefined();
+  expect(cache.restore(url, 1, current).cached?.commits?.[0].report).toEqual(
+    report,
+  );
+  await cache.runReview(
+    url,
+    1,
+    "pull",
+    true,
+    new AbortController().signal,
+    async () => {
+      cache.beginPull(url, 1, current, undefined, undefined, true);
+      expect(() => old.savePull(report)).toThrow();
+    },
+  );
+  const reopened = new ReviewCache(store);
+  expect(reopened.displayRating(url, 1)).toBeUndefined();
+  expect(reopened.restore(url, 1, current).cached).toBeUndefined();
+  const saved = reopened.restoreDisplayed(url, 1, {
+    ...current,
+    headCommit: "b".repeat(40),
+    revision: "new",
+  }).cached;
+  expect(saved?.commits).toBeUndefined();
+  expect(saved?.files).toEqual([]);
+  expect(saved?.pull).toBeUndefined();
+  expect(saved?.commitHistory?.map((e) => e.report.level)).toEqual([
+    "low",
+    "dangerous",
+    "low",
+  ]);
+  expect(
+    reopened.beginPull(url, 1, current).reuseFile(file.path, file.fingerprint),
+  ).toBeUndefined();
+});
+
+it("shows partial work before synthesis and retains display-only results without a provider revision", () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const store = db.scope("desktop");
+  const cache = new ReviewCache(store);
+  const unstamped = { ...details, revision: undefined };
+  const run = cache.beginPull(url, 1, unstamped);
+  run.saveFile(file);
+  const reopened = new ReviewCache(store);
+  expect(reopened.displayRating(url, 1)).toBe("partial");
+  expect(reopened.restoreDisplayed(url, 1, unstamped).cached?.files).toEqual([
+    { ...file, report: { ...file.report, previous: true } },
+  ]);
+  run.savePull(report);
+  expect(reopened.displayRating(url, 1)).toEqual({ ...report, previous: true });
+  expect(
+    reopened.beginPull(url, 1, details).reuseFile(file.path, file.fingerprint),
+  ).toBeUndefined();
+});

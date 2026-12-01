@@ -4,9 +4,9 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { createServer, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { appName, reviewBudget } from "../src/contracts";
-import { CopilotService } from "../src/copilot";
-import { measureReview } from "../src/review-metrics";
+import { appName, reviewBudget } from "../src/contracts/api";
+import { CopilotService } from "../src/copilot/service";
+import { measureReview } from "../src/observability/review-metrics";
 
 assert(process.versions.bun, "Run this runtime compatibility probe with Bun.");
 const model = "smoke-model";

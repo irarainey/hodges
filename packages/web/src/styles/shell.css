@@ -1,0 +1,93 @@
+#app {
+  container: app / inline-size;
+  min-height: var(--ui-height);
+  display: flex;
+  flex-direction: column;
+}
+#app:has(.workspace-shell),
+#app:has(> .titlebar) {
+  height: var(--ui-height);
+}
+:root:has(.titlebar) {
+  overflow: clip;
+}
+.titlebar ~ :is(.welcome-shell, .form-page) {
+  min-height: 0;
+  overflow-y: auto;
+}
+.app-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.5rem 1.1rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+.brand,
+.bar-tools,
+.action-row,
+.settings-heading,
+.repo-tools,
+.crumb,
+.branches,
+.warden-label,
+.report-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.brand {
+  gap: 0.6rem;
+  font-size: 1rem;
+  font-weight: 650;
+  letter-spacing: -0.035em;
+}
+.brand img {
+  border-radius: 50%;
+}
+.shell-context {
+  color: var(--muted-foreground);
+  font-size: 0.78rem;
+  border-left: 1px solid var(--border);
+  padding-left: 1rem;
+}
+.bar-tools {
+  margin-left: auto;
+}
+.eyebrow {
+  color: var(--muted-foreground);
+  font-weight: 650;
+  font-size: 0.65rem;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+.muted,
+.report-body small {
+  color: var(--muted-foreground);
+}
+.notice {
+  margin-block: 0.65rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 0.4rem;
+  background: var(--secondary);
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+.notice[role="alert"] {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 9%, var(--background));
+}
+.notice a,
+.guide a,
+.page-footer a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+.notice.success,
+.positive,
+[data-change="added"],
+[data-change="add"] {
+  color: var(--success);
+}

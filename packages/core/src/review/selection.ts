@@ -1,0 +1,160 @@
+import type {
+  AnalysisEngine,
+  PullAssessments,
+} from "../contracts/analysis-engine";
+import { snapshotChange } from "../diff/snapshot-change";
+import { firstFileReady, measureReview } from "../observability/review-metrics";
+import { selectedFile } from "../pulls/changed-files";
+import { RepositoryError, StaleFileDiffError } from "../repository/errors";
+import { isGitObjectId } from "../repository/object-id";
+import { createFileAssessment } from "./files/assessment";
+import type { ReviewRequest } from "./job";
+import { validateReviewModelProfile } from "./models/policy";
+import { assessPull } from "./overview/assessment";
+import { ReviewError, ReviewTimeoutError } from "./reports/parse";
+import { excludedFileCategory } from "./reports/risk";
+import { SessionReviewSlots } from "./scheduler";
+
+export function summariseSelection(
+  service: PullAssessments & Pick<AnalysisEngine, "withPullReview">,
+  { commit, selection, execution = {}, ...request }: ReviewRequest,
+) {
+  const { grant, credentials, number, signal, cache, model, length, guidance } =
+    request;
+  if (
+    commit !== undefined &&
+    (!isGitObjectId(commit) || selection !== undefined)
+  )
+    throw new RepositoryError("Select a single commit from the pull request.");
+  const sha = commit;
+  const resume = execution.resumeDescription;
+  if (
+    resume !== undefined &&
+    (!/^[a-f0-9]{64}$/.test(resume) ||
+      sha ||
+      selection !== undefined ||
+      execution.fresh)
+  )
+    throw new RepositoryError("Invalid title and description check request.");
+  const models = validateReviewModelProfile(model)?.split(",") ?? [];
+  async function run(engine: PullAssessments, signal: AbortSignal) {
+    const slots = execution.slots ?? new SessionReviewSlots();
+    if (execution.concurrency !== undefined)
+      slots.setLimit(execution.concurrency);
+    const job = {
+      ...request,
+      execution,
+      signal,
+      engine,
+      sha,
+      resume,
+      slots,
+      models,
+    };
+    const files = createFileAssessment(job);
+    if (selection === undefined) return assessPull(job, files, fresh);
+    const { assessFile } = files;
+    if (
+      !selection ||
+      typeof selection !== "object" ||
+      !("path" in selection) ||
+      !("fingerprint" in selection) ||
+      typeof selection.fingerprint !== "string" ||
+      !/^[0-9a-f]{64}$/.test(selection.fingerprint)
+    )
+      throw new RepositoryError("Invalid file review request.");
+    if (
+      typeof selection.path === "string" &&
+      excludedFileCategory(selection.path)
+    )
+      throw new RepositoryError("This file type is excluded from review.");
+    const selected = await selectedFile(
+      grant,
+      credentials,
+      number,
+      selection.path,
+      signal,
+    );
+    const { completePatch, ...change } = await snapshotChange(
+      selected,
+      signal,
+      true,
+    );
+    if (change.kind !== "patch") throw new ReviewError(change.reason);
+    if (change.fingerprint !== selection.fingerprint)
+      throw new StaleFileDiffError();
+    signal.throwIfAborted();
+    const save = cache?.fileWriter(
+      grant.url,
+      number,
+      change.revision,
+      model,
+      length,
+      guidance,
+    );
+    const tip = selected.ctx.pr.head;
+    const head =
+      selected.ctx.github && tip && typeof tip === "object" && "sha" in tip
+        ? tip.sha
+        : selected.entry.after;
+    const report = await assessFile(
+      change,
+      completePatch,
+      selected.revision,
+      selected.ctx,
+      typeof head === "string" ? head : undefined,
+      selected.relatedEntries,
+      undefined,
+      undefined,
+      selected.verifyRevision,
+    );
+    signal.throwIfAborted();
+    save?.({ path: change.path, fingerprint: change.fingerprint, report });
+    firstFileReady();
+    return report;
+  }
+  const fresh = execution.fresh === true && !sha && selection === undefined;
+  const execute = (signal: AbortSignal) => {
+    if (selection === undefined && !resume)
+      cache?.clearCurrentCommit(grant.url, number, sha);
+    return measureReview(
+      () =>
+        service.withPullReview
+          ? service.withPullReview(
+              credentials,
+              signal,
+              (engine) => run(engine, signal),
+              models.length > 1,
+            )
+          : run(service, signal),
+      execution.metrics,
+    );
+  };
+  const result = cache
+    ? cache.runReview(
+        grant.url,
+        number,
+        resume
+          ? "description"
+          : sha
+            ? "commit"
+            : selection === undefined
+              ? "pull"
+              : "file",
+        fresh,
+        signal,
+        execute,
+      )
+    : execute(signal);
+  return result.catch((error: unknown) => {
+    if (
+      signal.aborted &&
+      signal.reason instanceof Error &&
+      signal.reason.name === "TimeoutError"
+    )
+      throw new ReviewTimeoutError();
+    throw error;
+  });
+}
+
+export { openReviewedPull } from "./open-pull";

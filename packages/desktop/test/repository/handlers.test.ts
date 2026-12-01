@@ -1,0 +1,282 @@
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { setImmediate } from "node:timers/promises";
+import {
+  type ReviewedPullDetails,
+  reviewConcurrency,
+} from "@workspace/core/contracts";
+import { SessionReviewSlots } from "@workspace/core/review-scheduler";
+import { SqliteStore } from "@workspace/core/sqlite-store";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { fixtureScores } from "../../../core/test/fixtures/risk-scores";
+import { channels } from "../../src/ipc/channels";
+import type { RegisterRepositoryHandler } from "../../src/ipc/requests";
+import { registerRepositoryHandlers } from "../../src/repository/handlers";
+
+it("restores desktop reviews across restarts and identifies previous results after the head changes", async () => {
+  const directory = mkdtempSync(join(process.cwd(), ".hodges-desktop-test-"));
+  const path = join(directory, "hodges.sqlite");
+  let db = new SqliteStore(path);
+  const url = "https://github.com/example/repo";
+  const grant = { url, auth: "github" } as const;
+  const credentials = { mode: "github", token: "fixture" } as const;
+  const report = {
+    level: "low",
+    scores: fixtureScores(1),
+    summary: "Renames a function.\n\nThe callers use the new name.",
+  } as const;
+  const engine = {
+    listReviewModels: vi.fn(),
+    summariseFile: vi.fn(async () => ({ ...report, findings: [] })),
+    summarisePull: vi.fn(async () => report),
+  };
+  let revoked = false;
+  let contents = true;
+  let sha = "a".repeat(40);
+  const files = [{ filename: "a.ts", status: "modified", patch: "+newName()" }];
+  const provider = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (input) => {
+      const { pathname } = new URL(String(input));
+      if (revoked) return new Response(null, { status: 401 });
+      if (pathname.endsWith("/commits"))
+        return Response.json([{ sha, commit: { message: "Rename" } }]);
+      if (pathname.endsWith(`/git/commits/${sha}`))
+        return contents
+          ? Response.json({ sha })
+          : new Response(null, { status: 403 });
+      if (pathname.endsWith(`/commits/${sha}`))
+        return Response.json({ sha, commit: { message: "Rename" }, files });
+      if (pathname.endsWith("/files")) return Response.json(files);
+      if (pathname.endsWith("/pulls/1"))
+        return Response.json({
+          number: 1,
+          state: "open",
+          title: "Rename",
+          body: "",
+          base: { sha: "c".repeat(40) },
+          head: { sha },
+        });
+      throw new Error("Unexpected provider read");
+    });
+  onTestFinished(() => {
+    provider.mockRestore();
+    db.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const answerReview = vi.fn(async () => "Only its name changed.");
+  function host(withChat = false) {
+    const handlers = new Map<
+      string,
+      Parameters<RegisterRepositoryHandler>[2]
+    >();
+    registerRepositoryHandlers(
+      (channel, _, fn) => handlers.set(channel, fn),
+      {
+        read: async () => credentials,
+        profile: async () => ({ credentials, repositories: [grant] }),
+        removeRepository: vi.fn(),
+        saveRepository: vi.fn(),
+      },
+      withChat ? { ...engine, answerReview } : engine,
+      { activeReviews: new Map() },
+      db.scope("desktop"),
+      db.scope("desktop-preferences"),
+    );
+    return (channel: string, input: unknown) => {
+      const handler = handlers.get(channel);
+      expect.assert(handler);
+      return handler(input, vi.fn());
+    };
+  }
+  const pr = { url, number: 1 };
+  const first = host();
+  const guidance = "Explain changes for existing callers.";
+  const preference = {
+    changes: {
+      repository: { action: "add", url },
+      autoSummarise: false,
+      reviewGuidance: guidance,
+      models: { github: "desktop-model" },
+    },
+  };
+  await first(channels.updatePreferences, preference);
+  await first(channels.summarisePull, { ...pr, id: randomUUID() });
+  await first(channels.summarisePull, { ...pr, id: randomUUID(), commit: sha });
+  expect(engine.summarisePull.mock.lastCall?.at(-1)).toBe(guidance);
+  db.close();
+  db = new SqliteStore(path);
+  const reopened = host();
+  await expect(reopened(channels.getPreferences, {})).resolves.toMatchObject({
+    repositories: [url],
+    autoSummarise: false,
+    models: { github: "desktop-model" },
+  });
+  await expect(reopened(channels.getPullDetails, pr)).resolves.toMatchObject({
+    cached: {
+      pull: report,
+      files: [{ path: "a.ts" }],
+      commits: [{ id: sha, report }],
+    },
+  });
+  contents = false;
+  const limited = await reopened(channels.getPullDetails, pr);
+  expect(limited).toMatchObject({
+    cached: {
+      pull: report,
+      commits: [{ id: sha, error: expect.stringContaining("Contents") }],
+    },
+  });
+  expect(limited).not.toHaveProperty("cached.commits.0.report");
+  expect(limited).not.toHaveProperty("cached.commitHistory");
+  const olderProfile = await reopened(channels.getPullDetails, {
+    ...pr,
+    model: "new-model",
+  });
+  expect(olderProfile).toMatchObject({
+    cached: {
+      pull: { ...report, previous: true },
+      files: [{ path: "a.ts", report: { previous: true } }],
+      commits: [{ id: sha, error: expect.stringContaining("Contents") }],
+    },
+  });
+  expect(olderProfile).not.toHaveProperty("cached.commits.0.report");
+  await expect(
+    reopened(channels.summarisePull, { ...pr, id: randomUUID() }),
+  ).resolves.toMatchObject({
+    headCommit: sha,
+  });
+  revoked = true;
+  await expect(reopened(channels.getPullDetails, pr)).rejects.toThrow(/401/);
+  revoked = false;
+  sha = "b".repeat(40);
+  const updated = await reopened(channels.getPullDetails, pr);
+  expect(updated).toMatchObject({
+    cached: {
+      pull: { ...report, previous: true },
+      files: [{ path: "a.ts", report: { previous: true } }],
+    },
+  });
+  expect(updated).not.toHaveProperty("cached.commits");
+  expect(engine.summariseFile).toHaveBeenCalledTimes(1);
+  expect(engine.summarisePull).toHaveBeenCalledTimes(3);
+
+  const upgraded = host(true);
+  const restored = (await upgraded(
+    channels.getPullDetails,
+    pr,
+  )) as ReviewedPullDetails;
+  const id = restored.cached?.pull?.chatId;
+  expect.assert(id);
+  const question = "Which callers changed?";
+  await upgraded(channels.reviewChat, {
+    ...pr,
+    request: { action: "ask", id, question, expectedTurns: 0 },
+  });
+  expect(answerReview.mock.lastCall?.at(-1)).toBe(guidance);
+  db.close();
+  db = new SqliteStore(path);
+  const restarted = host(true);
+  const read = { ...pr, request: { action: "read", id } };
+  await expect(restarted(channels.reviewChat, read)).resolves.toMatchObject({
+    thread: { id, turns: [{ question, answer: "Only its name changed." }] },
+  });
+  revoked = true;
+  await expect(restarted(channels.reviewChat, read)).rejects.toThrow(/401/);
+  revoked = false;
+  await restarted(channels.removeRepository, url);
+  await expect(restarted(channels.reviewChat, read)).rejects.toThrow(
+    /no longer available/,
+  );
+});
+
+it("does not restore a removed repository when an earlier connection check finishes", async () => {
+  const url = "https://github.com/example/repo";
+  const handlers = new Map<string, Parameters<RegisterRepositoryHandler>[2]>();
+  const saveRepository = vi.fn();
+  const removeRepository = vi.fn();
+  registerRepositoryHandlers(
+    (channel, _, handle) => handlers.set(channel, handle),
+    {
+      read: async () => ({ mode: "github", token: "fixture" }),
+      profile: vi.fn(),
+      saveRepository,
+      removeRepository,
+    },
+    {
+      listReviewModels: vi.fn(),
+      summarisePull: vi.fn(),
+      summariseFile: vi.fn(),
+    },
+    { activeReviews: new Map() },
+  );
+  const connect = handlers.get(channels.connectRepository);
+  const remove = handlers.get(channels.removeRepository);
+  expect.assert(connect && remove);
+  let release!: (response: Response) => void;
+  const response = new Promise<Response>((resolve) => {
+    release = resolve;
+  });
+  const provider = vi.spyOn(globalThis, "fetch").mockReturnValue(response);
+  onTestFinished(() => provider.mockRestore());
+  const pending = connect({ url, auth: "github" }, vi.fn());
+  await vi.waitFor(() => expect(provider).toHaveBeenCalledOnce());
+  await remove(url, vi.fn());
+  release(Response.json([]));
+  await expect(pending).rejects.toThrow(/connection has changed/);
+  expect(removeRepository).toHaveBeenCalledWith(url);
+  expect(saveRepository).not.toHaveBeenCalled();
+});
+
+it("waits for a host model slot before the desktop handler lists GitHub models", async () => {
+  const credentials = { mode: "github", token: "test-only" } as const;
+  const models = [{ id: "example", name: "Example" }];
+  const read = vi.fn(async () => credentials);
+  const listReviewModels = vi.fn(async () => models);
+  const handlers = new Map<string, Parameters<RegisterRepositoryHandler>[2]>();
+  registerRepositoryHandlers(
+    (channel, _, handle) => handlers.set(channel, handle),
+    {
+      read,
+      profile: vi.fn(),
+      saveRepository: vi.fn(),
+      removeRepository: vi.fn(),
+    },
+    { listReviewModels, summarisePull: vi.fn(), summariseFile: vi.fn() },
+    { activeReviews: new Map() },
+  );
+  const listing = handlers.get(channels.listReviewModels);
+  expect.assert(listing);
+
+  const slots = new SessionReviewSlots();
+  slots.setLimit(reviewConcurrency);
+  const signal = new AbortController().signal;
+  const releases: (() => void)[] = [];
+  const started = vi.fn();
+  const jobs = Array.from({ length: reviewConcurrency }, () => {
+    const gate = new Promise<void>((resolve) => releases.push(resolve));
+    return slots.run(signal, () => {
+      started();
+      return gate;
+    });
+  });
+  try {
+    await setImmediate();
+    expect(started).toHaveBeenCalledTimes(reviewConcurrency);
+    const result = listing(undefined, vi.fn());
+    await setImmediate();
+    expect(read).toHaveBeenCalledOnce();
+    expect(listReviewModels).not.toHaveBeenCalled();
+
+    releases[0]();
+    await expect(result).resolves.toEqual(models);
+    expect(listReviewModels).toHaveBeenCalledExactlyOnceWith(
+      credentials,
+      expect.any(AbortSignal),
+    );
+  } finally {
+    for (const release of releases) release();
+    await Promise.all(jobs);
+  }
+});

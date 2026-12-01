@@ -15,10 +15,12 @@ await readFile(resolve(web, "index.html")).catch(() => {
 await rm("dist/app", { recursive: true, force: true });
 await mkdir("dist/app", { recursive: true });
 await mkdir("dist/runtime", { recursive: true });
-await cp("../core/src/prompts", "dist/runtime/prompts", { recursive: true });
+await cp("../core/src/copilot/prompts", "dist/runtime/prompts", {
+  recursive: true,
+});
 for (const [entry, format, out] of [
-  ["src/main.ts", "esm", "dist/runtime/main.mjs"],
-  ["src/preload.ts", "cjs", "dist/app/preload.cjs"],
+  ["src/app/main.ts", "esm", "dist/runtime/main.mjs"],
+  ["src/ipc/preload.ts", "cjs", "dist/app/preload.cjs"],
 ]) {
   execFileSync(
     process.execPath,
@@ -39,7 +41,7 @@ for (const [entry, format, out] of [
 }
 await cp(web, "dist/app/web", { recursive: true });
 await cp("resources/icon.ico", "dist/app/icon.ico");
-await cp("src/launcher.mjs", "dist/app/launcher.mjs");
+await cp("src/app/launcher.mjs", "dist/app/launcher.mjs");
 await writeFile(
   "dist/app/package.json",
   JSON.stringify({

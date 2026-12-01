@@ -1,0 +1,142 @@
+import { createHash } from "node:crypto";
+import { RepositoryError } from "../repository/errors";
+import { isGitObjectId } from "../repository/object-id";
+import {
+  invalid,
+  isRecord,
+  list,
+  object,
+  type PullContext,
+  type PullDetails,
+  text,
+} from "./context";
+import { queueStamp } from "./list/item";
+
+// Use the source tip, not a commit message or the last row of a paginated list.
+// Include the comparison base so a retargeted PR cannot reuse old file ratings.
+function revision(head: unknown, base: unknown) {
+  return typeof head === "string" && head
+    ? JSON.stringify([head, typeof base === "string" ? base : null])
+    : undefined;
+}
+
+export interface FileSource {
+  before?: unknown;
+  after?: unknown;
+  iteration?: number;
+  revision?: string;
+}
+
+export async function fileSource({
+  github,
+  pr,
+  read,
+}: PullContext): Promise<FileSource> {
+  if (github || pr.supportsIterations === false) {
+    const before = github
+      ? isRecord(pr.base) && pr.base.sha
+      : text(object(pr.lastMergeTargetCommit).commitId);
+    const after = github
+      ? isRecord(pr.head) && pr.head.sha
+      : text(object(pr.lastMergeSourceCommit).commitId);
+    return { before, after, revision: revision(after, before) };
+  }
+  const iterations = list(object((await read("/iterations")).data).value);
+  let latest = 0;
+  let before: unknown, after: unknown;
+  for (const row of iterations) {
+    const iteration = object(row);
+    const id = iteration.id;
+    if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1)
+      return invalid();
+    if (id > latest) {
+      latest = id;
+      before = isRecord(iteration.commonRefCommit)
+        ? iteration.commonRefCommit.commitId
+        : undefined;
+      after = isRecord(iteration.sourceRefCommit)
+        ? iteration.sourceRefCommit.commitId
+        : undefined;
+    }
+  }
+  if (!latest)
+    throw new RepositoryError(
+      "Azure DevOps did not return an iteration for this pull request.",
+    );
+  return {
+    before,
+    after,
+    iteration: latest,
+    revision: revision(after, before) ?? JSON.stringify(["iteration", latest]),
+  };
+}
+
+export function descriptionKey({ revision, title, description }: PullDetails) {
+  if (!revision || !description.trim()) return;
+  return createHash("sha256")
+    .update(JSON.stringify([revision, title, description]))
+    .digest("hex");
+}
+
+export async function verifyDescriptionSource(
+  ctx: PullContext,
+  details: PullDetails,
+  signal: AbortSignal,
+) {
+  const pr = object((await ctx.read("")).data);
+  if (
+    pr.title !== details.title ||
+    (pr[ctx.github ? "body" : "description"] ?? "") !== details.description ||
+    queueStamp(pr, ctx.github) !== details.queueStamp ||
+    (await fileSource({ ...ctx, pr })).revision !== details.revision
+  )
+    throw new RepositoryError(
+      "The PR changed while it was being reviewed. Refresh and review the new revision.",
+    );
+  signal.throwIfAborted();
+}
+
+// Do not bind durable data to a branch name, an incomplete revision, or an
+// Azure PR's possibly lagging lastMergeSourceCommit alone.
+export function sourceStamp(ctx: PullContext, source: FileSource) {
+  const { pr, github } = ctx;
+  if (![source.before, source.after].every(isGitObjectId)) return;
+  if (
+    !github &&
+    source.iteration &&
+    (!isRecord(pr.lastMergeSourceCommit) ||
+      pr.lastMergeSourceCommit.commitId !== source.after)
+  )
+    return;
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        ctx.root.href,
+        github ? pr.number : pr.pullRequestId,
+        github && isRecord(pr.base) && isRecord(pr.base.repo)
+          ? pr.base.repo.id
+          : undefined,
+        source.revision,
+        source.iteration,
+        queueStamp(pr, github),
+        github ? pr.body : pr.description,
+        github ? pr.updated_at : pr.status,
+        pr.commits,
+        pr.changed_files,
+      ]),
+    )
+    .digest("hex");
+}
+
+export async function verifySource(
+  ctx: PullContext,
+  stamp: string,
+  signal: AbortSignal,
+) {
+  const current = { ...ctx, pr: object((await ctx.read("")).data) };
+  if (sourceStamp(current, await fileSource(current)) !== stamp)
+    throw new RepositoryError(
+      "The PR changed during this read. Refresh and try again.",
+    );
+  signal.throwIfAborted();
+}

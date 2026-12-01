@@ -5,13 +5,16 @@ import {
   type ReviewBudget,
   type ReviewLength,
   reviewBudget,
-} from "../src/contracts";
-import { CopilotService } from "../src/copilot";
-import { changedDiffLines } from "../src/diff-lines";
-import type { FilePatch } from "../src/file-change";
-import { formatReviewInstructions } from "../src/prompts";
-import { parseFileReport, ReviewFormatError } from "../src/pull-report";
-import { fileReviewProfile } from "../src/risk";
+} from "../src/contracts/api";
+import { formatReviewInstructions } from "../src/copilot/prompts";
+import { CopilotService } from "../src/copilot/service";
+import type { FilePatch } from "../src/diff/file-change";
+import { changedDiffLines } from "../src/diff/lines";
+import {
+  parseFileReport,
+  ReviewFormatError,
+} from "../src/review/reports/parse";
+import { fileReviewProfile } from "../src/review/reports/risk";
 
 const template = readFileSync(
   new URL("./batch-review.md", import.meta.url),

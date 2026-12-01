@@ -1,0 +1,189 @@
+import type {
+  PreferenceUpdate,
+  WorkspacePreferences,
+} from "../config/workspace-preferences";
+import type { FileChange } from "../diff/patch";
+import type { PullPage, PullSummary } from "../pulls/list/item";
+import type { RepositoryInput } from "../repository/address";
+import type { AuthStatus, Credentials, GitHubChallenge } from "./account";
+import type { ChatDelta, ReviewChatRequest, ReviewChatResult } from "./chat";
+import type { ReviewedPullDetails } from "./reports";
+import type {
+  ReviewLength,
+  ReviewModel,
+  ReviewOptions,
+  ReviewProgress,
+  ReviewResult,
+  ReviewSelection,
+} from "./review-options";
+
+export { appName, displayName } from "../config/app";
+
+export {
+  type FileFinding,
+  findingKindLabels,
+  isFileFinding,
+  withinFileFindingLimit,
+} from "../review/reports/file-findings";
+
+export const userGuideUrl =
+  "https://github.com/irarainey/hodges/blob/main/USERGUIDE.md";
+
+export interface ApiClient {
+  reviewChat(
+    url: string,
+    number: number,
+    request: ReviewChatRequest,
+    onText?: (delta: ChatDelta) => void,
+  ): Promise<ReviewChatResult>;
+  getPreferences(): Promise<WorkspacePreferences | null>;
+  updatePreferences(input: PreferenceUpdate): Promise<WorkspacePreferences>;
+  setReviewConcurrency(value: number): Promise<void>;
+  listReviewModels(): Promise<ReviewModel[]>;
+  connectRepository(input: RepositoryInput): Promise<string>;
+  removeRepository(url: string): Promise<void>;
+  listPullRequests(
+    url: string,
+    page: number,
+    model?: string,
+    length?: ReviewLength,
+  ): Promise<PullPage>;
+  getOpenPull(
+    url: string,
+    number: number,
+    model?: string,
+    length?: ReviewLength,
+  ): Promise<PullSummary | null>;
+  getPullDetails(
+    url: string,
+    number: number,
+    model?: string,
+    length?: ReviewLength,
+  ): Promise<ReviewedPullDetails>;
+  getFileChange(
+    url: string,
+    number: number,
+    path: string,
+    signal: AbortSignal,
+  ): Promise<FileChange>;
+  summarisePull(
+    url: string,
+    number: number,
+    signal: AbortSignal,
+    selection?: ReviewSelection,
+    model?: string,
+    length?: ReviewLength,
+    options?: ReviewOptions,
+    onProgress?: (event: ReviewProgress) => void,
+  ): Promise<ReviewResult>;
+  status(): Promise<AuthStatus>;
+  startGitHubSignIn(): Promise<GitHubChallenge>;
+  checkGitHubSignIn(): Promise<boolean>;
+  cancelGitHubSignIn(): Promise<void>;
+  signIn(credentials: Credentials): Promise<void>;
+  signOut(): Promise<void>;
+  testConnection(
+    onText: (text: string) => void,
+    signal: AbortSignal,
+  ): Promise<void>;
+}
+
+// Structured replies preserve recovery information across Electron's context bridge.
+export type RepositoryReply<T> =
+  | { value: T }
+  | { error: string; reconnect?: true; staleFileDiff?: true };
+
+// Electron can proxy callbacks across contextBridge, but not AbortSignal.
+export interface DesktopBridge
+  extends Omit<
+    ApiClient,
+    | "testConnection"
+    | "summarisePull"
+    | "getFileChange"
+    | "listPullRequests"
+    | "getOpenPull"
+  > {
+  listPullRequests(
+    ...args: Parameters<ApiClient["listPullRequests"]>
+  ): Promise<RepositoryReply<PullPage>>;
+  getOpenPull(
+    ...args: Parameters<ApiClient["getOpenPull"]>
+  ): Promise<RepositoryReply<PullSummary | null>>;
+  getFileChange(
+    url: string,
+    number: number,
+    path: string,
+    registerCancel: (cancel: () => void) => void,
+  ): Promise<RepositoryReply<FileChange>>;
+  summarisePull(
+    url: string,
+    number: number,
+    registerCancel: (cancel: () => void) => void,
+    selection?: ReviewSelection,
+    model?: string,
+    length?: ReviewLength,
+    options?: ReviewOptions,
+    onProgress?: (event: ReviewProgress) => void,
+  ): Promise<RepositoryReply<ReviewResult>>;
+  controlWindow(
+    action: "minimize" | "toggle-maximize" | "close" | "quit",
+  ): Promise<void>;
+  copyGitHubUserCode(displayedCode: string): Promise<void>;
+  testConnection(
+    onText: (text: string) => void,
+    registerCancel: (cancel: () => void) => void,
+  ): Promise<void>;
+}
+
+export {
+  type AuthProvider,
+  type AuthStatus,
+  type Credentials,
+  type GitHubChallenge,
+  githubDeviceUrl,
+  validateCredentials,
+} from "./account";
+export type {
+  AnalysisEngine,
+  PullAssessments,
+} from "./analysis-engine";
+
+export {
+  type ChatDelta,
+  isReviewChatId,
+  type LineChatSelection,
+  type ReviewChatInput,
+  type ReviewChatRequest,
+  type ReviewChatResult,
+  type ReviewChatSummary,
+  type ReviewChatTurn,
+} from "./chat";
+export {
+  type CachedFileReport,
+  type CommitAuditEntry,
+  type DescriptionVerdict,
+  descriptionVerdicts,
+  type FileReport,
+  isDescriptionVerdict,
+  isReviewNarrative,
+  type PanelCoverage,
+  type PullReport,
+  type ReviewedPullDetails,
+  type ReviewReport,
+  usedFileContents,
+} from "./reports";
+export {
+  defaultReviewConcurrency,
+  defaultReviewLength,
+  type PullReviewResult,
+  type ReviewBudget,
+  type ReviewLength,
+  type ReviewModel,
+  type ReviewOptions,
+  type ReviewProgress,
+  type ReviewResult,
+  type ReviewSelection,
+  reviewBudget,
+  reviewConcurrency,
+  reviewLengths,
+} from "./review-options";

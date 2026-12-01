@@ -1,0 +1,192 @@
+import { queueReview } from "@workspace/core/repositories";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { fixtureScores } from "../../../../core/test/fixtures/risk-scores";
+import { checkPullPage } from "../../../src/api/review-payload";
+import { queueAssessment } from "../../../src/review/queue/queue-assessments";
+import { pr, setup } from "./fixture";
+
+it("projects the overview and description onto a PR card without exposing review text", () => {
+  const report = {
+    level: "dangerous" as const,
+    scores: fixtureScores(4),
+    summary: "Private overview.",
+    descriptionCheck: { key: "private-key", verdict: "Incorrect" as const },
+  };
+  const projection = queueReview(report);
+  expect(JSON.stringify(projection)).not.toMatch(/private/i);
+  const risky = { ...pr(1), ...projection };
+  expect(queueAssessment(risky)).toMatchObject({
+    level: "dangerous",
+    description: "Incorrect",
+  });
+  expect(queueReview({ ...report, previous: true }).descriptionStatus).toBe(
+    "Out of date",
+  );
+  expect(
+    queueReview({
+      ...report,
+      descriptionCheck: { key: "k", verdict: null, timedOut: true },
+    }).descriptionStatus,
+  ).toBe("Timed out");
+  expect(() =>
+    checkPullPage({
+      items: [
+        { ...risky, ...JSON.parse('{"descriptionStatus":"unexpected"}') },
+      ],
+      more: false,
+    }),
+  ).toThrow("Invalid PR description check");
+});
+
+it("replaces a queued verdict with live PR progress and checks it against the selected description", () => {
+  const item = {
+    ...pr(1),
+    reviewLevel: "risky" as const,
+    descriptionStatus: "Misleading" as const,
+  };
+  expect(
+    queueAssessment(item, { run: Symbol(), phase: "files" }),
+  ).toMatchObject({ level: undefined, description: undefined });
+  const report = {
+    level: "low" as const,
+    scores: fixtureScores(1),
+    summary: "Saved overview.",
+  };
+  const details = { description: "Current text", descriptionKey: "now" };
+  expect(
+    queueAssessment(
+      item,
+      { report, phase: "description", checkingDescriptionKey: "now" },
+      details,
+    ),
+  ).toMatchObject({ level: "low", description: "Checking" });
+  const stale = {
+    ...report,
+    descriptionCheck: { key: "then", verdict: "Incorrect" as const },
+  };
+  const row = queueAssessment(item, { report: stale }, details);
+  expect(row.description).toBe("Out of date");
+});
+
+it("filters across loaded pages, combining field types and allowing alternatives within a field", async () => {
+  const { api, queue, changed } = setup();
+  onTestFinished(queue.dispose);
+  const info = vi.spyOn(console, "info").mockImplementation(() => {});
+  onTestFinished(() => info.mockRestore());
+  const author = "private-author";
+  const title = "Private-roadmap update";
+  const first = { ...pr(970316), author, title, draft: true as const };
+  const other = { ...pr(970317), title, draft: true as const };
+  const ready = { ...pr(970318), author, title };
+  api.listPullRequests
+    .mockResolvedValueOnce({ items: [first, other], more: true })
+    .mockResolvedValueOnce({ items: [ready], more: false });
+  await queue.refresh();
+
+  queue.setTags([
+    { field: "title", value: "private-ROADMAP" },
+    { field: "author", value: author },
+  ]);
+  expect(queue.filteredItems.value).toEqual([first, ready]);
+  queue.setTags([...queue.tags.value, { field: "state", value: "Not draft" }]);
+  expect(queue.filteredItems.value).toEqual([ready]);
+  queue.setTags([
+    { field: "number", value: ready.number },
+    { field: "number", value: first.number },
+    { field: "state", value: "Draft" },
+  ]);
+  expect(queue.filteredItems.value).toEqual([first]);
+  api.getOpenPull.mockResolvedValue({ ...first, draft: undefined });
+  await queue.refresh(first.number);
+  expect(queue.filteredItems.value).toEqual([]);
+  queue.setTags([]);
+  expect(queue.filteredItems.value.map((item) => item.number)).toEqual([
+    first.number,
+    other.number,
+    ready.number,
+  ]);
+  expect(changed).not.toHaveBeenCalled();
+  expect(api.listPullRequests).toHaveBeenCalledTimes(2);
+  const logs = JSON.stringify(info.mock.calls);
+  expect(logs).toContain("filterPullQueue");
+  expect(logs).not.toMatch(/private-|97031/i);
+});
+
+it("combines overview risk levels and distinguishes unreviewed, partially reviewed and unrated PRs", async () => {
+  const { queue, api } = setup();
+  onTestFinished(queue.dispose);
+  api.listPullRequests.mockResolvedValueOnce({
+    items: [
+      pr(1),
+      { ...pr(2), partiallyReviewed: true },
+      { ...pr(3), reviewLevel: "unrated" },
+      { ...pr(4), reviewLevel: "risky" },
+      { ...pr(5), reviewLevel: "dangerous" },
+    ],
+    more: false,
+  });
+  await queue.refresh();
+  await queue.setTags([
+    { field: "risk", value: "Risky" },
+    { field: "risk", value: "Dangerous" },
+  ]);
+  expect(queue.filteredItems.value.map((item) => item.number)).toEqual([4, 5]);
+  await queue.setTags([{ field: "risk", value: "Not reviewed" }]);
+  expect(queue.filteredItems.value.map((item) => item.number)).toEqual([1]);
+});
+
+it.each(["manual", "poll"])(
+  "keeps all active filters across a %s list refresh, even through zero matches",
+  async (mode) => {
+    const { api, queue } = setup();
+    onTestFinished(queue.dispose);
+    const poll = mode === "poll" ? new AbortController().signal : undefined;
+    const approved = { ...pr(1), approvedByMe: true };
+    api.listPullRequests.mockResolvedValueOnce({
+      items: [approved],
+      more: false,
+    });
+    await queue.refresh();
+    queue.setTags([
+      { field: "author", value: approved.author },
+      { field: "approval", value: "Approved" },
+    ]);
+    const filters = [...queue.tags.value];
+    api.listPullRequests.mockResolvedValueOnce({ items: [pr(1)], more: false });
+    await queue.refresh(undefined, poll);
+    expect(queue.tags.value).toEqual(filters);
+    expect(queue.filteredItems.value).toEqual([]);
+    const newMatch = { ...approved, number: 2 };
+    api.listPullRequests
+      .mockResolvedValueOnce({
+        items: [pr(1), { ...approved, number: 3, author: "Another author" }],
+        more: true,
+      })
+      .mockResolvedValueOnce({ items: [newMatch], more: false });
+    await queue.refresh(undefined, poll);
+    expect(queue.tags.value).toEqual(filters);
+    expect(queue.filteredItems.value).toEqual([newMatch]);
+  },
+);
+
+it("hides only my confirmed approvals and leaves unverified PRs visible", async () => {
+  const { api, queue, changed } = setup();
+  onTestFinished(queue.dispose);
+  const approved = { ...pr(1), approvedByMe: true };
+  const other = { ...pr(2), approvedByMe: false };
+  const unknown = pr(3);
+  api.listPullRequests.mockResolvedValue({
+    items: [approved, other, unknown],
+    more: false,
+  });
+  await queue.refresh();
+  queue.setTags([{ field: "approval", value: "Unapproved" }]);
+  expect(queue.filteredItems.value).toEqual([other, unknown]);
+  queue.setTags([{ field: "approval", value: "Approved" }]);
+  expect(queue.filteredItems.value).toEqual([approved]);
+  api.getOpenPull.mockResolvedValueOnce({ ...approved, approvedByMe: false });
+  await queue.refresh(1);
+  queue.applyFeedback(approved, { approvedByMe: true });
+  expect(queue.filteredItems.value).toEqual([]);
+  expect(changed).not.toHaveBeenCalled();
+});

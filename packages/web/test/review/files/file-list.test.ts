@@ -1,0 +1,164 @@
+import type { CachedFileReport, FileReport } from "@workspace/core/contracts";
+import { expect, it, vi } from "vitest";
+import { fixtureScores } from "../../../../core/test/fixtures/risk-scores";
+import {
+  adjacentFileReviews,
+  groupChangedFiles,
+  nearbyPreviews,
+  summariseFileReviews,
+} from "../../../src/review/files/file-list";
+import { createFileReviews } from "../../../src/review/files/file-reviews";
+import { api, report } from "./fixture";
+
+it("counts files and diff notes separately using only current reviews for the selected PR's eligible files", () => {
+  const note = {
+    area: "correctness",
+    kind: "incorrect",
+    side: "after",
+    startLine: 1,
+    endLine: 1,
+    comment: "Returns a stale result.",
+  } as const;
+  const risky: FileReport = {
+    ...report,
+    level: "risky",
+    scores: fixtureScores(3),
+    findings: [note, { ...note, startLine: 3, endLine: 3 }],
+  };
+  const cached = new Map<string, CachedFileReport>();
+  for (const [path, saved] of [
+    ["a.ts", risky],
+    ["b.ts", report],
+    ["old.ts", { ...risky, previous: true }],
+    ["removed.ts", risky],
+    ["rows.csv", risky],
+  ] as const)
+    cached.set(path, { path, fingerprint: path, report: saved });
+  const files = ["a.ts", "b.ts", "old.ts", "pending.ts", "rows.csv"].map(
+    (path) => ({ path, status: "modified" }),
+  );
+  const summary = summariseFileReviews(files, cached);
+  expect(summary).toMatchObject({
+    eligible: 4,
+    reviewed: 2,
+    risk: { risky: 1, low: 1 },
+    notes: 2,
+  });
+  expect([...summary.byKind]).toEqual([["incorrect", 2]]);
+  cached.delete("a.ts");
+  expect(summariseFileReviews(files, cached).highest).toBe("low");
+  cached.delete("b.ts");
+  expect(summariseFileReviews(files, cached).highest).toBeUndefined();
+  expect(summariseFileReviews(files)).toMatchObject({
+    eligible: 4,
+    reviewed: 0,
+    notes: 0,
+  });
+});
+
+it("groups by review profile in reading order without losing files or showing empty groups", () => {
+  const files = [
+    ".dockerignore",
+    "settings.yml",
+    "feature.ts",
+    "README.md",
+    "requirements-dev.txt",
+    "Main.vue",
+    "assets/ICON.SvG",
+    "data/values.parquet",
+    "print/guide.PDF",
+  ].map((path) => ({ path, status: "modified" }));
+  expect(groupChangedFiles(files)).toEqual([
+    { label: "Code", files: [files[2], files[5]] },
+    { label: "Configuration", files: [files[0], files[1], files[4]] },
+    { label: "Documentation", files: [files[3]] },
+    { label: "Images", files: [files[6]] },
+    { label: "Data", files: [files[7]] },
+    { label: "PDFs", files: [files[8]] },
+  ]);
+  expect(groupChangedFiles([files[0]])).toEqual([
+    { label: "Configuration", files: [files[0]] },
+  ]);
+});
+
+it("navigates in displayed order, skipping missing and excluded reviews without wrapping", () => {
+  const rows = ["z.ts", "queue.ts", "a.ts", "logo.svg", "guide.md"].map(
+    (path) => ({
+      file: { path, status: "modified" },
+      report: path === "queue.ts" ? undefined : report,
+    }),
+  );
+  const first = { path: "z.ts", index: 0 };
+  const middle = { path: "a.ts", index: 2 };
+  const last = { path: "guide.md", index: 4 };
+  expect(adjacentFileReviews(rows, first.path)).toEqual({ next: middle });
+  expect(adjacentFileReviews(rows, middle.path)).toEqual({
+    previous: first,
+    next: last,
+  });
+  expect(adjacentFileReviews(rows, last.path)).toEqual({ previous: middle });
+  expect(adjacentFileReviews(rows.slice(0, 2), first.path)).toEqual({});
+  expect(nearbyPreviews(rows)).toEqual([first.path, middle.path, last.path]);
+  expect(nearbyPreviews(rows, middle.path)).toEqual([last.path, first.path]);
+  expect(nearbyPreviews(rows.map((row) => ({ file: row.file })))).toEqual([
+    "z.ts",
+    "queue.ts",
+    "a.ts",
+  ]);
+});
+
+it("ranks new and cached reviews worst first without shuffling ties or unscored files", async () => {
+  const client = api();
+  client.summarisePull.mockResolvedValue({
+    ...report,
+    level: "dangerous",
+    scores: fixtureScores(4),
+  });
+  const files = ["pending", "first", "unrated", "new", "second", "ok"].map(
+    (path) => ({ path, status: "modified" }),
+  );
+  const cached = [
+    { path: "second", report },
+    { path: "first", report },
+    {
+      path: "ok",
+      report: { ...report, level: "ok", scores: fixtureScores(0) },
+    },
+    {
+      path: "unrated",
+      report: { ...report, level: "unrated", scores: fixtureScores(null) },
+    },
+  ] as const;
+  const reviews = createFileReviews(
+    client,
+    "repo",
+    1,
+    cached.map((file) => ({ ...file, fingerprint: file.path })),
+    vi.fn(),
+  );
+  const order = () => reviews.rankFiles(files).map(({ file }) => file.path);
+  expect(order()).toEqual([
+    "first",
+    "second",
+    "ok",
+    "pending",
+    "unrated",
+    "new",
+  ]);
+  const previous = reviews.rankFiles(files);
+  await reviews.review("new");
+  expect(
+    reviews.rankFiles(files, "second", previous).map(({ file }) => file.path),
+  ).toEqual(["new", "second", "first", "ok", "pending", "unrated"]);
+  expect(order()).toEqual([
+    "new",
+    "first",
+    "second",
+    "ok",
+    "pending",
+    "unrated",
+  ]);
+  reviews.markPrevious("first");
+  expect(reviews.completed.get("first")?.report.previous).toBe(true);
+  expect(order()[1]).toBe("first");
+});
