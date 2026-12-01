@@ -23,4 +23,4 @@ Hodges helps you understand a pull request (PR): what the code did before, how i
 - <a name="preferences-and-workspace"></a>[Make reviews work for you](docs/guide/preferences.md). Choose when reviews run, how much to read, what to focus on and how the workspace looks.
 - <a name="manage-access-and-saved-data"></a>[Manage your saved work](docs/guide/saved-work.md). Learn what stays saved, when to reconnect and what signing out clears.
 
-This guide covers [Hodges 1.1.0](CHANGELOG.md#110). In the app, **Help → Documentation** opens this page without closing your workspace.
+This guide covers [Hodges 1.2.0](CHANGELOG.md#120). In the app, **Help → Documentation** opens this page without closing your workspace.
