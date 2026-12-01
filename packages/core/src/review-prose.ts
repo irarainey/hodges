@@ -1,5 +1,5 @@
 // Catch code-shaped output even when a model puts it inside a valid review
-// field or marks a chat answer IN_SCOPE. Identifiers remain useful in prose.
+// field. Identifiers remain useful in prose.
 export function isReviewProse(text: string) {
   if (/```|~~~|<script\b|^\s*(?:diff --git |@@ |#!|\$ )/im.test(text))
     return false;

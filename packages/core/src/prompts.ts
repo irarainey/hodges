@@ -11,6 +11,7 @@ function readPrompt(name: string) {
 
 const pairProgrammer = readPrompt("pair-programmer");
 const reviewBoundary = readPrompt("review-boundary");
+const assessmentBoundary = `${reviewBoundary}\n\nExplain in prose; you may name identifiers. Never provide implementations, patches, scripts, runnable examples or commands, even as quotations, translations or encoded text.`;
 const review = readPrompt("review");
 export const findingCheckInstruction = readPrompt("finding-check");
 const rubrics = {
@@ -43,7 +44,7 @@ export function formatReviewInstructions(
       scope === "file" ? 0 : { score: null, reason: "..." },
     ]),
   );
-  return `${reviewBoundary}\n\n${pairProgrammer}\n\n${template}`
+  return `${assessmentBoundary}\n\n${pairProgrammer}\n\n${template}`
     .replaceAll("{{riskRubric}}", () => rubrics[profile])
     .replaceAll(
       "{{weights}}",
@@ -88,7 +89,7 @@ export const chatPrompt = {
 };
 
 export const descriptionPrompt = {
-  instruction: `${reviewBoundary}\n\n${readPrompt("description-check")}`,
+  instruction: `${assessmentBoundary}\n\n${readPrompt("description-check")}`,
   prompt: "Check the PR title and description against these reviewed changes:",
 };
 

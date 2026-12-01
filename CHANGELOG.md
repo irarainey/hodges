@@ -4,6 +4,7 @@
 
 ### Added
 
+- In **Files**, select a heading such as **Code** or **Configuration** to collapse its section. The file count stays visible. Hodges remembers the choice for that PR in the current workspace and reopens all sections when a new PR review starts.
 - PR, file and commit review footers show which models contributed and when the review ran, in your local time.
 - Filter the PR list by risk status. Combine ratings such as **Risky** and **Dangerous**, or choose **Not reviewed** to find PRs still awaiting review.
 - The Comments pill in the open PR shows the number of comments when the provider supplies a complete count. Hover over the comments icon in the PR list to see the same count in its tooltip.
@@ -12,6 +13,8 @@
 
 ### Changed
 
+- **Ask Hodges** can now answer engineering questions with code examples, commands and configuration snippets instead of prose alone. It shows examples as text; it does not run them, draft PR comments or post them.
+- In-progress review messages now end with an ellipsis, such as “Reviewing…” and “Hodges is generating an overview…”.
 - Large text diffs are reviewed in blocks and consolidated into one file report. The preview stays bounded independently. Failed or unavailable blocks do not yield a completed file rating, and retry can reuse successful assessments.
 - PR list refresh results appear briefly in the status bar instead of interrupting the list. Hovering over a card shows its branch details in a tooltip; icons with their own tooltips show those instead.
 - Applied author, draft state and approval filters stay visible but are disabled in the filter picker until you remove them.
