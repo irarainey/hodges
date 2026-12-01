@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 import { createApp } from "./app";
 import {
@@ -224,7 +225,10 @@ it("loads only the selected file's bounded patch and checks it again before call
     partialDiff: true,
     reviewedAt: expect.any(Number),
   });
-  expect(summariseFile.mock.calls[0][1]).toEqual(preview);
+  const { extra, displayComplete, ...excerpt } = preview;
+  expect(preview.patch + extra).toBe(patch);
+  expect(displayComplete).toBe(true);
+  expect(summariseFile.mock.calls[0][1]).toEqual(excerpt);
   expect(JSON.stringify(preview)).not.toMatch(
     /private contents|Other metadata/,
   );
@@ -235,15 +239,76 @@ it("loads only the selected file's bounded patch and checks it again before call
   expect(summariseFile).toHaveBeenCalledTimes(1);
 });
 
+it("reconstructs a missing GitHub lockfile patch against the merge base, not the current target branch", async () => {
+  const api = app(),
+    cookie = await login(api);
+  const head = "1".repeat(40),
+    base = "2".repeat(40),
+    common = "3".repeat(40);
+  const unchanged = "dependency: unchanged\n".repeat(14_000);
+  const after = `${unchanged}version: 2\n`;
+  const blob = createHash("sha1")
+    .update(`blob ${after.length}\0${after}`)
+    .digest("hex");
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
+    const url = new URL(String(address));
+    if (url.pathname.endsWith("/pulls")) return Response.json([]);
+    if (url.pathname.endsWith("/pulls/7"))
+      return Response.json({
+        number: 7,
+        head: { sha: head },
+        base: { sha: base },
+      });
+    if (url.pathname.endsWith("/pulls/7/files"))
+      return Response.json([
+        { filename: "example.lock", status: "modified", sha: blob },
+      ]);
+    if (url.pathname.endsWith(`/git/blobs/${blob}`)) return new Response(after);
+    if (url.pathname.endsWith(`/compare/${base}...${head}`))
+      return Response.json({ merge_base_commit: { sha: common } });
+    if (
+      url.pathname.endsWith("/contents/example.lock") &&
+      url.searchParams.get("ref") === common
+    )
+      return new Response(`${unchanged}version: 1\n`);
+    throw new Error("Unexpected endpoint");
+  });
+  expect((await connect(api, cookie, { url: github, auth: "github" })).ok).toBe(
+    true,
+  );
+  expect(
+    await (await fileRequest(api, cookie, github, "example.lock")).json(),
+  ).toMatchObject({
+    kind: "patch",
+    partial: false,
+    patch: expect.stringContaining("-version: 1\n+version: 2"),
+  });
+});
+
 it.each([true, false])(
   "reads Azure commits and PR-wide changes (iteration support: %s)",
   async (supportsIterations) => {
-    const api = app(),
+    const summariseFile = vi.fn().mockResolvedValue({
+      findings: [],
+      scores: {},
+      summary: "Review excerpt.",
+      level: "unrated",
+    });
+    const api = createApp(
+        {
+          listReviewModels: vi.fn(),
+          testConnection: vi.fn(),
+          summarisePull: vi.fn(),
+          summariseFile,
+        },
+        { origin, byokUrls: [] },
+      ),
       cookie = await login(api),
       id = "00000000-0000-0000-0000-000000000007",
       before = "a".repeat(40),
       after = "b".repeat(40);
     const itemReads: [string | null, string | null][] = [];
+    let largeBytes = 400_000;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (address, init) => {
       const url = new URL(String(address));
       expect(init).toMatchObject({
@@ -372,7 +437,7 @@ it.each([true, false])(
           if (file === "/binary")
             return Response.json({ contentMetadata: { isBinary: true } });
           if (file === "/large")
-            return Response.json({ content: "x".repeat(400_000) });
+            return Response.json({ content: "x".repeat(largeBytes) });
           return Response.json({
             content: file === "/src/test.ts" ? "new line\n" : "old line\n",
           });
@@ -434,11 +499,22 @@ it.each([true, false])(
     expect(
       await (await fileRequest(api, cookie, azure, "/removed.ts")).json(),
     ).toMatchObject({ patch: expect.stringContaining("-old line") });
-    for (const path of ["/binary", "/large"]) {
-      expect(
-        await (await fileRequest(api, cookie, azure, path)).json(),
-      ).toMatchObject({ kind: "unavailable" });
-    }
+    expect(
+      await (await fileRequest(api, cookie, azure, "/binary")).json(),
+    ).toMatchObject({
+      kind: "unavailable",
+      reason: expect.stringContaining("Binary"),
+    });
+    const large = await (
+      await fileRequest(api, cookie, azure, "/large")
+    ).json();
+    expect(large).toMatchObject({
+      kind: "patch",
+      partial: true,
+      displayComplete: true,
+    });
+    expect(large.patch.length).toBeLessThanOrEqual(24_000);
+    expect(large.extra.length).toBeGreaterThan(300_000);
     expect(itemReads).toEqual([
       ["/old.ts", before],
       ["/src/test.ts", after],
@@ -446,6 +522,20 @@ it.each([true, false])(
       ["/binary", after],
       ["/large", after],
     ]);
+    expect(
+      await (
+        await fileRequest(api, cookie, azure, "/large", large.fingerprint)
+      ).json(),
+    ).toMatchObject({ partialDiff: true });
+    expect(summariseFile.mock.calls[0][1].patch).toBe(large.patch);
+    expect(summariseFile.mock.calls[0][1]).not.toHaveProperty("extra");
+    largeBytes = 4 * 1024 * 1024 + 1;
+    expect(
+      await (await fileRequest(api, cookie, azure, "/large")).json(),
+    ).toMatchObject({
+      kind: "unavailable",
+      reason: expect.stringContaining("4 MiB"),
+    });
   },
 );
 

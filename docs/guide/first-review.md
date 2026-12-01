@@ -34,6 +34,8 @@ The **Description** badge compares the PR's title and description with the chang
 
 Check the coverage note beneath the summary for missing or partial diffs. On a large PR, the overview may use selected file summaries instead of full diffs. If the editor file was left out of the overview, go to **Files** for its own review. If the diff itself is incomplete, check the missing part in the repository.
 
+A large file with a small change can still get a complete review. For a large diff, the model reviews an excerpt of up to 800 lines or 24,000 characters. When more text is available, choose **Show full unified diff** or **Show larger unified excerpt** to inspect it without starting another review. The file list explains when no text review is possible.
+
 ## Follow one behaviour into the diff
 
 1. In **Files**, expand the editor file. Read its explanation, then choose **Diff** to see the additions and deletions. You can read them side by side or in one column. Switching views doesn't call the model.

@@ -102,6 +102,7 @@ interface ReviewSummary {
   partialDiff?: true;
 }
 export interface FileReport extends ReviewSummary {
+  contentsDiff?: true;
   context?: "whole-file" | "deleted";
   findingCheck?: "local" | "related";
   findings: FileFinding[];
@@ -150,9 +151,13 @@ export interface PullReport extends ReviewSummary {
 export type ReviewReport = FileReport | PullReport;
 
 export function usedFileContents(
-  report: Pick<FileReport, "context" | "findingCheck">,
+  report: Pick<FileReport, "context" | "findingCheck" | "contentsDiff">,
 ) {
-  return report.context === "whole-file" || report.findingCheck === "related";
+  return (
+    report.contentsDiff ||
+    report.context === "whole-file" ||
+    report.findingCheck === "related"
+  );
 }
 
 export interface ReviewChatTurn {
@@ -252,7 +257,8 @@ export interface CachedFileReport {
 
 export type ReviewProgress = { revision?: string } & (
   | { kind: "files-listed"; total: number }
-  | { kind: "file-start" | "file-unavailable"; path: string }
+  | { kind: "file-start"; path: string }
+  | { kind: "file-unavailable"; path: string; reason?: string }
   | { kind: "file-error"; path: string; message: string }
   | { kind: "file-done"; file: CachedFileReport; reused?: true }
   | { kind: "synthesis" }

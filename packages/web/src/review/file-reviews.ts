@@ -21,7 +21,8 @@ import { queueSummary } from "../api/summary-queue";
 import { createFilePreviews } from "./file-previews";
 
 type State =
-  | { kind: "queued" | "running" | "unavailable" }
+  | { kind: "queued" | "running" }
+  | { kind: "unavailable"; reason?: string }
   | { kind: "error" | "stale"; message: string };
 
 export interface FileActivity {
@@ -231,7 +232,7 @@ export function createFileReviews(
       job.signal.throwIfAborted();
       if (change.kind === "unavailable") {
         markPrevious(path);
-        states.set(path, { kind: "unavailable" });
+        states.set(path, { kind: "unavailable", reason: change.reason });
         return;
       }
       const { fingerprint } = change;
@@ -290,6 +291,10 @@ export function createFileReviews(
     rankFiles,
     preview,
     displayed(change: FileChange) {
+      if (change.kind === "unavailable")
+        states.set(change.path, { kind: "unavailable", reason: change.reason });
+      else if (states.get(change.path)?.kind === "unavailable")
+        states.delete(change.path);
       const saved = completed.get(change.path);
       if (
         !saved ||

@@ -59,6 +59,16 @@ export function createFilePreviews(
         signal.throwIfAborted();
         const change = await load(path, signal);
         signal.throwIfAborted();
+        if (
+          change.kind === "patch" &&
+          (change.extra !== undefined ||
+            change.displayComplete !== undefined) &&
+          (!change.partial ||
+            typeof change.extra !== "string" ||
+            !change.extra.length ||
+            typeof change.displayComplete !== "boolean")
+        )
+          throw new Error("The host returned an invalid extended diff.");
         if (revision !== undefined && change.revision !== revision)
           throw new StaleFileDiffError(
             "The PR changed. Refresh its details to see this diff.",

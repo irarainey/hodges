@@ -3,6 +3,7 @@ import { createTwoFilesPatch, OMIT_HEADERS } from "diff";
 import type { Credentials, FileReport } from "./contracts";
 import {
   boundedPatch,
+  displayPatchChars,
   githubPreview,
   modified,
   previewKind,
@@ -30,6 +31,8 @@ export type FilePatch = FileSummary & {
   kind: "patch";
   patch: string;
   partial: boolean;
+  extra?: string;
+  displayComplete?: boolean;
   fingerprint: string;
   commits?: { before?: string; after?: string };
 };
@@ -38,6 +41,7 @@ export interface FindingCheck {
   related: { path: string; text: string; partial: boolean }[];
 }
 export type ReviewPatch = FilePatch & {
+  contentsDiff?: true;
   fileContext?: string;
   findingCheck?: FindingCheck;
 };
@@ -47,6 +51,7 @@ export type FileChange = (
 ) & { revision?: string };
 
 const maxItemBytes = 256 * 1024;
+const maxCompareBytes = 4 * 1024 * 1024;
 const maxContextBytes = 12_000;
 type Selection = Awaited<ReturnType<typeof selectedFile>>;
 
@@ -56,7 +61,8 @@ export function reviewContext(change: ReviewPatch): FileReport["context"] {
 }
 
 function withContext(change: FilePatch, text: string): ReviewPatch {
-  return Buffer.byteLength(JSON.stringify(text)) <= maxContextBytes
+  return text.length <= maxContextBytes &&
+    Buffer.byteLength(JSON.stringify(text)) <= maxContextBytes
     ? { ...change, fileContext: text }
     : change;
 }
@@ -125,9 +131,15 @@ async function boundedBody(
   return Buffer.concat(parts);
 }
 
-async function itemText(response: Response): Promise<string | null> {
-  const body = await boundedBody(response);
-  if (!body) return null;
+async function itemText(response: Response, limit = maxItemBytes) {
+  const body = await boundedBody(response, limit);
+  if (!body)
+    return {
+      reason:
+        limit === maxCompareBytes
+          ? "The file response exceeds the 4 MiB comparison limit."
+          : "The file response exceeds the related-file read limit.",
+    } as const;
   let item: unknown;
   try {
     item = JSON.parse(body.toString("utf8"));
@@ -143,10 +155,12 @@ async function itemText(response: Response): Promise<string | null> {
     "isBinary" in item.contentMetadata &&
     item.contentMetadata.isBinary === true
   )
-    return null;
+    return { reason: "Binary file; no text diff is available." } as const;
   if (!("content" in item) || typeof item.content !== "string")
     throw new RepositoryError("Azure DevOps did not return file content.");
-  return item.content.includes("\0") ? null : item.content;
+  return item.content.includes("\0")
+    ? ({ reason: "Binary file; no text diff is available." } as const)
+    : item.content;
 }
 
 async function githubReviewContext(
@@ -213,10 +227,12 @@ export async function relatedFileText(
   )
     return;
   try {
-    if (!ctx.github)
-      return await itemText(
+    if (!ctx.github) {
+      const item = await itemText(
         await ctx.request(itemUrl(ctx.root, `/${path}`, head, true)),
       );
+      return typeof item === "string" ? item : undefined;
+    }
     const url = new URL(
       `contents/${path.split("/").map(encodeURIComponent).join("/")}`,
       ctx.root,
@@ -288,7 +304,7 @@ export async function readFileChange(
         commits: { before: hit.before, after: hit.after },
       };
   }
-  const entry = await selected.locate();
+  const entry = await selected.locate(displayPatchChars);
   signal.throwIfAborted();
   const change = await snapshotChange({ ...selected, entry }, signal, false);
   if (change.kind !== "patch") return change;
@@ -299,20 +315,33 @@ export async function readFileChange(
   if (cache && stamp) {
     await selected.verify();
     signal.throwIfAborted();
-    savePreview(cache, grant.url, number, {
-      stamp,
-      change,
-      ...commits,
-    });
+    // A reconstructed GitHub patch requires Contents access on every read.
+    if (!ctx.github || entry.row.patch)
+      savePreview(cache, grant.url, number, {
+        stamp,
+        change,
+        ...commits,
+      });
   }
   return ctx.github ? change : { ...change, commits };
+}
+
+function commitSha(value: unknown) {
+  if (
+    value &&
+    typeof value === "object" &&
+    "sha" in value &&
+    typeof value.sha === "string" &&
+    /^[a-f0-9]{40}$/i.test(value.sha)
+  )
+    return value.sha;
 }
 
 export async function snapshotChange(
   { ctx, entry, revision }: Pick<Selection, "ctx" | "entry" | "revision">,
   signal: AbortSignal,
   forReview: boolean,
-): Promise<FileChange & { fileContext?: string }> {
+): Promise<FileChange & { fileContext?: string; contentsDiff?: true }> {
   const { row } = entry;
   const file = { ...entry.file, revision };
   const unavailable = (reason: string): FileChange => ({
@@ -321,38 +350,135 @@ export async function snapshotChange(
     reason,
   });
   const isModified = modified(file.status);
+  let before: string, after: string;
   if (ctx.github) {
     // The blob SHA comes from the same provider file entry as the patch.
     // Never use a mutable branch, renderer input, or a provider download URL.
     const sha = typeof row.sha === "string" ? row.sha : undefined;
-    const change = githubPreview(entry, revision);
-    return forReview && change.kind === "patch" && isModified && sha
-      ? githubReviewContext(ctx, sha, change, signal)
-      : change;
-  }
-  async function content(path: string, revision: unknown) {
-    return itemText(await ctx.request(itemUrl(ctx.root, path, revision, true)));
-  }
-  const flags = file.status
-    .toLowerCase()
-    .split(",")
-    .map((flag) => flag.trim());
-  if (flags.includes("rename") && !file.previousPath)
-    return unavailable(
-      "Azure DevOps did not provide the previous path for this rename.",
+    const change = githubPreview(entry, revision, !forReview);
+    if (change.kind === "patch")
+      return forReview && isModified && sha
+        ? githubReviewContext(ctx, sha, change, signal)
+        : change;
+    if (!sha || !/^[a-f0-9]{40}$/i.test(sha)) return change;
+    if (row.additions === 0 && row.deletions === 0 && file.status === "renamed")
+      return unavailable("Renamed without any changed text lines.");
+    try {
+      const readText = async (url: URL, blob?: string) => {
+        const body = await boundedBody(
+          await ctx.request(url, undefined, "application/vnd.github.raw+json"),
+          maxCompareBytes,
+        );
+        if (!body)
+          return { reason: "The file exceeds the 4 MiB comparison limit." };
+        if (
+          blob &&
+          createHash("sha1")
+            .update(`blob ${body.length}\0`)
+            .update(body)
+            .digest("hex") !== blob.toLowerCase()
+        )
+          throw new RepositoryError(
+            "GitHub returned content that does not match the listed blob.",
+          );
+        if (!body.includes(0)) {
+          try {
+            return new TextDecoder("utf-8", {
+              fatal: true,
+              ignoreBOM: true,
+            }).decode(body);
+          } catch (error) {
+            if (!(error instanceof TypeError)) throw error;
+          }
+        }
+        return {
+          reason: "Binary or non-UTF-8 file; no text diff is available.",
+        };
+      };
+      const current = await readText(
+        new URL(`git/blobs/${sha}`, ctx.root),
+        sha,
+      );
+      if (typeof current !== "string") return unavailable(current.reason);
+      after = removed(file.status) ? "" : current;
+      before = removed(file.status) ? current : "";
+      if (isModified) {
+        let base = entry.before;
+        if (!entry.after) {
+          const head = commitSha(ctx.pr.head),
+            target = commitSha(ctx.pr.base);
+          if (!head || !target) return change;
+          const { data } = await ctx.get(
+            new URL(`compare/${target}...${head}?per_page=1`, ctx.root),
+          );
+          base =
+            data && typeof data === "object" && "merge_base_commit" in data
+              ? commitSha(data.merge_base_commit)
+              : undefined;
+        }
+        const path = file.previousPath ?? file.path;
+        if (
+          typeof base !== "string" ||
+          !/^[a-f0-9]{40}$/i.test(base) ||
+          /[\\\p{Cc}]/u.test(path) ||
+          path.split("/").some((part) => !part || part === "." || part === "..")
+        )
+          return change;
+        const url = new URL(
+          `contents/${path.split("/").map(encodeURIComponent).join("/")}`,
+          ctx.root,
+        );
+        url.searchParams.set("ref", base);
+        const original = await readText(url);
+        if (typeof original !== "string") return unavailable(original.reason);
+        before = original;
+      }
+    } catch (error) {
+      signal.throwIfAborted();
+      if (
+        error instanceof RepositoryError &&
+        [403, 404].includes(error.status ?? 0)
+      )
+        return unavailable(
+          "GitHub omitted the patch and the repository credential cannot read the file versions needed to compare it.",
+        );
+      throw error;
+    }
+  } else {
+    const flags = file.status
+      .toLowerCase()
+      .split(",")
+      .map((flag) => flag.trim());
+    if (flags.includes("rename") && !file.previousPath)
+      return unavailable(
+        "Azure DevOps did not provide the previous path for this rename.",
+      );
+    const [original, updated] = await Promise.all(
+      sides(file, entry.before, entry.after).map((side) =>
+        side
+          ? ctx
+              .request(itemUrl(ctx.root, side.path, side.version, true))
+              .then((response) => itemText(response, maxCompareBytes))
+          : "",
+      ),
     );
-  const [before, after] = await Promise.all(
-    sides(file, entry.before, entry.after).map((side) =>
-      side ? content(side.path, side.version) : "",
-    ),
-  );
+    if (typeof original !== "string") return unavailable(original.reason);
+    if (typeof updated !== "string") return unavailable(updated.reason);
+    before = original;
+    after = updated;
+  }
   signal.throwIfAborted();
-  if (before === null || after === null)
-    return unavailable(
-      "No text preview: the file is binary or exceeds the preview size limit.",
-    );
   if (before === after)
     return unavailable("There are no changed lines of text.");
+  let lines = 0;
+  for (const text of [before, after]) {
+    for (let i = 0; i < text.length; i++) {
+      if (text.charCodeAt(i) === 10 && ++lines > 160_000)
+        return unavailable(
+          "The two file versions exceed the 160,000-line comparison limit.",
+        );
+    }
+  }
   const patch = createTwoFilesPatch(
     file.previousPath ?? file.path,
     file.path,
@@ -367,12 +493,25 @@ export async function snapshotChange(
     },
   );
   if (!patch)
-    return unavailable("This change is too large to compare in the preview.");
+    return unavailable("The text comparison exceeded its time limit.");
   const change = boundedPatch(
     file,
     patch,
     false,
-    isModified ? createHash("sha256").update(after).digest("hex") : undefined,
+    isModified || ctx.github
+      ? createHash("sha256")
+          .update(patch)
+          .update("\0")
+          .update(after)
+          .digest("hex")
+      : undefined,
+    undefined,
+    !forReview,
   );
-  return forReview && isModified ? withContext(change, after) : change;
+  return forReview
+    ? {
+        ...(isModified ? withContext(change, after) : change),
+        ...(ctx.github && { contentsDiff: true }),
+      }
+    : change;
 }

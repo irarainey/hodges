@@ -297,7 +297,10 @@ export function usePullWorkspace(repository: string) {
         files.states.set(event.path, { kind: "error", message: event.message });
       else if (event.kind === "file-unavailable") {
         files.markPrevious(event.path);
-        files.states.set(event.path, { kind: "unavailable" });
+        files.states.set(event.path, {
+          kind: "unavailable",
+          reason: event.reason,
+        });
       }
     }
   }

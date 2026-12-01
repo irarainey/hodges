@@ -20,6 +20,7 @@ function evidenceKey({ file, row }: ProviderFile) {
         row.sha,
         row.additions,
         row.deletions,
+        row.patchId,
       ]),
     )
     .update(typeof row.patch === "string" ? row.patch : "", "utf16le")

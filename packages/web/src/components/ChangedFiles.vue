@@ -68,13 +68,13 @@ const visibleGroups = computed(() => {
   return props.rankedGroups.flatMap(({ label, ranked }) => {
     if (!remaining) return [];
     const rows = ranked.slice(0, remaining).map(({ file, report: cached }) => {
-      const excluded = !!excludedFileCategory(file.path);
+      const excluded = excludedFileCategory(file.path);
       if (excluded) return { file, excluded };
       const report = cached;
       const progress = props.hostFiles?.get(file.path);
       const kind = progress?.revision === props.revision ? progress?.kind : undefined;
       const hostState = kind === "file-start" ? "running" : kind === "file-unavailable" ? "unavailable" : undefined;
-      return { file, excluded, report, discussionId: props.reviews.discussionId(file.path), hostState, state: props.reviews.states.get(file.path) ?? (hostState && {kind: hostState}) };
+      return { file, excluded, report, discussionId: props.reviews.discussionId(file.path), hostState, state: props.reviews.states.get(file.path) ?? (hostState && {kind: hostState, reason: progress?.kind === "file-unavailable" ? progress.reason : undefined}) };
     });
     remaining -= rows.length;
     return [{ label, total: ranked.length, rows }];
@@ -197,10 +197,10 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
           <Button v-if="discussionId" type="button" class="relative" variant="ghost" size="icon-xs"
             aria-controls="review-chat-panel" :aria-label="`Open review and conversation for ${file.path}`" title="Open review and conversation"
             @click="openFileChat(file.path, discussionId)"><MessagesSquare aria-hidden="true" /></Button>
-          <small v-if="excluded" class="muted">Excluded from review</small>
-          <small v-else-if="state?.kind === 'error'" class="muted">Review failed</small>
+          <Badge v-if="excluded" variant="secondary">Not reviewed: {{ excluded.toUpperCase() }} files are excluded</Badge>
+          <Badge v-else-if="state?.kind === 'error'" variant="secondary" class="whitespace-normal">Review failed: {{ state.message }}</Badge>
           <small v-else-if="state?.kind === 'stale'" class="muted">Diff changed</small>
-          <small v-else-if="state?.kind === 'unavailable'" class="muted">Diff unavailable</small>
+          <Badge v-else-if="state?.kind === 'unavailable'" variant="secondary" class="whitespace-normal">Not reviewed: {{ state.reason ?? "No text diff available." }}</Badge>
           <RiskPill v-if="report" :level="report.level" :qualifier="report.previous ? 'Previous review' : undefined" />
           <Badge variant="secondary" :data-change="file.status">{{ file.status }}</Badge>
         </div>
@@ -245,8 +245,8 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
           </template>
           <ReviewProgress v-else-if="!change" label="Loading diff…" class="notice mx-3" />
           <template v-else>
-            <p v-if="change.kind === 'patch' && change.partial" class="notice">
-              Only part of the diff is shown. <a :href="pullUrl" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">Open the PR</a> to see the full change.
+            <p v-if="change.kind === 'patch' && change.partial" class="notice mx-3">
+              File review uses the diff excerpt below, not the entire change. <a :href="pullUrl" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">Open the PR</a> for the provider’s view.
             </p>
             <Tabs default-value="diff" :unmount-on-hide="false">
               <TabsList :aria-label="`Views for ${file.path}`" class="mx-3 mt-2">
@@ -256,7 +256,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
               <TabsContent value="diff">
                 <FileComparison v-if="change.kind === 'patch'" :key="`${pullUrl}:${change.fingerprint}`" :change="change" :pull-url="pullUrl"
                   :report="displayedReport" :revision="change.revision" @explain="emit('explain', $event)" />
-                <p v-else class="notice">{{ change.reason }}</p>
+                <div v-else class="px-3 py-2"><p class="notice">{{ change.reason }} <a :href="pullUrl" target="_blank" rel="noopener noreferrer">Open the PR</a></p></div>
               </TabsContent>
               <TabsContent v-if="!excluded" value="scores" class="px-3 pb-3">
                 <RiskBreakdown v-if="report" :scores="report.scores" />

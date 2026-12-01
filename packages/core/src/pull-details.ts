@@ -206,6 +206,12 @@ function githubFile(
               typeof row.patch === "string"
                 ? row.patch.slice(0, patchChars + 1)
                 : undefined,
+            patchId:
+              !row.sha &&
+              typeof row.patch === "string" &&
+              row.patch.length > reviewPatchChars
+                ? createHash("sha256").update(row.patch).digest("hex")
+                : undefined,
             additions:
               typeof row.additions === "number" ? row.additions : undefined,
             deletions:
@@ -434,7 +440,12 @@ async function changedFiles(
     const files = await pages(
       ctx,
       "/files",
-      (row, page) => githubFile(row, page, patchChars),
+      (row, page) =>
+        githubFile(
+          row,
+          page,
+          selected && row.filename !== selected ? undefined : patchChars,
+        ),
       match,
     );
     return { ...files, revision };
@@ -503,8 +514,8 @@ export async function fileLookup(
       return items;
     },
     verify: () => (stamp ? verifySource(ctx, stamp, signal) : undefined),
-    async locate() {
-      const files = await changedFiles(ctx, path, reviewPatchChars, source);
+    async locate(patchChars = reviewPatchChars) {
+      const files = await changedFiles(ctx, path, patchChars, source);
       const [entry] = files.items;
       if (!entry)
         throw new StaleFileDiffError(
@@ -786,9 +797,13 @@ export async function readCommitSnapshot(
       if (row.sha !== sha) return invalid();
       if (page === 1) message = text(object(row.commit).message);
       return {
-        items: list(row.files).map((file) =>
-          githubFile(object(file), page, reviewPatchChars),
-        ),
+        items: list(row.files).map((file) => ({
+          ...githubFile(object(file), page, reviewPatchChars),
+          before: Array.isArray(row.parents)
+            ? object(row.parents[0] ?? {}).sha
+            : undefined,
+          after: sha,
+        })),
         next: headers.get("link")?.includes('rel="next"')
           ? String(page + 1)
           : null,

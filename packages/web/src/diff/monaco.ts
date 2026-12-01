@@ -117,6 +117,34 @@ function annotateSide(
   };
 }
 
+export function showUnifiedPatch(host: HTMLElement, patch: string) {
+  const theme = () =>
+    document.documentElement.dataset.theme === "light" ? "vs" : "vs-dark";
+  const view = editor.create(host, {
+    value: patch,
+    language: "plaintext",
+    ariaLabel: "Extended unified diff",
+    theme: theme(),
+    automaticLayout: true,
+    readOnly: true,
+    domReadOnly: true,
+    minimap: { enabled: false },
+    folding: false,
+    links: false,
+    scrollBeyondLastLine: false,
+    stickyScroll: { enabled: false },
+  });
+  const observer = new MutationObserver(() => editor.setTheme(theme()));
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-theme"],
+  });
+  return () => {
+    observer.disconnect();
+    view.dispose();
+  };
+}
+
 export function showHunk(
   host: HTMLElement,
   hunk: DiffHunk,

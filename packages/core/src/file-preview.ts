@@ -6,7 +6,8 @@ import type { ProviderFile } from "./snapshot-patches";
 import type { CacheScope } from "./sqlite-store";
 
 export const reviewPatchChars = 24_000;
-export const previewKind = "file-preview-v3";
+export const displayPatchChars = 512_000;
+export const previewKind = "file-preview-v4";
 export interface StoredPreview {
   stamp: string;
   change: FilePatch & { revision?: string };
@@ -29,6 +30,7 @@ export function boundedPatch(
   incomplete = false,
   contentId?: string,
   partialId?: string,
+  display = false,
 ): FilePatch & { revision?: string } {
   const patch = source.slice(0, reviewPatchChars).split("\n", 800).join("\n");
   const partial = incomplete || patch.length < source.length;
@@ -50,12 +52,31 @@ export function boundedPatch(
       ]),
     )
     .digest("hex");
-  return { ...file, kind: "patch", patch, partial, fingerprint };
+  const extra =
+    display && partial
+      ? source
+          .slice(patch.length, displayPatchChars)
+          .split("\n", 10_000)
+          .join("\n")
+      : "";
+  return {
+    ...file,
+    kind: "patch",
+    patch,
+    partial,
+    fingerprint,
+    ...(extra && {
+      extra,
+      displayComplete:
+        !incomplete && source.length === patch.length + extra.length,
+    }),
+  };
 }
 
 export function githubPreview(
   entry: ProviderFile,
   revision?: string,
+  display = false,
 ): FileChange {
   const file = { ...entry.file, revision };
   const { patch, additions, deletions, sha } = entry.row;
@@ -77,7 +98,10 @@ export function githubPreview(
     patch,
     incomplete,
     modified(file.status) ? blob : undefined,
-    blob ?? revision,
+    blob ??
+      revision ??
+      (typeof entry.row.patchId === "string" ? entry.row.patchId : undefined),
+    display,
   );
 }
 
@@ -109,7 +133,7 @@ export function seedGithubPreviews(
   for (const entry of entries) {
     if (excludedFileCategory(entry.file.path) || !entry.row.patch) continue;
     const change = githubPreview(entry, revision);
-    if (change.kind !== "patch") continue;
+    if (change.kind !== "patch" || change.partial) continue;
     bytes += Buffer.byteLength(change.patch);
     if (++count > 128 || bytes > 2_000_000) break;
     savePreview(store, url, number, { stamp, change });

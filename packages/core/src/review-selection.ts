@@ -342,6 +342,7 @@ export function summariseSelection(
             : ("local" as const),
         }),
         ...(context && { context }),
+        ...(change.contentsDiff && { contentsDiff: true as const }),
         ...(change.partial && { partialDiff: true as const }),
       };
       return fileConversation(
@@ -478,7 +479,11 @@ export function summariseSelection(
         );
         if (change.kind === "unavailable") {
           changes[index] = { ...entry.file, unavailable: change.reason };
-          await progress({ kind: "file-unavailable", path: change.path });
+          await progress({
+            kind: "file-unavailable",
+            path: change.path,
+            reason: change.reason,
+          });
           return;
         }
         let file = resume

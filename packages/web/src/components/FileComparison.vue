@@ -7,6 +7,7 @@ import type { FilePatch } from "@workspace/core/file-change";
 import { type DiffLineRange, preparePullDiffLink } from "@workspace/core/repositories";
 import { excludedFileCategory } from "@workspace/core/risk";
 import { computed, ref, shallowRef, useTemplateRef, watch } from "vue";
+import { Button } from "@/components/ui/button";
 import { type DiffAnnotation, patchAnnotations } from "../diff/annotations";
 import { bindCommentDrag, createDiffSelection, type SelectedRows } from "../diff/comment-drag";
 import { splitHunks } from "../diff/hunks";
@@ -27,6 +28,22 @@ const canExplain = computed(() => !!props.revision && !excludedFileCategory(prop
 const menu = useTemplateRef<InstanceType<typeof LineCommentMenu>>("commentMenu");
 const coordinates = computed(() => sourceDiffLines(props.change.patch));
 const selectionNotice = ref("");
+const extended = ref(false);
+const extendedHost = useTemplateRef<HTMLElement>("extendedHost");
+const extendedError = ref(false);
+watch(extendedHost, async (host, _, cleanup) => {
+  if (!host || !props.change.extra) return;
+  let active = true;
+  let dispose: (() => void) | undefined;
+  cleanup(() => { active = false; dispose?.(); });
+  extendedError.value = false;
+  try {
+    const { showUnifiedPatch } = await import("../diff/monaco");
+    if (active) dispose = showUnifiedPatch(host, props.change.patch + props.change.extra);
+  } catch {
+    if (active) extendedError.value = true;
+  }
+}, { flush: "post" });
 const linkFor = shallowRef<(location: DiffLineRange) => string>();
 const linkError = ref("");
 watch(() => [props.pullUrl, props.change] as const, async ([pull, file], _, onCleanup) => {
@@ -169,6 +186,17 @@ function goTo(id: number) {
 <template>
   <div ref="root" class="file-comparison">
     <LineCommentMenu ref="commentMenu" :pull="pullUrl" :link-for="linkFor" @explain="$emit('explain', $event)" />
+    <div v-if="change.extra" class="px-3 py-2">
+      <Button type="button" size="sm" variant="outline" :aria-expanded="extended" @click="extended = !extended">
+        {{ extended ? "Back to review excerpt" : change.displayComplete ? "Show full unified diff" : "Show larger unified excerpt" }}
+      </Button>
+    </div>
+    <template v-if="extended">
+      <p class="muted px-3 py-2 text-xs">Read-only unified diff. Return to the review excerpt for line actions and review notes.</p>
+      <div v-if="!extendedError" ref="extendedHost" class="h-96 min-w-0"></div>
+      <p v-else role="alert" class="notice mx-3">The extended diff viewer could not load. Return to the review excerpt or open the PR.</p>
+    </template>
+    <template v-else>
     <div v-if="hasSplit" class="comparison-tools">
       <fieldset class="segmented">
         <legend class="sr-only">Comparison layout</legend>
@@ -236,6 +264,7 @@ function goTo(id: number) {
         </template>
 
       </div>
+    </template>
     </template>
   </div>
 </template>
