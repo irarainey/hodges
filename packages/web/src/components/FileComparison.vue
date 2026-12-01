@@ -4,7 +4,7 @@ import { useEventListener } from "@vueuse/core";
 import type { FileReport, LineChatSelection } from "@workspace/core/contracts";
 import { sourceDiffLines } from "@workspace/core/diff-lines";
 import type { FilePatch } from "@workspace/core/file-change";
-import { type DiffLineRange, preparePullDiffLink } from "@workspace/core/repositories";
+import { azureFileSelectionUrl, type DiffLineRange, preparePullDiffLink } from "@workspace/core/repositories";
 import { excludedFileCategory } from "@workspace/core/risk";
 import { computed, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { Button } from "@/components/ui/button";
@@ -79,6 +79,11 @@ function openLine(selected: DiffLineRange) {
   selectionNotice.value = "";
   window.open(pr, "_blank", "noopener,noreferrer");
 }
+function outsideLink(range: DiffLineRange) {
+  if (props.pullUrl.startsWith("https://dev.azure.com/"))
+    return azureFileSelectionUrl(props.pullUrl, props.change, range, true);
+  return linkFor.value?.(range);
+}
 function selectedLocation(line: HTMLElement, saved?: SelectedRows) {
   const clicked = Number(line.dataset.patchRow);
   if (!coordinates.value.has(clicked)) return;
@@ -127,6 +132,8 @@ function unifiedMenu(event: MouseEvent) {
 const parsed = computed(() => splitHunks(props.change.patch));
 const hasSplit = computed(() => parsed.value.some(block => block.hunk));
 const notes = computed(() => patchAnnotations(props.change.patch, props.report));
+const outsideNotes = computed(() => props.report?.findings.filter(f => !notes.value.some(n =>
+  n.side === f.side && n.startLine === f.startLine && n.endLine === f.endLine && n.comment === f.comment)) ?? []);
 const rows = computed(() => {
   const lines = props.change.patch.split("\n").map((text) => ({
     text, marked: false, notes: [] as DiffAnnotation[],
@@ -186,6 +193,11 @@ function goTo(id: number) {
 <template>
   <div ref="root" class="file-comparison">
     <LineCommentMenu ref="commentMenu" :pull="pullUrl" :link-for="linkFor" @explain="$emit('explain', $event)" />
+    <div v-if="outsideNotes.length" class="px-3 py-2 text-sm"><strong>Review notes outside this excerpt</strong>
+      <p v-for="note in outsideNotes" :key="`${note.side}:${note.startLine}:${note.area}`">
+        <a class="text-primary underline" target="_blank" rel="noopener noreferrer" :href="outsideLink({ side: note.side, start: note.startLine, end: note.endLine })">{{ note.side === "after" ? "Added" : "Removed" }} line {{ note.startLine }}</a>: {{ note.comment }}
+      </p>
+    </div>
     <div v-if="change.extra" class="px-3 py-2">
       <Button type="button" size="sm" variant="outline" :aria-expanded="extended" @click="extended = !extended">
         {{ extended ? "Back to review excerpt" : change.displayComplete ? "Show full unified diff" : "Show larger unified excerpt" }}

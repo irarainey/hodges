@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import type { Credentials } from "./contracts";
-import { reviewPatchChars, seedGithubPreviews } from "./file-preview";
+import {
+  incompleteHunk,
+  reviewPatchChars,
+  seedGithubPreviews,
+} from "./file-preview";
 import {
   azureApprovers,
   githubCountedComments,
@@ -207,11 +211,20 @@ function githubFile(
                 ? row.patch.slice(0, patchChars + 1)
                 : undefined,
             patchId:
-              !row.sha &&
               typeof row.patch === "string" &&
               row.patch.length > reviewPatchChars
                 ? createHash("sha256").update(row.patch).digest("hex")
                 : undefined,
+            clipped:
+              typeof row.patch === "string" &&
+              row.patch.length > patchChars + 1,
+            providerPartial:
+              typeof row.patch === "string" &&
+              (incompleteHunk(row.patch) ||
+                (typeof row.additions === "number" &&
+                  (row.patch.match(/^\+/gm)?.length ?? 0) < row.additions) ||
+                (typeof row.deletions === "number" &&
+                  (row.patch.match(/^-/gm)?.length ?? 0) < row.deletions)),
             additions:
               typeof row.additions === "number" ? row.additions : undefined,
             deletions:
@@ -545,6 +558,16 @@ export async function selectedFile(
     ctx: lookup.ctx,
     entry: await lookup.locate(),
     revision: lookup.revision,
+    verifyRevision: async () => {
+      if (!lookup.revision) return;
+      const current = {
+        ...lookup.ctx,
+        pr: object((await lookup.ctx.read("")).data),
+      };
+      if ((await fileSource(current)).revision !== lookup.revision)
+        throw new StaleFileDiffError();
+      signal.throwIfAborted();
+    },
     relatedEntries: lookup.relatedEntries,
   };
 }

@@ -74,7 +74,7 @@ const visibleGroups = computed(() => {
       const progress = props.hostFiles?.get(file.path);
       const kind = progress?.revision === props.revision ? progress?.kind : undefined;
       const hostState = kind === "file-start" ? "running" : kind === "file-unavailable" ? "unavailable" : undefined;
-      return { file, excluded, report, discussionId: props.reviews.discussionId(file.path), hostState, state: props.reviews.states.get(file.path) ?? (hostState && {kind: hostState, reason: progress?.kind === "file-unavailable" ? progress.reason : undefined}) };
+      return { file, excluded, report, discussionId: props.reviews.discussionId(file.path), hostState, state: props.reviews.states.get(file.path) ?? (hostState && {kind: hostState, chunk: progress?.kind === "file-start" ? progress.chunk : undefined, reason: progress?.kind === "file-unavailable" ? progress.reason : undefined}) };
     });
     remaining -= rows.length;
     return [{ label, total: ranked.length, rows }];
@@ -194,6 +194,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
           <CopyButton class="copy-file-path" :text="file.path" :label="`Copy file path: ${file.path}`" />
           <span class="ml-auto"></span>
           <ReviewProgress v-if="state?.kind === 'running' || state?.kind === 'queued'" compact :queued="state.kind === 'queued'" />
+          <small v-if="state?.kind === 'running' && state.chunk" class="muted" role="status">{{ state.chunk.completed === state.chunk.total ? "Combining file review" : `Reviewing block ${state.chunk.completed + 1} of ${state.chunk.total}` }}</small>
           <Button v-if="discussionId" type="button" class="relative" variant="ghost" size="icon-xs"
             aria-controls="review-chat-panel" :aria-label="`Open review and conversation for ${file.path}`" title="Open review and conversation"
             @click="openFileChat(file.path, discussionId)"><MessagesSquare aria-hidden="true" /></Button>
@@ -246,7 +247,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
           <ReviewProgress v-else-if="!change" label="Loading diff…" class="notice mx-3" />
           <template v-else>
             <p v-if="change.kind === 'patch' && change.partial" class="notice mx-3">
-              File review uses the diff excerpt below, not the entire change. <a :href="pullUrl" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">Open the PR</a> for the provider’s view.
+              Only part of the diff is displayed here. <a :href="pullUrl" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">Open the PR</a> for the provider’s view.
             </p>
             <Tabs default-value="diff" :unmount-on-hide="false">
               <TabsList :aria-label="`Views for ${file.path}`" class="mx-3 mt-2">

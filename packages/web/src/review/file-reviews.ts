@@ -21,7 +21,7 @@ import { queueSummary } from "../api/summary-queue";
 import { createFilePreviews } from "./file-previews";
 
 type State =
-  | { kind: "queued" | "running" }
+  | { kind: "queued" | "running"; chunk?: { completed: number; total: number } }
   | { kind: "unavailable"; reason?: string }
   | { kind: "error" | "stale"; message: string };
 
@@ -249,6 +249,15 @@ export function createFileReviews(
           requestedModel,
           length,
           options?.(),
+          (event) => {
+            if (
+              !job.signal.aborted &&
+              event.kind === "file-start" &&
+              event.path === path &&
+              event.chunk
+            )
+              states.set(path, { kind: "running", chunk: event.chunk });
+          },
         );
       });
       job.signal.throwIfAborted();
@@ -263,7 +272,12 @@ export function createFileReviews(
     } catch (error) {
       if (!job.signal.aborted) {
         forget(path);
-        if (error instanceof StaleFileDiffError) markPrevious(path);
+        const state = states.get(path);
+        if (
+          error instanceof StaleFileDiffError ||
+          (state?.kind === "running" && state.chunk)
+        )
+          markPrevious(path);
         states.set(path, {
           kind: error instanceof StaleFileDiffError ? "stale" : "error",
           message:

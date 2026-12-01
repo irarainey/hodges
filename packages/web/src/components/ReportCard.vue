@@ -25,7 +25,8 @@ const reviewFooter = computed(() => {
   const { report, commit } = props;
   const sentences: string[] = [];
   if (report?.findings) {
-    if (report.context === "deleted") sentences.push("Reviewed the file’s removal.");
+    if (report.reviewedChunks) sentences.push(`Reviewed the complete diff in ${report.reviewedChunks} change blocks.`);
+    else if (report.context === "deleted") sentences.push("Reviewed the file’s removal.");
     else if (report.context === "whole-file") sentences.push("Reviewed only the changed lines, using the full updated file for context.");
     else sentences.push("Reviewed the available diff.");
     if (report.partialDiff) sentences.push("Only part of the diff was available to the model.");

@@ -123,6 +123,10 @@ function fileReport(value: unknown): value is FileReport {
       value.findingCheck === "local" ||
       value.findingCheck === "related") &&
     (value.contentsDiff === undefined || value.contentsDiff === true) &&
+    (value.reviewedChunks === undefined ||
+      (count(value.reviewedChunks) &&
+        value.reviewedChunks > 0 &&
+        !value.partialDiff)) &&
     Array.isArray(findings) &&
     withinFileFindingLimit(findings) &&
     findings.every((finding) => isFileFinding(finding, scores))
@@ -267,7 +271,13 @@ export function isReviewProgress(value: unknown): value is ReviewProgress {
       (value.kind === "file-error" &&
         typeof value.path === "string" &&
         typeof value.message === "string") ||
-      ((value.kind === "file-start" ||
+      (((value.kind === "file-start" &&
+        (value.chunk === undefined ||
+          (record(value.chunk) &&
+            count(value.chunk.completed) &&
+            count(value.chunk.total) &&
+            value.chunk.total > 0 &&
+            value.chunk.completed <= value.chunk.total))) ||
         (value.kind === "file-unavailable" &&
           (value.reason === undefined || typeof value.reason === "string"))) &&
         typeof value.path === "string"))

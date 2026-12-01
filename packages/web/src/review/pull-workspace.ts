@@ -293,9 +293,9 @@ export function usePullWorkspace(repository: string) {
       files.completed.set(event.file.path, event.file);
       files.states.delete(event.file.path);
     } else if ("path" in event) {
-      if (event.kind === "file-error")
+      if (event.kind === "file-error") {
         files.states.set(event.path, { kind: "error", message: event.message });
-      else if (event.kind === "file-unavailable") {
+      } else if (event.kind === "file-unavailable") {
         files.markPrevious(event.path);
         files.states.set(event.path, {
           kind: "unavailable",

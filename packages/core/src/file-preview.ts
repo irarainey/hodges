@@ -7,7 +7,30 @@ import type { CacheScope } from "./sqlite-store";
 
 export const reviewPatchChars = 24_000;
 export const displayPatchChars = 512_000;
-export const previewKind = "file-preview-v4";
+export const previewKind = "file-preview-v5";
+export function incompleteHunk(patch: string) {
+  let old = 0,
+    next = 0,
+    inside = false;
+  for (let cursor = 0; cursor < patch.length; ) {
+    const nl = patch.indexOf("\n", cursor);
+    const line = patch.slice(cursor, nl < 0 ? patch.length : nl);
+    cursor = nl < 0 ? patch.length : nl + 1;
+    if (line.startsWith("@@")) {
+      if (old || next) return true;
+      const m = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line);
+      if (!m) return true;
+      old = Number(m[1] ?? 1);
+      next = Number(m[2] ?? 1);
+      inside = true;
+    } else if (inside && line.trimEnd() !== "\\ No newline at end of file") {
+      if (line[0] !== "+") old--;
+      if (line[0] !== "-") next--;
+      if (old < 0 || next < 0) return true;
+    }
+  }
+  return old !== 0 || next !== 0;
+}
 export interface StoredPreview {
   stamp: string;
   change: FilePatch & { revision?: string };
@@ -97,10 +120,12 @@ export function githubPreview(
     file,
     patch,
     incomplete,
-    modified(file.status) ? blob : undefined,
-    blob ??
-      revision ??
-      (typeof entry.row.patchId === "string" ? entry.row.patchId : undefined),
+    typeof entry.row.patchId === "string"
+      ? `${blob ?? ""}:${entry.row.patchId}`
+      : modified(file.status)
+        ? blob
+        : undefined,
+    blob ?? revision,
     display,
   );
 }
@@ -133,7 +158,8 @@ export function seedGithubPreviews(
   for (const entry of entries) {
     if (excludedFileCategory(entry.file.path) || !entry.row.patch) continue;
     const change = githubPreview(entry, revision);
-    if (change.kind !== "patch" || change.partial) continue;
+    if (change.kind !== "patch" || change.partial || entry.row.providerPartial)
+      continue;
     bytes += Buffer.byteLength(change.patch);
     if (++count > 128 || bytes > 2_000_000) break;
     savePreview(store, url, number, { stamp, change });

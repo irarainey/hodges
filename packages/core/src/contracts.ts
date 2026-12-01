@@ -102,6 +102,7 @@ interface ReviewSummary {
   partialDiff?: true;
 }
 export interface FileReport extends ReviewSummary {
+  reviewedChunks?: number;
   contentsDiff?: true;
   context?: "whole-file" | "deleted";
   findingCheck?: "local" | "related";
@@ -257,7 +258,11 @@ export interface CachedFileReport {
 
 export type ReviewProgress = { revision?: string } & (
   | { kind: "files-listed"; total: number }
-  | { kind: "file-start"; path: string }
+  | {
+      kind: "file-start";
+      path: string;
+      chunk?: { completed: number; total: number };
+    }
   | { kind: "file-unavailable"; path: string; reason?: string }
   | { kind: "file-error"; path: string; message: string }
   | { kind: "file-done"; file: CachedFileReport; reused?: true }
@@ -312,10 +317,22 @@ export interface ReviewedPullDetails
 
 export type PullAssessments = Pick<
   AnalysisEngine,
-  "summariseFile" | "summarisePull" | "checkDescription"
+  | "summariseFile"
+  | "summarisePull"
+  | "checkDescription"
+  | "combineFileSummaries"
 > & { prepareRuntime?(): Promise<void> };
 
 export interface AnalysisEngine {
+  combineFileSummaries?(
+    credentials: Credentials,
+    path: string,
+    summaries: string[],
+    signal: AbortSignal,
+    model?: string,
+    length?: ReviewLength,
+    guidance?: string,
+  ): Promise<{ summary: string; model?: string }>;
   checkDescription?(
     credentials: Credentials,
     evidence: PullEvidence,

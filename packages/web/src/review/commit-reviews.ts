@@ -14,6 +14,7 @@ interface CommitReviewState {
   phase?: "queued" | "running";
   fileCount?: { checked: number; total: number };
   synthesising?: boolean;
+  chunk?: { path: string; completed: number; total: number };
 }
 
 export function createCommitReviews(
@@ -75,6 +76,11 @@ export function createCommitReviews(
               };
             else if (event.kind === "synthesis")
               current.value = { phase: "running", synthesising: true };
+            else if (event.kind === "file-start" && event.chunk)
+              current.value = {
+                ...current.value,
+                chunk: { path: event.path, ...event.chunk },
+              };
             else if (
               current.value.fileCount &&
               (event.kind === "file-done" ||
@@ -138,6 +144,11 @@ export function createCommitReviews(
       if (!phase) return undefined;
       if (phase === "queued") return "Waiting to review the latest commit";
       if (synthesising) return "Writing the commit summary";
+      const chunk = current.value.chunk;
+      if (chunk)
+        return chunk.completed === chunk.total
+          ? `Combining review of ${chunk.path}`
+          : `Reviewing ${chunk.path}: block ${chunk.completed + 1} of ${chunk.total}`;
       if (fileCount)
         return `Commit files checked: ${fileCount.checked} of ${fileCount.total}`;
       return "Loading commit changes";

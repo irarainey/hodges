@@ -12,7 +12,7 @@
 
 ### Changed
 
-- Large text files can be compared up to 4 MiB per revision response. A larger or full unified diff can be opened separately from the bounded review excerpt. Files that cannot be reviewed show the reason in the file list.
+- Large text diffs are reviewed in blocks and consolidated into one file report. The preview stays bounded independently. Failed or unavailable blocks do not yield a completed file rating, and retry can reuse successful assessments.
 - PR list refresh results appear briefly in the status bar instead of interrupting the list. Hovering over a card shows its branch details in a tooltip; icons with their own tooltips show those instead.
 - Applied author, draft state and approval filters stay visible but are disabled in the filter picker until you remove them.
 - Separate reviews of the latest commit now run only when you choose **Review commit**. New commits can still trigger a review of the whole PR.

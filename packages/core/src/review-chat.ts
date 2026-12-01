@@ -420,7 +420,7 @@ export class ReviewChats {
           lookup.stamp
         ) {
           const entry = await lookup.locate();
-          const change = await snapshotChange(
+          const { completePatch: _full, ...change } = await snapshotChange(
             { ctx: lookup.ctx, entry, revision: lookup.revision },
             signal,
             chat.needsContents,
@@ -430,7 +430,8 @@ export class ReviewChats {
             change.fingerprint === chat.legacyFile.fingerprint
           ) {
             await lookup.verify();
-            chat.evidence = { ...chat.evidence, verifiedChange: change };
+            const { extra: _extra, ...excerpt } = change;
+            chat.evidence = { ...chat.evidence, verifiedChange: excerpt };
           }
         }
       }

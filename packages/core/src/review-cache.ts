@@ -65,6 +65,7 @@ const promptVersions = new Map(
   reviewLengths.map((length) => [
     length,
     digest([
+      "complete-file-chunks-v1",
       ...(Object.keys(scorecards) as ReviewProfile[]).flatMap((profile) =>
         (["file", "whole PR", "commit"] as const)
           .filter((scope) => scope !== "file" || profile !== "mixed")
@@ -131,6 +132,40 @@ function invalidate(pull: Pull, revision?: string) {
 // Owned by one authenticated host session. History contains only completed
 // assessments, never raw patches; an exact fingerprint is required to promote one.
 export class ReviewCache {
+  private readonly unfinished = new Map<
+    string,
+    { url: string; reports: Map<number, FileReport> }
+  >();
+
+  chunkRun(
+    url: string,
+    number: number,
+    revision: string,
+    path: string,
+    fingerprint: string,
+    context: FileReport["context"],
+    contentsDiff: boolean,
+    model?: string,
+    length?: ReviewLength,
+    guidance?: string,
+  ) {
+    const key = JSON.stringify([
+      url,
+      number,
+      revision,
+      path,
+      fingerprint,
+      context,
+      contentsDiff,
+      profileKey(model, length, guidance),
+    ]);
+    const run = this.unfinished.get(key) ?? {
+      url,
+      reports: new Map<number, FileReport>(),
+    };
+    retain(this.unfinished, key, run, 16);
+    return { reports: run.reports, finish: () => this.unfinished.delete(key) };
+  }
   private entries = new Map<string, Pull>();
   private display = new Map<
     string,
@@ -327,12 +362,15 @@ export class ReviewCache {
   }
 
   clear() {
+    this.unfinished.clear();
     this.display.clear();
     this.entries.clear();
     this.sourceStore?.clear();
   }
 
   forget(url: string) {
+    for (const [key, run] of this.unfinished)
+      if (run.url === url) this.unfinished.delete(key);
     for (const [key, item] of this.display)
       if (item.url === url) this.display.delete(key);
     for (const [key, pull] of this.entries)

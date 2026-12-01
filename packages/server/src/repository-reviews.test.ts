@@ -443,7 +443,7 @@ it("does not publish a combined review after a file failure and reuses finished 
           filename: "reader.ts",
           status: "modified",
           patch: "+read(id)",
-          additions: 2,
+          additions: 1,
         },
         { filename: "icon.svg", status: "added", patch: "+<svg/>" },
       ]);
@@ -464,7 +464,7 @@ it("does not publish a combined review after a file failure and reuses finished 
     excludedFiles: 1,
     reviewed: 2,
     reusedFiles: 1,
-    partialDiffs: 1,
+    partialDiffs: 0,
     listTruncated: true,
   });
   expect(summariseFile.mock.calls.map(([, change]) => change.path)).toEqual([
@@ -480,7 +480,7 @@ it("does not publish a combined review after a file failure and reuses finished 
     result.fileReviews.find(
       (file: { path: string }) => file.path === "reader.ts",
     )?.report.partialDiff,
-  ).toBe(true);
+  ).toBeUndefined();
   expect(summarisePull.mock.calls[0][1]).toMatchObject({
     description: "Keep old callers working",
     scope: "whole PR",
@@ -490,7 +490,7 @@ it("does not publish a combined review after a file failure and reuses finished 
       {
         path: "reader.ts",
         patch: "+read(id)",
-        partial: true,
+        partial: false,
         review: evidence,
       },
     ],
