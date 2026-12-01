@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { version } from "../../../desktop/package.json";
 import { providerNames, useSession } from "../account/session";
 import { webActivity } from "../api/activity";
-import { enableHostedDiagnostics } from "../api/hosted-diagnostics";
+import { watchHostedDiagnostics } from "../api/hosted-diagnostics";
 import ApplicationPreferences from "../preferences/ApplicationPreferences.vue";
 import { usePreferences } from "../preferences/preferences";
 import { useWorkspaceProfile } from "../preferences/workspace-profile";
@@ -49,9 +49,6 @@ const connectionLabel = computed(() => {
 });
 const workspace = useWorkspace();
 const profile = useWorkspaceProfile();
-if (!desktop) watch(() => profile.ready && profile.settings.diagnosticLogging, (enabled, _, cleanup) => {
-  cleanup(enableHostedDiagnostics(enabled));
-}, { immediate: true, flush: "sync" });
 const caption = computed(() => workspace.selectedPull?.title ? `${displayName} — ${workspace.selectedPull.title}` : displayName);
 watchEffect(() => { document.title = caption.value; });
 const route = useRoute();
@@ -86,9 +83,19 @@ function storageUnavailable(error: unknown) {
 try {
   if (localStorage.getItem(themeKey) === "light") theme.value = "light";
 } catch (error) {
-  webActivity("restoreTheme")("failed");
   storageUnavailable(error);
 }
+
+// Apply device settings immediately, even offline. Only fixed startup
+// outcomes may be reported once the host confirms existing consent.
+const zoomRestoreFailed = !!zoom.notice;
+const themeRestoreFailed = !!themeNotice.value;
+function reportStartup() {
+  if (zoomRestoreFailed) webActivity("restoreZoom")("failed");
+  if (themeRestoreFailed) webActivity("restoreTheme")("failed");
+}
+if (desktop) reportStartup();
+else watchHostedDiagnostics(profile, reportStartup);
 
 watchEffect(() => {
   document.documentElement.dataset.theme = theme.value;

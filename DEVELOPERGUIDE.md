@@ -2,6 +2,14 @@
 
 To work on Hodges, [run it locally](#run-locally). To host the browser version without a development checkout, [use the published Docker image](#run-with-docker). If you want to review a pull request rather than build the app, start with the [user guide](USERGUIDE.md).
 
+## Where instructions belong
+
+| Audience                                   | Source                                                                                                                                                                                                                                       |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| People and coding agents developing Hodges | [Contributor instructions](AGENTS.md), [development context](CONTEXT.md), and [path-specific rules](.github/instructions). The [architecture map](ARCHITECTURE.md) and [decisions](DECISIONS.md) explain what implementations must preserve. |
+| Models invoked by Hodges                   | The [prompt builder](packages/core/src/copilot/prompts.ts) composes the [runtime templates](packages/core/src/copilot/prompts). Reviews receive these instructions and host-supplied evidence, not the contributor docs as instructions.     |
+| People using or hosting Hodges             | The [user guide](USERGUIDE.md) covers reviewing a change; [local data and logs](docs/local-data.md) covers hosting. These guides are not model input.                                                                                        |
+
 ## Run locally
 
 Install the Bun version pinned in [`package.json`](package.json) and Node 24 LTS. From the repository root, run `bun install --frozen-lockfile`, then choose how to launch the app:

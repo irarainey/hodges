@@ -184,7 +184,7 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
           <label class="choice"><input v-model="writeLogs" type="checkbox" :disabled="!logSettings || saving" aria-describedby="logging-help">Write diagnostic logs</label>
           <p id="logging-help" class="muted">Save to start or stop recording. Logs include actions, timing and outcomes, not repository content or credentials.</p>
           <template v-if="desktop">
-            <p class="muted">Each session writes to a new subfolder.</p>
+            <p class="muted">Each session writes to a new subfolder. Logging stops at 32 MiB or 128 sessions per destination. Move old sessions or choose another folder to continue.</p>
             <label for="diagnostic-folder">Log folder</label>
             <div class="flex items-center gap-2">
               <input id="diagnostic-folder" class="select-control min-w-0" :value="logDirectory" placeholder="Choose a local folder" readonly :disabled="!writeLogs">

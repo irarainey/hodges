@@ -20,6 +20,7 @@ it.each([false, true])(
   `,
     );
     const probe = `
+    import { createRequire } from "node:module";
     import { CopilotSession } from "@github/copilot-sdk";
     import { withCopilotRuntime } from "./src/copilot/runtime";
     import { activityLog, diagnosticConsole } from "./src/observability/activity-log";
@@ -29,15 +30,30 @@ it.each([false, true])(
     session._dispatchEvent({
       type: "mcp.oauth_required", data: { requestId: "private-request" }
     });
-    session.permissionHandler = () => { throw new Error("private-callback-secret"); };
-    Object.defineProperty(session, "rpc", { value: { permissions: {
-      handlePendingPermissionRequest: async () => { throw new Error("private-delivery-error"); }
-    }}});
-    const failed = new Promise(resolve => session.pendingResponseWaits.add(resolve));
-    session._dispatchEvent({ type: "permission.requested", data: {
-      requestId: "private-request", permissionRequest: {}
-    }});
-    if ((await failed).message !== "SDK callback delivery failed") process.exitCode = 4;
+    const sdkRequire = createRequire(require.resolve("@github/copilot-sdk"));
+    const { ResponseError } = sdkRequire("vscode-jsonrpc/node");
+    for (const Session of [CopilotSession, require("@github/copilot-sdk").CopilotSession]) {
+      for (const type of ["permission.requested", "external_tool.requested"]) {
+        const pending = new Session("private-session");
+        pending.permissionHandler = () => ({kind: "user-not-available"});
+        pending.toolHandlers.set("fixture", () => "private-result");
+        let attempts = 0;
+        const reject = async () => {
+          attempts++;
+          throw new ResponseError(-32603, "private-delivery-error");
+        };
+        Object.defineProperty(pending, "rpc", {value: {
+          permissions: {handlePendingPermissionRequest: reject},
+          tools: {handlePendingToolCall: reject}
+        }});
+        const failed = new Promise(resolve => pending.pendingResponseWaits.add(resolve));
+        pending._dispatchEvent({type, data: {
+          requestId: "private-request", permissionRequest: {}, toolName: "fixture"
+        }});
+        if ((await failed).message !== "SDK callback delivery failed" || attempts !== 2)
+          process.exitCode = 4;
+      }
+    }
     try {
       await withCopilotRuntime(
         { activity: log, cliPath: process.env.PROBE_CLI, stateDirectory: process.env.PROBE_ROOT },

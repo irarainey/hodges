@@ -1,9 +1,12 @@
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
+  truncateSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -40,6 +43,7 @@ it("writes nothing until Save; persists the chosen folder, separates sources and
   const input = { enabled: true, directory: chosen };
   expect(() => diagnostics.update(input)).toThrow();
   await diagnostics.choose(async () => chosen);
+  expect(await diagnostics.choose(async () => null)).toBeNull();
   const preEnable = log("application");
   expect(readdirSync(root)).toEqual([]);
   expect(diagnostics.settings()).toEqual({ enabled: false, directory });
@@ -72,6 +76,7 @@ it("writes nothing until Save; persists the chosen folder, separates sources and
   log("reviewExecution")("failed", undefined, undefined, {
     metrics: { sdkSends: 4, modelDispatches: NaN, "private-counter": 7 },
   });
+
   const session = join(chosen, readdirSync(chosen)[0]);
   const read = (file: string) => readFileSync(join(session, file), "utf8");
   const main = read("main.log");
@@ -117,4 +122,45 @@ it("rejects an unwritable destination without enabling logging or silently falli
   ).toThrow();
   expect(diagnostics.settings()).toEqual({ enabled: false, directory });
   expect(existsSync(directory)).toBe(false);
+});
+
+it("stops at the destination byte budget without changing old logs or unrelated files", () => {
+  const { directory, diagnostics, log } = fixture();
+  const input = { enabled: true, directory };
+  mkdirSync(directory, { recursive: true });
+  const unrelated = join(directory, "main.log");
+  writeFileSync(unrelated, "private-note");
+  diagnostics.update(input);
+  diagnostics.update({ ...input, enabled: false });
+  const previous = readdirSync(directory).find((name) => name !== "main.log");
+  expect.assert(previous);
+  const old = join(directory, previous, "main.log");
+  const budget = 32 * 1024 * 1024;
+  truncateSync(old, budget - 2048);
+  diagnostics.update(input);
+  for (let i = 0; i < 50; i++) log("application")("completed");
+  expect(diagnostics.settings().unavailable).toBe(true);
+  const sessions = readdirSync(directory).filter((name) => name !== "main.log");
+  const size = sessions.reduce(
+    (sum, name) => sum + statSync(join(directory, name, "main.log")).size,
+    0,
+  );
+  expect(size).toBeLessThanOrEqual(budget);
+  expect(statSync(old).size).toBe(budget - 2048);
+  expect(readFileSync(unrelated, "utf8")).toBe("private-note");
+});
+
+it("does not keep creating empty log sessions in a full destination", () => {
+  const { directory, diagnostics } = fixture();
+  mkdirSync(directory, { recursive: true });
+  for (let i = 0; i < 128; i++) {
+    mkdirSync(
+      join(directory, `2026-01-02T03-04-05-000Z-${String(i).padStart(6, "0")}`),
+    );
+  }
+  expect(() => diagnostics.update({ enabled: true, directory })).toThrow(
+    /limit/,
+  );
+  expect(readdirSync(directory)).toHaveLength(128);
+  expect(diagnostics.settings().enabled).toBe(false);
 });

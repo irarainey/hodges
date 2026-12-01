@@ -18,11 +18,9 @@ export const useUiZoom = defineStore("ui-zoom", () => {
       const i = steps.indexOf(Number(saved));
       if (i !== -1) index.value = i;
       else {
-        webActivity("restoreZoom")("failed");
         notice.value = "The saved zoom is invalid. Using 100%.";
       }
     } catch {
-      webActivity("restoreZoom")("failed");
       notice.value = "Could not read the saved zoom for this device.";
     }
   }

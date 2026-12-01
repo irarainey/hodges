@@ -52,8 +52,9 @@ export function desktopDiagnostics(
   return {
     settings: () => ({ ...settings }),
     async choose(picker: () => Promise<string | null>) {
-      picked = await picker();
-      return picked;
+      const selection = await picker();
+      if (selection !== null) picked = selection;
+      return selection;
     },
     update(input: unknown) {
       if (

@@ -98,6 +98,7 @@ export const useWorkspaceProfile = defineStore("workspace-profile", () => {
           ? defaultPreferences()
           : validateWorkspacePreferences(saved),
       );
+      ready.value = true;
       if (saved) {
         try {
           for (const key of legacyKeys) localStorage.removeItem(key);
@@ -107,7 +108,6 @@ export const useWorkspaceProfile = defineStore("workspace-profile", () => {
             "Database preferences are in use, but the old device settings could not be removed.";
         }
       }
-      ready.value = true;
     } catch (cause) {
       error.value =
         cause instanceof Error
@@ -116,26 +116,48 @@ export const useWorkspaceProfile = defineStore("workspace-profile", () => {
     }
   }
   let pending: Promise<void> | undefined;
-  async function update(changes: PreferenceChanges) {
-    if (!ready.value)
-      throw new Error("Load workspace preferences before saving.");
-    const write = async () =>
-      Object.assign(
-        settings,
-        validateWorkspacePreferences(await api.updatePreferences({ changes })),
-      );
-    // Start the first write immediately (including pagehide); apply later edits in UI order.
-    const result = pending ? pending.then(write) : write();
+  // Start the first operation immediately (including pagehide). A settings
+  // read must not overwrite consent from a newer save in the same tab.
+  async function inOrder<T>(run: () => Promise<T>) {
+    const result = pending ? pending.then(run) : run();
     const tail = result.then(
       () => {},
       () => {},
     );
     pending = tail;
     try {
-      await result;
+      return await result;
     } finally {
       if (pending === tail) pending = undefined;
     }
   }
-  return { settings, ready, error, notice, migrationFailed, load, update };
+  async function refreshDiagnosticLogging() {
+    return inOrder(async () => {
+      const saved = await api.getPreferences();
+      const enabled =
+        saved !== null && validateWorkspacePreferences(saved).diagnosticLogging;
+      settings.diagnosticLogging = enabled;
+      return enabled;
+    });
+  }
+  async function update(changes: PreferenceChanges) {
+    if (!ready.value)
+      throw new Error("Load workspace preferences before saving.");
+    await inOrder(async () => {
+      Object.assign(
+        settings,
+        validateWorkspacePreferences(await api.updatePreferences({ changes })),
+      );
+    });
+  }
+  return {
+    settings,
+    ready,
+    error,
+    notice,
+    migrationFailed,
+    load,
+    update,
+    refreshDiagnosticLogging,
+  };
 });

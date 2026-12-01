@@ -1,8 +1,27 @@
 import type { ActivityRecord } from "@workspace/core/activity-log";
-import { ref } from "vue";
+import { ref, watch } from "vue";
+import type { useWorkspaceProfile } from "../preferences/workspace-profile";
 import { webActivity } from "./activity";
 
 export const diagnosticDeliveryFailed = ref(false);
+
+export function watchHostedDiagnostics(
+  profile: ReturnType<typeof useWorkspaceProfile>,
+  reportStartup: () => void,
+) {
+  let firstLoad = true;
+  return watch(
+    () => (profile.ready ? profile.settings.diagnosticLogging : undefined),
+    (enabled, _, cleanup) => {
+      cleanup(enableHostedDiagnostics(enabled === true));
+      if (enabled !== undefined && firstLoad) {
+        firstLoad = false;
+        if (enabled) reportStartup();
+      }
+    },
+    { immediate: true, flush: "sync" },
+  );
+}
 
 // Use the host console rather than the browser console so Docker can stream UI
 // and server events together. Never queue while off or replay a failed batch.

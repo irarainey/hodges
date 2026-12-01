@@ -42,14 +42,14 @@ export function useDiagnosticSettings() {
     try {
       const state: DiagnosticSettings = desktop
         ? await loadDesktopDiagnostics(desktop)
-        : { enabled: profile.settings.diagnosticLogging, directory: "" };
+        : { enabled: await profile.refreshDiagnosticLogging(), directory: "" };
       if (current !== generation) return;
       saved.value = state;
       enabled.value = state.enabled;
       directory.value = state.directory;
       if (state.unavailable)
         error.value =
-          "Logging stopped. Choose a writable folder or turn logging off.";
+          "Logging stopped. Choose a writable folder with room for new logs, archive old log sessions, or turn logging off.";
     } catch {
       if (current === generation)
         error.value =
@@ -99,7 +99,7 @@ export function useDiagnosticSettings() {
       return true;
     } catch {
       error.value = desktop
-        ? "Could not save diagnostic settings. Choose a writable folder and try again."
+        ? "Could not save diagnostic settings. Choose a writable folder with room for new logs or archive old log sessions, then try again."
         : "Could not save diagnostic settings. Check the connection and try again.";
       return false;
     }
