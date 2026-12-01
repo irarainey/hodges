@@ -89,6 +89,14 @@ function report(
     (value.chatId === undefined || isReviewChatId(value.chatId)) &&
     !("rationale" in value) &&
     (value.model === undefined || typeof value.model === "string") &&
+    (value.usedModels === undefined ||
+      (Array.isArray(value.usedModels) &&
+        value.usedModels.length > 0 &&
+        value.usedModels.every(
+          (id) => typeof id === "string" && id.trim().length > 0,
+        ))) &&
+    (value.reviewedAt === undefined ||
+      (count(value.reviewedAt) && value.reviewedAt <= 8.64e15)) &&
     (value.previous === undefined || value.previous === true) &&
     (value.partialDiff === undefined || value.partialDiff === true) &&
     isRiskScores(value.scores) &&
@@ -106,7 +114,6 @@ function fileReport(value: unknown): value is FileReport {
       "descriptionCheck" in value ||
       "revision" in value ||
       "headCommit" in value ||
-      "reviewedAt" in value ||
       "fileReviews" in value
     ) &&
     (value.context === undefined ||
@@ -192,7 +199,6 @@ export function isReviewResult(
     (value.headCommit === undefined ||
       (typeof value.headCommit === "string" &&
         /^[a-f0-9]{40}$/i.test(value.headCommit))) &&
-    (value.reviewedAt === undefined || count(value.reviewedAt)) &&
     (value.fileReviews === undefined ||
       (Array.isArray(value.fileReviews) && value.fileReviews.every(cachedFile)))
   );

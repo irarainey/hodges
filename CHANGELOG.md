@@ -4,6 +4,7 @@
 
 ### Added
 
+- PR, file and commit review footers show which models contributed and when the review ran, in your local time.
 - Filter the PR list by risk status. Combine ratings such as **Risky** and **Dangerous**, or choose **Not reviewed** to find PRs still awaiting review.
 - The Comments pill in the open PR shows the number of comments when the provider supplies a complete count. Hover over the comments icon in the PR list to see the same count in its tooltip.
 - Each repository remembers its PR filters when you switch repositories or reopen Hodges. Clearing filters or removing a repository forgets only that repository's filters.

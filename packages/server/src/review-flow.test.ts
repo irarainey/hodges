@@ -207,6 +207,11 @@ it("streams a finished file, not a failure, and restores the timeout notice with
   f.describe("Change how interrupted jobs restart.");
   const profile = "lead,second,third";
   const panelCoverage = { used: 2, selected: 3, reason: "timeout" };
+  const fileMetadata = {
+    usedModels: ["second", "third"],
+    reviewedAt: expect.any(Number),
+    panelCoverage,
+  };
   const events: ReviewProgress[] = [];
   const result = await f.client.summarisePull(
     repo,
@@ -219,17 +224,21 @@ it("streams a finished file, not a failure, and restores the timeout notice with
     (event) => events.push(event),
   );
   expect(result).toMatchObject({
+    reviewedAt: expect.any(Number),
     descriptionCheck: { verdict: "Clear", panelCoverage },
   });
   expect(events.filter(({ kind }) => kind === "file-error")).toHaveLength(0);
   expect(events.filter(({ kind }) => kind === "file-done")).toMatchObject([
-    { file: { report: { model: "second", panelCoverage } } },
+    { file: { report: fileMetadata } },
   ]);
   expect(
     (await f.client.getPullDetails(repo, 1, profile)).cached,
   ).toMatchObject({
-    files: [{ report: { model: "second", panelCoverage } }],
-    pull: { descriptionCheck: { verdict: "Clear", panelCoverage } },
+    files: [{ report: fileMetadata }],
+    pull: {
+      reviewedAt: result.reviewedAt,
+      descriptionCheck: { verdict: "Clear", panelCoverage },
+    },
   });
 });
 
@@ -650,7 +659,9 @@ it("opens and reviews one snapshot, streams progress before completion, and veri
   expect(events).toContainEqual(
     expect.objectContaining({
       kind: "file-done",
-      file: expect.objectContaining({ report: fileReport }),
+      file: expect.objectContaining({
+        report: { ...fileReport, reviewedAt: expect.any(Number) },
+      }),
     }),
   );
   expect(result.coverage?.reviewed).toBe(20);
@@ -788,7 +799,10 @@ it.each([300, 1500])(
     expect(result.fileReviews).toHaveLength(count);
     const included = new Set(evidence.changes.map((row) => row.path));
     const omitted = result.fileReviews?.find((row) => !included.has(row.path));
-    expect(omitted?.report).toEqual(fileReport);
+    expect(omitted?.report).toEqual({
+      ...fileReport,
+      reviewedAt: expect.any(Number),
+    });
   },
 );
 

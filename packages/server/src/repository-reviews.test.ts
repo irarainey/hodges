@@ -222,8 +222,14 @@ it("restores reviews for this session and head and reuses only verified files on
   const { fingerprint } = await (
     await fileRequest(api, cookie, github, "guide.md")
   ).json();
-  const files = [{ path: "guide.md", fingerprint, report: file }];
-  expect((await open()).cached).toEqual({ pull: { ...pull, coverage }, files });
+  const reviewedAt = expect.any(Number);
+  const files = [
+    { path: "guide.md", fingerprint, report: { ...file, reviewedAt } },
+  ];
+  expect((await open()).cached).toEqual({
+    pull: { ...pull, coverage, reviewedAt },
+    files,
+  });
   expect(summarisePull).toHaveBeenCalledWith(
     expect.anything(),
     expect.objectContaining({
@@ -252,7 +258,7 @@ it("restores reviews for this session and head and reuses only verified files on
     (await fileRequest(api, cookie, github, "guide.md", fingerprint)).ok,
   ).toBe(true);
   expect((await open()).cached).toEqual({
-    pull: { ...pull, coverage, previous: true },
+    pull: { ...pull, coverage, reviewedAt, previous: true },
     files,
   });
   expect(summarisePull).toHaveBeenCalledOnce();
@@ -262,7 +268,7 @@ it("restores reviews for this session and head and reuses only verified files on
   expect((await generate()).ok).toBe(false);
   const reusedCoverage = { ...coverage, reusedFiles: 1 };
   expect((await open()).cached).toEqual({
-    pull: { ...updated, coverage: reusedCoverage },
+    pull: { ...updated, coverage: reusedCoverage, reviewedAt },
     files,
   });
   expect(summariseFile).toHaveBeenCalledTimes(2);
@@ -313,7 +319,10 @@ it("restores reviews for this session and head and reuses only verified files on
   expect(
     (await (await details(api, cookie, github, 7, undefined, "medium")).json())
       .cached,
-  ).toEqual({ pull: { ...updated, coverage: reusedCoverage }, files });
+  ).toEqual({
+    pull: { ...updated, coverage: reusedCoverage, reviewedAt },
+    files,
+  });
   expect((await listed(cookie, chosen)).reviewQualifier).toBe(
     "Previous review",
   );
@@ -330,11 +339,17 @@ it("restores reviews for this session and head and reuses only verified files on
   expect(summarisePull.mock.lastCall?.[3]).toBe(chosen);
   expect(summariseFile.mock.lastCall?.[3]).toBe(chosen);
   expect((await forModel()).cached).toEqual({
-    pull: { ...pull, coverage },
-    files,
+    pull: { ...pull, coverage, reviewedAt, usedModels: [chosen] },
+    files: [
+      {
+        path: "guide.md",
+        fingerprint,
+        report: { ...file, reviewedAt, usedModels: [chosen] },
+      },
+    ],
   });
   expect((await open()).cached).toEqual({
-    pull: { ...updated, coverage: reusedCoverage },
+    pull: { ...updated, coverage: reusedCoverage, reviewedAt },
     files,
   });
 
@@ -374,7 +389,7 @@ it("restores reviews for this session and head and reuses only verified files on
   expect((await generate()).ok).toBe(true);
   expect(summariseFile).toHaveBeenCalledTimes(fileCalls);
   expect((await open()).cached).toEqual({
-    pull: { ...pull, coverage: reusedCoverage },
+    pull: { ...pull, coverage: reusedCoverage, reviewedAt },
     files,
   });
   head = "a".repeat(40);

@@ -627,7 +627,7 @@ export class ReviewCache {
     length?: ReviewLength,
     guidance?: string,
   ) {
-    const item = { id, report, reviewedAt: Date.now() };
+    const item = { id, report, reviewedAt: report.reviewedAt ?? Date.now() };
     const key = randomUUID();
     const current = {
       ...item,

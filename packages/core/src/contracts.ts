@@ -90,6 +90,8 @@ export interface PanelCoverage {
 }
 
 interface ReviewSummary {
+  reviewedAt?: number;
+  usedModels?: string[];
   panelCoverage?: PanelCoverage;
   chatId?: string;
   previous?: true;
@@ -273,7 +275,6 @@ export type ReviewSelection = FileSelection | { commit: string; path?: never };
 
 export interface PullReviewResult extends PullReport {
   headCommit?: string;
-  reviewedAt?: number;
   fileReviews?: CachedFileReport[];
   revision?: string;
 }

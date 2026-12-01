@@ -219,7 +219,11 @@ it("loads only the selected file's bounded patch and checks it again before call
     preview.fingerprint,
   );
   expect(reviewed.ok).toBe(true);
-  expect(await reviewed.json()).toEqual({ ...fileReport, partialDiff: true });
+  expect(await reviewed.json()).toEqual({
+    ...fileReport,
+    partialDiff: true,
+    reviewedAt: expect.any(Number),
+  });
   expect(summariseFile.mock.calls[0][1]).toEqual(preview);
   expect(JSON.stringify(preview)).not.toMatch(
     /private contents|Other metadata/,

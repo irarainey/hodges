@@ -21,7 +21,15 @@ export async function reviewWithModels<T>(
     ...drafts: [] | [readonly T[]]
   ) => Promise<T>,
   onStart?: () => Promise<void>,
-): Promise<{ value: T; panelCoverage?: PanelCoverage }> {
+  reportModel?: (value: T) => string | undefined,
+): Promise<{ value: T; panelCoverage?: PanelCoverage; usedModels?: string[] }> {
+  function contributors(results: { draft: T; model?: string }[]) {
+    if (!reportModel) return {};
+    const ids = results.flatMap(
+      ({ draft, model }) => reportModel(draft) ?? model ?? [],
+    );
+    return ids.length ? { usedModels: [...new Set(ids)] } : {};
+  }
   let started: Promise<void> | undefined;
   const start = async () => {
     if (onStart) {
@@ -87,7 +95,10 @@ export async function reviewWithModels<T>(
   if (single) {
     const [result] = completed;
     if (!result.ok) throw result.error;
-    return { value: result.value };
+    return {
+      value: result.value,
+      ...contributors([{ draft: result.value, model: models[0] }]),
+    };
   }
   const reviewers = completed.flatMap((result, i) =>
     result.ok ? [{ model: models[i], draft: result.value }] : [],
@@ -115,6 +126,10 @@ export async function reviewWithModels<T>(
     if (final.ok)
       return {
         value: final.value,
+        ...contributors([
+          ...reviewers,
+          { draft: final.value, model: lead.model },
+        ]),
         ...(reviewers.length < models.length && {
           panelCoverage: {
             used: reviewers.length,
@@ -131,6 +146,7 @@ export async function reviewWithModels<T>(
   }
   return {
     value: lead.draft,
+    ...contributors([lead]),
     panelCoverage: { used: 1, selected: models.length, reason },
   };
 }

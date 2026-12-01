@@ -93,13 +93,16 @@ export function createCommitReviews(
       signal.throwIfAborted();
       if (result.findings || result.revision !== commit)
         throw new Error("The review did not match the selected commit.");
-      const { revision: _, reviewedAt, ...report } = result;
+      const { revision: _, ...report } = result;
       const displayed =
         requestedModel === toValue(model)
           ? report
           : { ...report, previous: true as const };
       current.value = { report: displayed };
-      history.value = [{ id: commit, report, reviewedAt }, ...history.value];
+      history.value = [
+        { id: commit, report, reviewedAt: report.reviewedAt },
+        ...history.value,
+      ];
       generated(displayed);
     } catch (error) {
       if (!signal.aborted)

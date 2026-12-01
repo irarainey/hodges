@@ -51,6 +51,12 @@ const reviewFooter = computed(() => {
     if (listTruncated) sentences.push("The provider’s file list is incomplete.");
     if (metadataPartial) sentences.push(commit ? "The commit message was shortened." : "Some PR text was shortened.");
   }
+  const models = report?.usedModels ?? (report?.model ? [report.model] : []);
+  if (models.length || report?.reviewedAt !== undefined) {
+    const by = models.length ? ` by ${new Intl.ListFormat().format(models)}` : "";
+    const at = report?.reviewedAt !== undefined ? ` at ${new Date(report.reviewedAt).toLocaleString()}` : "";
+    sentences.unshift(`Review generated${by}${at}.`);
+  }
   return sentences.join(" ");
 });
 function panelNote(panel: PanelCoverage, subject: string) {

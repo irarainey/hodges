@@ -297,6 +297,7 @@ export function summariseSelection(
             ...drafts,
           ),
         onStart,
+        (draft) => draft.model,
       );
       const context = reviewContext(change);
       let checkedSources: FindingCheck["related"] | undefined;
@@ -334,6 +335,7 @@ export function summariseSelection(
       const assessed = {
         ...final,
         ...panel,
+        reviewedAt: Date.now(),
         ...(checkedSources && {
           findingCheck: checkedSources.length
             ? ("related" as const)
@@ -714,6 +716,8 @@ export function summariseSelection(
                   guidance,
                   ...drafts,
                 ),
+              undefined,
+              (draft) => draft.model,
             );
           return { ...report, ...panel };
         },
@@ -732,6 +736,7 @@ export function summariseSelection(
       signal.throwIfAborted();
       if ("verifyHead" in read) await read.verifyHead();
       signal.throwIfAborted();
+      assessment.reviewedAt = Date.now();
       let report = chats
         ? chats.capture(grant.url, number, assessment, {
             label: sha ? `Commit ${sha.slice(0, 8)}` : "PR review",
@@ -746,20 +751,18 @@ export function summariseSelection(
             },
           })
         : assessment;
-      const reviewedAt =
-        sha && "prRevision" in read
-          ? cache?.saveCommit(
-              grant.url,
-              number,
-              sha,
-              report,
-              read.prRevision,
-              queueStamp(ctx.pr, ctx.github),
-              model,
-              length,
-              guidance,
-            )
-          : undefined;
+      if (sha && "prRevision" in read)
+        cache?.saveCommit(
+          grant.url,
+          number,
+          sha,
+          report,
+          read.prRevision,
+          queueStamp(ctx.pr, ctx.github),
+          model,
+          length,
+          guidance,
+        );
       snapshot?.savePull(report);
       const key = descriptionEvidence && descriptionKey(details);
       if (engine.checkDescription && descriptionEvidence && key) {
@@ -775,7 +778,6 @@ export function summariseSelection(
         ...report,
         revision: details.revision,
         ...(!sha && details.headCommit && { headCommit: details.headCommit }),
-        ...(reviewedAt && { reviewedAt }),
         ...(!sha &&
           !execution.progress && {
             fileReviews: fileResults.filter(
