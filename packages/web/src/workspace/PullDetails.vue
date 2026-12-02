@@ -22,8 +22,8 @@ import RiskPill from "../review/reports/RiskPill.vue";
 import type { PullWorkspaceController } from "./pull-workspace";
 import { useWorkspace } from "./workspace";
 
-const props = defineProps<{ controller: PullWorkspaceController }>();
-const emit = defineEmits<{ chat: [id?: string, lines?: LineChatSelection]; back: [] }>();
+const props = defineProps<{ controller: PullWorkspaceController; chatOpen: boolean }>();
+const emit = defineEmits<{ chat: [id?: string, lines?: LineChatSelection]; toggleChat: []; back: [] }>();
 const tab = defineModel<string>("tab", { required: true });
 function openChat(id?: string, lines?: LineChatSelection) {
   emit("chat", id, lines);
@@ -126,9 +126,9 @@ watch(details, () => {
             <RiskPill v-if="commitRisk" class="tab-risk" :level="commitRisk" title="Latest review of the current head commit" />
           </TabsTrigger>
         </TabsList>
-        <Button type="button" size="xs" variant="outline" class="ml-auto border-input text-primary"
-          aria-controls="review-chat-panel" aria-label="Current conversations" :disabled="!!reviewActivity"
-          :title="reviewActivity ? 'Conversations are available when reviews finish.' : 'Current conversations'" @click="openChat()">
+        <Button type="button" size="xs" :variant="chatOpen ? 'default' : 'outline'" class="ml-auto" :class="{ 'border-input text-primary': !chatOpen }"
+          aria-controls="review-chat-panel" aria-label="Conversations" :aria-expanded="chatOpen" :disabled="!chatOpen && !!reviewActivity"
+          :title="chatOpen ? 'Close conversations' : reviewActivity ? 'Conversations are available when reviews finish.' : 'Open conversations'" @click="emit('toggleChat')">
           <MessagesSquare aria-hidden="true" /><span class="hidden @min-[40rem]:inline">Conversations</span>
         </Button>
       </div>

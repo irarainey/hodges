@@ -8,6 +8,7 @@ import { isGitObjectId } from "../repository/object-id";
 
 export interface ChatContext {
   label: string;
+  filePath?: string;
   head?: string;
   needsContents: boolean;
   evidence: object;
@@ -36,12 +37,37 @@ export const chatKind = (number: number) =>
 export const indexKind = (number: number) =>
   JSON.stringify(["chat-history", number]);
 
+export function restoreSummary(
+  thread: ReviewChatSummary,
+  read: () => StoredChat | undefined,
+): ReviewChatSummary {
+  if (thread.filePath || thread.commit) return thread;
+  if (thread.lineRevision) {
+    // The label of a before-side selection may use the pre-rename path.
+    const chat = read();
+    return chat ? summary(thread.id, chat) : thread;
+  }
+  if (thread.label.startsWith("File: "))
+    return { ...thread, filePath: thread.label.slice("File: ".length) };
+  if (/^Commit [a-f0-9]{8}$/i.test(thread.label)) {
+    const commit = read()?.head;
+    if (isGitObjectId(commit)) return { ...thread, commit };
+  }
+  return thread;
+}
+
 export function summary(id: string, chat: StoredChat): ReviewChatSummary {
   return {
     id,
     label: chat.label,
+    filePath: chat.filePath ?? chat.legacyFile?.path,
     updatedAt: chat.updatedAt,
     lineRevision: chat.lineRevision,
+    ...(chat.lineRevision &&
+      "path" in chat.evidence &&
+      typeof chat.evidence.path === "string" && {
+        filePath: chat.evidence.path,
+      }),
     ...(isGitObjectId(chat.head) &&
       chat.label === `Commit ${chat.head.slice(0, 8)}` && {
         commit: chat.head,

@@ -20,7 +20,11 @@ To keep a question or answer for your own notes, use the copy icon beside the sp
 
 ## Return to a conversation
 
-Choose **Conversations** beside the **Overview**, **Files** and **Commits** tabs to browse saved discussions. This button is disabled while reviews for the selected PR are queued or running. To ask the first question about a completed review, choose **Ask Hodges** on the review itself. The same button opens an existing conversation, including one in commit history. **Current conversations** accept follow-up questions; **Outdated conversations** are read-only because their answers may no longer match the diff.
+In **Files**, opening a file collapses the previous one. If chat is open, it follows the selected file and shows its most recent current conversation, including discussions about selected lines. If there is no history, you see the file's review ready for a first question, or an empty chat if there is no current review. Switching files doesn't send a question to the model.
+
+Choose **Conversations** beside the **Overview**, **Files** and **Commits** tabs. If you're viewing an expanded file, the panel opens on that file. Otherwise it shows the PR's conversation history. Use the back arrow to browse history from any file, even one without a conversation. Choosing a file discussion in history also opens its file if it's still in the changed-file list. If the file is gone, you can still read the saved discussion.
+
+The **Conversations** button is highlighted while the panel is open; choose it again to close it. While a review is queued or running for the selected PR, you can close the panel but not reopen it with this button. To ask the first question about a completed review, choose **Ask Hodges** on the review itself. The same button opens an existing conversation, including one in commit history. **Current conversations** accept follow-up questions; **Outdated conversations** are read-only because their answers may no longer match the diff.
 
 Reading a saved chat doesn't call the model. A follow-up sends your question, the saved review evidence and up to the last six question-and-answer pairs, not the entire transcript. If you need the model to consider an older detail, quote it in your question. [How long chats stay available](saved-work.md) depends on where you use Hodges.
 

@@ -111,10 +111,22 @@ function openFileChat(path: string, id: string) {
   emit("chat", id);
 }
 watch([selected, alignment], ([path, target], _, onCleanup) => {
-  if (!target) return;
-  if (path !== target.path) {
+  if (target && path !== target.path) {
     alignment.value = undefined;
     return;
+  }
+  if (!path) return;
+  // History can select a row before its group is expanded or its batch is rendered.
+  let preceding = 0;
+  for (const { label, ranked } of props.rankedGroups) {
+    const index = ranked.findIndex(({ file }) => file.path === path);
+    const collapsed = collapsedGroups.value.includes(label);
+    if (index >= 0) {
+      if (collapsed) collapsedGroups.value = collapsedGroups.value.filter(group => group !== label);
+      visibleCount.value = Math.max(visibleCount.value, preceding + index + 1);
+      break;
+    }
+    if (!collapsed) preceding += ranked.length;
   }
   // Measure after the expanded row and any newly docked chat have laid out.
   const frame = requestAnimationFrame(() => {
@@ -122,11 +134,14 @@ watch([selected, alignment], ([path, target], _, onCleanup) => {
     const pane = row?.closest<HTMLElement>(".detail-pane");
     const panel = row?.closest<HTMLElement>('[role="tabpanel"]');
     if (!row || !pane || !panel) return;
+    const top = row.getBoundingClientRect().top;
+    const bounds = pane.getBoundingClientRect();
+    if (!target && top >= bounds.top && top < bounds.bottom) return;
     // A short or still-loading last diff otherwise clamps scrollTop before its header.
     const offset = row.getBoundingClientRect().top - panel.getBoundingClientRect().top;
     panel.style.minHeight = `${offset / zoom.factor + pane.clientHeight}px`;
     onCleanup(() => panel.style.removeProperty("min-height"));
-    if (target.direction) {
+    if (target?.direction) {
       const focus = row.querySelector<HTMLButtonElement>(`[data-file-nav="${target.direction}"]:enabled`)
         ?? row.querySelector<HTMLButtonElement>(".file-disclosure");
       focus?.focus({ preventScroll: true });
@@ -134,7 +149,7 @@ watch([selected, alignment], ([path, target], _, onCleanup) => {
     pane.scrollTop += (row.getBoundingClientRect().top - pane.getBoundingClientRect().top) / zoom.factor;
   });
   onCleanup(() => cancelAnimationFrame(frame));
-}, { flush: "post" });
+}, { immediate: true, flush: "post" });
 watch(visibleGroups, async () => {
   const row = expanded.value?.[0]?.parentElement;
   const pane = row?.closest<HTMLElement>(".detail-pane");

@@ -36,6 +36,7 @@ import {
   type ChatContext,
   chatKind,
   indexKind,
+  restoreSummary,
   type StoredChat,
   summary,
   view,
@@ -217,17 +218,11 @@ export class ReviewChats {
           .history<ReviewChatSummary>(url, indexKind(number))
           .map((row) => row.value)
           .filter((thread) => this.store.has(url, kind, thread.id))
-          .map((thread) => {
-            if (thread.commit || !/^Commit [a-f0-9]{8}$/i.test(thread.label))
-              return thread;
-            // Older indexes have only the abbreviated label.
-            const commit = this.store.get<StoredChat>(
-              url,
-              kind,
-              thread.id,
-            )?.head;
-            return isGitObjectId(commit) ? { ...thread, commit } : thread;
-          }),
+          .map((thread) =>
+            restoreSummary(thread, () =>
+              this.store.get<StoredChat>(url, kind, thread.id),
+            ),
+          ),
       };
     }
     const chat = this.store.get<StoredChat>(url, kind, op.id);

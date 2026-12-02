@@ -4,13 +4,13 @@ import { Button } from "@/components/ui/button";
 import RepositoryLink from "../../repository/RepositoryLink.vue";
 
 defineProps<{ repository: string; threads: ReviewChatSummary[] }>();
-defineEmits<{ open: [id: string] }>();
+defineEmits<{ open: [thread: ReviewChatSummary] }>();
 </script>
 
 <template>
   <ul class="mt-3 grid gap-2">
     <li v-for="item in threads" :key="item.id" class="flex items-center gap-2">
-      <Button type="button" size="sm" variant="outline" :data-chat-id="item.id" :aria-label="item.label" class="h-auto min-w-0 flex-1 flex-wrap justify-between gap-x-3 whitespace-normal py-2 text-left" @click="$emit('open', item.id)">
+      <Button type="button" size="sm" variant="outline" :data-chat-id="item.id" :aria-label="item.label" class="h-auto min-w-0 flex-1 flex-wrap justify-between gap-x-3 whitespace-normal py-2 text-left" @click="$emit('open', item)">
         <span class="min-w-0 wrap-anywhere">{{ item.commit ? "Commit conversation" : item.label }}</span>
         <time class="muted font-normal" :datetime="new Date(item.updatedAt).toISOString()">{{ new Date(item.updatedAt).toLocaleString() }}</time>
       </Button>

@@ -61,10 +61,13 @@ it("explains an authorized mixed selection without a file review and reopens its
   });
   expect((await prepare()).thread).toEqual(result.thread);
   expect(
-    (await client.reviewChat(github, 7, { action: "list" })).threads?.[0]?.id,
-  ).toBe(id);
+    (await client.reviewChat(github, 7, { action: "list" })).threads,
+  ).toMatchObject([{ id, filePath: "label.ts", lineRevision: file.revision }]);
   const before = await prepare({ side: "before", start: 8, end: 8 });
-  expect(before.thread?.label).toBe("old-label.ts · Before 8");
+  expect(before.thread).toMatchObject({
+    label: "old-label.ts · Before 8",
+    filePath: "label.ts",
+  });
   expect((await prepare({ end: 1 })).thread?.label).toBe(before.thread?.label);
   for (const invalid of [
     { end: 7 },

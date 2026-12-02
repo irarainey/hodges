@@ -9,11 +9,13 @@
 
 ### Changed
 
+- The **Conversations** button toggles the chat panel and stays highlighted while it's open. It opens the visible file's conversation, or the PR history if no file is open. Choosing a file discussion from history reopens that file if it's still in the PR.
 - Setup now shows a spinner and tells you when it is waiting for GitHub approval, finishing sign-in, connecting with an API key or loading Copilot models. The connection form no longer reappears while sign-in is being confirmed.
 - Desktop diagnostics now combine background and interface activity in one `hodges.log` per session. Desktop interface events no longer appear as web events.
 
 ### Fixed
 
+- An open chat now follows the selected file instead of showing the previous file's conversation. Returning to a file reopens its latest current discussion without sending a new question.
 - Azure DevOps PRs can now open and show deleted-file diffs when Azure supplies only the file's original path.
 
 ## 1.3.0

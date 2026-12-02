@@ -62,6 +62,7 @@ export function createFileAssessment({
           report,
           {
             label: `File: ${change.path}`,
+            filePath: change.path,
             head,
             needsContents: usedFileContents(report),
             evidence: {

@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { PanelLeftClose, PanelLeftOpen } from "@lucide/vue";
 import { useElementSize } from "@vueuse/core";
-import type { LineChatSelection } from "@workspace/core/contracts";
+import type { LineChatSelection, ReviewChatSummary } from "@workspace/core/contracts";
 import type { PullSummary } from "@workspace/core/repositories";
 import type { SplitterPanel } from "reka-ui";
 import { computed, nextTick, provide, ref, useTemplateRef, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { reviewReferences } from "../content/MarkdownText";
+import type { ChatTarget } from "../review/chat/chat-target";
 import ReviewChatPanel from "../review/chat/ReviewChatPanel.vue";
 import PullDetails from "./PullDetails.vue";
 import PullList from "./PullList.vue";
@@ -17,7 +18,7 @@ import { queueWidth, useWorkspace } from "./workspace";
 const workspace = useWorkspace();
 const initialQueueWidth = workspace.readQueueWidth();
 const props = defineProps<{ controller: PullWorkspaceController }>();
-const { repository, selected, details, pullQueue, pullReviews, fileReviews, currentChatIds, open, close } = props.controller;
+const { repository, selected, selectedFile, details, pullQueue, pullReviews, fileReviews, currentChatIds, open, close } = props.controller;
 const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
 const items = computed(() => pullQueue.value?.items.value ?? []);
 provide(reviewReferences, computed(() => ({
@@ -32,11 +33,34 @@ const detailPane = ref<HTMLElement>();
 const detailLayout = useTemplateRef<{ $el: HTMLElement }>("detailLayout");
 const { width: detailWidth } = useElementSize(() => detailLayout.value?.$el);
 const stackedChat = computed(() => detailWidth.value <= 736);
-const chatTarget = ref<{ id?: string; lines?: LineChatSelection }>();
+const tab = ref("overview");
+const chatTarget = ref<ChatTarget>();
 let chatTrigger: HTMLElement | null = null;
-function openChat(id?: string, lines?: LineChatSelection) {
+function showChat(target: ChatTarget) {
   chatTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  chatTarget.value = { id, lines };
+  chatTarget.value = target;
+}
+function openChat(id?: string, lines?: LineChatSelection) {
+  showChat({ id, lines });
+}
+function fileTarget(file: string | undefined): ChatTarget {
+  const report = file && fileReviews.value?.completed.get(file)?.report;
+  return { file, reviewId: report && !report.previous ? report.chatId : undefined };
+}
+function toggleChat() {
+  if (!chatTarget.value) return showChat(tab.value === "files" && selectedFile.value ? fileTarget(selectedFile.value) : {});
+  chatTarget.value = undefined;
+  chatTrigger = null;
+}
+function openHistory(thread: ReviewChatSummary) {
+  if (thread.filePath) {
+    if (details.value?.files.items.some(file => file.path === thread.filePath)) {
+      tab.value = "files";
+      selectedFile.value = thread.filePath;
+    } else selectedFile.value = undefined;
+  }
+  // Selecting a file normally follows its latest discussion. Here the reader chose an exact thread.
+  chatTarget.value = { id: thread.id };
 }
 function restoreChatFocus() {
   chatTarget.value = undefined;
@@ -48,7 +72,11 @@ watch(() => selected.value?.number, () => {
   chatTarget.value = undefined;
   chatTrigger = null;
 });
-const tab = ref("overview");
+watch(selectedFile, file => {
+  if (!chatTarget.value || tab.value !== "files") return;
+  chatTarget.value = fileTarget(file);
+  chatTrigger = null;
+}, { flush: "sync" });
 const queue = ref<HTMLElement>();
 const queuePanel = useTemplateRef<InstanceType<typeof SplitterPanel>>("queuePanel");
 watch(() => workspace.queueCollapsed, collapsed => {
@@ -145,13 +173,13 @@ function openPull(pr: PullSummary) {
             class="detail-pane workspace-scroll"
             aria-label="Pull request details"
           >
-            <PullDetails v-model:tab="tab" :controller="controller" @chat="openChat" @back="returnToQueue" />
+            <PullDetails v-model:tab="tab" :controller="controller" :chat-open="!!chatTarget" @toggle-chat="toggleChat" @chat="openChat" @back="returnToQueue" />
           </section>
         </ResizablePanel>
         <ResizableHandle v-show="chatTarget" :disabled="!chatTarget" with-handle class="workspace-grip"
           title="Drag to resize chat" aria-label="Resize chat" />
         <ResizablePanel v-if="selected && chatTarget" id="review-conversation" :order="2" :default-size="stackedChat ? 48 : 36" :min-size="30" :max-size="60">
-          <ReviewChatPanel :target="chatTarget" :repository="repository" :pull-number="selected.number" :revision="details?.revision" :current-ids="currentChatIds" :note-discussion="fileReviews?.noteDiscussion" @close="restoreChatFocus" />
+          <ReviewChatPanel :target="chatTarget" :repository="repository" :pull-number="selected.number" :revision="details?.revision" :current-ids="currentChatIds" :note-discussion="fileReviews?.noteDiscussion" @open-history="openHistory" @close="restoreChatFocus" />
         </ResizablePanel>
       </ResizablePanelGroup>
     </ResizablePanel>
