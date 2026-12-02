@@ -13,6 +13,7 @@ import {
 } from "../../repository/errors";
 import { repositoryReader } from "../../repository/reader";
 import { pullFeedbackReader } from "../feedback";
+import { azureFileCount } from "./azure-file-count";
 import { compareRow, rated } from "./branch-comparison";
 import {
   azureDescriptionVersion,
@@ -32,25 +33,29 @@ export async function readQueueItem(
   rating?: QueueRating,
 ): Promise<PullSummary> {
   const described = await describeRow(row, reader.github);
-  const [item, feedback] = await Promise.all([
+  const [item, feedback, changedFiles] = await Promise.all([
     compareRow(described, root, reader, signal, rating),
     pullFeedbackReader(
       reader,
       root,
       signal,
     )(described.item.number, described.countedComments),
+    reader.github
+      ? described.item.changedFiles
+      : azureFileCount(described, root, reader, signal),
   ]);
   return {
     ...item,
     ...feedback,
+    changedFiles,
     ...(!reader.github && {
       descriptionVersion: await azureDescriptionVersion(row.description),
     }),
   };
 }
 
-// GitHub normally omits comment counts and mergeability from list responses.
-// One conditional metadata read supplies both, without loading files or commits.
+// One conditional PR metadata read supplies counts and mergeability without
+// downloading the GitHub file list, patches or commits.
 async function githubListMetadata(
   item: PullSummary,
   row: QueueRow,
@@ -62,13 +67,19 @@ async function githubListMetadata(
   const metadata = {
     hasConflicts: item.hasConflicts,
     countedComments: row.countedComments,
+    changedFiles: item.changedFiles,
   };
   const needConflicts =
     item.hasConflicts === undefined &&
     !!item.headCommit &&
     item.comparison?.ahead !== 0 &&
     item.comparison?.behind !== 0;
-  if (!needConflicts && metadata.countedComments !== undefined) return metadata;
+  if (
+    !needConflicts &&
+    metadata.countedComments !== undefined &&
+    metadata.changedFiles
+  )
+    return metadata;
   try {
     const { value } = await validatedRead(
       reader,
@@ -86,6 +97,7 @@ async function githubListMetadata(
           base,
           conflicts: detail.hasConflicts,
           countedComments,
+          changedFiles: detail.changedFiles,
         };
       },
       signal,
@@ -94,13 +106,14 @@ async function githubListMetadata(
     if (value.number !== item.number) return metadata;
     metadata.countedComments ??= value.countedComments;
     if (
-      needConflicts &&
       value.head === item.headCommit &&
       value.target === item.target &&
-      value.base === row.base &&
-      value.conflicts !== undefined
-    )
-      metadata.hasConflicts = value.conflicts;
+      value.base === row.base
+    ) {
+      metadata.changedFiles ??= value.changedFiles;
+      if (needConflicts && value.conflicts !== undefined)
+        metadata.hasConflicts = value.conflicts;
+    }
   } catch (error) {
     signal?.throwIfAborted();
     if (
@@ -173,7 +186,7 @@ export async function readPullPage(
       };
     },
     signal,
-    compare ? entry("queue-page-v6", page) : undefined,
+    compare ? entry("queue-page-v7", page) : undefined,
   );
   const items: PullSummary[] = [];
   const feedback = pullFeedbackReader(reader, root, signal);
@@ -201,12 +214,23 @@ export async function readPullPage(
             root,
             reader,
             signal,
-            entry("queue-github-metadata-v2", item.number),
+            entry("queue-github-metadata-v3", item.number),
           )
-        : { hasConflicts: item.hasConflicts, countedComments: undefined };
+        : {
+            hasConflicts: item.hasConflicts,
+            countedComments: undefined,
+            changedFiles: await azureFileCount(
+              row,
+              root,
+              reader,
+              signal,
+              entry("queue-azure-file-count-v1", item.number),
+            ),
+          };
       items[i] = {
         ...item,
         hasConflicts: metadata.hasConflicts,
+        changedFiles: metadata.changedFiles,
         ...(await feedback(item.number, metadata.countedComments)),
       };
     }

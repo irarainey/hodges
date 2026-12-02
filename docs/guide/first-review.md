@@ -14,6 +14,8 @@ Choose **Risk status** to filter by the overview rating on each card. Add both *
 
 Hodges remembers the applied filters for each repository when you switch repositories or reopen the app. **Clear filters** clears only this repository's saved filters. Removing the repository also forgets them.
 
+Beside the author, the file icon shows how many files the PR changes, including deletions and files excluded from model review. `0` means no changed files, a dash means the count is unavailable, and a `+` marks a lower bound when the file list is truncated.
+
 In the list, a tick means you've approved. The open PR shows **2 Approvals**, for example, when you and one other reviewer approve. If the total is unknown, it shows **Approvals** without a number. The list keeps the compact tick and count. Its speech bubble shows the comment count when known; the bubble alone means there are comments but the total is unknown. A pencil on a shaded background marks a draft.
 
 On a reviewed card, **Overview risk** rates the change; **Description** rates the wording. The description pill uses the same label and colour as the verdict beside the description in **Overview**. A low-risk change can have an **Incorrect** description. A neutral pill such as **Not checked** or **Out of date** means there's no current verdict. **Previous risk** belongs to an earlier review. **Partially reviewed** means some files have results but there's no completed overview for the current review. Use the card's **…** menu to refresh, review or cancel without opening it.

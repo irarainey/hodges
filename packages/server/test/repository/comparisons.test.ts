@@ -147,6 +147,7 @@ it.each([github, azure])(
     let head = "a".repeat(40),
       target = "release/v2",
       counts = [4, 1],
+      changedFiles = 3,
       conflict: boolean | null = true,
       draft = true,
       fork = false,
@@ -169,8 +170,40 @@ it.each([github, azure])(
         }
         if (path.endsWith("/diffs/commits")) {
           expect(path).toContain(`/${id}/diffs/commits`);
-          if (endpoint.searchParams.get("diffCommonCommit") === "true")
-            return Response.json({ allChangesIncluded: true, changes: [] });
+          if (endpoint.searchParams.get("diffCommonCommit") === "true") {
+            expect(endpoint.searchParams.get("baseVersion")).toBe(
+              "c".repeat(40),
+            );
+            expect(endpoint.searchParams.get("targetVersion")).toBe(head);
+            if (!changedFiles)
+              return Response.json({ allChangesIncluded: true, changes: [] });
+            if (endpoint.searchParams.get("$skip") === "3")
+              return Response.json({
+                allChangesIncluded: true,
+                changes: [
+                  {
+                    changeType: "delete",
+                    item: { path: null },
+                    originalPath: "/old.ts",
+                  },
+                ],
+              });
+            return Response.json({
+              allChangesIncluded: false,
+              changes: [
+                {
+                  changeType: "edit",
+                  item: { gitObjectType: "tree", path: "/src" },
+                },
+                { changeType: "add", item: { path: "/src/private.ts" } },
+                {
+                  changeType: "rename",
+                  item: { path: "/renamed.ts" },
+                  originalPath: "/original.ts",
+                },
+              ],
+            });
+          }
           expect(Object.fromEntries(endpoint.searchParams)).toMatchObject({
             baseVersionType: "branch",
             baseVersion: target,
@@ -221,6 +254,7 @@ it.each([github, azure])(
               ? {
                   ...row,
                   review_comments: 2,
+                  changed_files: changedFiles,
                   mergeable: conflict === null ? null : !conflict,
                 }
               : row,
@@ -247,10 +281,11 @@ it.each([github, azure])(
       draft: true,
       hasConflicts: true,
       hasComments: url === github ? true : null,
+      changedFiles: { count: 3, truncated: false },
     });
     provider.mockClear();
     expect(await (await check()).json()).toEqual(listed);
-    expect(provider).toHaveBeenCalledTimes(url === github ? 4 : 5);
+    expect(provider).toHaveBeenCalledTimes(url === github ? 4 : 7);
     if (url === azure) {
       description = `${"x".repeat(400)} private first ending`;
       const original = await (await check()).json();
@@ -279,11 +314,13 @@ it.each([github, azure])(
     fork = true;
     target = "next";
     counts = [0, 0];
+    changedFiles = 0;
     const fresh = await (await check()).json();
     expect(fresh).toMatchObject({
       headCommit: head,
       target,
       comparison: { ahead: 0, behind: 0 },
+      changedFiles: { count: 0, truncated: false },
     });
     expect(fresh.version).not.toBe(listed.version);
     provider.mockClear();

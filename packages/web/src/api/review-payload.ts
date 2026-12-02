@@ -36,6 +36,14 @@ function record(value: unknown): value is Record<string, unknown> {
 export function checkPullFeedback<T>(value: T): T {
   if (
     record(value) &&
+    value.changedFiles !== undefined &&
+    (!record(value.changedFiles) ||
+      !count(value.changedFiles.count) ||
+      typeof value.changedFiles.truncated !== "boolean")
+  )
+    throw new Error("Invalid PR file count.");
+  if (
+    record(value) &&
     value.descriptionStatus !== undefined &&
     !isQueueDescriptionStatus(value.descriptionStatus)
   )

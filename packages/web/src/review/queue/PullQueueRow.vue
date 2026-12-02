@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowDown, ArrowRight, ArrowUp, Ellipsis, FilePenLine, GitBranch, LoaderCircle, MessageSquare, Play, RefreshCw, TriangleAlert, X } from "@lucide/vue";
+import { ArrowDown, ArrowRight, ArrowUp, Ellipsis, FileDiff, FilePenLine, GitBranch, LoaderCircle, MessageSquare, Play, RefreshCw, TriangleAlert, X } from "@lucide/vue";
 import type { PullSummary } from "@workspace/core/repositories";
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from "reka-ui";
 import { computed } from "vue";
@@ -15,6 +15,11 @@ import type { queueAssessment } from "./queue-assessments";
 const props = defineProps<{ repository: string; pr: PullSummary; assessment: ReturnType<typeof queueAssessment>; selected: boolean; state?: PullReviewState; itemActivity?: string; change?: string; refreshing: boolean; refreshDisabled: boolean }>();
 const emit = defineEmits<{ open: []; refresh: []; review: []; cancel: [] }>();
 const busy = computed(() => !!props.state?.phase);
+const fileLabel = computed(() => {
+  const files = props.pr.changedFiles;
+  if (!files) return "Changed file count unavailable";
+  return `${files.truncated ? "At least " : ""}${files.count} changed ${files.count === 1 ? "file" : "files"}`;
+});
 const reviewLabel = computed(() => reviewActionLabel("PR", !!props.assessment.level, props.state?.error));
 const activity = computed(() => {
   switch (props.state?.phase) {
@@ -56,14 +61,18 @@ const branchLabel = computed(() => {
       <RepositoryLink class="relative shrink-0" :repository="repository" :reference="pr.number" />
       <span class="truncate" :title="pr.author">{{ pr.author }}</span>
       <label :id="`pr-flags-${pr.number}`" :for="`open-pr-${pr.number}`" class="ml-auto inline-flex shrink-0 items-center gap-1">
-        <span v-if="pr.hasComments" class="queue-flag bg-sky-200 text-sky-950 dark:bg-sky-900 dark:text-sky-100" :title="commentCountLabel(pr.commentCount)">
+        <span class="queue-flag summary-pill [--pill-accent:var(--color-violet-500)]" :title="fileLabel">
+          <FileDiff aria-hidden="true" /><span aria-hidden="true">{{ pr.changedFiles?.count ?? "—" }}{{ pr.changedFiles?.truncated ? "+" : "" }}</span>
+          <span class="sr-only">{{ fileLabel }}</span>
+        </span>
+        <span v-if="pr.hasComments" class="queue-flag summary-pill [--pill-accent:var(--color-sky-500)]" :title="commentCountLabel(pr.commentCount)">
           <MessageSquare aria-hidden="true" />
           <span v-if="pr.commentCount !== undefined" aria-hidden="true">{{ pr.commentCount }}</span>
           <span class="sr-only">{{ commentCountLabel(pr.commentCount) }}</span>
         </span>
-        <ApprovalPill v-if="pr.approvedByMe" class="queue-flag" :count="pr.approvalCount" />
-        <span v-if="pr.draft" class="queue-flag bg-zinc-200 text-zinc-900 dark:bg-zinc-700 dark:text-zinc-100" title="Draft"><FilePenLine aria-hidden="true" /><span class="sr-only">Draft</span></span>
-        <span v-if="pr.hasConflicts" class="queue-flag text-amber-800 dark:text-amber-300" :title="`Merge conflicts with ${pr.target}`"><TriangleAlert /><span class="sr-only">Merge conflicts</span></span>
+        <ApprovalPill v-if="pr.approvedByMe" class="queue-flag summary-pill [--pill-accent:var(--color-emerald-500)]" :count="pr.approvalCount" />
+        <span v-if="pr.draft" class="queue-flag summary-pill [--pill-accent:var(--color-zinc-500)]" title="Draft"><FilePenLine aria-hidden="true" /><span class="sr-only">Draft</span></span>
+        <span v-if="pr.hasConflicts" class="queue-flag summary-pill [--pill-accent:var(--color-amber-500)]" :title="`Merge conflicts with ${pr.target}`"><TriangleAlert aria-hidden="true" /><span class="sr-only">Merge conflicts</span></span>
       </label>
     </div>
     <div class="queue-branches">

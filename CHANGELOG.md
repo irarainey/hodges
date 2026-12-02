@@ -4,6 +4,7 @@
 
 ### Added
 
+- Each card in the open PR list now shows the number of changed files beside the author.
 - Opt-in diagnostics now identify the repository provider, account configuration, review models, file and commit counts, risk categories and handled failures without including repository or account identifiers.
 
 ### Changed

@@ -133,43 +133,57 @@ export function azureFileEntries(
   return items;
 }
 
-export function azureComparison(
-  { root, get }: PullContext,
+export function azureDiffQuery(
+  { root, get }: Pick<PullContext, "root" | "get">,
+  baseVersion: string,
+  targetVersion: string,
+  commonBase: boolean,
+) {
+  const url = new URL("diffs/commits", root);
+  url.search = new URLSearchParams({
+    "api-version": "7.1",
+    diffCommonCommit: String(commonBase),
+    baseVersionType: "commit",
+    targetVersionType: "commit",
+    baseVersion,
+    targetVersion,
+    $skip: "0",
+    $top: "100",
+  }).toString();
+  function files(first: unknown, match?: (entry: ProviderFile) => boolean) {
+    return collect(async (cursor) => {
+      const page = new URL(url);
+      if (cursor) page.searchParams.set("$skip", cursor);
+      const data = object(cursor ? (await get(page)).data : first, "changes"),
+        changes = list(data.changes, "changes");
+      return {
+        items: azureFileEntries(
+          changes,
+          commonBase ? data.commonCommit : baseVersion,
+          targetVersion,
+          "commit-comparison",
+        ),
+        next:
+          data.allChangesIncluded === true ||
+          !changes.length ||
+          (data.allChangesIncluded !== false && changes.length < 100)
+            ? null
+            : String(Number(cursor) + changes.length),
+      };
+    }, match);
+  }
+  return { url, files };
+}
+
+export async function azureComparison(
+  ctx: PullContext,
   baseVersion: string,
   targetVersion: string,
   commonBase: boolean,
   match?: (entry: ProviderFile) => boolean,
 ) {
-  return collect(async (cursor) => {
-    const url = new URL("diffs/commits", root);
-    const skip = Number(cursor);
-    url.search = new URLSearchParams({
-      "api-version": "7.1",
-      diffCommonCommit: String(commonBase),
-      baseVersionType: "commit",
-      targetVersionType: "commit",
-      baseVersion,
-      targetVersion,
-      $skip: String(skip),
-      $top: "100",
-    }).toString();
-    const data = object((await get(url)).data, "changes"),
-      changes = list(data.changes, "changes");
-    return {
-      items: azureFileEntries(
-        changes,
-        commonBase ? data.commonCommit : baseVersion,
-        targetVersion,
-        "commit-comparison",
-      ),
-      next:
-        data.allChangesIncluded === true ||
-        !changes.length ||
-        (data.allChangesIncluded !== false && changes.length < 100)
-          ? null
-          : String(skip + changes.length),
-    };
-  }, match);
+  const query = azureDiffQuery(ctx, baseVersion, targetVersion, commonBase);
+  return query.files((await ctx.get(query.url)).data, match);
 }
 
 export async function changedFiles(

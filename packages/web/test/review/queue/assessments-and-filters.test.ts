@@ -7,6 +7,21 @@ import { checkPullPage } from "../../../src/api/review-payload";
 import { queueAssessment } from "../../../src/review/queue/queue-assessments";
 import { pr, setup } from "./fixture";
 
+it("preserves partial file counts but rejects malformed counts on a PR card", () => {
+  const item = pr(1);
+  const page = {
+    items: [{ ...item, changedFiles: { count: 117, truncated: true } }],
+    more: false,
+  };
+  expect(checkPullPage(page)).toEqual(page);
+  expect(() =>
+    checkPullPage({
+      items: [{ ...item, changedFiles: { count: -1, truncated: false } }],
+      more: false,
+    }),
+  ).toThrow("Invalid PR file count");
+});
+
 it("projects the overview and description onto a PR card without exposing review text", () => {
   const report = {
     level: "dangerous" as const,

@@ -38,6 +38,7 @@ export interface PullVersions {
 }
 
 export interface PullSummary extends PullFeedback, PullVersions {
+  changedFiles?: { count: number; truncated: boolean };
   number: number;
   title: string;
   author: string;
