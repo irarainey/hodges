@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { createHmac, randomBytes } from "node:crypto";
 import type { Credentials } from "../contracts/account";
 import type { ReviewReport } from "../contracts/reports";
 import type { RepositoryGrant } from "../repository/address";
@@ -9,7 +10,9 @@ import {
 } from "../repository/errors";
 import { scorecardProfile, scorecards } from "../review/reports/risk";
 import type { FinishActivity } from "./activity-log";
+import { exceptionDetails } from "./exception-details";
 import { type FailureReason, failureReason } from "./failure";
+import { isPullDiagnosticKey } from "./pull-correlation";
 
 export { diagnosticHeader } from "./diagnostic-header";
 
@@ -46,7 +49,9 @@ function modelLabel(model: string) {
   return publicModels.has(model) ? model : "custom-or-unlisted";
 }
 
-export interface HostDiagnosticContext {
+export interface HostDiagnosticContext
+  extends ReturnType<typeof exceptionDetails>,
+    Partial<NonNullable<PullDetailError["azureChange"]>> {
   provider?: "github" | "azure-devops";
   repositoryAuth?: RepositoryGrant["auth"];
   account?:
@@ -63,18 +68,42 @@ export interface HostDiagnosticContext {
   expected?: PullDetailError["expected"];
   received?: PullDetailError["received"];
   providerStatus?: number;
+  providerOperation?: PullDetailError["providerOperation"];
   handled?: string;
 }
 
 type Scope = {
+  pullKey?: string;
   context: HostDiagnosticContext;
   reason?: FailureReason;
   handled: Map<string, number>;
 };
 const active = new AsyncLocalStorage<Scope>();
 
-export function withHostDiagnostics<T>(run: () => T) {
-  return active.run({ context: {}, handled: new Map() }, run);
+export function currentPullKey() {
+  return active.getStore()?.pullKey;
+}
+
+export function withHostDiagnostics<T>(
+  run: () => T,
+  pullKey = currentPullKey(),
+) {
+  return active.run({ pullKey, context: {}, handled: new Map() }, run);
+}
+
+// Only the destination knows the salt. Even a valid renderer-supplied digest
+// must never be printed directly or become a cross-workspace identifier.
+export function diagnosticPullLabels() {
+  const salt = randomBytes(32);
+  return (key: string | undefined, workspace = "") => {
+    if (!isPullDiagnosticKey(key)) return;
+    return createHmac("sha256", salt)
+      .update(workspace)
+      .update("\0")
+      .update(key)
+      .digest("hex")
+      .slice(0, 24);
+  };
 }
 
 export function recordRepositoryContext(
@@ -162,10 +191,14 @@ export function noteHostFailure(error: unknown) {
   const scope = active.getStore();
   if (!scope) return;
   scope.reason = failureReason(error);
+  Object.assign(scope.context, exceptionDetails(error));
   if (error instanceof PullDetailError) {
+    if (error.providerOperation)
+      scope.context.providerOperation = error.providerOperation;
     scope.context.field = error.field;
     if (error.expected) scope.context.expected = error.expected;
     if (error.received) scope.context.received = error.received;
+    Object.assign(scope.context, error.azureChange);
   }
   const status = providerStatus(error);
   if (status !== undefined) scope.context.providerStatus = status;

@@ -11,6 +11,7 @@ import type {
   ReviewSelection,
 } from "@workspace/core/contracts";
 import {
+  PullDetailError,
   RepositoryAccessError,
   type RepositoryInput,
   StaleFileDiffError,
@@ -54,6 +55,7 @@ export class IpcApiClient implements ApiClient {
     if ("value" in reply) return reply.value;
     if (reply.reconnect) throw new RepositoryAccessError(reply.error);
     if (reply.staleFileDiff) throw new StaleFileDiffError(reply.error);
+    if (reply.code === PullDetailError.code) throw new PullDetailError();
     throw new Error(reply.error);
   }
   listPullRequests(
@@ -101,11 +103,8 @@ export class IpcApiClient implements ApiClient {
     model?: string,
     length?: ReviewLength,
   ) {
-    const details = await this.bridge.getPullDetails(
-      url,
-      number,
-      model,
-      length,
+    const details = await this.repositoryResult(
+      this.bridge.getPullDetails(url, number, model, length),
     );
     checkCachedReviews(details.cached);
     return checkPullFeedback(details);

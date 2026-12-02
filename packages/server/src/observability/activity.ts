@@ -2,15 +2,19 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { Http2Bindings, HttpBindings } from "@hono/node-server";
 import {
   type Activity,
+  type ActivityRecord,
   activityLog,
   diagnosticConsole,
   type FinishActivity,
   failureOutcome,
   isRendererRecord,
   type LogSink,
+  pullDiagnosticKey,
 } from "@workspace/core/activity-log";
 import {
+  currentPullKey,
   diagnosticHeader,
+  diagnosticPullLabels,
   hostFinish,
   withHostDiagnostics,
 } from "@workspace/core/host-diagnostics";
@@ -22,18 +26,24 @@ import { isJsonRequest } from "../http/json";
 import type { Sessions } from "../sessions/sessions";
 
 const consent = new AsyncLocalStorage<LogSink | undefined>();
-export const serverActivity = activityLog("server", (record) => {
-  consent.getStore()?.(record);
-});
+export const serverActivity = activityLog(
+  "server",
+  (record) => {
+    consent.getStore()?.(record);
+  },
+  currentPullKey,
+);
 
-export function serverDiagnosticOutput(): LogSink {
+type WorkspaceOutput = (record: ActivityRecord, workspace: string) => void;
+export function serverDiagnosticOutput(): WorkspaceOutput {
   let started = false;
-  return (record) => {
+  const pullLabel = diagnosticPullLabels();
+  return (record, workspace) => {
     if (!started) {
       console.info(diagnosticHeader("server"));
       started = true;
     }
-    diagnosticConsole(record);
+    diagnosticConsole(record, pullLabel(record.pullKey, workspace));
   };
 }
 export type ActivityEnv = {
@@ -96,17 +106,19 @@ async function workspaceConsent(c: Context, sessions: Sessions) {
     sessions.preferenceSigningKey,
     "workspace",
   );
-  return key ? sessions.preferences(key).diagnosticsEnabled : undefined;
+  return key
+    ? { key, enabled: sessions.preferences(key).diagnosticsEnabled }
+    : undefined;
 }
 
 export function registerRendererDiagnostics(
   app: ServerApp,
   sessions: Sessions,
-  write: LogSink,
+  write: WorkspaceOutput,
 ) {
   app.post(rendererPath, async (c) => {
-    const enabled = await workspaceConsent(c, sessions);
-    if (!enabled?.()) return c.body(null, 403);
+    const workspace = await workspaceConsent(c, sessions);
+    if (!workspace?.enabled()) return c.body(null, 403);
     if (!isJsonRequest(c)) return c.body(null, 415);
     let batch: unknown;
     try {
@@ -120,34 +132,44 @@ export function registerRendererDiagnostics(
       !batch.every(isRendererRecord)
     )
       return c.body(null, 400);
-    if (!enabled()) return c.body(null, 403);
-    for (const record of batch) write(record);
+    if (!workspace.enabled()) return c.body(null, 403);
+    for (const record of batch) write(record, workspace.key);
     return c.body(null, 204);
   });
 }
 
 export function logRequests(
   sessions: Sessions,
-  write: LogSink,
+  write: WorkspaceOutput,
 ): MiddlewareHandler<ActivityEnv> {
   return async (c, next) => {
     if (c.req.path === rendererPath) return next();
-    const enabled = await workspaceConsent(c, sessions);
+    const workspace = await workspaceConsent(c, sessions);
     await consent.run(
-      enabled?.()
+      workspace?.enabled()
         ? (record) => {
-            if (enabled()) write(record);
+            if (workspace.enabled()) write(record, workspace.key);
           }
         : undefined,
-      () => withHostDiagnostics(() => logRequest(c, next)),
+      () => logRequest(c, next),
     );
   };
 }
 
-const logRequest: MiddlewareHandler<ActivityEnv> = async (c, next) => {
-  const terminal = AsyncLocalStorage.bind(
-    hostFinish(serverActivity(requestAction(c))),
-  );
+const logRequest: MiddlewareHandler<ActivityEnv> = (c, next) => {
+  const action = requestAction(c);
+  const pullKey = consent.getStore()
+    ? pullDiagnosticKey(action, c.req.query("url"), Number(c.req.query("pull")))
+    : undefined;
+  return withHostDiagnostics(() => trackRequest(c, next, action), pullKey);
+};
+
+async function trackRequest(
+  c: Context<ActivityEnv>,
+  next: () => Promise<void>,
+  action: Activity,
+) {
+  const terminal = AsyncLocalStorage.bind(hostFinish(serverActivity(action)));
   const outgoing = c.env?.outgoing;
   let delivered: (() => void) | undefined;
   // The adapter can still fail after fetch returns or the last SSE event is queued.
@@ -183,7 +205,7 @@ const logRequest: MiddlewareHandler<ActivityEnv> = async (c, next) => {
     status,
     c.error,
   );
-};
+}
 
 export function activityStream(
   c: Context<ActivityEnv>,

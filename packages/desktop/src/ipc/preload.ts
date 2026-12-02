@@ -2,7 +2,6 @@ import type {
   DesktopBridge,
   RepositoryReply,
   ReviewChatResult,
-  ReviewedPullDetails,
   ReviewModel,
   ReviewProgress,
 } from "@workspace/core/contracts";
@@ -29,7 +28,6 @@ async function repositoryRequest<T>(
     | typeof channels.reviewConcurrency
     | typeof channels.connectRepository
     | typeof channels.removeRepository
-    | typeof channels.getPullDetails
     | typeof channels.reviewChat,
   input: unknown,
 ): Promise<T> {
@@ -88,7 +86,7 @@ const bridge: DesktopBridge = {
       length,
     }),
   getPullDetails: (url, number, model, length) =>
-    repositoryRequest<ReviewedPullDetails>(channels.getPullDetails, {
+    invoke(channels.getPullDetails, {
       url,
       number,
       model,

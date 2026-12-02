@@ -94,7 +94,7 @@ watch(details, () => {
         </span>
       </p>
     </header>
-    <div v-if="detailError" class="notice">
+    <div v-if="detailError" class="notice flex flex-col items-start gap-2">
       <p role="alert">{{ detailError }}</p>
       <Button size="sm" variant="outline" @click="retryDetails()"
         >Retry loading PR details</Button

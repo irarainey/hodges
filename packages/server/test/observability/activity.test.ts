@@ -10,7 +10,13 @@ it("keeps the validation field on a handled HTTP error and the cause category on
   const records = captureActivity(serverActivity);
   const api = app();
   api.get("/api/private-fixture", () => {
-    throw new RangeError("private-path");
+    const cause = Object.assign(new Error("private-path"), {
+      code: "ECONNRESET",
+    });
+    throw Object.assign(new RangeError("private-message", { cause }), {
+      name: "private-name",
+      code: "private-code",
+    });
   });
   const cookie = await login(api);
   const id = "00000000-0000-0000-0000-000000000007";
@@ -34,7 +40,11 @@ it("keeps the validation field on a handled HTTP error and the cause category on
       })
     ).ok,
   ).toBe(true);
-  expect((await details(api, cookie, azure)).status).toBe(400);
+  const response = await details(api, cookie, azure);
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({
+    code: "HODGES-PR-INVALID-DETAILS",
+  });
   expect(records).toContainEqual(
     expect.objectContaining({
       action: "getPullDetails",
@@ -54,6 +64,10 @@ it("keeps the validation field on a handled HTTP error and the cause category on
       outcome: "failed",
       httpStatus: 500,
       reason: "range-error",
+      context: expect.objectContaining({
+        exception: "RangeError",
+        causeCode: "ECONNRESET",
+      }),
     }),
   );
   expect(JSON.stringify(records)).not.toContain("private-");

@@ -16,6 +16,7 @@ import type {
 } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
 import {
+  PullDetailError,
   type PullPage,
   type PullSummary,
   RepositoryAccessError,
@@ -43,8 +44,9 @@ export class HttpError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
   }
 }
 
@@ -65,6 +67,10 @@ export class HttpApiClient implements ApiClient {
             throw new StaleFileDiffError(detail.error);
           if (detail.reconnect === true)
             throw new RepositoryAccessError(detail.error, response.status);
+          if (detail.code === PullDetailError.code) {
+            const cause = new PullDetailError();
+            throw new HttpError(response.status, cause.message, { cause });
+          }
           throw new HttpError(response.status, detail.error);
         }
       }

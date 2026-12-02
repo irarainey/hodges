@@ -150,7 +150,8 @@ export function createFileReviews(
       }
       const { fingerprint } = change;
       const action = automatic ? "queueAutomaticFile" : "queueManualFile";
-      const report = await queueSummary(action, job.signal, () => {
+      const queued = { repository, number, signal: job.signal };
+      const report = await queueSummary(action, queued, () => {
         states.set(path, { kind: "running" });
         return api.summarisePull(
           repository,

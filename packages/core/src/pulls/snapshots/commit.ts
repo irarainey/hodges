@@ -95,7 +95,7 @@ export async function readCommitSnapshot(
         }).toString();
         const changes = list(object((await ctx.get(changesUrl)).data).changes);
         return {
-          items: azureFileEntries(changes, undefined, sha),
+          items: azureFileEntries(changes, undefined, sha, "commit-changes"),
           next:
             changes.length === 100
               ? String(Number(cursor) + changes.length)

@@ -1,10 +1,25 @@
-import { type Activity, failureOutcome } from "@workspace/core/activity-log";
+import {
+  type Activity,
+  failureOutcome,
+  pullDiagnosticKey,
+} from "@workspace/core/activity-log";
 import type { ApiClient } from "@workspace/core/contracts";
 import { RepositoryAccessError } from "@workspace/core/repositories";
 import { webActivity } from "../app/interface-errors";
 import { HttpError } from "./http";
 
 export { webActivity } from "../app/interface-errors";
+
+export function webPullActivity(
+  action: Activity,
+  url: unknown,
+  number: unknown,
+) {
+  return webActivity(
+    action,
+    webActivity.enabled() ? pullDiagnosticKey(action, url, number) : undefined,
+  );
+}
 
 // The renderer can reject a payload after HTTP 200 or a successful IPC reply.
 export function loggedWebClient(api: ApiClient): ApiClient {
@@ -13,7 +28,7 @@ export function loggedWebClient(api: ApiClient): ApiClient {
     fn: (...args: Args) => Promise<T>,
   ) {
     return async (...args: Args) => {
-      const finish = webActivity(action);
+      const finish = webPullActivity(action, args[0], args[1]);
       try {
         const result = await fn.apply(api, args);
         finish(

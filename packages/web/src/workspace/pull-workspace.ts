@@ -2,7 +2,7 @@ import type { PullReviewResult, ReviewReport } from "@workspace/core/contracts";
 import type { PullSummary } from "@workspace/core/repositories";
 import { computed, shallowReactive, shallowRef, toRef, watch } from "vue";
 import { useSession } from "../account/session";
-import { webActivity } from "../api/activity";
+import { webPullActivity } from "../api/activity";
 import { useApiClient } from "../api/injection";
 import { usePreferences } from "../preferences/preferences";
 import { useWorkspaceProfile } from "../preferences/workspace-profile";
@@ -43,7 +43,11 @@ export function usePullWorkspace(repository: string) {
       (selected.value && collapsedByPull.get(selected.value.number)) ?? [],
     set(groups: string[]) {
       if (!selected.value) return;
-      const finish = webActivity("toggleFileGroup");
+      const finish = webPullActivity(
+        "toggleFileGroup",
+        repository,
+        selected.value.number,
+      );
       if (groups.length) collapsedByPull.set(selected.value.number, groups);
       else collapsedByPull.delete(selected.value.number);
       finish("completed");

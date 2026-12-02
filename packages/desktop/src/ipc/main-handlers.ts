@@ -4,6 +4,7 @@ import { GitHubLoginError } from "@workspace/core/github-login";
 import { noteHostFailure } from "@workspace/core/host-diagnostics";
 import { ReviewError } from "@workspace/core/pull-report";
 import {
+  PullDetailError,
   RepositoryAccessError,
   RepositoryError,
   StaleFileDiffError,
@@ -63,6 +64,8 @@ export function trustedHandlers(
           };
         } catch (error) {
           noteHostFailure(error);
+          if (error instanceof PullDetailError)
+            return { error: error.message, code: PullDetailError.code };
           if (error instanceof RepositoryAccessError)
             return { error: error.message, reconnect: true };
           if (error instanceof StaleFileDiffError)

@@ -8,6 +8,7 @@ import {
 } from "@workspace/core/contracts";
 import { CopilotService } from "@workspace/core/copilot";
 import { githubInstallationUrl } from "@workspace/core/github-login";
+import { currentPullKey } from "@workspace/core/host-diagnostics";
 import { isRepositoryPageUrl } from "@workspace/core/repositories";
 import { SqliteStore } from "@workspace/core/sqlite-store";
 import {
@@ -43,7 +44,7 @@ protocol.registerSchemesAsPrivileged([
 ]);
 const page = `app://${appName}/index.html`;
 let window: BrowserWindow | null = null;
-const log = activityLog("desktop");
+const log = activityLog("desktop", undefined, currentPullKey);
 process.on("uncaughtExceptionMonitor", (error) =>
   log("application")("failed", undefined, error),
 );

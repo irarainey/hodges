@@ -152,7 +152,11 @@ it.each([true, false])(
           return url.searchParams.get("$skip") === "4"
             ? Response.json({
                 changeEntries: [
-                  { changeType: "delete", item: { path: "/removed.ts" } },
+                  {
+                    changeType: "delete",
+                    item: { path: null },
+                    originalPath: "/removed.ts",
+                  },
                 ],
               })
             : Response.json({

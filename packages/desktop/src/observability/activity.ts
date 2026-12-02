@@ -2,6 +2,7 @@ import {
   type Activity,
   type activityLog,
   failureOutcome,
+  pullDiagnosticKey,
 } from "@workspace/core/activity-log";
 import {
   hostFinish,
@@ -74,8 +75,17 @@ export async function loggedInvoke<T>(
           : "resumeDescription" in arg
             ? "checkDescription"
             : "summarisePull";
+  const pullKey =
+    trusted &&
+    log.enabled() &&
+    arg &&
+    typeof arg === "object" &&
+    "url" in arg &&
+    "number" in arg
+      ? pullDiagnosticKey(action, arg.url, arg.number)
+      : undefined;
   return withHostDiagnostics(async () => {
-    const finish = hostFinish(log(action));
+    const finish = hostFinish(log(action, pullKey));
     if (!trusted) {
       finish("denied");
       throw new Error("Access denied");
@@ -101,5 +111,5 @@ export async function loggedInvoke<T>(
       finish(failureOutcome(error), undefined, error);
       throw error;
     }
-  });
+  }, pullKey);
 }

@@ -1,3 +1,5 @@
+import type { azureChangeDetails } from "../pulls/azure-change-diagnostics";
+
 export class RepositoryError extends Error {
   constructor(
     message: string,
@@ -34,6 +36,13 @@ export type PullDetailField =
   | "pagination";
 
 export class PullDetailError extends RepositoryError {
+  static readonly code = "HODGES-PR-INVALID-DETAILS";
+  azureChange?: ReturnType<typeof azureChangeDetails>;
+  providerOperation?:
+    | "iteration-changes"
+    | "commit-comparison"
+    | "commit-changes";
+
   constructor(
     readonly field: PullDetailField = "record",
     readonly expected?: "object" | "list" | "string",

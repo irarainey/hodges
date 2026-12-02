@@ -10,6 +10,7 @@ export {
   isRendererRecord,
   type Outcome,
 } from "./diagnostic-record";
+export { pullDiagnosticKey } from "./pull-correlation";
 export type FinishActivity = (
   outcome: Outcome,
   httpStatus?: number,
@@ -36,16 +37,20 @@ export function failureOutcome(error: unknown, signal?: AbortSignal): Outcome {
   return "failed";
 }
 
-export function activityLog(source: ActivityRecord["source"], sink?: LogSink) {
+export function activityLog(
+  source: ActivityRecord["source"],
+  sink?: LogSink,
+  currentPull?: () => string | undefined,
+) {
   let sequence = 0;
   let generation = 0;
-  function begin(action: Activity): FinishActivity {
+  function begin(action: Activity, pullKey = currentPull?.()): FinishActivity {
     const write = sink;
     if (!write) return ignore;
     const session = generation;
     const operation = ++sequence;
     const started = performance.now();
-    const fixed = { source, action, operation };
+    const fixed = { source, action, operation, ...(pullKey && { pullKey }) };
     write({ ...fixed, outcome: "started" });
     let finished = false;
     return (outcome, httpStatus, cause, details) => {
@@ -83,6 +88,7 @@ export function activityLog(source: ActivityRecord["source"], sink?: LogSink) {
     };
   }
   return Object.assign(begin, {
+    enabled: () => !!sink,
     setSink(write?: LogSink) {
       const previous = sink;
       if (write !== previous) generation++;

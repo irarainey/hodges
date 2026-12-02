@@ -1,10 +1,12 @@
 import type { ApiClient } from "../contracts/api";
+import { PullDetailError } from "../repository/errors";
 import type {
   DiagnosticMetrics,
   rendererExitReason,
 } from "./diagnostic-details";
 import { type FailureReason, isFailureReason } from "./failure";
 import type { HostDiagnosticContext } from "./host-diagnostics";
+import { isPullActivity, isPullDiagnosticKey } from "./pull-correlation";
 
 const apiActions = {
   reviewChat: "review conversation",
@@ -101,6 +103,7 @@ export interface ActivityRecord {
   action: Activity;
   outcome: Outcome | "started";
   operation: number;
+  pullKey?: string;
   durationMs?: number;
   httpStatus?: number;
   reason?: FailureReason;
@@ -125,6 +128,8 @@ export function isRendererRecord(record: unknown): record is ActivityRecord {
     !("rendererExit" in record) &&
     typeof action === "string" &&
     Object.hasOwn(actions, action) &&
+    (!("pullKey" in record) ||
+      (isPullActivity(action) && isPullDiagnosticKey(record.pullKey))) &&
     outcomes.some((value) => value === outcome) &&
     natural(operation) &&
     (durationMs === undefined || natural(durationMs)) &&
@@ -137,6 +142,7 @@ export function isRendererRecord(record: unknown): record is ActivityRecord {
 export function diagnosticLine(
   record: ActivityRecord,
   source: ActivityRecord["source"] | "desktop interface" = record.source,
+  pr?: string,
 ) {
   const { action, outcome, operation, durationMs, httpStatus, reason } = record;
   const level =
@@ -155,11 +161,13 @@ export function diagnosticLine(
         .map(([key, value]) => ` ${key}=${value}`)
         .join("")
     : "";
-  return `${new Date().toISOString()} ${level} [${source} #${operation}] ${actions[action]}: ${outcome === "timedOut" ? "timed out" : outcome}${durationMs === undefined ? "" : ` (${durationMs} ms)`}${httpStatus ? ` HTTP ${httpStatus}` : ""}${reason ? ` (${reason})` : ""}${record.rendererExit ? ` (${record.rendererExit})` : ""}${context}${metrics}\n`;
+  const code =
+    reason === "unexpected-pr-details" ? ` code=${PullDetailError.code}` : "";
+  return `${new Date().toISOString()} ${level} [${source} #${operation}] ${actions[action]}: ${outcome === "timedOut" ? "timed out" : outcome}${durationMs === undefined ? "" : ` (${durationMs} ms)`}${httpStatus ? ` HTTP ${httpStatus}` : ""}${reason ? ` (${reason})` : ""}${code}${pr ? ` pr=${pr}` : ""}${record.rendererExit ? ` (${record.rendererExit})` : ""}${context}${metrics}\n`;
 }
 
-export function diagnosticConsole(record: ActivityRecord) {
-  const line = diagnosticLine(record).trimEnd();
+export function diagnosticConsole(record: ActivityRecord, pr?: string) {
+  const line = diagnosticLine(record, record.source, pr).trimEnd();
   if (record.outcome === "failed" || record.outcome === "timedOut")
     console.error(line);
   else console.info(line);

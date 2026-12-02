@@ -1,3 +1,4 @@
+import { pullDiagnosticKey } from "@workspace/core/activity-log";
 import { ReviewFormatError } from "@workspace/core/pull-report";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { createApp } from "../../src/app/app";
@@ -79,6 +80,17 @@ it("reports review timing and work counts to the opted-in workspace without prov
   out.mockClear();
   await review();
   const retry = out.mock.calls.flat().join("\n");
+  const label = lines.match(/review PR: started pr=([0-9a-f]{24})\b/)?.[1];
+  expect.assert(label);
+  for (const log of [lines, retry]) {
+    for (const line of log
+      .split("\n")
+      .filter((line) =>
+        /review PR:|review execution:|read review snapshot:/.test(line),
+      )) {
+      expect(line).toContain(` pr=${label}`);
+    }
+  }
   expect(retry).toMatch(/filesReviewed=2 filesUnavailable=0 filesFailed=0\b/);
   expect(retry).toContain("fileCacheHits=1");
   expect(retry).toContain("risk_incorrect=2");
@@ -216,4 +228,68 @@ it("streams only opted-in workspaces to the host console and rejects arbitrary r
   expect((await send(opted, event)).status).toBe(403);
   expect(out).not.toHaveBeenCalled();
   expect(err).not.toHaveBeenCalled();
+});
+
+it("gives interface and host reads the same opaque PR label but separates hosted workspaces", async () => {
+  const { out, err, sessions } = fixture();
+  const app = createApp(
+    {
+      testConnection: vi.fn(),
+      listReviewModels: vi.fn(),
+      summariseFile: vi.fn(),
+      summarisePull: vi.fn(),
+    },
+    { byokUrls: [] },
+    sessions,
+  );
+  const url = "https://github.com/private-org/private-project";
+  const number = 870449;
+  const pullKey = pullDiagnosticKey("getPullDetails", url, number);
+  async function reproduce() {
+    const Cookie = (await app.request("/api/preferences")).headers
+      .getSetCookie()[0]
+      .split(";")[0];
+    const headers = { Cookie, "Content-Type": "application/json" };
+    await app.request("/api/preferences", {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({ changes: { diagnosticLogging: true } }),
+    });
+    out.mockClear();
+    err.mockClear();
+    // A denied read still ties back to the interface operation that initiated it.
+    await app.request(
+      `/api/repositories?${new URLSearchParams({ url, pull: String(number) })}`,
+      { headers },
+    );
+    const event = {
+      source: "web",
+      action: "getPullDetails",
+      outcome: "failed",
+      operation: 1,
+      pullKey,
+    };
+    const send = (record: unknown) =>
+      app.request("/api/diagnostics/renderer", {
+        method: "POST",
+        headers,
+        body: JSON.stringify([record]),
+      });
+    expect((await send(event)).status).toBe(204);
+    expect((await send({ ...event, pullKey: "private-value" })).status).toBe(
+      400,
+    );
+    expect((await send({ ...event, action: "status" })).status).toBe(400);
+    const lines = [...out.mock.calls, ...err.mock.calls].flat().join("\n");
+    const labels = [...lines.matchAll(/ pr=([0-9a-f]{24})\b/g)].map(
+      (match) => match[1],
+    );
+    expect(labels).toHaveLength(3);
+    expect(new Set(labels).size).toBe(1);
+    expect(lines).not.toContain(pullKey);
+    expect(lines).not.toContain(Cookie.slice("workspace=".length));
+    expect(lines).not.toMatch(/private-|870449/);
+    return labels[0];
+  }
+  expect(await reproduce()).not.toBe(await reproduce());
 });

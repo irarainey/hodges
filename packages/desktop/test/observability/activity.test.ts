@@ -11,7 +11,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { activityLog } from "@workspace/core/activity-log";
+import { activityLog, pullDiagnosticKey } from "@workspace/core/activity-log";
+import { currentPullKey } from "@workspace/core/host-diagnostics";
 import { SqliteStore } from "@workspace/core/sqlite-store";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { channels } from "../../src/ipc/channels";
@@ -22,7 +23,7 @@ function fixture() {
   const root = mkdtempSync(join(tmpdir(), "hodges-diag-"));
   const db = new SqliteStore(":memory:");
   const directory = join(root, "Hodges", "log");
-  const log = activityLog("desktop");
+  const log = activityLog("desktop", undefined, currentPullKey);
   const open = () =>
     desktopDiagnostics(db.scope("diagnostics"), directory, log);
   const diagnostics = open();
@@ -153,6 +154,63 @@ it("rejects an unwritable destination without enabling logging or silently falli
   ).toThrow();
   expect(diagnostics.settings()).toEqual({ enabled: false, directory });
   expect(existsSync(directory)).toBe(false);
+});
+
+it("groups interface retries and concurrent background work by PR only within one log file", async () => {
+  const { directory, log, diagnostics } = fixture();
+  const input = { enabled: true, directory };
+  const pr = {
+    url: "https://github.com/private-org/private-repo",
+    number: 870449,
+  };
+  const key = pullDiagnosticKey("getPullDetails", pr.url, pr.number);
+  const event = {
+    source: "web",
+    action: "getPullDetails",
+    operation: 85,
+    outcome: "started",
+    pullKey: key,
+  };
+  diagnostics.update(input);
+  diagnostics.renderer(event);
+  const read = (url: string, number: number) =>
+    loggedInvoke(
+      log,
+      channels.getPullDetails,
+      true,
+      { url, number },
+      async () => {
+        await Promise.resolve();
+        log("readReviewSnapshot")("completed");
+        return { error: "private-failure" };
+      },
+    );
+  await Promise.all([
+    read(`${pr.url}.git`, pr.number),
+    read(pr.url, pr.number + 1),
+    read(`${pr.url}-other`, pr.number),
+    read(pr.url, pr.number),
+  ]);
+  const readLog = (folder: string) =>
+    readFileSync(join(directory, folder, "hodges.log"), "utf8");
+  const [first] = readdirSync(directory);
+  const lines = readLog(first);
+  const labels = [...lines.matchAll(/ pr=([0-9a-f]{24})\b/g)].map(
+    (match) => match[1],
+  );
+  // Four host records per request (read plus nested snapshot), one interface record.
+  expect(labels).toHaveLength(17);
+  expect(new Set(labels).size).toBe(3);
+  expect(labels.filter((label) => label === labels[0])).toHaveLength(9);
+  expect(lines).not.toContain(key);
+  expect(lines).not.toMatch(/private-|870449/);
+  diagnostics.update({ ...input, enabled: false });
+  diagnostics.update(input);
+  diagnostics.renderer(event);
+  const second = readdirSync(directory).find((name) => name !== first);
+  expect.assert(second);
+  expect(readLog(second)).toMatch(/desktop interface #85.* pr=[0-9a-f]{24}/);
+  expect(readLog(second)).not.toContain(labels[0]);
 });
 
 it("stops at the destination byte budget without changing old logs or unrelated files", () => {

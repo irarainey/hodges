@@ -4,11 +4,11 @@ import { useEventListener } from "@vueuse/core";
 import type { FileReport, LineChatSelection } from "@workspace/core/contracts";
 import { sourceDiffLines } from "@workspace/core/diff-lines";
 import type { FilePatch } from "@workspace/core/file-change";
-import { azureFileSelectionUrl, type DiffLineRange, preparePullDiffLink } from "@workspace/core/repositories";
+import { azureFileSelectionUrl, type DiffLineRange, parsePullRequestUrl, preparePullDiffLink } from "@workspace/core/repositories";
 import { excludedFileCategory } from "@workspace/core/risk";
 import { computed, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { Button } from "@/components/ui/button";
-import { webActivity } from "../api/activity";
+import { webPullActivity } from "../api/activity";
 import { useWorkspace } from "../workspace/workspace";
 import { type DiffAnnotation, patchAnnotations } from "./annotations";
 import { bindCommentDrag, createDiffSelection, type SelectedRows } from "./comment-drag";
@@ -25,6 +25,10 @@ const props = defineProps<{
   revision?: string;
 }>();
 defineEmits<{ explain: [selection: LineChatSelection] }>();
+function diffActivity(action: "renderExtendedDiff" | "renderSplitDiff" | "prepareFileLink" | "handOffLink") {
+  const pull = parsePullRequestUrl(props.pullUrl);
+  return webPullActivity(action, pull?.repository, pull?.number);
+}
 const canExplain = computed(() => !!props.revision && !excludedFileCategory(props.change.path));
 const menu = useTemplateRef<InstanceType<typeof LineCommentMenu>>("commentMenu");
 const coordinates = computed(() => sourceDiffLines(props.change.patch));
@@ -43,7 +47,7 @@ watch(extendedHost, async (host, _, cleanup) => {
     if (active) dispose = showUnifiedPatch(host, props.change.patch + props.change.extra);
   } catch (error) {
     if (active) {
-      webActivity("renderExtendedDiff")("failed", undefined, error);
+      diffActivity("renderExtendedDiff")("failed", undefined, error);
       extendedError.value = true;
     }
   }
@@ -62,7 +66,7 @@ watch(() => [props.pullUrl, props.change] as const, async ([pull, file], _, onCl
     if (current) linkFor.value = link;
   } catch (error) {
     if (current) {
-      webActivity("prepareFileLink")("failed", undefined, error);
+      diffActivity("prepareFileLink")("failed", undefined, error);
       linkError.value = "No direct link to these lines. Open the PR and find the file there.";
     }
   }
@@ -85,7 +89,7 @@ function openLine(selected: DiffLineRange) {
   }
   selectionNotice.value = "";
   window.open(pr, "_blank", "noopener,noreferrer");
-  if (!window.desktopApi) webActivity("handOffLink")("completed");
+  if (!window.desktopApi) diffActivity("handOffLink")("completed");
 }
 function outsideLink(range: DiffLineRange) {
   if (props.pullUrl.startsWith("https://dev.azure.com/"))
@@ -184,7 +188,7 @@ const blocks = computed(() => split.value
   ? parsed.value
   : [{ offset: 0, length: rows.value.length, hunk: undefined }]);
 function showUnifiedOnFailure(error: unknown) {
-  if (!failed.value) webActivity("renderSplitDiff")("failed", undefined, error);
+  if (!failed.value) diffActivity("renderSplitDiff")("failed", undefined, error);
   failed.value = true;
   preference.value = "unified";
 }

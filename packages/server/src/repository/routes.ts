@@ -3,6 +3,7 @@ import { noteHostFailure } from "@workspace/core/host-diagnostics";
 import { readOpenPull } from "@workspace/core/pull-details";
 import { readPullPage } from "@workspace/core/pull-queue";
 import {
+  PullDetailError,
   parseRepository,
   RepositoryAccessError,
   RepositoryError,
@@ -147,6 +148,11 @@ export function registerRepositoryRoutes(
         return c.json({ error: error.message, reconnect: true }, 400);
       if (error instanceof StaleFileDiffError)
         return c.json({ error: error.message }, 412);
+      if (error instanceof PullDetailError)
+        return c.json(
+          { error: error.message, code: PullDetailError.code },
+          400,
+        );
       if (error instanceof RepositoryError)
         return c.json({ error: error.message }, 400);
       throw error;

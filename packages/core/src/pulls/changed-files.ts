@@ -2,9 +2,15 @@ import { createHash } from "node:crypto";
 import type { Credentials } from "../contracts/account";
 import { incompleteHunk, reviewPatchChars } from "../diff/preview";
 import type { RepositoryGrant } from "../repository/address";
-import { RepositoryError, StaleFileDiffError } from "../repository/errors";
-import { isGitObjectId } from "../repository/object-id";
 import {
+  PullDetailError,
+  RepositoryError,
+  StaleFileDiffError,
+} from "../repository/errors";
+import { isGitObjectId } from "../repository/object-id";
+import { azureChangeDetails } from "./azure-change-diagnostics";
+import {
+  type FileSummary,
   invalid,
   list,
   object,
@@ -68,29 +74,61 @@ export function githubFile(
   };
 }
 
+function isChangedFilePath(path: unknown): path is string {
+  return (
+    typeof path === "string" &&
+    path.length > 0 &&
+    path.length <= 4096 &&
+    !path.includes("\0")
+  );
+}
+
+function azureFile(
+  change: Record<string, unknown>,
+  itemPath: unknown,
+): FileSummary {
+  const status = text(change.changeType, "change.status");
+  const previousPath =
+    typeof change.originalPath === "string" ? change.originalPath : undefined;
+  // A deletion can have only a base-side path; a rename still needs its destination.
+  if (
+    itemPath == null &&
+    status.trim().toLowerCase() === "delete" &&
+    isChangedFilePath(previousPath)
+  )
+    return { path: previousPath, status };
+  return { path: text(itemPath, "change.path"), status, previousPath };
+}
+
 export function azureFileEntries(
-  rows: unknown[],
+  rows: unknown,
   before: unknown,
   after: unknown,
+  operation: NonNullable<PullDetailError["providerOperation"]>,
 ) {
   const items: ProviderFile[] = [];
-  for (const row of rows) {
-    const change = object(row, "changes"),
-      item = object(change.item, "change.item");
-    if (item.isFolder === true || item.gitObjectType === "tree") continue;
-    items.push({
-      row: {},
-      before,
-      after,
-      file: {
-        path: text(item.path, "change.path"),
-        status: text(change.changeType, "change.status"),
-        previousPath:
-          typeof change.originalPath === "string"
-            ? change.originalPath
-            : undefined,
-      },
-    });
+  let changeInPage = 0;
+  try {
+    for (const row of list(rows, "changes")) {
+      changeInPage++;
+      const change = object(row, "changes"),
+        item = object(change.item, "change.item");
+      if (item.isFolder === true || item.gitObjectType === "tree") continue;
+      items.push({
+        row: {},
+        before,
+        after,
+        file: azureFile(change, item.path),
+      });
+    }
+  } catch (error) {
+    if (error instanceof PullDetailError) {
+      error.providerOperation = operation;
+      if (Array.isArray(rows) && changeInPage > 0) {
+        error.azureChange = azureChangeDetails(rows, changeInPage);
+      }
+    }
+    throw error;
   }
   return items;
 }
@@ -122,6 +160,7 @@ export function azureComparison(
         changes,
         commonBase ? data.commonCommit : baseVersion,
         targetVersion,
+        "commit-comparison",
       ),
       next:
         data.allChangesIncluded === true ||
@@ -181,9 +220,10 @@ export async function changedFiles(
       ).data,
     );
     const items = azureFileEntries(
-      list(data.changeEntries, "changes"),
+      data.changeEntries,
       before,
       after,
+      "iteration-changes",
     );
     const skip = data.nextSkip;
     if (
@@ -204,12 +244,7 @@ export async function fileLookup(
   signal: AbortSignal,
   bind: boolean,
 ) {
-  if (
-    typeof path !== "string" ||
-    !path.length ||
-    path.length > 4096 ||
-    path.includes("\0")
-  )
+  if (!isChangedFilePath(path))
     throw new RepositoryError("Invalid changed file path.");
   const ctx = await pullContext(grant, credentials, number, signal);
   const source = await fileSource(ctx);

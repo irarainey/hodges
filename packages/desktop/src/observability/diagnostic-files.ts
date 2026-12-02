@@ -12,7 +12,10 @@ import {
   type ActivityRecord,
   diagnosticLine,
 } from "@workspace/core/activity-log";
-import { diagnosticHeader } from "@workspace/core/host-diagnostics";
+import {
+  diagnosticHeader,
+  diagnosticPullLabels,
+} from "@workspace/core/host-diagnostics";
 
 const maxBytes = 32 * 1024 * 1024;
 const maxSessions = 128;
@@ -47,6 +50,7 @@ export function openDiagnosticFiles(parent: string) {
     join(parent, `${new Date().toISOString().replace(/[:.]/g, "-")}-`),
   );
   const file = openSync(join(folder, sessionFile), "wx", 0o600);
+  const pullLabel = diagnosticPullLabels();
   // Only release/runtime facts, never OS user, machine name or installation
   // paths. Defer the header until the first record with saved consent.
   let header = `${diagnosticHeader("desktop")}\n`;
@@ -58,6 +62,7 @@ export function openDiagnosticFiles(parent: string) {
         diagnosticLine(
           record,
           rendererRecord ? "desktop interface" : "desktop",
+          pullLabel(record.pullKey),
         );
       const bytes = Buffer.byteLength(line);
       if (bytes > remaining)

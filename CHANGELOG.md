@@ -12,6 +12,8 @@
 
 ### Fixed
 
+- Azure DevOps PRs can now open and show deleted-file diffs when Azure supplies only the file's original path.
+
 ## 1.3.0
 
 ### Added

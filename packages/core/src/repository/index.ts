@@ -35,6 +35,7 @@ export {
   validatePullNumber,
 } from "./address";
 export {
+  PullDetailError,
   RepositoryAccessError,
   RepositoryError,
   StaleFileDiffError,

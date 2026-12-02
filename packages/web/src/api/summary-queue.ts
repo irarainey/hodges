@@ -4,7 +4,7 @@ import {
   type ReviewReport,
   reviewConcurrency,
 } from "@workspace/core/contracts";
-import { webActivity } from "./activity";
+import { webPullActivity } from "./activity";
 
 let running = 0;
 let limit: number = defaultReviewConcurrency;
@@ -33,11 +33,15 @@ export function setQueueLimit(value: number) {
 
 export async function queueSummary<T extends ReviewReport>(
   action: Extract<Activity, `queue${string}`>,
-  signal: AbortSignal,
+  {
+    signal,
+    repository,
+    number,
+  }: { signal: AbortSignal; repository: string; number: number },
   run: () => Promise<T>,
 ) {
   signal.throwIfAborted();
-  const admitted = webActivity(action);
+  const admitted = webPullActivity(action, repository, number);
   if (running < limit) running++;
   else {
     await new Promise<void>((resolve, reject) => {

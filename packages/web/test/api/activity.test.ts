@@ -73,11 +73,37 @@ it("logs a failed web operation without its arguments, response body or exceptio
     action: "reviewChat",
     outcome: "started",
   });
+
   expect(records[1]).toMatchObject({
     source: "web",
     action: "reviewChat",
     outcome: "failed",
     httpStatus: 502,
+  });
+  expect(JSON.stringify(records)).not.toContain("private-");
+});
+
+it("distinguishes a host PR validation failure from the HTTP status used to deliver it", async () => {
+  const records = captureActivity(webActivity);
+  const api = loggedWebClient(
+    new HttpApiClient(async () =>
+      Response.json(
+        {
+          error: "private-value",
+          code: "HODGES-PR-INVALID-DETAILS",
+        },
+        { status: 400 },
+      ),
+    ),
+  );
+  await expect(
+    api.getPullDetails("https://github.com/private-org/private-repo", 7),
+  ).rejects.toThrow("unexpected pull request details");
+  expect(records[0].pullKey).toMatch(/^[0-9a-f]{64}$/);
+  expect(records[1]).toMatchObject({
+    pullKey: records[0].pullKey,
+    reason: "unexpected-pr-details",
+    httpStatus: 400,
   });
   expect(JSON.stringify(records)).not.toContain("private-");
 });

@@ -21,6 +21,8 @@ The pinned [Bun dependency patches](patches) block two output paths that bypass 
 
 The host attaches diagnostic context to the current request or review, not to a global “current repository”. Classify failures before replacing them with UI-safe replies; count recoveries separately so an optional read or successful retry does not turn a completed operation into a failure. Only allowlisted model names, field names, risk categories and counts belong in the log: even a valid model ID can identify a private deployment. Renderer events cannot supply host context.
 
+PR-specific activities carry a matching key (SHA-256 of the canonical repository URL and PR number). Never print this digest: a known repository and PR number would be easy to guess. The destination writes only a truncated HMAC using a fresh in-memory secret for each desktop log file or hosted app instance. The hosted HMAC also includes the signed workspace identity, so two visitors cannot match PRs across their logs. This needs neither a database lookup nor a persisted identifier, and also works when reading the PR fails.
+
 ## Follow one connection test
 
 1. The page calls the injected client with a text callback and cancellation signal. It does not select the host or parse a wire message.
