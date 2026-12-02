@@ -44,6 +44,8 @@ File, PR and commit reports share a two-paragraph explanation and severity scale
 
 ## Source reads and cache permissions
 
+The [repository reader](packages/core/src/repository/reader.ts) sends repository credentials only to the HTTPS API origin selected by the grant: `api.github.com` for GitHub or `dev.azure.com` for Azure DevOps. It validates the initial destination before token renewal, reuses that destination on retry and refuses redirects. Provider identity reads can use paths outside the repository on that same origin.
+
 Queue pages and branch comparisons use authenticated conditional requests when the provider supplies an ETag. Opening a PR still checks the provider’s current metadata and revision before using saved commit/file lists or diff previews. On GitHub, restoring commit reports or reviews that used Contents access requires a separate permission check; a PR-read grant alone cannot restore them. Azure previews recheck access to the affected items. A provider denial never falls back to the denied content from cache.
 
 Automatic refresh uses the same repository reads and change detection as manual refresh. Only the selected repository's workspace schedules polls. A tick skips a busy list; switching repositories or disabling polling lets an outstanding page read finish but discards its result and stops pagination. A missing row does not prove the selected PR closed: it may have moved between pages, so the workspace checks its status before closing the pane. If the queue catches up to the revision already under review, that review continues. When the selected Azure PR has a long description, refresh checks it individually because list responses can truncate the text.

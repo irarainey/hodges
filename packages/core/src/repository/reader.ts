@@ -57,6 +57,7 @@ export function repositoryReader(
   onRequest?: () => void,
 ) {
   const repo = parseRepository(grant.url);
+  const api = new URL(repo.endpoint);
   const github = repo.provider === "github";
   const token =
     grant.auth === "token"
@@ -78,6 +79,15 @@ export function repositoryReader(
     ifNoneMatch?: string,
     accept?: "application/vnd.github.raw+json" | "application/octet-stream",
   ) {
+    // Keep the checked destination independent of the caller during token renewal.
+    const destination = new URL(endpoint.href);
+    if (
+      destination.protocol !== "https:" ||
+      destination.origin !== api.origin ||
+      destination.username ||
+      destination.password
+    )
+      throw new RepositoryError("Invalid repository API destination.");
     if (ifNoneMatch !== undefined && !isEntityTag(ifNoneMatch))
       throw new RepositoryError("Invalid provider cache validator.");
     const timeout = AbortSignal.timeout(15000);
@@ -95,7 +105,7 @@ export function repositoryReader(
     try {
       const send = () => {
         onRequest?.();
-        return fetch(endpoint, init);
+        return fetch(destination, init);
       };
       response =
         github && grant.auth === "github" && credentials.mode === "github"
@@ -116,7 +126,7 @@ export function repositoryReader(
     if (
       github &&
       response.status === 404 &&
-      endpoint.pathname !== `${new URL(repo.endpoint).pathname}/pulls`
+      destination.pathname !== `${api.pathname}/pulls`
     )
       throw new RepositoryError(
         "GitHub could not find this pull request or its details.",
