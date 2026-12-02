@@ -15,6 +15,7 @@
 
 ### Fixed
 
+- Choosing **Review again** on a file closes it and clears its previous summary, risk scores and diff notes. Reopening the file shows review progress until the new result is ready.
 - An open chat now follows the selected file instead of showing the previous file's conversation. Returning to a file reopens its latest current discussion without sending a new question.
 - Azure DevOps PRs can now open and show deleted-file diffs when Azure supplies only the file's original path.
 

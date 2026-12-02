@@ -30,11 +30,19 @@ it("does not reassess a changed file on opening it when new-head reviews are dis
   reviews.displayed(change);
   expect(reviews.completed.get(file.path)?.report.previous).toBe(true);
   expect(summarise).not.toHaveBeenCalled();
-  summarise.mockResolvedValueOnce(file.report);
+  const replacement = deferred<typeof file.report>();
+  summarise.mockReturnValueOnce(replacement.promise);
   controller.selectedFile.value = file.path;
   const reviewing = reviews.review(file.path, change);
   expect(controller.selectedFile.value).toBeUndefined();
+  controller.selectedFile.value = file.path;
+  reviews.displayed(change);
+  expect(reviews.completed.has(file.path)).toBe(false);
+  expect(reviews.states.get(file.path)?.kind).toBe("running");
+  replacement.resolve(file.report);
   await reviewing;
+  expect(controller.selectedFile.value).toBe(file.path);
+  expect(reviews.completed.get(file.path)?.report).toEqual(file.report);
   expect(summarise.mock.calls.map((call) => call[3])).toEqual([
     { path: file.path, fingerprint: "new" },
   ]);
@@ -76,7 +84,7 @@ it("reloads stale file evidence without resubmitting it or automatically reviewi
   summarise.mockRejectedValueOnce(new StaleFileDiffError());
   await files.review(path, displayed);
   expect(files.states.get(path)?.kind).toBe("stale");
-  expect(files.completed.get(path)?.report.previous).toBe(true);
+  expect(files.completed.has(path)).toBe(false);
   await files.review(path, displayed);
   await controller.refreshDetails(path);
   expect(controller.detailError.value).toBe("Provider unavailable");

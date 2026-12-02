@@ -87,7 +87,7 @@ function panelNote(panel: PanelCoverage, subject: string) {
         </Button>
       </span>
       <template v-if="busy">
-        <ReviewProgress v-if="file || commit" compact :queued="waiting" />
+        <ReviewProgress v-if="(file || commit) && !progressLabel" compact :queued="waiting" />
         <Button size="xs" variant="outline" @click="$emit('cancel')">{{ cancelLabel ?? "Cancel review" }}</Button>
       </template>
       <Button v-else-if="!readOnly && (!file || canReview)" size="xs" variant="outline" :class="{ 'summary-action': !report }" @click="$emit('summarise')">
@@ -96,13 +96,13 @@ function panelNote(panel: PanelCoverage, subject: string) {
       </Button>
       <div v-if="report" class="ml-auto flex min-w-0 items-center justify-end gap-1" :class="{ 'flex-[1_1_16rem]': !file && !commit }">
         <ReviewProgress v-if="progressLabel" class="min-w-0 shrink! [&>span]:truncate [&>svg]:shrink-0"
-          :label="progressLabel" :title="progressLabel" />
+          :label="progressLabel" :title="progressLabel" :queued="waiting" />
         <RiskPill class="shrink-0" :level="report.level" :qualifier="report.previous ? 'Previous review' : undefined" />
       </div>
       <slot name="navigation" />
     </fieldset>
     <p v-if="progressLabel && !report" class="report-progress flex justify-center py-4">
-      <ReviewProgress class="max-w-full" :label="progressLabel" />
+      <ReviewProgress class="max-w-full" :label="progressLabel" :queued="waiting" />
     </p>
     <p v-if="repository && outdatedHead && headCommit" class="muted pt-[0.55rem] text-xs" role="status">
       Review out of date. Last reviewed <RepositoryLink :repository="repository" :reference="outdatedHead" :length="7" />; current head <RepositoryLink :repository="repository" :reference="headCommit" :length="7" />.

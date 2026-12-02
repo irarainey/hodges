@@ -84,7 +84,10 @@ const visibleGroups = computed(() => {
       const progress = props.hostFiles?.get(file.path);
       const kind = progress?.revision === props.revision ? progress?.kind : undefined;
       const hostState = kind === "file-start" ? "running" : kind === "file-unavailable" ? "unavailable" : undefined;
-      return { file, excluded, report, discussionId: props.reviews.discussionId(file.path), hostState, state: props.reviews.states.get(file.path) ?? (hostState && {kind: hostState, chunk: progress?.kind === "file-start" ? progress.chunk : undefined, reason: progress?.kind === "file-unavailable" ? progress.reason : undefined}) };
+      const state = props.reviews.states.get(file.path) ?? (hostState && {kind: hostState, chunk: progress?.kind === "file-start" ? progress.chunk : undefined, reason: progress?.kind === "file-unavailable" ? progress.reason : undefined});
+      const progressLabel = state?.kind === "queued" ? "Waiting to start file review…"
+        : state?.kind === "running" ? "Generating file review…" : undefined;
+      return { file, excluded, report, discussionId: props.reviews.discussionId(file.path), hostState, state, progressLabel };
     });
     remaining -= rows.length;
     return { ...group, collapsed, rows };
@@ -204,7 +207,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
       </button>
     </h3>
     <TransitionGroup v-if="!group.collapsed" tag="ul" name="file-rank" class="change-list file-list" :aria-label="group.label">
-      <li v-for="{ file, excluded, state, report, hostState, discussionId } in group.rows" :key="file.path" :class="{ 'file-open': selected === file.path }">
+      <li v-for="{ file, excluded, state, report, hostState, discussionId, progressLabel } in group.rows" :key="file.path" :class="{ 'file-open': selected === file.path }">
         <div class="file-header change-toggle" :class="{ 'is-open': selected === file.path }">
           <button
             type="button"
@@ -221,7 +224,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
           </button>
           <CopyButton class="copy-file-path" :text="file.path" :label="`Copy file path: ${file.path}`" />
           <span class="ml-auto"></span>
-          <ReviewProgress v-if="state?.kind === 'running' || state?.kind === 'queued'" compact :queued="state.kind === 'queued'" />
+          <ReviewProgress v-if="progressLabel && selected !== file.path" :label="progressLabel" :queued="state?.kind === 'queued'" />
           <small v-if="state?.kind === 'running' && state.chunk" class="muted" role="status">{{ state.chunk.completed === state.chunk.total ? "Combining file review…" : `Blocks reviewed: ${state.chunk.completed} of ${state.chunk.total}` }}</small>
           <Button v-if="discussionId" type="button" class="relative" variant="ghost" size="icon-xs"
             aria-controls="review-chat-panel" :aria-label="`Open review and conversation for ${file.path}`" title="Open review and conversation"
@@ -238,10 +241,10 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
           ref="expanded"
           :aria-label="`Changes to ${file.path}`"
         >
-          <ReportCard v-if="!excluded && (report || change?.kind === 'patch')" v-model:expanded="reviewExpanded" file
+          <ReportCard v-if="!excluded && (progressLabel || report || change?.kind === 'patch')" v-model:expanded="reviewExpanded" file
             :report="report" :can-review="change?.kind === 'patch' && !preparing && state?.kind !== 'stale'"
             :error="state?.kind === 'error' ? state.message : undefined"
-            :busy="state?.kind === 'queued' || state?.kind === 'running'"
+            :busy="!!progressLabel" :progress-label="progressLabel"
             :waiting="state?.kind === 'queued'"
             :cancel-label="hostState ? 'Cancel PR review' : 'Cancel file review'"
             @chat="id => openFileChat(file.path, id)"

@@ -122,8 +122,10 @@ export function createFileReviews(
     if (
       !automatic &&
       (completed.has(path) || states.get(path)?.kind === "error")
-    )
+    ) {
+      completed.delete(path);
       onManualRestart?.();
+    }
     const job = new AbortController();
     const done = run(path, job, automatic, displayed).finally(() => {
       if (jobs.get(path)?.controller === job) jobs.delete(path);

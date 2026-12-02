@@ -1,4 +1,5 @@
 import {
+  type CachedFileReport,
   defaultReviewConcurrency,
   type FileReport,
 } from "@workspace/core/contracts";
@@ -173,7 +174,7 @@ it("marks only the discussed file review, including after reuse or replacement",
   expect(reviews.discussionId(first.path)).toBeUndefined();
 });
 
-it("keeps cached ratings and findings until a file refresh succeeds", async () => {
+it("clears only the restarted file's review, even if its replacement fails", async () => {
   const client = api();
   const annotated: FileReport = {
     ...report,
@@ -190,10 +191,11 @@ it("keeps cached ratings and findings until a file refresh succeeds", async () =
       },
     ],
   };
-  const cached = ["first", "second"].map((path) => ({
+  const cached = ["first", "second"].map<CachedFileReport>((path) => ({
     path,
     fingerprint: path,
-    report: annotated,
+    report: { ...annotated, chatId: `discussion-${path}` },
+    discussed: true,
   }));
   const reviews = createFileReviews(
     client,
@@ -206,12 +208,17 @@ it("keeps cached ratings and findings until a file refresh succeeds", async () =
   );
   const displayed = await reviews.preview("first");
   client.summarisePull.mockRejectedValueOnce(new Error("Model unavailable"));
-  await reviews.review("first", displayed);
+  const refreshing = reviews.review("first", displayed);
+  expect(reviews.states.get("first")?.kind).toBe("running");
+  expect(reviews.completed.has("first")).toBe(false);
+  expect(reviews.discussionId("first")).toBeUndefined();
+  expect(reviews.completed.get("second")).toEqual(cached[1]);
+  await refreshing;
   expect(reviews.states.get("first")).toEqual({
     kind: "error",
     message: "Model unavailable",
   });
-  expect(reviews.completed.get("first")).toEqual(cached[0]);
+  expect(reviews.completed.has("first")).toBe(false);
 
   const updated = {
     ...report,
