@@ -1,4 +1,5 @@
 import { readFileChange } from "@workspace/core/file-change";
+import { noteHostFailure } from "@workspace/core/host-diagnostics";
 import { readOpenPull } from "@workspace/core/pull-details";
 import { readPullPage } from "@workspace/core/pull-queue";
 import {
@@ -29,6 +30,7 @@ export function registerRepositoryRoutes(
       currentSession(c)?.forget(url);
       return c.body(null, 204);
     } catch (error) {
+      noteHostFailure(error);
       if (error instanceof RepositoryError)
         return c.json({ error: error.message }, 400);
       throw error;
@@ -48,7 +50,8 @@ export function registerRepositoryRoutes(
         let input: unknown;
         try {
           input = await c.req.json();
-        } catch {
+        } catch (error) {
+          noteHostFailure(error);
           return c.json({ error: "Invalid repository settings." }, 400);
         }
         const grant = validateGrant(input);
@@ -134,6 +137,7 @@ export function registerRepositoryRoutes(
       signal.throwIfAborted();
       return compressibleJson(c, result);
     } catch (error) {
+      noteHostFailure(error);
       if (session.lifetime.signal.aborted)
         return c.json(
           { error: "Your session ended. Sign in again.", reconnect: true },

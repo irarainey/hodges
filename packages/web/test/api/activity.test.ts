@@ -2,8 +2,30 @@ import { afterEach, expect, it, vi } from "vitest";
 import { captureActivity } from "../../../core/test/fixtures/capture-activity";
 import { loggedWebClient, webActivity } from "../../src/api/activity";
 import { HttpApiClient } from "../../src/api/http";
+import { listenForInterfaceErrors } from "../../src/app/interface-errors";
 
 afterEach(() => vi.restoreAllMocks());
+
+it("reports uncaught client exceptions and rejected promises without their payloads", () => {
+  const records = captureActivity(webActivity);
+  const target = new EventTarget();
+  listenForInterfaceErrors(target);
+  target.dispatchEvent(
+    Object.assign(new Event("error"), { error: new TypeError("private-file") }),
+  );
+  target.dispatchEvent(
+    Object.assign(new Event("unhandledrejection"), {
+      reason: new Error("private-answer", {
+        cause: new Error("TLS at private-url"),
+      }),
+    }),
+  );
+  expect(records.filter((r) => r.outcome === "failed")).toMatchObject([
+    { source: "web", action: "interfaceError", reason: "type-error" },
+    { source: "web", action: "unhandledRejection", reason: "tls" },
+  ]);
+  expect(JSON.stringify(records)).not.toContain("private-");
+});
 
 it("logs the repository list read used by polling without identifying the repo or its PRs", async () => {
   const entries = captureActivity(webActivity);

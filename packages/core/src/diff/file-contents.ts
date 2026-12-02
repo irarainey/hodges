@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { recordHandledException } from "../observability/host-diagnostics";
 import type { FileSummary } from "../pulls/context";
 import { RepositoryAccessError, RepositoryError } from "../repository/errors";
 import { isGitObjectId } from "../repository/object-id";
@@ -94,8 +95,12 @@ export async function itemText(response: Response, limit = maxItemBytes) {
   let item: unknown;
   try {
     item = JSON.parse(body.toString("utf8"));
-  } catch {
-    throw new RepositoryError("Azure DevOps did not return file metadata.");
+  } catch (error) {
+    throw new RepositoryError(
+      "Azure DevOps did not return file metadata.",
+      undefined,
+      { cause: error },
+    );
   }
   if (!item || typeof item !== "object")
     throw new RepositoryError("Invalid Azure DevOps item.");
@@ -137,8 +142,10 @@ export async function githubReviewContext(
       error instanceof RepositoryError ||
       error instanceof TypeError ||
       (error instanceof DOMException && error.name === "TimeoutError")
-    )
+    ) {
+      recordHandledException("file-context", error);
       return change;
+    }
     throw error;
   }
   signal.throwIfAborted();
@@ -153,7 +160,10 @@ export async function githubReviewContext(
       new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(body),
     );
   } catch (error) {
-    if (error instanceof TypeError) return change;
+    if (error instanceof TypeError) {
+      recordHandledException("file-context", error);
+      return change;
+    }
     throw error;
   }
 }
@@ -211,6 +221,7 @@ export async function relatedFileText(
       return new TextDecoder("utf-8", { fatal: true }).decode(body);
     } catch (error) {
       if (!(error instanceof TypeError)) throw error;
+      recordHandledException("file-context", error);
     }
   } catch (error) {
     signal.throwIfAborted();
@@ -219,5 +230,6 @@ export async function relatedFileText(
       ![403, 404].includes(error.status ?? 0)
     )
       throw error;
+    recordHandledException("file-context", error);
   }
 }

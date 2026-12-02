@@ -32,8 +32,8 @@ export const useUiZoom = defineStore("ui-zoom", () => {
       else localStorage.setItem(storageKey, String(percent.value));
       webActivity("saveZoom")("completed");
       notice.value = "";
-    } catch {
-      webActivity("saveZoom")("failed");
+    } catch (error) {
+      webActivity("saveZoom")("failed", undefined, error);
       notice.value = "Zoom changed, but could not be saved on this device.";
     }
   }

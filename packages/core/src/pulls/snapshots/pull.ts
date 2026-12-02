@@ -65,11 +65,15 @@ async function pullCommits(
         break;
       }
     }
-    return { id: text(id), message: text(message), time };
+    return {
+      id: text(id, "commit.id"),
+      message: text(message, "commit.message"),
+      time,
+    };
   }
   const { items, truncated } = ctx.github
     ? await pages(ctx, "/commits", (row) => {
-        const commit = object(row.commit);
+        const commit = object(row.commit, "commits");
         return summary(row.sha, commit.message, commit);
       })
     : await collect(async (cursor) => {
@@ -77,10 +81,12 @@ async function pullCommits(
           $top: "100",
           ...(cursor && { continuationToken: cursor }),
         });
-        const items = list(object(data).value).map((value) => {
-          const row = object(value);
-          return summary(row.commitId, row.comment, row);
-        });
+        const items = list(object(data, "commits").value, "commits").map(
+          (value) => {
+            const row = object(value, "commits");
+            return summary(row.commitId, row.comment, row);
+          },
+        );
         return { items, next: headers.get("x-ms-continuationtoken") || null };
       });
   // GitHub lists PR commits oldest first. Break ties (including missing
@@ -110,8 +116,8 @@ export async function loadSnapshot(
   const ctx = await pullContext(grant, credentials, number, readSignal, onRead);
   const { github, pr, read } = ctx;
   const body = github ? pr.body : pr.description;
-  const description = body == null ? "" : text(body);
-  const title = text(pr.title);
+  const description = body == null ? "" : text(body, "pull.description");
+  const title = text(pr.title, "pull.title");
   const stamp = queueStamp(pr, github);
   const source = await fileSource(ctx);
   readSignal.throwIfAborted();

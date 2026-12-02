@@ -1,6 +1,7 @@
 import type { activityLog } from "@workspace/core/activity-log";
 import type { RepositoryReply } from "@workspace/core/contracts";
 import { GitHubLoginError } from "@workspace/core/github-login";
+import { noteHostFailure } from "@workspace/core/host-diagnostics";
 import { ReviewError } from "@workspace/core/pull-report";
 import {
   RepositoryAccessError,
@@ -61,6 +62,7 @@ export function trustedHandlers(
             }),
           };
         } catch (error) {
+          noteHostFailure(error);
           if (error instanceof RepositoryAccessError)
             return { error: error.message, reconnect: true };
           if (error instanceof StaleFileDiffError)

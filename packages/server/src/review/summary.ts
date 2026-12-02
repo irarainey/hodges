@@ -1,5 +1,6 @@
 import { failureOutcome } from "@workspace/core/activity-log";
 import type { ReviewProgress } from "@workspace/core/contracts";
+import { noteHostFailure } from "@workspace/core/host-diagnostics";
 import { ReviewError } from "@workspace/core/pull-report";
 import {
   parseRepository,
@@ -143,6 +144,7 @@ export function registerSummaryRoute(
       return compressibleJson(c, await run());
     } catch (error) {
       const { message, status } = failure(error);
+      noteHostFailure(error);
       return c.json({ error: message }, status);
     }
   });

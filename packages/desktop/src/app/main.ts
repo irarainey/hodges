@@ -44,6 +44,9 @@ protocol.registerSchemesAsPrivileged([
 const page = `app://${appName}/index.html`;
 let window: BrowserWindow | null = null;
 const log = activityLog("desktop");
+process.on("uncaughtExceptionMonitor", (error) =>
+  log("application")("failed", undefined, error),
+);
 const requests: DesktopRequests = { activeReviews: new Map() };
 
 function abortModelRequests() {
@@ -187,7 +190,7 @@ async function openWindow() {
         .filter((display) => display.id !== primary.id)
         .map((display) => display.workArea),
     ],
-    () => log("restoreWindow")("failed"),
+    (error) => log("restoreWindow")("failed", undefined, error),
   );
   const view = new BrowserWindow({
     x: placement.x,
@@ -226,7 +229,7 @@ async function openWindow() {
         maximized: view.isMaximized(),
         fullScreen: view.isFullScreen(),
       },
-      () => log("saveWindow")("failed"),
+      (error) => log("saveWindow")("failed", undefined, error),
     ),
   );
   if (process.platform !== "darwin") view.removeMenu();
@@ -242,7 +245,7 @@ async function openWindow() {
       );
       void shell.openExternal(url).then(
         () => finish("completed"),
-        () => finish("failed"),
+        (error) => finish("failed", undefined, error),
       );
     } else log("openProviderPage")("denied");
     return { action: "deny" };
@@ -312,8 +315,8 @@ if (!app.requestSingleInstanceLock()) {
         if (!window) void openWindow();
       });
     })
-    .catch(() => {
-      (finishStartup ?? log("application"))("failed");
+    .catch((error) => {
+      (finishStartup ?? log("application"))("failed", undefined, error);
       dialog.showErrorBox(
         displayName,
         "Unable to start Hodges. Check that its local data folder is accessible.",

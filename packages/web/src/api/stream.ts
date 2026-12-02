@@ -5,6 +5,7 @@ import type {
   ReviewResult,
 } from "@workspace/core/contracts";
 import { StaleFileDiffError } from "@workspace/core/repositories";
+import { webActivity } from "../app/interface-errors";
 import {
   isReviewProgress,
   isReviewResult,
@@ -189,7 +190,11 @@ async function readEvents(
         throw new Error(`${label} stream ended before completion.`);
     }
   } finally {
-    await reader.cancel().catch(() => {});
+    await reader
+      .cancel()
+      .catch((cause: unknown) =>
+        webActivity("closeStream")("failed", undefined, cause),
+      );
     reader.releaseLock();
   }
 }

@@ -1,5 +1,6 @@
 import { diagnosticMetrics, rendererExitReason } from "./diagnostic-details";
 import type { Activity, ActivityRecord, Outcome } from "./diagnostic-record";
+import { type FailureReason, failureReason } from "./failure";
 
 export {
   type Activity,
@@ -16,21 +17,12 @@ export type FinishActivity = (
   details?: {
     metrics?: Readonly<Record<string, number>>;
     rendererExit?: string;
+    context?: ActivityRecord["context"];
+    reason?: FailureReason;
   },
 ) => void;
 export type LogSink = (record: ActivityRecord) => void;
 const ignore: FinishActivity = () => {};
-
-// Only return fixed categories. SDK exceptions can contain an entire upstream
-// response, credentials, paths or prompts, including in their nested cause.
-function diagnostic(cause: unknown) {
-  if (!(cause instanceof Error)) return;
-  if (/trust store|certificate|\bTLS\b/i.test(cause.message)) return "tls";
-  if (/not authenticated|unauthorized/i.test(cause.message))
-    return "authentication";
-  if (/ECONNREFUSED|ENOTFOUND|fetch failed/i.test(cause.message))
-    return "network";
-}
 
 export function failureOutcome(error: unknown, signal?: AbortSignal): Outcome {
   const cause: unknown = signal?.aborted ? signal.reason : error;
@@ -70,7 +62,14 @@ export function activityLog(source: ActivityRecord["source"], sink?: LogSink) {
           httpStatus <= 599
             ? httpStatus
             : undefined,
-        reason: outcome === "failed" ? diagnostic(cause) : undefined,
+        reason:
+          outcome === "completed"
+            ? undefined
+            : cause !== undefined
+              ? failureReason(cause)
+              : details?.reason,
+        ...(source !== "web" &&
+          details?.context && { context: details.context }),
         ...(action === "reviewExecution" &&
           source !== "web" &&
           details?.metrics && {

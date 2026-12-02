@@ -1,4 +1,5 @@
 import type { PanelCoverage } from "../../contracts/reports";
+import { recordHandledException } from "../../observability/host-diagnostics";
 import { recordReviewMetric } from "../../observability/review-metrics";
 import { ReviewError, ReviewTimeoutError } from "../reports/parse";
 import type { SessionReviewSlots } from "../scheduler";
@@ -59,6 +60,7 @@ export async function reviewWithModels<T>(
             } catch (error) {
               signal.throwIfAborted();
               if (isReviewInterruption(error)) throw error;
+              recordHandledException("model-attempt", error);
               return { ok: false, error };
             }
           }),

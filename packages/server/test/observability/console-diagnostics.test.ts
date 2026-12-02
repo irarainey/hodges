@@ -27,7 +27,20 @@ it("reports review timing and work counts to the opted-in workspace without prov
   const { client } = reviewFixture(2, 20, async (_, file) => {
     if (broken && file.path === "f1.ts")
       throw new ReviewFormatError("private-correction");
-    return fileReport;
+    return {
+      ...fileReport,
+      model: "gpt-4.1",
+      findings: [
+        {
+          area: "correctness",
+          kind: "incorrect",
+          side: "after",
+          startLine: 1,
+          endLine: 1,
+          comment: "private-finding",
+        },
+      ],
+    };
   });
   await client.getPreferences();
   await client.updatePreferences({ changes: { diagnosticLogging: true } });
@@ -47,6 +60,15 @@ it("reports review timing and work counts to the opted-in workspace without prov
     /review execution: completed[^\n]*totalMs=\d+[^\n]*firstFileMs=\d+/,
   );
   expect(lines).toMatch(/fileAssessments=2\b/);
+  expect(lines).toContain("provider=github");
+  expect(lines).toContain("account=copilot");
+  expect(lines).toContain("selectedModels=custom-or-unlisted");
+  expect(lines).toContain("usedModels=gpt-4.1");
+  expect(lines).toContain("commitsListed=0");
+  expect(lines).toContain("riskLevel=risky");
+  expect(lines).toContain("riskAreas=correctness");
+  expect(lines).toContain("risk_incorrect=1");
+  expect(lines).toContain("file-review:review-format(1)");
   expect(lines).toContain("read review snapshot: completed");
   expect(lines).toMatch(/modelCount=1 concurrencyLimit=2\b/);
   expect(lines).toMatch(
@@ -59,6 +81,7 @@ it("reports review timing and work counts to the opted-in workspace without prov
   const retry = out.mock.calls.flat().join("\n");
   expect(retry).toMatch(/filesReviewed=2 filesUnavailable=0 filesFailed=0\b/);
   expect(retry).toContain("fileCacheHits=1");
+  expect(retry).toContain("risk_incorrect=2");
   expect(lines + retry).not.toMatch(/private-|f[01]\.ts/);
 });
 
@@ -157,7 +180,21 @@ it("streams only opted-in workspaces to the host console and rejects arbitrary r
     headers: { Cookie: opted },
   });
   expect(out.mock.calls.flat().join(" ")).toContain("status: completed");
+  expect(out.mock.calls[0]?.[0]).toMatch(
+    /^# Hodges \d+\.\d+\.\d+ \| server \| \S+ \S+ \|/,
+  );
   expect((await send(opted, event)).status).toBe(204);
+  expect(
+    out.mock.calls.filter(([line]) => String(line).startsWith("# Hodges ")),
+  ).toHaveLength(1);
+  expect(
+    (
+      await send(opted, {
+        ...event,
+        context: { selectedModels: "private-name" },
+      })
+    ).status,
+  ).toBe(400);
   expect(err.mock.calls.flat().join(" ")).toContain(
     "[web #8] copy text: failed",
   );

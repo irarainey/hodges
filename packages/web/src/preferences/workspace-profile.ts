@@ -79,7 +79,7 @@ export const useWorkspaceProfile = defineStore("workspace-profile", () => {
           try {
             legacy = legacyPreferences();
           } catch (cause) {
-            webActivity("importPreferences")("failed");
+            webActivity("importPreferences")("failed", undefined, cause);
             migrationFailed.value = true;
             throw new Error(
               "Could not import this device’s old workspace settings.",
@@ -102,8 +102,8 @@ export const useWorkspaceProfile = defineStore("workspace-profile", () => {
       if (saved) {
         try {
           for (const key of legacyKeys) localStorage.removeItem(key);
-        } catch {
-          webActivity("clearOldPreferences")("failed");
+        } catch (cause) {
+          webActivity("clearOldPreferences")("failed", undefined, cause);
           notice.value =
             "Database preferences are in use, but the old device settings could not be removed.";
         }

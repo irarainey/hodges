@@ -3,6 +3,8 @@ import type {
   DiagnosticMetrics,
   rendererExitReason,
 } from "./diagnostic-details";
+import { type FailureReason, isFailureReason } from "./failure";
+import type { HostDiagnosticContext } from "./host-diagnostics";
 
 const apiActions = {
   reviewChat: "review conversation",
@@ -36,6 +38,9 @@ const actions = {
   queueAutomaticFile: "queue automatic file review",
   queueCommit: "queue manual commit review",
   application: "application",
+  interfaceError: "interface error",
+  unhandledRejection: "unhandled interface promise rejection",
+  closeStream: "close response stream",
   openSetup: "open setup",
   openWorkspace: "open workspace",
   filterPullQueue: "filter open PRs",
@@ -65,7 +70,7 @@ const actions = {
   updateDiagnostics: "save diagnostic settings",
   restoreWindow: "restore window position",
   saveWindow: "save window position",
-  rendererExit: "renderer process exit",
+  rendererExit: "desktop interface exited",
   reviewExecution: "review execution",
   readReviewSnapshot: "read review snapshot",
   renderSplitDiff: "render split diff",
@@ -98,7 +103,8 @@ export interface ActivityRecord {
   operation: number;
   durationMs?: number;
   httpStatus?: number;
-  reason?: "tls" | "authentication" | "network";
+  reason?: FailureReason;
+  context?: HostDiagnosticContext;
   metrics?: DiagnosticMetrics;
   rendererExit?: ReturnType<typeof rendererExitReason>;
 }
@@ -115,6 +121,7 @@ export function isRendererRecord(record: unknown): record is ActivityRecord {
   return (
     source === "web" &&
     !("metrics" in record) &&
+    !("context" in record) &&
     !("rendererExit" in record) &&
     typeof action === "string" &&
     Object.hasOwn(actions, action) &&
@@ -123,14 +130,14 @@ export function isRendererRecord(record: unknown): record is ActivityRecord {
     (durationMs === undefined || natural(durationMs)) &&
     (httpStatus === undefined ||
       (natural(httpStatus) && httpStatus >= 100 && httpStatus <= 599)) &&
-    (reason === undefined ||
-      reason === "tls" ||
-      reason === "authentication" ||
-      reason === "network")
+    (reason === undefined || isFailureReason(reason))
   );
 }
 
-export function diagnosticLine(record: ActivityRecord) {
+export function diagnosticLine(
+  record: ActivityRecord,
+  source: ActivityRecord["source"] | "desktop interface" = record.source,
+) {
   const { action, outcome, operation, durationMs, httpStatus, reason } = record;
   const level =
     outcome === "failed" || outcome === "timedOut"
@@ -143,7 +150,12 @@ export function diagnosticLine(record: ActivityRecord) {
         .map(([key, value]) => ` ${key}=${value}`)
         .join("")
     : "";
-  return `${new Date().toISOString()} ${level} [${record.source} #${operation}] ${actions[action]}: ${outcome === "timedOut" ? "timed out" : outcome}${durationMs === undefined ? "" : ` (${durationMs} ms)`}${httpStatus ? ` HTTP ${httpStatus}` : ""}${reason ? ` (${reason})` : ""}${record.rendererExit ? ` (${record.rendererExit})` : ""}${metrics}\n`;
+  const context = record.context
+    ? Object.entries(record.context)
+        .map(([key, value]) => ` ${key}=${value}`)
+        .join("")
+    : "";
+  return `${new Date().toISOString()} ${level} [${source} #${operation}] ${actions[action]}: ${outcome === "timedOut" ? "timed out" : outcome}${durationMs === undefined ? "" : ` (${durationMs} ms)`}${httpStatus ? ` HTTP ${httpStatus}` : ""}${reason ? ` (${reason})` : ""}${record.rendererExit ? ` (${record.rendererExit})` : ""}${context}${metrics}\n`;
 }
 
 export function diagnosticConsole(record: ActivityRecord) {

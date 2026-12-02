@@ -1,3 +1,4 @@
+import { recordHandledException } from "../../observability/host-diagnostics";
 import {
   type CacheEntry,
   type Reader,
@@ -125,6 +126,7 @@ export async function compareRow(
   } catch (error) {
     signal?.throwIfAborted();
     if (!(error instanceof RepositoryError)) throw error;
+    recordHandledException("branch-comparison", error);
     if (github && (error.status === 403 || error.status === 404)) {
       try {
         const comparison = await compareUsingPullCommits(
@@ -138,6 +140,7 @@ export async function compareRow(
       } catch (fallbackError) {
         signal?.throwIfAborted();
         if (!(fallbackError instanceof RepositoryError)) throw fallbackError;
+        recordHandledException("branch-comparison", fallbackError);
         return { ...item, comparison: { unavailable: fallbackError.message } };
       }
     }

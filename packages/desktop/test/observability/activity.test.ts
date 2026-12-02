@@ -35,7 +35,7 @@ function fixture() {
   return { root, directory, log, diagnostics, open };
 }
 
-it("writes nothing until Save; persists the chosen folder, separates sources and stops immediately", async () => {
+it("writes both desktop sources in order in one opt-in session file and stops immediately", async () => {
   const { root, directory, log, diagnostics, open } = fixture();
   const out = vi.spyOn(console, "info").mockImplementation(() => {});
   const err = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -90,29 +90,36 @@ it("writes nothing until Save; persists the chosen folder, separates sources and
   diagnostics.renderer({ ...record, action: "private-renderer\ninjection" });
   diagnostics.renderer({ ...record, metrics: { "private-injected": 1 } });
   diagnostics.renderer({ ...record, rendererExit: "private-exception" });
+  diagnostics.renderer({
+    ...record,
+    context: { provider: "private-repository" },
+  });
   log("rendererExit")("failed", undefined, undefined, { rendererExit: "oom" });
   log("reviewExecution")("failed", undefined, undefined, {
     metrics: { sdkSends: 4, modelDispatches: NaN, "private-counter": 7 },
   });
 
   const session = join(chosen, readdirSync(chosen)[0]);
-  const read = (file: string) => readFileSync(join(session, file), "utf8");
-  const main = read("main.log");
+  expect(readdirSync(session)).toEqual(["hodges.log"]);
+  const main = readFileSync(join(session, "hodges.log"), "utf8");
   expect(main.split("\n")[0]).toMatch(
-    /^# Hodges \d+\.\d+\.\d+ .*Copilot SDK \d+\.\d+\.\d+/,
+    /^# Hodges \d+\.\d+\.\d+ \| desktop \| \S+ \S+ \| (?:Electron|Bun|Node) [\d.]+ \| Copilot SDK \d+\.\d+\.\d+/,
   );
   expect(main.match(/^# Hodges /gm)).toHaveLength(1);
   expect(main).toContain("request window close: completed");
   expect(main).toContain("change window: failed");
   expect(main).toMatch(/WARN +\[desktop #\d+\] sign in: denied/);
   expect(main).toMatch(/ERROR \[desktop #\d+\] review file: failed/);
-  expect(main).toMatch(/renderer process exit: failed.*\(oom\)/);
+  expect(main).toMatch(/desktop interface exited: failed.*\(oom\)/);
   expect(main).toMatch(/review execution: failed.*sdkSends=4/);
   expect(main).not.toContain("modelDispatches");
-  expect(main).not.toMatch(/application|private-|copy text/);
-  expect(read("renderer.log").trim().split("\n")).toHaveLength(1);
-  expect(read("renderer.log")).toContain("copy text: completed");
-  expect(read("renderer.log")).not.toContain("private-");
+  expect(main).not.toMatch(/application|private-|\[web #/);
+  expect(
+    main.match(/\[desktop interface #10\] copy text: completed/g),
+  ).toHaveLength(1);
+  expect(main.indexOf("copy text: completed")).toBeLessThan(
+    main.indexOf("desktop interface exited"),
+  );
   diagnostics.close();
   const resumed = open();
   try {
@@ -120,7 +127,7 @@ it("writes nothing until Save; persists the chosen folder, separates sources and
     const pending = log("reviewChat");
     resumed.update({ ...input, enabled: false });
     const files = readdirSync(chosen).map((name) =>
-      join(chosen, name, "main.log"),
+      join(chosen, name, "hodges.log"),
     );
     const contents = files.map((file) => readFileSync(file, "utf8"));
     pending("failed", 500, new Error("private-exception"));
@@ -159,6 +166,7 @@ it("stops at the destination byte budget without changing old logs or unrelated 
   const previous = readdirSync(directory).find((name) => name !== "main.log");
   expect.assert(previous);
   const old = join(directory, previous, "main.log");
+  writeFileSync(old, "legacy file");
   const budget = 32 * 1024 * 1024;
   truncateSync(old, budget - 2048);
   diagnostics.update(input);
@@ -166,8 +174,8 @@ it("stops at the destination byte budget without changing old logs or unrelated 
   expect(diagnostics.settings().unavailable).toBe(true);
   const sessions = readdirSync(directory).filter((name) => name !== "main.log");
   const size = sessions.reduce(
-    (sum, name) => sum + statSync(join(directory, name, "main.log")).size,
-    0,
+    (sum, name) => sum + statSync(join(directory, name, "hodges.log")).size,
+    statSync(old).size,
   );
   expect(size).toBeLessThanOrEqual(budget);
   expect(statSync(old).size).toBe(budget - 2048);

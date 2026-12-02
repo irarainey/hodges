@@ -24,8 +24,8 @@ async function copyCode() {
     else await navigator.clipboard.writeText(code);
     finish("completed");
     if (code === session.currentGitHubCode()) copyFailed.value = false;
-  } catch {
-    finish("failed");
+  } catch (error) {
+    finish("failed", undefined, error);
     if (code !== session.currentGitHubCode()) return;
     const range = document.createRange();
     range.selectNodeContents(element);

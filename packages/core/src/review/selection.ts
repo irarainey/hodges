@@ -4,8 +4,14 @@ import type {
 } from "../contracts/analysis-engine";
 import { snapshotChange } from "../diff/snapshot-change";
 import {
+  recordReviewResult,
+  recordSelectedModels,
+} from "../observability/host-diagnostics";
+import {
   firstFileReady,
   measureReview,
+  recordReviewedFile,
+  recordReviewFileList,
   recordReviewMetric,
 } from "../observability/review-metrics";
 import { selectedFile } from "../pulls/changed-files";
@@ -58,7 +64,11 @@ export function summariseSelection(
       models,
     };
     const files = createFileAssessment(job);
-    if (selection === undefined) return assessPull(job, files, fresh);
+    if (selection === undefined) {
+      const report = await assessPull(job, files, fresh);
+      recordReviewResult(report);
+      return report;
+    }
     const { assessFile } = files;
     if (
       !selection ||
@@ -74,6 +84,7 @@ export function summariseSelection(
       excludedFileCategory(selection.path)
     )
       throw new RepositoryError("This file type is excluded from review.");
+    recordReviewFileList(1, 0, false);
     const selected = await selectedFile(
       grant,
       credentials,
@@ -119,6 +130,8 @@ export function summariseSelection(
     signal.throwIfAborted();
     save?.({ path: change.path, fingerprint: change.fingerprint, report });
     firstFileReady();
+    recordReviewedFile(report);
+    recordReviewResult(report);
     return report;
   }
   const fresh = execution.fresh === true && !sha && selection === undefined;
@@ -126,15 +139,17 @@ export function summariseSelection(
     if (selection === undefined && !resume)
       cache?.clearCurrentCommit(grant.url, number, sha);
     return measureReview(
-      () =>
-        service.withPullReview
+      () => {
+        recordSelectedModels(models, credentials);
+        return service.withPullReview
           ? service.withPullReview(
               credentials,
               signal,
               (engine) => run(engine, signal),
               models.length > 1,
             )
-          : run(service, signal),
+          : run(service, signal);
+      },
       execution.metrics,
       execution.activity,
       signal,

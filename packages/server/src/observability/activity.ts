@@ -7,7 +7,13 @@ import {
   type FinishActivity,
   failureOutcome,
   isRendererRecord,
+  type LogSink,
 } from "@workspace/core/activity-log";
+import {
+  diagnosticHeader,
+  hostFinish,
+  withHostDiagnostics,
+} from "@workspace/core/host-diagnostics";
 import type { Context, MiddlewareHandler } from "hono";
 import { getSignedCookie } from "hono/cookie";
 import { streamSSE } from "hono/streaming";
@@ -15,10 +21,21 @@ import type { ServerApp } from "../app/app";
 import { isJsonRequest } from "../http/json";
 import type { Sessions } from "../sessions/sessions";
 
-const consent = new AsyncLocalStorage<(() => boolean) | undefined>();
+const consent = new AsyncLocalStorage<LogSink | undefined>();
 export const serverActivity = activityLog("server", (record) => {
-  if (consent.getStore()?.()) diagnosticConsole(record);
+  consent.getStore()?.(record);
 });
+
+export function serverDiagnosticOutput(): LogSink {
+  let started = false;
+  return (record) => {
+    if (!started) {
+      console.info(diagnosticHeader("server"));
+      started = true;
+    }
+    diagnosticConsole(record);
+  };
+}
 export type ActivityEnv = {
   Bindings: HttpBindings | Http2Bindings;
   Variables: { finish: FinishActivity };
@@ -85,6 +102,7 @@ async function workspaceConsent(c: Context, sessions: Sessions) {
 export function registerRendererDiagnostics(
   app: ServerApp,
   sessions: Sessions,
+  write: LogSink,
 ) {
   app.post(rendererPath, async (c) => {
     const enabled = await workspaceConsent(c, sessions);
@@ -103,25 +121,33 @@ export function registerRendererDiagnostics(
     )
       return c.body(null, 400);
     if (!enabled()) return c.body(null, 403);
-    for (const record of batch) diagnosticConsole(record);
+    for (const record of batch) write(record);
     return c.body(null, 204);
   });
 }
 
 export function logRequests(
   sessions: Sessions,
+  write: LogSink,
 ): MiddlewareHandler<ActivityEnv> {
   return async (c, next) => {
     if (c.req.path === rendererPath) return next();
     const enabled = await workspaceConsent(c, sessions);
-    await consent.run(enabled?.() ? enabled : undefined, () =>
-      logRequest(c, next),
+    await consent.run(
+      enabled?.()
+        ? (record) => {
+            if (enabled()) write(record);
+          }
+        : undefined,
+      () => withHostDiagnostics(() => logRequest(c, next)),
     );
   };
 }
 
 const logRequest: MiddlewareHandler<ActivityEnv> = async (c, next) => {
-  const terminal = AsyncLocalStorage.bind(serverActivity(requestAction(c)));
+  const terminal = AsyncLocalStorage.bind(
+    hostFinish(serverActivity(requestAction(c))),
+  );
   const outgoing = c.env?.outgoing;
   let delivered: (() => void) | undefined;
   // The adapter can still fail after fetch returns or the last SSE event is queued.

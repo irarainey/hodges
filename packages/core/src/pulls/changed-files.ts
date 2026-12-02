@@ -58,8 +58,8 @@ export function githubFile(
               typeof row.deletions === "number" ? row.deletions : undefined,
           },
     file: {
-      path: text(row.filename),
-      status: text(row.status),
+      path: text(row.filename, "change.path"),
+      status: text(row.status, "change.status"),
       previousPath:
         typeof row.previous_filename === "string"
           ? row.previous_filename
@@ -75,16 +75,16 @@ export function azureFileEntries(
 ) {
   const items: ProviderFile[] = [];
   for (const row of rows) {
-    const change = object(row),
-      item = object(change.item);
+    const change = object(row, "changes"),
+      item = object(change.item, "change.item");
     if (item.isFolder === true || item.gitObjectType === "tree") continue;
     items.push({
       row: {},
       before,
       after,
       file: {
-        path: text(item.path),
-        status: text(change.changeType),
+        path: text(item.path, "change.path"),
+        status: text(change.changeType, "change.status"),
         previousPath:
           typeof change.originalPath === "string"
             ? change.originalPath
@@ -115,8 +115,8 @@ export function azureComparison(
       $skip: String(skip),
       $top: "100",
     }).toString();
-    const data = object((await get(url)).data),
-      changes = list(data.changes);
+    const data = object((await get(url)).data, "changes"),
+      changes = list(data.changes, "changes");
     return {
       items: azureFileEntries(
         changes,
@@ -163,8 +163,8 @@ export async function changedFiles(
   if (!iteration) {
     const files = await azureComparison(
       ctx,
-      text(before),
-      text(after),
+      text(before, "revision.base"),
+      text(after, "revision.head"),
       true,
       match,
     );
@@ -180,13 +180,17 @@ export async function changedFiles(
         })
       ).data,
     );
-    const items = azureFileEntries(list(data.changeEntries), before, after);
+    const items = azureFileEntries(
+      list(data.changeEntries, "changes"),
+      before,
+      after,
+    );
     const skip = data.nextSkip;
     if (
       skip != null &&
       (typeof skip !== "number" || !Number.isSafeInteger(skip) || skip < 0)
     )
-      return invalid();
+      return invalid("pagination");
     return { items, next: skip ? String(skip) : null };
   }, match);
   return { ...files, revision };

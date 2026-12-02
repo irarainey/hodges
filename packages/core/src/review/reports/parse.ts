@@ -7,6 +7,7 @@ import type { ReviewBudget } from "../../contracts/review-options";
 import { changedDiffLines, findingLines } from "../../diff/lines";
 import type { PullDetails } from "../../pulls/context";
 import type { PullEvidence } from "../overview/evidence";
+import { ReviewError, ReviewFormatError } from "./errors";
 import {
   type FileFinding,
   readFinding,
@@ -40,21 +41,12 @@ export function reviewMetadata<
   };
 }
 
-/** Review failures with a safe, actionable message for either host. */
-export class ReviewError extends Error {}
+export { ReviewError, ReviewFormatError } from "./errors";
 
 export class ReviewTimeoutError extends ReviewError {
   override name = "TimeoutError";
   constructor(message = "The review timed out. Try the review again.") {
     super(message);
-  }
-}
-
-export class ReviewFormatError extends ReviewError {
-  constructor(readonly correction: string) {
-    super(
-      "The model returned a review Hodges couldn’t read. Try the review again.",
-    );
   }
 }
 

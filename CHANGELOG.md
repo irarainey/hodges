@@ -4,10 +4,13 @@
 
 ### Added
 
+- Opt-in diagnostics now identify the repository provider, account configuration, review models, file and commit counts, risk categories and handled failures without including repository or account identifiers.
+
 ### Changed
 
-### Fixed
+- Desktop diagnostics now combine background and interface activity in one `hodges.log` per session. Desktop interface events no longer appear as web events.
 
+### Fixed
 
 ## 1.3.0
 

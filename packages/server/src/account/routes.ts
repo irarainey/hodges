@@ -4,6 +4,7 @@ import {
   GitHubLogin,
   GitHubLoginError,
 } from "@workspace/core/github-login";
+import { noteHostFailure } from "@workspace/core/host-diagnostics";
 import type { Context } from "hono";
 import type { ServerApp } from "../app/app";
 import { isJsonRequest } from "../http/json";
@@ -19,6 +20,7 @@ export function registerAccountRoutes(
   }: SessionCookies,
 ) {
   function loginError(c: Context, error: unknown) {
+    noteHostFailure(error);
     return c.json(
       {
         error:
@@ -93,7 +95,8 @@ export function registerAccountRoutes(
     let credentials: ReturnType<typeof validateCredentials>;
     try {
       credentials = validateCredentials(await c.req.json());
-    } catch {
+    } catch (error) {
+      noteHostFailure(error);
       return c.text("Invalid credential settings", 400);
     }
     if (credentials.mode === "byok" && !allowsProvider(credentials.baseUrl))

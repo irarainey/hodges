@@ -15,7 +15,7 @@ export async function collect<T>(
   const visited = new Set<string>();
   let cursor: string | null = "";
   while (cursor !== null && visited.size < 30) {
-    if (visited.has(cursor)) return invalid();
+    if (visited.has(cursor)) return invalid("pagination");
     visited.add(cursor);
     const page = await load(cursor);
     if (match) {

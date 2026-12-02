@@ -41,9 +41,9 @@ watch(extendedHost, async (host, _, cleanup) => {
   try {
     const { showUnifiedPatch } = await import("./editor/monaco");
     if (active) dispose = showUnifiedPatch(host, props.change.patch + props.change.extra);
-  } catch {
+  } catch (error) {
     if (active) {
-      webActivity("renderExtendedDiff")("failed");
+      webActivity("renderExtendedDiff")("failed", undefined, error);
       extendedError.value = true;
     }
   }
@@ -60,9 +60,9 @@ watch(() => [props.pullUrl, props.change] as const, async ([pull, file], _, onCl
     // Prepare the file hash before a click so opening the website keeps browser user activation.
     const link = await preparePullDiffLink(pull, file);
     if (current) linkFor.value = link;
-  } catch {
+  } catch (error) {
     if (current) {
-      webActivity("prepareFileLink")("failed");
+      webActivity("prepareFileLink")("failed", undefined, error);
       linkError.value = "No direct link to these lines. Open the PR and find the file there.";
     }
   }
@@ -183,8 +183,8 @@ const split = computed(() => mode.value === "split" && hasSplit.value);
 const blocks = computed(() => split.value
   ? parsed.value
   : [{ offset: 0, length: rows.value.length, hunk: undefined }]);
-function showUnifiedOnFailure() {
-  if (!failed.value) webActivity("renderSplitDiff")("failed");
+function showUnifiedOnFailure(error: unknown) {
+  if (!failed.value) webActivity("renderSplitDiff")("failed", undefined, error);
   failed.value = true;
   preference.value = "unified";
 }

@@ -1,3 +1,4 @@
+import { recordHandledException } from "../observability/host-diagnostics";
 import { RepositoryError } from "../repository/errors";
 import type { repositoryReader } from "../repository/reader";
 
@@ -28,6 +29,7 @@ async function optional<T>(read: () => Promise<T>, signal?: AbortSignal) {
   } catch (error) {
     signal?.throwIfAborted();
     if (!(error instanceof RepositoryError)) throw error;
+    recordHandledException("feedback", error);
     return undefined;
   }
 }

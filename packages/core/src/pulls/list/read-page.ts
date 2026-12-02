@@ -1,5 +1,6 @@
 import type { CacheScope } from "../../cache/sqlite-store";
 import type { Credentials } from "../../contracts/account";
+import { recordHandledException } from "../../observability/host-diagnostics";
 import type { RepositoryGrant } from "../../repository/address";
 import {
   type CacheEntry,
@@ -108,6 +109,7 @@ async function githubListMetadata(
     )
       throw error;
     // Missing optional metadata is not evidence that there are no comments.
+    recordHandledException("pull-metadata", error);
   }
   return metadata;
 }

@@ -14,8 +14,9 @@ export async function explainGitHub404(
       const response = await fetch(`https://api.github.com/${path}`, init);
       const data: unknown = response.ok ? await response.json() : null;
       return { status: response.status, data: record(data) ? data : null };
-    } catch {
+    } catch (error) {
       // A failed diagnostic must not replace the original PR-list error.
+      recordHandledException("access-probe", error);
       return { status: null, data: null };
     }
   }
@@ -119,3 +120,5 @@ export async function explainGitHub404(
     message: `${granted} GitHub also lists this repository for this sign-in. No broader permission is indicated. If the 404 persists, contact GitHub Support about the pull request endpoint${reference}.`,
   };
 }
+
+import { recordHandledException } from "../observability/host-diagnostics";

@@ -35,20 +35,29 @@ export async function fileSource({
   if (github || pr.supportsIterations === false) {
     const before = github
       ? isRecord(pr.base) && pr.base.sha
-      : text(object(pr.lastMergeTargetCommit).commitId);
+      : text(
+          object(pr.lastMergeTargetCommit, "revision.base").commitId,
+          "revision.base",
+        );
     const after = github
       ? isRecord(pr.head) && pr.head.sha
-      : text(object(pr.lastMergeSourceCommit).commitId);
+      : text(
+          object(pr.lastMergeSourceCommit, "revision.head").commitId,
+          "revision.head",
+        );
     return { before, after, revision: revision(after, before) };
   }
-  const iterations = list(object((await read("/iterations")).data).value);
+  const iterations = list(
+    object((await read("/iterations")).data, "iterations").value,
+    "iterations",
+  );
   let latest = 0;
   let before: unknown, after: unknown;
   for (const row of iterations) {
-    const iteration = object(row);
+    const iteration = object(row, "iterations");
     const id = iteration.id;
     if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1)
-      return invalid();
+      return invalid("iteration.id");
     if (id > latest) {
       latest = id;
       before = isRecord(iteration.commonRefCommit)

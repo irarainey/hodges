@@ -1,4 +1,8 @@
 import { failureOutcome } from "@workspace/core/activity-log";
+import {
+  noteHostFailure,
+  recordAccountContext,
+} from "@workspace/core/host-diagnostics";
 import { RepositoryError } from "@workspace/core/repositories";
 import {
   hostModelSlots,
@@ -23,6 +27,7 @@ export function registerModelRoutes(
         validatedConcurrency(Number(c.req.query("limit"))),
       );
     } catch (error) {
+      noteHostFailure(error);
       if (error instanceof RepositoryError)
         return c.json({ error: error.message }, 400);
       throw error;
@@ -32,6 +37,7 @@ export function registerModelRoutes(
   app.get("/api/review-models", async (c) => {
     const session = currentSession(c);
     const credentials = await session?.read();
+    recordAccountContext(credentials);
     if (!session || !credentials)
       return c.json({ error: "Sign in to list review models." }, 401);
     if (session.listingModels)
@@ -67,6 +73,7 @@ export function registerModelRoutes(
   app.post("/api/connection", async (c) => {
     const session = currentSession(c);
     const credentials = await session?.read();
+    recordAccountContext(credentials);
     if (!session || !credentials) return c.text("Sign in first", 401);
     if (session.testingConnection || session.activeReviews)
       return c.text("A model request is already running", 409);

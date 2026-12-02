@@ -61,14 +61,18 @@ Use **Reconnect GitHub** to renew an existing GitHub connection. Use **Sign out*
 
 Logging is off by default. To troubleshoot, open **Preferences → Developer**, check **Write diagnostic logs**, choose **Save**, then reproduce the problem. Uncheck it and save to stop immediately.
 
-On desktop, **Browse…** lets you choose the parent folder. The Windows default is `%USERPROFILE%\Hodges\log`. Each launch with logging enabled, or change of destination, creates a timestamped subfolder containing `main.log` and `renderer.log`. Turning logging off doesn't delete existing files.
+On desktop, **Browse…** lets you choose the parent folder. The Windows default is `%USERPROFILE%\Hodges\log`. Each launch with logging enabled, or change of destination, creates a timestamped subfolder containing one file: `hodges.log`. Older sessions keep their original `main.log` and `renderer.log` files. Turning logging off doesn't delete existing files.
 
 Each destination holds up to 32 MiB of diagnostic output and up to 128 sessions. At the limit, Hodges stops writing rather than deleting anything from your folder. Choose a new destination, or move old sessions out, select the same folder again with **Browse…**, and save.
 
-If a review fails on desktop, compare the two files: `main.log` records what the host finished; `renderer.log` records whether the UI accepted the result. A renderer process exit is recorded by the host even when the renderer can no longer write.
+The first line identifies the Hodges version, host (desktop or server), operating system, CPU architecture and runtime versions. On a hosted deployment, the platform is the server's, not the visitor's device. The header does not include a machine name or username.
 
-The `main.log` header identifies the Hodges build, platform, CPU architecture and runtime versions, not the user or computer. To follow a slow review, start with `queue manual PR review` or `queue automatic PR review` in `renderer.log`: its duration is the wait for a review slot, not the model time. In `main.log`, `read review snapshot` times the host's read of the PR or commit. The final `review execution` line counts listed, excluded, reviewed, unavailable and failed files; cache hits are included in reviewed files. A cancelled review may stop before every listed file has an outcome.
+If a PR fails to open, find the `desktop` line for `read PR details: failed` in `hodges.log`. `desktop` means the background part of Hodges that talks to providers; `desktop interface` means the window you interact with. For example, `provider=azure-devops` and `account=copilot` mean the repository is on Azure DevOps and reviews use a GitHub Copilot account. `field=commit.message` means a commit entry didn't contain the expected text; the log doesn't include the message itself.
 
-In the web app, diagnostics for your browser workspace go to the server console, not to files on your device. The host operator can [stream them with Docker](../local-data.md#diagnostic-logging). Both versions omit credentials, paths, prompts, diffs, answers and raw error messages.
+For slow reviews, compare the queue wait with `read review snapshot` and `review execution`. The review line lists selected models, model names reported during review, the commit and file counts available for that scope, the overall risk level, scored risk areas and counts of findings by kind. Cached file reviews count towards the totals. Counts can be incomplete after cancellation or if a provider list was truncated. Only recognised public model names are written; other model or deployment names appear as `custom-or-unlisted`.
+
+An action can complete despite a failed optional read or a retried model call. `handled=feedback:repository-access:403(2)`, for example, means two optional feedback reads were denied. These entries identify the step and failure category, not the account, URL, exception text or stack trace.
+
+In the web app, both client errors (`web`) and request failures (`server`) for your opted-in workspace go to the server console, not to files on your device. The host operator can [stream them with Docker](../local-data.md#diagnostic-logging). Both versions omit credentials, paths, prompts, diffs, answers and raw error messages.
 
 [Ask about specific lines](questions.md) · [Guide contents](../../USERGUIDE.md)

@@ -109,7 +109,7 @@ function setTheme(value: "dark" | "light") {
     webActivity("saveTheme")("completed");
     return true;
   } catch (error) {
-    webActivity("saveTheme")("failed");
+    webActivity("saveTheme")("failed", undefined, error);
     storageUnavailable(error);
     return false;
   }

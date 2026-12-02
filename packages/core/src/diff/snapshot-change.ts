@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { createTwoFilesPatch, OMIT_HEADERS } from "diff";
+import { recordHandledException } from "../observability/host-diagnostics";
 import { fullPatchReader } from "../pulls/snapshots/full-patches";
 import { RepositoryError } from "../repository/errors";
 import { isGitObjectId } from "../repository/object-id";
@@ -102,6 +103,7 @@ export async function snapshotChange(
             }).decode(body);
           } catch (error) {
             if (!(error instanceof TypeError)) throw error;
+            recordHandledException("file-diff", error);
           }
         }
         return {
@@ -144,10 +146,12 @@ export async function snapshotChange(
       if (
         error instanceof RepositoryError &&
         [403, 404].includes(error.status ?? 0)
-      )
+      ) {
+        recordHandledException("file-diff", error);
         return unavailable(
           "GitHub omitted the patch and the repository credential cannot read the file versions needed to compare it.",
         );
+      }
       throw error;
     }
   } else {

@@ -48,4 +48,3 @@ export {
   preparePullDiffLink,
   pullRequestUrl,
 } from "./links";
-export { isEntityTag, repositoryReader } from "./reader";

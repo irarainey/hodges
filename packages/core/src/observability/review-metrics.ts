@@ -1,6 +1,13 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { FileReport } from "../contracts/reports";
+import { findingKindLabels } from "../review/reports/file-findings";
 import { type activityLog, failureOutcome, type Outcome } from "./activity-log";
 import type { DiagnosticMetrics, MetricName } from "./diagnostic-details";
+import {
+  hostFinish,
+  recordUsedModel,
+  withHostDiagnostics,
+} from "./host-diagnostics";
 
 const active = new AsyncLocalStorage<{
   start: number;
@@ -18,6 +25,16 @@ export function firstFileReady() {
     data.counts.firstFileMs = Math.round(performance.now() - data.start);
 }
 
+export function recordReviewedFile(report: FileReport) {
+  recordReviewMetric("filesReviewed");
+  recordReviewMetric("findings", report.findings.length);
+  for (const { kind } of report.findings)
+    if (Object.hasOwn(findingKindLabels, kind))
+      recordReviewMetric(`risk_${kind}`);
+  for (const model of report.usedModels ?? []) recordUsedModel(model);
+  recordUsedModel(report.model);
+}
+
 export function recordReviewFileList(
   listed: number,
   excluded: number,
@@ -32,6 +49,7 @@ export function recordReviewFileList(
       filesReviewed: 0,
       filesUnavailable: 0,
       filesFailed: 0,
+      findings: 0,
       fileCacheHits: 0,
     } satisfies DiagnosticMetrics);
 }
@@ -44,20 +62,24 @@ export function measureReview<T>(
 ) {
   const counts: Record<string, number> = {};
   const start = performance.now();
-  const finish = log?.("reviewExecution");
-  return active.run({ start, counts }, async () => {
-    let outcome: Outcome = "completed";
-    try {
-      const result = await run();
-      counts.completed = 1;
-      return result;
-    } catch (error) {
-      outcome = failureOutcome(error, signal);
-      throw error;
-    } finally {
-      counts.totalMs = Math.round(performance.now() - start);
-      finish?.(outcome, undefined, undefined, { metrics: counts });
-      report?.(counts);
-    }
-  });
+  return withHostDiagnostics(() =>
+    active.run({ start, counts }, async () => {
+      const finish = log && hostFinish(log("reviewExecution"));
+      let outcome: Outcome = "completed";
+      let cause: unknown;
+      try {
+        const result = await run();
+        counts.completed = 1;
+        return result;
+      } catch (error) {
+        cause = error;
+        outcome = failureOutcome(error, signal);
+        throw error;
+      } finally {
+        counts.totalMs = Math.round(performance.now() - start);
+        finish?.(outcome, undefined, cause, { metrics: counts });
+        report?.(counts);
+      }
+    }),
+  );
 }

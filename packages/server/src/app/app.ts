@@ -8,6 +8,7 @@ import {
   type ActivityEnv,
   logRequests,
   registerRendererDiagnostics,
+  serverDiagnosticOutput,
 } from "../observability/activity";
 import { registerPreferenceRoutes } from "../preferences/routes";
 import { registerRepositoryRoutes } from "../repository/routes";
@@ -42,7 +43,8 @@ export function createApp(
       ? error.getResponse()
       : c.text("Internal Server Error", 500),
   );
-  app.use("/api/*", logRequests(sessions));
+  const diagnostics = serverDiagnosticOutput();
+  app.use("/api/*", logRequests(sessions, diagnostics));
   app.use("/api/*", async (c, next) => {
     c.header("Cache-Control", "no-store");
     if (c.req.method !== "GET") {
@@ -60,7 +62,7 @@ export function createApp(
   app.use("/api/repositories/chat", bodyLimit({ maxSize: 32 * 1024 }));
   app.use("/api/preferences", bodyLimit({ maxSize: 1024 * 1024 }));
   app.use("/api/diagnostics/renderer", bodyLimit({ maxSize: 16 * 1024 }));
-  registerRendererDiagnostics(app, sessions);
+  registerRendererDiagnostics(app, sessions, diagnostics);
   const cookies = createSessionCookies(sessions, options);
   const { currentSession } = cookies;
   const reviewGuidance = registerPreferenceRoutes(

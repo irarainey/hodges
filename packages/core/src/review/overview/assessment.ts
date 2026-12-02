@@ -7,6 +7,7 @@ import type {
 import type { ReviewProgress } from "../../contracts/review-options";
 import { reviewPatchChars } from "../../diff/preview";
 import { trackWork } from "../../observability/activity-log";
+import { recordHandledException } from "../../observability/host-diagnostics";
 import {
   recordReviewFileList,
   recordReviewMetric,
@@ -88,11 +89,14 @@ export async function assessPull(
               reviewFailureKind(error) === "permanent"
             )
               throw error;
+            recordHandledException("model-warmup", error);
           })
       : undefined,
   ]);
   signal.throwIfAborted();
   const { details, ctx, entries: listed } = read;
+  recordReviewMetric("commitsListed", sha ? 1 : details.commits.items.length);
+  recordReviewMetric("commitListTruncated", Number(details.commits.truncated));
   const entries = listed.filter(({ file }) => !excludedFileCategory(file.path));
   recordReviewFileList(
     listed.length,
@@ -187,6 +191,7 @@ export async function assessPull(
       ).catch((error: unknown) => {
         signal.throwIfAborted();
         if (isReviewInterruption(error)) throw error;
+        recordHandledException("description-check", error);
         return {
           value: null,
           ...(reviewFailureKind(error) === "timeout" && {

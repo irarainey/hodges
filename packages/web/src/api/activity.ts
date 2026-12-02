@@ -1,13 +1,10 @@
-import {
-  type Activity,
-  activityLog,
-  failureOutcome,
-} from "@workspace/core/activity-log";
+import { type Activity, failureOutcome } from "@workspace/core/activity-log";
 import type { ApiClient } from "@workspace/core/contracts";
 import { RepositoryAccessError } from "@workspace/core/repositories";
+import { webActivity } from "../app/interface-errors";
 import { HttpError } from "./http";
 
-export const webActivity = activityLog("web");
+export { webActivity } from "../app/interface-errors";
 
 // The renderer can reject a payload after HTTP 200 or a successful IPC reply.
 export function loggedWebClient(api: ApiClient): ApiClient {

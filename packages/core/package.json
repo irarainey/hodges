@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./activity-log": "./src/observability/activity-log.ts",
+    "./host-diagnostics": "./src/observability/host-diagnostics.ts",
     "./contracts": "./src/contracts/api.ts",
     "./risk": "./src/review/reports/risk.ts",
     "./github-login": "./src/auth/github-login.ts",
@@ -15,7 +16,10 @@
     "./file-change": "./src/diff/file-change.ts",
     "./diff-lines": "./src/diff/lines.ts",
     "./pull-report": "./src/review/reports/parse.ts",
-    "./repositories": "./src/repository/index.ts",
+    "./repositories": {
+      "browser": "./src/repository/index.ts",
+      "default": "./src/repository/host.ts"
+    },
     "./review-session": "./src/comment-prototype/session.ts",
     "./review-scheduler": "./src/review/scheduler.ts",
     "./review-selection": "./src/review/selection.ts",

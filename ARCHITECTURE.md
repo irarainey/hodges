@@ -19,6 +19,8 @@ Diagnostic output is opt-in. Desktop main owns the persisted setting and the fil
 
 The pinned [Bun dependency patches](patches) block two output paths that bypass the host logger: the SDK's subprocess stderr and session console, and the HTTP adapter's error output. A response-write failure signals the request logger without forwarding the exception. Before headers it returns a generic 500; after headers it interrupts the stream rather than appending an error to a successful body. Keep these patches in the hosted install and stage the same SDK on desktop. Re-run the SDK and HTTP process-output tests when updating either dependency; do not redirect the process-wide console.
 
+The host attaches diagnostic context to the current request or review, not to a global “current repository”. Classify failures before replacing them with UI-safe replies; count recoveries separately so an optional read or successful retry does not turn a completed operation into a failure. Only allowlisted model names, field names, risk categories and counts belong in the log: even a valid model ID can identify a private deployment. Renderer events cannot supply host context.
+
 ## Follow one connection test
 
 1. The page calls the injected client with a text callback and cancellation signal. It does not select the host or parse a wire message.

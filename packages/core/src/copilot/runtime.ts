@@ -6,6 +6,7 @@ import { GitHubConnection } from "../auth/github-login";
 import { appName } from "../config/app";
 import { type Credentials, validateCredentials } from "../contracts/account";
 import { type activityLog, trackWork } from "../observability/activity-log";
+import { recordHandledException } from "../observability/host-diagnostics";
 import { recordReviewMetric } from "../observability/review-metrics";
 
 export interface RuntimeOptions {
@@ -177,7 +178,11 @@ function reviewRuntime(
     try {
       if (client && !forced) {
         const errors = await client.stop();
-        if (errors.length) forceStop();
+        if (errors.length) {
+          for (const error of errors)
+            recordHandledException("model-shutdown", error);
+          forceStop();
+        }
       }
     } catch (error) {
       forceStop();

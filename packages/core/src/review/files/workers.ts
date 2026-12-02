@@ -4,8 +4,10 @@ import type { ReviewProgress } from "../../contracts/review-options";
 import { changedDiffLines, findingLines } from "../../diff/lines";
 import { reviewContext } from "../../diff/patch";
 import { snapshotChange } from "../../diff/snapshot-change";
+import { recordHandledException } from "../../observability/host-diagnostics";
 import {
   firstFileReady,
+  recordReviewedFile,
   recordReviewMetric,
 } from "../../observability/review-metrics";
 import type { readCommitSnapshot } from "../../pulls/snapshots/commit";
@@ -105,6 +107,7 @@ export async function assessListedFiles(
         () => progress({ kind: "file-start", path: change.path }),
       ).catch((error: unknown) => {
         if (!(error instanceof ReviewError)) throw error;
+        recordHandledException("file-review", error);
         return error;
       });
       signal.throwIfAborted();
@@ -165,7 +168,7 @@ export async function assessListedFiles(
       partial: change.partial,
       review: file.report,
     };
-    recordReviewMetric("filesReviewed");
+    recordReviewedFile(file.report);
     if (change.fileContext !== undefined)
       postChangeFiles.set(change.path, change.fileContext);
   }

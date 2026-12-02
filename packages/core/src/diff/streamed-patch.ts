@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { createTwoFilesPatch, OMIT_HEADERS } from "diff";
+import { recordHandledException } from "../observability/host-diagnostics";
 import { RepositoryError } from "../repository/errors";
 
 export interface StreamedText {
@@ -185,7 +186,10 @@ export async function streamedPatch(
     };
   } catch (error) {
     signal.throwIfAborted();
-    if (error instanceof CompareLimit) return { reason: error.message };
+    if (error instanceof CompareLimit) {
+      recordHandledException("file-diff", error);
+      return { reason: error.message };
+    }
     throw error;
   } finally {
     await Promise.all([

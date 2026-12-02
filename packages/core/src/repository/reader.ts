@@ -4,6 +4,7 @@ import {
   githubRequest,
 } from "../auth/github-login";
 import type { Credentials } from "../contracts/account";
+import { recordRepositoryContext } from "../observability/host-diagnostics";
 import { parseRepository, type RepositoryGrant } from "./address";
 import { RepositoryAccessError, RepositoryError } from "./errors";
 import { explainGitHub404 } from "./github-access";
@@ -18,6 +19,7 @@ function checkGitHubAccess(response: Response, auth: RepositoryGrant["auth"]) {
   ) {
     throw new RepositoryError(
       `GitHub is rate-limiting requests (HTTP ${status}). Wait before retrying.`,
+      status,
     );
   }
   if (status === 401) {
@@ -25,6 +27,7 @@ function checkGitHubAccess(response: Response, auth: RepositoryGrant["auth"]) {
       auth === "github"
         ? "GitHub no longer accepts this sign-in (HTTP 401). Sign in again using Reconnect GitHub in Preferences → Account connection, or use a separate repository token."
         : "GitHub rejected the repository token (HTTP 401). Check whether it was copied correctly, expired or revoked.",
+      status,
     );
   }
   if (status === 403 || status === 404) {
@@ -57,6 +60,7 @@ export function repositoryReader(
   onRequest?: () => void,
 ) {
   const repo = parseRepository(grant.url);
+  recordRepositoryContext(repo.provider, grant.auth, credentials);
   const api = new URL(repo.endpoint);
   const github = repo.provider === "github";
   const token =
@@ -116,11 +120,15 @@ export function repositoryReader(
           : await send();
     } catch (error) {
       if (error instanceof GitHubReconnectError)
-        throw new RepositoryAccessError(error.message);
+        throw new RepositoryAccessError(error.message, undefined, {
+          cause: error,
+        });
       if (error instanceof GitHubLoginError)
-        throw new RepositoryError(error.message);
+        throw new RepositoryError(error.message, undefined, { cause: error });
       throw new RepositoryError(
         "Could not reach the repository provider. Check the connection and try again.",
+        undefined,
+        { cause: error },
       );
     }
     if (
@@ -152,6 +160,7 @@ export function repositoryReader(
     if (!response.ok)
       throw new RepositoryError(
         `Repository provider returned HTTP ${response.status}. Try again later.`,
+        response.status,
       );
     return response;
   }
@@ -160,9 +169,11 @@ export function repositoryReader(
     let data: unknown;
     try {
       data = await response.json();
-    } catch {
+    } catch (error) {
       throw new RepositoryError(
         "Expected repository data. Check the token and repository address.",
+        undefined,
+        { cause: error },
       );
     }
     return { data, headers: response.headers };

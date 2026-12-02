@@ -1,5 +1,9 @@
 import { defineTool } from "@github/copilot-sdk";
 import type { Activity } from "../observability/activity-log";
+import {
+  recordHandledException,
+  recordUsedModel,
+} from "../observability/host-diagnostics";
 import { recordReviewMetric } from "../observability/review-metrics";
 import { ModelRetryBudget } from "../review/models/retries";
 import { ReviewFormatError } from "../review/reports/parse";
@@ -95,16 +99,16 @@ export function sessionTask<T>(task: AgentTask<T>): ClientTask<T> {
           task.tool ? 60_000 : timeoutMs,
         );
         lifetime.throwIfAborted();
+        const usedModel =
+          credentials.mode === "byok" ? model : (result?.data.model ?? model);
+        recordUsedModel(usedModel);
         if (task.onText && !streamed) {
           if (!result?.data.content)
             throw new Error("The provider returned no text.");
           task.onText?.(result.data.content);
         }
         try {
-          return task.result(
-            result?.data.content ?? "",
-            credentials.mode === "byok" ? model : (result?.data.model ?? model),
-          );
+          return task.result(result?.data.content ?? "", usedModel);
         } catch (error) {
           if (
             attempt ||
@@ -113,6 +117,7 @@ export function sessionTask<T>(task: AgentTask<T>): ClientTask<T> {
           )
             throw error;
           recordReviewMetric("formatRetries");
+          recordHandledException("model-format", error);
           prompt =
             task.action === "checkDescription"
               ? error.correction

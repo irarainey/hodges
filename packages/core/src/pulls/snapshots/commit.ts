@@ -52,6 +52,8 @@ export async function readCommitSnapshot(
         )
           throw new RepositoryError(
             "GitHub could not read this commit. Check that the repository credential has Contents: Read-only permission.",
+            error.status,
+            { cause: error },
           );
         throw error;
       });

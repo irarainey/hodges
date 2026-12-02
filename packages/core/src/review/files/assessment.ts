@@ -328,6 +328,7 @@ export function createFileAssessment({
         completed === parts.length
           ? `All ${parts.length} change blocks were assessed but consolidation failed. Retry the file review.`
           : `Incomplete review: ${completed} of ${parts.length} change blocks assessed. Retry the file review.`,
+        { cause: error },
       );
     }
   }

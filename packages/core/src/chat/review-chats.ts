@@ -348,6 +348,7 @@ export class ReviewChats {
           const failure = reviewFailureKind(error);
           if (isReviewInterruption(error) || failure === "permanent")
             throw error;
+          recordHandledException("chat-retry", error);
           if (attempt === maxReviewRetries) {
             if (failure === "timeout")
               throw new ReviewTimeoutError(
@@ -383,3 +384,5 @@ export class ReviewChats {
     }
   }
 }
+
+import { recordHandledException } from "../observability/host-diagnostics";
