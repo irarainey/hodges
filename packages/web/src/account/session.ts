@@ -1,6 +1,6 @@
 import type { AuthStatus, Credentials } from "@workspace/core/contracts";
 import { defineStore } from "pinia";
-import { onScopeDispose, ref } from "vue";
+import { computed, onScopeDispose, ref } from "vue";
 import { useApiClient } from "../api/injection";
 
 export const providerNames = {
@@ -12,7 +12,8 @@ export const providerNames = {
 export const useSession = defineStore("session", () => {
   const api = useApiClient();
   const status = ref<AuthStatus | null>(null);
-  const busy = ref(false);
+  const progress = ref("");
+  const busy = computed(() => !!progress.value);
   const reviewModel = ref<string>();
   const error = ref("");
   const githubPending = ref(false);
@@ -70,8 +71,10 @@ export const useSession = defineStore("session", () => {
           if (approved) {
             const reconnect = status.value?.mode === "github";
             stopGitHub();
-            await refresh();
-            if (reconnect) {
+            const confirmed = await update("Finishing GitHub sign-in…", () =>
+              api.status(),
+            );
+            if (confirmed && reconnect && status.value?.mode === "github") {
               reviewModel.value = undefined;
               githubReconnects.value++;
             }
@@ -88,9 +91,12 @@ export const useSession = defineStore("session", () => {
     }
   }
 
-  async function update(action: () => Promise<AuthStatus>): Promise<boolean> {
+  async function update(
+    message: string,
+    action: () => Promise<AuthStatus>,
+  ): Promise<boolean> {
     if (busy.value) return false;
-    busy.value = true;
+    progress.value = message;
     error.value = "";
     try {
       status.value = await action();
@@ -99,26 +105,30 @@ export const useSession = defineStore("session", () => {
       error.value = cause instanceof Error ? cause.message : "Request failed.";
       return false;
     } finally {
-      busy.value = false;
+      progress.value = "";
     }
   }
 
-  const refresh = () => update(() => api.status());
+  // Returning to setup can request a refresh while a device code is pending.
+  // Leave the account check to approval so it can't lose the busy guard.
+  const refresh = async () =>
+    !githubPending.value &&
+    update("Checking account connection…", () => api.status());
   const cancelGitHubSignIn = () =>
-    update(async () => {
+    update("Cancelling GitHub sign-in…", async () => {
       stopGitHub();
       await api.cancelGitHubSignIn();
       return api.status();
     });
   const signIn = (credentials: Credentials) =>
-    update(async () => {
+    update("Connecting to your model provider…", async () => {
       stopGitHub();
       await api.signIn(credentials);
       reviewModel.value = undefined;
       return api.status();
     });
   const signOut = () =>
-    update(async () => {
+    update("Signing out…", async () => {
       stopGitHub();
       await api.signOut();
       reviewModel.value = undefined;
@@ -129,6 +139,7 @@ export const useSession = defineStore("session", () => {
   return {
     status,
     busy,
+    progress,
     error,
     reviewModel,
     refresh,

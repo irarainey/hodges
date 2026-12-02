@@ -4,11 +4,12 @@
 
 ### Added
 
-- Each card in the open PR list now shows the number of changed files beside the author.
+- Each card in the open PR list now shows the number of changed files beside the author. The file count, comments, approvals, draft status and merge conflicts each have a distinct, muted pill colour in both themes.
 - Opt-in diagnostics now identify the repository provider, account configuration, review models, file and commit counts, risk categories and handled failures without including repository or account identifiers.
 
 ### Changed
 
+- Setup now shows a spinner and tells you when it is waiting for GitHub approval, finishing sign-in, connecting with an API key or loading Copilot models. The connection form no longer reappears while sign-in is being confirmed.
 - Desktop diagnostics now combine background and interface activity in one `hodges.log` per session. Desktop interface events no longer appear as web events.
 
 ### Fixed

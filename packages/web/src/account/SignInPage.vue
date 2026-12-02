@@ -5,6 +5,7 @@ import { computed, ref, useId, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import LoadingStatus from "@/components/ui/LoadingStatus.vue";
 import GitHubDeviceChallenge from "./GitHubDeviceChallenge.vue";
 import { providerNames, useSession } from "./session";
 
@@ -46,11 +47,13 @@ async function submit() {
 
 <template>
   <h1 v-if="!embedded">Connect an account</h1>
-  <p class="page-intro">
-    Sign in with GitHub to use your Copilot plan, or use an API key from your model provider.
-  </p>
-  <form v-if="session.status?.mode === 'signed-out'" @submit.prevent="submit">
-    <fieldset v-if="!session.githubPending" class="form-card" :disabled="session.busy">
+  <GitHubDeviceChallenge v-if="session.githubPending" />
+  <LoadingStatus v-else-if="session.progress" class="notice">{{ session.progress }}</LoadingStatus>
+  <form v-else-if="session.status?.mode === 'signed-out'" @submit.prevent="submit">
+    <p class="page-intro">
+      Sign in with GitHub to use your Copilot plan, or use an API key from your model provider.
+    </p>
+    <fieldset class="form-card">
       <legend class="sr-only">Connection method</legend>
       <div class="choice-group">
         <label class="choice choice-panel"
@@ -96,7 +99,6 @@ async function submit() {
       </template>
       <Button type="submit">{{ mode === "byok" ? "Connect provider" : "Sign in" }} <ArrowRight /></Button>
     </fieldset>
-    <GitHubDeviceChallenge v-if="session.githubPending" />
   </form>
   <p v-else>Already signed in.</p>
   <p v-if="!embedded" class="page-footer"><RouterLink to="/">Back</RouterLink></p>

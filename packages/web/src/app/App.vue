@@ -41,7 +41,8 @@ const settings = usePreferences();
 const modelNoun = computed(() => settings.selectedModels.length > 1 ? "Models" : "Model");
 const connectionLabel = computed(() => {
   const status = session.status;
-  if (!status) return session.busy ? "Checking connection…" : "Connection unavailable";
+  if (session.progress) return session.progress;
+  if (!status) return "Connection unavailable";
   if (status.needsReconnect) return "GitHub: sign in again";
   if (status.mode === "github") return `GitHub: ${status.login ? `@${status.login}` : "username unavailable"}`;
   if (status.mode === "byok") return `${status.provider ? providerNames[status.provider] : "Model provider"}: API key`;

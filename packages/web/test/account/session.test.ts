@@ -22,6 +22,33 @@ function launch() {
 
 afterEach(() => vi.useRealTimers());
 
+it("keeps sign-in in progress after device approval until account confirmation settles", async () => {
+  const { session, check, status, issue } = launch();
+  session.status = { mode: "signed-out" };
+  check.mockResolvedValueOnce(true);
+  let rejectStatus!: (error: Error) => void;
+  status.mockReturnValueOnce(
+    new Promise((_, reject) => {
+      rejectStatus = reject;
+    }),
+  );
+  await session.startGitHubSignIn();
+  await session.refresh();
+  expect(status).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(session.githubCode).toBeUndefined();
+  expect(session.status.mode).toBe("signed-out");
+  expect(session.progress).toBe("Finishing GitHub sign-in…");
+  await session.startGitHubSignIn();
+  expect(issue).toHaveBeenCalledOnce();
+  rejectStatus(new Error("Could not check the account."));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(session.progress).toBe("");
+  expect(session.error).toBe("Could not check the account.");
+  await session.startGitHubSignIn();
+  expect(issue).toHaveBeenCalledTimes(2);
+});
+
 it("can cancel a reconnect without signing out and reloads the workspace after same-account approval", async () => {
   const { session, api, check, issue, status } = launch();
   const cancel = vi.spyOn(api, "cancelGitHubSignIn").mockResolvedValue();

@@ -3,6 +3,7 @@ import { maxReviewModels } from "@workspace/core/repositories";
 import { computed, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import LoadingStatus from "@/components/ui/LoadingStatus.vue";
 import { useSession } from "../account/session";
 import { groupModels } from "./model-catalog";
 import { usePreferences } from "./preferences";
@@ -29,6 +30,7 @@ watch([() => props.active, () => preferences.githubConnection], ([active, github
 </script>
 
 <template>
+  <LoadingStatus v-if="preferences.modelsLoading" class="notice">Loading available Copilot models…</LoadingStatus>
   <fieldset v-for="section in sections" :key="section.title" class="min-w-0 space-y-2" :class="{ 'border-t pt-2': section.extras }">
     <legend class="eyebrow pr-2">{{ section.title }}</legend>
     <p v-if="section.extras" :id="section.helpId" class="muted">
@@ -55,8 +57,7 @@ watch([() => props.active, () => preferences.githubConnection], ([active, github
     <Button v-if="section.extras && models.length < maxReviewModels" type="button" size="sm" variant="outline" :disabled="models.some(id => !id.trim())" @click="models = [...models, '']">Add model</Button>
   </fieldset>
   <p class="muted"><slot /></p>
-  <p v-if="preferences.modelsLoading" role="status" class="muted">Loading available models…</p>
-  <p v-else-if="preferences.modelsError" role="alert" class="notice">{{ preferences.modelsError }} <Button type="button" size="sm" variant="ghost" @click="preferences.loadModels(true)">Retry loading models</Button></p>
-  <p v-else-if="session.status?.mode === 'github' && !preferences.models.length" class="muted">No additional models are available for this account.</p>
+  <p v-if="preferences.modelsError" role="alert" class="notice">{{ preferences.modelsError }} <Button type="button" size="sm" variant="ghost" @click="preferences.loadModels(true)">Retry loading models</Button></p>
+  <p v-else-if="session.status?.mode === 'github' && !preferences.modelsLoading && !preferences.models.length" class="muted">No additional models are available for this account.</p>
   <p v-if="preferences.modelError" role="alert" class="notice">{{ preferences.modelError }}</p>
 </template>

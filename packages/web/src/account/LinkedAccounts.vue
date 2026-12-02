@@ -3,6 +3,7 @@ import { Radio } from "@lucide/vue";
 import { onBeforeUnmount, ref, useId } from "vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import LoadingStatus from "@/components/ui/LoadingStatus.vue";
 import { useApiClient } from "../api/injection";
 import GitHubDeviceChallenge from "./GitHubDeviceChallenge.vue";
 import SignInPage from "./SignInPage.vue";
@@ -62,7 +63,7 @@ onBeforeUnmount(() => controller?.abort());
 <template>
   <h3 class="eyebrow">Account</h3>
   <template v-if="session.status">
-    <div class="settings-heading">
+    <div v-if="!session.progress" class="settings-heading">
       <strong>{{ session.status.mode === "github" ? "GitHub Copilot" : session.status.provider ? providerNames[session.status.provider] : "GitHub or API key" }}</strong>
       <Badge
         variant="secondary"
@@ -76,6 +77,7 @@ onBeforeUnmount(() => controller?.abort());
       <SignInPage embedded />
     </template>
     <GitHubDeviceChallenge v-else-if="session.githubPending" />
+    <LoadingStatus v-else-if="session.progress">{{ session.progress }}</LoadingStatus>
     <template v-else>
       <p>
         <template v-if="session.status.needsReconnect">GitHub no longer accepts this sign-in. Choose Reconnect GitHub to get a new code.</template>

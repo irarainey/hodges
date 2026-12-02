@@ -153,7 +153,7 @@ async function connect() {
       <ReviewModelPicker id="setup-review-model" v-model="draftModels" active>
         You can change these models later in Preferences → Models.
       </ReviewModelPicker>
-      <Button type="submit" :disabled="pending || session.busy">Continue to repositories <ArrowRight /></Button>
+      <Button type="submit" :disabled="pending || session.busy">{{ pending ? "Saving model selection…" : "Continue to repositories" }} <ArrowRight /></Button>
     </form>
   </template>
   <template v-else>

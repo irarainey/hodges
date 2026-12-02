@@ -3,6 +3,7 @@ import { Copy, ExternalLink } from "@lucide/vue";
 import { githubDeviceUrl } from "@workspace/core/contracts";
 import { ref, watch } from "vue";
 import { Button } from "@/components/ui/button";
+import LoadingStatus from "@/components/ui/LoadingStatus.vue";
 import { webActivity } from "../api/activity";
 import { useSession } from "./session";
 
@@ -53,12 +54,12 @@ function openGitHub(event: MouseEvent) {
         <a :href="githubDeviceUrl" target="_blank" rel="noopener noreferrer" @click="openGitHub"
           >Open GitHub <ExternalLink /></a>
       </Button>
-      <p class="muted" role="status">
+      <LoadingStatus class="muted">
         Enter the code before {{ new Date(session.githubCode.expiresAt).toLocaleTimeString() }}. Waiting for approval.
-      </p>
+      </LoadingStatus>
       <Button type="button" variant="outline" @click="session.startGitHubSignIn(true)">Get a new code</Button>
       <Button type="button" variant="outline" @click="session.cancelGitHubSignIn()">Cancel</Button>
     </template>
-    <p v-else role="status">Requesting a GitHub sign-in code…</p>
+    <LoadingStatus v-else>Requesting a GitHub sign-in code…</LoadingStatus>
   </div>
 </template>
