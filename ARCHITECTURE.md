@@ -52,11 +52,17 @@ On both hosts, removing a repository cancels any pending connection check for th
 
 On a details cache miss, the host reads commit and file lists in parallel. On GitHub it also overlaps up to three pages of each list when the provider advertises a last page. The [one-use handoff](packages/core/src/pulls/snapshots/patches.ts) keeps the patches that fit its budget. Review can start with those; workers share a page fetch for the rest and verify each patch against the evidence seen on open. Restored display data cannot issue a snapshot ticket.
 
+For clipped GitHub patches, workers in one PR or commit review share a [full-page refill](packages/core/src/pulls/snapshots/full-patches.ts). Only one page of patches (up to 2 MB) stays warm, and each patch must match its original hash. A standalone file review lists related files only if a finding needs checking; all chunks share that verified listing, not the related source contents. A retry in a new job reads fresh evidence.
+
+When an Azure preview computes a diff, the host can keep [review evidence](packages/core/src/diff/azure-review-previews.ts) in session memory for one minute (four entries, complete patches up to 1 MB each). Reviewing the file checks the live PR stamp, changed-file entry and access to both applicable item versions before consuming it. The renderer never supplies review evidence or receives the whole-file context. Missing or expired evidence takes the normal live-read path; a provider denial is not a cache hit.
+
 ## Large files
 
 File review coverage is independent of the renderer's preview budget. The host needs a complete **patch**, not necessarily both file versions. It uses a complete provider diff when available; otherwise it tries to reconstruct the change from revision-pinned file contents. Large raw revisions can be [compared in rolling line windows](packages/core/src/diff/streamed-patch.ts) without staging raw files on disk. This can yield a less compact but replayable patch. The fallback bounds retained patch text at 16 MiB and individual lines at 8 Mi UTF-16 code units; an exceeded budget leaves the file unavailable, not partially rated.
 
 If the patch exceeds one assessment's budget, the host [splits it](packages/core/src/review/files/chunks.ts) at hunk or line boundaries, with explicit offsets for long lines. It validates each block's findings at original source coordinates. It combines summaries in groups of up to four and retains the strongest validated score per area. No completed file report is published until all blocks and synthesis succeed. Temporary retry checkpoints are session-local and bound to the repository, PR, revision, full diff identity and review settings. Losing a checkpoint costs work, never coverage.
+
+When model slots are free, a file can assess two blocks, or combine two independent summary groups at the same level, concurrently. The two-lane limit keeps one large file from queuing all its blocks ahead of other work. Each model call still acquires the normal session and host permits; results are combined in source order. A failed stage stops admitting blocks and waits for work already started before returning.
 
 ## Model runtimes and scheduling
 

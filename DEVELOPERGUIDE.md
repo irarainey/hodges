@@ -35,6 +35,8 @@ bun run sdk:smoke
 bun run build
 ```
 
+For file-review performance changes, the [file throughput tests](packages/core/test/review/files/file-throughput.test.ts) count provider reads and simultaneous model calls against a simulated GitHub PR. The [Azure preview test](packages/server/test/review/azure-preview-handoff.test.ts) checks that opening and reviewing a diff avoids duplicate downloads without bypassing a revoked permission. Neither measures live model latency.
+
 ## Run with Docker
 
 Use Docker with Linux containers. Choose one of these routes:

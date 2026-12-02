@@ -13,6 +13,7 @@ import type { ReviewJob } from "../job";
 import { isReviewInterruption } from "../models/retries";
 import { reviewWithModels } from "../models/rubberduck";
 import { ReviewError, reviewMetadata } from "../reports/parse";
+import { chunkStage } from "./chunk-stage";
 import { combinedScores, fileChunks } from "./chunks";
 import { findingContext } from "./finding-check";
 
@@ -168,6 +169,7 @@ export function createFileAssessment({
         entries,
         onStart,
       );
+      await verify?.();
       return fileConversation(
         assessed,
         change,
@@ -198,39 +200,51 @@ export function createFileAssessment({
             guidance,
           )
         : undefined;
-    const reports: FileReport[] = [];
+    let completed = 0;
+    let progress = Promise.resolve();
     const findingSources = new Map<FileReport, FindingCheck["related"]>();
-    const notify = () =>
-      execution.progress?.({
-        kind: "file-start",
-        revision,
-        path: change.path,
-        chunk: { completed: reports.length, total: parts.length },
-      });
-    try {
-      for (const [index, part] of parts.entries()) {
+    const notify = () => {
+      const chunk = { completed, total: parts.length };
+      progress = progress.then(() => {
         signal.throwIfAborted();
-        await notify();
-        let report = checkpoint?.reports.get(index);
-        if (!report) {
-          const result = await assessPart(
-            { ...change, ...part },
-            ctx,
-            head,
-            entries,
-          );
-          report = result.assessed;
-          if (result.checkedSources)
-            findingSources.set(report, result.checkedSources);
-          signal.throwIfAborted();
-          // Revalidate related sources on retry rather than reusing evidence
-          // obtained with a permission the grant may no longer have.
-          if (!result.checkedSources?.length)
-            checkpoint?.reports.set(index, report);
-        }
-        reports.push(report);
-      }
+        return execution.progress?.({
+          kind: "file-start",
+          revision,
+          path: change.path,
+          chunk,
+        });
+      });
+      return progress;
+    };
+    try {
       await notify();
+      const reports = await chunkStage(
+        parts.length,
+        slots,
+        signal,
+        async (index) => {
+          let report = checkpoint?.reports.get(index);
+          if (!report) {
+            const result = await assessPart(
+              { ...change, ...parts[index] },
+              ctx,
+              head,
+              entries,
+            );
+            report = result.assessed;
+            if (result.checkedSources)
+              findingSources.set(report, result.checkedSources);
+            signal.throwIfAborted();
+            // Revalidate related sources on retry rather than reusing evidence
+            // obtained with a permission the grant may no longer have.
+            if (!result.checkedSources?.length)
+              checkpoint?.reports.set(index, report);
+          }
+          completed++;
+          await notify();
+          return report;
+        },
+      );
       const combine = engine.combineFileSummaries?.bind(engine);
       const ids = new Set(
         reports.flatMap((r) => r.usedModels ?? (r.model ? [r.model] : [])),
@@ -242,31 +256,34 @@ export function createFileAssessment({
           throw new ReviewError(
             "This engine cannot consolidate chunk reviews.",
           );
-        const next: string[] = [];
-        for (let i = 0; i < summaries.length; i += 4) {
-          const group = summaries.slice(i, i + 4);
-          if (group.length === 1) {
-            next.push(group[0]);
-            continue;
-          }
-          const { value } = await reviewWithModels<{
-            summary: string;
-            model?: string;
-          }>(lead ? [lead] : [], slots, signal, (id, ..._drafts) =>
-            combine(
-              credentials,
-              change.path,
-              group,
-              signal,
-              id,
-              length,
-              guidance,
-            ),
-          );
-          if (value.model) ids.add(value.model);
-          next.push(value.summary);
-        }
-        summaries = next;
+        const next = await chunkStage(
+          Math.ceil(summaries.length / 4),
+          slots,
+          signal,
+          async (index) => {
+            const group = summaries.slice(index * 4, (index + 1) * 4);
+            if (group.length === 1) {
+              return { summary: group[0], model: undefined };
+            }
+            const { value } = await reviewWithModels<{
+              summary: string;
+              model?: string;
+            }>(lead ? [lead] : [], slots, signal, (id, ..._drafts) =>
+              combine(
+                credentials,
+                change.path,
+                group,
+                signal,
+                id,
+                length,
+                guidance,
+              ),
+            );
+            return value;
+          },
+        );
+        for (const value of next) if (value.model) ids.add(value.model);
+        summaries = next.map((value) => value.summary);
       }
       signal.throwIfAborted();
       const assessed: FileReport = {
@@ -308,9 +325,9 @@ export function createFileAssessment({
       signal.throwIfAborted();
       if (isReviewInterruption(error)) throw error;
       throw new ReviewError(
-        reports.length === parts.length
+        completed === parts.length
           ? `All ${parts.length} change blocks were assessed but consolidation failed. Retry the file review.`
-          : `Incomplete review: ${reports.length} of ${parts.length} change blocks assessed. Retry the file review.`,
+          : `Incomplete review: ${completed} of ${parts.length} change blocks assessed. Retry the file review.`,
       );
     }
   }

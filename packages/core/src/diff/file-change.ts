@@ -2,8 +2,10 @@ import type { CacheScope } from "../cache/sqlite-store";
 import type { Credentials } from "../contracts/account";
 import { fileLookup } from "../pulls/changed-files";
 import type { RepositoryGrant } from "../repository/address";
-import { isGitObjectId } from "../repository/object-id";
-import { itemUrl, sides } from "./file-contents";
+import {
+  type AzureReviewPreviews,
+  azureSidesReadable,
+} from "./azure-review-previews";
 import type { FileChange } from "./patch";
 import {
   displayPatchChars,
@@ -20,6 +22,7 @@ export async function readFileChange(
   path: unknown,
   signal: AbortSignal,
   cache?: CacheScope,
+  previews?: AzureReviewPreviews,
 ): Promise<FileChange> {
   const selected = await fileLookup(
     grant,
@@ -27,7 +30,7 @@ export async function readFileChange(
     number,
     path,
     signal,
-    !!cache,
+    !!cache || !!previews,
   );
   signal.throwIfAborted();
   const { ctx, stamp } = selected;
@@ -38,22 +41,9 @@ export async function readFileChange(
     // Azure patch also used item reads: recheck those exact paths and commits
     // without downloading their contents before returning the stored patch.
     if (ctx.github) return hit.change;
-    const allowed = await Promise.all(
-      sides(hit.change, hit.before, hit.after).map(async (side) => {
-        if (!side) return true;
-        const { data } = await ctx.get(
-          itemUrl(ctx.root, side.path, side.version, false),
-        );
-        return (
-          !!data &&
-          typeof data === "object" &&
-          "objectId" in data &&
-          isGitObjectId(data.objectId)
-        );
-      }),
-    );
-    signal.throwIfAborted();
-    if (allowed.every(Boolean))
+    if (
+      await azureSidesReadable(ctx, hit.change, hit.before, hit.after, signal)
+    )
       return {
         ...hit.change,
         commits: { before: hit.before, after: hit.after },
@@ -61,17 +51,32 @@ export async function readFileChange(
   }
   const entry = await selected.locate(displayPatchChars);
   signal.throwIfAborted();
-  const change = await snapshotChange({ ...selected, entry }, signal, false);
-  if (change.kind !== "patch") return change;
+  const handoff = !ctx.github && previews && stamp;
+  const result = await snapshotChange(
+    { ...selected, entry },
+    signal,
+    handoff ? "azure-handoff" : false,
+  );
+  if (result.kind !== "patch") return result;
+  const {
+    fileContext: _context,
+    contentsDiff: _contents,
+    completePatch: _full,
+    ...change
+  } = result;
   const commits = {
     before: typeof entry.before === "string" ? entry.before : undefined,
     after: typeof entry.after === "string" ? entry.after : undefined,
   };
-  if (cache && stamp) {
+  if ((cache || handoff) && stamp) {
     await selected.verify();
     signal.throwIfAborted();
     // A reconstructed GitHub patch requires Contents access on every read.
-    if (!ctx.github || (entry.row.patch && !entry.row.providerPartial))
+    if (handoff) previews.remember(stamp, entry, result);
+    if (
+      cache &&
+      (!ctx.github || (entry.row.patch && !entry.row.providerPartial))
+    )
       savePreview(cache, grant.url, number, {
         stamp,
         change,

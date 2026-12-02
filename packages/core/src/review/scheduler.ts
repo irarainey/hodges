@@ -36,6 +36,12 @@ export class SessionReviewSlots {
   get capacity() {
     return this.limit;
   }
+  get available() {
+    return Math.max(
+      0,
+      Math.min(this.limit - this.running, reviewConcurrency - hostRunning),
+    );
+  }
 
   setLimit(limit: number) {
     const previous = this.limit;

@@ -1,5 +1,6 @@
 import type { CacheScope } from "../../cache/sqlite-store";
 import type { Credentials } from "../../contracts/account";
+import { AzureReviewPreviews } from "../../diff/azure-review-previews";
 import { reviewPatchChars } from "../../diff/preview";
 import type { RepositoryGrant } from "../../repository/address";
 import { isRecord, type PullDetails } from "../context";
@@ -16,6 +17,7 @@ import {
 // A one-use handoff between details and review, never a long-lived diff cache.
 export class PreparedPulls {
   constructor(private readonly cache?: CacheScope) {}
+  readonly azurePreviews = new AzureReviewPreviews();
   private generation = 0;
   private pending?: {
     id: string;
@@ -26,6 +28,10 @@ export class PreparedPulls {
   };
   private expiry?: ReturnType<typeof setTimeout>;
   clear() {
+    this.azurePreviews.clear();
+    this.clearTicket();
+  }
+  private clearTicket() {
     this.generation++;
     clearTimeout(this.expiry);
     this.expiry = undefined;
@@ -41,7 +47,7 @@ export class PreparedPulls {
     feedback: PullFeedback;
     snapshot?: string;
   }> {
-    this.clear();
+    this.clearTicket();
     const generation = this.generation;
     let reads = 0;
     const { details, entries, ctx, displayOnly } = await loadSnapshot(
@@ -83,7 +89,7 @@ export class PreparedPulls {
       expires: Date.now() + 30_000,
       data: { details, entries, deferred, root: ctx.root.href, reads },
     };
-    this.expiry = setTimeout(() => this.clear(), 30_000);
+    this.expiry = setTimeout(() => this.clearTicket(), 30_000);
     this.expiry.unref();
     return { ...display, snapshot: id };
   }
@@ -96,7 +102,7 @@ export class PreparedPulls {
       entry.number !== number
     )
       return;
-    this.clear();
+    this.clearTicket();
     if (entry.expires > Date.now()) return entry.data;
   }
 }

@@ -249,10 +249,12 @@ export async function selectedFile(
     number,
     path,
     signal,
-    false,
+    true,
   );
+  let related: ReturnType<typeof lookup.relatedEntries> | undefined;
   return {
     ctx: lookup.ctx,
+    stamp: lookup.stamp,
     entry: await lookup.locate(),
     revision: lookup.revision,
     verifyRevision: async () => {
@@ -265,6 +267,6 @@ export async function selectedFile(
         throw new StaleFileDiffError();
       signal.throwIfAborted();
     },
-    relatedEntries: lookup.relatedEntries,
+    relatedEntries: () => (related ??= lookup.relatedEntries()),
   };
 }

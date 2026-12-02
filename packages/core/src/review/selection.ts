@@ -81,11 +81,13 @@ export function summariseSelection(
       selection.path,
       signal,
     );
-    const { completePatch, ...change } = await snapshotChange(
+    const prepared = await execution.prepared?.azurePreviews.take(
       selected,
+      selection.fingerprint,
       signal,
-      true,
     );
+    const { completePatch, ...change } =
+      prepared ?? (await snapshotChange(selected, signal, true));
     if (change.kind !== "patch") throw new ReviewError(change.reason);
     if (change.fingerprint !== selection.fingerprint)
       throw new StaleFileDiffError();
@@ -112,7 +114,7 @@ export function summariseSelection(
       selected.relatedEntries,
       undefined,
       undefined,
-      selected.verifyRevision,
+      change.partial || prepared ? selected.verifyRevision : undefined,
     );
     signal.throwIfAborted();
     save?.({ path: change.path, fingerprint: change.fingerprint, report });

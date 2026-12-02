@@ -78,6 +78,7 @@ export function registerRepositoryRoutes(
           path,
           signal,
           session.scope,
+          session.prepared.azurePreviews,
         );
         signal.throwIfAborted();
         return compressibleJson(c, change);

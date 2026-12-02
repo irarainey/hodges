@@ -148,7 +148,7 @@ export function createCommitReviews(
       if (chunk)
         return chunk.completed === chunk.total
           ? `Combining review of ${chunk.path}`
-          : `Reviewing ${chunk.path}: block ${chunk.completed + 1} of ${chunk.total}`;
+          : `Reviewing ${chunk.path}: ${chunk.completed} of ${chunk.total} blocks complete`;
       if (fileCount)
         return `Commit files checked: ${fileCount.checked} of ${fileCount.total}`;
       return "Loading commit changes";

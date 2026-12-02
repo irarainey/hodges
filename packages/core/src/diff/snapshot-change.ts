@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { createTwoFilesPatch, OMIT_HEADERS } from "diff";
+import { fullPatchReader } from "../pulls/snapshots/full-patches";
 import { RepositoryError } from "../repository/errors";
 import { isGitObjectId } from "../repository/object-id";
 import {
@@ -31,7 +32,8 @@ function commitSha(value: unknown) {
 export async function snapshotChange(
   { ctx, entry, revision }: Pick<Selection, "ctx" | "entry" | "revision">,
   signal: AbortSignal,
-  forReview: boolean,
+  forReview: boolean | "azure-handoff",
+  fullPatch?: ReturnType<typeof fullPatchReader>,
 ): Promise<
   FileChange & {
     fileContext?: string;
@@ -60,34 +62,9 @@ export async function snapshotChange(
           ? await githubReviewContext(ctx, sha, change, signal)
           : change;
       if (!change.partial) return evidence;
-      let patch = row.patch;
-      if (row.clipped) {
-        const page = String(entry.githubPage ?? 1);
-        const response = entry.after
-          ? await ctx.get(
-              new URL(
-                `commits/${entry.after}?per_page=100&page=${page}`,
-                ctx.root,
-              ),
-            )
-          : await ctx.read("/files", { per_page: "100", page });
-        const data = response.data;
-        const rows = Array.isArray(data)
-          ? data
-          : data && typeof data === "object" && "files" in data
-            ? data.files
-            : undefined;
-        patch = Array.isArray(rows)
-          ? rows.find((r) => r?.filename === file.path)?.patch
-          : undefined;
-        if (
-          typeof patch !== "string" ||
-          createHash("sha256").update(patch).digest("hex") !== row.patchId
-        )
-          throw new RepositoryError(
-            "The diff changed during review. Refresh the PR and try again.",
-          );
-      }
+      const patch = row.clipped
+        ? await (fullPatch ?? fullPatchReader(ctx))(entry)
+        : row.patch;
       if (typeof patch !== "string")
         return unavailable("The complete text diff is unavailable.");
       return { ...evidence, completePatch: patch };
@@ -264,7 +241,7 @@ export async function snapshotChange(
             .digest("hex")
         : undefined),
     undefined,
-    !forReview,
+    !forReview || forReview === "azure-handoff",
   );
   return forReview
     ? {

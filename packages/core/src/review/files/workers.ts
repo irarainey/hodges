@@ -9,6 +9,7 @@ import {
   recordReviewMetric,
 } from "../../observability/review-metrics";
 import type { readCommitSnapshot } from "../../pulls/snapshots/commit";
+import { fullPatchReader } from "../../pulls/snapshots/full-patches";
 import type { ProviderFile } from "../../pulls/snapshots/patches";
 import type { readPullSnapshot } from "../../pulls/snapshots/pull";
 import { RepositoryError } from "../../repository/errors";
@@ -30,6 +31,7 @@ export async function assessListedFiles(
   progress: (event: ReviewProgress) => Promise<void>,
 ) {
   const { details, ctx, resolveEntry } = read;
+  const fullPatch = ctx.github ? fullPatchReader(ctx, entries) : undefined;
   const relatedFiles =
     chats && !sha
       ? entries.slice(0, 20).map(({ file }) => ({
@@ -52,6 +54,7 @@ export async function assessListedFiles(
       { ctx, entry, revision: details.revision },
       signal,
       true,
+      fullPatch,
     );
     if (change.kind === "unavailable") {
       recordReviewMetric("filesUnavailable");

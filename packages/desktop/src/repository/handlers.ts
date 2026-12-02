@@ -221,6 +221,7 @@ export function registerRepositoryHandlers(
           input.path,
           signal,
           store,
+          prepared.azurePreviews,
         );
         signal.throwIfAborted();
         return result;
