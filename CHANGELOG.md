@@ -8,6 +8,7 @@
 
 ### Changed
 
+- Whole-PR overviews have 30% more room at every [review length](docs/guide/preferences.md#choose-the-length-and-focus). They can use paragraphs and bullets to explain independent changes across the branch instead of following just one workflow.
 - Large file reviews can assess two change blocks at once when review slots are available. GitHub reviews reuse file listings and patch-page reads, and reviewing a recently opened Azure DevOps diff can reuse its verified contents.
 - Smaller production packages: the Windows app ships US and UK English Electron language resources. Both Windows and hosted builds omit dependency type declarations and source maps while retaining the native Copilot runtime.
 - Windows and Linux x64 packages also omit the SDK's unused search tools and automation plugins.

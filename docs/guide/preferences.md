@@ -12,11 +12,11 @@ Under **General → Review length**, choose how much room the explanation gets. 
 
 | Length           | When to use it                                                             |      File | Small commit |  Small PR |
 | ---------------- | -------------------------------------------------------------------------- | --------: | -----------: | --------: |
-| Short            | You know the code and want the main effect.                                | 175 words |    250 words | 300 words |
-| Medium (default) | You want the main effect and enough context to follow it.                  | 275 words |    350 words | 450 words |
-| Long             | You're learning an unfamiliar path and want more room for the explanation. | 475 words |    550 words | 750 words |
+| Short            | You know the code and want the main effect.                                | 175 words |    250 words | 390 words |
+| Medium (default) | You want the main effect and enough context to follow it.                  | 275 words |    350 words | 585 words |
+| Long             | You're learning an unfamiliar path and want more room for the explanation. | 475 words |    550 words | 975 words |
 
-Larger PRs and commits get more room at any length: 50% more at 8 reviewed files or 150 reviewed changed lines, and double at 25 files or 600 lines. The file limit stays the same. Length applies to summaries, not the scorecard or line notes; choosing Long doesn't make a change riskier.
+Larger PRs and commits get more room at any length: 50% more at 8 reviewed files or 150 reviewed changed lines, and double at 25 files or 600 lines. For a large PR that means up to 780, 1,170 or 1,950 words. A PR overview can use a paragraph for a narrow change, or several paragraphs and bullets to explain distinct changes across a branch. The file limit stays the same. Length applies to summaries, not the scorecard or line notes; choosing Long doesn't make a change riskier.
 
 Use **General → Review guidance** to say who the explanation is for or what to follow: “Explain what changes for callers of the old API” or “Answer in French.” Leave it blank for the usual explanation. Guidance goes with new reviews and chat requests. It doesn't rewrite saved reviews, change the scoring rules or grant new permissions. You have up to 2,000 characters; don't include secrets.
 

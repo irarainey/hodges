@@ -9,11 +9,11 @@ import {
 import { fixtureScores } from "../fixtures/risk-scores";
 
 it.each([
-  ["short", 175, 250, 300],
-  ["medium", 275, 350, 450],
-  ["long", 475, 550, 750],
+  ["short", 175, 250, 390],
+  ["medium", 275, 350, 585],
+  ["long", 475, 550, 975],
 ] as const)(
-  "requires two paragraphs within the combined %s budget at every scope",
+  "enforces the %s summary budget and format for each review scope",
   (length, fileMax, commitMax, prMax) => {
     const words = (n: number) => Array(n).fill("changed").join(" ");
     const limits = { file: fileMax, commit: commitMax, "whole PR": prMax };
@@ -22,7 +22,10 @@ it.each([
       const max = limits[scope];
       const { instruction } = reviewPrompt(scope, budget);
       expect(instruction).toContain(`summary: at most ${max} words`);
-      expect(instruction).toContain("two connected paragraphs");
+      if (scope === "whole PR") {
+        expect(instruction).toContain("each material change");
+        expect(instruction).not.toContain("two connected paragraphs");
+      } else expect(instruction).toContain("two connected paragraphs");
       expect(instruction).not.toContain("rationale");
       const parse = (value: unknown) =>
         scope === "file"
@@ -37,15 +40,25 @@ it.each([
         ...report,
         level: "ok",
       });
+      for (const summary of [
+        words(max),
+        "First.\n\nSecond.\n\nThird.",
+        "First.\n\n- One independent change.\n- Another change.",
+      ]) {
+        if (scope === "whole PR")
+          expect(parse({ ...report, summary }).summary).toBe(summary);
+        else
+          expect(() => parse({ ...report, summary })).toThrow(
+            ReviewFormatError,
+          );
+      }
       for (const patch of [
         { summary: " " },
-        { summary: words(max) },
         { summary: `${report.summary} more` },
         { summary: `First.\n\n${"a".repeat(budget.summary.chars)}` },
-        { summary: "First.\nSecond." },
-        { summary: "First.\n\nSecond.\n\nThird." },
         { summary: "# Heading\n\nSecond." },
-        { summary: "First.\n\n- Bullet" },
+        { summary: "First.\n\n- " },
+        { summary: "First.\n\n- git status" },
         {
           summary:
             "The label changes.\n\nHere is the implementation: `print(1)`.",
@@ -102,7 +115,7 @@ it.each(["short", "medium", "long"] as const)(
       for (const scope of ["whole PR", "commit"] as const) {
         const base = reviewBudget(scope, length);
         const budget = reviewBudget(scope, length, evidence);
-        expect(budget.summary.max).toBe(base.summary.max * scale);
+        expect(budget.summary.max).toBe(Math.round(base.summary.max * scale));
         expect(budget.maxOutputTokens).toBe(base.maxOutputTokens * scale);
       }
       expect(reviewBudget("file", length, evidence)).toEqual(

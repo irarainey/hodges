@@ -2,21 +2,31 @@ import type { PullDetails } from "../pulls/context";
 import type { PullFeedback, PullVersions } from "../pulls/list/item";
 import type { FileFinding } from "../review/reports/file-findings";
 import type { RiskLevel, RiskScores } from "../review/reports/risk";
+import type { ReviewBudget } from "./review-options";
 
-export function isReviewNarrative(value: unknown): value is string {
+function plainLine(text: string) {
+  return (
+    text.length > 0 &&
+    text === text.trim() &&
+    !/[\r\n]|^(?:#{1,6}\s|[-+*](?:\s|$)|\d+[.)]\s|>|```|~~~)/u.test(text) &&
+    !/^(?:\*\*|__)?(?:what changed|why this rating|summary)(?:\*\*|__)?\s*(?::|$)/iu.test(
+      text,
+    )
+  );
+}
+
+export function isReviewNarrative(
+  value: unknown,
+  scope: ReviewBudget["scope"] = "file",
+): value is string {
   if (typeof value !== "string") return false;
   const paragraphs = value.split("\n\n");
-  return (
-    paragraphs.length === 2 &&
-    paragraphs.every(
-      (text) =>
-        text.length > 0 &&
-        text === text.trim() &&
-        !/[\r\n]|^(?:#{1,6}\s|[-+*]\s|\d+[.)]\s|>|```|~~~)/u.test(text) &&
-        !/^(?:\*\*|__)?(?:what changed|why this rating|summary)(?:\*\*|__)?\s*(?::|$)/iu.test(
-          text,
-        ),
-    )
+  if (scope !== "whole PR")
+    return paragraphs.length === 2 && paragraphs.every(plainLine);
+  return paragraphs.every((block) =>
+    block
+      .split("\n")
+      .every((line) => plainLine(line.startsWith("- ") ? line.slice(2) : line)),
   );
 }
 

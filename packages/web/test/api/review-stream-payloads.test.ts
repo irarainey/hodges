@@ -60,6 +60,36 @@ describe("review stream payloads", () => {
     ).resolves.toEqual(pull);
     expect(progress).toHaveBeenCalledExactlyOnceWith(fileDone(file));
   });
+  it("preserves overview bullets through description progress, stream completion and reopening, but not as a commit report", async () => {
+    const overview = {
+      ...pull,
+      summary:
+        "Jobs can now resume.\n\n- Workers pick up interrupted jobs.\n- Operators can also export the job history.\n\nExport works for older jobs too.",
+    };
+    const checking = {
+      kind: "checking-description",
+      key: "a".repeat(64),
+      report: overview,
+    };
+    const progress = vi.fn();
+    await expect(
+      read(
+        event("progress", checking) + event("done", overview),
+        false,
+        progress,
+      ),
+    ).resolves.toEqual(overview);
+    expect(progress).toHaveBeenCalledWith(checking);
+    const cached = { pull: overview, files: [] };
+    const client = new HttpApiClient(async () => Response.json({ cached }));
+    expect((await client.getPullDetails("repo", 1)).cached).toEqual(cached);
+    const commit = new HttpApiClient(async () => Response.json(overview));
+    await expect(
+      commit.summarisePull("repo", 1, new AbortController().signal, {
+        commit: "a".repeat(40),
+      }),
+    ).rejects.toThrow("Invalid review result");
+  });
   it("accepts four line notes when each supports a different serious area", async () => {
     const scores = fixtureScores(3);
     const four = {

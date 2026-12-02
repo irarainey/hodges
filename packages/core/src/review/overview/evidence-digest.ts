@@ -164,7 +164,24 @@ export function digest(
   const ranked = tiers.flatMap((severity) => {
     const bucket = buckets.get(severity);
     // Stable sort interleaves directories/leading concerns, then full paths.
-    return bucket ? [bucket.sort((a, b) => a.turn - b.turn)] : [];
+    if (!bucket) return [];
+    bucket.sort((a, b) => a.turn - b.turn);
+    if (
+      evidence.scope !== "whole PR" ||
+      (severity !== "ok" && severity !== "low")
+    )
+      return [bucket];
+    // Repeated routine edits should not crowd a different change out of a PR overview.
+    const seen = new Set<string>();
+    const first = [],
+      repeated = [];
+    for (const entry of bucket) {
+      const summary = entry.row.summary;
+      if (summary && seen.has(summary)) repeated.push(entry);
+      else first.push(entry);
+      if (summary) seen.add(summary);
+    }
+    return [first.concat(repeated)];
   });
   const largest = [...folders.values()]
     .sort((a, b) => b.files - a.files || compare(a.folder, b.folder))

@@ -57,6 +57,12 @@ export function formatReviewInstructions(
     .replaceAll("{{reasonChars}}", String(reasonChars))
     .replaceAll("{{length}}", length)
     .replaceAll(
+      "{{summaryFormat}}",
+      scope === "whole PR"
+        ? "Use as many plain paragraphs as the change needs. Flat '- ' bullets are welcome for distinct changes. No headings or labels."
+        : "Write two connected paragraphs separated by a blank line (\\n\\n in JSON), without headings, labels or lists.",
+    )
+    .replaceAll(
       "{{summaryBudget}}",
       `at most ${summary.max} words (${summary.chars} characters)`,
     );

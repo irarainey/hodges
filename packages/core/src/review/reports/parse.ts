@@ -119,14 +119,16 @@ export function narrative(value: unknown, budget: ReviewBudget) {
   const { max, chars } = budget.summary;
   const text =
     typeof value === "string" ? value.trim().replaceAll("\r\n", "\n") : "";
-  requireProse(text);
+  const overview = budget.scope === "whole PR";
+  const prose = overview ? text.replace(/^- /gm, "") : text;
+  requireProse(prose);
   if (
-    !isReviewNarrative(text) ||
+    !isReviewNarrative(text, budget.scope) ||
     text.length > chars ||
-    text.split(/\s+/u, max + 1).length > max
+    prose.split(/\s+/u, max + 1).length > max
   )
     throw new ReviewFormatError(
-      `Return summary as two plain paragraphs separated by a blank line (\\n\\n in JSON), with at most ${max} words (${chars} characters) in total. Don't use headings or lists.`,
+      `${overview ? "Use plain paragraphs or flat '- ' bullets for distinct changes, without headings." : "Use two plain paragraphs separated by a blank line (\\n\\n in JSON), without headings or lists."} Keep the summary within ${max} words (${chars} characters) in total.`,
     );
   return text;
 }

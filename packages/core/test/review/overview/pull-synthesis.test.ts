@@ -390,6 +390,35 @@ it("summarises the bulk of a large clean change without feeding the final model 
   ).toBe(true);
 });
 
+it("keeps an independent change in the PR digest even after hundreds of similar edits in the same folder", async () => {
+  const routine = {
+    ...writer.review,
+    summary: "Switches callers to the renamed setup command.",
+    scores: fixtureScores(0),
+  };
+  const changes = Array.from({ length: 600 }, (_, i) => ({
+    ...writer,
+    path: `cli/caller-${i}.ts`,
+    review: routine,
+  }));
+  const migration = {
+    ...writer,
+    path: "cli/upgrade.ts",
+    review: {
+      ...routine,
+      summary: "Migrates saved workspaces on the first launch after upgrading.",
+    },
+  };
+  const evidence = await synthesise([...changes, migration]);
+  expect(evidence.coverage.digest?.omittedFileDetails).toBeGreaterThan(0);
+  expect(evidence.changes).toContainEqual(
+    expect.objectContaining({
+      path: migration.path,
+      summary: migration.review.summary,
+    }),
+  );
+});
+
 it("bounds escaped JSON even for oversized metadata, fields and paths with identical ends", async () => {
   const text = '\u0000"\\💡'.repeat(8000);
   const paths = ["A", "B"].map(

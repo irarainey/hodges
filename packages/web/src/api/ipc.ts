@@ -22,6 +22,7 @@ import {
   checkPullPage,
   isReviewProgress,
   isReviewResult,
+  reviewScope,
 } from "./review-payload";
 
 declare global {
@@ -152,12 +153,7 @@ export class IpcApiClient implements ApiClient {
       ),
     );
     if (invalidProgress) throw new Error("Invalid review event.");
-    if (
-      !isReviewResult(
-        result,
-        selection && !("commit" in selection) ? "file" : "pull",
-      )
-    )
+    if (!isReviewResult(result, reviewScope(selection)))
       throw new Error("Invalid review result.");
     return result;
   }
