@@ -72,7 +72,11 @@ export async function pages<T>(
 
 // Read page numbers only. Never make requests to URLs supplied in Link headers.
 export function githubLastPage(links: string) {
-  return Number(
-    links.match(/<[^>]*[?&]page=(\d+)(?:&[^>]*)?>;\s*rel="last"/u)?.[1],
-  );
+  for (const [, target] of links.matchAll(/<([^<>]*)>;\s*rel="last"/gu)) {
+    const page = URL.parse(target, "https://api.github.com")?.searchParams.get(
+      "page",
+    );
+    if (page && /^\d+$/u.test(page)) return Number(page);
+  }
+  return Number.NaN;
 }

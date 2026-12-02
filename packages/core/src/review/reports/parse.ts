@@ -96,11 +96,16 @@ export function supportedAggregate(
 }
 
 function parseData(content: string): Record<string, unknown> {
+  let json = content.trim();
+  if (json.startsWith("```") && json.endsWith("\n```")) {
+    const newline = json.indexOf("\n");
+    const language = json.slice(3, newline).trimEnd();
+    if (!language || language.toLowerCase() === "json")
+      json = json.slice(newline + 1, -4);
+  }
   let data: unknown;
   try {
-    data = JSON.parse(
-      content.trim().replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/i, "$1"),
-    );
+    data = JSON.parse(json);
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error;
     throw new ReviewFormatError("The model did not return a JSON review.");

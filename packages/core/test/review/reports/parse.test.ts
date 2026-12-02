@@ -8,6 +8,25 @@ import {
 } from "../../../src/review/reports/parse";
 import { fixtureScores } from "../../fixtures/risk-scores";
 
+it("accepts plain or JSON-fenced reviews but not other Markdown or commentary", () => {
+  const budget = reviewBudget("whole PR");
+  const json = JSON.stringify({
+    scores: fixtureScores(0),
+    summary: "Updates the fixture.\n\nOnly the label changes.",
+  });
+  const plain = parsePullReport(json, budget);
+  for (const fence of ["```", "```JSON \t"])
+    expect(parsePullReport(`${fence}\r\n${json}\r\n\`\`\``, budget)).toEqual(
+      plain,
+    );
+  for (const text of [
+    `\`\`\`js\n${json}\n\`\`\``,
+    `\`\`\`json\n${json}`,
+    `\`\`\`json\n${json}\n\`\`\`\nMore text`,
+  ])
+    expect(() => parsePullReport(text, budget)).toThrow(ReviewFormatError);
+});
+
 it("bounds evidence, discloses omissions and never defaults an invalid response to low risk", () => {
   const evidence = reviewMetadata({
     title: "Change",
