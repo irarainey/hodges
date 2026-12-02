@@ -1,4 +1,7 @@
-import { recordHandledException } from "../observability/host-diagnostics";
+import {
+  recordAzureApproval,
+  recordHandledException,
+} from "../observability/host-diagnostics";
 import { RepositoryError } from "../repository/errors";
 import type { repositoryReader } from "../repository/reader";
 
@@ -34,27 +37,44 @@ async function optional<T>(read: () => Promise<T>, signal?: AbortSignal) {
   }
 }
 
-// An incomplete reviewer list can prove a personal approval, but not a total
+const azureId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+// An incomplete list can prove a known reviewer's vote, but not a total
 // or the absence of a vote. Never retain reviewer objects or team roll-ups.
 function azureApprovers(reviewers: unknown, complete: boolean) {
   if (!Array.isArray(reviewers)) return;
-  const ids = new Set<string>();
+  const votes = new Map<string, boolean>();
+  let approvedTeam = false;
   for (const reviewer of reviewers) {
-    if (record(reviewer) && reviewer.isContainer === true) continue;
+    if (record(reviewer) && reviewer.isContainer === true) {
+      if (reviewer.vote === 10 || reviewer.vote === 5) approvedTeam = true;
+      continue;
+    }
     if (
       !record(reviewer) ||
       typeof reviewer.id !== "string" ||
       !reviewer.id ||
       (reviewer.isContainer !== undefined && reviewer.isContainer !== false) ||
-      typeof reviewer.vote !== "number"
+      typeof reviewer.vote !== "number" ||
+      ![10, 5, 0, -5, -10].includes(reviewer.vote)
     ) {
       complete = false;
       continue;
     }
-    if (reviewer.vote === 10 || reviewer.vote === 5)
-      ids.add(reviewer.id.toLowerCase());
+    votes.set(
+      reviewer.id.toLowerCase(),
+      reviewer.vote === 10 || reviewer.vote === 5,
+    );
   }
-  return { ids, complete };
+  const approvals = [...votes.values()].filter(Boolean).length;
+  // A positive team roll-up with no individual approval cannot prove who voted
+  // or that the total is zero, even without a continuation header.
+  return {
+    votes,
+    approvals,
+    approvedTeam,
+    complete: complete && !(approvedTeam && !approvals),
+  };
 }
 
 // The repository token can belong to a different person from the model account.
@@ -157,32 +177,30 @@ function githubReviews(
         ) {
           bodyCount++;
         }
-        if (viewer) {
-          if (review.state === "COMMENTED" || review.state === "PENDING")
-            continue;
-          if (!record(review.user) || !Number.isSafeInteger(review.user.id)) {
+        if (review.state === "COMMENTED" || review.state === "PENDING")
+          continue;
+        if (!record(review.user) || !Number.isSafeInteger(review.user.id)) {
+          countKnown = false;
+          continue;
+        }
+        const id = String(review.user.id);
+        switch (review.state) {
+          case "APPROVED":
+            approvers.add(id);
+            break;
+          case "CHANGES_REQUESTED":
+          case "DISMISSED":
+            approvers.delete(id);
+            break;
+          default:
+            if (id === viewer) return;
             countKnown = false;
-            continue;
-          }
-          const id = String(review.user.id);
-          switch (review.state) {
-            case "APPROVED":
-              approvers.add(id);
-              break;
-            case "CHANGES_REQUESTED":
-            case "DISMISSED":
-              approvers.delete(id);
-              break;
-            default:
-              if (id === viewer) return;
-              countKnown = false;
-          }
         }
       }
       if (!headers.get("link")?.includes('rel="next"'))
         return {
           approved: viewer ? approvers.has(viewer) : undefined,
-          approvalCount: viewer && countKnown ? approvers.size : undefined,
+          approvalCount: countKnown ? approvers.size : undefined,
           bodyCount,
           hasBody: bodyCount > 0,
         };
@@ -193,37 +211,72 @@ function githubReviews(
 
 // Votes can change without changes to the PR itself. Read the reviewer
 // resource even when the list or the file snapshot was revalidated.
-function azureApproval(
+async function azureApproval(
   reader: Reader,
   root: URL,
   number: number,
   viewer: () => Promise<string | undefined>,
   signal?: AbortSignal,
 ) {
-  return optional(async () => {
-    const { data, headers } = await reader.get(
-      new URL(`${root.href}/${number}/reviewers?api-version=7.1`),
+  const endpoint = `${root.href}/${number}/reviewers`;
+  const page = await optional(
+    () => reader.get(new URL(`${endpoint}?api-version=7.1`)),
+    signal,
+  );
+  if (!page) {
+    recordAzureApproval("unavailable", "unknown");
+    return;
+  }
+  const { data, headers } = page;
+  const rows = record(data) ? data.value : data;
+  const list = azureApprovers(
+    rows,
+    !headers.get("x-ms-continuationtoken") &&
+      (!record(data) ||
+        data.count === undefined ||
+        (Array.isArray(rows) && data.count === rows.length)),
+  );
+  // X-VSS-UserData is "GUID:name". Never retain the header or match on the name.
+  const headerId = headers.get("x-vss-userdata")?.split(":", 1)[0];
+  const id =
+    headerId && azureId.test(headerId)
+      ? headerId.toLowerCase()
+      : await viewer();
+  let vote = id ? list?.votes.get(id) : undefined;
+  let individualApprovals = list?.approvals ?? 0;
+  if (!list?.complete && vote === undefined && id && azureId.test(id)) {
+    // Azure supports a single reviewer lookup even when the list cannot
+    // establish the viewer's vote. It cannot establish the overall count.
+    const own = await optional(
+      () => reader.get(new URL(`${endpoint}/${id}?api-version=7.1`)),
+      signal,
     );
-    if (!record(data)) return;
-    const votes = azureApprovers(
-      data.value,
-      !headers.has("x-ms-continuationtoken"),
-    );
-    if (!votes) return;
-    // X-VSS-UserData is "GUID:name". Use only the ID from this PAT's
-    // response; never return, cache or log the header.
-    const id =
-      /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}):/i
-        .exec(headers.get("x-vss-userdata") ?? "")?.[1]
-        ?.toLowerCase() ?? (await viewer());
-    return {
-      approvedByMe:
-        id && (votes.complete || votes.ids.has(id))
-          ? votes.ids.has(id)
-          : undefined,
-      approvalCount: votes.complete ? votes.ids.size : undefined,
-    };
-  }, signal);
+    if (own) {
+      vote = azureApprovers([own.data], true)?.votes.get(id);
+      if (vote) individualApprovals++;
+    }
+  }
+  recordAzureApproval(
+    list ? (list.complete ? "complete" : "partial") : "unavailable",
+    !id
+      ? "identity-unknown"
+      : vote === true
+        ? "approved"
+        : vote === false
+          ? "not-approved"
+          : list?.complete
+            ? "not-listed"
+            : "unknown",
+  );
+  const minimum = Math.max(
+    Number(list?.approvedTeam === true),
+    individualApprovals,
+  );
+  return {
+    approvedByMe: vote ?? (id && list?.complete ? false : undefined),
+    approvalCount: list?.complete ? list.approvals : undefined,
+    ...(!list?.complete && minimum > 0 && { minimumApprovals: minimum }),
+  };
 }
 
 function azureComments(

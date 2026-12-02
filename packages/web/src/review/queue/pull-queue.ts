@@ -72,6 +72,7 @@ export function createPullQueue(
               }),
             approvedByMe: feedback.approvedByMe,
             approvalCount: feedback.approvalCount,
+            minimumApprovals: feedback.minimumApprovals,
             hasComments: feedback.hasComments,
             commentCount: feedback.commentCount,
           }
@@ -195,6 +196,7 @@ export function createPullQueue(
               old.draft !== pr.draft ||
               old.approvedByMe !== pr.approvedByMe ||
               old.approvalCount !== pr.approvalCount ||
+              old.minimumApprovals !== pr.minimumApprovals ||
               (old.hasComments !== undefined &&
                 pr.hasComments !== undefined &&
                 old.hasComments !== pr.hasComments) ||

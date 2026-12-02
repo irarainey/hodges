@@ -70,7 +70,7 @@ const branchLabel = computed(() => {
           <span v-if="pr.commentCount !== undefined" aria-hidden="true">{{ pr.commentCount }}</span>
           <span class="sr-only">{{ commentCountLabel(pr.commentCount) }}</span>
         </span>
-        <ApprovalPill v-if="pr.approvedByMe" class="queue-flag summary-pill [--pill-accent:var(--color-emerald-500)]" :count="pr.approvalCount" />
+        <ApprovalPill class="queue-flag summary-pill [--pill-accent:var(--color-emerald-500)]" :feedback="pr" />
         <span v-if="pr.draft" class="queue-flag summary-pill [--pill-accent:var(--color-zinc-500)]" title="Draft"><FilePenLine aria-hidden="true" /><span class="sr-only">Draft</span></span>
         <span v-if="pr.hasConflicts" class="queue-flag summary-pill [--pill-accent:var(--color-amber-500)]" :title="`Merge conflicts with ${pr.target}`"><TriangleAlert aria-hidden="true" /><span class="sr-only">Merge conflicts</span></span>
       </label>

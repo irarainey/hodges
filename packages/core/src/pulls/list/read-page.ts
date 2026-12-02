@@ -1,6 +1,10 @@
 import type { CacheScope } from "../../cache/sqlite-store";
 import type { Credentials } from "../../contracts/account";
-import { recordHandledException } from "../../observability/host-diagnostics";
+import {
+  recordHandledException,
+  recordPagePills,
+  recordPullPills,
+} from "../../observability/host-diagnostics";
 import type { RepositoryGrant } from "../../repository/address";
 import {
   type CacheEntry,
@@ -44,7 +48,7 @@ export async function readQueueItem(
       ? described.item.changedFiles
       : azureFileCount(described, root, reader, signal),
   ]);
-  return {
+  const result = {
     ...item,
     ...feedback,
     changedFiles,
@@ -52,6 +56,8 @@ export async function readQueueItem(
       descriptionVersion: await azureDescriptionVersion(row.description),
     }),
   };
+  recordPullPills({ ...result, draft: result.draft === true });
+  return result;
 }
 
 // One conditional PR metadata read supplies counts and mergeability without
@@ -239,6 +245,7 @@ export async function readPullPage(
     Array.from({ length: Math.min(4, pageRows.length) }, worker),
   );
   signal?.throwIfAborted();
+  if (compare) recordPagePills(items);
   return {
     items,
     more: github ? more : extra,

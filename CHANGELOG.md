@@ -4,6 +4,7 @@
 
 ### Added
 
+- Opt-in diagnostics now show PR list pill counts. Opening or refreshing one PR logs its file count, draft status, approvals, comments and conflict status without recording identities.
 - Each card in the open PR list now shows the number of changed files beside the author. The file count, comments, approvals, draft status and merge conflicts each have a distinct, muted pill colour in both themes.
 - Opt-in diagnostics now identify the repository provider, account configuration, review models, file and commit counts, risk categories and handled failures without including repository or account identifiers.
 
@@ -15,6 +16,7 @@
 
 ### Fixed
 
+- The list and the open PR show a tick and count when anyone has approved, with a separate person-with-check icon when your vote is included. Zero approvals show no pill. Azure DevOps can confirm your vote separately when the reviewer list is incomplete; a `+` marks a lower bound.
 - Choosing **Review again** on a file closes it and clears its previous summary, risk scores and diff notes. Reopening the file shows review progress until the new result is ready.
 - An open chat now follows the selected file instead of showing the previous file's conversation. Returning to a file reopens its latest current discussion without sending a new question.
 - Azure DevOps PRs can now open and show deleted-file diffs when Azure supplies only the file's original path.

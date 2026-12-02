@@ -13,6 +13,7 @@ import type { FinishActivity } from "./activity-log";
 import { exceptionDetails } from "./exception-details";
 import { type FailureReason, failureReason } from "./failure";
 import { isPullDiagnosticKey } from "./pull-correlation";
+import { pagePillCounts, pullPillDetails } from "./pull-pills";
 
 export { diagnosticHeader } from "./diagnostic-header";
 
@@ -51,6 +52,8 @@ function modelLabel(model: string) {
 
 export interface HostDiagnosticContext
   extends ReturnType<typeof exceptionDetails>,
+    Partial<ReturnType<typeof pullPillDetails>>,
+    Partial<ReturnType<typeof pagePillCounts>>,
     Partial<NonNullable<PullDetailError["azureChange"]>> {
   provider?: "github" | "azure-devops";
   repositoryAuth?: RepositoryGrant["auth"];
@@ -70,6 +73,13 @@ export interface HostDiagnosticContext
   providerStatus?: number;
   providerOperation?: PullDetailError["providerOperation"];
   handled?: string;
+  azureReviewerList?: "complete" | "partial" | "unavailable";
+  azureViewerVote?:
+    | "approved"
+    | "not-approved"
+    | "not-listed"
+    | "identity-unknown"
+    | "unknown";
 }
 
 type Scope = {
@@ -143,6 +153,29 @@ export function recordSelectedModels(
       : credentials.mode === "byok"
         ? modelLabel(credentials.model)
         : "provider-default";
+}
+
+export function recordPullPills(pull: Parameters<typeof pullPillDetails>[0]) {
+  const context = active.getStore()?.context;
+  if (context) Object.assign(context, pullPillDetails(pull));
+}
+
+export function recordPagePills(items: Parameters<typeof pagePillCounts>[0]) {
+  const context = active.getStore()?.context;
+  if (context) Object.assign(context, pagePillCounts(items));
+}
+
+export function recordAzureApproval(
+  list: NonNullable<HostDiagnosticContext["azureReviewerList"]>,
+  vote: NonNullable<HostDiagnosticContext["azureViewerVote"]>,
+) {
+  const scope = active.getStore();
+  // A list operation reads several PRs concurrently; only report individual
+  // evidence on a PR-scoped operation, never the last worker to finish.
+  if (scope?.pullKey) {
+    scope.context.azureReviewerList = list;
+    scope.context.azureViewerVote = vote;
+  }
 }
 
 export function recordUsedModel(model?: string) {

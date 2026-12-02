@@ -9,6 +9,7 @@ import { queueRiskQualifier } from "../../review/reports/risk";
 export interface PullFeedback {
   approvedByMe?: boolean;
   approvalCount?: number;
+  minimumApprovals?: number;
   hasComments?: boolean | null;
   commentCount?: number;
 }
@@ -149,7 +150,10 @@ export function queueReview(
   };
 }
 
-function mergeConflicts(row: unknown, github: boolean): boolean | undefined {
+export function mergeConflicts(
+  row: unknown,
+  github: boolean,
+): boolean | undefined {
   if (github) {
     const mergeable = field(row, "mergeable");
     if (typeof mergeable === "boolean") return !mergeable;
