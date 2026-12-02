@@ -3,6 +3,8 @@
 **/dist
 **/out
 **/release
+packages/*/test
+**/.mypy_cache
 **/.env*
 **/*.log
 **/session.key

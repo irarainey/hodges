@@ -5,8 +5,10 @@ import {
   isFileFinding,
   isReviewChatId,
   isReviewNarrative,
+  type ReviewBudget,
   type ReviewProgress,
   type ReviewResult,
+  type ReviewSelection,
   withinFileFindingLimit,
 } from "@workspace/core/contracts";
 import {
@@ -21,7 +23,11 @@ import {
   scorecardProfile,
 } from "@workspace/core/risk";
 
-export type ReviewScope = "file" | "pull";
+export type ReviewScope = ReviewBudget["scope"];
+
+export function reviewScope(selection?: ReviewSelection): ReviewScope {
+  return !selection ? "whole PR" : "commit" in selection ? "commit" : "file";
+}
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -81,11 +87,12 @@ function validPanelCoverage(value: unknown) {
 
 function report(
   value: unknown,
+  scope: ReviewScope,
 ): value is Record<string, unknown> & { scores: RiskScores } {
   return (
     record(value) &&
     validPanelCoverage(value.panelCoverage) &&
-    isReviewNarrative(value.summary) &&
+    isReviewNarrative(value.summary, scope) &&
     (value.chatId === undefined || isReviewChatId(value.chatId)) &&
     !("rationale" in value) &&
     (value.model === undefined || typeof value.model === "string") &&
@@ -105,7 +112,7 @@ function report(
 }
 
 function fileReport(value: unknown): value is FileReport {
-  if (!report(value) || scorecardProfile(value.scores) === "mixed")
+  if (!report(value, "file") || scorecardProfile(value.scores) === "mixed")
     return false;
   const { findings, scores } = value;
   return (
@@ -188,7 +195,7 @@ export function isReviewResult(
 ): value is ReviewResult {
   if (scope === "file") return fileReport(value);
   return (
-    report(value) &&
+    report(value, scope) &&
     !("findings" in value) &&
     (value.descriptionCheck === undefined ||
       (record(value.descriptionCheck) &&
@@ -217,7 +224,7 @@ export function checkCachedReviews(cached: unknown) {
       (cached.outdatedHead === undefined ||
         (typeof cached.outdatedHead === "string" &&
           /^[a-f0-9]{40}$/i.test(cached.outdatedHead))) &&
-      (cached.pull === undefined || isReviewResult(cached.pull, "pull")) &&
+      (cached.pull === undefined || isReviewResult(cached.pull, "whole PR")) &&
       Array.isArray(cached.files) &&
       cached.files.every(cachedFile) &&
       (cached.commitHistory === undefined ||
@@ -228,7 +235,7 @@ export function checkCachedReviews(cached: unknown) {
               typeof item.id === "string" &&
               /^[a-f0-9]{40}$/i.test(item.id) &&
               (item.reviewedAt === undefined || count(item.reviewedAt)) &&
-              isReviewResult(item.report, "pull"),
+              isReviewResult(item.report, "commit"),
           ))) &&
       (cached.commits === undefined ||
         (Array.isArray(cached.commits) &&
@@ -238,7 +245,7 @@ export function checkCachedReviews(cached: unknown) {
               typeof item.id === "string" &&
               /^[a-f0-9]{40}$/i.test(item.id) &&
               (item.error === undefined
-                ? isReviewResult(item.report, "pull")
+                ? isReviewResult(item.report, "commit")
                 : typeof item.error === "string" && item.report === undefined),
           )))
     )
@@ -260,7 +267,7 @@ export function isReviewProgress(value: unknown): value is ReviewProgress {
         (value.headCommit === undefined ||
           (typeof value.headCommit === "string" &&
             /^[a-f0-9]{40}$/i.test(value.headCommit))) &&
-        isReviewResult(value.report, "pull")) ||
+        isReviewResult(value.report, "whole PR")) ||
       (value.kind === "files-listed" &&
         typeof value.total === "number" &&
         Number.isSafeInteger(value.total) &&

@@ -14,7 +14,7 @@ Choose **Risk status** to filter by the overview rating on each card. Add both *
 
 Hodges remembers the applied filters for each repository when you switch repositories or reopen the app. **Clear filters** clears only this repository's saved filters. Removing the repository also forgets them.
 
-In both the list and the open PR, a tick means you've approved. The number beside it counts all individual reviewers who currently approve, including you. If the total can't be confirmed, only the tick appears. A pencil on a shaded background marks a draft in the list.
+In the list, a tick means you've approved. The open PR shows **2 Approvals**, for example, when you and one other reviewer approve. If the total is unknown, it shows **Approvals** without a number. The list keeps the compact tick and count. Its speech bubble shows the comment count when known; the bubble alone means there are comments but the total is unknown. A pencil on a shaded background marks a draft.
 
 On a reviewed card, **Overview risk** rates the change; **Description** rates the wording. The description pill uses the same label and colour as the verdict beside the description in **Overview**. A low-risk change can have an **Incorrect** description. A neutral pill such as **Not checked** or **Out of date** means there's no current verdict. **Previous risk** belongs to an earlier review. **Partially reviewed** means some files have results but there's no completed overview for the current review. Use the card's **…** menu to refresh, review or cancel without opening it.
 
@@ -34,7 +34,11 @@ The **Description** badge compares the PR's title and description with the chang
 
 Check the coverage note beneath the summary for missing or partial diffs. On a large PR, the overview may use selected file summaries instead of full diffs. If the editor file was left out of the overview, go to **Files** for its own review. If the diff itself is incomplete, check the missing part in the repository.
 
-A large file with a small change can still get a single review. For a large diff, Hodges reviews every change block, then combines their explanations into one file review. The progress label shows which block is running. A failed block or failed consolidation does not produce a new file rating. Retrying in the same session can reuse completed blocks for the same revision and settings; blocks that relied on related-file access are checked again.
+### When a file is reviewed in blocks
+
+A large file with a small change can still get a single review. For a large diff, **Blocks reviewed: 3 of 8** means three blocks have finished, not that Hodges is reading the fourth block. Two blocks can run at once when slots are free. After all eight finish, **Combining file review…** means Hodges is putting their explanations together in source order. The file gets a new rating only when that step succeeds.
+
+If a block or the final explanation fails, choose **Retry review**. In the same session, Hodges can reuse completed blocks for the same revision and settings. It checks blocks that used related-file evidence again rather than assuming it still has access.
 
 The diff you see can be shorter than the diff Hodges reviewed. When available, choose **Show full unified diff** or **Show larger unified excerpt** to inspect more text. This view is read-only: choose **Back to review excerpt** for line actions and review notes. Notes outside the excerpt link to the lines on the provider's website. If Hodges cannot obtain a complete text diff, the file list explains why it was not reviewed.
 

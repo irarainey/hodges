@@ -1,0 +1,106 @@
+.markdown-text {
+  white-space: pre-wrap;
+  max-width: 80ch;
+  line-height: 1.65;
+}
+.markdown-text.markdown {
+  white-space: normal;
+}
+.markdown > * + * {
+  margin-top: 0.65rem;
+}
+.markdown :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+.markdown :is(h1, h2) {
+  font-size: 1.2rem;
+}
+.markdown ul,
+.markdown ol {
+  padding-inline-start: 1.5rem;
+  list-style: disc;
+}
+.markdown ol {
+  list-style: decimal;
+}
+.markdown blockquote {
+  padding-inline-start: 0.8rem;
+  border-inline-start: 3px solid var(--border);
+  color: var(--muted-foreground);
+}
+.markdown pre,
+.markdown code {
+  background: var(--secondary);
+  border-radius: 0.25rem;
+}
+.markdown code {
+  padding: 0.08rem 0.25rem;
+}
+.markdown pre {
+  overflow-x: auto;
+  padding: 0.75rem;
+}
+.markdown table {
+  display: block;
+  overflow-x: auto;
+}
+.markdown :is(th, td) {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--border);
+}
+.markdown a {
+  color: var(--primary);
+  text-decoration: underline;
+}
+.commit-sha {
+  flex: 0 0 calc(8ch + 0.6rem);
+  white-space: nowrap;
+  text-align: center;
+  color: var(--primary);
+  font-size: 0.75rem;
+}
+.hodges-report {
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  background: var(--panel);
+}
+.report-bar {
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.35rem 0.65rem;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--secondary) 45%, transparent);
+}
+.report-bar:not(:last-child) {
+  border-bottom: 1px solid var(--border);
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+.hodges-report > :not(.report-bar) {
+  margin-inline: 0.75rem;
+}
+.hodges-report > :last-child:not(.report-bar, .report-progress) {
+  margin-bottom: 0.55rem;
+}
+.warden-label {
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+.warden-label img {
+  border-radius: 50%;
+}
+.summary-action {
+  margin-inline-start: auto;
+}
+.report-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.45rem;
+  padding-top: 0.65rem;
+}
+.report-body .markdown-text {
+  max-width: none;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}

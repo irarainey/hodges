@@ -4,11 +4,12 @@ import {
   failureOutcome,
 } from "@workspace/core/activity-log";
 import type { ApiClient } from "@workspace/core/contracts";
+import { RepositoryAccessError } from "@workspace/core/repositories";
 import { HttpError } from "./http";
 
 export const webActivity = activityLog("web");
 
-// Wrap the full client operation, not just fetch: a stream can fail after HTTP 200.
+// The renderer can reject a payload after HTTP 200 or a successful IPC reply.
 export function loggedWebClient(api: ApiClient): ApiClient {
   function wrap<Args extends unknown[], T>(
     action: Activity,
@@ -25,9 +26,16 @@ export function loggedWebClient(api: ApiClient): ApiClient {
         );
         return result;
       } catch (error) {
-        const status = error instanceof HttpError ? error.status : undefined;
+        const status =
+          error instanceof HttpError || error instanceof RepositoryAccessError
+            ? error.status
+            : undefined;
         finish(
-          status === 401 || status === 403 ? "denied" : failureOutcome(error),
+          error instanceof RepositoryAccessError ||
+            status === 401 ||
+            status === 403
+            ? "denied"
+            : failureOutcome(error),
           status,
           error,
         );

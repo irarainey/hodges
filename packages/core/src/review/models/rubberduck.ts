@@ -1,0 +1,152 @@
+import type { PanelCoverage } from "../../contracts/reports";
+import { recordReviewMetric } from "../../observability/review-metrics";
+import { ReviewError, ReviewTimeoutError } from "../reports/parse";
+import type { SessionReviewSlots } from "../scheduler";
+import {
+  isReviewInterruption,
+  ModelRetryBudget,
+  reviewFailureKind,
+  waitForModelRetry,
+} from "./retries";
+
+type Attempt<T> = { ok: true; value: T } | { ok: false; error: unknown };
+
+/** Run independent reviews, then ask the lead to reconcile the validated drafts. */
+export async function reviewWithModels<T>(
+  models: readonly string[],
+  slots: SessionReviewSlots,
+  signal: AbortSignal,
+  assess: (
+    model: string | undefined,
+    ...drafts: [] | [readonly T[]]
+  ) => Promise<T>,
+  onStart?: () => Promise<void>,
+  reportModel?: (value: T) => string | undefined,
+): Promise<{ value: T; panelCoverage?: PanelCoverage; usedModels?: string[] }> {
+  function contributors(results: { draft: T; model?: string }[]) {
+    if (!reportModel) return {};
+    const ids = results.flatMap(
+      ({ draft, model }) => reportModel(draft) ?? model ?? [],
+    );
+    return ids.length ? { usedModels: [...new Set(ids)] } : {};
+  }
+  let started: Promise<void> | undefined;
+  const start = async () => {
+    if (onStart) {
+      started ??= onStart();
+      await started;
+    }
+    signal.throwIfAborted();
+  };
+  const single = models.length <= 1;
+  async function stage(
+    ids: readonly (string | undefined)[],
+    ...drafts: [] | [readonly T[]]
+  ) {
+    let pending = ids.map((_, i) => i);
+    const budgets = ids.map(() => new ModelRetryBudget());
+    const results: Attempt<T>[] = [];
+    for (let round = 0; ; round++) {
+      const attempts = await Promise.allSettled(
+        pending.map((i) =>
+          slots.run(signal, async (): Promise<Attempt<T>> => {
+            await start();
+            try {
+              return {
+                ok: true,
+                value: await budgets[i].run(() => assess(ids[i], ...drafts)),
+              };
+            } catch (error) {
+              signal.throwIfAborted();
+              if (isReviewInterruption(error)) throw error;
+              return { ok: false, error };
+            }
+          }),
+        ),
+      );
+      signal.throwIfAborted();
+      attempts.forEach((attempt, j) => {
+        if (attempt.status === "rejected") throw attempt.reason;
+        results[pending[j]] = attempt.value;
+      });
+      const hasDraft = drafts.length > 0 || results.some((r) => r.ok);
+      pending = pending.filter((i) => {
+        const r = results[i];
+        if (r.ok) return false;
+        // A single model already had its in-session format correction.
+        if (single && r.error instanceof ReviewError) return false;
+        const kind = reviewFailureKind(r.error);
+        return (
+          (kind === "transient" || (kind === "timeout" && !hasDraft)) &&
+          budgets[i].takeRetry()
+        );
+      });
+      if (!pending.length) return results;
+      recordReviewMetric(
+        single ? "singleModelRetries" : "rubberduckRetries",
+        pending.length,
+      );
+      await waitForModelRetry(round, signal);
+    }
+  }
+  const completed = await stage(models.length ? models : [undefined]);
+  if (completed.every((r) => !r.ok && reviewFailureKind(r.error) === "timeout"))
+    throw new ReviewTimeoutError();
+  if (single) {
+    const [result] = completed;
+    if (!result.ok) throw result.error;
+    return {
+      value: result.value,
+      ...contributors([{ draft: result.value, model: models[0] }]),
+    };
+  }
+  const reviewers = completed.flatMap((result, i) =>
+    result.ok ? [{ model: models[i], draft: result.value }] : [],
+  );
+  const [lead] = reviewers;
+  if (!lead) {
+    const first = completed[0];
+    if (!first.ok && first.error instanceof ReviewError) throw first.error;
+    throw new ReviewError(
+      "None of the selected models returned a usable review. Retry or check the models in Preferences.",
+    );
+  }
+  if (reviewers.length < models.length)
+    recordReviewMetric("rubberduckPartialPanels");
+  let reason: PanelCoverage["reason"] = completed.some(
+    (r) => !r.ok && reviewFailureKind(r.error) === "timeout",
+  )
+    ? "timeout"
+    : "unavailable";
+  if (reviewers.length > 1) {
+    const [final] = await stage(
+      [lead.model],
+      reviewers.map(({ draft }) => draft),
+    );
+    if (final.ok)
+      return {
+        value: final.value,
+        ...contributors([
+          ...reviewers,
+          { draft: final.value, model: lead.model },
+        ]),
+        ...(reviewers.length < models.length && {
+          panelCoverage: {
+            used: reviewers.length,
+            selected: models.length,
+            reason,
+          },
+        }),
+      };
+    recordReviewMetric("rubberduckReconciliationFallbacks");
+    reason =
+      reviewFailureKind(final.error) === "timeout"
+        ? "reconciliation-timeout"
+        : "reconciliation-failed";
+  }
+  return {
+    value: lead.draft,
+    ...contributors([lead]),
+    panelCoverage: { used: 1, selected: models.length, reason },
+  };
+}

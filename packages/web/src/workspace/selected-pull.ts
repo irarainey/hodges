@@ -1,0 +1,294 @@
+import type {
+  ReviewedPullDetails,
+  ReviewProgress,
+} from "@workspace/core/contracts";
+import type { PullSummary } from "@workspace/core/repositories";
+import {
+  type ComputedRef,
+  onScopeDispose,
+  ref,
+  type ShallowRef,
+  shallowReactive,
+  shallowRef,
+  toRef,
+} from "vue";
+import { useSession } from "../account/session";
+import { useApiClient } from "../api/injection";
+import { usePreferences } from "../preferences/preferences";
+import { createCommitReviews } from "../review/commits/commit-reviews";
+import { createFileReviews } from "../review/files/file-reviews";
+import type {
+  createPullReviews,
+  PullReviewState,
+} from "../review/overview/pull-reviews";
+import type { createPullQueue } from "../review/queue/pull-queue";
+
+export function useSelectedPull(
+  repository: string,
+  active: ComputedRef<boolean>,
+  pullQueue: ShallowRef<ReturnType<typeof createPullQueue> | undefined>,
+  pullReviews: ShallowRef<ReturnType<typeof createPullReviews> | undefined>,
+) {
+  const api = useApiClient();
+  const session = useSession();
+  const preferences = usePreferences();
+  const reviewModel = toRef(preferences, "reviewModel");
+  const selected = ref<PullSummary>();
+  const selectedFile = ref<string>();
+  const details = shallowRef<ReviewedPullDetails>();
+  const detailError = ref("");
+  const fileReviews = shallowRef<ReturnType<typeof createFileReviews>>();
+  const commitReviews = shallowRef<ReturnType<typeof createCommitReviews>>();
+  const commitsByPull = shallowReactive(
+    new Map<number, ReturnType<typeof createCommitReviews>>(),
+  );
+  let detailVersion = 0;
+  let retryLoad: (() => Promise<void>) | undefined;
+
+  function closeFileFor(number: number) {
+    if (selected.value?.number === number) selectedFile.value = undefined;
+  }
+
+  function commitsFor(number: number, head?: string) {
+    let commits = commitsByPull.get(number);
+    if (!commits) {
+      commits = createCommitReviews(
+        api,
+        repository,
+        number,
+        reviewModel,
+        preferences.reviewLength,
+        () => preferences.concurrentReviews,
+        (report) => {
+          if (!report.previous) session.reviewModel = report.model;
+        },
+        () => closeFileFor(number),
+      );
+      commitsByPull.set(number, commits);
+    }
+    commits.setHead(head);
+    return commits;
+  }
+  function clearDetails(keepPullWork = false) {
+    ++detailVersion;
+    retryLoad = undefined;
+    selectedFile.value = undefined;
+    if (!keepPullWork && selected.value) {
+      pullReviews.value?.cancelAutomatic(selected.value.number);
+      commitReviews.value?.cancel();
+    }
+    fileReviews.value?.dispose();
+    fileReviews.value = undefined;
+    commitReviews.value = undefined;
+    details.value = undefined;
+    detailError.value = "";
+  }
+
+  function close() {
+    clearDetails();
+    selected.value = undefined;
+  }
+  onScopeDispose(close);
+
+  function autoReviewEnabled(state?: PullReviewState) {
+    return (
+      preferences.autoSummarise &&
+      (!state?.outdatedHead || preferences.autoReviewNewHead)
+    );
+  }
+
+  function maybeAutoReview(refreshOverview = false) {
+    const number = selected.value?.number;
+    const reviews = pullReviews.value;
+    if (!active.value || !details.value || !reviews || number === undefined)
+      return;
+    const state = reviews.states.get(number);
+    if (state?.phase || !autoReviewEnabled(state)) return;
+    if (state?.report && !refreshOverview && !state.outdatedHead) {
+      if (!state.report.previous) {
+        const key = details.value.descriptionKey;
+        if (
+          key &&
+          state.report.coverage?.reviewed &&
+          !state.report.descriptionCheck
+        )
+          void reviews.review(number, "automatic", key);
+      }
+      return;
+    }
+    void reviews.review(number, "automatic");
+  }
+
+  async function load(
+    pr: PullSummary,
+    intent: "open" | "refresh" | "new-head",
+    manualFile?: string,
+  ) {
+    clearDetails(intent === "open");
+    selected.value = pr;
+    const version = detailVersion;
+    const reviews = pullReviews.value;
+    if (!reviews) return;
+    const { number } = pr;
+    const listed = pullQueue.value?.items.value.find(
+      (item) => item.number === number,
+    );
+    const { reviewModel: model, reviewLength: length } = preferences;
+    try {
+      let data: ReviewedPullDetails;
+      let restoreCurrent: boolean;
+      let restoreCommit: boolean;
+      for (let attempt = 1; ; attempt++) {
+        const initial = reviews.states.get(number);
+        const commit = commitsByPull.get(number)?.current;
+        data = await api.getPullDetails(repository, number, model, length);
+        if (version !== detailVersion) return;
+        const state = reviews.states.get(number);
+        const current = commitsByPull.get(number)?.current;
+        restoreCurrent =
+          !initial?.phase && !state?.phase && state?.run === initial?.run;
+        restoreCommit = current === commit;
+        // If a queue job just finished, fetch its results instead of restoring
+        // a snapshot taken before that job cleared the active ratings.
+        if (
+          attempt === 2 ||
+          (restoreCurrent && restoreCommit) ||
+          state?.phase ||
+          current?.phase
+        )
+          break;
+      }
+      details.value = data;
+      if (listed) pullQueue.value?.applyFeedback(listed, data);
+      if (restoreCurrent) {
+        const report = data.cached?.pull;
+        reviews.update(number, {
+          report,
+          revision: data.revision,
+          outdatedHead: data.cached?.outdatedHead,
+          level: report?.level,
+          partial: !!data.cached?.files.length,
+        });
+      } else {
+        const live = reviews.states.get(number);
+        if (live?.report && live.revision !== data.revision)
+          reviews.update(number, { report: undefined, level: undefined });
+      }
+      const cachedModel =
+        data.cached?.pull?.model ?? data.cached?.files[0]?.report.model;
+      if (cachedModel && model === reviewModel.value)
+        session.reviewModel = cachedModel;
+      if (data.commits.items.length || data.headCommit) {
+        commitReviews.value = commitsFor(number, data.headCommit);
+        commitReviews.value.restore(
+          data.cached,
+          restoreCurrent && restoreCommit,
+        );
+      }
+      if (data.files.items.length) {
+        const files = createFileReviews(
+          api,
+          repository,
+          number,
+          restoreCurrent ? (data.cached?.files ?? []) : [],
+          (report) => {
+            reviews.update(number, { partial: true });
+            if (report.previous) return;
+            session.reviewModel = report.model;
+            const state = reviews.states.get(number);
+            if (state?.report) {
+              reviews.update(number, {
+                report: { ...state.report, previous: true },
+              });
+              if (!state.phase && preferences.autoSummarise) {
+                maybeAutoReview(true);
+              }
+            }
+          },
+          reviewModel,
+          length,
+          () => ({ concurrency: preferences.concurrentReviews }),
+          data.revision,
+          (path) => {
+            const state = reviews.states.get(number);
+            return (
+              path !== manualFile &&
+              state?.phase !== "queued" &&
+              state?.phase !== "files" &&
+              autoReviewEnabled(state)
+            );
+          },
+          () => closeFileFor(number),
+        );
+        fileReviews.value = files;
+        for (const event of reviews.states.get(number)?.files?.values() ?? [])
+          progressed(number, event);
+      }
+      if (
+        manualFile &&
+        data.files.items.some((file) => file.path === manualFile)
+      )
+        selectedFile.value = manualFile;
+      if (intent === "open") maybeAutoReview();
+      if (intent === "new-head" && preferences.autoReviewNewHead)
+        maybeAutoReview(reviews.states.get(number)?.report?.previous);
+    } catch (cause) {
+      if (version === detailVersion) {
+        retryLoad = () => load(pr, intent, manualFile);
+        detailError.value =
+          cause instanceof Error
+            ? cause.message
+            : "Could not load pull request details.";
+      }
+    }
+  }
+  function progressed(number: number, event: ReviewProgress) {
+    const files = fileReviews.value;
+    if (
+      !files ||
+      selected.value?.number !== number ||
+      details.value?.revision !== event.revision
+    )
+      return;
+    if (event.kind === "file-done") {
+      files.completed.set(event.file.path, event.file);
+      files.states.delete(event.file.path);
+    } else if ("path" in event) {
+      if (event.kind === "file-error") {
+        files.states.set(event.path, { kind: "error", message: event.message });
+      } else if (event.kind === "file-unavailable") {
+        files.markPrevious(event.path);
+        files.states.set(event.path, {
+          kind: "unavailable",
+          reason: event.reason,
+        });
+      }
+    }
+  }
+  function setAutomatic(enabled: boolean) {
+    if (!enabled) {
+      pullReviews.value?.cancelAutomatic();
+    } else if (details.value) {
+      // Review the displayed details, unless the same preferences save changes their profile.
+      const version = detailVersion;
+      queueMicrotask(() => {
+        if (version === detailVersion) maybeAutoReview();
+      });
+    }
+  }
+  return {
+    selected,
+    selectedFile,
+    details,
+    detailError,
+    fileReviews,
+    commitReviews,
+    commitsByPull,
+    load,
+    progressed,
+    close,
+    closeFileFor,
+    setAutomatic,
+    retryDetails: () => retryLoad?.(),
+  };
+}

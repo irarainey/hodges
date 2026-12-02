@@ -1,8 +1,10 @@
+import { type Activity, failureOutcome } from "@workspace/core/activity-log";
 import {
   defaultReviewConcurrency,
   type ReviewReport,
   reviewConcurrency,
 } from "@workspace/core/contracts";
+import { webActivity } from "./activity";
 
 let running = 0;
 let limit: number = defaultReviewConcurrency;
@@ -30,10 +32,12 @@ export function setQueueLimit(value: number) {
 }
 
 export async function queueSummary<T extends ReviewReport>(
+  action: Extract<Activity, `queue${string}`>,
   signal: AbortSignal,
   run: () => Promise<T>,
 ) {
   signal.throwIfAborted();
+  const admitted = webActivity(action);
   if (running < limit) running++;
   else {
     await new Promise<void>((resolve, reject) => {
@@ -43,6 +47,7 @@ export async function queueSummary<T extends ReviewReport>(
       };
       const abort = () => {
         waiting.splice(waiting.indexOf(start), 1);
+        admitted(failureOutcome(signal.reason, signal));
         reject(signal.reason);
       };
       waiting.push(start);
@@ -50,6 +55,9 @@ export async function queueSummary<T extends ReviewReport>(
     });
   }
   try {
+    admitted(
+      signal.aborted ? failureOutcome(signal.reason, signal) : "completed",
+    );
     signal.throwIfAborted();
     return await run();
   } finally {

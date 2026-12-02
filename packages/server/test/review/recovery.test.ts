@@ -1,0 +1,157 @@
+import type { ReviewProgress } from "@workspace/core/contracts";
+import { ReviewFormatError } from "@workspace/core/pull-report";
+import { RepositoryAccessError } from "@workspace/core/repositories";
+import { afterEach, expect, it, vi } from "vitest";
+import { fixtureScores } from "../../../core/test/fixtures/risk-scores";
+import { fileReport, fixture, repo, signal } from "../fixtures/review-flow";
+
+afterEach(() => vi.restoreAllMocks());
+
+it("streams a finished file, not a failure, and restores the timeout notice with the review", async () => {
+  const timeout = new DOMException("Deadline expired", "TimeoutError");
+  const f = fixture(
+    1,
+    80,
+    async (_, __, ___, model) => {
+      if (model === "lead") throw timeout;
+      return { ...fileReport, model };
+    },
+    undefined,
+    async (_, __, ___, ____, model) => {
+      if (model === "lead") throw timeout;
+      return "Clear";
+    },
+  );
+  f.describe("Change how interrupted jobs restart.");
+  const profile = "lead,second,third";
+  const panelCoverage = { used: 2, selected: 3, reason: "timeout" };
+  const fileMetadata = {
+    usedModels: ["second", "third"],
+    reviewedAt: expect.any(Number),
+    panelCoverage,
+  };
+  const events: ReviewProgress[] = [];
+  const result = await f.client.summarisePull(
+    repo,
+    1,
+    signal(),
+    undefined,
+    profile,
+    undefined,
+    {},
+    (event) => events.push(event),
+  );
+  expect(result).toMatchObject({
+    reviewedAt: expect.any(Number),
+    descriptionCheck: { verdict: "Clear", panelCoverage },
+  });
+  expect(events.filter(({ kind }) => kind === "file-error")).toHaveLength(0);
+  expect(events.filter(({ kind }) => kind === "file-done")).toMatchObject([
+    { file: { report: fileMetadata } },
+  ]);
+  expect(
+    (await f.client.getPullDetails(repo, 1, profile)).cached,
+  ).toMatchObject({
+    files: [{ report: fileMetadata }],
+    pull: {
+      reviewedAt: result.reviewedAt,
+      descriptionCheck: { verdict: "Clear", panelCoverage },
+    },
+  });
+});
+
+it("passes missing queue access to the browser as a reconnect action", async () => {
+  const f = fixture(1, 80);
+  await f.client.removeRepository(repo);
+  await expect(f.client.listPullRequests(repo, 1)).rejects.toBeInstanceOf(
+    RepositoryAccessError,
+  );
+});
+
+it("shows reviewers a recovery message instead of model correction instructions", async () => {
+  const f = fixture(1, 80, async () => {
+    throw new ReviewFormatError("Return only summary, scores and findings.");
+  });
+  const events: ReviewProgress[] = [];
+  const message =
+    "The model returned a review Hodges couldn’t read. Try the review again.";
+  await expect(
+    f.client.summarisePull(
+      repo,
+      1,
+      signal(),
+      undefined,
+      undefined,
+      undefined,
+      {},
+      (e) => events.push(e),
+    ),
+  ).rejects.toThrow(message);
+  expect(events).toContainEqual(
+    expect.objectContaining({ kind: "file-error", message }),
+  );
+  expect(f.summarisePull).not.toHaveBeenCalled();
+});
+
+it("keeps reviewing after an exhausted file-format retry and reuses only successes on a later review", async () => {
+  let fail = true;
+  const f = fixture(4, 24_000, async (_, change) => {
+    if (fail && change.path === "f1.ts")
+      throw new ReviewFormatError("Private correction.");
+    return fileReport;
+  });
+  const events: ReviewProgress[] = [];
+  const result = await f.client.summarisePull(
+    repo,
+    1,
+    signal(),
+    undefined,
+    undefined,
+    "medium",
+    { concurrency: 1 },
+    (event) => events.push(event),
+  );
+  expect(events.filter((e) => e.kind === "file-error")).toEqual([
+    expect.objectContaining({
+      path: "f1.ts",
+      message: expect.not.stringContaining("Private correction"),
+    }),
+  ]);
+  expect(events.filter((e) => e.kind === "file-done")).toHaveLength(3);
+  expect(f.summariseFile).toHaveBeenCalledTimes(4);
+  expect(result.coverage).toMatchObject({
+    listed: 4,
+    reviewed: 3,
+    failedReviews: 1,
+    digest: { bySeverity: { risky: 3, failed: 1 } },
+  });
+  expect(f.summarisePull.mock.calls[0][1].changes).toContainEqual({
+    path: "f1.ts",
+    status: "modified",
+    severity: "failed",
+  });
+  fail = false;
+  const retried = await f.client.summarisePull(repo, 1, signal());
+  expect(retried.coverage?.reviewed).toBe(4);
+  expect(retried.coverage?.failedReviews).toBeUndefined();
+  expect(f.summariseFile.mock.calls.map(([, change]) => change.path)).toEqual([
+    "f0.ts",
+    "f1.ts",
+    "f2.ts",
+    "f3.ts",
+    "f1.ts",
+  ]);
+  expect(f.summarisePull).toHaveBeenCalledTimes(2);
+});
+
+it("does not publish a rating based only on failed and unrated file assessments", async () => {
+  const f = fixture(2, 80, async (_, change) => {
+    if (change.path === "f0.ts") throw new ReviewFormatError("Malformed.");
+    return { ...fileReport, scores: fixtureScores(null), level: "unrated" };
+  });
+  await expect(f.client.summarisePull(repo, 1, signal())).rejects.toThrow(
+    "model returned a review",
+  );
+  expect(f.summarisePull).not.toHaveBeenCalled();
+  expect((await f.client.getPullDetails(repo, 1)).cached?.pull).toBeUndefined();
+});

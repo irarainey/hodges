@@ -1,0 +1,150 @@
+import type { PullDetails } from "../pulls/context";
+import type { PullFeedback, PullVersions } from "../pulls/list/item";
+import type { FileFinding } from "../review/reports/file-findings";
+import type { RiskLevel, RiskScores } from "../review/reports/risk";
+import type { ReviewBudget } from "./review-options";
+
+function plainLine(text: string) {
+  return (
+    text.length > 0 &&
+    text === text.trim() &&
+    !/[\r\n]|^(?:#{1,6}\s|[-+*](?:\s|$)|\d+[.)]\s|>|```|~~~)/u.test(text) &&
+    !/^(?:\*\*|__)?(?:what changed|why this rating|summary)(?:\*\*|__)?\s*(?::|$)/iu.test(
+      text,
+    )
+  );
+}
+
+export function isReviewNarrative(
+  value: unknown,
+  scope: ReviewBudget["scope"] = "file",
+): value is string {
+  if (typeof value !== "string") return false;
+  const paragraphs = value.split("\n\n");
+  if (scope !== "whole PR")
+    return paragraphs.length === 2 && paragraphs.every(plainLine);
+  return paragraphs.every((block) =>
+    block
+      .split("\n")
+      .every((line) => plainLine(line.startsWith("- ") ? line.slice(2) : line)),
+  );
+}
+
+export interface PanelCoverage {
+  used: number;
+  selected: number;
+  reason:
+    | "timeout"
+    | "unavailable"
+    | "reconciliation-timeout"
+    | "reconciliation-failed";
+}
+
+interface ReviewSummary {
+  reviewedAt?: number;
+  usedModels?: string[];
+  panelCoverage?: PanelCoverage;
+  chatId?: string;
+  previous?: true;
+  model?: string;
+  summary: string;
+  scores: RiskScores;
+  level: RiskLevel | "unrated";
+  partialDiff?: true;
+}
+
+export interface FileReport extends ReviewSummary {
+  reviewedChunks?: number;
+  contentsDiff?: true;
+  context?: "whole-file" | "deleted";
+  findingCheck?: "local" | "related";
+  findings: FileFinding[];
+  coverage?: never;
+}
+
+export const descriptionVerdicts = [
+  "Clear",
+  "Good description",
+  "Misleading",
+  "Incorrect",
+] as const;
+
+export type DescriptionVerdict = (typeof descriptionVerdicts)[number];
+
+export function isDescriptionVerdict(
+  value: unknown,
+): value is DescriptionVerdict {
+  return descriptionVerdicts.some((verdict) => verdict === value);
+}
+
+export interface PullReport extends ReviewSummary {
+  findings?: never;
+  descriptionCheck?: {
+    key: string;
+    verdict: DescriptionVerdict | null;
+    timedOut?: true;
+    panelCoverage?: PanelCoverage;
+  };
+  coverage?: {
+    listed: number;
+    reviewed: number;
+    reusedFiles?: number;
+    contextualFiles?: number;
+    overviewContextFiles?: number;
+    excludedFiles?: number;
+    failedReviews?: number;
+    partialDiffs: number;
+    listTruncated: boolean;
+    metadataPartial?: boolean;
+    digest?: {
+      bySeverity: Partial<
+        Record<RiskLevel | "unrated" | "unavailable" | "failed", number>
+      >;
+      omittedFileDetails: number;
+      omittedSeriousFiles?: number;
+    };
+  };
+}
+
+export type ReviewReport = FileReport | PullReport;
+
+export function usedFileContents(
+  report: Pick<FileReport, "context" | "findingCheck" | "contentsDiff">,
+) {
+  return (
+    report.contentsDiff ||
+    report.context === "whole-file" ||
+    report.findingCheck === "related"
+  );
+}
+
+export interface CachedFileReport {
+  path: string;
+  fingerprint: string;
+  report: FileReport;
+  discussed?: true;
+}
+
+export interface CommitAuditEntry {
+  id: string;
+  report: PullReport;
+  reviewedAt?: number;
+}
+
+export interface ReviewedPullDetails
+  extends PullDetails,
+    PullFeedback,
+    PullVersions {
+  snapshot?: string;
+  descriptionKey?: string;
+  cached?: {
+    outdatedHead?: string;
+    pull?: PullReport;
+    files: CachedFileReport[];
+    commitHistory?: CommitAuditEntry[];
+    commits?: (
+      | { id: string; report: PullReport; error?: never }
+      | { id: string; error: string; report?: never }
+    )[];
+  };
+}

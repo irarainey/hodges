@@ -1,0 +1,110 @@
+.workspace-shell {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.workspace {
+  flex: 1;
+  min-height: 0;
+}
+.workspace-grip {
+  width: 0.5rem;
+  flex: none;
+  background: var(--panel);
+  border-inline: 1px solid var(--border);
+  cursor: col-resize;
+  touch-action: none;
+}
+.workspace-grip[data-orientation="vertical"] {
+  height: 0.5rem;
+  width: 100%;
+  border-inline: 0;
+  border-block: 1px solid var(--border);
+  cursor: row-resize;
+}
+.workspace-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--muted-foreground) transparent;
+}
+.workspace-grip:hover,
+.workspace-grip:focus-visible {
+  background: var(--selected);
+}
+.status-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  flex: none;
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.15rem 1rem;
+  padding: 0.25rem 0.8rem;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--muted-foreground);
+  font-size: 0.73rem;
+  overflow-wrap: anywhere;
+}
+.status-bar strong {
+  font-weight: 550;
+  color: var(--foreground);
+}
+.status-zoom {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.status-zoom button {
+  display: grid;
+  place-items: center;
+  padding: 0.125rem 0.3rem;
+  border-radius: 0.2rem;
+}
+.status-zoom button:where(:enabled:hover, :focus-visible) {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.status-zoom button:where(:disabled) {
+  opacity: 0.5;
+}
+.status-zoom svg {
+  width: 0.85rem;
+  height: 0.85rem;
+}
+.status-model {
+  color: var(--foreground);
+  cursor: pointer;
+  font-weight: 550;
+  text-underline-offset: 0.15em;
+}
+.status-model:hover,
+.status-model:focus-visible {
+  text-decoration: underline;
+}
+.comparison-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.45rem 0.65rem;
+}
+.review-progress {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 0.35rem;
+  color: var(--muted-foreground);
+  font-size: 0.78rem;
+}
+.review-progress svg {
+  color: var(--primary);
+  width: 1rem;
+  height: 1rem;
+}

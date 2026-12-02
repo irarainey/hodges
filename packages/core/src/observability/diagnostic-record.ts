@@ -1,0 +1,154 @@
+import type { ApiClient } from "../contracts/api";
+import type {
+  DiagnosticMetrics,
+  rendererExitReason,
+} from "./diagnostic-details";
+
+const apiActions = {
+  reviewChat: "review conversation",
+  getPreferences: "read preferences",
+  updatePreferences: "save preferences",
+  setReviewConcurrency: "set concurrent review limit",
+  listReviewModels: "list review models",
+  connectRepository: "connect repository",
+  removeRepository: "remove repository",
+  listPullRequests: "list open PRs",
+  getOpenPull: "check PR status",
+  getPullDetails: "read PR details",
+  getFileChange: "read file changes",
+  summarisePull: "review PR",
+  status: "check account status",
+  startGitHubSignIn: "start GitHub sign-in",
+  checkGitHubSignIn: "check GitHub sign-in",
+  cancelGitHubSignIn: "cancel GitHub sign-in",
+  signIn: "sign in",
+  signOut: "sign out",
+  testConnection: "test model connection",
+} satisfies Record<keyof ApiClient, string>;
+
+const actions = {
+  ...apiActions,
+  reviewFile: "review file",
+  reviewCommit: "review commit",
+  queueManualPull: "queue manual PR review",
+  queueAutomaticPull: "queue automatic PR review",
+  queueManualFile: "queue manual file review",
+  queueAutomaticFile: "queue automatic file review",
+  queueCommit: "queue manual commit review",
+  application: "application",
+  openSetup: "open setup",
+  openWorkspace: "open workspace",
+  filterPullQueue: "filter open PRs",
+  toggleFileGroup: "toggle file group",
+  openDocumentation: "open documentation",
+  openProviderPage: "open provider page",
+  handOffLink: "hand off external link",
+  windowControl: "change window",
+  minimizeWindow: "request window minimize",
+  toggleWindowMaximize: "request window maximize or restore",
+  closeWindow: "request window close",
+  quitApplication: "request application quit",
+  copyDeviceCode: "copy sign-in code",
+  copyText: "copy text",
+  cancelRequest: "cancel request",
+  unknownRequest: "unrecognized request",
+  startModelRuntime: "start model runtime",
+  assessFile: "assess file",
+  validateFinding: "check review finding",
+  assessPull: "assess PR",
+  assessCommit: "assess commit",
+  checkDescription: "check PR description",
+  answerQuestion: "answer question",
+  combineModelReviews: "combine model reviews",
+  getDiagnostics: "read diagnostic settings",
+  chooseDiagnosticFolder: "choose log folder",
+  updateDiagnostics: "save diagnostic settings",
+  restoreWindow: "restore window position",
+  saveWindow: "save window position",
+  rendererExit: "renderer process exit",
+  reviewExecution: "review execution",
+  readReviewSnapshot: "read review snapshot",
+  renderSplitDiff: "render split diff",
+  renderExtendedDiff: "render extended diff",
+  prepareFileLink: "prepare file link",
+  restoreDivider: "restore divider position",
+  saveDivider: "save divider position",
+  restoreZoom: "restore zoom",
+  saveZoom: "save zoom",
+  restoreTheme: "restore theme",
+  saveTheme: "save theme",
+  importPreferences: "import old preferences",
+  clearOldPreferences: "remove old preferences",
+};
+export type Activity = keyof typeof actions;
+const outcomes = [
+  "started",
+  "completed",
+  "pending",
+  "failed",
+  "denied",
+  "cancelled",
+  "timedOut",
+] as const;
+export type Outcome = Exclude<(typeof outcomes)[number], "started">;
+export interface ActivityRecord {
+  source: "web" | "desktop" | "server";
+  action: Activity;
+  outcome: Outcome | "started";
+  operation: number;
+  durationMs?: number;
+  httpStatus?: number;
+  reason?: "tls" | "authentication" | "network";
+  metrics?: DiagnosticMetrics;
+  rendererExit?: ReturnType<typeof rendererExitReason>;
+}
+
+function natural(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+// Renderer IPC is untrusted. Never format a renderer-supplied message, timestamp or path.
+export function isRendererRecord(record: unknown): record is ActivityRecord {
+  if (!record || typeof record !== "object") return false;
+  const { source, action, outcome, operation, durationMs, httpStatus, reason } =
+    record as Partial<ActivityRecord>;
+  return (
+    source === "web" &&
+    !("metrics" in record) &&
+    !("rendererExit" in record) &&
+    typeof action === "string" &&
+    Object.hasOwn(actions, action) &&
+    outcomes.some((value) => value === outcome) &&
+    natural(operation) &&
+    (durationMs === undefined || natural(durationMs)) &&
+    (httpStatus === undefined ||
+      (natural(httpStatus) && httpStatus >= 100 && httpStatus <= 599)) &&
+    (reason === undefined ||
+      reason === "tls" ||
+      reason === "authentication" ||
+      reason === "network")
+  );
+}
+
+export function diagnosticLine(record: ActivityRecord) {
+  const { action, outcome, operation, durationMs, httpStatus, reason } = record;
+  const level =
+    outcome === "failed" || outcome === "timedOut"
+      ? "ERROR"
+      : outcome === "denied"
+        ? "WARN "
+        : "INFO ";
+  const metrics = record.metrics
+    ? Object.entries(record.metrics)
+        .map(([key, value]) => ` ${key}=${value}`)
+        .join("")
+    : "";
+  return `${new Date().toISOString()} ${level} [${record.source} #${operation}] ${actions[action]}: ${outcome === "timedOut" ? "timed out" : outcome}${durationMs === undefined ? "" : ` (${durationMs} ms)`}${httpStatus ? ` HTTP ${httpStatus}` : ""}${reason ? ` (${reason})` : ""}${record.rendererExit ? ` (${record.rendererExit})` : ""}${metrics}\n`;
+}
+
+export function diagnosticConsole(record: ActivityRecord) {
+  const line = diagnosticLine(record).trimEnd();
+  if (record.outcome === "failed" || record.outcome === "timedOut")
+    console.error(line);
+  else console.info(line);
+}

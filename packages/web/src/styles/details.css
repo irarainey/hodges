@@ -1,0 +1,135 @@
+.detail-pane {
+  container: pr-detail / inline-size;
+  height: 100%;
+  padding: clamp(0.9rem, 2.4vw, 2rem);
+  overflow-wrap: anywhere;
+}
+.detail-pane:focus {
+  outline: none;
+}
+.review-chat-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--background);
+}
+.thinking-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: currentColor;
+  animation: thinking-pulse 1.2s ease-in-out infinite;
+}
+.thinking-dot:nth-child(2) {
+  animation-delay: -1s;
+}
+.thinking-dot:nth-child(3) {
+  animation-delay: -0.8s;
+}
+@keyframes thinking-pulse {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    scale: var(--thinking-dot-min-scale, 0.7);
+  }
+  30% {
+    opacity: 1;
+    scale: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .thinking-dot {
+    --thinking-dot-min-scale: 1;
+  }
+}
+.pr-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.35rem 1.25rem;
+  margin-bottom: 0.85rem;
+}
+.pr-heading h2 {
+  font-size: clamp(1.125rem, 1.6vw, 1.375rem);
+}
+.crumb,
+.branches {
+  color: var(--muted-foreground);
+  font-size: 0.77rem;
+}
+.crumb {
+  min-width: 0;
+  gap: 0.35rem;
+}
+.crumb span {
+  opacity: 0.6;
+}
+@container pr-detail (min-width: 40rem) {
+  .pr-heading {
+    grid-template-columns: minmax(0, 1fr) fit-content(35%);
+  }
+  .pr-heading h2 {
+    grid-area: 1 / 1;
+  }
+  .pr-heading .crumb {
+    grid-area: 1 / 2;
+    place-self: start end;
+    padding-top: 0.2rem;
+  }
+  .pr-heading > p {
+    grid-column: 1 / -1;
+  }
+}
+.branches {
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  min-width: 0;
+}
+.branches code,
+.commit-sha {
+  background: var(--secondary);
+  border-radius: 0.25rem;
+  padding: 0.08rem 0.3rem;
+}
+.empty-pane {
+  height: 100%;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  text-align: center;
+  gap: 0.5rem;
+}
+.empty-pane > p:last-child {
+  color: var(--muted-foreground);
+  max-width: 22rem;
+}
+.empty-mark {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  margin-bottom: 0.5rem;
+  background: var(--selected);
+  color: var(--primary);
+  border-radius: 0.8rem;
+}
+.review-tabs {
+  container-type: inline-size;
+  margin-top: 1rem;
+}
+@container (max-width: 40rem) {
+  .section-tabs [role="tab"] {
+    flex-wrap: wrap;
+  }
+  .section-tabs .tab-risk {
+    flex-basis: 100%;
+    justify-content: center;
+  }
+}
+.section-body {
+  min-width: 0;
+  margin-top: 0.6rem;
+}
+.section-body h3 {
+  margin-bottom: 0.35rem;
+}

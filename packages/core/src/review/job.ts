@@ -1,0 +1,45 @@
+import type { ReviewCache } from "../cache/review-cache";
+import type { ReviewChats } from "../chat/review-chats";
+import type { Credentials } from "../contracts/account";
+import type { PullAssessments } from "../contracts/analysis-engine";
+import type {
+  ReviewLength,
+  ReviewOptions,
+  ReviewProgress,
+} from "../contracts/review-options";
+import type { activityLog } from "../observability/activity-log";
+import type { PreparedPulls } from "../pulls/snapshots/prepared-pulls";
+import type { RepositoryGrant } from "../repository/address";
+import type { SessionReviewSlots } from "./scheduler";
+
+interface ReviewExecution extends ReviewOptions {
+  slots?: SessionReviewSlots;
+  prepared?: PreparedPulls;
+  progress?: (event: ReviewProgress) => void | Promise<void>;
+  metrics?: (counts: Readonly<Record<string, number>>) => void;
+  activity?: ReturnType<typeof activityLog>;
+}
+
+export interface ReviewRequest {
+  grant: RepositoryGrant;
+  credentials: Credentials;
+  number: number;
+  signal: AbortSignal;
+  selection?: unknown;
+  commit?: unknown;
+  cache?: ReviewCache;
+  chats?: ReviewChats;
+  model?: string;
+  length?: ReviewLength;
+  guidance?: string;
+  execution?: ReviewExecution;
+}
+
+export interface ReviewJob extends Omit<ReviewRequest, "commit" | "selection"> {
+  engine: PullAssessments;
+  sha?: string;
+  resume?: string;
+  models: string[];
+  execution: ReviewExecution;
+  slots: SessionReviewSlots;
+}

@@ -31,6 +31,7 @@ import {
   checkPullFeedback,
   checkPullPage,
   isReviewResult,
+  reviewScope,
 } from "./review-payload";
 import {
   readChatStream,
@@ -63,7 +64,7 @@ export class HttpApiClient implements ApiClient {
           if (response.status === 412)
             throw new StaleFileDiffError(detail.error);
           if (detail.reconnect === true)
-            throw new RepositoryAccessError(detail.error);
+            throw new RepositoryAccessError(detail.error, response.status);
           throw new HttpError(response.status, detail.error);
         }
       }
@@ -218,7 +219,7 @@ export class HttpApiClient implements ApiClient {
     onProgress?: (event: ReviewProgress) => void,
   ): Promise<ReviewResult> {
     const file = selection && !("commit" in selection) ? selection : undefined;
-    const scope = file ? "file" : "pull";
+    const scope = reviewScope(selection);
     const path = `repositories/summary?${new URLSearchParams({ url, pull: String(number), ...(model && { model }), ...(length && { length }), ...(options?.concurrency !== undefined && { concurrency: String(options.concurrency) }), ...(options?.snapshot && { snapshot: options.snapshot }), ...(options?.fresh && { fresh: "true" }), ...(options?.resumeDescription !== undefined && { resumeDescription: options.resumeDescription }), ...(file && { file: file.path, fingerprint: file.fingerprint }), ...(selection && "commit" in selection && { commit: selection.commit }) })}`;
     // Fetch can abort before the host finishes releasing the previous model.
     // Only retry 409: the host declined the request before starting a model call.

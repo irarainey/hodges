@@ -1,0 +1,347 @@
+import type { AnalysisEngine } from "../../contracts/analysis-engine";
+import type {
+  CachedFileReport,
+  DescriptionVerdict,
+  PullReport,
+} from "../../contracts/reports";
+import type { ReviewProgress } from "../../contracts/review-options";
+import { reviewPatchChars } from "../../diff/preview";
+import { trackWork } from "../../observability/activity-log";
+import {
+  recordReviewFileList,
+  recordReviewMetric,
+} from "../../observability/review-metrics";
+import { queueStamp } from "../../pulls/list/item";
+import { descriptionKey, verifyDescriptionSource } from "../../pulls/revision";
+import { readCommitSnapshot } from "../../pulls/snapshots/commit";
+import { readPullSnapshot } from "../../pulls/snapshots/pull";
+import { parseRepository } from "../../repository/address";
+import { RepositoryError } from "../../repository/errors";
+import { chatMetadata, type createFileAssessment } from "../files/assessment";
+import { assessListedFiles } from "../files/workers";
+import type { ReviewJob } from "../job";
+import { isReviewInterruption, reviewFailureKind } from "../models/retries";
+import { reviewWithModels } from "../models/rubberduck";
+import { canReadReviewedCommit } from "../open-pull";
+import { ReviewError } from "../reports/parse";
+import { excludedFileCategory, overallRisk } from "../reports/risk";
+import {
+  maxPullEvidenceBytes,
+  type PullEvidence,
+  pullEvidence,
+} from "./evidence";
+import { overviewContext } from "./source-context";
+import { synthesisePull } from "./synthesis";
+
+export async function assessPull(
+  job: ReviewJob,
+  files: ReturnType<typeof createFileAssessment>,
+  fresh: boolean,
+) {
+  const {
+    engine,
+    sha,
+    resume,
+    models,
+    slots,
+    signal,
+    grant,
+    credentials,
+    number,
+    cache,
+    chats,
+    model,
+    length,
+    guidance,
+    execution,
+  } = job;
+  const { checkedCommitSources } = files;
+  const prepared = !sha
+    ? execution.prepared?.take(grant.url, number, execution.snapshot)
+    : undefined;
+  // An explicit review can start its private CLI while the host rechecks a
+  // recent ticket. Never queue a warmup or open a model session for it.
+  const [read] = await Promise.all([
+    trackWork(execution.activity, "readReviewSnapshot", signal, async () =>
+      sha
+        ? readCommitSnapshot(grant, credentials, number, sha, signal)
+        : readPullSnapshot(
+            grant,
+            credentials,
+            number,
+            signal,
+            reviewPatchChars,
+            prepared,
+          ),
+    ),
+    models.length <= 1 &&
+    !resume &&
+    engine.prepareRuntime &&
+    prepared?.entries.some(({ file }) => !excludedFileCategory(file.path))
+      ? slots
+          .runIfAvailable(signal, engine.prepareRuntime)
+          ?.catch((error: unknown) => {
+            // Warmup is optional. A real assessment can start a fresh runtime.
+            signal.throwIfAborted();
+            if (
+              isReviewInterruption(error) ||
+              reviewFailureKind(error) === "permanent"
+            )
+              throw error;
+          })
+      : undefined,
+  ]);
+  signal.throwIfAborted();
+  const { details, ctx, entries: listed } = read;
+  const entries = listed.filter(({ file }) => !excludedFileCategory(file.path));
+  recordReviewFileList(
+    listed.length,
+    listed.length - entries.length,
+    details.files.truncated,
+  );
+  // Commit patches are parent-relative and must never seed PR or file ratings.
+  const snapshot = sha
+    ? undefined
+    : cache?.beginPull(
+        grant.url,
+        number,
+        details,
+        model,
+        length,
+        fresh,
+        guidance,
+      );
+  const saved = resume ? snapshot?.currentPull : undefined;
+  if (resume) {
+    if (
+      !saved?.coverage?.reviewed ||
+      saved.previous ||
+      descriptionKey(details) !== resume
+    )
+      throw new RepositoryError(
+        "The saved overview no longer matches this PR or the review settings. Refresh and review the PR again.",
+      );
+    if (
+      ctx.github &&
+      saved.coverage.contextualFiles &&
+      !(await canReadReviewedCommit(
+        ctx.get,
+        parseRepository(grant.url).endpoint,
+        details.headCommit,
+      ))
+    )
+      throw new RepositoryError(
+        "Cannot resume the description check. Check Contents: Read-only access on GitHub.",
+      );
+    if (!engine.checkDescription)
+      throw new ReviewError("The title and description check is unavailable.");
+  }
+  const reviewed =
+    sha &&
+    cache?.reviewedTip(
+      grant.url,
+      number,
+      queueStamp(ctx.pr, ctx.github),
+      model,
+      length,
+      guidance,
+    );
+  const tip =
+    reviewed && "prRevision" in read && read.prRevision === reviewed.revision
+      ? reviewed
+      : undefined;
+  const progress = async (event: ReviewProgress) => {
+    signal.throwIfAborted();
+    if (resume && event.kind !== "checking-description") return;
+    await execution.progress?.({ ...event, revision: details.revision });
+  };
+  const { changes, postChangeFiles, fileResults, reusedFiles, reviewFailure } =
+    await assessListedFiles(job, read, entries, snapshot, tip, files, progress);
+  async function finishDescription(
+    report: PullReport,
+    evidence: PullEvidence,
+    key: string,
+    check: NonNullable<AnalysisEngine["checkDescription"]>,
+  ) {
+    await progress({
+      kind: "checking-description",
+      key,
+      report,
+      headCommit: details.headCommit,
+    });
+    const { value: verdict, ...checkStatus } =
+      await reviewWithModels<DescriptionVerdict>(
+        models,
+        slots,
+        signal,
+        (id, ...drafts) =>
+          check(
+            credentials,
+            evidence,
+            report.summary,
+            signal,
+            id,
+            guidance,
+            ...drafts,
+          ),
+      ).catch((error: unknown) => {
+        signal.throwIfAborted();
+        if (isReviewInterruption(error)) throw error;
+        return {
+          value: null,
+          ...(reviewFailureKind(error) === "timeout" && {
+            timedOut: true as const,
+          }),
+        };
+      });
+    signal.throwIfAborted();
+    await verifyDescriptionSource(ctx, details, signal);
+    const checked = {
+      ...report,
+      descriptionCheck: { key, verdict, ...checkStatus },
+    };
+    snapshot?.savePull(checked);
+    return checked;
+  }
+  if (resume && saved && engine.checkDescription) {
+    const evidence = pullEvidence(
+      details,
+      changes,
+      "whole PR",
+      listed.length - entries.length,
+      null,
+      0,
+    );
+    if (evidence.coverage.reviewed !== saved.coverage?.reviewed)
+      throw new RepositoryError(
+        "The saved file reviews no longer match the available changes. Review the PR again to check its description.",
+      );
+    await verifyDescriptionSource(ctx, details, signal);
+    const checked =
+      saved.descriptionCheck?.key === resume
+        ? saved
+        : await finishDescription(
+            saved,
+            evidence,
+            resume,
+            engine.checkDescription.bind(engine),
+          );
+    return {
+      ...checked,
+      revision: details.revision,
+      headCommit: details.headCommit,
+    };
+  }
+  if (
+    reviewFailure &&
+    !changes.some(
+      (change) =>
+        "review" in change && overallRisk(change.review.scores) !== "unrated",
+    )
+  )
+    throw reviewFailure;
+  if (entries.length || !listed.length) await progress({ kind: "synthesis" });
+  let chatEvidence: PullEvidence | undefined;
+  let descriptionEvidence: PullEvidence | undefined;
+  const assessment = await synthesisePull(
+    details,
+    changes,
+    async (evidence) => {
+      recordReviewMetric("finalAssessments");
+      if (!sha && engine.checkDescription && evidence.coverage.reviewed)
+        descriptionEvidence = evidence;
+      if (chats) {
+        chatEvidence = {
+          ...evidence,
+          coverage: { ...evidence.coverage },
+        };
+        if (sha && !evidence.postChangeFiles)
+          overviewContext(changes, postChangeFiles)?.attach(
+            chatEvidence,
+            maxPullEvidenceBytes + 6000,
+          );
+      }
+      const { value: report, ...panel } = await reviewWithModels<PullReport>(
+        models,
+        slots,
+        signal,
+        (id, ...drafts) =>
+          engine.summarisePull(
+            credentials,
+            evidence,
+            signal,
+            id,
+            length,
+            guidance,
+            ...drafts,
+          ),
+        undefined,
+        (draft) => draft.model,
+      );
+      return { ...report, ...panel };
+    },
+    signal,
+    sha ? "commit" : "whole PR",
+    listed.length - entries.length,
+    tip?.report,
+    postChangeFiles,
+    checkedCommitSources,
+  );
+  signal.throwIfAborted();
+  if (assessment.coverage && reusedFiles)
+    assessment.coverage = { ...assessment.coverage, reusedFiles };
+  if (details.queueStamp || (descriptionEvidence && details.revision))
+    await verifyDescriptionSource(ctx, details, signal);
+  signal.throwIfAborted();
+  if ("verifyHead" in read) await read.verifyHead();
+  signal.throwIfAborted();
+  assessment.reviewedAt = Date.now();
+  let report = chats
+    ? chats.capture(grant.url, number, assessment, {
+        label: sha ? `Commit ${sha.slice(0, 8)}` : "PR review",
+        head: sha ?? details.headCommit,
+        needsContents: !!sha || !!assessment.coverage?.contextualFiles,
+        evidence: {
+          pr: chatMetadata(ctx),
+          reviewedChange: chatEvidence ?? {
+            scope: sha ? "commit" : "whole PR",
+            coverage: assessment.coverage,
+          },
+        },
+      })
+    : assessment;
+  if (sha && "prRevision" in read)
+    cache?.saveCommit(
+      grant.url,
+      number,
+      sha,
+      report,
+      read.prRevision,
+      queueStamp(ctx.pr, ctx.github),
+      model,
+      length,
+      guidance,
+    );
+  snapshot?.savePull(report);
+  const key = descriptionEvidence && descriptionKey(details);
+  if (engine.checkDescription && descriptionEvidence && key) {
+    report = await finishDescription(
+      report,
+      descriptionEvidence,
+      key,
+      engine.checkDescription.bind(engine),
+    );
+  }
+  // Streaming callers already received every file report.
+  return {
+    ...report,
+    revision: details.revision,
+    ...(!sha && details.headCommit && { headCommit: details.headCommit }),
+    ...(!sha &&
+      !execution.progress && {
+        fileReviews: fileResults.filter(
+          (file): file is CachedFileReport => !!file,
+        ),
+      }),
+  };
+}

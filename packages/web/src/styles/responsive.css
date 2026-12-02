@@ -1,0 +1,28 @@
+@container app (max-width: 760px) {
+  .workspace[data-queue="open"] .queue-panel {
+    /* A queue collapsed on desktop still occupies the mobile queue screen. */
+    min-width: 100%;
+  }
+  .workspace[data-queue="open"] .detail-panel,
+  .workspace[data-queue="closed"] .queue-panel {
+    display: none;
+  }
+  .app-bar {
+    padding-inline: 0.75rem;
+    gap: 0.5rem;
+  }
+  .shell-context {
+    display: none;
+  }
+  .detail-pane > [data-slot="button"] {
+    margin: 0 0 0.6rem -0.45rem;
+  }
+  .pr-heading {
+    margin-bottom: 0.8rem;
+  }
+}
+@container app (max-width: 420px) {
+  .review-tabs [role="tab"] > svg {
+    display: none;
+  }
+}

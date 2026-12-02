@@ -1,0 +1,198 @@
+import type { ReviewCache } from "../../cache/review-cache";
+import type { CachedFileReport } from "../../contracts/reports";
+import type { ReviewProgress } from "../../contracts/review-options";
+import { changedDiffLines, findingLines } from "../../diff/lines";
+import { reviewContext } from "../../diff/patch";
+import { snapshotChange } from "../../diff/snapshot-change";
+import {
+  firstFileReady,
+  recordReviewMetric,
+} from "../../observability/review-metrics";
+import type { readCommitSnapshot } from "../../pulls/snapshots/commit";
+import { fullPatchReader } from "../../pulls/snapshots/full-patches";
+import type { ProviderFile } from "../../pulls/snapshots/patches";
+import type { readPullSnapshot } from "../../pulls/snapshots/pull";
+import { RepositoryError } from "../../repository/errors";
+import type { ReviewJob } from "../job";
+import type { ChangeEvidence } from "../overview/evidence";
+import { ReviewError } from "../reports/parse";
+import type { createFileAssessment } from "./assessment";
+import { fileChunks } from "./chunks";
+
+export async function assessListedFiles(
+  { signal, execution, slots, sha, resume, chats, grant, number }: ReviewJob,
+  read: Awaited<
+    ReturnType<typeof readPullSnapshot | typeof readCommitSnapshot>
+  >,
+  entries: ProviderFile[],
+  snapshot: ReturnType<ReviewCache["beginPull"]> | undefined,
+  tip: ReturnType<ReviewCache["reviewedTip"]>,
+  { assessFile, fileConversation }: ReturnType<typeof createFileAssessment>,
+  progress: (event: ReviewProgress) => Promise<void>,
+) {
+  const { details, ctx, resolveEntry } = read;
+  const fullPatch = ctx.github ? fullPatchReader(ctx, entries) : undefined;
+  const relatedFiles =
+    chats && !sha
+      ? entries.slice(0, 20).map(({ file }) => ({
+          path: file.path.slice(0, 256),
+          status: file.status.slice(0, 32),
+        }))
+      : undefined;
+  const changes: ChangeEvidence[] = [];
+  const postChangeFiles = new Map<string, string>();
+  const fileResults: (CachedFileReport | undefined)[] = [];
+  let reusedFiles = 0;
+  let next = 0;
+  let stopped = false;
+  let reviewFailure: ReviewError | undefined;
+  async function processEntry(index: number) {
+    const entry = resolveEntry
+      ? await resolveEntry(entries[index])
+      : entries[index];
+    const { completePatch, ...change } = await snapshotChange(
+      { ctx, entry, revision: details.revision },
+      signal,
+      true,
+      fullPatch,
+    );
+    if (change.kind === "unavailable") {
+      recordReviewMetric("filesUnavailable");
+      changes[index] = { ...entry.file, unavailable: change.reason };
+      await progress({
+        kind: "file-unavailable",
+        path: change.path,
+        reason: change.reason,
+      });
+      return;
+    }
+    let file = resume
+      ? snapshot?.currentFile(change.path)
+      : (snapshot?.reuseFile(
+          change.path,
+          change.fingerprint,
+          reviewContext(change),
+        ) ??
+        tip?.matchingFile(
+          change.path,
+          change.fingerprint,
+          reviewContext(change),
+        ));
+    if (
+      resume &&
+      (!file ||
+        file.fingerprint !== change.fingerprint ||
+        file.report.context !== reviewContext(change))
+    ) {
+      changes[index] = {
+        ...entry.file,
+        unavailable: "No matching saved file review.",
+      };
+      recordReviewMetric("filesUnavailable");
+      return;
+    }
+    const reused = !!file;
+    if (reused) recordReviewMetric("fileCacheHits");
+    if (!file) {
+      const report = await assessFile(
+        change,
+        completePatch,
+        details.revision,
+        ctx,
+        sha ?? details.headCommit,
+        () => entries,
+        relatedFiles,
+        () => progress({ kind: "file-start", path: change.path }),
+      ).catch((error: unknown) => {
+        if (!(error instanceof ReviewError)) throw error;
+        return error;
+      });
+      signal.throwIfAborted();
+      if (report instanceof ReviewError) {
+        recordReviewMetric("filesFailed");
+        reviewFailure ??= report;
+        changes[index] = {
+          ...entry.file,
+          reviewFailed: true,
+          partial: change.partial,
+        };
+        await progress({
+          kind: "file-error",
+          path: change.path,
+          message: report.message,
+        });
+        return;
+      }
+      file = { path: change.path, fingerprint: change.fingerprint, report };
+      snapshot?.saveFile(file);
+    } else if (!resume) {
+      reusedFiles++;
+      if (!sha && chats && !file.report.chatId) {
+        file = {
+          ...file,
+          report: fileConversation(
+            file.report,
+            change,
+            ctx,
+            details.headCommit,
+            relatedFiles,
+            { identity: file.fingerprint },
+          ),
+        };
+        snapshot?.saveFile(file);
+      }
+      if (!sha && chats) file = chats.withDiscussion(grant.url, number, file);
+    }
+    if (!sha && !execution.progress) fileResults[index] = file;
+    firstFileReady();
+    await progress({
+      kind: "file-done",
+      file,
+      ...(reused && { reused: true }),
+    });
+    changes[index] = {
+      ...entry.file,
+      patch:
+        completePatch && file.report.findings.length
+          ? (fileChunks(completePatch).find(
+              (part) =>
+                findingLines(
+                  changedDiffLines(part.patch),
+                  file.report.findings[0],
+                ).length,
+            )?.patch ?? change.patch)
+          : change.patch,
+      partial: change.partial,
+      review: file.report,
+    };
+    recordReviewMetric("filesReviewed");
+    if (change.fileContext !== undefined)
+      postChangeFiles.set(change.path, change.fileContext);
+  }
+  async function worker() {
+    while (!stopped && next < entries.length) {
+      signal.throwIfAborted();
+      const index = next++;
+      try {
+        await processEntry(index);
+      } catch (error) {
+        stopped = true;
+        if (!signal.aborted) {
+          if (!changes[index]) recordReviewMetric("filesFailed");
+          await progress({
+            kind: "file-error",
+            path: entries[index].file.path,
+            message:
+              error instanceof RepositoryError || error instanceof ReviewError
+                ? error.message
+                : "Could not review this file.",
+          });
+        }
+        throw error;
+      }
+    }
+  }
+  await progress({ kind: "files-listed", total: entries.length });
+  await slots.runFileWorkers(entries.length, signal, worker);
+  return { changes, postChangeFiles, fileResults, reusedFiles, reviewFailure };
+}

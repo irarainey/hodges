@@ -1,6 +1,6 @@
 # Make reviews work for you
 
-A quick check on familiar code calls for a different explanation from a first visit to an unfamiliar service. Press `Ctrl` + `P` to open **Preferences**. **General** controls how you read and when reviews run. **Models** chooses who explains the change; **Account** manages the connection that pays for those requests. Use **Save** for changes to General or Models, or **Cancel** to leave them as they were.
+A quick check on familiar code calls for a different explanation from a first visit to an unfamiliar service. Press `Ctrl` + `P` to open **Preferences**. **General** controls how you read and when reviews run. **Models** chooses who explains the change; **Account** manages the connection that pays for those requests. **Developer** controls diagnostic logging. Use **Save** to apply changes or **Cancel** to discard them.
 
 ## Refresh the list of open PRs
 
@@ -12,11 +12,11 @@ Under **General → Review length**, choose how much room the explanation gets. 
 
 | Length           | When to use it                                                             |      File | Small commit |  Small PR |
 | ---------------- | -------------------------------------------------------------------------- | --------: | -----------: | --------: |
-| Short            | You know the code and want the main effect.                                | 175 words |    250 words | 300 words |
-| Medium (default) | You want the main effect and enough context to follow it.                  | 275 words |    350 words | 450 words |
-| Long             | You're learning an unfamiliar path and want more room for the explanation. | 475 words |    550 words | 750 words |
+| Short            | You know the code and want the main effect.                                | 175 words |    250 words | 390 words |
+| Medium (default) | You want the main effect and enough context to follow it.                  | 275 words |    350 words | 585 words |
+| Long             | You're learning an unfamiliar path and want more room for the explanation. | 475 words |    550 words | 975 words |
 
-Larger PRs and commits get more room at any length: 50% more at 8 reviewed files or 150 reviewed changed lines, and double at 25 files or 600 lines. The file limit stays the same. Length applies to summaries, not the scorecard or line notes; choosing Long doesn't make a change riskier.
+Larger PRs and commits get more room at any length: 50% more at 8 reviewed files or 150 reviewed changed lines, and double at 25 files or 600 lines. For a large PR that means up to 780, 1,170 or 1,950 words. A PR overview can use a paragraph for a narrow change, or several paragraphs and bullets to explain distinct changes across a branch. The file limit stays the same. Length applies to summaries, not the scorecard or line notes; choosing Long doesn't make a change riskier.
 
 Use **General → Review guidance** to say who the explanation is for or what to follow: “Explain what changes for callers of the old API” or “Answer in French.” Leave it blank for the usual explanation. Guidance goes with new reviews and chat requests. It doesn't rewrite saved reviews, change the scoring rules or grant new permissions. You have up to 2,000 characters; don't include secrets.
 
@@ -35,7 +35,7 @@ Opening another PR doesn't move an ongoing PR review to it. A saved PR review st
 
 ### How many calls run at once
 
-**Concurrent reviews** sets how many model assessments can run at the same time (1–12, default 8). Files, PR and commit overviews, description checks and Rubberduck reviewers share the limit. It isn't a separate allowance per file or per model.
+**Concurrent reviews** sets how many model assessments can run at the same time (1–12, default 8). File reviews, including their change blocks, share those slots with PR and commit overviews, description checks and Rubberduck reviewers. At **1**, a large file's blocks run one at a time. At **8**, up to two blocks of that file can run together, not eight. The same applies when combining independent groups of block summaries.
 
 For example, with **three Rubberduck models** and a limit of **two**, at most two drafts can run at once. The third waits for a slot; the combining pass waits for the drafts. Lowering the limit spreads the calls out rather than reducing how many you request.
 
@@ -56,5 +56,19 @@ The **Models** tab has the same [primary model and Rubberduck choices](models.md
 Open **Account** to see which connection is in use. **Test connection** asks the default model to explain a sample diff: useful if you aren't sure the provider can reply. It doesn't send your PR or test access to the repository. It may incur a charge; **Cancel test** stops waiting for the result.
 
 Use **Reconnect GitHub** to renew an existing GitHub connection. Use **Sign out** to end the session or switch providers. Both clear saved reviews and chats; [manage your saved work](saved-work.md#reconnect-remove-a-repository-or-sign-out) explains what happens to repository access in each case.
+
+## Record diagnostics
+
+Logging is off by default. To troubleshoot, open **Preferences → Developer**, check **Write diagnostic logs**, choose **Save**, then reproduce the problem. Uncheck it and save to stop immediately.
+
+On desktop, **Browse…** lets you choose the parent folder. The Windows default is `%USERPROFILE%\Hodges\log`. Each launch with logging enabled, or change of destination, creates a timestamped subfolder containing `main.log` and `renderer.log`. Turning logging off doesn't delete existing files.
+
+Each destination holds up to 32 MiB of diagnostic output and up to 128 sessions. At the limit, Hodges stops writing rather than deleting anything from your folder. Choose a new destination, or move old sessions out, select the same folder again with **Browse…**, and save.
+
+If a review fails on desktop, compare the two files: `main.log` records what the host finished; `renderer.log` records whether the UI accepted the result. A renderer process exit is recorded by the host even when the renderer can no longer write.
+
+The `main.log` header identifies the Hodges build, platform, CPU architecture and runtime versions, not the user or computer. To follow a slow review, start with `queue manual PR review` or `queue automatic PR review` in `renderer.log`: its duration is the wait for a review slot, not the model time. In `main.log`, `read review snapshot` times the host's read of the PR or commit. The final `review execution` line counts listed, excluded, reviewed, unavailable and failed files; cache hits are included in reviewed files. A cancelled review may stop before every listed file has an outcome.
+
+In the web app, diagnostics for your browser workspace go to the server console, not to files on your device. The host operator can [stream them with Docker](../local-data.md#diagnostic-logging). Both versions omit credentials, paths, prompts, diffs, answers and raw error messages.
 
 [Ask about specific lines](questions.md) · [Guide contents](../../USERGUIDE.md)

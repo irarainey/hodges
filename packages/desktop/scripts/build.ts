@@ -13,12 +13,16 @@ await readFile(resolve(web, "index.html")).catch(() => {
   throw new Error("Build @workspace/web first; its dist is the desktop UI");
 });
 await rm("dist/app", { recursive: true, force: true });
+// Do not carry old SDKs, prompts or debug artifacts into a new build.
+await rm("dist/runtime", { recursive: true, force: true });
 await mkdir("dist/app", { recursive: true });
 await mkdir("dist/runtime", { recursive: true });
-await cp("../core/src/prompts", "dist/runtime/prompts", { recursive: true });
+await cp("../core/src/copilot/prompts", "dist/runtime/prompts", {
+  recursive: true,
+});
 for (const [entry, format, out] of [
-  ["src/main.ts", "esm", "dist/runtime/main.mjs"],
-  ["src/preload.ts", "cjs", "dist/app/preload.cjs"],
+  ["src/app/main.ts", "esm", "dist/runtime/main.mjs"],
+  ["src/ipc/preload.ts", "cjs", "dist/app/preload.cjs"],
 ]) {
   execFileSync(
     process.execPath,
@@ -28,7 +32,8 @@ for (const [entry, format, out] of [
       "--target=node",
       `--format=${format}`,
       `--outfile=${resolve(out)}`,
-      ...(process.env.HODGES_DEBUG_SOURCEMAPS === "1"
+      ...(!process.argv.includes("--release") &&
+      process.env.HODGES_DEBUG_SOURCEMAPS === "1"
         ? ["--sourcemap=inline"]
         : []),
       "--external=electron",
@@ -39,7 +44,7 @@ for (const [entry, format, out] of [
 }
 await cp(web, "dist/app/web", { recursive: true });
 await cp("resources/icon.ico", "dist/app/icon.ico");
-await cp("src/launcher.mjs", "dist/app/launcher.mjs");
+await cp("src/app/launcher.mjs", "dist/app/launcher.mjs");
 await writeFile(
   "dist/app/package.json",
   JSON.stringify({

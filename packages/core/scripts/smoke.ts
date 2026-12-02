@@ -4,9 +4,9 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { createServer, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { appName, reviewBudget } from "../src/contracts";
-import { CopilotService } from "../src/copilot";
-import { measureReview } from "../src/review-metrics";
+import { appName, reviewBudget } from "../src/contracts/api";
+import { CopilotService } from "../src/copilot/service";
+import { measureReview } from "../src/observability/review-metrics";
 
 assert(process.versions.bun, "Run this runtime compatibility probe with Bun.");
 const model = "smoke-model";
@@ -31,7 +31,7 @@ const scores = {
 } as const;
 const report = {
   summary:
-    "The README points to the renamed guide.\n\nReaders who follow the updated link see the revised example greeting in that guide.",
+    "The review guide has a new name.\n\n- The README and chapter links point to the renamed guide.\n- The example greeting now welcomes readers.",
   scores,
 };
 const fileReport = {
@@ -172,9 +172,11 @@ const provider = createServer(async (request, response) => {
       });
       frame(response, {}, "stop");
     } else if (calls === 5) {
+      const correction = JSON.stringify(body.messages.at(-1)?.content);
+      assert.match(correction, /\bparagraphs\b/i);
       assert.match(
-        JSON.stringify(body.messages.at(-1)?.content),
-        new RegExp(`at most ${fileBudget.summary.max} words`),
+        correction,
+        new RegExp(`\\b${fileBudget.summary.max} words\\b`),
       );
       frame(response, {
         role: "assistant",

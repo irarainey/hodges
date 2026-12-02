@@ -1,0 +1,196 @@
+diff --git a/dist/cjs/client.js b/dist/cjs/client.js
+index 52027ec4156332a24330a6a7e5d3638bd9839cf7..a6d5c27f9f6312844c5bad36efc784d4d5317491 100644
+--- a/dist/cjs/client.js
++++ b/dist/cjs/client.js
+@@ -1,4 +1,6 @@
+ "use strict";
++// Hodges reports failures at the operation boundary, never to the process console.
++const console = { error() {} };
+ var __create = Object.create;
+ var __defProp = Object.defineProperty;
+ var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+@@ -3185,6 +3187,7 @@ class CopilotClient {
+         );
+       }
+       const stdioConfig = this.connectionConfig.kind === "stdio" ? ["pipe", "pipe", "pipe"] : ["ignore", "pipe", "pipe"];
++      if (this.options.logLevel === "none") stdioConfig[2] = "ignore";
+       const isJsFile = this.resolvedCliPath.endsWith(".js");
+       if (isJsFile) {
+         this.cliProcess = (0, import_node_child_process.spawn)(getNodeExecPath(), [this.resolvedCliPath, ...args], {
+diff --git a/dist/cjs/session.js b/dist/cjs/session.js
+index 6b4c7e101a85db6484b46afd213e4806fee15e85..d4657a44ebc273a2bd4038ea9b60e96e386443ef 100644
+--- a/dist/cjs/session.js
++++ b/dist/cjs/session.js
+@@ -1,4 +1,6 @@
+ "use strict";
++// Session callbacks can include prompts, request identifiers and upstream errors.
++const console = { error() {}, warn() {} };
+ var __defProp = Object.defineProperty;
+ var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+ var __getOwnPropNames = Object.getOwnPropertyNames;
+@@ -1094,7 +1096,7 @@ class CopilotSession {
+           traceparent,
+           tracestate,
+           event.agentId || void 0
+-        );
++        ).catch(() => this._failPendingCallback());
+       }
+     } else if (event.type === "external_tool.completed") {
+       const { requestId } = event.data;
+@@ -1124,7 +1126,7 @@ class CopilotSession {
+           promptRequest,
+           assistedApprovalAssessment,
+           programToolCallId
+-        );
++        ).catch(() => this._failPendingCallback());
+       }
+     } else if (event.type === "mcp.oauth_required") {
+       const data = event.data;
+@@ -1175,6 +1177,11 @@ class CopilotSession {
+     }
+     this.upsertOpenCanvas(data);
+   }
++  _failPendingCallback() {
++    const error = new Error("SDK callback delivery failed");
++    for (const fail of this.pendingResponseWaits) fail(error);
++    for (const fail of this.pendingStructuredWaits) fail(error);
++  }
+   removeOpenCanvasFromEvent(data) {
+     if (!data || typeof data !== "object" || typeof data.instanceId !== "string" || data.instanceId.length === 0) {
+       console.warn("failed to deserialize session.canvas.closed payload");
+@@ -1290,12 +1297,7 @@ class CopilotSession {
+           return;
+         } catch (rpcError) {
+           const retryable = !claimed && attempt === 0 && !this.disconnected;
+-          if (!retryable) {
+-            if (!(rpcError instanceof import_node.ConnectionError || rpcError instanceof import_node.ResponseError)) {
+-              throw rpcError;
+-            }
+-            return;
+-          }
++          if (!retryable) throw rpcError;
+           console.error("External tool error delivery failed", {
+             sessionId: this.sessionId,
+             requestId,
+@@ -1354,18 +1356,12 @@ class CopilotSession {
+         requestId,
+         error
+       });
+-      try {
+-        await this.rpc.permissions.handlePendingPermissionRequest({
+-          requestId,
+-          result: {
+-            kind: "user-not-available"
+-          }
+-        });
+-      } catch (rpcError) {
+-        if (!(rpcError instanceof import_node.ConnectionError || rpcError instanceof import_node.ResponseError)) {
+-          throw rpcError;
++      await this.rpc.permissions.handlePendingPermissionRequest({
++        requestId,
++        result: {
++          kind: "user-not-available"
+         }
+-      }
++      });
+     }
+   }
+   /**
+diff --git a/dist/client.js b/dist/client.js
+index 5466f429867a61c5964d9f85f4e2d00e1a46e5ba..212d1f65c54fbfd9f461bc4d187a707c5132249b 100644
+--- a/dist/client.js
++++ b/dist/client.js
+@@ -1,4 +1,6 @@
+ import { AsyncLocalStorage } from "node:async_hooks";
++// Hodges reports failures at the operation boundary, never to the process console.
++const console = { error() {} };
+ import { spawn } from "node:child_process";
+ import { randomUUID } from "node:crypto";
+ import {
+@@ -3177,6 +3179,7 @@ class CopilotClient {
+         );
+       }
+       const stdioConfig = this.connectionConfig.kind === "stdio" ? ["pipe", "pipe", "pipe"] : ["ignore", "pipe", "pipe"];
++      if (this.options.logLevel === "none") stdioConfig[2] = "ignore";
+       const isJsFile = this.resolvedCliPath.endsWith(".js");
+       if (isJsFile) {
+         this.cliProcess = spawn(getNodeExecPath(), [this.resolvedCliPath, ...args], {
+diff --git a/dist/session.js b/dist/session.js
+index e9da648e34bf058560e28cf23cb7a3506acd0886..a03b704fe9644563a999e30f6da84ef7c6648ce2 100644
+--- a/dist/session.js
++++ b/dist/session.js
+@@ -1,4 +1,6 @@
+ import { AsyncLocalStorage } from "node:async_hooks";
++// Session callbacks can include prompts, request identifiers and upstream errors.
++const console = { error() {}, warn() {} };
+ import {
+   CancellationTokenSource,
+   ConnectionError,
+@@ -1082,7 +1084,7 @@ class CopilotSession {
+           traceparent,
+           tracestate,
+           event.agentId || void 0
+-        );
++        ).catch(() => this._failPendingCallback());
+       }
+     } else if (event.type === "external_tool.completed") {
+       const { requestId } = event.data;
+@@ -1112,7 +1114,7 @@ class CopilotSession {
+           promptRequest,
+           assistedApprovalAssessment,
+           programToolCallId
+-        );
++        ).catch(() => this._failPendingCallback());
+       }
+     } else if (event.type === "mcp.oauth_required") {
+       const data = event.data;
+@@ -1163,6 +1165,11 @@ class CopilotSession {
+     }
+     this.upsertOpenCanvas(data);
+   }
++  _failPendingCallback() {
++    const error = new Error("SDK callback delivery failed");
++    for (const fail of this.pendingResponseWaits) fail(error);
++    for (const fail of this.pendingStructuredWaits) fail(error);
++  }
+   removeOpenCanvasFromEvent(data) {
+     if (!data || typeof data !== "object" || typeof data.instanceId !== "string" || data.instanceId.length === 0) {
+       console.warn("failed to deserialize session.canvas.closed payload");
+@@ -1278,12 +1285,7 @@ class CopilotSession {
+           return;
+         } catch (rpcError) {
+           const retryable = !claimed && attempt === 0 && !this.disconnected;
+-          if (!retryable) {
+-            if (!(rpcError instanceof ConnectionError || rpcError instanceof ResponseError)) {
+-              throw rpcError;
+-            }
+-            return;
+-          }
++          if (!retryable) throw rpcError;
+           console.error("External tool error delivery failed", {
+             sessionId: this.sessionId,
+             requestId,
+@@ -1342,18 +1344,12 @@ class CopilotSession {
+         requestId,
+         error
+       });
+-      try {
+-        await this.rpc.permissions.handlePendingPermissionRequest({
+-          requestId,
+-          result: {
+-            kind: "user-not-available"
+-          }
+-        });
+-      } catch (rpcError) {
+-        if (!(rpcError instanceof ConnectionError || rpcError instanceof ResponseError)) {
+-          throw rpcError;
++      await this.rpc.permissions.handlePendingPermissionRequest({
++        requestId,
++        result: {
++          kind: "user-not-available"
+         }
+-      }
++      });
+     }
+   }
+   /**

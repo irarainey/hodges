@@ -1,5 +1,5 @@
 {
-  "version": "1.2.1",
+  "version": "1.3.0",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -16,7 +16,7 @@
     "dist:zip": "bun run dist:win zip",
     "typecheck": "tsc --noEmit && bun run --cwd packages/web typecheck",
     "test": "vitest run",
-    "lint": "biome check .",
+    "lint": "biome check . && node packages/web/scripts/check-source-size.mjs",
     "format": "biome check --write .",
     "sdk:smoke": "bun run --cwd packages/core smoke",
     "bench:batch": "bun run --cwd packages/core bench:batch"
@@ -27,5 +27,9 @@
     "concurrently": "^9.2.1",
     "typescript": "~5.9.3",
     "vitest": "^4.0.0"
+  },
+  "patchedDependencies": {
+    "@github/copilot-sdk@1.0.34": "patches/@github%2Fcopilot-sdk@1.0.34.patch",
+    "@hono/node-server@2.1.11": "patches/@hono%2Fnode-server@2.1.11.patch"
   }
 }

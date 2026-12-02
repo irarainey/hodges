@@ -1,0 +1,204 @@
+.form-page h1,
+.pr-heading h2,
+.empty-pane h2 {
+  font-size: clamp(1.35rem, 2.4vw, 1.85rem);
+  font-weight: 650;
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.form-page > .eyebrow {
+  margin: 1.3rem 0 0.6rem;
+}
+.page-intro {
+  color: var(--muted-foreground);
+  margin: 0.55rem 0 1.4rem;
+}
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.75rem 0 1.75rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--border);
+}
+.steps li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--muted-foreground);
+  font-size: 0.8rem;
+}
+.steps li + li::before {
+  content: "";
+  width: 1.75rem;
+  height: 1px;
+  background: var(--border);
+}
+.steps button {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.steps button:where(:enabled) {
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.steps span {
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+}
+.steps svg {
+  width: 0.85rem;
+  color: var(--success);
+}
+.steps [aria-current="step"] {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.steps :where([aria-current="step"]) span {
+  background: var(--primary);
+  border-color: transparent;
+  color: var(--primary-foreground);
+}
+.form-card {
+  display: grid;
+  min-width: 0;
+  gap: 1.1rem;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--panel);
+}
+.form-card > [data-slot="button"] {
+  justify-self: start;
+}
+.form-card label:not(.choice) {
+  display: grid;
+  gap: 0.4rem;
+  font-size: 0.83rem;
+  font-weight: 550;
+}
+.form-card input:not([type="radio"], [type="checkbox"]),
+.form-card textarea {
+  background: var(--background);
+}
+.choice-group {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.choice {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  cursor: pointer;
+}
+.choice-panel {
+  flex: 1;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  background: var(--background);
+  border-radius: 0.4rem;
+}
+.choice-panel:has(:checked) {
+  border-color: var(--ring);
+  background: var(--selected);
+}
+.select-control {
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--input);
+  background: var(--background);
+  color: var(--foreground);
+  padding: 0.4rem 0.5rem;
+  border-radius: 0.4rem;
+  font: inherit;
+}
+.guide {
+  display: grid;
+  gap: 0.45rem;
+  border-left: 2px solid var(--ring);
+  padding-left: 0.85rem;
+  font-size: 0.82rem;
+}
+.guide p {
+  color: var(--muted-foreground);
+}
+.guide svg,
+.branches svg,
+.crumb svg,
+.saved-list svg {
+  display: inline-block;
+  width: 0.95rem;
+  height: 0.95rem;
+  vertical-align: text-bottom;
+  flex-shrink: 0;
+}
+.device-code {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--background);
+  border: 1px solid var(--border);
+  padding: 0.75rem;
+  border-radius: 0.4rem;
+}
+.device-code code {
+  font-size: 1.35rem;
+  letter-spacing: 0.14em;
+  user-select: all;
+}
+.subheading,
+.settings-heading h2,
+.section-body h3,
+.form-card h2 {
+  font-size: 1rem;
+  font-weight: 600;
+}
+.subheading {
+  margin-top: 1.5rem;
+}
+.saved-list {
+  margin: 0.5rem 0 1rem;
+}
+.saved-list li {
+  justify-content: space-between;
+  padding: 0.65rem 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+.saved-list svg {
+  align-self: center;
+  color: var(--muted-foreground);
+}
+.settings-heading > svg {
+  width: 1.1rem;
+}
+.settings-heading [data-slot="badge"] {
+  margin-left: auto;
+}
+.page-footer {
+  margin-top: 1rem;
+  font-size: 0.82rem;
+}
+.action-row {
+  flex-wrap: wrap;
+}
+.probe-output {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--background);
+  border: 1px solid var(--border);
+  padding: 0.75rem;
+  border-radius: 0.45rem;
+}

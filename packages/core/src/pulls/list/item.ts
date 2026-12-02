@@ -1,0 +1,212 @@
+import {
+  type DescriptionVerdict,
+  isDescriptionVerdict,
+  type PullReport,
+} from "../../contracts/reports";
+import { RepositoryError } from "../../repository/errors";
+import { queueRiskQualifier } from "../../review/reports/risk";
+
+export interface PullFeedback {
+  approvedByMe?: boolean;
+  approvalCount?: number;
+  hasComments?: boolean | null;
+  commentCount?: number;
+}
+
+export type QueueDescriptionStatus =
+  | DescriptionVerdict
+  | "Out of date"
+  | "Timed out"
+  | "Unavailable"
+  | "Not checked";
+
+export function isQueueDescriptionStatus(
+  value: unknown,
+): value is QueueDescriptionStatus {
+  return (
+    isDescriptionVerdict(value) ||
+    value === "Out of date" ||
+    value === "Timed out" ||
+    value === "Unavailable" ||
+    value === "Not checked"
+  );
+}
+
+export interface PullVersions {
+  version?: string;
+  descriptionVersion?: string;
+}
+
+export interface PullSummary extends PullFeedback, PullVersions {
+  number: number;
+  title: string;
+  author: string;
+  source: string;
+  target: string;
+  draft?: true;
+  hasConflicts?: boolean;
+  comparison?:
+    | { ahead: number; behind: number; unavailable?: never }
+    | { ahead?: number; behind?: number; unavailable: string };
+  headCommit?: string;
+  reviewLevel?: PullReport["level"];
+  reviewQualifier?: string;
+  descriptionStatus?: QueueDescriptionStatus;
+  partiallyReviewed?: true;
+}
+
+export const pullPageSize = 30;
+
+export interface PullPage {
+  items: PullSummary[];
+  more: boolean;
+}
+
+export function validatePage(input: unknown) {
+  if (
+    typeof input !== "number" ||
+    !Number.isSafeInteger(input) ||
+    input < 1 ||
+    input > 10000
+  )
+    throw new RepositoryError("Invalid pull request page.");
+  return input;
+}
+
+function field(obj: unknown, key: string): unknown {
+  return obj && typeof obj === "object" ? Reflect.get(obj, key) : undefined;
+}
+
+const azureListDescriptionLimit = 400;
+
+// Use metadata available on both list and detail responses. Azure truncates
+// descriptions in the list; opening the PR still checks the full review evidence.
+export function queueStamp(row: unknown, github: boolean): string | undefined {
+  const commit = (key: string) =>
+    field(field(row, key), github ? "sha" : "commitId");
+  const head = commit(github ? "head" : "lastMergeSourceCommit");
+  if (typeof head !== "string" || !head) return;
+  const body = field(row, github ? "body" : "description");
+  return JSON.stringify([
+    head,
+    commit(github ? "base" : "lastMergeTargetCommit"),
+    github ? field(field(row, "base"), "ref") : field(row, "targetRefName"),
+    field(row, "title"),
+    typeof body === "string"
+      ? github
+        ? body
+        : body.slice(0, azureListDescriptionLimit)
+      : "",
+  ]);
+}
+
+// The stamp contains PR text. Only return an opaque comparison key to the queue.
+export async function queueVersion(stamp: string | undefined) {
+  if (stamp === undefined) return;
+  return btoa(
+    String.fromCharCode(
+      ...new Uint8Array(
+        await crypto.subtle.digest("SHA-256", new TextEncoder().encode(stamp)),
+      ),
+    ),
+  );
+}
+
+// Only a detail read can certify an Azure description at or beyond the list limit.
+export function azureDescriptionVersion(description: unknown) {
+  if (
+    typeof description === "string" &&
+    description.length >= azureListDescriptionLimit
+  )
+    return queueVersion(description);
+}
+
+export type QueueRating = (
+  number: number,
+  stamp?: string,
+) => PullReport | "partial" | undefined;
+
+export function queueReview(
+  report: ReturnType<QueueRating>,
+): Pick<
+  PullSummary,
+  "reviewLevel" | "reviewQualifier" | "descriptionStatus" | "partiallyReviewed"
+> {
+  if (report === "partial") return { partiallyReviewed: true as const };
+  if (!report) return {};
+  return {
+    reviewLevel: report.level,
+    descriptionStatus: report.previous
+      ? "Out of date"
+      : report.descriptionCheck
+        ? (report.descriptionCheck.verdict ??
+          (report.descriptionCheck.timedOut ? "Timed out" : "Unavailable"))
+        : "Not checked",
+    reviewQualifier: report.previous
+      ? "Previous review"
+      : queueRiskQualifier(report),
+  };
+}
+
+function mergeConflicts(row: unknown, github: boolean): boolean | undefined {
+  if (github) {
+    const mergeable = field(row, "mergeable");
+    if (typeof mergeable === "boolean") return !mergeable;
+    if (field(row, "mergeable_state") === "dirty") return true;
+  } else {
+    const status = field(row, "mergeStatus");
+    if (status === "conflicts") return true;
+    if (status === "succeeded") return false;
+  }
+}
+
+export async function queueItem(
+  row: unknown,
+  github: boolean,
+  rating?: QueueRating,
+): Promise<PullSummary> {
+  const malformed = () =>
+    new RepositoryError(
+      "The provider returned an unexpected pull request response.",
+    );
+  if (!row || typeof row !== "object") throw malformed();
+  const number = field(row, github ? "number" : "pullRequestId");
+  const title = field(row, "title");
+  const author = github
+    ? field(field(row, "user"), "login")
+    : field(field(row, "createdBy"), "displayName");
+  const source = github
+    ? field(field(row, "head"), "ref")
+    : field(row, "sourceRefName");
+  const target = github
+    ? field(field(row, "base"), "ref")
+    : field(row, "targetRefName");
+  if (
+    typeof number !== "number" ||
+    !Number.isSafeInteger(number) ||
+    number < 1 ||
+    typeof title !== "string" ||
+    typeof source !== "string" ||
+    typeof target !== "string"
+  )
+    throw malformed();
+  const head = field(
+    field(row, github ? "head" : "lastMergeSourceCommit"),
+    github ? "sha" : "commitId",
+  );
+  const stamp = queueStamp(row, github);
+  const report = rating?.(number, stamp);
+  const hasConflicts = mergeConflicts(row, github);
+  return {
+    number,
+    title,
+    author: typeof author === "string" ? author : "Unknown author",
+    source: source.replace(/^refs\/heads\//, ""),
+    target: target.replace(/^refs\/heads\//, ""),
+    ...(field(row, github ? "draft" : "isDraft") === true && { draft: true }),
+    ...(hasConflicts !== undefined && { hasConflicts }),
+    ...(typeof head === "string" && head && { headCommit: head }),
+    ...(stamp && { version: await queueVersion(stamp) }),
+    ...queueReview(report),
+  };
+}

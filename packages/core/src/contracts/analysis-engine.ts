@@ -1,0 +1,85 @@
+import type {
+  CommentDraft,
+  CommentTarget,
+  RiskAssessment,
+} from "../comment-prototype/pull-request";
+import type { ReviewPatch } from "../diff/patch";
+import type { PullEvidence } from "../review/overview/evidence";
+import type { Credentials } from "./account";
+import type { ReviewChatInput } from "./chat";
+import type { DescriptionVerdict, FileReport, PullReport } from "./reports";
+import type { ReviewLength, ReviewModel } from "./review-options";
+
+export type PullAssessments = Pick<
+  AnalysisEngine,
+  | "summariseFile"
+  | "summarisePull"
+  | "checkDescription"
+  | "combineFileSummaries"
+> & { prepareRuntime?(): Promise<void> };
+
+export interface AnalysisEngine {
+  combineFileSummaries?(
+    credentials: Credentials,
+    path: string,
+    summaries: string[],
+    signal: AbortSignal,
+    model?: string,
+    length?: ReviewLength,
+    guidance?: string,
+  ): Promise<{ summary: string; model?: string }>;
+  checkDescription?(
+    credentials: Credentials,
+    evidence: PullEvidence,
+    overview: string,
+    signal: AbortSignal,
+    model?: string,
+    guidance?: string,
+    drafts?: readonly DescriptionVerdict[],
+  ): Promise<DescriptionVerdict>;
+  answerReview(
+    credentials: Credentials,
+    input: ReviewChatInput,
+    signal: AbortSignal,
+    model?: string,
+    onText?: (delta: string) => void,
+    guidance?: string,
+  ): Promise<string>;
+  withPullReview?<T>(
+    credentials: Credentials,
+    signal: AbortSignal,
+    run: (assessments: PullAssessments) => Promise<T>,
+    isolateConcurrent?: boolean,
+  ): Promise<T>;
+  listReviewModels(
+    credentials: Credentials,
+    signal: AbortSignal,
+  ): Promise<ReviewModel[]>;
+  summariseFile(
+    credentials: Credentials,
+    change: ReviewPatch,
+    signal: AbortSignal,
+    model?: string,
+    length?: ReviewLength,
+    guidance?: string,
+    drafts?: readonly FileReport[],
+  ): Promise<FileReport>;
+  summarisePull(
+    credentials: Credentials,
+    evidence: PullEvidence,
+    signal: AbortSignal,
+    model?: string,
+    length?: ReviewLength,
+    guidance?: string,
+    drafts?: readonly PullReport[],
+  ): Promise<PullReport>;
+  draftComment(
+    target: CommentTarget,
+    assessment: RiskAssessment,
+  ): Promise<CommentDraft | null>;
+  testConnection(
+    credentials: Credentials,
+    onText: (text: string) => void,
+    signal: AbortSignal,
+  ): Promise<void>;
+}

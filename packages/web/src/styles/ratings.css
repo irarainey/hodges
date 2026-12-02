@@ -1,0 +1,76 @@
+.risk-label,
+.summary-pill {
+  --pill-tint: var(--risk-color, var(--pill-accent, var(--muted-foreground)));
+  color: color-mix(in srgb, var(--pill-tint) 32%, var(--foreground));
+  background-color: color-mix(in srgb, var(--pill-tint) 18%, var(--panel));
+  border-color: color-mix(in srgb, var(--pill-tint) 30%, var(--border));
+}
+.risk-label {
+  font-weight: 650;
+}
+.risk-label[data-level="ok"],
+.risk-tile[data-score="0"] {
+  --risk-color: #15803d;
+}
+.risk-label[data-level="low"],
+.risk-tile[data-score="1"] {
+  --risk-color: #84cc16;
+}
+.risk-label[data-level="medium"],
+.risk-tile[data-score="2"] {
+  --risk-color: #facc15;
+}
+.risk-label[data-level="risky"],
+.risk-tile[data-score="3"] {
+  --risk-color: #f97316;
+}
+.risk-label[data-level="dangerous"],
+.risk-tile[data-score="4"] {
+  --risk-color: #dc2626;
+}
+.risk-tile {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--background);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.risk-tile summary {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.375rem 0.5rem;
+  font-size: 0.75rem;
+  border-radius: inherit;
+}
+.risk-tile summary::-webkit-details-marker {
+  display: none;
+}
+.risk-tile:hover {
+  background: var(--secondary);
+}
+.risk-tile[open] {
+  --tile-accent: var(--risk-color, var(--muted-foreground));
+  background: color-mix(in srgb, var(--tile-accent) 20%, var(--background));
+  border-color: color-mix(in srgb, var(--tile-accent) 65%, var(--border));
+}
+.risk-tile summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.risk-segment {
+  height: 0.5rem;
+  border: 1px solid var(--input);
+  border-radius: 0.125rem;
+}
+.risk-segment.filled {
+  background: var(--risk-color);
+  border-color: color-mix(in srgb, var(--risk-color) 65%, #111827);
+}
+.risk-tile p {
+  padding: 0 0.5rem 0.5rem;
+}
+[data-change="removed"],
+[data-change="delete"] {
+  color: var(--danger);
+}

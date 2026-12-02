@@ -1,0 +1,195 @@
+import { expect, it, vi } from "vitest";
+import { captureActivity } from "../../../core/test/fixtures/capture-activity";
+import { fixtureScores } from "../../../core/test/fixtures/risk-scores";
+import { loggedWebClient, webActivity } from "../../../web/src/api/activity";
+import { IpcApiClient } from "../../../web/src/api/ipc";
+import { channels } from "../../src/ipc/channels";
+import { bridge, events, mock } from "./bridge-fixture";
+
+it("reports renderer rejection of malformed progress even when main returns a valid result", async () => {
+  const records = captureActivity(webActivity);
+  const api = loggedWebClient(new IpcApiClient(bridge));
+  mock.invoke.mockImplementationOnce(async (_, input) => {
+    events.emit(channels.progress, {}, input.id, { kind: "private-event" });
+    return {
+      value: {
+        level: "low",
+        scores: fixtureScores(1),
+        summary: "First paragraph.\n\nSecond paragraph.",
+      },
+    };
+  });
+  await expect(
+    api.summarisePull(
+      "private-repo",
+      1,
+      new AbortController().signal,
+      undefined,
+      undefined,
+      undefined,
+      {},
+      vi.fn(),
+    ),
+  ).rejects.toThrow("Invalid review event");
+  expect(records.map(({ outcome }) => outcome)).toEqual(["started", "failed"]);
+  expect(JSON.stringify(records)).not.toContain("private-");
+});
+
+it("handles a pre-aborted renderer signal without sending IPC", async () => {
+  await expect(
+    bridge.testConnection(vi.fn(), (abort) => abort()),
+  ).rejects.toThrow();
+  expect(mock.invoke).not.toHaveBeenCalled();
+  expect(mock.send).not.toHaveBeenCalled();
+  expect(events.listenerCount(channels.text)).toBe(0);
+});
+
+it("routes chat deltas to their own request and removes the listener after an error", async () => {
+  const onText = vi.fn();
+  mock.invoke.mockImplementationOnce(async (_, { streamId }) => {
+    events.emit(channels.chatText, {}, "another request", "wrong reply");
+    events.emit(channels.chatText, {}, streamId, "A partial reply");
+    events.emit(channels.chatText, {}, "another request", null);
+    events.emit(channels.chatText, {}, streamId, null);
+    return { error: "Connection lost" };
+  });
+  const result = new IpcApiClient(bridge).reviewChat(
+    "repo",
+    7,
+    {
+      action: "ask",
+      id: crypto.randomUUID(),
+      question: "Why?",
+      expectedTurns: 0,
+    },
+    onText,
+  );
+  expect(onText.mock.calls.flat()).toEqual(["A partial reply", null]);
+  await expect(result).rejects.toThrow("Connection lost");
+  expect(events.listenerCount(channels.chatText)).toBe(0);
+});
+
+it("cancels the old file preview and overview without delivering a late result to the new selection", async () => {
+  const api = new IpcApiClient(bridge);
+  const url = "https://github.com/example/project";
+  const old = new AbortController();
+  const replies: ((reply: unknown) => void)[] = [];
+  mock.invoke.mockImplementation(
+    () => new Promise((resolve) => replies.push(resolve)),
+  );
+  const preview = api.getFileChange(url, 7, "old.ts", old.signal);
+  const file = { path: "old.ts", fingerprint: "f".repeat(64) };
+  const overview = api.summarisePull(
+    url,
+    7,
+    old.signal,
+    file,
+    "test-model",
+    "long",
+  );
+  old.abort();
+  expect(mock.send.mock.calls).toEqual(
+    mock.invoke.mock.calls.map(([, input]) => [channels.cancel, input.id]),
+  );
+  expect(mock.invoke.mock.calls[1]).toEqual([
+    channels.summarisePull,
+    {
+      url,
+      number: 7,
+      file,
+      model: "test-model",
+      length: "long",
+      id: expect.any(String),
+    },
+  ]);
+  const next = api.getFileChange(
+    url,
+    7,
+    "new.ts",
+    new AbortController().signal,
+  );
+  replies[2]({
+    value: {
+      kind: "unavailable",
+      path: "new.ts",
+      reason: "Binary",
+      status: "added",
+    },
+  });
+  await expect(next).resolves.toMatchObject({ path: "new.ts" });
+  replies[0]({ value: "stale diff" });
+  replies[1]({ value: "stale assessment" });
+  await expect(preview).rejects.toMatchObject({ name: "AbortError" });
+  await expect(overview).rejects.toMatchObject({ name: "AbortError" });
+});
+
+it("forwards only this request's text, drops events after cancel, and removes its listener", async () => {
+  let fail = () => {};
+  mock.invoke.mockReturnValue(
+    new Promise<void>((_, reject) => {
+      fail = () => reject(new Error("cancelled"));
+    }),
+  );
+  const onText = vi.fn();
+  const registerCancel = vi.fn<(abort: () => void) => void>();
+  const done = bridge.testConnection(onText, registerCancel);
+  const id = mock.invoke.mock.calls[0]?.[1];
+  events.emit(channels.text, {}, "different", "ignored");
+  events.emit(channels.text, {}, id, "hello");
+  const abort = registerCancel.mock.calls[0]?.[0];
+  abort?.();
+  abort?.();
+  events.emit(channels.text, {}, id, "late");
+  fail();
+  await expect(done).rejects.toThrow();
+  expect(onText.mock.calls).toEqual([["hello"]]);
+  expect(mock.send.mock.calls).toEqual([[channels.cancel, id]]);
+  expect(events.listenerCount(channels.text)).toBe(0);
+});
+
+it("delivers only matching review progress and removes the listener on cancellation", async () => {
+  const api = new IpcApiClient(bridge);
+  let finish!: (reply: unknown) => void;
+  mock.invoke.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const controller = new AbortController();
+  const onProgress = vi.fn();
+  const done = api.summarisePull(
+    "repo",
+    1,
+    controller.signal,
+    undefined,
+    undefined,
+    "long",
+    { concurrency: 2, snapshot: "fixture", resumeDescription: "a".repeat(64) },
+    onProgress,
+  );
+  const input = mock.invoke.mock.calls[0][1];
+  expect(input).toMatchObject({
+    stream: true,
+    concurrency: 2,
+    snapshot: "fixture",
+    resumeDescription: "a".repeat(64),
+  });
+  const event = {
+    kind: "checking-description",
+    key: input.resumeDescription,
+    report: {
+      level: "low",
+      scores: fixtureScores(1),
+      summary: "Changes restart handling.\n\nInterrupted jobs now resume.",
+    },
+  };
+  events.emit(channels.progress, {}, "other", event);
+  events.emit(channels.progress, {}, input.id, event);
+  controller.abort();
+  events.emit(channels.progress, {}, input.id, event);
+  finish({ value: {} });
+  await expect(done).rejects.toMatchObject({ name: "AbortError" });
+  expect(onProgress.mock.calls).toEqual([[event]]);
+  expect(events.listenerCount(channels.progress)).toBe(0);
+});
