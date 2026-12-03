@@ -25,14 +25,11 @@ The model connection and read-only repository access are separate. See [Set up y
 
 ## Check a change
 
-Run these commands from the repository root:
+From the repository root, run `bun run check` to lint, test and build in order. It stops at the first failure. Run the type check and SDK smoke test separately:
 
 ```sh
 bun run typecheck
-bun run lint
-bun run test
 bun run sdk:smoke
-bun run build
 ```
 
 For file-review performance changes, the [file throughput tests](packages/core/test/review/files/file-throughput.test.ts) count provider reads and simultaneous model calls against a simulated GitHub PR. The [Azure preview test](packages/server/test/review/azure-preview-handoff.test.ts) checks that opening and reviewing a diff avoids duplicate downloads without bypassing a revoked permission. Neither measures live model latency.

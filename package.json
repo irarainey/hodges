@@ -17,6 +17,7 @@
     "typecheck": "tsc --noEmit && bun run --cwd packages/web typecheck",
     "test": "vitest run",
     "lint": "biome check . && node packages/web/scripts/check-source-size.mjs",
+    "check": "bun run lint && bun run test && bun run build",
     "format": "biome check --write .",
     "sdk:smoke": "bun run --cwd packages/core smoke",
     "bench:batch": "bun run --cwd packages/core bench:batch"
