@@ -42,9 +42,9 @@ Check the coverage note beneath the summary for missing or partial diffs. On a l
 
 ### When a file is reviewed in blocks
 
-A large file with a small change can still get a single review. For a large diff, **Blocks reviewed: 3 of 8** means three blocks have finished, not that Hodges is reading the fourth block. Two blocks can run at once when slots are free. After all eight finish, **Combining file review…** means Hodges is putting their explanations together in source order. The file gets a new rating only when that step succeeds.
+A large file with a small change can still get a single review. For a large diff, **Blocks reviewed: 3 of 8** means three blocks have finished, not that Hodges is reading the fourth block. Two blocks can run at once when slots are free. Each produces a short explanation, scores and any line findings. **Combining file review…** means Hodges is combining all the explanations in source order, in one call when they fit. The final explanation uses your chosen review length. The file gets a new rating only when that step succeeds.
 
-If a block or the final explanation fails, choose **Review again**. In the same session, Hodges can reuse completed blocks for the same revision and settings. It checks blocks that used related-file evidence again rather than assuming it still has access.
+If a block or the final explanation fails, the message identifies the stage and how many blocks can be reused. Choose **Review again** in the same session. With the same diff and settings, progress starts at the saved count, and matching partial merges can also be reused. Hodges checks blocks that used related-file evidence again rather than assuming it still has access.
 
 The diff you see can be shorter than the diff Hodges reviewed. When available, choose **Show full unified diff** or **Show larger unified excerpt** to inspect more text. This view is read-only: choose **Back to review excerpt** for line actions and review notes. Notes outside the excerpt link to the lines on the provider's website. If Hodges cannot obtain a complete text diff, the file list explains why it was not reviewed.
 

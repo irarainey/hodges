@@ -9,10 +9,10 @@ import type { ReviewLength } from "../contracts/review-options";
 import type { PullDetails } from "../pulls/context";
 import { descriptionKey } from "../pulls/revision";
 import { RepositoryError } from "../repository/errors";
+import { ChunkCheckpoints } from "./chunk-checkpoints";
 import { ReviewHistory } from "./history";
 import { profileKey } from "./profile";
 import { currentDescription, sameComparison } from "./pull-evidence";
-import { retain } from "./retention";
 import { RevisionEntries } from "./revision-entries";
 import type { CacheScope } from "./sqlite-store";
 
@@ -21,40 +21,7 @@ type ReviewScope = "pull" | "commit" | "file" | "description" | "overview";
 // Owned by one authenticated host session. History contains only completed
 // assessments, never raw patches; an exact fingerprint is required to promote one.
 export class ReviewCache {
-  private readonly unfinished = new Map<
-    string,
-    { url: string; reports: Map<number, FileReport> }
-  >();
-
-  chunkRun(
-    url: string,
-    number: number,
-    revision: string,
-    path: string,
-    fingerprint: string,
-    context: FileReport["context"],
-    contentsDiff: boolean,
-    model?: string,
-    length?: ReviewLength,
-    guidance?: string,
-  ) {
-    const key = JSON.stringify([
-      url,
-      number,
-      revision,
-      path,
-      fingerprint,
-      context,
-      contentsDiff,
-      profileKey(model, length, guidance),
-    ]);
-    const run = this.unfinished.get(key) ?? {
-      url,
-      reports: new Map<number, FileReport>(),
-    };
-    retain(this.unfinished, key, run, 16);
-    return { reports: run.reports, finish: () => this.unfinished.delete(key) };
-  }
+  readonly chunks = new ChunkCheckpoints();
   private order = 0;
   private readonly running = new Map<
     string,
@@ -134,15 +101,14 @@ export class ReviewCache {
     return this.history.previousRating(url, number);
   }
   clear() {
-    this.unfinished.clear();
+    this.chunks.clear();
     this.history.clear();
     this.revisions.clear();
     this.sourceStore?.clear();
   }
 
   forget(url: string) {
-    for (const [key, run] of this.unfinished)
-      if (run.url === url) this.unfinished.delete(key);
+    this.chunks.forget(url);
     this.history.forget(url);
     this.revisions.forget(url);
     this.sourceStore?.forget(url);

@@ -15,6 +15,7 @@ import type { queueAssessment } from "./queue-assessments";
 const props = defineProps<{ repository: string; pr: PullSummary; assessment: ReturnType<typeof queueAssessment>; selected: boolean; state?: PullReviewState; itemActivity?: string; change?: string; refreshing: boolean; refreshDisabled: boolean }>();
 const emit = defineEmits<{ open: []; refresh: []; review: []; cancel: [] }>();
 const busy = computed(() => !!props.state?.phase);
+const replacingOverview = computed(() => !!(props.state?.files || props.state?.overviewOnly));
 const fileLabel = computed(() => {
   const files = props.pr.changedFiles;
   if (!files) return "Changed file count unavailable";
@@ -81,7 +82,7 @@ const branchLabel = computed(() => {
       <span class="queue-count" aria-hidden="true"><ArrowDown />{{ pr.comparison?.behind ?? "—" }}</span>
     </div>
     <div :id="`queue-status-${pr.number}`" class="queue-assessment">
-      <Badge v-if="assessment.outdatedHead" variant="outline" class="border-red-300 bg-red-100 text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
+      <Badge v-if="assessment.outdatedHead && !replacingOverview" variant="outline" class="border-red-300 bg-red-100 text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
         :title="assessment.qualifier ?? 'This review is no longer current.'">
         <TriangleAlert aria-hidden="true" /><span class="sr-only">Review </span>Out of date
       </Badge>

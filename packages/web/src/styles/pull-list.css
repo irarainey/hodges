@@ -171,7 +171,6 @@
 .queue-count {
   display: inline-flex;
   align-items: center;
-  gap: 0.15rem;
 }
 .queue-branch-pair {
   min-width: 0;
@@ -179,6 +178,7 @@
 }
 .queue-count {
   flex: none;
+  gap: 1px;
   font-variant-numeric: tabular-nums;
 }
 .pagination {

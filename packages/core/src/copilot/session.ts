@@ -24,6 +24,7 @@ export interface AgentTask<T> {
   maxOutputTokens?: number;
   instruction: string;
   prompt: string;
+  correctionPrompt?: string;
   onText?: (text: string) => void;
   result: (content: string, model?: string) => T;
 }
@@ -123,9 +124,10 @@ export function sessionTask<T>(task: AgentTask<T>): ClientTask<T> {
           recordReviewMetric("formatRetries");
           recordHandledException("model-format", error);
           prompt =
-            task.action === "checkDescription"
+            task.correctionPrompt ??
+            (task.action === "checkDescription"
               ? error.correction
-              : reviewCorrection(error.correction);
+              : reviewCorrection(error.correction));
         }
       }
     } finally {

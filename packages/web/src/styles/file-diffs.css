@@ -16,6 +16,7 @@
   }
 }
 .change-toggle {
+  position: relative;
   width: 100%;
   display: flex;
   align-items: center;
@@ -24,7 +25,7 @@
   text-align: left;
 }
 .change-toggle:hover,
-.file-header.is-open,
+.change-toggle.is-open,
 .change-toggle[aria-expanded="true"] {
   background: var(--panel);
 }
@@ -51,8 +52,10 @@
   min-width: 0;
 }
 .file-header {
-  position: relative;
   column-gap: inherit;
+}
+.file-header-cancel-last {
+  grid-template-columns: minmax(0, 1fr) fit-content(28%) max-content;
 }
 .file-row-details {
   grid-column: 1 / 3;

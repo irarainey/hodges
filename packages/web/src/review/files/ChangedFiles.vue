@@ -41,7 +41,6 @@ function toggleGroup(group: RankedGroup) {
     collapsedGroups.value = [...collapsedGroups.value, group.label];
   }
 }
-const reviewExpanded = ref(true);
 const retry = ref(0);
 const change = ref<FileChange>();
 const error = ref<Error>();
@@ -87,11 +86,11 @@ const visibleGroups = computed(() => {
       const reviewingPrFile = host?.kind === "file-start" && local?.kind !== "running" && local?.kind !== "queued";
       const state = reviewingPrFile ? { kind: "running" as const, chunk: host.chunk }
         : local ?? (host?.kind === "file-unavailable" ? { kind: "unavailable" as const, reason: host.reason } : undefined);
-      const progressLabel = reviewingPrFile ? "Part of pull request review…"
-        : state?.kind === "queued" ? "Waiting to start file review…"
-        : state?.kind === "running" ? "Generating file review…" : undefined;
+      const progressLabel = state?.kind === "running" ? "Reviewing…"
+        : state?.kind === "queued" ? "Waiting to start file review…" : undefined;
+      const actionInRow = selected.value !== file.path || (!!progressLabel && !report);
       const canReview = !props.preparing && state?.kind !== "stale" && state?.kind !== "unavailable";
-      return { file, excluded, report, outdatedHead: outdatedReviewHead(report?.reviewedHead, props.headCommit), discussionId: props.reviews.discussionId(file.path), reviewingPrFile, canReview, state, progressLabel };
+      return { file, excluded, report, outdatedHead: outdatedReviewHead(report?.reviewedHead, props.headCommit), discussionId: props.reviews.discussionId(file.path), reviewingPrFile, canReview, state, progressLabel, actionInRow };
     });
     remaining -= rows.length;
     return { ...group, collapsed, rows };
@@ -109,7 +108,6 @@ const neighbours = computed(() => selected.value === undefined ? undefined :
 const alignment = ref<{ path: string; direction?: "previous" | "next" }>();
 function showReview(path: string, direction?: "previous" | "next") {
   selected.value = path;
-  reviewExpanded.value = true;
   alignment.value = { path, direction };
 }
 function navigateReview(direction: "previous" | "next") {
@@ -184,7 +182,6 @@ watch(visibleGroups, async () => {
 });
 
 watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCleanup) => {
-  reviewExpanded.value = true;
   change.value = undefined;
   error.value = undefined;
   if (path === undefined) return;
@@ -217,8 +214,8 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
         </button>
       </h3>
       <TransitionGroup v-if="!group.collapsed" tag="ul" name="file-rank" class="change-list file-list" :aria-label="group.label">
-        <li v-for="{ file, excluded, state, report, outdatedHead, reviewingPrFile, canReview, discussionId, progressLabel } in group.rows" :key="file.path" :class="{ 'file-open': selected === file.path }">
-          <div class="file-header change-toggle" :class="{ 'is-open': selected === file.path }">
+        <li v-for="{ file, excluded, state, report, outdatedHead, reviewingPrFile, canReview, discussionId, progressLabel, actionInRow } in group.rows" :key="file.path" :class="{ 'file-open': selected === file.path }">
+          <div class="file-header change-toggle" :class="{ 'is-open': selected === file.path, 'file-header-cancel-last': progressLabel && !report }">
             <div class="file-row-details flex min-w-0 flex-wrap items-center gap-1.5">
               <div class="flex min-w-0 max-w-full items-center gap-1.5">
                 <button
@@ -247,8 +244,8 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
               <Badge v-else-if="state?.kind === 'unavailable'" variant="secondary" class="whitespace-normal">Not reviewed: {{ state.reason ?? "No text diff available." }}</Badge>
               <Badge v-if="outdatedHead" variant="outline" class="border-red-300 text-red-900 dark:border-red-800 dark:text-red-200" :title="`File reviewed at ${outdatedHead.slice(0, 7)}; the PR head has changed.`">Out of date</Badge>
             </div>
-            <ReviewProgress v-if="progressLabel && selected !== file.path" class="file-row-progress min-w-0 justify-self-end" :label="progressLabel" :queued="state?.kind === 'queued'" />
-            <ReviewActionButton v-if="selected !== file.path && (progressLabel || canReview)" class="file-row-action relative col-start-3 justify-self-start" :busy="!!progressLabel"
+            <ReviewProgress v-if="actionInRow && progressLabel" class="file-row-progress min-w-0 justify-self-end" :label="progressLabel" :queued="state?.kind === 'queued'" />
+            <ReviewActionButton v-if="actionInRow && (progressLabel || canReview)" class="file-row-action relative col-start-3 justify-self-start" :busy="!!progressLabel"
               :subject="reviewingPrFile ? `whole pull request (reviewing ${file.path})` : file.path"
               @click="progressLabel ? cancelReview(file.path, reviewingPrFile) : reviews.review(file.path)" />
             <RiskPill v-if="report" class="col-start-4 justify-self-end" :level="report.level" :qualifier="report.previous ? 'Previous review' : undefined" />
@@ -258,21 +255,21 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
             ref="expanded"
             :aria-label="`Changes to ${file.path}`"
           >
-            <ReportCard v-if="!excluded && (progressLabel || report || change?.kind === 'patch')" v-model:expanded="reviewExpanded" file
+            <ReportCard v-if="!excluded && (progressLabel || report || change?.kind === 'patch')" file
               :report="report" :outdated-head="outdatedHead" :can-review="change?.kind === 'patch' && canReview"
               :error="state?.kind === 'error' ? state.message : undefined"
-              :busy="!!progressLabel" :progress-label="progressLabel"
+              :busy="!!progressLabel" :progress-label="progressLabel" :action-in-row="actionInRow"
               :waiting="state?.kind === 'queued'"
               :review-subject="reviewingPrFile ? 'whole pull request' : file.path"
               @chat="id => openFileChat(file.path, id)"
               @summarise="reviews.review(file.path, change)" @cancel="cancelReview(file.path, reviewingPrFile)">
               <template #navigation>
                 <nav v-if="neighbours?.previous || neighbours?.next" aria-label="File review navigation"
-                  class="inline-flex items-center gap-0.5 border-l pl-1">
-                  <Button type="button" size="icon-xs" variant="ghost" data-file-nav="previous" aria-label="Previous file review"
+                  class="inline-flex items-center gap-1">
+                  <Button type="button" size="icon-xs" variant="quiet" data-file-nav="previous" aria-label="Previous file review"
                     :title="neighbours.previous ? `Previous file review: ${neighbours.previous.path}` : 'No previous file review'"
                     :disabled="!neighbours.previous" @click="navigateReview('previous')"><ArrowUp aria-hidden="true" /></Button>
-                  <Button type="button" size="icon-xs" variant="ghost" data-file-nav="next" aria-label="Next file review"
+                  <Button type="button" size="icon-xs" variant="quiet" data-file-nav="next" aria-label="Next file review"
                     :title="neighbours.next ? `Next file review: ${neighbours.next.path}` : 'No next file review'"
                     :disabled="!neighbours.next" @click="navigateReview('next')"><ArrowDown aria-hidden="true" /></Button>
                 </nav>

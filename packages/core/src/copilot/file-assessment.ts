@@ -6,7 +6,9 @@ import { fileReviewProfile, scorecardAreas } from "../review/reports/risk";
 import { findingCheckInstruction, reviewPrompt } from "./prompts";
 
 export function fileAssessment(change: ReviewPatch, length?: ReviewLength) {
-  const budget = reviewBudget("file", length);
+  // Block reports are intermediate evidence; only the final explanation needs
+  // the reader's chosen length. Keep the same scorecard and finding checks.
+  const budget = reviewBudget("file", change.partial ? "short" : length);
   const profile = fileReviewProfile(change.path);
   const prompt = reviewPrompt("file", budget, profile);
   const check = change.findingCheck;

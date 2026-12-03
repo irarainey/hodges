@@ -125,6 +125,7 @@ export function digest(
   const files = changes.map((change) => ({
     path: change.path,
     row: digestRow(change),
+    summary: "review" in change ? change.review.summary : undefined,
   }));
   files.sort(
     (a, b) =>
@@ -214,5 +215,17 @@ export function digest(
   for (const bucket of ranked)
     for (let i = 1; i < bucket.length; i++) include(bucket[i].row);
   if (!counts.omittedSeriousFiles) delete counts.omittedSeriousFiles;
+  // When the patches, rather than the file explanations, forced a digest,
+  // give the overview the complete summaries without displacing any finding.
+  if (evidence.scope === "whole PR" && !counts.omittedFileDetails) {
+    let remaining = limit - jsonBytes(evidence);
+    for (const { row, summary } of files) {
+      if (!summary || row.summary === summary) continue;
+      if (summary.length > limit) return evidence;
+      remaining -= jsonBytes(summary) - jsonBytes(row.summary);
+      if (remaining < 0) return evidence;
+    }
+    for (const { row, summary } of files) if (summary) row.summary = summary;
+  }
   return evidence;
 }

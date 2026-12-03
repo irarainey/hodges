@@ -739,6 +739,48 @@ it("keeps a peer's finished review when the other panel runtime hits its extende
   expect(await readdir(stateDirectory)).toEqual([]);
 });
 
+it("requests short structured block reports but corrects the final file explanation as prose at the selected length", async () => {
+  const signal = new AbortController().signal;
+  const block = await service.summariseFile(
+    credentials,
+    { ...patch, partial: true },
+    signal,
+    undefined,
+    "long",
+  );
+  const instruction = clients[0].sessions[0].config.systemMessage;
+  expect(instruction).toMatchObject({
+    content: expect.stringContaining("at most 175 words"),
+  });
+  expect(block).toMatchObject({
+    summary: expect.any(String),
+    findings: [],
+    scores: fixtureScores(0),
+  });
+  send
+    .mockResolvedValueOnce({ data: { content: "Only one paragraph." } })
+    .mockResolvedValueOnce({
+      data: {
+        content: "The writer keeps record IDs.\n\nReaders now use those IDs.",
+      },
+    });
+  await expect(
+    service.combineFileSummaries(
+      credentials,
+      patch.path,
+      [block.summary, block.summary],
+      signal,
+      undefined,
+      "long",
+    ),
+  ).resolves.toMatchObject({
+    summary: expect.stringContaining("Readers now use those IDs."),
+  });
+  expect(send.mock.lastCall?.[1]).toContain("two plain-text paragraphs");
+  expect(send.mock.lastCall?.[1]).toContain("475 words");
+  expect(send.mock.lastCall?.[1]).not.toContain("corrected JSON");
+});
+
 it("counts in-session format corrections and fresh sessions against the same three-retry cap", async () => {
   const deadlines = vi.spyOn(AbortSignal, "timeout");
   const invalid = { data: { content: "Not a review" } };

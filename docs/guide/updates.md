@@ -20,7 +20,7 @@ Suppose yesterday's review covered the editor, storage and tests. Today's commit
 
 At the same commit, **Review again** in the PR toolbar beside **Conversations** starts a whole review: it reviews the files again, writes a new overview, and checks the description if present. **Review again** inside the **Overview** panel rewrites only the overview. It uses saved file reviews that still match the changes and review settings. If any needed review is missing, use the whole-review button in the toolbar.
 
-To reconsider one file, choose **Review again** on its row in **Files**. You don't need to open the diff first. If it's already open, it stays in place and shows progress. **Cancel review** on a standalone file review stops only that file. In the PR toolbar, or on a file marked **Part of pull request review…**, it stops the whole review.
+To reconsider one file, choose **Review again** on its row in **Files**. You don't need to open the diff first. If it's already open, it stays in place and shows progress. The file says **Reviewing…** whether you started it on its own or as part of a PR review. **Cancel review** stops the review that started the work: just that file for a standalone review, or the whole PR for a PR review. The button's tooltip tells you which.
 
 A new file review marks any saved PR overview as previous. With automatic reviews on, Hodges updates the overview when needed; in manual mode, choose **Review again** on the previous overview when you're ready. You don't need to start another review to reread a saved one.
 

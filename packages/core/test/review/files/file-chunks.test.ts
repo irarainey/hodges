@@ -162,13 +162,26 @@ it("resumes a failed 20,000-line review and retains a validated finding from its
       },
     );
   try {
-    await expect(run()).rejects.toThrow("Incomplete review: 1 of");
+    await expect(run()).rejects.toThrow(
+      /Block 2 failed \(1 of .*reuse 1 completed block /,
+    );
     expect(events.some((e) => e.kind === "file-done")).toBe(false);
     fail = false;
-    await expect(run()).rejects.toThrow("consolidation failed");
+    await expect(run()).rejects.toThrow(
+      "the file explanation could not be combined",
+    );
     expect(events.some((e) => e.kind === "file-done")).toBe(false);
     failCombine = false;
+    events.length = 0;
     await run();
+    expect(events.filter((e) => e.kind === "file-start")).toEqual([
+      expect.objectContaining({
+        chunk: {
+          completed: fileChunks(source).length,
+          total: fileChunks(source).length,
+        },
+      }),
+    ]);
     expect(seen).toEqual(Array.from({ length: 20_000 }, (_, i) => i + 1));
     const done = events.find((e) => e.kind === "file-done");
     expect(done).toMatchObject({

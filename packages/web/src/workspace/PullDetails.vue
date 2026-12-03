@@ -146,7 +146,7 @@ watch(details, () => {
         <div class="ml-auto flex items-center gap-1">
           <ReviewActionButton subject="whole pull request" :busy="!!selectedReview?.files" :disabled="!!selectedReview?.phase && !selectedReview.files"
             @click="selectedReview?.files ? cancelReview(selected.number) : pullReviews?.review(selected.number)" />
-          <Button type="button" size="xs" :variant="chatOpen ? 'default' : 'outline'" :class="{ 'border-input text-primary': !chatOpen }"
+          <Button type="button" size="xs" variant="quiet"
             aria-controls="review-chat-panel" aria-label="Conversations" :aria-expanded="chatOpen" :disabled="!chatOpen && !!reviewActivity"
             :title="chatOpen ? 'Close conversations' : reviewActivity ? 'Conversations are available when reviews finish.' : 'Open conversations'" @click="emit('toggleChat')">
             <MessagesSquare aria-hidden="true" /><span class="hidden @min-[40rem]:inline">Conversations</span>

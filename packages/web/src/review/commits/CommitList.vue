@@ -42,7 +42,7 @@ const rows = computed(() => {
 <template>
   <ul class="change-list" aria-label="Commits">
     <li v-for="{ id, subject, message, review, head, history, error } in rows" :key="id">
-      <div class="change-toggle file-header" :class="{ 'is-open': selected === id }">
+      <div class="change-toggle @max-[32rem]:flex-wrap" :class="{ 'is-open': selected === id }">
         <button type="button" class="file-disclosure" :aria-expanded="selected === id" :aria-label="`Details for ${subject}`"
           @click="selected = selected === id ? undefined : id">
           <ChevronRight class="disclosure-chevron" aria-hidden="true" />
@@ -51,11 +51,14 @@ const rows = computed(() => {
         <RepositoryLink class="commit-sha relative" :repository="repository" :reference="id" />
         <span class="flex-1 truncate text-sm">{{ subject }}</span>
         <Badge v-if="head" as="span" variant="outline" title="Current head">HEAD</Badge>
-        <ReviewProgress v-if="review?.phase" :queued="review.phase === 'queued'" :label="reviews.progressLabel" />
-        <small v-else-if="review?.error" class="muted">Review failed</small>
-        <RiskPill v-if="review?.report" :level="review.report.level" />
-        <RiskPill v-else-if="!head && history?.length" :level="history[0].report.level" qualifier="Historical review" />
-        <Badge v-else-if="!review?.phase && !review?.error" variant="secondary" class="risk-label">Not reviewed</Badge>
+        <div class="flex max-w-1/2 items-center justify-end gap-1 @max-[32rem]:max-w-full @max-[32rem]:basis-full">
+          <ReviewProgress v-if="review?.phase" class="max-w-full [&>span]:truncate [&>svg]:shrink-0"
+            :queued="review.phase === 'queued'" :label="reviews.progressLabel" :title="reviews.progressLabel" />
+          <small v-else-if="review?.error" class="muted">Review failed</small>
+          <RiskPill v-if="review?.report" :level="review.report.level" />
+          <RiskPill v-else-if="!head && history?.length" :level="history[0].report.level" qualifier="Historical review" />
+          <Badge v-else-if="!review?.phase && !review?.error" variant="secondary" class="risk-label">Not reviewed</Badge>
+        </div>
       </div>
       <section v-if="selected === id" class="grid min-w-0 gap-2 p-3 wrap-anywhere"
         :aria-label="`Details for commit ${id.slice(0, 8)}`">

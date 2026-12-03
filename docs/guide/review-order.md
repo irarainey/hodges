@@ -18,7 +18,7 @@ After the files have been checked, Hodges uses their explanations and diffs to w
 
 Choose **Review again** inside **Overview** to regenerate just that explanation from current file reviews. To run the whole sequence, use **Review again** in the PR toolbar beside **Conversations**, from any tab.
 
-If a PR is too large for all the diffs to fit, Hodges uses selected summaries and findings instead. The coverage below the overview says what was reviewed, reused, missing or left out. A file review can still be worth reading even if the overview didn't include it.
+If the diffs are too large, the overview uses the file summaries and findings instead. It keeps all the full summaries when they fit. Otherwise it uses shorter entries, prioritising serious findings and representative changes, rather than asking a model to repeatedly summarise summaries. The coverage below the overview says how many files were reviewed, reused, missing or left out.
 
 ## 3. After the overview: does the description match?
 

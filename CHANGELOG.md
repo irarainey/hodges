@@ -15,7 +15,7 @@
 
 ### Changed
 
-- PR list cards show the overview risk without a description verdict. When a review is **Out of date**, that pill appears first, followed by any progress spinner and status.
+- PR list cards show the overview risk without a description verdict. The **Out of date** pill appears first until a replacement PR or overview review starts, then gives way to its progress spinner and label. If the review stops without updating the overview, the pill returns.
 - The main overview stays expanded. Review actions use **Review again** or **Cancel review** across sections. The rating stays at the far right. **Review again** has a subtle border and the same text colour as **Ask Hodges** and **Conversations**. File review buttons align in one column, with progress immediately to the left of **Cancel review**. File rows show the change type in a small outlined pill beside the copy button. Copy icons use the same size and stroke throughout the app.
 - A file’s risk pill stays on its row instead of being repeated in the open review. **Risk by area** expands above the diff without hiding the changed lines.
 - Open PRs now refresh every five minutes by default, down from ten. Existing saved intervals are unchanged.
@@ -26,6 +26,7 @@
 
 ### Fixed
 
+- Large-file reviews now combine short, structured block reports in fewer model calls. Retrying starts at the saved block count and reuses matching intermediate summaries. Errors identify the failed stage, and a format retry for the final explanation asks for prose rather than JSON. Large PR overviews retain full file summaries when they fit without the patches.
 - An unreadable file review now uses the remaining retries before Hodges shows an error. Format corrections and fresh attempts share the same three-retry limit.
 - Opening a reviewed PR now checks the saved overview's source commit against the current head even on a cache hit. If a push made it out of date, an overlapping refresh or review of the old revision no longer prevents the configured re-review.
 - The list and the open PR show a tick and count when anyone has approved, with a separate person-with-check icon when your vote is included. Zero approvals show no pill. Azure DevOps can confirm your vote separately when the reviewer list is incomplete; a `+` marks a lower bound.

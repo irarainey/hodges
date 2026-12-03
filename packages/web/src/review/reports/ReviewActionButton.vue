@@ -9,7 +9,7 @@ const name = computed(() => `${label.value}: ${props.subject}`);
 </script>
 
 <template>
-  <Button type="button" size="xs" variant="outline" :class="{ 'border-input text-primary shadow-none': !busy }" :aria-label="name" :title="name">
+  <Button type="button" size="xs" :variant="busy ? 'outline' : 'quiet'" :aria-label="name" :title="name">
     <RefreshCw v-if="!busy" aria-hidden="true" />{{ label }}
   </Button>
 </template>
