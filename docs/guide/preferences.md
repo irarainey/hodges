@@ -40,7 +40,9 @@ Opening another PR doesn't move an ongoing PR review to it. A saved PR review st
 
 ### How many calls run at once
 
-**Concurrent reviews** sets how many model assessments can run at the same time (1–12, default 8). File reviews, including their change blocks, share those slots with PR and commit overviews, description checks and Rubberduck reviewers. At **1**, a large file's blocks run one at a time. At **8**, up to two blocks of that file can run together, not eight. The same applies when combining independent groups of block summaries.
+**Concurrent reviews** sets how many model assessments can run at the same time (1–12, default 8). If you request more reviews, they wait for a free slot; you don't need to submit them again. Closing or reloading the app clears that waiting list.
+
+File reviews share the slots with PR and commit overviews, description checks and Rubberduck reviewers. At **1**, a large file's change blocks run one at a time. At **8**, up to two blocks of that file can run together, leaving room for other files. The same limit applies when combining groups of block summaries.
 
 For example, with **three Rubberduck models** and a limit of **two**, at most two drafts can run at once. The third waits for a slot; the combining pass waits for the drafts. Lowering the limit spreads the calls out rather than reducing how many you request.
 
@@ -50,7 +52,7 @@ Lower the limit if the machine is low on memory or the provider reports too many
 
 Under **General → Theme**, choose **Dark** (the default) or **Light** for the workspace. It changes how the diff looks, not the meaning of its labels.
 
-Outside Preferences, drag the queue or chat divider, or choose **View → Hide PR queue** to give the diff more room. **Show PR queue** brings it back. In narrow windows the diff defaults to one column. Use **View → Zoom in** or **Zoom out** to resize text, and `Ctrl` + `0` to reset it. Theme, layout and zoom stay on this device.
+Outside Preferences, drag the divider beside the PR list or chat, or choose **View → Hide PR queue** to give the diff more room. **Show PR queue** brings the list back. In narrow windows the diff defaults to one column. Use **View → Zoom in** or **Zoom out** to resize text, and `Ctrl` + `0` to reset it. Theme, layout and zoom stay on this device.
 
 ## Get a second opinion
 

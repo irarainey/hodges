@@ -6,17 +6,17 @@ Suppose a PR says “Keep the draft if a save fails.” The editor, storage code
 
 **To browse without sending code to a model**, turn off **Preferences → General → Automatically review PRs and files** before opening the PR. Automatic reviews are on by default. With them off, you can still read the diff and choose **Review again** in the PR toolbar beside **Conversations** when you want a whole review.
 
-Choose a repository to list its open PRs. Each card shows the source and target branches and how many commits the source is ahead (**↑**) or behind (**↓**). A dash means “unknown”, not zero. Icons beside the author indicate an existing discussion on the provider website, a draft or a confirmed merge conflict. Being behind isn't proof of a conflict.
+Choose a repository to see its open PRs. Each card shows the source and target branches and how many commits the source is ahead (**↑**) or behind (**↓**). A dash means “unknown”, not zero. A warning triangle beside the author means the provider reported a merge conflict; being behind isn't enough to tell.
 
-The toolbar below the repository selector has two buttons: **Filter** and **Sort**. Choose one to show its options, or choose it again to hide them. Switching panels doesn't change the list; applied filter tags stay visible in either view.
+Use **Filter** or **Sort** below the repository selector. Only one panel opens at a time; select its button again to close it. Both work across the whole list. If more than 30 PRs match, use the arrows at the bottom to change pages.
 
 In **Sort**, choose a field and direction, then select **Sort** to apply. Each repository starts with **Time open → Newest first** and remembers the applied order between launches. Choose **Oldest first** to find the longest-waiting PR, or **Risk → Highest first** to see the highest overview ratings first. You can also sort by **Author** or **Approvals**. Missing dates, ratings and approval counts come last in either direction.
 
-In **Filter**, select a field and value, then choose **Filter** to add the tag. An author tag and a draft tag show only that author's drafts; two author tags match either author. PR numbers match exactly; titles match part of the text regardless of case. **My approval → Approved** uses your connected repository account's vote, not a teammate's. **Unapproved** includes unknowns. Remove a tag or choose **Clear filters** to widen the list without closing the PR you're reading.
+In **Filter**, select a field and value, then choose **Filter** to add a tag. An author tag and a draft tag show only that author's drafts; two author tags match either author. PR numbers match exactly; titles match part of the text regardless of case. **My approval → Approved** uses your connected repository account's vote. **Unapproved** includes PRs where your vote couldn't be confirmed.
 
 Choose **Risk status** to filter by the overview rating on each card. Add both **Risky** and **Dangerous** to see either rating. **Not reviewed** finds cards with no review yet; **Partially reviewed** and **Not rated** are separate choices.
 
-Hodges remembers the applied filters for each repository when you switch repositories or reopen the app. **Clear filters** clears only this repository's saved filters. Removing the repository also forgets them.
+Filter tags stay visible when the panel is closed and are saved per repository. Remove a tag or choose **Clear filters** to widen this list without closing the PR you're reading.
 
 Beside the author, the file icon shows how many files the PR changes, including deletions and files excluded from model review. `0` means no changed files, a dash means the count is unavailable, and a `+` marks a lower bound when the file list is truncated.
 
@@ -24,9 +24,7 @@ In the list and the open PR, a tick and a number show how many people approved. 
 
 If a refresh finds more comments on a PR authored by your connected repository account, its comments indicator pulses for ten seconds (a steady outline with reduced motion). If you're already reading the PR, its comments badge also says **New**. Otherwise, the status bar shows the PR number until you open it. Select the number to go straight to the PR, even if a filter hides its card.
 
-On a reviewed card, **Overview risk** rates the change. Open the **Description** tab for the separate verdict on the wording. A low-risk change can have an **Incorrect** description. **Out of date** means the PR's source commit has changed since that overview or file was reviewed. A banner above the PR tabs links to the overview's reviewed commit and the current head; individual files have their own status. Choose **Review again** to update a review. Unchanged file diffs can be verified and reused on the new head.
-
-You don't need to review the commit itself. **Previous risk** appears with **Out of date** only when Hodges can confirm that the overview reviewed a different source commit. Changing models, editing the description or reviewing a file again on the same commit doesn't make its risk previous. If the file evidence or review settings change, you can still read the saved overview. Choose **Review again** on **Overview** when you want a new one.
+**Overview risk** rates the change, not the wording of its description. **Previous risk** means the overview reviewed a different source commit. The **Out of date** banner links to the reviewed commit and the current one when known. Each file review tracks its own commit. See [what gets reviewed again after a push](updates.md#know-what-gets-reviewed-again).
 
 **Partially reviewed** means some files have results but there's no completed overview for the current review. Use the card's **…** menu to refresh, review or cancel without opening it.
 
@@ -42,7 +40,7 @@ Screenshots appear inline as you scroll through the description. If you turn off
 
 While the PR review runs, **Hodges says…** shows its progress. Choose **Cancel review** in the PR toolbar to stop it, or open **Files** to read explanations as they finish. [How a PR review runs](review-order.md) shows what finishes first and why.
 
-When the review finishes, read **Hodges says…** to follow how the storage code reports a failed save and what the editor does next. Below the explanation, [**File risk count** and **Diff notes issues**](risk.md#find-the-reason-behind-a-rating) summarise this PR, regardless of queue filters.
+When the review finishes, read **Hodges says…** to follow how the storage code reports a failed save and what the editor does next. Below the explanation, [**File risk count** and **Diff notes issues**](risk.md#find-the-reason-behind-a-rating) summarise this PR, regardless of filters on the PR list.
 
 The **Description** badge compares the PR's title and description with the changes. **Clear** means the wording describes the main change; **Good** means it also gives useful specifics about the purpose, scope or effect. **Misleading** means a reader could come away with the wrong impression. **Incorrect** means the evidence contradicts a central claim. For example, “retry saves” is not the same promise as “keep the draft if every retry fails”. The badge is about the wording, not the safety of the code. **No description provided** means there was no description to assess.
 
@@ -60,7 +58,7 @@ The diff you see can be shorter than the diff Hodges reviewed. When available, c
 
 Select a section heading such as **Code**, **Tests** or **Configuration** to hide or show its files. **Tests** groups files by path conventions such as `tests/`, `__tests__/`, `*.spec.ts`, `test_*.py`, `*_test.go` and `*Tests.cs`. Tests embedded in production files stay with the code. Grouping doesn't change what gets reviewed. The count stays visible when a section is collapsed. Hodges remembers collapsed sections when you leave and return to the PR in this workspace. Starting a new PR review opens them all again.
 
-1. In **Files**, expand the editor file. Read its explanation, then choose **Diff** to see the additions and deletions. You can read them side by side or in one column. Switching views doesn't call the model.
+1. In **Files**, expand the editor file. The diff appears below its review. Read the additions and deletions side by side or in one column. Switching layouts doesn't call the model.
 2. Find the line that clears the draft. Does it run after every save attempt, or only after a successful one? Select the lines and choose **Explain these lines** if you need help with the condition.
 3. Check whether autosave uses the same function as the **Save** button. If it does, the change matters in both places. If a caller isn't in the diff, read it in the repository.
 4. Look for or run a test that lets the save time out, then checks that the draft is still there.

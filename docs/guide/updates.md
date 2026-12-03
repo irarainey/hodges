@@ -12,13 +12,13 @@ Open **Commits**, expand the latest commit (the **head**) and choose **Review ag
 
 ## Know what gets reviewed again
 
-Reopening a current review doesn't repeat completed assessments. After a push, Hodges reuses file reviews and their chats when the evidence and settings still match. One exception is a file where Hodges checked a possible serious finding: even if its diff hasn't changed, a caller or safeguard in another file might have. The overview tells you how many file reviews were reused. Earlier ratings are marked as previous; line notes only appear on the diff they describe.
+Reopening a current overview doesn't rerun its file reviews. After a push, Hodges can reuse a file review and its chat when the diff, context and settings still match. A file that needed a second check for a serious finding is reviewed again: a caller or safeguard might have changed elsewhere. The overview shows how many file reviews were reused. Notes are only attached to the diff they describe.
 
-Suppose yesterday's review covered the editor, storage and tests. Today's commit changes only the editor's timeout handler. With the same settings and unchanged evidence for the other two files, Hodges can reuse those reviews. Read the editor diff to inspect the fix, **Commits** for what this commit did, and **Overview** for whether the combined change now keeps the draft. There's no need to choose **Review again** just because someone pushed.
+Suppose today's push changes only the editor's timeout handler. Open the editor diff to inspect that fix, **Commits** to see what the latest commit did, or **Overview** to understand the whole PR. If automatic re-review is off, the saved overview stays available until you request a new one.
 
 ## Ask for a fresh explanation
 
-At the same commit, **Review again** in the PR toolbar beside **Conversations** starts a whole review: it reviews the files again, writes a new overview, and checks the description if present. **Review again** inside the **Overview** panel rewrites only the overview. It uses saved file reviews that still match the changes and review settings. If any needed review is missing, use the whole-review button in the toolbar.
+To repeat a completed review on the same commit, choose **Review again** in the PR toolbar beside **Conversations**. Hodges reviews the files again, writes a new overview and checks the description if present. **Review again** inside the **Overview** panel rewrites only the overview, using saved file reviews that still match the changes and settings. If a needed review is missing, use the whole-review button in the toolbar.
 
 To reconsider one file, choose **Review again** on its row in **Files**. You don't need to open the diff first. If it's already open, it stays in place and shows progress. The file says **Reviewing…** whether you started it on its own or as part of a PR review. **Cancel review** stops the review that started the work: just that file for a standalone review, or the whole PR for a PR review. The button's tooltip tells you which.
 

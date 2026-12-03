@@ -4,7 +4,7 @@
 
 ## 1. Files: what changed here?
 
-Hodges looks at the changed files for this version of the PR. For each eligible file, it reuses a completed review if the evidence and settings still match. Otherwise, it asks about the changed lines, using the updated file for context when available. It reviews code, configuration and documentation against different [scorecards](risk.md); it skips images, data files and PDFs.
+Hodges looks at the changed files for this version of the PR. An automatic review can reuse a file review when the evidence and settings still match. When a file needs a new review, Hodges asks about the changed lines, using the updated file for context when available. Code, configuration and documentation have different [scorecards](risk.md); images, PDFs and data formats such as CSV are skipped.
 
 The counter on the **Files** tab shows how many files Hodges has checked. Open the tab to read results as they finish, not necessarily in the order the files are listed. “Checked” doesn't mean a new model call for every file: a result can be reused or a diff can be unavailable. If a review finds a potentially serious problem, Hodges checks the claim again, using nearby evidence such as a changed caller or test when available, before showing a line note.
 
@@ -16,7 +16,7 @@ These are **not deadlines for the whole file**: a [large diff](first-review.md#w
 
 After the files have been checked, Hodges uses their explanations and diffs to write the **Overview**. This isn't an average of the file ratings. One file might report a save timeout; a change in another determines whether the editor keeps the draft. The PR explanation connects those two effects.
 
-Choose **Review again** inside **Overview** to regenerate just that explanation from current file reviews. To run the whole sequence, use **Review again** in the PR toolbar beside **Conversations**, from any tab.
+To repeat just one stage instead of the full review, see [Ask for a fresh explanation](updates.md#ask-for-a-fresh-explanation).
 
 If the diffs are too large, the overview uses the file summaries and findings instead. It keeps all the full summaries when they fit. Otherwise it uses shorter entries, prioritising serious findings and representative changes, rather than asking a model to repeatedly summarise summaries. The coverage below the overview says how many files were reviewed, reused, missing or left out.
 
@@ -24,7 +24,7 @@ If the diffs are too large, the overview uses the file summaries and findings in
 
 Open **Description**, just after **Files**, to read the PR description and see whether the title and description match the reviewed changes. If there's no description, Hodges skips this check. A missing verdict doesn't invalidate the risk review.
 
-Choose **Review again** in the description panel to check the current wording without rerunning the files or overview. **Cancel review** stops the check and keeps the saved review. With automatic reviews and **Recheck edited PR descriptions** on (the defaults), opening or refreshing a reviewed PR checks edited wording even if the commit hasn't changed. Reopening also resumes a missing check; a failed or timed-out check can be retried manually.
+With a current overview based on reviewed files, **Review again** in the description panel checks just the wording. **Cancel review** stops the check without discarding the overview. By default, opening or refreshing that PR rechecks an edited title or description even on the same commit. You can [turn automatic rechecks off](preferences.md#choose-when-to-spend-a-model-call) or retry a failed check manually.
 
 **To review only the latest commit**, follow [the head commit review steps](updates.md#find-whats-new). The commit row shows when the review is waiting, loading changes, checking files or writing the summary.
 
