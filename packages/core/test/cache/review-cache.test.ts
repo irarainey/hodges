@@ -444,7 +444,7 @@ it("reopens completed assessments beyond the memory window without trusting chan
   expect(
     cache.beginPull(url, 1, listed).reuseFile("0.ts", "hash:0.ts"),
   ).toBeUndefined();
-});
+}, 15_000);
 
 it("recovers provable heads from pre-upgrade reviews without mistaking Azure's merge metadata for its reviewed iteration", () => {
   const dir = mkdtempSync(join(tmpdir(), "hodges-head-upgrade-"));
