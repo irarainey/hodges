@@ -29,15 +29,43 @@ export const maxReviewModels = 3;
 
 export const maxReviewRetries = 3;
 
-export const assessmentTimeoutMs = 180_000;
+export const assessmentTimeoutMs = 45_000;
 
-export const panelAssessmentTimeoutMs = 240_000;
+export const panelAssessmentTimeoutMs = 60_000;
 
-export const chatAttemptTimeoutMs = 120_000;
+export const chatAttemptTimeoutMs = 60_000;
+export const chatTimeout = { firstMs: chatAttemptTimeoutMs, maxMs: 240_000 };
+export const connectionAttemptTimeoutMs = 15_000;
+export const modelListAttemptTimeoutMs = 10_000;
 
-// Allow for repository reads, slot admission and backoff as well as model time.
+export type ModelTimeout = number | { firstMs: number; maxMs: number };
+
+export function modelAttemptTimeout(limit: ModelTimeout, retries: number) {
+  const scale = 2 ** retries;
+  return typeof limit === "number"
+    ? limit * scale
+    : Math.min(limit.firstMs * scale, limit.maxMs);
+}
+
+export function modelRetryDelay(round: number) {
+  return 500 * 2 ** round;
+}
+
+function modelStageBudget(limit: ModelTimeout) {
+  let total = modelAttemptTimeout(limit, 0);
+  for (let retry = 1; retry <= maxReviewRetries; retry++)
+    total += modelRetryDelay(retry - 1) + modelAttemptTimeout(limit, retry);
+  return total;
+}
+
+// Leave time outside the model attempts for slot admission and other host work.
+const requestOverheadMs = 30_000;
 export const chatRequestTimeoutMs =
-  (1 + maxReviewRetries) * chatAttemptTimeoutMs + 30_000;
+  modelStageBudget(chatTimeout) + requestOverheadMs;
+export const connectionRequestTimeoutMs =
+  modelStageBudget(connectionAttemptTimeoutMs) + requestOverheadMs;
+export const modelListRequestTimeoutMs =
+  modelStageBudget(modelListAttemptTimeoutMs) + requestOverheadMs;
 
 // Commas cannot occur in a model ID. Single-model preference, API and cache
 // keys therefore stay unchanged, while a panel keeps its lead model and order.
@@ -70,10 +98,10 @@ export function reviewRequestTimeout(
   if (!file) return (count === 1 ? 30 : 60) * 60_000;
   // With one available slot the reviewers and reconciliation run serially.
   // A serious finding also needs a single-model validation pass.
-  const attempts = maxReviewRetries + 1;
   return (
     (count === 1
-      ? 2 * attempts * assessmentTimeoutMs
-      : (count + 2) * attempts * panelAssessmentTimeoutMs) + 30_000
+      ? 2 * modelStageBudget(assessmentTimeoutMs)
+      : (count + 2) * modelStageBudget(panelAssessmentTimeoutMs)) +
+    requestOverheadMs
   );
 }

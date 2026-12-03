@@ -14,16 +14,36 @@ import {
   recordReviewFileList,
   recordReviewMetric,
 } from "../observability/review-metrics";
-import { selectedFile } from "../pulls/changed-files";
+import { isChangedFilePath, selectedFile } from "../pulls/changed-files";
 import { RepositoryError, StaleFileDiffError } from "../repository/errors";
 import { isGitObjectId } from "../repository/object-id";
 import { createFileAssessment } from "./files/assessment";
-import type { ReviewRequest } from "./job";
+import { type ReviewJob, type ReviewRequest, warmReviewRuntime } from "./job";
 import { validateReviewModelProfile } from "./models/policy";
 import { assessPull } from "./overview/assessment";
 import { ReviewError, ReviewTimeoutError } from "./reports/parse";
 import { excludedFileCategory } from "./reports/risk";
 import { SessionReviewSlots } from "./scheduler";
+
+async function readSelectedChange(
+  { grant, credentials, number, signal, execution }: ReviewJob,
+  path: string,
+  fingerprint: string,
+) {
+  const selected = await selectedFile(grant, credentials, number, path, signal);
+  const prepared = await execution.prepared?.azurePreviews.take(
+    selected,
+    fingerprint,
+    signal,
+  );
+  const { completePatch, ...change } =
+    prepared ?? (await snapshotChange(selected, signal, true));
+  if (change.kind !== "patch") throw new ReviewError(change.reason);
+  if (change.fingerprint !== fingerprint) throw new StaleFileDiffError();
+  const verify =
+    change.partial || prepared ? selected.verifyRevision : undefined;
+  return { selected, completePatch, change, verify };
+}
 
 export function summariseSelection(
   service: PullAssessments & Pick<AnalysisEngine, "withPullReview">,
@@ -79,29 +99,15 @@ export function summariseSelection(
       !/^[0-9a-f]{64}$/.test(selection.fingerprint)
     )
       throw new RepositoryError("Invalid file review request.");
-    if (
-      typeof selection.path === "string" &&
-      excludedFileCategory(selection.path)
-    )
+    if (!isChangedFilePath(selection.path))
+      throw new RepositoryError("Invalid changed file path.");
+    if (excludedFileCategory(selection.path))
       throw new RepositoryError("This file type is excluded from review.");
     recordReviewFileList(1, 0, false);
-    const selected = await selectedFile(
-      grant,
-      credentials,
-      number,
-      selection.path,
-      signal,
-    );
-    const prepared = await execution.prepared?.azurePreviews.take(
-      selected,
-      selection.fingerprint,
-      signal,
-    );
-    const { completePatch, ...change } =
-      prepared ?? (await snapshotChange(selected, signal, true));
-    if (change.kind !== "patch") throw new ReviewError(change.reason);
-    if (change.fingerprint !== selection.fingerprint)
-      throw new StaleFileDiffError();
+    const [{ selected, completePatch, change, verify }] = await Promise.all([
+      readSelectedChange(job, selection.path, selection.fingerprint),
+      warmReviewRuntime(job),
+    ]);
     signal.throwIfAborted();
     const save = cache?.fileWriter(
       grant.url,
@@ -125,7 +131,7 @@ export function summariseSelection(
       selected.relatedEntries,
       undefined,
       undefined,
-      change.partial || prepared ? selected.verifyRevision : undefined,
+      verify,
     );
     signal.throwIfAborted();
     save?.({ path: change.path, fingerprint: change.fingerprint, report });

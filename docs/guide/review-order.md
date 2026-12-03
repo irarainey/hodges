@@ -8,7 +8,9 @@ Hodges looks at the changed files for this version of the PR. For each eligible 
 
 The counter on the **Files** tab shows how many files Hodges has checked. Open the tab to read results as they finish, not necessarily in the order the files are listed. “Checked” doesn't mean a new model call for every file: a result can be reused or a diff can be unavailable. If a review finds a potentially serious problem, Hodges checks the claim again, using nearby evidence such as a changed caller or test when available, before showing a line note.
 
-A single-model assessment has up to three minutes per attempt; a Rubberduck assessment has up to four. These are **not deadlines for the whole file**: a [large diff](first-review.md#when-a-file-is-reviewed-in-blocks) needs several assessments and a final explanation. Even a small diff may need a second pass to check a finding. Each model gets at most three retries per assessment, including any request to correct an unreadable response.
+A single-model assessment starts with 45 seconds; a Rubberduck assessment starts with 1 minute. If an attempt fails and Hodges retries, it pauses briefly, then doubles the time allowed. The fourth and final attempt gets up to 6 minutes for one model or 8 minutes for Rubberduck. A request to correct an unreadable response counts as a retry. Each new assessment starts again at the shorter limit.
+
+These are **not deadlines for the whole file**: a [large diff](first-review.md#when-a-file-is-reviewed-in-blocks) needs several assessments and a final explanation. Even a small diff may need a second pass to check a finding.
 
 ## 2. Overview: how do the edits work together?
 

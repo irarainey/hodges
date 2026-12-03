@@ -10,7 +10,7 @@ You can take the same conversation beyond the change. “How would retries work 
 
 For a question about the code itself, choose the review that has the evidence. Ask the **PR** how the editor and storage changes fit together. Ask the **file** what a particular error handler does. Ask the **commit** what the latest fix does differently from its parent. If the reply assumes the draft survives, ask “Which changed line supports that?” rather than asking for another verdict.
 
-Each reply attempt has up to two minutes. If the model times out or has a temporary failure, Hodges can retry up to three times. You don't need to resend your question. The chat clears any unfinished text before retrying and saves only the completed reply.
+The model has 1 minute to finish its first reply. If it times out or has a temporary failure, Hodges pauses before retrying. The next attempt gets up to 2 minutes, and the final two get up to 4 minutes each. You don't need to resend your question. The chat clears any unfinished text before retrying and saves only the completed reply.
 
 If you already know the spot, right-click a line in **Files**, or drag across several lines and right-click the selection. **Selecting text sends nothing.** Choosing **Explain these lines** sends the selection and nearby changes to the primary model, even if the file hasn't been reviewed. The reply cites **Before** or **After** line numbers so you can check it. If that conversation already has an explanation, Hodges opens it without another model call.
 

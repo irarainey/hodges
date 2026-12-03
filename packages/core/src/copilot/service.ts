@@ -24,7 +24,7 @@ import type { ReviewPatch } from "../diff/patch";
 import { type Activity, trackWork } from "../observability/activity-log";
 import {
   assessmentTimeoutMs,
-  chatAttemptTimeoutMs,
+  chatTimeout,
   panelAssessmentTimeoutMs,
 } from "../review/models/policy";
 import type { PullEvidence } from "../review/overview/evidence";
@@ -38,18 +38,17 @@ import { chatAnswer } from "./chat-answer";
 import { fileAssessment } from "./file-assessment";
 import {
   chatPrompt,
-  connectionPrompt,
   descriptionPrompt,
   reviewPrompt,
   rubberduckInstruction,
 } from "./prompts";
 import {
-  type ClientTask,
   type RuntimeOptions,
   type UseClient,
   withCopilotRuntime,
 } from "./runtime";
-import { type AgentTask, mockDiff, sessionTask } from "./session";
+import { type AgentTask, sessionTask } from "./session";
+import { discoverModels, probeConnection } from "./setup";
 
 export class CopilotService implements AnalysisEngine {
   private job?:
@@ -114,12 +113,7 @@ export class CopilotService implements AnalysisEngine {
     onText: (text: string) => void,
     signal: AbortSignal,
   ): Promise<void> {
-    await this.runAgent(input, signal, {
-      tool: mockDiff,
-      ...connectionPrompt,
-      onText,
-      result: () => undefined,
-    });
+    await probeConnection(this.options, input, onText, signal);
   }
 
   async summarisePull(
@@ -322,23 +316,15 @@ export class CopilotService implements AnalysisEngine {
     signal: AbortSignal,
   ): Promise<ReviewModel[]> {
     if (input.mode === "byok") return [{ id: input.model, name: input.model }];
-    return this.withClient(input, signal, async (client) =>
-      (await client.listModels())
-        .filter(({ policy }) => !policy || policy.state === "enabled")
-        .map(({ id, name, provider }) => ({
-          id,
-          name,
-          ...(provider?.label && { provider: provider.label }),
-        })),
-    );
+    return discoverModels(this.options, input, signal);
   }
 
-  private async withClient<T>(
+  private async runAgent<T>(
     input: Credentials,
     signal: AbortSignal,
-    run: ClientTask<T>,
-    timeoutMs = 90_000,
+    task: AgentTask<T>,
   ): Promise<T> {
+    const run = sessionTask(task);
     if (this.job === "closed")
       throw new Error("This review runtime is closed.");
     if (this.job) {
@@ -351,24 +337,7 @@ export class CopilotService implements AnalysisEngine {
       input,
       signal,
       (use) => use(run),
-      timeoutMs,
-    );
-  }
-
-  private async runAgent<T>(
-    input: Credentials,
-    signal: AbortSignal,
-    task: AgentTask<T>,
-  ): Promise<T> {
-    return this.withClient(
-      input,
-      signal,
-      sessionTask(task),
-      task.tool
-        ? undefined
-        : task.action === "answerQuestion"
-          ? chatAttemptTimeoutMs
-          : assessmentTimeoutMs,
+      task.action === "answerQuestion" ? chatTimeout : assessmentTimeoutMs,
     );
   }
 }

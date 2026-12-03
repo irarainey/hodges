@@ -5,7 +5,6 @@ import {
   recordUsedModel,
 } from "../observability/host-diagnostics";
 import { recordReviewMetric } from "../observability/review-metrics";
-import { ModelRetryBudget } from "../review/models/retries";
 import { ReviewFormatError } from "../review/reports/parse";
 import { reviewCorrection, withUserGuidance } from "./prompts";
 import type { ClientTask } from "./runtime";
@@ -30,7 +29,14 @@ export interface AgentTask<T> {
 }
 
 export function sessionTask<T>(task: AgentTask<T>): ClientTask<T> {
-  return async (client, credentials, lifetime, home, timeoutMs) => {
+  return async (
+    client,
+    credentials,
+    lifetime,
+    home,
+    timeoutMs,
+    retryDeadline,
+  ) => {
     const model =
       task.model ??
       (credentials.mode === "byok" ? credentials.model : undefined);
@@ -96,7 +102,7 @@ export function sessionTask<T>(task: AgentTask<T>): ClientTask<T> {
         recordReviewMetric("sdkSends");
         const result = await session.sendAndWait(
           withUserGuidance(prompt, task.guidance),
-          task.tool ? 60_000 : timeoutMs,
+          timeoutMs,
         );
         lifetime.throwIfAborted();
         const usedModel =
@@ -110,12 +116,10 @@ export function sessionTask<T>(task: AgentTask<T>): ClientTask<T> {
         try {
           return task.result(result?.data.content ?? "", usedModel);
         } catch (error) {
-          if (
-            attempt ||
-            !(error instanceof ReviewFormatError) ||
-            !ModelRetryBudget.allowFormatCorrection()
-          )
-            throw error;
+          if (attempt || !(error instanceof ReviewFormatError)) throw error;
+          const next = await retryDeadline();
+          if (next === undefined) throw error;
+          timeoutMs = next;
           recordReviewMetric("formatRetries");
           recordHandledException("model-format", error);
           prompt =

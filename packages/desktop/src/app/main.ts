@@ -9,7 +9,10 @@ import {
 import { CopilotService } from "@workspace/core/copilot";
 import { githubInstallationUrl } from "@workspace/core/github-login";
 import { currentPullKey } from "@workspace/core/host-diagnostics";
-import { isRepositoryPageUrl } from "@workspace/core/repositories";
+import {
+  connectionRequestTimeoutMs,
+  isRepositoryPageUrl,
+} from "@workspace/core/repositories";
 import { SqliteStore } from "@workspace/core/sqlite-store";
 import {
   app,
@@ -148,21 +151,25 @@ function installApi(
       )
         throw new Error("Invalid or busy");
       const controller = new AbortController();
+      const signal = AbortSignal.any([
+        controller.signal,
+        AbortSignal.timeout(connectionRequestTimeoutMs),
+      ]);
       requests.connectionTest = { id, controller };
       try {
         const credentials = await vault.read();
         if (!credentials) throw new Error("Not signed in");
-        controller.signal.throwIfAborted();
+        signal.throwIfAborted();
         await service.testConnection(
           credentials,
           (text) => {
-            if (!controller.signal.aborted && trusted(event)) {
+            if (!signal.aborted && trusted(event)) {
               event.senderFrame?.send(channels.text, id, text);
             }
           },
-          controller.signal,
+          signal,
         );
-        controller.signal.throwIfAborted();
+        signal.throwIfAborted();
       } finally {
         requests.connectionTest = undefined;
       }

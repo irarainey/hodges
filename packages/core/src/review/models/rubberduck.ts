@@ -47,7 +47,7 @@ export async function reviewWithModels<T>(
     let pending = ids.map((_, i) => i);
     const budgets = ids.map(() => new ModelRetryBudget());
     const results: Attempt<T>[] = [];
-    for (let round = 0; ; round++) {
+    for (;;) {
       const attempts = await Promise.allSettled(
         pending.map((i) =>
           slots.run(signal, async (): Promise<Attempt<T>> => {
@@ -88,7 +88,10 @@ export async function reviewWithModels<T>(
         single ? "singleModelRetries" : "rubberduckRetries",
         pending.length,
       );
-      await waitForModelRetry(round, signal);
+      await waitForModelRetry(
+        Math.max(...pending.map((i) => budgets[i].used)) - 1,
+        signal,
+      );
     }
   }
   const completed = await stage(models.length ? models : [undefined]);

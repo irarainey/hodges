@@ -16,6 +16,7 @@
 - The **Conversations** button toggles the chat panel and stays highlighted while it's open. It opens the visible file's conversation, or the PR history if no file is open. Choosing a file discussion from history reopens that file if it's still in the PR.
 - Setup now shows a spinner and tells you when it is waiting for GitHub approval, finishing sign-in, connecting with an API key or loading Copilot models. The connection form no longer reappears while sign-in is being confirmed.
 - Desktop diagnostics now combine background and interface activity in one `hodges.log` per session. Desktop interface events no longer appear as web events.
+- Reviews, connection tests and model discovery now pause between retries and give the model longer to respond after a temporary failure. **Ask Hodges** allows 1 minute to finish the first reply, then 2, 4 and 4 minutes on retries.
 
 ### Fixed
 
@@ -23,6 +24,8 @@
 - Choosing **Review again** on a file closes it and clears its previous summary, risk scores and diff notes. Reopening the file shows review progress until the new result is ready.
 - An open chat now follows the selected file instead of showing the previous file's conversation. Returning to a file reopens its latest current discussion without sending a new question.
 - Azure DevOps PRs can now open and show deleted-file diffs when Azure supplies only the file's original path.
+- Standalone file reviews now start the model runtime while checking the diff when a review slot is free. Large GitHub file reviews no longer download the same patch twice before starting.
+- Pressing **F5** for the **Desktop** profile in VS Code now downloads Electron if its executable is missing, instead of failing with a misleading missing Node binary error.
 
 ## 1.3.0
 

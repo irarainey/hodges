@@ -2,29 +2,33 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import { GitHubLoginError } from "../../auth/github-login";
 import { RepositoryError } from "../../repository/errors";
-import { maxReviewRetries } from "./policy";
+import { maxReviewRetries, modelRetryDelay } from "./policy";
 
 // Each reviewer and reconciliation stage owns a budget. A format correction
 // inside its SDK session spends the same budget as starting a new session.
 export class ModelRetryBudget {
   private static readonly active = new AsyncLocalStorage<ModelRetryBudget>();
-  private remaining = maxReviewRetries;
+  private retries = 0;
+
+  static current() {
+    return ModelRetryBudget.active.getStore() ?? new ModelRetryBudget();
+  }
+  get used() {
+    return this.retries;
+  }
 
   run<T>(task: () => Promise<T>) {
     return ModelRetryBudget.active.run(this, task);
   }
   takeRetry() {
-    if (!this.remaining) return false;
-    this.remaining--;
+    if (this.retries >= maxReviewRetries) return false;
+    this.retries++;
     return true;
-  }
-  static allowFormatCorrection() {
-    return ModelRetryBudget.active.getStore()?.takeRetry() ?? true;
   }
 }
 
 export function waitForModelRetry(round: number, signal: AbortSignal) {
-  return delay(250 * 2 ** round, undefined, { signal });
+  return delay(modelRetryDelay(round), undefined, { signal });
 }
 
 export function isReviewInterruption(error: unknown) {

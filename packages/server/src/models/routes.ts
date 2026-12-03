@@ -3,7 +3,11 @@ import {
   noteHostFailure,
   recordAccountContext,
 } from "@workspace/core/host-diagnostics";
-import { RepositoryError } from "@workspace/core/repositories";
+import {
+  connectionRequestTimeoutMs,
+  modelListRequestTimeoutMs,
+  RepositoryError,
+} from "@workspace/core/repositories";
 import {
   hostModelSlots,
   validatedConcurrency,
@@ -49,7 +53,7 @@ export function registerModelRoutes(
     const signal = AbortSignal.any([
       session.lifetime.signal,
       c.req.raw.signal,
-      AbortSignal.timeout(30_000),
+      AbortSignal.timeout(modelListRequestTimeoutMs),
     ]);
     try {
       const models = await hostModelSlots.run(signal, () =>
@@ -84,7 +88,7 @@ export function registerModelRoutes(
       const signal = AbortSignal.any([
         disconnect.signal,
         session.lifetime.signal,
-        AbortSignal.timeout(90000),
+        AbortSignal.timeout(connectionRequestTimeoutMs),
       ]);
       let pending = Promise.resolve();
       try {

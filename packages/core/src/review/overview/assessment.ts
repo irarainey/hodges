@@ -20,7 +20,7 @@ import { parseRepository } from "../../repository/address";
 import { RepositoryError } from "../../repository/errors";
 import { chatMetadata, type createFileAssessment } from "../files/assessment";
 import { assessListedFiles } from "../files/workers";
-import type { ReviewJob } from "../job";
+import { type ReviewJob, warmReviewRuntime } from "../job";
 import { isReviewInterruption, reviewFailureKind } from "../models/retries";
 import { reviewWithModels } from "../models/rubberduck";
 import { canReadReviewedCommit } from "../open-pull";
@@ -60,8 +60,6 @@ export async function assessPull(
   const prepared = !sha
     ? execution.prepared?.take(grant.url, number, execution.snapshot)
     : undefined;
-  // An explicit review can start its private CLI while the host rechecks a
-  // recent ticket. Never queue a warmup or open a model session for it.
   const [read] = await Promise.all([
     trackWork(execution.activity, "readReviewSnapshot", signal, async () =>
       sha
@@ -77,20 +75,8 @@ export async function assessPull(
     ),
     models.length <= 1 &&
     !resume &&
-    engine.prepareRuntime &&
     prepared?.entries.some(({ file }) => !excludedFileCategory(file.path))
-      ? slots
-          .runIfAvailable(signal, engine.prepareRuntime)
-          ?.catch((error: unknown) => {
-            // Warmup is optional. A real assessment can start a fresh runtime.
-            signal.throwIfAborted();
-            if (
-              isReviewInterruption(error) ||
-              reviewFailureKind(error) === "permanent"
-            )
-              throw error;
-            recordHandledException("model-warmup", error);
-          })
+      ? warmReviewRuntime(job)
       : undefined,
   ]);
   signal.throwIfAborted();

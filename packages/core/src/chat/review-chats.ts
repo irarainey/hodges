@@ -20,9 +20,9 @@ import { fileSource } from "../pulls/revision";
 import { parseRepository, type RepositoryGrant } from "../repository/address";
 import { RepositoryError } from "../repository/errors";
 import { isGitObjectId } from "../repository/object-id";
-import { maxReviewRetries } from "../review/models/policy";
 import {
   isReviewInterruption,
+  ModelRetryBudget,
   reviewFailureKind,
   waitForModelRetry,
 } from "../review/models/retries";
@@ -320,20 +320,23 @@ export class ReviewChats {
         question: op.question,
       };
       let answer: string;
-      for (let attempt = 0; ; attempt++) {
+      const budget = new ModelRetryBudget();
+      for (;;) {
         let active = true;
         try {
           answer = await slots.run(signal, () =>
-            answerReview(
-              credentials,
-              input,
-              signal,
-              chat.report ? chat.report.model : chat.model,
-              onText &&
-                ((delta) => {
-                  if (active && !signal.aborted) onText(delta);
-                }),
-              guidance,
+            budget.run(() =>
+              answerReview(
+                credentials,
+                input,
+                signal,
+                chat.report ? chat.report.model : chat.model,
+                onText &&
+                  ((delta) => {
+                    if (active && !signal.aborted) onText(delta);
+                  }),
+                guidance,
+              ),
             ),
           );
           signal.throwIfAborted();
@@ -347,7 +350,7 @@ export class ReviewChats {
           if (isReviewInterruption(error) || failure === "permanent")
             throw error;
           recordHandledException("chat-retry", error);
-          if (attempt === maxReviewRetries) {
+          if (!budget.takeRetry()) {
             if (failure === "timeout")
               throw new ReviewTimeoutError(
                 "Hodges timed out after four attempts. Try sending your question again.",
@@ -357,7 +360,7 @@ export class ReviewChats {
             );
           }
           onText?.(null);
-          await waitForModelRetry(attempt, signal);
+          await waitForModelRetry(budget.used - 1, signal);
         } finally {
           active = false;
         }

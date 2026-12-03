@@ -8,8 +8,10 @@ import type {
   ReviewProgress,
 } from "../contracts/review-options";
 import type { activityLog } from "../observability/activity-log";
+import { recordHandledException } from "../observability/host-diagnostics";
 import type { PreparedPulls } from "../pulls/snapshots/prepared-pulls";
 import type { RepositoryGrant } from "../repository/address";
+import { isReviewInterruption, reviewFailureKind } from "./models/retries";
 import type { SessionReviewSlots } from "./scheduler";
 
 interface ReviewExecution extends ReviewOptions {
@@ -42,4 +44,21 @@ export interface ReviewJob extends Omit<ReviewRequest, "commit" | "selection"> {
   models: string[];
   execution: ReviewExecution;
   slots: SessionReviewSlots;
+}
+
+// Warm only the job's runtime, never a model session. Don't queue speculative work.
+export function warmReviewRuntime({ engine, slots, signal }: ReviewJob) {
+  if (!engine.prepareRuntime) return;
+  return slots
+    .runIfAvailable(signal, engine.prepareRuntime)
+    ?.catch((error: unknown) => {
+      signal.throwIfAborted();
+      if (
+        isReviewInterruption(error) ||
+        reviewFailureKind(error) === "permanent"
+      )
+        throw error;
+      // A real assessment can start a fresh runtime after a transient failure.
+      recordHandledException("model-warmup", error);
+    });
 }

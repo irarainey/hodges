@@ -4,6 +4,7 @@ import { readFileChange } from "@workspace/core/file-change";
 import { readOpenPull } from "@workspace/core/pull-details";
 import { readPullPage } from "@workspace/core/pull-queue";
 import {
+  modelListRequestTimeoutMs,
   RepositoryError,
   validatePage,
   validatePullNumber,
@@ -91,7 +92,7 @@ export function registerRepositoryHandlers(
       try {
         const signal = AbortSignal.any([
           session.signal,
-          AbortSignal.timeout(30_000),
+          AbortSignal.timeout(modelListRequestTimeoutMs),
         ]);
         const credentials = await vault.read();
         if (!credentials)

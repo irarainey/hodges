@@ -4,6 +4,8 @@ import { resolve } from "node:path";
 import type { CopilotClientOptions, SessionConfig } from "@github/copilot-sdk";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { GitHubConnection } from "../../src/auth/github-login";
+import { SqliteStore } from "../../src/cache/sqlite-store";
+import { ReviewChats } from "../../src/chat/review-chats";
 import type {
   Credentials,
   FileReport,
@@ -13,6 +15,7 @@ import { CopilotService } from "../../src/copilot/service";
 import type { FilePatch } from "../../src/diff/file-change";
 import { boundedPatch } from "../../src/diff/preview";
 import { PreparedPulls } from "../../src/pulls/details";
+import { StaleFileDiffError } from "../../src/repository/errors";
 import { reviewWithModels } from "../../src/review/models/rubberduck";
 import { SessionReviewSlots } from "../../src/review/scheduler";
 import { summariseSelection } from "../../src/review/selection";
@@ -35,13 +38,16 @@ const response = {
   },
 };
 const clients: FakeClient[] = [];
+const listModels = vi.fn(async () => []);
 const send = vi.fn(async (_client: FakeClient, _prompt: string) => response);
 class FakeSession {
   constructor(
     client: FakeClient,
     readonly config: SessionConfig,
   ) {
-    this.sendAndWait = vi.fn((prompt: string) => send(client, prompt));
+    this.sendAndWait = vi.fn((prompt: string, _timeoutMs: number) =>
+      send(client, prompt),
+    );
   }
   readonly sendAndWait;
   readonly on = vi.fn();
@@ -60,7 +66,7 @@ class FakeClient {
       expect(session.disconnect).toHaveBeenCalledOnce();
     return [];
   });
-  readonly listModels = vi.fn(async () => []);
+  readonly listModels = listModels;
   async createSession(config: SessionConfig) {
     const session = new FakeSession(this, config);
     this.sessions.push(session);
@@ -89,6 +95,7 @@ function gate() {
 
 beforeEach(() => {
   clients.length = 0;
+  listModels.mockReset();
   send.mockReset().mockImplementation(async (_, prompt) => {
     if (prompt.startsWith("Check the PR title and description"))
       return { data: { content: "Clear" } };
@@ -157,9 +164,14 @@ function mockPull(beforeHeader?: () => Promise<void>) {
   });
 }
 
-it.each([false, true])(
-  "overlaps a ticket check with runtime startup only when a slot is free (busy: %s)",
-  async (busy) => {
+it.each([
+  { file: false, busy: false },
+  { file: false, busy: true },
+  { file: true, busy: false },
+  { file: true, busy: true },
+])(
+  "overlaps live checks with runtime startup only when a slot is free (file: $file, busy: $busy)",
+  async ({ file, busy }) => {
     const grant = {
       url: "https://github.com/example/fixture",
       auth: "github",
@@ -176,7 +188,12 @@ it.each([false, true])(
     });
     const signal = new AbortController().signal;
     const prepared = new PreparedPulls();
-    const { snapshot } = await prepared.open(grant, credentials, 1, signal);
+    const snapshot = file
+      ? undefined
+      : (await prepared.open(grant, credentials, 1, signal)).snapshot;
+    const selection = file
+      ? boundedPatch({ path: "one.ts", status: "modified" }, "+one")
+      : undefined;
     expect(clients).toHaveLength(0);
     opened = true;
     const slots = new SessionReviewSlots();
@@ -187,6 +204,7 @@ it.each([false, true])(
       number: 1,
       signal,
       credentials,
+      selection,
       execution: { slots, concurrency: 1, prepared, snapshot },
     });
     try {
@@ -206,11 +224,35 @@ it.each([false, true])(
       checked.resolve();
       await blocker;
     }
-    expect((await job).coverage?.reviewed).toBe(3);
+    expect(await job).toMatchObject(
+      file ? { findings: [] } : { coverage: { reviewed: 3 } },
+    );
     expect(clients).toHaveLength(1);
-    expect(clients[0].sessions).toHaveLength(5);
+    expect(clients[0].sessions).toHaveLength(file ? 1 : 5);
   },
 );
+
+it("closes a warmed file runtime without sending evidence if the displayed diff is stale", async () => {
+  const release = gate();
+  mockPull(() => release.promise);
+  const job = summariseSelection(service, {
+    grant: { url: "https://github.com/example/fixture", auth: "github" },
+    number: 1,
+    credentials,
+    signal: new AbortController().signal,
+    selection: { path: "one.ts", fingerprint: "f".repeat(64) },
+  });
+  const rejected = expect(job).rejects.toBeInstanceOf(StaleFileDiffError);
+  try {
+    await vi.waitFor(() => expect(clients[0]?.start).toHaveBeenCalledOnce());
+  } finally {
+    release.resolve();
+  }
+  await rejected;
+  expect(send).not.toHaveBeenCalled();
+  expect(clients[0].sessions).toHaveLength(0);
+  expect(await readdir(stateDirectory)).toEqual([]);
+});
 
 it("sends literal .dockerignore patterns without inserting or stripping line-number prefixes", async () => {
   const diff =
@@ -396,10 +438,10 @@ it("keeps follow-ups tool-free and returns only a scope reminder for an unrelate
   );
   expect(onText).not.toHaveBeenCalled();
   expect(answer).toContain("software engineering questions");
-  expect(deadline).toHaveBeenCalledWith(120_000);
+  expect(deadline).toHaveBeenCalledWith(60_000);
   expect(clients[0].sessions[0].sendAndWait).toHaveBeenCalledWith(
     expect.any(String),
-    120_000,
+    60_000,
   );
   expect(answer).not.toContain("Unrelated output");
   const sharedBoundary = readFileSync(
@@ -633,7 +675,7 @@ it("keeps a peer's finished review when the other panel runtime hits its extende
   const signal = new AbortController().signal;
   const deadlines: AbortController[] = [];
   vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
-    expect(ms).toBe(240_000);
+    expect(ms).toBe(60_000);
     const deadline = new AbortController();
     deadlines.push(deadline);
     return deadline.signal;
@@ -692,12 +734,13 @@ it("keeps a peer's finished review when the other panel runtime hits its extende
   for (const c of clients)
     expect(c.sessions[0].sendAndWait).toHaveBeenCalledWith(
       expect.any(String),
-      240_000,
+      60_000,
     );
   expect(await readdir(stateDirectory)).toEqual([]);
 });
 
 it("counts in-session format corrections and fresh sessions against the same three-retry cap", async () => {
+  const deadlines = vi.spyOn(AbortSignal, "timeout");
   const invalid = { data: { content: "Not a review" } };
   send
     .mockResolvedValueOnce(invalid)
@@ -726,6 +769,125 @@ it("counts in-session format corrections and fresh sessions against the same thr
   expect(
     clients.map((c) => c.sessions[0].sendAndWait.mock.calls.length),
   ).toEqual([2, 1, 1]);
+  const timeouts = clients.flatMap((c) =>
+    c.sessions[0].sendAndWait.mock.calls.map(([, ms]) => ms),
+  );
+  expect(timeouts).toEqual([45_000, 90_000, 180_000, 360_000]);
+  expect(deadlines.mock.calls.flat()).toEqual(timeouts);
+});
+
+it("doubles only the failed panel reviewer's deadline and starts reconciliation at the initial limit", async () => {
+  const signal = new AbortController().signal;
+  const slots = new SessionReviewSlots();
+  slots.setLimit(1);
+  send.mockRejectedValueOnce(new Error("Temporarily unavailable"));
+  await service.withPullReview(
+    credentials,
+    signal,
+    (engine) =>
+      reviewWithModels<FileReport>(
+        ["lead", "peer"],
+        slots,
+        signal,
+        (model, ...drafts) =>
+          engine.summariseFile(
+            credentials,
+            patch,
+            signal,
+            model,
+            undefined,
+            undefined,
+            ...drafts,
+          ),
+      ),
+    true,
+  );
+  expect(
+    clients.flatMap((c) =>
+      c.sessions.map((s) => [s.config.model, s.sendAndWait.mock.calls[0][1]]),
+    ),
+  ).toEqual([
+    ["lead", 60_000],
+    ["peer", 60_000],
+    ["lead", 120_000],
+    ["lead", 60_000],
+  ]);
+});
+
+it("caps chat retries at four minutes and resets for a new question", async () => {
+  mockPull();
+  const db = new SqliteStore(":memory:");
+  try {
+    const chats = new ReviewChats(db.scope("chat"));
+    const grant = {
+      url: "https://github.com/example/fixture",
+      auth: "github",
+    } as const;
+    const reply = await service.summariseFile(
+      credentials,
+      patch,
+      new AbortController().signal,
+    );
+    const id = chats.capture(grant.url, 1, reply, {
+      label: "File review",
+      needsContents: false,
+      evidence: {},
+    }).chatId;
+    expect.assert(id);
+    const ask = (expectedTurns: number) =>
+      chats.request(
+        service,
+        {
+          grant,
+          credentials,
+          number: 1,
+          signal: new AbortController().signal,
+          slots: new SessionReviewSlots(),
+        },
+        { action: "ask", id, expectedTurns, question: "Why?" },
+      );
+    for (let i = 0; i < 3; i++)
+      send.mockRejectedValueOnce(Error("Connection reset"));
+    send.mockResolvedValue({ data: { content: "IN_SCOPE\nA fixture." } });
+    await ask(0);
+    await ask(1);
+    expect(
+      clients.slice(1).map((c) => c.sessions[0].sendAndWait.mock.calls[0][1]),
+    ).toEqual([60_000, 120_000, 240_000, 240_000, 60_000]);
+  } finally {
+    db.close();
+  }
+});
+
+it("backs off for model discovery and the probe, but never replays published probe text", async () => {
+  const signal = new AbortController().signal;
+  const deadlines = vi.spyOn(AbortSignal, "timeout");
+  listModels.mockRejectedValueOnce(Object.assign(Error(), { status: 429 }));
+  await service.listReviewModels(credentials, signal);
+  expect(deadlines.mock.calls.flat()).toEqual([10_000, 20_000]);
+  const permanent = Object.assign(Error(), { status: 403 });
+  listModels.mockRejectedValueOnce(permanent);
+  await expect(service.listReviewModels(credentials, signal)).rejects.toBe(
+    permanent,
+  );
+  expect(listModels).toHaveBeenCalledTimes(3);
+
+  deadlines.mockClear();
+  const onText = vi.fn();
+  send
+    .mockRejectedValueOnce(new DOMException("Deadline expired", "TimeoutError"))
+    .mockImplementationOnce(async (client) => {
+      const delta = client.sessions[0].on.mock.calls.find(
+        ([event]) => event === "assistant.message_delta",
+      )?.[1];
+      delta({ data: { deltaContent: "Partial reply" } });
+      throw new Error("Connection reset");
+    });
+  await expect(
+    service.testConnection(credentials, onText, signal),
+  ).rejects.toThrow("Connection reset");
+  expect(onText.mock.calls.flat()).toEqual(["Partial reply"]);
+  expect(deadlines.mock.calls.flat()).toEqual([15_000, 30_000]);
 });
 
 it("gives an inflated synthesis one correction and keeps the supported cross-file explanation", async () => {
@@ -773,7 +935,7 @@ it("recovers a timed-out single-model description check on a new runtime without
   const deadlines: AbortController[] = [];
   const timeout = AbortSignal.timeout.bind(AbortSignal);
   vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
-    if (ms !== 180_000) return timeout(ms);
+    if (ms !== 45_000) return timeout(ms);
     const deadline = new AbortController();
     deadlines.push(deadline);
     return deadline.signal;
@@ -804,6 +966,10 @@ it("recovers a timed-out single-model description check on a new runtime without
   expect(clients).toHaveLength(2);
   expect(clients[0].forceStop).toHaveBeenCalledOnce();
   expect(clients[1].sessions).toHaveLength(1);
+  expect(clients[1].sessions[0].sendAndWait).toHaveBeenCalledWith(
+    expect.any(String),
+    90_000,
+  );
   expect(
     send.mock.calls.filter(([, prompt]) =>
       prompt.includes('"scope":"whole PR"'),
@@ -910,11 +1076,11 @@ it("disconnects a session acquired across cancellation without sending it any ev
   expect(await readdir(stateDirectory)).toEqual([]);
 });
 
-it("retires a completed assessment's deadline and enforces a fresh 180 seconds on the next assessment", async () => {
+it("retires a completed assessment's deadline and starts the next at its initial limit", async () => {
   const signal = new AbortController().signal;
   const deadlines: AbortController[] = [];
   vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
-    expect(ms).toBe(180_000);
+    expect(ms).toBe(45_000);
     const deadline = new AbortController();
     deadlines.push(deadline);
     return deadline.signal;
@@ -940,7 +1106,7 @@ it("retires a completed assessment's deadline and enforces a fresh 180 seconds o
   for (const session of clients[0].sessions)
     expect(session.sendAndWait).toHaveBeenCalledWith(
       expect.any(String),
-      180_000,
+      45_000,
     );
   expect(clients[0].forceStop).toHaveBeenCalledOnce();
   expect(await readdir(stateDirectory)).toEqual([]);

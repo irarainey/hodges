@@ -74,7 +74,7 @@ export function githubFile(
   };
 }
 
-function isChangedFilePath(path: unknown): path is string {
+export function isChangedFilePath(path: unknown): path is string {
   return (
     typeof path === "string" &&
     path.length > 0 &&
@@ -308,7 +308,8 @@ export async function selectedFile(
   return {
     ctx: lookup.ctx,
     stamp: lookup.stamp,
-    entry: await lookup.locate(),
+    // Review needs the whole selected patch. Other rows on the page retain no patch.
+    entry: await lookup.locate(Infinity),
     revision: lookup.revision,
     verifyRevision: async () => {
       if (!lookup.revision) return;
