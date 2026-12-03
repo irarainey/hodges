@@ -66,7 +66,6 @@ export async function withCopilotRuntime<T>(
   signal: AbortSignal,
   work: (use: UseClient) => Promise<T>,
   limit: ModelTimeout,
-  isolateConcurrent = false,
 ): Promise<T> {
   signal.throwIfAborted();
   const credentials = validateCredentials(
@@ -79,10 +78,9 @@ export async function withCopilotRuntime<T>(
   async function use<R>(task: ClientTask<R>) {
     if (closed) throw new Error("This review runtime is closed.");
     signal.throwIfAborted();
-    // Panel attempts must not share a process concurrently: a hard deadline
-    // force-stops that process, including any other sessions it owns.
+    // A hard assessment deadline stops the process, so only reuse idle runtimes.
     let runtime = Array.from(runtimes).find(
-      (r) => !r.lifetime.aborted && (!isolateConcurrent || !r.busy),
+      (r) => !r.lifetime.aborted && !r.busy,
     );
     if (!runtime) {
       runtime = reviewRuntime(options, credentials, signal, limit);

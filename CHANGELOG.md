@@ -29,7 +29,8 @@
 - **Previous risk** and **Out of date** require a confirmed change from the commit reviewed, not a model change or a file re-review. Overviews and files each track their own reviewed commit. A banner flags an outdated overview; on the PR card, review progress temporarily replaces the warning while a replacement overview is being generated.
 - Re-reviewing a file with unchanged evidence and settings no longer interrupts an overview in progress. If the evidence or models do change, the saved overview remains available until you choose to regenerate it.
 - Reopening a reviewed PR after a push now triggers the configured re-review even when the overview came from cache or a review of the old commit overlaps the refresh.
-- File reviews can be started or cancelled from a collapsed row. If the diff is already open, it stays open and shows **Reviewing…** and a spinner in place of the old review.
+- File reviews can be started or cancelled from a collapsed row. If the diff is already open, it stays open and shows progress in place of the old review. Cancelling a re-review or losing the model connection brings the saved review back.
+- A file assessment timing out no longer interrupts other assessments running at the same time with the same model.
 - Large-file reviews combine block summaries in fewer model calls. If a stage fails, the error identifies it and a retry reuses matching blocks and intermediate summaries. PR overviews keep full file summaries when they fit without the patches.
 - Standalone file reviews start the model runtime while checking the diff if a slot is free. Large GitHub file reviews no longer download the same patch twice.
 - Azure DevOps PRs open and show deleted-file diffs even when Azure supplies only the original path.

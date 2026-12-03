@@ -141,6 +141,19 @@ it("restores cached ratings without starting any requests", () => {
   expect(client.summarisePull).not.toHaveBeenCalled();
 });
 
+it("restores the saved result immediately when cancelled before the diff is ready", async () => {
+  const client = api();
+  const cached = { path: "first", fingerprint: "first", report };
+  const reviews = createFileReviews(client, "repo", 1, [cached], vi.fn());
+  const pending = reviews.review(cached.path);
+  expect(reviews.states.get(cached.path)?.kind).toBe("queued");
+  expect(reviews.visibleFile(cached.path)).toBeUndefined();
+  reviews.cancel(cached.path);
+  expect(reviews.visibleFile(cached.path)).toEqual(cached);
+  await pending;
+  expect(client.summarisePull).not.toHaveBeenCalled();
+});
+
 it("keeps a restarted row ranked without displaying its old report and cancels only that file", async () => {
   const client = api();
   const files = ["other.ts", "priority.ts"].map((path) => ({
@@ -179,12 +192,12 @@ it("keeps a restarted row ranked without displaying its old report and cancels o
       ["other.ts", false],
     ]);
     expect(reviews.states.has(cached.path)).toBe(false);
-    expect(reviews.rankFiles(files)[0].file.path).toBe("other.ts");
+    expect(reviews.rankFiles(files)[0].report).toEqual(cached.report);
   } finally {
     finish(report);
     await Promise.all([priority, other]);
   }
-  expect(reviews.completed.has(cached.path)).toBe(false);
+  expect(reviews.visibleFile(cached.path)).toEqual(cached);
   expect(reviews.completed.get("other.ts")?.report).toEqual(report);
 });
 
@@ -221,7 +234,7 @@ it("marks only the discussed file review, including after reuse or replacement",
   expect(reviews.discussionId(first.path)).toBeUndefined();
 });
 
-it("clears only the restarted file's review, even if its replacement fails", async () => {
+it("hides a saved file review while retrying, restores it on failure and replaces it on success", async () => {
   const client = api();
   const annotated: FileReport = {
     ...report,
@@ -257,7 +270,7 @@ it("clears only the restarted file's review, even if its replacement fails", asy
   client.summarisePull.mockRejectedValueOnce(new Error("Model unavailable"));
   const refreshing = reviews.review("first", displayed);
   expect(reviews.states.get("first")?.kind).toBe("running");
-  expect(reviews.completed.has("first")).toBe(false);
+  expect(reviews.visibleFile("first")).toBeUndefined();
   expect(reviews.discussionId("first")).toBeUndefined();
   expect(reviews.completed.get("second")).toEqual(cached[1]);
   await refreshing;
@@ -265,7 +278,8 @@ it("clears only the restarted file's review, even if its replacement fails", asy
     kind: "error",
     message: "Model unavailable",
   });
-  expect(reviews.completed.has("first")).toBe(false);
+  expect(reviews.visibleFile("first")).toEqual(cached[0]);
+  expect(reviews.discussionId("first")).toBe(cached[0].report.chatId);
 
   const updated = {
     ...report,

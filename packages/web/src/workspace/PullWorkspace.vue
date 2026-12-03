@@ -44,7 +44,7 @@ function openChat(id?: string, lines?: LineChatSelection) {
   showChat({ id, lines });
 }
 function fileTarget(file: string | undefined): ChatTarget {
-  const report = file && fileReviews.value?.completed.get(file)?.report;
+  const report = file && fileReviews.value?.visibleFile(file)?.report;
   return { file, reviewId: report && !report.previous ? report.chatId : undefined };
 }
 function toggleChat() {

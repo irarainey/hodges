@@ -68,7 +68,7 @@ watch(() => props.rankedGroups, async () => {
 const displayedReport = computed(() => {
   const preview = change.value;
   if (preview?.kind !== "patch" || preview.path !== selected.value) return;
-  const cached = props.reviews.completed.get(preview.path);
+  const cached = props.reviews.visibleFile(preview.path);
   if (cached?.path === preview.path && cached.fingerprint === preview.fingerprint)
     return cached.report;
 });

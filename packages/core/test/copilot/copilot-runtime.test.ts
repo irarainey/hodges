@@ -555,7 +555,7 @@ it.each([
   expect(onText.mock.calls.flat().join("")).toBe(code);
 });
 
-it("starts under a model slot, then shares one runtime across files and the final assessment, never a session", async () => {
+it("starts under a model slot and reuses idle runtimes, never sessions", async () => {
   mockPull();
   const slots = new SessionReviewSlots();
   const signal = new AbortController().signal;
@@ -581,20 +581,67 @@ it("starts under a model slot, then shares one runtime across files and the fina
     coverage: { reviewed: 3 },
     descriptionCheck: { verdict: "Clear" },
   });
-  expect(clients).toHaveLength(1);
-  const [client] = clients;
-  expect(client.start).toHaveBeenCalledOnce();
-  expect(client.sessions).toHaveLength(5);
+  expect(clients.length).toBeLessThanOrEqual(2);
+  expect(clients.flatMap((client) => client.sessions)).toHaveLength(5);
   const prompt = send.mock.lastCall?.[1] ?? "";
   expect(prompt).toContain('"overview":"Updates fixtures.');
   expect(prompt).toContain('"summary":"Updates a fixture.');
   expect(prompt).not.toContain('"patch":');
   expect(prompt).not.toContain('"scores":');
-  for (const session of client.sessions) {
-    expect(session.sendAndWait).toHaveBeenCalledOnce();
-    expect(session.disconnect).toHaveBeenCalledOnce();
+  for (const client of clients) {
+    expect(client.start).toHaveBeenCalledOnce();
+    expect(client.stop).toHaveBeenCalledOnce();
+    for (const session of client.sessions) {
+      expect(session.sendAndWait).toHaveBeenCalledOnce();
+      expect(session.disconnect).toHaveBeenCalledOnce();
+    }
   }
-  expect(client.stop).toHaveBeenCalledOnce();
+  expect(await readdir(stateDirectory)).toEqual([]);
+});
+
+it("keeps a single-model file's extended attempt alive when a concurrent file times out", async () => {
+  const deadlines: AbortController[] = [];
+  const timeouts = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => {
+    const timer = new AbortController();
+    deadlines.push(timer);
+    return timer.signal;
+  });
+  const retrying = gate();
+  const finish = gate();
+  send
+    .mockResolvedValueOnce({ data: { content: "Not a review" } })
+    .mockImplementationOnce(async () => {
+      retrying.resolve();
+      await finish.promise;
+      return response;
+    })
+    .mockImplementationOnce(async () => {
+      deadlines
+        .at(-1)
+        ?.abort(new DOMException("Deadline expired", "TimeoutError"));
+      finish.resolve();
+      return response;
+    });
+  const signal = new AbortController().signal;
+  const results = await service.withPullReview(
+    credentials,
+    signal,
+    async (review) => {
+      const first = review.summariseFile(credentials, patch, signal);
+      await retrying.promise;
+      const other = review.summariseFile(
+        credentials,
+        { ...patch, path: "b.ts" },
+        signal,
+      );
+      return Promise.allSettled([first, other]);
+    },
+  );
+  expect(timeouts.mock.calls.flat()).toEqual([45_000, 90_000, 45_000]);
+  expect(results).toMatchObject([
+    { status: "fulfilled", value: { level: "ok" } },
+    { status: "rejected", reason: { name: "TimeoutError" } },
+  ]);
   expect(await readdir(stateDirectory)).toEqual([]);
 });
 
@@ -966,8 +1013,10 @@ it("gives an inflated synthesis one correction and keeps the supported cross-fil
       ),
     ).toBe(true);
   expect(result).toMatchObject({ ...corrected, level: "ok" });
-  expect(clients[0].sessions.at(-2)?.sendAndWait).toHaveBeenCalledTimes(2);
-  expect(clients[0].sessions.at(-1)?.sendAndWait).toHaveBeenCalledTimes(2);
+  const correctedSessions = clients
+    .flatMap((c) => c.sessions)
+    .filter((s) => s.sendAndWait.mock.calls.length === 2);
+  expect(correctedSessions).toHaveLength(2);
   // The fake returned a full review instead of a label. Keep the overview
   // but never display that prose, or invent a verdict.
   expect(result).toMatchObject({ descriptionCheck: { verdict: null } });
@@ -1003,6 +1052,7 @@ it("recovers a timed-out single-model description check on a new runtime without
       number: 1,
       signal: new AbortController().signal,
       credentials,
+      execution: { concurrency: 1 },
     }),
   ).resolves.toMatchObject({ descriptionCheck: { verdict: "Clear" } });
   expect(checks).toBe(2);
@@ -1053,16 +1103,17 @@ it("aborting active sessions stops only their owning job; standalone and subsequ
     await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(3));
     a.abort(Error("cancelled"));
     await rejected;
-    const first = clients.find(
+    const cancelledClients = clients.filter(
       (c) => c.options.gitHubToken === credentials.token,
     );
-    expect(first?.forceStop).toHaveBeenCalledOnce();
-    expect(first?.sessions).toHaveLength(2);
-    for (const session of first?.sessions ?? [])
-      expect(session.disconnect).toHaveBeenCalledOnce();
+    expect(cancelledClients).toHaveLength(2);
+    for (const client of cancelledClients) {
+      expect(client.forceStop).toHaveBeenCalledOnce();
+      expect(client.sessions[0].disconnect).toHaveBeenCalledOnce();
+    }
     expect(await readdir(stateDirectory)).toHaveLength(1);
     await service.listReviewModels(other, b.signal);
-    expect(clients).toHaveLength(3);
+    expect(clients).toHaveLength(4);
   } finally {
     a.abort();
     release.resolve();
@@ -1073,8 +1124,8 @@ it("aborting active sessions stops only their owning job; standalone and subsequ
   await service.withPullReview(other, b.signal, (review) =>
     review.summariseFile(other, patch, b.signal),
   );
-  expect(clients).toHaveLength(6);
-  expect(new Set(clients.map((c) => c.options.workingDirectory)).size).toBe(6);
+  expect(clients).toHaveLength(7);
+  expect(new Set(clients.map((c) => c.options.workingDirectory)).size).toBe(7);
   expect(await readdir(stateDirectory)).toEqual([]);
 });
 

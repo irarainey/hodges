@@ -46,7 +46,7 @@ export function createFileReviews(
       {
         controller: AbortController;
         done: Promise<void>;
-        previousLevel?: FileReport["level"];
+        automatic: boolean;
       }
     >(),
   );
@@ -64,9 +64,13 @@ export function createFileReviews(
     };
   });
   const completed = shallowReactive(new Map(reports.map((r) => [r.path, r])));
+  function visibleFile(path: string) {
+    if (jobs.get(path)?.automatic === false) return;
+    return completed.get(path);
+  }
   const discussedChats = shallowReactive(new Set<string>());
   function discussionId(path: string) {
-    const file = completed.get(path);
+    const file = visibleFile(path);
     if (!file || file.report.previous) return;
     const id = file.report.chatId;
     if (id && (file.discussed || discussedChats.has(id))) return id;
@@ -86,8 +90,8 @@ export function createFileReviews(
   ) {
     const ranked = files
       .map((file) => {
-        const report = completed.get(file.path)?.report;
-        const level = report?.level ?? jobs.get(file.path)?.previousLevel;
+        const report = visibleFile(file.path)?.report;
+        const level = completed.get(file.path)?.report.level;
         const rank =
           level && level !== "unrated"
             ? riskLevelsAscending.indexOf(level)
@@ -125,13 +129,11 @@ export function createFileReviews(
       states.get(path)?.kind === "stale"
     )
       return Promise.resolve();
-    const previousLevel = completed.get(path)?.report.level;
-    if (!automatic) completed.delete(path);
     const job = new AbortController();
     const done = run(path, job, automatic, displayed).finally(() => {
       if (jobs.get(path)?.controller === job) jobs.delete(path);
     });
-    jobs.set(path, { controller: job, done, previousLevel });
+    jobs.set(path, { controller: job, done, automatic });
     return done;
   }
 
@@ -152,6 +154,8 @@ export function createFileReviews(
         return;
       }
       const { fingerprint } = change;
+      const saved = completed.get(path);
+      if (saved && saved.fingerprint !== fingerprint) markPrevious(path);
       const action = automatic ? "queueAutomaticFile" : "queueManualFile";
       const queued = { repository, number, signal: job.signal };
       const result = await queueSummary(action, queued, () => {
@@ -191,12 +195,7 @@ export function createFileReviews(
     } catch (error) {
       if (!job.signal.aborted) {
         forget(path);
-        const state = states.get(path);
-        if (
-          error instanceof StaleFileDiffError ||
-          (state?.kind === "running" && state.chunk)
-        )
-          markPrevious(path);
+        if (error instanceof StaleFileDiffError) markPrevious(path);
         states.set(path, {
           kind: error instanceof StaleFileDiffError ? "stale" : "error",
           message:
@@ -217,6 +216,7 @@ export function createFileReviews(
     states,
     activity,
     completed,
+    visibleFile,
     discussionId,
     noteDiscussion: (id: string) => {
       discussedChats.add(id);

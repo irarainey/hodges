@@ -36,7 +36,7 @@ it("does not reassess a changed file on opening it when new-head reviews are dis
   const reviewing = reviews.review(file.path, change);
   expect(controller.selectedFile.value).toBe(file.path);
   reviews.displayed(change);
-  expect(reviews.completed.has(file.path)).toBe(false);
+  expect(reviews.visibleFile(file.path)).toBeUndefined();
   expect(reviews.states.get(file.path)?.kind).toBe("running");
   replacement.resolve(file.report);
   await reviewing;
@@ -83,7 +83,7 @@ it("reloads stale file evidence without resubmitting it or automatically reviewi
   summarise.mockRejectedValueOnce(new StaleFileDiffError());
   await files.review(path, displayed);
   expect(files.states.get(path)?.kind).toBe("stale");
-  expect(files.completed.has(path)).toBe(false);
+  expect(files.visibleFile(path)?.report.previous).toBe(true);
   await files.review(path, displayed);
   await controller.refreshDetails(path);
   expect(controller.detailError.value).toBe("Provider unavailable");

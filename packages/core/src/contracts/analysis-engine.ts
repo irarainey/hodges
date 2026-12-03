@@ -49,7 +49,7 @@ export interface AnalysisEngine {
     credentials: Credentials,
     signal: AbortSignal,
     run: (assessments: PullAssessments) => Promise<T>,
-    isolateConcurrent?: boolean,
+    panel?: boolean,
   ): Promise<T>;
   listReviewModels(
     credentials: Credentials,

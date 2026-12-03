@@ -64,7 +64,7 @@ export class CopilotService implements AnalysisEngine {
     input: Credentials,
     signal: AbortSignal,
     run: (assessments: PullAssessments) => Promise<T>,
-    isolateConcurrent = false,
+    panel = false,
   ): Promise<T> {
     return withCopilotRuntime(
       this.options,
@@ -85,8 +85,7 @@ export class CopilotService implements AnalysisEngine {
           scoped.job = "closed";
         }
       },
-      isolateConcurrent ? panelAssessmentTimeoutMs : assessmentTimeoutMs,
-      isolateConcurrent,
+      panel ? panelAssessmentTimeoutMs : assessmentTimeoutMs,
     );
   }
 
