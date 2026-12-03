@@ -105,6 +105,51 @@ it("reloads stale file evidence without resubmitting it or automatically reviewi
   ]);
 });
 
+it("refreshes the displayed head rather than marking a newly reviewed unchanged patch out of date", async () => {
+  const { controller, prefs, getDetails, summarise } = launch();
+  prefs.autoSummarise = false;
+  const old = "a".repeat(40),
+    pushed = "b".repeat(40);
+  const path = "a.ts",
+    fingerprint = "unchanged";
+  const fresh = { ...report, reviewedHead: pushed, findings: [] };
+  getDetails
+    .mockResolvedValueOnce({
+      ...data("old"),
+      headCommit: old,
+      cached: { pull: report, files: [] },
+    })
+    .mockResolvedValueOnce({
+      ...data("new"),
+      headCommit: pushed,
+      cached: {
+        pull: { ...report, previous: true },
+        outdatedHead: old,
+        files: [{ path, fingerprint, report: fresh }],
+      },
+    });
+  await controller.open(pr);
+  summarise.mockResolvedValueOnce(fresh);
+  await controller.fileReviews.value?.review(path, {
+    kind: "patch",
+    path,
+    fingerprint,
+    status: "modified",
+    patch: "+same",
+    partial: false,
+  });
+  await vi.waitFor(() =>
+    expect(controller.details.value?.headCommit).toBe(pushed),
+  );
+  expect(controller.fileReviews.value?.completed.get(path)?.report).toEqual(
+    fresh,
+  );
+  expect(
+    controller.pullReviews.value?.states.get(pr.number)?.outdatedHead,
+  ).toBe(old);
+  expect(summarise).toHaveBeenCalledOnce();
+});
+
 it("lists conversations by current review identity, not the file path or original commit", async () => {
   const { controller, prefs, getDetails } = launch();
   prefs.autoSummarise = false;

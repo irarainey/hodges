@@ -160,6 +160,28 @@ it("keeps the out-of-date notice when the saved report is unavailable and a manu
   expect(reviews.states.get(pr.number)?.report).toBeUndefined();
 });
 
+it("shows the reviewed head when opening a stale PR mid-review without restoring its old rating", async () => {
+  const { controller, getDetails, summarise } = launch();
+  const reviewing = deferred<PullReviewResult>();
+  const outdatedHead = "a".repeat(40);
+  const headCommit = "b".repeat(40);
+  summarise.mockReturnValueOnce(reviewing.promise);
+  getDetails.mockResolvedValue({
+    ...data("new"),
+    headCommit,
+    cached: { files: [], outdatedHead, pull: { ...report, previous: true } },
+  });
+  const reviews = controller.pullReviews.value;
+  assert.isDefined(reviews);
+  const running = reviews.review(pr.number);
+  await controller.open(pr);
+  expect(reviews.states.get(pr.number)?.outdatedHead).toBe(outdatedHead);
+  expect(reviews.states.get(pr.number)?.report).toBeUndefined();
+  reviewing.resolve({ ...report, revision: "new", headCommit });
+  await running;
+  expect(reviews.states.get(pr.number)?.outdatedHead).toBeUndefined();
+});
+
 it("does not restore a stale commit pill when opening details races a new queue review", async () => {
   const { controller, getDetails, summarise, prefs } = launch();
   prefs.autoSummarise = false;

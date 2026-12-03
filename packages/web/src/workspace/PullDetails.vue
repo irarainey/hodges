@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, ArrowRight, FileDiff, GitBranch, GitCommitHorizontal, GitPullRequest, Layers, MessagesSquare, UserRound } from "@lucide/vue";
+import { ArrowLeft, ArrowRight, FileDiff, GitBranch, GitCommitHorizontal, GitPullRequest, Layers, MessagesSquare, TriangleAlert, UserRound } from "@lucide/vue";
 import type { LineChatSelection } from "@workspace/core/contracts";
 import { parseRepository, pullRequestUrl } from "@workspace/core/repositories";
 import { computed, ref, watch } from "vue";
@@ -16,6 +16,7 @@ import PullReviewSummary from "../review/overview/PullReviewSummary.vue";
 import { currentDescriptionStatus, missingDescriptionReason, reviewActivityLabel } from "../review/overview/pull-reviews";
 import ApprovalPill from "../review/queue/ApprovalPill.vue";
 import PullStatusBadges from "../review/queue/PullStatusBadges.vue";
+import { queueAssessment } from "../review/queue/queue-assessments";
 import ReportCard from "../review/reports/ReportCard.vue";
 import ReviewProgress from "../review/reports/ReviewProgress.vue";
 import RiskPill from "../review/reports/RiskPill.vue";
@@ -43,6 +44,7 @@ const awaitingFileResults = computed(() => selectedReview.value?.phase === "file
 const commitRisk = computed(() => commitReviews.value?.current.report?.level);
 const items = computed(() => pullQueue.value?.items.value ?? []);
 const selectedQueueItem = computed(() => items.value.find(pr => pr.number === selected.value?.number));
+const outdatedHead = computed(() => selected.value && queueAssessment(selectedQueueItem.value ?? selected.value, selectedReview.value, details.value).outdatedHead);
 const feedback = computed(() => selectedQueueItem.value ?? details.value ?? selected.value);
 const comments = computed(() => selectedQueueItem.value?.hasComments === undefined
   ? details.value : selectedQueueItem.value);
@@ -94,6 +96,12 @@ watch(details, () => {
         </span>
       </p>
     </header>
+    <p v-if="outdatedHead" role="status" class="mb-3 flex items-start gap-2 rounded-md border-l-2 border-red-500 bg-red-500/10 px-3 py-2 text-sm">
+      <TriangleAlert aria-hidden="true" class="mt-0.5 size-4 shrink-0 text-red-700 dark:text-red-300" />
+      <span><strong>Review out of date.</strong>
+        The PR head has changed since the review of <RepositoryLink :repository="repository" :reference="outdatedHead" :length="7" />.<template v-if="details?.headCommit"> Current head: <RepositoryLink :repository="repository" :reference="details.headCommit" :length="7" />.</template>
+      </span>
+    </p>
     <div v-if="detailError" class="notice flex flex-col items-start gap-2">
       <p role="alert">{{ detailError }}</p>
       <Button size="sm" variant="outline" @click="retryDetails()"
@@ -134,7 +142,7 @@ watch(details, () => {
       </div>
       <TabsContent value="overview" class="section-body">
         <ReportCard :key="selected.number" class="mb-3"
-          :repository="repository" :outdated-head="overviewResult?.outdatedHead" :head-commit="details.headCommit"
+          :outdated-head="overviewResult?.outdatedHead"
           :busy="!!selectedReview?.phase" :report="overviewResult?.report" :error="overviewResult?.error"
           cancel-label="Cancel PR review" :progress-label="reviewActivity"
           @chat="openChat" @summarise="pullReviews?.review(selected.number)" @cancel="cancelReview(selected.number)"
@@ -180,6 +188,7 @@ watch(details, () => {
           :host-files="selectedReview?.files"
           :preparing="awaitingFileResults || selectedReview?.phase === 'queued'"
           :revision="details.revision"
+          :head-commit="details.headCommit"
           @chat="openChat"
           @explain="openChat(undefined, $event)"
           @cancel-pr="pullReviews?.cancel(selected.number)"

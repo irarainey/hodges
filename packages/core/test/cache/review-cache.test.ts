@@ -256,6 +256,7 @@ it("reopens completed assessments beyond the memory window without trusting chan
   expect(cache.rating(url, 1, "new-stamp")).toBeUndefined();
   expect(cache.displayRating(url, 1, "new-stamp")).toEqual({
     ...report,
+    reviewedHead: sha,
     previous: true,
   });
   cache = restart();
@@ -275,7 +276,10 @@ it("reopens completed assessments beyond the memory window without trusting chan
   expect(cache.restoreDisplayed(url, 10, changed).cached).toBeUndefined();
   const next = cache.beginPull(url, 1, changed);
   expect(next.reuseFile("0.ts", "other-hash")).toBeUndefined();
-  expect(next.reuseFile("0.ts", "hash:0.ts")?.report).toEqual(file.report);
+  expect(next.reuseFile("0.ts", "hash:0.ts")?.report).toEqual({
+    ...file.report,
+    reviewedHead: changed.headCommit,
+  });
   next.savePull(report);
   const retry = cache.beginPull(url, 1, changed);
   expect(retry.reuseFile("0.ts", "replaced")).toBeUndefined();

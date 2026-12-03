@@ -4,6 +4,7 @@ import {
   type PullReport,
 } from "../../contracts/reports";
 import { RepositoryError } from "../../repository/errors";
+import { outdatedReviewHead } from "../../repository/object-id";
 import { queueRiskQualifier } from "../../review/reports/risk";
 
 export interface PullFeedback {
@@ -53,6 +54,7 @@ export interface PullSummary extends PullFeedback, PullVersions {
   headCommit?: string;
   reviewLevel?: PullReport["level"];
   reviewQualifier?: string;
+  outdatedHead?: string;
   descriptionStatus?: QueueDescriptionStatus;
   partiallyReviewed?: true;
 }
@@ -126,21 +128,28 @@ export function azureDescriptionVersion(description: unknown) {
 export type QueueRating = (
   number: number,
   stamp?: string,
-) => PullReport | "partial" | undefined;
+) => (PullReport & { reviewedHead?: string }) | "partial" | undefined;
 
 export function queueReview(
   report: ReturnType<QueueRating>,
+  head?: string,
 ): Pick<
   PullSummary,
-  "reviewLevel" | "reviewQualifier" | "descriptionStatus" | "partiallyReviewed"
+  | "reviewLevel"
+  | "reviewQualifier"
+  | "descriptionStatus"
+  | "partiallyReviewed"
+  | "outdatedHead"
 > {
   if (report === "partial") return { partiallyReviewed: true as const };
   if (!report) return {};
+  const outdatedHead = outdatedReviewHead(report.reviewedHead, head);
   return {
     reviewLevel: report.level,
-    descriptionStatus: report.previous
+    ...(outdatedHead && { outdatedHead }),
+    descriptionStatus: outdatedHead
       ? "Out of date"
-      : report.descriptionCheck
+      : !report.previous && report.descriptionCheck
         ? (report.descriptionCheck.verdict ??
           (report.descriptionCheck.timedOut ? "Timed out" : "Unavailable"))
         : "Not checked",
@@ -212,6 +221,9 @@ export async function queueItem(
     ...(hasConflicts !== undefined && { hasConflicts }),
     ...(typeof head === "string" && head && { headCommit: head }),
     ...(stamp && { version: await queueVersion(stamp) }),
-    ...queueReview(report),
+    ...queueReview(
+      report,
+      github && typeof head === "string" ? head : undefined,
+    ),
   };
 }

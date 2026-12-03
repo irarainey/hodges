@@ -12,6 +12,7 @@ import {
   withinFileFindingLimit,
 } from "@workspace/core/contracts";
 import {
+  isGitObjectId,
   isQueueDescriptionStatus,
   type PullPage,
 } from "@workspace/core/repositories";
@@ -52,6 +53,8 @@ export function checkPullFeedback<T>(value: T): T {
     value !== null &&
     (!record(value) ||
       (value.version !== undefined && typeof value.version !== "string") ||
+      (value.outdatedHead !== undefined &&
+        !isGitObjectId(value.outdatedHead)) ||
       (value.descriptionVersion !== undefined &&
         typeof value.descriptionVersion !== "string") ||
       (value.approvedByMe !== undefined &&
@@ -135,6 +138,7 @@ function fileReport(value: unknown): value is FileReport {
       "headCommit" in value ||
       "fileReviews" in value
     ) &&
+    (value.reviewedHead === undefined || isGitObjectId(value.reviewedHead)) &&
     (value.context === undefined ||
       value.context === "deleted" ||
       value.context === "whole-file") &&

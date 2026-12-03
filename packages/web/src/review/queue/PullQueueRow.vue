@@ -3,6 +3,7 @@ import { ArrowDown, ArrowRight, ArrowUp, Ellipsis, FileDiff, FilePenLine, GitBra
 import type { PullSummary } from "@workspace/core/repositories";
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from "reka-ui";
 import { computed } from "vue";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import RepositoryLink from "../../repository/RepositoryLink.vue";
 import DescriptionStatusPill from "../overview/DescriptionStatusPill.vue";
@@ -86,7 +87,11 @@ const branchLabel = computed(() => {
       <span v-if="activity" role="status" class="inline-flex items-center gap-1">
         <LoaderCircle aria-hidden="true" class="size-3 motion-safe:animate-spin" />{{ activity }}…
       </span>
-      <span v-if="assessment.level && assessment.description !== 'Checking'" class="inline-flex items-center gap-1">
+      <Badge v-if="assessment.outdatedHead" variant="outline" class="border-red-300 bg-red-100 text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
+        :title="assessment.qualifier ?? 'This review is no longer current.'">
+        <TriangleAlert aria-hidden="true" /><span class="sr-only">Review </span>Out of date
+      </Badge>
+      <span v-else-if="assessment.level && assessment.description !== 'Checking'" class="inline-flex items-center gap-1">
         <span aria-hidden="true">Description:</span>
         <DescriptionStatusPill :status="assessment.description ?? 'Not checked'" />
       </span>
@@ -94,7 +99,7 @@ const branchLabel = computed(() => {
         {{ assessment.previous ? "Previous risk" : "Overview risk" }}
         <RiskPill :level="assessment.level" :qualifier="assessment.qualifier" />
       </span>
-      <span v-else-if="!busy && !state?.error">{{ pr.partiallyReviewed || state?.partial ? "Partially reviewed" : "Not reviewed" }}</span>
+      <span v-else-if="!assessment.previous && !busy && !state?.error">{{ pr.partiallyReviewed || state?.partial ? "Partially reviewed" : "Not reviewed" }}</span>
     </div>
     <p v-if="state?.error" role="alert" class="notice">{{ state.error }}</p>
   </li>

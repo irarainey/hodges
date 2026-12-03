@@ -2,7 +2,10 @@ import type {
   ReviewedPullDetails,
   ReviewProgress,
 } from "@workspace/core/contracts";
-import type { PullSummary } from "@workspace/core/repositories";
+import {
+  outdatedReviewHead,
+  type PullSummary,
+} from "@workspace/core/repositories";
 import {
   type ComputedRef,
   onScopeDispose,
@@ -173,6 +176,8 @@ export function useSelectedPull(
         const live = reviews.states.get(number);
         if (live?.report && live.revision !== data.revision)
           reviews.update(number, { report: undefined, level: undefined });
+        else if (live?.phase && !live.report && data.cached?.outdatedHead)
+          reviews.update(number, { outdatedHead: data.cached.outdatedHead });
       }
       const cachedModel =
         data.cached?.pull?.model ?? data.cached?.files[0]?.report.model;
@@ -192,6 +197,11 @@ export function useSelectedPull(
           number,
           restoreCurrent ? (data.cached?.files ?? []) : [],
           (report) => {
+            if (outdatedReviewHead(report.reviewedHead, data.headCommit)) {
+              // A new push can leave this file's fingerprint unchanged.
+              void load(pr, "new-head", selectedFile.value);
+              return;
+            }
             reviews.update(number, { partial: true });
             if (report.previous) return;
             session.reviewModel = report.model;

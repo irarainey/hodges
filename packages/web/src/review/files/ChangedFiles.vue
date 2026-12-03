@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, ChevronRight, MessagesSquare } from "@lucide/vue";
 import type { ReviewProgress as HostProgress, LineChatSelection } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
 import type { FileSummary } from "@workspace/core/pull-details";
-import { StaleFileDiffError } from "@workspace/core/repositories";
+import { outdatedReviewHead, StaleFileDiffError } from "@workspace/core/repositories";
 import { excludedFileCategory } from "@workspace/core/risk";
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import { Badge } from "@/components/ui/badge";
@@ -28,6 +28,7 @@ const props = defineProps<{
   hostFiles?: Map<string, HostProgress>;
   preparing?: boolean;
   revision?: string;
+  headCommit?: string;
 }>();
 const emit = defineEmits<{ cancelPr: []; refresh: [path: string]; chat: [id: string]; explain: [selection: LineChatSelection] }>();
 const zoom = useUiZoom();
@@ -87,7 +88,7 @@ const visibleGroups = computed(() => {
       const state = props.reviews.states.get(file.path) ?? (hostState && {kind: hostState, chunk: progress?.kind === "file-start" ? progress.chunk : undefined, reason: progress?.kind === "file-unavailable" ? progress.reason : undefined});
       const progressLabel = state?.kind === "queued" ? "Waiting to start file review…"
         : state?.kind === "running" ? "Generating file review…" : undefined;
-      return { file, excluded, report, discussionId: props.reviews.discussionId(file.path), hostState, state, progressLabel };
+      return { file, excluded, report, outdatedHead: outdatedReviewHead(report?.reviewedHead, props.headCommit), discussionId: props.reviews.discussionId(file.path), hostState, state, progressLabel };
     });
     remaining -= rows.length;
     return { ...group, collapsed, rows };
@@ -207,7 +208,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
       </button>
     </h3>
     <TransitionGroup v-if="!group.collapsed" tag="ul" name="file-rank" class="change-list file-list" :aria-label="group.label">
-      <li v-for="{ file, excluded, state, report, hostState, discussionId, progressLabel } in group.rows" :key="file.path" :class="{ 'file-open': selected === file.path }">
+      <li v-for="{ file, excluded, state, report, outdatedHead, hostState, discussionId, progressLabel } in group.rows" :key="file.path" :class="{ 'file-open': selected === file.path }">
         <div class="file-header change-toggle" :class="{ 'is-open': selected === file.path }">
           <button
             type="button"
@@ -233,6 +234,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
           <Badge v-else-if="state?.kind === 'error'" variant="secondary" class="whitespace-normal">Review failed: {{ state.message }}</Badge>
           <small v-else-if="state?.kind === 'stale'" class="muted">Diff changed</small>
           <Badge v-else-if="state?.kind === 'unavailable'" variant="secondary" class="whitespace-normal">Not reviewed: {{ state.reason ?? "No text diff available." }}</Badge>
+          <Badge v-if="outdatedHead" variant="outline" class="border-red-300 text-red-900 dark:border-red-800 dark:text-red-200" :title="`File reviewed at ${outdatedHead.slice(0, 7)}; the PR head has changed.`">Out of date</Badge>
           <RiskPill v-if="report" :level="report.level" :qualifier="report.previous ? 'Previous review' : undefined" />
           <Badge variant="secondary" :data-change="file.status">{{ file.status }}</Badge>
         </div>
@@ -242,7 +244,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
           :aria-label="`Changes to ${file.path}`"
         >
           <ReportCard v-if="!excluded && (progressLabel || report || change?.kind === 'patch')" v-model:expanded="reviewExpanded" file
-            :report="report" :can-review="change?.kind === 'patch' && !preparing && state?.kind !== 'stale'"
+            :report="report" :outdated-head="outdatedHead" :can-review="change?.kind === 'patch' && !preparing && state?.kind !== 'stale'"
             :error="state?.kind === 'error' ? state.message : undefined"
             :busy="!!progressLabel" :progress-label="progressLabel"
             :waiting="state?.kind === 'queued'"

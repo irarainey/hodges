@@ -1,8 +1,9 @@
-import type {
-  CachedFileReport,
-  FileReport,
-  PullReport,
-  ReviewedPullDetails,
+import {
+  type CachedFileReport,
+  type FileReport,
+  fileReviewAtHead,
+  type PullReport,
+  type ReviewedPullDetails,
 } from "../contracts/reports";
 import type { ReviewLength } from "../contracts/review-options";
 import type { PullDetails } from "../pulls/context";
@@ -117,8 +118,16 @@ export class ReviewCache {
     length?: ReviewLength,
     guidance?: string,
   ) {
-    const current = this.rating(url, number, stamp, model, length, guidance);
-    if (current) return current;
+    const current = this.revisions.savedRating(
+      url,
+      number,
+      stamp,
+      model,
+      length,
+      guidance,
+    );
+    if (current)
+      return { ...current.report, reviewedHead: current.reviewedHead };
     return this.history.previousRating(url, number);
   }
   clear() {
@@ -144,7 +153,14 @@ export class ReviewCache {
     length?: ReviewLength,
     guidance?: string,
   ) {
-    return this.revisions.rating(url, number, stamp, model, length, guidance);
+    return this.revisions.savedRating(
+      url,
+      number,
+      stamp,
+      model,
+      length,
+      guidance,
+    )?.report;
   }
   restore(
     url: string,
@@ -283,10 +299,14 @@ export class ReviewCache {
     };
     const saveFile = (file: CachedFileReport) => {
       assertCurrent();
+      const report = fileReviewAtHead(file.report, details.headCommit);
+      if (report !== file.report) file = { ...file, report };
       files.set(file.path, file);
-      if (!entry) return unversioned?.saveFile(file);
-      slot?.saveFile(file, order);
-      epoch = entry.epoch;
+      if (slot) {
+        slot.saveFile(file, order);
+        epoch = slot.entry.epoch;
+      } else unversioned?.saveFile(file);
+      return file;
     };
     return {
       files,
@@ -332,8 +352,7 @@ export class ReviewCache {
           hit.report.context !== context
         )
           return;
-        saveFile(hit);
-        return hit;
+        return saveFile(hit);
       },
       saveFile,
       savePull(report: PullReport) {

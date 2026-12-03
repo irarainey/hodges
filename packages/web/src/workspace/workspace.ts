@@ -76,6 +76,7 @@ export const useWorkspace = defineStore("workspace", () => {
   const selectedPull = ref<PullSummary>();
   const zoom = useUiZoom();
   const narrow = useMediaQuery(() => `(max-width: ${760 * zoom.factor}px)`);
+  const diffLayout = ref<"inline" | "split">();
   const queueCollapsed = ref(false);
   const mobileQueueVisible = ref(true);
   const queueVisible = computed({
@@ -99,6 +100,7 @@ export const useWorkspace = defineStore("workspace", () => {
     repositoryNotice,
     selectedPull,
     narrow,
+    diffLayout,
     queueCollapsed,
     queueVisible,
     mobileQueueVisible,

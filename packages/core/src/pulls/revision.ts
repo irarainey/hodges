@@ -47,10 +47,11 @@ export async function fileSource({
         );
     return { before, after, revision: revision(after, before) };
   }
-  const iterations = list(
-    object((await read("/iterations")).data, "iterations").value,
-    "iterations",
-  );
+  return latestIteration((await read("/iterations")).data);
+}
+
+export function latestIteration(data: unknown): FileSource {
+  const iterations = list(object(data, "iterations").value, "iterations");
   let latest = 0;
   let before: unknown, after: unknown;
   for (const row of iterations) {

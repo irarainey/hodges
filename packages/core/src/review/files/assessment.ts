@@ -1,4 +1,8 @@
-import { type FileReport, usedFileContents } from "../../contracts/reports";
+import {
+  type FileReport,
+  fileReviewAtHead,
+  usedFileContents,
+} from "../../contracts/reports";
 import { relatedFileText } from "../../diff/file-contents";
 import {
   type FindingCheck,
@@ -55,6 +59,7 @@ export function createFileAssessment({
     checkedSources?: FindingCheck["related"],
   ) {
     signal.throwIfAborted();
+    report = fileReviewAtHead(report, head);
     return !sha && chats
       ? chats.capture(
           grant.url,

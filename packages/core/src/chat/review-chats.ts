@@ -58,6 +58,8 @@ export class ReviewChats {
     let id: string;
     if (reuse) {
       const { chatId, previous, ...assessment } = report;
+      // Revalidating the same patch on another head preserves its conversation.
+      if ("reviewedHead" in assessment) delete assessment.reviewedHead;
       id =
         chatId ??
         createHash("sha256")
@@ -152,7 +154,8 @@ export class ReviewChats {
           file.report,
           `File: ${file.path}`,
           file.fingerprint,
-          file.report.previous ? undefined : details.headCommit,
+          file.report.reviewedHead ??
+            (file.report.previous ? undefined : details.headCommit),
           {
             path: file.path,
             fingerprint: file.fingerprint,

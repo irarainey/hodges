@@ -81,6 +81,58 @@ it("groups by review profile in reading order without losing files or showing em
   ]);
 });
 
+it("separates test sources by directory or runner convention, without moving fixtures, config or lookalike names", () => {
+  const tests = [
+    "src/__tests__/form.tsx",
+    "src/test/kotlin/Account.kt",
+    "spec/payments/refund.rb",
+    "src\\Payments.Tests\\Refund.cs",
+    "Tests/Service.swift",
+    "tests/parse.nim",
+    "src/calc.spec.ts",
+    "src/calc.test.js",
+    "test_parser.py",
+    "parser_test.go",
+    "ParserTest.java",
+    "ParserTests.cs",
+    "TestParser.cpp",
+    "math_unittest.cc",
+    "helpers_spec.lua",
+    "serializer_test.exs",
+    "Parser.Tests.ps1",
+    "t/parse.t",
+  ];
+  const paths = [
+    ...tests,
+    "src/contest.ts",
+    "src/latest.go",
+    "special/Parser.java",
+    "tests/README.md",
+    "tests/data.csv",
+    "test/icon.png",
+    "tests/tool.config.ts",
+    "src/Library.Tests/Library.Tests.csproj",
+  ];
+  const groups = groupChangedFiles(
+    paths.map((path) => ({ path, status: "modified" })),
+  );
+  expect(
+    Object.fromEntries(
+      groups.map(({ label, files }) => [label, files.map((file) => file.path)]),
+    ),
+  ).toEqual({
+    Code: ["src/contest.ts", "src/latest.go", "special/Parser.java"],
+    Tests: tests,
+    Configuration: [
+      "tests/tool.config.ts",
+      "src/Library.Tests/Library.Tests.csproj",
+    ],
+    Documentation: ["tests/README.md"],
+    Images: ["test/icon.png"],
+    Data: ["tests/data.csv"],
+  });
+});
+
 it("navigates in displayed order, skipping missing and excluded reviews without wrapping", () => {
   const rows = ["z.ts", "queue.ts", "a.ts", "logo.svg", "guide.md"].map(
     (path) => ({

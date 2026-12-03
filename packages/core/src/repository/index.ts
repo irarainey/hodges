@@ -49,3 +49,4 @@ export {
   preparePullDiffLink,
   pullRequestUrl,
 } from "./links";
+export { isGitObjectId, outdatedReviewHead } from "./object-id";

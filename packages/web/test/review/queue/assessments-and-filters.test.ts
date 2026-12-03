@@ -36,9 +36,21 @@ it("projects the overview and description onto a PR card without exposing review
     level: "dangerous",
     description: "Incorrect",
   });
-  expect(queueReview({ ...report, previous: true }).descriptionStatus).toBe(
-    "Out of date",
-  );
+  const saved = {
+    ...report,
+    previous: true as const,
+    reviewedHead: "a".repeat(40),
+  };
+  for (const head of [saved.reviewedHead.toUpperCase(), undefined]) {
+    const sameOrUnknown = queueReview(saved, head);
+    expect(sameOrUnknown.descriptionStatus).toBe("Not checked");
+    expect(
+      queueAssessment({ ...pr(1), ...sameOrUnknown }).outdatedHead,
+    ).toBeUndefined();
+  }
+  const pushed = queueReview(saved, "b".repeat(40));
+  expect(pushed.outdatedHead).toBe(saved.reviewedHead);
+  expect(pushed.descriptionStatus).toBe("Out of date");
   expect(
     queueReview({
       ...report,
@@ -82,7 +94,37 @@ it("replaces a queued verdict with live PR progress and checks it against the se
     descriptionCheck: { key: "then", verdict: "Incorrect" as const },
   };
   const row = queueAssessment(item, { report: stale }, details);
-  expect(row.description).toBe("Out of date");
+  expect(row.description).toBe("Not checked");
+  expect(row.outdatedHead).toBeUndefined();
+  expect(row.previous).toBe(false); // Only the description changed.
+});
+
+it("keeps a stale review marked while a list-started replacement has no result", () => {
+  const item = {
+    ...pr(1, "b".repeat(40)),
+    reviewLevel: "low",
+    descriptionStatus: "Out of date",
+    outdatedHead: "a".repeat(40),
+  } as const;
+  const run = Symbol();
+  expect(queueAssessment(item, { run, phase: "files" })).toMatchObject({
+    previous: true,
+    level: undefined,
+  });
+  expect(
+    queueAssessment(item, { run, error: "Could not finish" }).previous,
+  ).toBe(true);
+  const report = {
+    level: "ok",
+    scores: fixtureScores(0),
+    summary: "New review",
+  } as const;
+  expect(
+    queueAssessment(item, { run, phase: "description", report }),
+  ).toMatchObject({
+    previous: false,
+    level: "ok",
+  });
 });
 
 it("filters across loaded pages, combining field types and allowing alternatives within a field", async () => {

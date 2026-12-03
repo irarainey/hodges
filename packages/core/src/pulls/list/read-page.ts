@@ -192,7 +192,7 @@ export async function readPullPage(
       };
     },
     signal,
-    compare ? entry("queue-page-v7", page) : undefined,
+    compare ? entry("queue-page-v8", page) : undefined,
   );
   const items: PullSummary[] = [];
   const feedback = pullFeedbackReader(reader, root, signal);
@@ -202,7 +202,7 @@ export async function readPullPage(
       const i = next++;
       const row = pageRows[i];
       if (!compare) {
-        items[i] = rated(row, rating);
+        items[i] = await rated(row, root, reader, signal, rating);
         continue;
       }
       const item = await compareRow(

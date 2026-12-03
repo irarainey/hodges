@@ -19,6 +19,11 @@ export async function describeRow(row: unknown, github: boolean) {
   const commits = row && typeof row === "object" && Reflect.get(row, "commits");
   return {
     item,
+    iterationsDisabled:
+      !github &&
+      !!row &&
+      typeof row === "object" &&
+      Reflect.get(row, "supportsIterations") === false,
     stamp: queueStamp(row, github),
     base: typeof base === "string" ? base : undefined,
     commits: isCount(commits) ? commits : undefined,

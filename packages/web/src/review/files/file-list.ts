@@ -11,6 +11,7 @@ import {
   highestReviewLevel,
   riskLevelsAscending,
 } from "@workspace/core/risk";
+import { isTestPath } from "./test-path";
 
 type ReviewRow = { file: FileSummary; report?: FileReport };
 export type RankedGroup = { label: string; ranked: ReviewRow[] };
@@ -79,19 +80,26 @@ export function adjacentFileReviews(
 
 export function groupChangedFiles(files: readonly FileSummary[]) {
   const groups: Record<
-    FileReviewProfile | NonNullable<ReturnType<typeof excludedFileCategory>>,
+    | FileReviewProfile
+    | "tests"
+    | NonNullable<ReturnType<typeof excludedFileCategory>>,
     { label: string; files: FileSummary[] }
   > = {
     code: { label: "Code", files: [] },
+    tests: { label: "Tests", files: [] },
     configuration: { label: "Configuration", files: [] },
     document: { label: "Documentation", files: [] },
     image: { label: "Images", files: [] },
     data: { label: "Data", files: [] },
     pdf: { label: "PDFs", files: [] },
   };
-  for (const file of files)
-    groups[
-      excludedFileCategory(file.path) ?? fileReviewProfile(file.path)
-    ].files.push(file);
+  for (const file of files) {
+    const category =
+      excludedFileCategory(file.path) ?? fileReviewProfile(file.path);
+    const test =
+      (category === "code" || category === "configuration") &&
+      isTestPath(file.path);
+    groups[test ? "tests" : category].files.push(file);
+  }
   return Object.values(groups).filter((group) => group.files.length > 0);
 }

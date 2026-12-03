@@ -18,7 +18,11 @@ Beside the author, the file icon shows how many files the PR changes, including 
 
 In the list and the open PR, a tick and a number show how many people approved. A `+` means at least that many. If Hodges can't confirm any approvals, it doesn't show the pill. A person-with-check icon beside the count means your approval is included; the open PR also labels it **You**. The list's speech bubble shows the comment count when known; the bubble alone means there are comments but the total is unknown. A pencil on a shaded background marks a draft.
 
-On a reviewed card, **Overview risk** rates the change; **Description** rates the wording. The description pill uses the same label and colour as the verdict beside the description in **Overview**. A low-risk change can have an **Incorrect** description. A neutral pill such as **Not checked** or **Out of date** means there's no current verdict. **Previous risk** belongs to an earlier review. **Partially reviewed** means some files have results but there's no completed overview for the current review. Use the card's **…** menu to refresh, review or cancel without opening it.
+On a reviewed card, **Overview risk** rates the change; **Description** rates the wording. A low-risk change can have an **Incorrect** description. **Out of date** means the PR's source commit has changed since that overview or file was reviewed. A banner above the PR tabs links to the overview's reviewed commit and the current head; individual files have their own status. Choose **Review again** to update a review. Unchanged file diffs can be verified and reused on the new head.
+
+You don't need to review the commit itself. Editing the PR description, changing models or reviewing a file again can leave a **Previous risk** or **Not checked** label, but none means a new commit arrived. If Hodges can't confirm both commits, it doesn't show **Out of date**.
+
+**Partially reviewed** means some files have results but there's no completed overview for the current review. Use the card's **…** menu to refresh, review or cancel without opening it.
 
 ### What a review shares
 
@@ -46,7 +50,7 @@ The diff you see can be shorter than the diff Hodges reviewed. When available, c
 
 ## Follow one behaviour into the diff
 
-Select a section heading such as **Code** or **Configuration** to hide or show its files. The count stays visible. Hodges remembers collapsed sections when you leave and return to the PR in this workspace. Starting a new PR review opens them all again.
+Select a section heading such as **Code**, **Tests** or **Configuration** to hide or show its files. **Tests** groups files by path conventions such as `tests/`, `__tests__/`, `*.spec.ts`, `test_*.py`, `*_test.go` and `*Tests.cs`. Tests embedded in production files stay with the code. Grouping doesn't change what gets reviewed. The count stays visible when a section is collapsed. Hodges remembers collapsed sections when you leave and return to the PR in this workspace. Starting a new PR review opens them all again.
 
 1. In **Files**, expand the editor file. Read its explanation, then choose **Diff** to see the additions and deletions. You can read them side by side or in one column. Switching views doesn't call the model.
 2. Find the line that clears the draft. Does it run after every save attempt, or only after a successful one? Select the lines and choose **Explain these lines** if you need help with the condition.
@@ -57,6 +61,6 @@ You may finish with an explanation you can give someone else, or with a precise 
 
 ### Choose the view that helps you compare
 
-Use **Side by side** to follow a replacement: the old condition is under **Before** and the new one under **After**. Choose **Unified** to follow the order of the surrounding lines in a single column; `-` marks what was removed and `+` what was added. If a preview has no complete block to compare side by side, Hodges shows the unified excerpt instead. Switching views doesn't retrieve missing lines.
+Use **Side by side** to follow a replacement: the old condition is under **Before** and the new one under **After**. Choose **Inline** to read the same change in one column: `-` marks removed lines and `+` marks additions. The two line-number columns refer to the old and new file respectively. Narrow windows start in **Inline**. Once you choose a layout, Hodges uses it for other files until you reload or close the app. If a preview has no complete block to compare side by side, it opens inline without changing your choice. Switching layouts doesn't retrieve missing lines.
 
 [Ask a follow-up question](questions.md) · [Understand a risk rating](risk.md) · [Guide contents](../../USERGUIDE.md)

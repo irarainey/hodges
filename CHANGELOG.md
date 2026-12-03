@@ -4,6 +4,9 @@
 
 ### Added
 
+- A red **Out of date** pill and a banner flag a PR overview only when the source commit differs from the one reviewed. File reviews track their own reviewed commit. Neither warning depends on running a commit review.
+- Changed files now have a collapsible **Tests** section for common test directory and filename conventions. Test files are still reviewed normally.
+- Choose **Inline** to see removed and added lines in one column with their original and updated line numbers, or **Side by side** to compare columns. The layout choice carries over to the next file.
 - Opt-in diagnostics now show PR list pill counts. Opening or refreshing one PR logs its file count, draft status, approvals, comments and conflict status without recording identities.
 - Each card in the open PR list now shows the number of changed files beside the author. The file count, comments, approvals, draft status and merge conflicts each have a distinct, muted pill colour in both themes.
 - Opt-in diagnostics now identify the repository provider, account configuration, review models, file and commit counts, risk categories and handled failures without including repository or account identifiers.

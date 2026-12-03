@@ -296,6 +296,7 @@ it.each([true, false])(
     ).toEqual(["large.ts", "large.ts", "new.ts"]);
     expect(second.fileReviews?.find((f) => f.path === "retry.ts")).toEqual({
       ...unchanged,
+      report: { ...unchanged?.report, reviewedHead: head },
       discussed: true,
     });
     const reopened = await openReviewedPull(prepared, new ReviewCache(store), {

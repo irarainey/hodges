@@ -144,7 +144,7 @@ export class RevisionEntries {
     );
   }
 
-  rating(
+  savedRating(
     url: string,
     number: number,
     stamp?: string,
@@ -167,7 +167,7 @@ export class RevisionEntries {
     const profile = profileKey(model, length, guidance);
     const result =
       pull.profiles.get(profile)?.pull ?? this.savedPull(pull, number, profile);
-    return result?.stamp === stamp ? result.report : undefined;
+    return result?.stamp === stamp ? result : undefined;
   }
 
   entry(

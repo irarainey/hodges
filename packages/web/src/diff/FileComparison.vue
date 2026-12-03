@@ -147,8 +147,8 @@ const notes = computed(() => patchAnnotations(props.change.patch, props.report))
 const outsideNotes = computed(() => props.report?.findings.filter(f => !notes.value.some(n =>
   n.side === f.side && n.startLine === f.startLine && n.endLine === f.endLine && n.comment === f.comment)) ?? []);
 const rows = computed(() => {
-  const lines = props.change.patch.split("\n").map((text) => ({
-    text, marked: false, notes: [] as DiffAnnotation[],
+  const lines = props.change.patch.split("\n").map((text, i) => ({
+    text, line: coordinates.value.get(i), marked: false, notes: [] as DiffAnnotation[],
   }));
   for (const note of notes.value) {
     for (const i of note.patchLines) lines[i].marked = true;
@@ -157,10 +157,6 @@ const rows = computed(() => {
   return lines;
 });
 const workspace = useWorkspace();
-const preference = ref<"split" | "unified">();
-const mode = computed(
-  () => preference.value ?? (workspace.narrow ? "unified" : "split"),
-);
 const root = ref<HTMLElement>();
 const selection = createDiffSelection();
 const selectedRows = ref<SelectedRows>();
@@ -183,14 +179,18 @@ watch(root, (element, _, cleanup) => {
 }, { flush: "post" });
 const editors = useTemplateRef<InstanceType<typeof SplitDiffBlock>[]>("editors");
 const failed = ref(false);
+const mode = computed(() => failed.value ? "inline" : (workspace.diffLayout ?? (workspace.narrow ? "inline" : "split")));
 const split = computed(() => mode.value === "split" && hasSplit.value);
 const blocks = computed(() => split.value
   ? parsed.value
   : [{ offset: 0, length: rows.value.length, hunk: undefined }]);
+function chooseLayout(layout: "inline" | "split") {
+  failed.value = false;
+  workspace.diffLayout = layout;
+}
 function showUnifiedOnFailure(error: unknown) {
   if (!failed.value) diffActivity("renderSplitDiff")("failed", undefined, error);
   failed.value = true;
-  preference.value = "unified";
 }
 function goTo(id: number) {
   const note = notes.value[id];
@@ -228,19 +228,16 @@ function goTo(id: number) {
         <button
           type="button"
           :aria-pressed="mode === 'split'"
-          @click="
-            failed = false;
-            preference = 'split';
-          "
+          @click="chooseLayout('split')"
         >
           Side by side
         </button>
         <button
           type="button"
-          :aria-pressed="mode === 'unified'"
-          @click="preference = 'unified'"
+          :aria-pressed="mode === 'inline'"
+          @click="chooseLayout('inline')"
         >
-          Unified
+          Inline
         </button>
       </fieldset>
     </div>
@@ -254,11 +251,11 @@ function goTo(id: number) {
     <p v-if="selectionNotice" role="status" class="notice">{{ selectionNotice }}</p>
     <p v-if="linkError" role="status" class="notice">{{ linkError }}</p>
     <p v-if="failed" role="alert">
-      The side-by-side editor could not load. Showing the unified diff instead.
+      The side-by-side editor could not load. Showing the inline diff instead.
     </p>
     <p v-if="!hasSplit">
       This preview has no complete change block to compare side by side. Showing
-      the unified diff.
+      the inline diff.
     </p>
     <div v-if="split" class="comparison-labels">
       <span><strong>Before</strong> · {{ change.previousPath ?? change.path }}</span>
@@ -279,11 +276,13 @@ function goTo(id: number) {
         @failed="showUnifiedOnFailure"
       />
       <div v-else class="file-diff">
-        <p v-if="split" class="muted">Unified excerpt</p>
-        <template v-for="({ text, marked, notes: attached }, i) in rows.slice(block.offset, block.offset + block.length)" :key="i">
-          <div class="unified-row" :data-patch-row="block.offset + i" :class="{ 'comment-range': selectedRows && block.offset + i >= selectedRows.first && block.offset + i <= selectedRows.last, 'comment-end': selectedRows?.last === block.offset + i }">
-            <button v-if="coordinates.has(block.offset + i)" type="button" :disabled="!linkFor" aria-label="Comment on PR (opens in browser)" title="Comment on PR (opens in browser)" @click="$event.detail === 0 && openUnifiedLine(block.offset + i)"><MessageSquare aria-hidden="true" /></button>
-            <pre :class="{ added: text.startsWith('+'), removed: text.startsWith('-'), hunk: text.startsWith('@@'), 'annotated-line': marked }"><code>{{ text || " " }}</code></pre>
+        <p v-if="split" class="muted">Inline excerpt</p>
+        <template v-for="({ text, line, marked, notes: attached }, i) in rows.slice(block.offset, block.offset + block.length)" :key="i">
+          <div class="unified-row" :data-patch-row="block.offset + i" :class="{ added: line && !line.before, removed: line && !line.after, 'comment-range': selectedRows && block.offset + i >= selectedRows.first && block.offset + i <= selectedRows.last, 'comment-end': selectedRows?.last === block.offset + i }">
+            <button v-if="line" type="button" :disabled="!linkFor" aria-label="Comment on PR (opens in browser)" title="Comment on PR (opens in browser)" @click="$event.detail === 0 && openUnifiedLine(block.offset + i)"><MessageSquare aria-hidden="true" /></button>
+            <span class="line-number" title="Before"><span v-if="line?.before" class="sr-only">Before line </span>{{ line?.before }}</span>
+            <span class="line-number" title="After"><span v-if="line?.after" class="sr-only">After line </span>{{ line?.after }}</span>
+            <pre :class="{ hunk: text.startsWith('@@'), 'annotated-line': marked }"><code>{{ text || " " }}</code></pre>
           </div>
           <DiffNote v-for="note in attached" :key="note.id" :note="note" @navigate="goTo" />
         </template>
@@ -293,10 +292,3 @@ function goTo(id: number) {
     </template>
   </div>
 </template>
-
-<style scoped>
-.unified-row { position: relative; padding-inline-start: 1.5rem; }
-.unified-row button { position: absolute; inset: 0 auto auto 0; opacity: 0; color: var(--primary); touch-action: none; }
-.unified-row button svg { width: 1rem; height: 1rem; }
-.unified-row:hover button, .unified-row.comment-end button, .unified-row button:focus-visible { opacity: 1; }
-</style>

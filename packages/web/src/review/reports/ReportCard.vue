@@ -5,13 +5,12 @@ import { computed } from "vue";
 import { Button } from "@/components/ui/button";
 import CopyButton from "../../content/CopyButton.vue";
 import MarkdownText from "../../content/MarkdownText";
-import RepositoryLink from "../../repository/RepositoryLink.vue";
 import { reviewActionLabel } from "../overview/pull-reviews";
 import ReviewProgress from "./ReviewProgress.vue";
 import RiskBreakdown from "./RiskBreakdown.vue";
 import RiskPill from "./RiskPill.vue";
 
-const props = defineProps<{ file?: boolean; commit?: boolean; historical?: boolean; report?: ReviewReport; repository?: string; outdatedHead?: string; headCommit?: string; readOnly?: boolean; canReview?: boolean; busy?: boolean; waiting?: boolean; error?: string; cancelLabel?: string; progressLabel?: string }>();
+const props = defineProps<{ file?: boolean; commit?: boolean; historical?: boolean; report?: ReviewReport; outdatedHead?: string; readOnly?: boolean; canReview?: boolean; busy?: boolean; waiting?: boolean; error?: string; cancelLabel?: string; progressLabel?: string }>();
 defineEmits<{ summarise: []; cancel: []; chat: [id: string] }>();
 const expanded = defineModel<boolean>("expanded", { default: true });
 const chatHint = computed(() => {
@@ -103,9 +102,6 @@ function panelNote(panel: PanelCoverage, subject: string) {
     </fieldset>
     <p v-if="progressLabel && !report" class="report-progress flex justify-center py-4">
       <ReviewProgress class="max-w-full" :label="progressLabel" :queued="waiting" />
-    </p>
-    <p v-if="repository && outdatedHead && headCommit" class="muted pt-[0.55rem] text-xs" role="status">
-      Review out of date. Last reviewed <RepositoryLink :repository="repository" :reference="outdatedHead" :length="7" />; current head <RepositoryLink :repository="repository" :reference="headCommit" :length="7" />.
     </p>
     <div v-if="report ? expanded : $slots.default" class="report-body">
       <template v-if="report">

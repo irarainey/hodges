@@ -186,11 +186,54 @@
   outline-offset: -2px;
 }
 .file-diff {
+  display: grid;
+  grid-template-columns: 1.5rem max-content max-content minmax(0, 1fr);
   overflow: auto;
   padding: 0.75rem;
   background: var(--panel);
   tab-size: 4;
   font-size: 0.78rem;
+}
+.file-diff > * {
+  grid-column: 1 / -1;
+}
+.unified-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: subgrid;
+}
+.unified-row .line-number {
+  min-width: 3ch;
+  padding-inline-end: 0.5ch;
+  text-align: end;
+  user-select: none;
+  color: var(--muted-foreground);
+  font-family: monospace;
+}
+.unified-row .line-number:first-of-type {
+  grid-column: 2;
+}
+.unified-row.added:not(.comment-range) {
+  background: color-mix(in srgb, var(--success) 9%, transparent);
+}
+.unified-row.removed:not(.comment-range) {
+  background: color-mix(in srgb, var(--danger) 9%, transparent);
+}
+.unified-row button {
+  position: absolute;
+  inset: 0 auto auto 0;
+  opacity: 0;
+  color: var(--primary);
+  touch-action: none;
+}
+.unified-row button svg {
+  width: 1rem;
+  height: 1rem;
+}
+.unified-row:hover button,
+.unified-row.comment-end button,
+.unified-row button:focus-visible {
+  opacity: 1;
 }
 .file-diff .added {
   color: var(--success);
