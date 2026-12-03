@@ -59,6 +59,7 @@
   font-size: 0.77rem;
 }
 .crumb {
+  place-self: end;
   min-width: 0;
   gap: 0.35rem;
 }
@@ -74,15 +75,12 @@
   }
   .pr-heading .crumb {
     grid-area: 1 / 2;
-    place-self: start end;
-    padding-top: 0.2rem;
   }
   .pr-heading > p {
     grid-column: 1 / -1;
   }
 }
 .branches {
-  flex-wrap: wrap;
   gap: 0.25rem;
   min-width: 0;
 }

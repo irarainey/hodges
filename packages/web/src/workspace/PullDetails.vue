@@ -77,13 +77,13 @@ watch(details, () => {
       ><ArrowLeft /> Pull requests</Button
     >
     <header class="pr-heading">
+      <h2 class="min-w-0 wrap-anywhere">{{ details?.title ?? selected.title }}</h2>
       <div class="crumb">
         <GitPullRequest aria-hidden="true" />
         <a :href="repo.url" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">{{ repo.label }}</a>
         <span aria-hidden="true">/</span>
         <RepositoryLink class="shrink-0" :repository="repository" :reference="selected.number" />
       </div>
-      <h2 class="min-w-0 wrap-anywhere">{{ details?.title ?? selected.title }}</h2>
       <p class="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
         <UserRound class="size-4 shrink-0" aria-hidden="true" />
         <span class="sr-only">Author:</span>
@@ -91,11 +91,13 @@ watch(details, () => {
         <PullOpenedAt :opened-at="selectedQueueItem?.openedAt ?? selected.openedAt" class="pr-opened ml-auto max-w-[60%] shrink-0 text-right" />
       </p>
       <p class="branches">
-        <GitBranch aria-hidden="true" /><span class="sr-only">From branch</span>
-        <code>{{ selected.source }}</code>
-        <ArrowRight aria-hidden="true" /><span class="sr-only">to branch</span>
-        <code>{{ selected.target }}</code>
-        <span class="ml-auto inline-flex flex-wrap justify-end gap-1 empty:hidden">
+        <span class="inline-flex min-w-0 flex-wrap items-center gap-1">
+          <GitBranch aria-hidden="true" /><span class="sr-only">From branch</span>
+          <code>{{ selected.source }}</code>
+          <ArrowRight aria-hidden="true" /><span class="sr-only">to branch</span>
+          <code>{{ selected.target }}</code>
+        </span>
+        <span class="ml-auto inline-flex min-w-0 flex-wrap justify-end gap-1 self-start empty:hidden">
           <PullStatusBadges :pr="selectedQueueItem ?? selected" :has-comments="comments?.hasComments === true" :comment-count="comments?.commentCount">
             <small v-if="comments?.hasComments === null" class="text-muted-foreground" title="Open the PR on the repository website to check.">Comments unavailable</small>
             <ApprovalPill v-if="feedback" show-label :feedback="feedback" />
