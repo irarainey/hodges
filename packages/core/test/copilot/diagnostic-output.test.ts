@@ -5,8 +5,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it, onTestFinished } from "vitest";
 
+const probeTimeoutMs = 10_000;
+
 it.each([false, true])(
   "contains real SDK output with diagnostics enabled=%s",
+  { timeout: probeTimeoutMs + 5_000 },
   (enabled) => {
     const root = mkdtempSync(join(tmpdir(), "hodges-output-"));
     onTestFinished(() => rmSync(root, { recursive: true, force: true }));
@@ -69,7 +72,7 @@ it.each([false, true])(
       cwd: fileURLToPath(new URL("../../", import.meta.url)),
       env: { ...process.env, PROBE_CLI: cli, PROBE_ROOT: root },
       encoding: "utf8",
-      timeout: 10_000,
+      timeout: probeTimeoutMs,
     });
     expect(result.error).toBeUndefined();
     expect(result.status, result.stderr).toBe(0);

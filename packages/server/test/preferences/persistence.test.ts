@@ -1,6 +1,8 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { github, login, origin, queue } from "../fixtures/repository";
-import { fixture } from "../fixtures/session-storage";
+import { fixture, storageTestConfig } from "../fixtures/session-storage";
+
+vi.setConfig(storageTestConfig);
 
 afterEach(() => {
   vi.useRealTimers();

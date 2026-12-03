@@ -49,6 +49,7 @@ it("verifies a GitHub connection with the session's token and returns only open 
         author: "reviewer",
         hasComments: true,
         commentCount: 1,
+        approvalCount: 0,
         source: "topic",
         target: "main",
         comparison: { unavailable: expect.any(String) },

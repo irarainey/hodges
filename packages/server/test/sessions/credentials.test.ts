@@ -1,6 +1,12 @@
 import { readFileSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
-import { expectNoPrivateRows, fixture } from "../fixtures/session-storage";
+import {
+  expectNoPrivateRows,
+  fixture,
+  storageTestConfig,
+} from "../fixtures/session-storage";
+
+vi.setConfig(storageTestConfig);
 
 afterEach(() => {
   vi.useRealTimers();
