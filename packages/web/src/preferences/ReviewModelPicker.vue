@@ -41,7 +41,7 @@ watch([() => props.active, () => preferences.githubConnection], ([active, github
     <div v-for="{ model, index } in section.fields" :key="index" class="grid gap-1">
       <label :for="fieldId(index)">{{ section.extras ? `Additional model ${index}` : session.status?.mode === "github" ? "Copilot model" : "Model or deployment ID" }}</label>
       <div class="flex items-center gap-2">
-        <select v-if="session.status?.mode === 'github'" :id="fieldId(index)" :value="model" class="select-control min-w-0 flex-1"
+        <select v-if="session.status?.mode === 'github'" :id="fieldId(index)" :value="model" :disabled="preferences.modelsLoading || !!preferences.modelsError" class="select-control min-w-0 flex-1 disabled:opacity-50"
           :aria-describedby="section.helpId" @change="select(index, ($event.target as HTMLSelectElement).value)">
           <option value="" :disabled="models.length > 1">{{ models.length === 1 ? "Copilot default" : "Choose a model" }}</option>
           <option v-if="model && !preferences.models.some(option => option.id === model)" :value="model">{{ model }} ({{ preferences.modelsLoading || preferences.modelsError ? "saved" : "not in the current model list" }})</option>

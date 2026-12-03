@@ -26,6 +26,7 @@
 - Azure DevOps PRs can now open and show deleted-file diffs when Azure supplies only the file's original path.
 - Standalone file reviews now start the model runtime while checking the diff when a review slot is free. Large GitHub file reviews no longer download the same patch twice before starting.
 - Pressing **F5** for the **Desktop** profile in VS Code now downloads Electron if its executable is missing, instead of failing with a misleading missing Node binary error.
+- Copilot model dropdowns in Setup and Preferences stay disabled until the model list loads, including when a failed load needs to be retried.
 
 ## 1.3.0
 
