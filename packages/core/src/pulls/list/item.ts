@@ -8,6 +8,7 @@ import { outdatedReviewHead } from "../../repository/object-id";
 import { queueRiskQualifier } from "../../review/reports/risk";
 
 export interface PullFeedback {
+  authoredByMe?: boolean;
   approvedByMe?: boolean;
   approvalCount?: number;
   minimumApprovals?: number;

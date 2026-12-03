@@ -1,12 +1,20 @@
 import type { PullReviewResult, ReviewReport } from "@workspace/core/contracts";
 import type { PullSummary } from "@workspace/core/repositories";
-import { computed, shallowReactive, shallowRef, toRef, watch } from "vue";
+import {
+  computed,
+  onScopeDispose,
+  shallowReactive,
+  shallowRef,
+  toRef,
+  watch,
+} from "vue";
 import { useSession } from "../account/session";
 import { webPullActivity } from "../api/activity";
 import { useApiClient } from "../api/injection";
 import { usePreferences } from "../preferences/preferences";
 import { useWorkspaceProfile } from "../preferences/workspace-profile";
 import { createPullReviews } from "../review/overview/pull-reviews";
+import { createCommentUpdates } from "../review/queue/comment-updates";
 import { usePullListSort } from "../review/queue/list-sort";
 import { createPullQueue } from "../review/queue/pull-queue";
 import { queueAssessment } from "../review/queue/queue-assessments";
@@ -39,6 +47,20 @@ export function usePullWorkspace(repository: string) {
     close,
     closeFileFor,
   } = pane;
+  const openPull = computed(() =>
+    active.value && (!workspace.narrow || !workspace.mobileQueueVisible)
+      ? selected.value?.number
+      : undefined,
+  );
+  const commentUpdates = createCommentUpdates(() => openPull.value);
+  watch(
+    openPull,
+    (number) => {
+      if (number !== undefined) commentUpdates.unread.delete(number);
+    },
+    { flush: "sync" },
+  );
+  onScopeDispose(commentUpdates.clear);
   const listSort = usePullListSort(
     () => pullQueue.value?.filteredItems.value ?? [],
     (pr) =>
@@ -121,6 +143,7 @@ export function usePullWorkspace(repository: string) {
     [account, () => preferences.reviewLength, () => preferences.reviewGuidance],
     ([identity, length], [oldIdentity], onCleanup) => {
       if (identity !== oldIdentity) {
+        commentUpdates.clear();
         collapsedByPull.clear();
         close();
       }
@@ -231,6 +254,7 @@ export function usePullWorkspace(repository: string) {
               selected.value.descriptionVersion,
           },
         (number) => reviews.states.get(number),
+        commentUpdates,
       );
       pullQueue.value = list;
       onCleanup(() => {
@@ -300,6 +324,7 @@ export function usePullWorkspace(repository: string) {
     detailError,
     pullQueue,
     listSort,
+    commentUpdates,
     pullReviews,
     fileReviews,
     commitReviews,

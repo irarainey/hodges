@@ -32,6 +32,7 @@ it("reads only the selected GitHub PR through its saved grant, follows pages and
           return Response.json({
             number: 7,
             title: "Rename files",
+            user: { id: 21, login: "private-author" },
             body: "First line\n\nSecond line",
             commits: 3,
             changed_files: 3,
@@ -91,6 +92,7 @@ it("reads only the selected GitHub PR through its saved grant, follows pages and
   expect(await (await details(api, cookie, github)).json()).toEqual({
     title: "Rename files",
     hasComments: true,
+    authoredByMe: true,
     commentCount: 4,
     approvedByMe: false,
     approvalCount: 1,

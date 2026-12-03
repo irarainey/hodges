@@ -5,7 +5,11 @@ import { reviewPatchChars } from "../../diff/preview";
 import { recordPullPills } from "../../observability/host-diagnostics";
 import type { RepositoryGrant } from "../../repository/address";
 import { isRecord, type PullDetails } from "../context";
-import { githubCountedComments, pullFeedbackReader } from "../feedback";
+import {
+  githubCountedComments,
+  pullAuthorId,
+  pullFeedbackReader,
+} from "../feedback";
 import { mergeConflicts, type PullFeedback } from "../list/item";
 import { retainPatches } from "./patches";
 import {
@@ -64,11 +68,11 @@ export class PreparedPulls {
       this.cache,
     );
     signal.throwIfAborted();
-    const feedback = await pullFeedbackReader(
-      ctx,
-      ctx.root,
-      signal,
-    )(number, githubCountedComments(ctx.pr));
+    const feedback = await pullFeedbackReader(ctx, ctx.root, signal)(
+      number,
+      githubCountedComments(ctx.pr),
+      pullAuthorId(ctx.pr, ctx.github),
+    );
     signal.throwIfAborted();
     const draft = ctx.pr[ctx.github ? "draft" : "isDraft"];
     recordPullPills({

@@ -39,6 +39,23 @@ async function optional<T>(read: () => Promise<T>, signal?: AbortSignal) {
 
 const azureId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
+export function pullAuthorId(row: unknown, github: boolean) {
+  const author = record(row) && row[github ? "user" : "createdBy"];
+  if (!record(author)) return;
+  const id = author.id;
+  if (github)
+    return typeof id === "number" && Number.isSafeInteger(id) && id > 0
+      ? String(id)
+      : undefined;
+  return typeof id === "string" && azureId.test(id)
+    ? id.toLowerCase()
+    : undefined;
+}
+
+function authoredByMe(author?: string, viewer?: string) {
+  return author && viewer ? author === viewer : undefined;
+}
+
 // An incomplete list can prove a known reviewer's vote, but not a total
 // or the absence of a vote. Never retain reviewer objects or team roll-ups.
 function azureApprovers(reviewers: unknown, complete: boolean) {
@@ -114,6 +131,7 @@ export function pullFeedbackReader(
   return async (
     number: number,
     countedComments?: ReturnType<typeof githubCountedComments>,
+    author?: string,
   ) => {
     if (reader.github) {
       const id = await viewer();
@@ -124,6 +142,7 @@ export function pullFeedbackReader(
           ? total + reviews.bodyCount
           : undefined;
       return {
+        authoredByMe: authoredByMe(author, id),
         approvedByMe: reviews?.approved,
         approvalCount: reviews?.approvalCount,
         commentCount: Number.isSafeInteger(commentCount)
@@ -138,7 +157,7 @@ export function pullFeedbackReader(
       };
     }
     const [approval, comments] = await Promise.all([
-      azureApproval(reader, root, number, viewer, signal),
+      azureApproval(reader, root, number, viewer, signal, author),
       azureComments(reader, root, number, signal),
     ]);
     return {
@@ -217,6 +236,7 @@ async function azureApproval(
   number: number,
   viewer: () => Promise<string | undefined>,
   signal?: AbortSignal,
+  author?: string,
 ) {
   const endpoint = `${root.href}/${number}/reviewers`;
   const page = await optional(
@@ -225,7 +245,9 @@ async function azureApproval(
   );
   if (!page) {
     recordAzureApproval("unavailable", "unknown");
-    return;
+    return {
+      authoredByMe: author ? authoredByMe(author, await viewer()) : undefined,
+    };
   }
   const { data, headers } = page;
   const rows = record(data) ? data.value : data;
@@ -273,6 +295,7 @@ async function azureApproval(
     individualApprovals,
   );
   return {
+    authoredByMe: authoredByMe(author, id),
     approvedByMe: vote ?? (id && list?.complete ? false : undefined),
     approvalCount: list?.complete ? list.approvals : undefined,
     ...(!list?.complete && minimum > 0 && { minimumApprovals: minimum }),

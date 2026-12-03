@@ -98,7 +98,7 @@ watch(details, () => {
           <code>{{ selected.target }}</code>
         </span>
         <span class="ml-auto inline-flex min-w-0 flex-wrap justify-end gap-1 self-start empty:hidden">
-          <PullStatusBadges :pr="selectedQueueItem ?? selected" :has-comments="comments?.hasComments === true" :comment-count="comments?.commentCount">
+          <PullStatusBadges :pr="selectedQueueItem ?? selected" :has-comments="comments?.hasComments === true" :comment-count="comments?.commentCount" :new-comments="controller.commentUpdates.recent.has(selected.number)">
             <small v-if="comments?.hasComments === null" class="text-muted-foreground" title="Open the PR on the repository website to check.">Comments unavailable</small>
             <ApprovalPill v-if="feedback" show-label :feedback="feedback" />
             <small v-if="details && feedback?.approvalCount !== 0 && feedback?.approvedByMe === undefined" class="text-muted-foreground" title="Hodges couldn't confirm your repository account's approval.">Your approval unavailable</small>

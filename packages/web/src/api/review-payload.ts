@@ -65,6 +65,8 @@ export function checkPullFeedback<T>(value: T): T {
         !isGitObjectId(value.outdatedHead)) ||
       (value.descriptionVersion !== undefined &&
         typeof value.descriptionVersion !== "string") ||
+      (value.authoredByMe !== undefined &&
+        typeof value.authoredByMe !== "boolean") ||
       (value.approvedByMe !== undefined &&
         typeof value.approvedByMe !== "boolean") ||
       (value.minimumApprovals !== undefined &&

@@ -13,7 +13,7 @@ import PullOpenedAt from "./PullOpenedAt";
 import { commentCountLabel } from "./pull-queue";
 import type { queueAssessment } from "./queue-assessments";
 
-const props = defineProps<{ repository: string; pr: PullSummary; assessment: ReturnType<typeof queueAssessment>; selected: boolean; state?: PullReviewState; itemActivity?: string; change?: string; refreshing: boolean; refreshDisabled: boolean }>();
+const props = defineProps<{ repository: string; pr: PullSummary; assessment: ReturnType<typeof queueAssessment>; selected: boolean; state?: PullReviewState; itemActivity?: string; change?: string; newComments: boolean; refreshing: boolean; refreshDisabled: boolean }>();
 const emit = defineEmits<{ open: []; refresh: []; review: []; cancel: [] }>();
 const busy = computed(() => !!props.state?.phase);
 const fileLabel = computed(() => {
@@ -65,10 +65,10 @@ const branchLabel = computed(() => {
           <FileDiff aria-hidden="true" /><span aria-hidden="true">{{ pr.changedFiles?.count ?? "—" }}{{ pr.changedFiles?.truncated ? "+" : "" }}</span>
           <span class="sr-only">{{ fileLabel }}</span>
         </span>
-        <span v-if="pr.hasComments" class="queue-flag summary-pill [--pill-accent:var(--color-sky-500)]" :title="commentCountLabel(pr.commentCount)">
+        <span v-if="pr.hasComments" class="queue-flag summary-pill [--pill-accent:var(--color-sky-500)]" :class="{ 'new-comments': newComments }" :title="commentCountLabel(pr.commentCount)">
           <MessageSquare aria-hidden="true" />
           <span v-if="pr.commentCount !== undefined" aria-hidden="true">{{ pr.commentCount }}</span>
-          <span class="sr-only">{{ commentCountLabel(pr.commentCount) }}</span>
+          <span class="sr-only">{{ commentCountLabel(pr.commentCount) }}{{ newComments ? ". New comments." : "" }}</span>
         </span>
         <ApprovalPill class="queue-flag summary-pill [--pill-accent:var(--color-emerald-500)]" :feedback="pr" />
         <span v-if="pr.draft" class="queue-flag summary-pill [--pill-accent:var(--color-zinc-500)]" title="Draft"><FilePenLine aria-hidden="true" /><span class="sr-only">Draft</span></span>

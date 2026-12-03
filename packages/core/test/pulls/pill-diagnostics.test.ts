@@ -24,6 +24,7 @@ it("reports Azure pill counts for a page and the evidence for one PR without ide
     pullRequestId: 7,
     status: "active",
     title: "private-title",
+    createdBy: { id: viewer.toUpperCase(), displayName: "private-name" },
     repository: { id: repo },
     isDraft: true,
     mergeStatus: "conflicts",
@@ -105,6 +106,8 @@ it("reports Azure pill counts for a page and the evidence for one PR without ide
     readPullPage(grant, credentials, 1, { signal }),
   );
   expect(page.items[0].approvedByMe).toBe(true);
+  expect(page.items[0].authoredByMe).toBe(true);
+  expect(JSON.stringify(page)).not.toContain(viewer.toUpperCase());
   expect(page.items[0].approvalCount).toBeUndefined();
   expect(lines.at(-1)).toMatch(
     /listedPRs=1 knownFileCounts=1 truncatedFileCounts=0 draftPills=1 knownApprovalCounts=0 prsWithApprovals=1.*conflictPills=1/,
@@ -117,6 +120,7 @@ it("reports Azure pill counts for a page and the evidence for one PR without ide
     prepared.open(grant, credentials, 7, signal),
   );
   expect(open.feedback.approvedByMe).toBe(true);
+  expect(open.feedback.authoredByMe).toBe(true);
   expect(lines.at(-1)).toContain(
     "azureReviewerList=partial azureViewerVote=approved",
   );

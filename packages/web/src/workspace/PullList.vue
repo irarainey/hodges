@@ -17,16 +17,20 @@ import type { PullWorkspaceController } from "./pull-workspace";
 import { useWorkspace } from "./workspace";
 
 const props = defineProps<{ controller: PullWorkspaceController }>();
-const emit = defineEmits<{ open: [pr: PullSummary] }>();
+const emit = defineEmits<{ open: [pr: PullSummary, focusDetails?: boolean] }>();
 const workspace = useWorkspace();
 const session = useSession();
-const { repository, selected, pullQueue, listSort, pullReviews, fileReviews, commitsByPull, cancelReview, close } = props.controller;
+const { repository, selected, pullQueue, listSort, commentUpdates, pullReviews, fileReviews, commitsByPull, cancelReview, close } = props.controller;
 const { selection, setSort, saving: savingSort, error: sortError, rows } = listSort;
 const tools = [{ key: "filter", label: "Filter" }, { key: "sort", label: "Sort" }] as const;
 const openTool = ref<(typeof tools)[number]["key"]>();
 const fileActivity = computed(() => fileReviews.value?.activity.value);
 const page = ref(1);
 const items = computed(() => pullQueue.value?.items.value ?? []);
+const unreadPull = computed(() => {
+  const [first] = commentUpdates.unread;
+  return items.value.find(pr => pr.number === first);
+});
 const pageCount = computed(() => Math.max(1, Math.ceil(rows.value.length / pullPageSize)));
 const pageItems = computed(() => rows.value.slice((page.value - 1) * pullPageSize, page.value * pullPageSize));
 watch([() => pullQueue.value?.tags.value, () => selection.value.field, () => selection.value.direction], () => { page.value = 1; });
@@ -47,6 +51,9 @@ function goToPage(index: number) {
       {{ typeof refreshing === "number" ? `Refreshing PR #${refreshing}…` : "Refreshing PRs…" }}
     </span>
     <span v-else-if="refreshResult" class="ms-3"><template v-if="refreshResult.number">PR <RepositoryLink :repository="repository" :reference="refreshResult.number" />: </template>{{ refreshResult.text }}</span>
+    <span v-if="unreadPull" class="ms-3">New comments on your PR
+      <button type="button" class="status-model" :aria-label="`Open PR #${unreadPull.number} with new comments`" @click="emit('open', unreadPull, true)">#{{ unreadPull.number }}</button><template v-if="commentUpdates.unread.size > 1"> and {{ commentUpdates.unread.size - 1 }} more</template>.
+    </span>
   </Teleport>
   <header class="queue-head">
     <h1>Pull requests</h1>
@@ -112,6 +119,7 @@ function goToPage(index: number) {
       </p>
       <ul v-if="pageItems.length" class="pull-list workspace-scroll">
         <PullQueueRow v-for="{ pr, assessment } in pageItems" :key="pr.number" :pr="pr" :assessment="assessment" :repository="repository"
+          :new-comments="commentUpdates.recent.has(pr.number)"
           :selected="selected?.number === pr.number" :state="pullReviews?.states.get(pr.number)"
           :change="pullQueue.badges.value.get(pr.number)" :refreshing="refreshing === pr.number" :refresh-disabled="refreshing !== undefined"
           :item-activity="commitsByPull.get(pr.number)?.progressLabel ?? (fileReviews?.pullNumber === pr.number && fileActivity ? 'Reviewing files' : undefined)"

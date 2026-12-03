@@ -19,6 +19,8 @@ it.each([github, azure])(
     const api = app(),
       cookie = await login(api);
     const repositoryId = "00000000-0000-0000-0000-000000000007";
+    const viewerId = "12345678-1000-4000-8000-0123456789ab";
+    let own = true;
     let vote = "APPROVED",
       identifiable = true,
       incomplete = false;
@@ -36,7 +38,7 @@ it.each([github, azure])(
           ? Response.json(
               url === github
                 ? { id: 21 }
-                : { authenticatedUser: { id: "repo-user" } },
+                : { authenticatedUser: { id: viewerId } },
             )
           : new Response(null, { status: 403 });
       if (path.endsWith("/reviews")) {
@@ -61,7 +63,7 @@ it.each([github, azure])(
             { id: "group", isContainer: true, vote: 10 },
             { id: "model-user", displayName: "Same Name", vote: 10 },
             {
-              id: "REPO-USER",
+              id: viewerId.toUpperCase(),
               displayName: "Same Name",
               vote: vote === "APPROVED" ? 5 : 0,
             },
@@ -77,6 +79,7 @@ it.each([github, azure])(
               number: 7,
               state: "open",
               title: "PR",
+              user: { id: own ? 21 : 32, login: "author" },
               head: { ref: "topic" },
               base: { ref: "main" },
               comments: 0,
@@ -86,6 +89,10 @@ it.each([github, azure])(
               pullRequestId: 7,
               status: "active",
               title: "PR",
+              createdBy: {
+                id: own ? viewerId : repositoryId,
+                displayName: "Author",
+              },
               repository: { id: repositoryId },
               sourceRefName: "topic",
               targetRefName: "main",
@@ -107,10 +114,12 @@ it.each([github, azure])(
     const listed = async () =>
       (await (await queue(api, cookie, url)).json()).items[0];
     expect(await listed()).toMatchObject({
+      authoredByMe: true,
       approvedByMe: true,
       approvalCount: 2,
       hasComments: url === github,
     });
+    own = false;
     for (vote of ["CHANGES_REQUESTED", "DISMISSED"]) {
       const response = await api.request(
         `/api/repositories?${new URLSearchParams({ url, pull: "7", view: "status" })}`,
@@ -118,6 +127,7 @@ it.each([github, azure])(
       );
       const item = await response.json();
       expect(item).toMatchObject({
+        authoredByMe: false,
         approvedByMe: false,
         approvalCount: 1,
         hasComments: url === github,
@@ -134,7 +144,9 @@ it.each([github, azure])(
       expect(partial).not.toHaveProperty("approvalCount");
     }
     identifiable = false;
-    expect(await listed()).not.toHaveProperty("approvedByMe");
+    const unknown = await listed();
+    expect(unknown).not.toHaveProperty("approvedByMe");
+    expect(unknown).not.toHaveProperty("authoredByMe");
   },
 );
 

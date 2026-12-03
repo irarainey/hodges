@@ -39,11 +39,11 @@ export async function readQueueItem(
   const described = await describeRow(row, reader.github);
   const [item, feedback, changedFiles] = await Promise.all([
     compareRow(described, root, reader, signal, rating),
-    pullFeedbackReader(
-      reader,
-      root,
-      signal,
-    )(described.item.number, described.countedComments),
+    pullFeedbackReader(reader, root, signal)(
+      described.item.number,
+      described.countedComments,
+      described.authorId,
+    ),
     reader.github
       ? described.item.changedFiles
       : azureFileCount(described, root, reader, signal),
@@ -192,7 +192,7 @@ export async function readPullPage(
       };
     },
     signal,
-    compare ? entry("queue-page-v9", page) : undefined,
+    compare ? entry("queue-page-v10", page) : undefined,
   );
   const items: PullSummary[] = [];
   const feedback = pullFeedbackReader(reader, root, signal);
@@ -237,7 +237,11 @@ export async function readPullPage(
         ...item,
         hasConflicts: metadata.hasConflicts,
         changedFiles: metadata.changedFiles,
-        ...(await feedback(item.number, metadata.countedComments)),
+        ...(await feedback(
+          item.number,
+          metadata.countedComments,
+          row.authorId,
+        )),
       };
     }
   }

@@ -116,10 +116,10 @@ function openDetails(pr: PullSummary) {
   detailPane.value?.scrollTo(0, 0);
   void open(pr);
 }
-function openPull(pr: PullSummary) {
+function openPull(pr: PullSummary, focusDetails = false) {
   openDetails(pr);
   workspace.mobileQueueVisible = false;
-  if (workspace.narrow) requestAnimationFrame(() => detailPane.value?.focus());
+  if (workspace.narrow || focusDetails) requestAnimationFrame(() => detailPane.value?.focus());
 }
 </script>
 

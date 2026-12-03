@@ -8,6 +8,7 @@ import {
 } from "@workspace/core/repositories";
 import { ref, shallowRef } from "vue";
 import type { PullReviewState } from "../overview/pull-reviews";
+import type { createCommentUpdates } from "./comment-updates";
 import { createQueueFilters, type QueueFilterSettings } from "./filters";
 
 export function commentCountLabel(count?: number) {
@@ -55,6 +56,7 @@ export function createPullQueue(
   filters: QueueFilterSettings,
   selected?: () => PullSummary | undefined,
   reviewState?: (number: number) => PullReviewState | undefined,
+  comments?: ReturnType<typeof createCommentUpdates>,
 ) {
   const items = shallowRef<PullSummary[]>([]);
   function applyFeedback(
@@ -62,6 +64,7 @@ export function createPullQueue(
     feedback: PullFeedback & PullVersions,
   ) {
     if (!items.value.includes(original)) return;
+    comments?.observe(original.number, feedback);
     items.value = items.value.map((pr) =>
       pr === original
         ? {
@@ -70,6 +73,7 @@ export function createPullQueue(
               feedback.descriptionVersion && {
                 descriptionVersion: feedback.descriptionVersion,
               }),
+            authoredByMe: feedback.authoredByMe,
             approvedByMe: feedback.approvedByMe,
             approvalCount: feedback.approvalCount,
             minimumApprovals: feedback.minimumApprovals,
@@ -101,8 +105,7 @@ export function createPullQueue(
     error.value = undefined;
     try {
       const before = new Map(items.value.map((pr) => [pr.number, pr]));
-      const next =
-        number === undefined ? new Map<number, PullSummary>() : new Map(before);
+      const next = new Map<number, PullSummary>();
       if (number === undefined) {
         for (let page = 1; ; page++) {
           const data = await api.listPullRequests(
@@ -124,6 +127,8 @@ export function createPullQueue(
         }
       } else {
         const current = await api.getOpenPull(url, number, model, length);
+        // Other rows may have received newer detail feedback during this read.
+        for (const pr of items.value) next.set(pr.number, pr);
         if (current) next.set(number, current);
         else next.delete(number);
       }
@@ -196,6 +201,9 @@ export function createPullQueue(
               old.draft !== pr.draft ||
               old.approvedByMe !== pr.approvedByMe ||
               old.approvalCount !== pr.approvalCount ||
+              (old.commentCount !== undefined &&
+                pr.commentCount !== undefined &&
+                old.commentCount !== pr.commentCount) ||
               old.minimumApprovals !== pr.minimumApprovals ||
               (old.hasComments !== undefined &&
                 pr.hasComments !== undefined &&
@@ -227,6 +235,7 @@ export function createPullQueue(
           noticeTimer = setTimeout(dismissNotice, queueStatusDurationMs);
       }
       items.value = [...next.values()];
+      comments?.refresh(next);
       if (number === undefined) initialized = true;
     } catch (cause) {
       if (!disposed && !poll?.aborted)

@@ -1,4 +1,4 @@
-import { githubCountedComments } from "../feedback";
+import { githubCountedComments, pullAuthorId } from "../feedback";
 import { queueItem, queueStamp } from "./item";
 
 export async function describeRow(row: unknown, github: boolean) {
@@ -19,6 +19,7 @@ export async function describeRow(row: unknown, github: boolean) {
   const commits = row && typeof row === "object" && Reflect.get(row, "commits");
   return {
     item,
+    authorId: pullAuthorId(row, github),
     iterationsDisabled:
       !github &&
       !!row &&
