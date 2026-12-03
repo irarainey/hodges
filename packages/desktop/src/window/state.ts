@@ -60,13 +60,13 @@ export function restoreBounds(
 export function loadWindowState(
   path: string,
   workAreas: Rectangle[],
-  onFailure?: () => void,
+  onFailure?: (cause: unknown) => void,
 ) {
   let saved: unknown;
   try {
     saved = JSON.parse(readFileSync(path, "utf8"));
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") onFailure?.();
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") onFailure?.(error);
   }
   return restoreBounds(saved, workAreas);
 }
@@ -74,12 +74,12 @@ export function loadWindowState(
 export function saveWindowState(
   path: string,
   state: WindowState,
-  onFailure?: () => void,
+  onFailure?: (cause: unknown) => void,
 ) {
   try {
     writeFileSync(`${path}.tmp`, JSON.stringify(state), { mode: 0o600 });
     renameSync(`${path}.tmp`, path);
-  } catch {
-    onFailure?.();
+  } catch (error) {
+    onFailure?.(error);
   }
 }

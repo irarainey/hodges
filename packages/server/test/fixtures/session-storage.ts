@@ -9,6 +9,10 @@ import { createApp } from "../../src/app/app";
 import { Sessions } from "../../src/sessions/sessions";
 import { origin } from "./repository";
 
+// Each Windows storage open checks both the directory and key in separate PowerShell processes.
+export const storageTestConfig =
+  process.platform === "win32" ? { testTimeout: 30_000 } : {};
+
 export function windowsTool(name: string) {
   const windows = process.env.SystemRoot;
   if (!windows) throw new Error("Missing Windows system directory.");

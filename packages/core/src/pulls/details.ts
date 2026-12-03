@@ -21,7 +21,7 @@ export async function readOpenPull(
     github ? state === "closed" : state === "completed" || state === "abandoned"
   )
     return null;
-  if (state !== (github ? "open" : "active")) return invalid();
+  if (state !== (github ? "open" : "active")) return invalid("pull.state");
   return readQueueItem(pr, ctx.root, ctx, signal, rating);
 }
 

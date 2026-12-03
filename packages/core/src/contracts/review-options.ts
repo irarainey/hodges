@@ -74,6 +74,7 @@ export type ReviewProgress = { revision?: string } & (
 
 export interface ReviewOptions {
   fresh?: boolean;
+  overviewOnly?: true;
   resumeDescription?: string;
   concurrency?: number;
   snapshot?: string;
@@ -87,4 +88,6 @@ export interface PullReviewResult extends PullReport {
   revision?: string;
 }
 
-export type ReviewResult = FileReport | PullReviewResult;
+export type ReviewResult =
+  | (FileReport & { overviewCurrent?: true })
+  | PullReviewResult;

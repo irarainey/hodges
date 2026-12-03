@@ -53,11 +53,13 @@
   font-size: clamp(1.125rem, 1.6vw, 1.375rem);
 }
 .crumb,
+.pr-opened,
 .branches {
   color: var(--muted-foreground);
   font-size: 0.77rem;
 }
 .crumb {
+  place-self: end;
   min-width: 0;
   gap: 0.35rem;
 }
@@ -73,15 +75,12 @@
   }
   .pr-heading .crumb {
     grid-area: 1 / 2;
-    place-self: start end;
-    padding-top: 0.2rem;
   }
   .pr-heading > p {
     grid-column: 1 / -1;
   }
 }
 .branches {
-  flex-wrap: wrap;
   gap: 0.25rem;
   min-width: 0;
 }
@@ -117,13 +116,20 @@
   container-type: inline-size;
   margin-top: 1rem;
 }
-@container (max-width: 40rem) {
+@container (max-width: 54rem) {
   .section-tabs [role="tab"] {
     flex-wrap: wrap;
   }
   .section-tabs .tab-risk {
     flex-basis: 100%;
     justify-content: center;
+  }
+}
+@container (max-width: 30rem) {
+  .section-tabs {
+    display: grid;
+    flex: 1 0 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 .section-body {

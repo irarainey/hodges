@@ -1,21 +1,26 @@
 <script setup lang="ts">
-import { ArrowDown, ArrowRight, ArrowUp, Ellipsis, FilePenLine, GitBranch, LoaderCircle, MessageSquare, Play, RefreshCw, TriangleAlert, X } from "@lucide/vue";
+import { ArrowDown, ArrowRight, ArrowUp, Ellipsis, FileDiff, FilePenLine, GitBranch, LoaderCircle, MessageSquare, RefreshCw, TriangleAlert, X } from "@lucide/vue";
 import type { PullSummary } from "@workspace/core/repositories";
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from "reka-ui";
 import { computed } from "vue";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import RepositoryLink from "../../repository/RepositoryLink.vue";
-import DescriptionStatusPill from "../overview/DescriptionStatusPill.vue";
-import { type PullReviewState, reviewActionLabel } from "../overview/pull-reviews";
+import type { PullReviewState } from "../overview/pull-reviews";
 import RiskPill from "../reports/RiskPill.vue";
 import ApprovalPill from "./ApprovalPill.vue";
+import PullOpenedAt from "./PullOpenedAt";
 import { commentCountLabel } from "./pull-queue";
 import type { queueAssessment } from "./queue-assessments";
 
-const props = defineProps<{ repository: string; pr: PullSummary; assessment: ReturnType<typeof queueAssessment>; selected: boolean; state?: PullReviewState; itemActivity?: string; change?: string; refreshing: boolean; refreshDisabled: boolean }>();
+const props = defineProps<{ repository: string; pr: PullSummary; assessment: ReturnType<typeof queueAssessment>; selected: boolean; state?: PullReviewState; itemActivity?: string; change?: string; newComments: boolean; refreshing: boolean; refreshDisabled: boolean }>();
 const emit = defineEmits<{ open: []; refresh: []; review: []; cancel: [] }>();
 const busy = computed(() => !!props.state?.phase);
-const reviewLabel = computed(() => reviewActionLabel("PR", !!props.assessment.level, props.state?.error));
+const fileLabel = computed(() => {
+  const files = props.pr.changedFiles;
+  if (!files) return "Changed file count unavailable";
+  return `${files.truncated ? "At least " : ""}${files.count} changed ${files.count === 1 ? "file" : "files"}`;
+});
 const activity = computed(() => {
   switch (props.state?.phase) {
     case "queued": return "Review queued";
@@ -45,9 +50,9 @@ const branchLabel = computed(() => {
         </DropdownMenuTrigger>
         <DropdownMenuPortal>
           <DropdownMenuContent align="end" :side-offset="4" class="queue-action-menu">
-            <DropdownMenuItem :disabled="busy" @select="emit('review')"><Play />{{ reviewLabel }}</DropdownMenuItem>
-            <DropdownMenuItem :disabled="refreshDisabled" @select="emit('refresh')"><RefreshCw />Refresh PR</DropdownMenuItem>
             <DropdownMenuItem v-if="busy" @select="emit('cancel')"><X />Cancel review</DropdownMenuItem>
+            <DropdownMenuItem v-else @select="emit('review')"><RefreshCw />Review again</DropdownMenuItem>
+            <DropdownMenuItem :disabled="refreshDisabled" @select="emit('refresh')"><RefreshCw />Refresh PR</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenuPortal>
       </DropdownMenuRoot>
@@ -56,16 +61,21 @@ const branchLabel = computed(() => {
       <RepositoryLink class="relative shrink-0" :repository="repository" :reference="pr.number" />
       <span class="truncate" :title="pr.author">{{ pr.author }}</span>
       <label :id="`pr-flags-${pr.number}`" :for="`open-pr-${pr.number}`" class="ml-auto inline-flex shrink-0 items-center gap-1">
-        <span v-if="pr.hasComments" class="queue-flag bg-sky-200 text-sky-950 dark:bg-sky-900 dark:text-sky-100" :title="commentCountLabel(pr.commentCount)">
+        <span class="queue-flag summary-pill [--pill-accent:var(--color-violet-500)]" :title="fileLabel">
+          <FileDiff aria-hidden="true" /><span aria-hidden="true">{{ pr.changedFiles?.count ?? "—" }}{{ pr.changedFiles?.truncated ? "+" : "" }}</span>
+          <span class="sr-only">{{ fileLabel }}</span>
+        </span>
+        <span v-if="pr.hasComments" class="queue-flag summary-pill [--pill-accent:var(--color-sky-500)]" :class="{ 'new-comments': newComments }" :title="commentCountLabel(pr.commentCount)">
           <MessageSquare aria-hidden="true" />
           <span v-if="pr.commentCount !== undefined" aria-hidden="true">{{ pr.commentCount }}</span>
-          <span class="sr-only">{{ commentCountLabel(pr.commentCount) }}</span>
+          <span class="sr-only">{{ commentCountLabel(pr.commentCount) }}{{ newComments ? ". New comments." : "" }}</span>
         </span>
-        <ApprovalPill v-if="pr.approvedByMe" class="queue-flag" :count="pr.approvalCount" />
-        <span v-if="pr.draft" class="queue-flag bg-zinc-200 text-zinc-900 dark:bg-zinc-700 dark:text-zinc-100" title="Draft"><FilePenLine aria-hidden="true" /><span class="sr-only">Draft</span></span>
-        <span v-if="pr.hasConflicts" class="queue-flag text-amber-800 dark:text-amber-300" :title="`Merge conflicts with ${pr.target}`"><TriangleAlert /><span class="sr-only">Merge conflicts</span></span>
+        <ApprovalPill class="queue-flag summary-pill [--pill-accent:var(--color-emerald-500)]" :feedback="pr" />
+        <span v-if="pr.draft" class="queue-flag summary-pill [--pill-accent:var(--color-zinc-500)]" title="Draft"><FilePenLine aria-hidden="true" /><span class="sr-only">Draft</span></span>
+        <span v-if="pr.hasConflicts" class="queue-flag summary-pill [--pill-accent:var(--color-amber-500)]" :title="`Merge conflicts with ${pr.target}`"><TriangleAlert aria-hidden="true" /><span class="sr-only">Merge conflicts</span></span>
       </label>
     </div>
+    <PullOpenedAt :opened-at="pr.openedAt" class="queue-opened" />
     <div class="queue-branches">
       <span class="sr-only">{{ branchLabel }}</span>
       <span class="queue-branch-pair" aria-hidden="true"><GitBranch /><code class="truncate">{{ pr.source }}</code><ArrowRight /><code class="truncate">{{ pr.target }}</code></span>
@@ -73,19 +83,19 @@ const branchLabel = computed(() => {
       <span class="queue-count" aria-hidden="true"><ArrowDown />{{ pr.comparison?.behind ?? "—" }}</span>
     </div>
     <div :id="`queue-status-${pr.number}`" class="queue-assessment">
+      <Badge v-if="assessment.outdatedHead && !assessment.replacingOutdated" variant="outline" class="border-red-300 bg-red-100 text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
+        :title="assessment.qualifier ?? 'This review is no longer current.'">
+        <TriangleAlert aria-hidden="true" /><span class="sr-only">Review </span>Out of date
+      </Badge>
       <span v-if="change" class="sr-only">{{ change }}</span>
       <span v-if="activity" role="status" class="inline-flex items-center gap-1">
         <LoaderCircle aria-hidden="true" class="size-3 motion-safe:animate-spin" />{{ activity }}…
       </span>
-      <span v-if="assessment.level && assessment.description !== 'Checking'" class="inline-flex items-center gap-1">
-        <span aria-hidden="true">Description:</span>
-        <DescriptionStatusPill :status="assessment.description ?? 'Not checked'" />
-      </span>
       <span v-if="assessment.level" class="ml-auto inline-flex items-center gap-1">
-        {{ assessment.previous ? "Previous risk" : "Overview risk" }}
+        {{ assessment.outdatedHead ? "Previous risk" : "Overview risk" }}
         <RiskPill :level="assessment.level" :qualifier="assessment.qualifier" />
       </span>
-      <span v-else-if="!busy && !state?.error">{{ pr.partiallyReviewed || state?.partial ? "Partially reviewed" : "Not reviewed" }}</span>
+      <span v-else-if="!assessment.outdatedHead && !busy && !state?.error">{{ pr.partiallyReviewed || state?.partial ? "Partially reviewed" : "Not reviewed" }}</span>
     </div>
     <p v-if="state?.error" role="alert" class="notice">{{ state.error }}</p>
   </li>

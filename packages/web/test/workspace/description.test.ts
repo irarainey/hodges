@@ -107,6 +107,186 @@ it("keeps an in-flight refresh metadata-only if automatic reviews become enabled
   expect(summarise).not.toHaveBeenCalled();
 });
 
+it.each(["open", "refresh"] as const)(
+  "checks only edited wording on %s and lets the user cancel and recheck",
+  async (intent) => {
+    const { controller, prefs, api, getDetails, summarise } = launch();
+    const old = "a".repeat(64),
+      key = "b".repeat(64);
+    const saved = {
+      ...report,
+      coverage: {
+        reviewed: 1,
+        listed: 1,
+        partialDiffs: 0,
+        listTruncated: false,
+      },
+      descriptionCheck: { key: old, verdict: "Clear" as const },
+    };
+    const original = {
+      ...data("a"),
+      description: "Original",
+      descriptionKey: old,
+      cached: { files: [], pull: saved },
+    };
+    getDetails.mockResolvedValue({
+      ...original,
+      description: "Edited",
+      descriptionKey: key,
+    });
+    if (intent === "refresh") {
+      getDetails.mockResolvedValueOnce(original);
+      await controller.open(pr);
+      vi.mocked(api.getOpenPull).mockResolvedValue({
+        ...pr,
+        version: "edited",
+      });
+    }
+    const pending = deferred<PullReviewResult>();
+    summarise.mockReturnValueOnce(pending.promise);
+    if (intent === "refresh")
+      await controller.pullQueue.value?.refresh(pr.number);
+    else await controller.open(pr);
+    await vi.waitFor(() => expect(summarise).toHaveBeenCalledOnce());
+    expect(summarise.mock.calls[0][6]).toMatchObject({
+      resumeDescription: key,
+      fresh: false,
+    });
+    const reviews = controller.pullReviews.value;
+    expect.assert(reviews);
+    const state = () => reviews.states.get(pr.number);
+    expect(currentDescriptionStatus(state(), key)).toBe("Checking");
+    controller.cancelReview(pr.number);
+    expect(summarise.mock.calls[0][2].aborted).toBe(true);
+    const checked = {
+      ...saved,
+      revision: "a",
+      descriptionCheck: { key, verdict: "Misleading" as const },
+    };
+    pending.resolve(checked);
+    await nextTick();
+    expect(state()?.report).toEqual(saved);
+    expect(currentDescriptionStatus(state(), key)).toBe("Not checked");
+    prefs.autoSummarise = false;
+    summarise.mockResolvedValue(checked);
+    await reviews.review(pr.number, "manual", { descriptionKey: key });
+    expect(summarise.mock.calls[1][6]).toMatchObject({
+      resumeDescription: key,
+      fresh: true,
+    });
+    expect(currentDescriptionStatus(state(), key)).toBe("Misleading");
+  },
+);
+
+it("leaves edited wording unchecked on open and refresh when only description rechecks are off", async () => {
+  const { controller, prefs, api, getDetails, summarise } = launch();
+  prefs.autoReviewDescription = false;
+  const saved = {
+    ...report,
+    coverage: {
+      reviewed: 1,
+      listed: 1,
+      partialDiffs: 0,
+      listTruncated: false,
+    },
+  };
+  const edited = {
+    ...data("a"),
+    description: "Edited",
+    descriptionKey: "b".repeat(64),
+    cached: { files: [], pull: saved },
+  };
+  getDetails.mockResolvedValueOnce(edited);
+  await controller.open(pr);
+  const key = "c".repeat(64);
+  getDetails.mockResolvedValue({
+    ...edited,
+    description: "Edited again",
+    descriptionKey: key,
+  });
+  vi.mocked(api.getOpenPull).mockResolvedValue({
+    ...pr,
+    version: "second-edit",
+  });
+  await controller.pullQueue.value?.refresh(pr.number);
+  expect(controller.details.value?.descriptionKey).toBe(key);
+  expect(summarise).not.toHaveBeenCalled();
+  summarise.mockResolvedValue({
+    ...saved,
+    revision: "a",
+    descriptionCheck: { key, verdict: "Clear" },
+  });
+  await controller.pullReviews.value?.review(pr.number, "manual", {
+    descriptionKey: key,
+  });
+  expect(summarise).toHaveBeenCalledOnce();
+  expect(
+    currentDescriptionStatus(
+      controller.pullReviews.value?.states.get(pr.number),
+      key,
+    ),
+  ).toBe("Clear");
+});
+
+it("keeps a pending check on an unchanged refresh and replaces it once if the wording changes", async () => {
+  const { controller, api, getDetails, summarise } = launch();
+  const key = "a".repeat(64),
+    next = "b".repeat(64);
+  const saved = {
+    ...report,
+    coverage: {
+      reviewed: 1,
+      listed: 1,
+      partialDiffs: 0,
+      listTruncated: false,
+    },
+  };
+  const original = {
+    ...data("a"),
+    description: "First",
+    descriptionKey: key,
+    cached: { files: [], pull: saved },
+  };
+  getDetails.mockResolvedValue(original);
+  const pending = deferred<PullReviewResult>();
+  summarise.mockReturnValueOnce(pending.promise);
+  await controller.open(pr);
+  await controller.refreshDetails();
+  expect(summarise.mock.calls).toHaveLength(1);
+  const signal = summarise.mock.calls[0][2];
+  expect(signal.aborted).toBe(false);
+  const checked = {
+    ...saved,
+    revision: "a",
+    descriptionCheck: { key: next, verdict: "Clear" as const },
+  };
+  getDetails.mockResolvedValue({
+    ...original,
+    description: "Next",
+    descriptionKey: next,
+  });
+  summarise.mockResolvedValue(checked);
+  vi.mocked(api.getOpenPull).mockResolvedValue({ ...pr, version: "next" });
+  await controller.pullQueue.value?.refresh(pr.number);
+  expect(signal.aborted).toBe(true);
+  pending.resolve({
+    ...saved,
+    revision: "a",
+    descriptionCheck: { key, verdict: "Misleading" },
+  });
+  await vi.waitFor(() =>
+    expect(
+      currentDescriptionStatus(
+        controller.pullReviews.value?.states.get(pr.number),
+        next,
+      ),
+    ).toBe("Clear"),
+  );
+  expect(
+    summarise.mock.calls.map((call) => call[6]?.resumeDescription),
+  ).toEqual([key, next]);
+});
+
 it("does not retry a cancelled review or start a commit review for a title-only refresh", async () => {
   const { controller, api, getDetails, summarise } = launch();
   const commit = "c".repeat(40);

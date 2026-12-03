@@ -4,8 +4,10 @@ import type { ReviewProgress } from "../../contracts/review-options";
 import { changedDiffLines, findingLines } from "../../diff/lines";
 import { reviewContext } from "../../diff/patch";
 import { snapshotChange } from "../../diff/snapshot-change";
+import { recordHandledException } from "../../observability/host-diagnostics";
 import {
   firstFileReady,
+  recordReviewedFile,
   recordReviewMetric,
 } from "../../observability/review-metrics";
 import type { readCommitSnapshot } from "../../pulls/snapshots/commit";
@@ -13,6 +15,7 @@ import { fullPatchReader } from "../../pulls/snapshots/full-patches";
 import type { ProviderFile } from "../../pulls/snapshots/patches";
 import type { readPullSnapshot } from "../../pulls/snapshots/pull";
 import { RepositoryError } from "../../repository/errors";
+import { outdatedReviewHead } from "../../repository/object-id";
 import type { ReviewJob } from "../job";
 import type { ChangeEvidence } from "../overview/evidence";
 import { ReviewError } from "../reports/parse";
@@ -46,6 +49,7 @@ export async function assessListedFiles(
   let next = 0;
   let stopped = false;
   let reviewFailure: ReviewError | undefined;
+  const savedOnly = !!resume || execution.overviewOnly;
   async function processEntry(index: number) {
     const entry = resolveEntry
       ? await resolveEntry(entries[index])
@@ -57,6 +61,10 @@ export async function assessListedFiles(
       fullPatch,
     );
     if (change.kind === "unavailable") {
+      if (execution.overviewOnly && snapshot?.currentFile(change.path))
+        throw new RepositoryError(
+          "A saved file review could not be verified. Use Review again in the PR toolbar to run a whole review.",
+        );
       recordReviewMetric("filesUnavailable");
       changes[index] = { ...entry.file, unavailable: change.reason };
       await progress({
@@ -66,7 +74,7 @@ export async function assessListedFiles(
       });
       return;
     }
-    let file = resume
+    let file = savedOnly
       ? snapshot?.currentFile(change.path)
       : (snapshot?.reuseFile(
           change.path,
@@ -79,11 +87,17 @@ export async function assessListedFiles(
           reviewContext(change),
         ));
     if (
-      resume &&
+      savedOnly &&
       (!file ||
+        file.report.previous ||
+        outdatedReviewHead(file.report.reviewedHead, details.headCommit) ||
         file.fingerprint !== change.fingerprint ||
         file.report.context !== reviewContext(change))
     ) {
+      if (execution.overviewOnly)
+        throw new RepositoryError(
+          "The overview needs current file reviews. Use Review again in the PR toolbar to run a whole review.",
+        );
       changes[index] = {
         ...entry.file,
         unavailable: "No matching saved file review.",
@@ -105,6 +119,7 @@ export async function assessListedFiles(
         () => progress({ kind: "file-start", path: change.path }),
       ).catch((error: unknown) => {
         if (!(error instanceof ReviewError)) throw error;
+        recordHandledException("file-review", error);
         return error;
       });
       signal.throwIfAborted();
@@ -124,7 +139,9 @@ export async function assessListedFiles(
         return;
       }
       file = { path: change.path, fingerprint: change.fingerprint, report };
-      snapshot?.saveFile(file);
+      file = snapshot?.saveFile(file) ?? file;
+    } else if (execution.overviewOnly) {
+      reusedFiles++;
     } else if (!resume) {
       reusedFiles++;
       if (!sha && chats && !file.report.chatId) {
@@ -139,11 +156,12 @@ export async function assessListedFiles(
             { identity: file.fingerprint },
           ),
         };
-        snapshot?.saveFile(file);
+        file = snapshot?.saveFile(file) ?? file;
       }
       if (!sha && chats) file = chats.withDiscussion(grant.url, number, file);
     }
-    if (!sha && !execution.progress) fileResults[index] = file;
+    if (!sha && !execution.overviewOnly && !execution.progress)
+      fileResults[index] = file;
     firstFileReady();
     await progress({
       kind: "file-done",
@@ -165,7 +183,7 @@ export async function assessListedFiles(
       partial: change.partial,
       review: file.report,
     };
-    recordReviewMetric("filesReviewed");
+    recordReviewedFile(file.report);
     if (change.fileContext !== undefined)
       postChangeFiles.set(change.path, change.fileContext);
   }

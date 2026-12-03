@@ -10,17 +10,21 @@ You can take the same conversation beyond the change. “How would retries work 
 
 For a question about the code itself, choose the review that has the evidence. Ask the **PR** how the editor and storage changes fit together. Ask the **file** what a particular error handler does. Ask the **commit** what the latest fix does differently from its parent. If the reply assumes the draft survives, ask “Which changed line supports that?” rather than asking for another verdict.
 
-Each reply attempt has up to two minutes. If the model times out or has a temporary failure, Hodges can retry up to three times. You don't need to resend your question. The chat clears any unfinished text before retrying and saves only the completed reply.
+The model has 1 minute to finish its first reply. If it times out or has a temporary failure, Hodges pauses before retrying. The next attempt gets up to 2 minutes, and the final two get up to 4 minutes each. You don't need to resend your question. The chat clears any unfinished text before retrying and saves only the completed reply.
 
 If you already know the spot, right-click a line in **Files**, or drag across several lines and right-click the selection. **Selecting text sends nothing.** Choosing **Explain these lines** sends the selection and nearby changes to the primary model, even if the file hasn't been reviewed. The reply cites **Before** or **After** line numbers so you can check it. If that conversation already has an explanation, Hodges opens it without another model call.
 
 ## Copy a message
 
-To keep a question or answer for your own notes, use the copy icon beside the speaker's name. It becomes clearer when you hover over the message or focus the button with the keyboard. It copies only that message, including any Markdown or code blocks. For a live reply, the icon appears when the answer finishes.
+To keep a question or answer for your own notes, use the copy icon beside the speaker's name. It copies only that message, including any Markdown or code blocks. For a live reply, the icon appears when the answer finishes.
 
 ## Return to a conversation
 
-Choose **Conversations** beside the **Overview**, **Files** and **Commits** tabs to browse saved discussions. This button is disabled while reviews for the selected PR are queued or running. To ask the first question about a completed review, choose **Ask Hodges** on the review itself. The same button opens an existing conversation, including one in commit history. **Current conversations** accept follow-up questions; **Outdated conversations** are read-only because their answers may no longer match the diff.
+In **Files**, opening a file collapses the previous one. If chat is open, it follows the selected file and shows its most recent current conversation, including discussions about selected lines. If there is no history, you see the file's review ready for a first question, or an empty chat if there is no current review. Switching files doesn't send a question to the model.
+
+Choose **Conversations** in the PR toolbar. If you're viewing an expanded file, the panel opens on that file. Otherwise it shows the PR's conversation history. Use the back arrow to browse history. Choosing a file discussion in history also opens the file if it's still in the PR. If the file is gone, you can still read the saved discussion.
+
+The **Conversations** button is highlighted while the panel is open; choose it again to close it. While a review is queued or running for the selected PR, you can close the panel but not reopen it with this button. To ask the first question about a completed review, choose **Ask Hodges** on the review itself. The same button opens an existing conversation, including one in commit history. **Current conversations** accept follow-up questions; **Outdated conversations** are read-only because their answers may no longer match the diff.
 
 Reading a saved chat doesn't call the model. A follow-up sends your question, the saved review evidence and up to the last six question-and-answer pairs, not the entire transcript. If you need the model to consider an older detail, quote it in your question. [How long chats stay available](saved-work.md) depends on where you use Hodges.
 

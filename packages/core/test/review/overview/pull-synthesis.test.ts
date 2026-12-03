@@ -136,6 +136,29 @@ it("switches from raw patches to a digest at the exact size of the serialized UT
   expect(over.changes[0]).not.toHaveProperty("patch");
 });
 
+it("keeps every full file summary when the patches alone are too large for the PR overview", async () => {
+  const changes = Array.from({ length: 32 }, (_, i) => ({
+    ...writer,
+    path: `writers/${i}.ts`,
+    patch: "x".repeat(2000),
+    review: {
+      ...writer.review,
+      summary: `${"The writer stores the record ID. ".repeat(7)}\n\nReader ${i} now uses that ID.`,
+    },
+  }));
+  const evidence = await synthesise(changes);
+  expect(evidence.coverage.digest?.omittedFileDetails).toBe(0);
+  expect(evidence.changes).toHaveLength(changes.length);
+  for (const change of changes)
+    expect(evidence.changes).toContainEqual(
+      expect.objectContaining({
+        path: change.path,
+        summary: change.review.summary,
+        findings: expect.any(Array),
+      }),
+    );
+});
+
 it("connects PR intent and file findings with the resulting source, without widening the commit or diff-only scope", async () => {
   const caller = {
     ...writer,

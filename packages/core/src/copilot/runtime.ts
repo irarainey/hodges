@@ -6,7 +6,13 @@ import { GitHubConnection } from "../auth/github-login";
 import { appName } from "../config/app";
 import { type Credentials, validateCredentials } from "../contracts/account";
 import { type activityLog, trackWork } from "../observability/activity-log";
+import { recordHandledException } from "../observability/host-diagnostics";
 import { recordReviewMetric } from "../observability/review-metrics";
+import {
+  type ModelTimeout,
+  modelAttemptTimeout,
+} from "../review/models/policy";
+import { ModelRetryBudget, waitForModelRetry } from "../review/models/retries";
 
 export interface RuntimeOptions {
   activity?: ReturnType<typeof activityLog>;
@@ -21,6 +27,7 @@ export type ClientTask<T> = (
   signal: AbortSignal,
   home: string,
   timeoutMs: number,
+  retryDeadline: () => Promise<number | undefined>,
 ) => Promise<T>;
 export type UseClient = <T>(task: ClientTask<T>) => Promise<T>;
 
@@ -58,8 +65,7 @@ export async function withCopilotRuntime<T>(
   input: Credentials,
   signal: AbortSignal,
   work: (use: UseClient) => Promise<T>,
-  timeoutMs: number,
-  isolateConcurrent = false,
+  limit: ModelTimeout,
 ): Promise<T> {
   signal.throwIfAborted();
   const credentials = validateCredentials(
@@ -72,13 +78,12 @@ export async function withCopilotRuntime<T>(
   async function use<R>(task: ClientTask<R>) {
     if (closed) throw new Error("This review runtime is closed.");
     signal.throwIfAborted();
-    // Panel attempts must not share a process concurrently: a hard deadline
-    // force-stops that process, including any other sessions it owns.
+    // A hard assessment deadline stops the process, so only reuse idle runtimes.
     let runtime = Array.from(runtimes).find(
-      (r) => !r.lifetime.aborted && (!isolateConcurrent || !r.busy),
+      (r) => !r.lifetime.aborted && !r.busy,
     );
     if (!runtime) {
-      runtime = reviewRuntime(options, credentials, signal, timeoutMs);
+      runtime = reviewRuntime(options, credentials, signal, limit);
       runtimes.add(runtime);
     }
     try {
@@ -106,7 +111,7 @@ function reviewRuntime(
   options: RuntimeOptions,
   credentials: Credentials,
   signal: AbortSignal,
-  timeoutMs: number,
+  limit: ModelTimeout,
 ) {
   const cancel = new AbortController();
   const lifetime = AbortSignal.any([signal, cancel.signal]);
@@ -177,7 +182,11 @@ function reviewRuntime(
     try {
       if (client && !forced) {
         const errors = await client.stop();
-        if (errors.length) forceStop();
+        if (errors.length) {
+          for (const error of errors)
+            recordHandledException("model-shutdown", error);
+          forceStop();
+        }
       }
     } catch (error) {
       forceStop();
@@ -189,9 +198,25 @@ function reviewRuntime(
 
   async function assess<R>(task: ClientTask<R>) {
     lifetime.throwIfAborted();
-    const deadline = AbortSignal.timeout(timeoutMs);
+    const budget = ModelRetryBudget.current();
+    let deadline: AbortSignal;
     const timeout = () => cancel.abort(deadline.reason);
-    deadline.addEventListener("abort", timeout, { once: true });
+    const arm = () => {
+      const ms = modelAttemptTimeout(limit, budget.used);
+      deadline = AbortSignal.timeout(ms);
+      deadline.addEventListener("abort", timeout, { once: true });
+      return ms;
+    };
+    const retire = () => deadline.removeEventListener("abort", timeout);
+    const retryDeadline = async () => {
+      lifetime.throwIfAborted();
+      if (!budget.takeRetry()) return;
+      retire();
+      await waitForModelRetry(budget.used - 1, lifetime);
+      lifetime.throwIfAborted();
+      return arm();
+    };
+    const timeoutMs = arm();
     try {
       starting ??= trackWork(
         options.activity,
@@ -210,6 +235,7 @@ function reviewRuntime(
         lifetime,
         ready.home,
         timeoutMs,
+        retryDeadline,
       );
       lifetime.throwIfAborted();
       return result;
@@ -217,7 +243,7 @@ function reviewRuntime(
       lifetime.throwIfAborted();
       throw error;
     } finally {
-      deadline.removeEventListener("abort", timeout);
+      retire();
     }
   }
 

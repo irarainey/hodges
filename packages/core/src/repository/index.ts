@@ -18,8 +18,10 @@ export {
   assessmentTimeoutMs,
   chatAttemptTimeoutMs,
   chatRequestTimeoutMs,
+  connectionRequestTimeoutMs,
   maxReviewModels,
   maxReviewRetries,
+  modelListRequestTimeoutMs,
   panelAssessmentTimeoutMs,
   reviewModelProfile,
   reviewRequestTimeout,
@@ -35,6 +37,7 @@ export {
   validatePullNumber,
 } from "./address";
 export {
+  PullDetailError,
   RepositoryAccessError,
   RepositoryError,
   StaleFileDiffError,
@@ -48,4 +51,4 @@ export {
   preparePullDiffLink,
   pullRequestUrl,
 } from "./links";
-export { isEntityTag, repositoryReader } from "./reader";
+export { isGitObjectId, outdatedReviewHead } from "./object-id";

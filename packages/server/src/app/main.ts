@@ -9,6 +9,9 @@ import { Sessions } from "../sessions/sessions";
 import { createApp } from "./app";
 
 function start() {
+  process.on("uncaughtExceptionMonitor", (error) =>
+    serverActivity("application")("failed", undefined, error),
+  );
   const sessions = Sessions.open(
     process.env.HODGES_DATA_DIR || join(homedir(), ".hodges", "server"),
   );

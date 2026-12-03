@@ -41,7 +41,8 @@ const settings = usePreferences();
 const modelNoun = computed(() => settings.selectedModels.length > 1 ? "Models" : "Model");
 const connectionLabel = computed(() => {
   const status = session.status;
-  if (!status) return session.busy ? "Checking connection…" : "Connection unavailable";
+  if (session.progress) return session.progress;
+  if (!status) return "Connection unavailable";
   if (status.needsReconnect) return "GitHub: sign in again";
   if (status.mode === "github") return `GitHub: ${status.login ? `@${status.login}` : "username unavailable"}`;
   if (status.mode === "byok") return `${status.provider ? providerNames[status.provider] : "Model provider"}: API key`;
@@ -109,7 +110,7 @@ function setTheme(value: "dark" | "light") {
     webActivity("saveTheme")("completed");
     return true;
   } catch (error) {
-    webActivity("saveTheme")("failed");
+    webActivity("saveTheme")("failed", undefined, error);
     storageUnavailable(error);
     return false;
   }
@@ -188,7 +189,7 @@ onMounted(() => {
   <footer class="status-bar">
     <div class="flex flex-wrap items-center">
       <span>{{ modelNoun }}: <button type="button" class="status-model" :disabled="!profile.ready" aria-haspopup="dialog" :aria-label="`Change review ${modelNoun.toLowerCase()}: ${settings.modelLabel}`" :title="`Change review ${modelNoun.toLowerCase()}`" @click="preferences?.open('model')">{{ settings.modelLabel }}</button></span>
-      <span id="pr-refresh-status" role="status" class="inline-flex"></span>
+      <span id="pr-refresh-status" role="status" class="inline-flex flex-wrap"></span>
     </div>
     <fieldset v-if="zoom.percent !== 100" ref="zoomControls" class="status-zoom">
       <legend class="sr-only">UI zoom</legend>

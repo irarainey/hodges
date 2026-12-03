@@ -167,7 +167,11 @@ it("opens and reviews one snapshot, streams progress before completion, and veri
     expect.objectContaining({
       kind: "file-done",
       file: expect.objectContaining({
-        report: { ...fileReport, reviewedAt: expect.any(Number) },
+        report: {
+          ...fileReport,
+          reviewedHead: detail.headCommit,
+          reviewedAt: expect.any(Number),
+        },
       }),
     }),
   );

@@ -27,7 +27,7 @@ export async function copyText(text: string) {
     else await navigator.clipboard.writeText(text);
     finish("completed");
   } catch (error) {
-    finish("failed");
+    finish("failed", undefined, error);
     throw error;
   }
 }

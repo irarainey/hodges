@@ -172,10 +172,10 @@ it.each([1, 8])(
       summary: "1,2,3,4,5,6,7,8",
     });
     expect(progress).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
-    expect([peak, mergePeak]).toEqual([Math.min(limit, 2), Math.min(limit, 2)]);
+    expect([peak, mergePeak]).toEqual([Math.min(limit, 2), 1]);
     expect(validated).toBe(8);
-    // Locate the target, refill its page, then list/verify related entries once.
-    expect(pages).toEqual([2, 2, 3]);
+    // Read each page once to locate the target, then once for related entries.
+    expect(pages).toEqual([2, 2, 2]);
   },
 );
 

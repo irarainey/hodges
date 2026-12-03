@@ -62,6 +62,7 @@ it.each([300, 1500])(
     const omitted = result.fileReviews?.find((row) => !included.has(row.path));
     expect(omitted?.report).toEqual({
       ...fileReport,
+      reviewedHead: result.headCommit,
       reviewedAt: expect.any(Number),
     });
   },

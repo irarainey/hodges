@@ -17,7 +17,7 @@ it("polls only the selected repository at the saved interval without starting a 
   const second = mountRepository(other);
   const list = vi.mocked(api.listPullRequests);
   const targets = () => list.mock.calls.map(([url]) => url);
-  await vi.advanceTimersByTimeAsync(10 * 60_000 - 1);
+  await vi.advanceTimersByTimeAsync(5 * 60_000 - 1);
   expect(targets()).toEqual([repo]);
   list.mockResolvedValueOnce({
     items: [{ ...pr, hasComments: true }],
@@ -243,7 +243,7 @@ it.each([
       ],
       more: false,
     });
-    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
     expect(controller.details.value?.revision).toBe("b");
     expect(
       summarise.mock.calls.map((call) => [call[1], call[6]?.snapshot]),

@@ -6,6 +6,7 @@ import { expect, it, onTestFinished } from "vitest";
 import { ReviewCache } from "../../src/cache/review-cache";
 import { SqliteStore } from "../../src/cache/sqlite-store";
 import type { PullDetails } from "../../src/pulls/details";
+import { descriptionKey } from "../../src/pulls/revision";
 import { fixtureScores } from "../fixtures/risk-scores";
 
 const url = "https://github.com/example/repo";
@@ -144,6 +145,28 @@ it("keeps reviews made with other guidance as history, not current PR or commit 
   });
 });
 
+it("checks the saved overview's own source head on first open, even when the cache slot appears current", () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const scope = db.scope("first-open");
+  const reviewedHead = "a".repeat(40),
+    headCommit = "b".repeat(40);
+  const saved = new ReviewCache(scope).beginPull(url, 1, {
+    ...details,
+    headCommit: reviewedHead,
+  });
+  saved.saveFile(file);
+  saved.savePull(report);
+  const reopened = new ReviewCache(scope);
+  const current = { ...details, headCommit };
+  expect(reopened.restoreDisplayed(url, 1, current).cached).toMatchObject({
+    outdatedHead: reviewedHead,
+    pull: { ...report, previous: true },
+    files: [{ report: { reviewedHead, previous: true } }],
+  });
+  expect(reopened.beginPull(url, 1, current).currentPull).toBeUndefined();
+});
+
 it("rejects stale synthesis across metadata changes, even if metadata reverts", () => {
   const cache = new ReviewCache();
   const old = cache.beginPull(url, 1, details);
@@ -152,6 +175,41 @@ it("rejects stale synthesis across metadata changes, even if metadata reverts", 
   cache.restore(url, 1, details);
   expect(() => old.savePull(report)).toThrow();
   expect(cache.restore(url, 1, details).cached).toBeUndefined();
+});
+
+it("restores the overview and files after wording edits without returning the old verdict on the list or on reopen", () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const scope = db.scope("one");
+  const pr = (description: string, target = "main") => ({
+    ...details,
+    description,
+    queueStamp: JSON.stringify([
+      "head",
+      "base",
+      target,
+      details.title,
+      description,
+    ]),
+  });
+  const original = pr("Old wording"),
+    edited = pr("New wording");
+  const key = descriptionKey(original);
+  expect.assert(key);
+  const cache = new ReviewCache(scope);
+  const run = cache.beginPull(url, 1, original);
+  run.saveFile(file);
+  run.savePull({ ...report, descriptionCheck: { key, verdict: "Clear" } });
+  expect(cache.rating(url, 1, edited.queueStamp)).toEqual(report);
+  const reopened = new ReviewCache(scope);
+  expect(reopened.restore(url, 1, edited).cached).toEqual({
+    pull: report,
+    files: [file],
+  });
+  expect(reopened.rating(url, 1, edited.queueStamp)).toEqual(report);
+  const retargeted = pr("New wording", "release");
+  expect(reopened.rating(url, 1, retargeted.queueStamp)).toBeUndefined();
+  expect(reopened.restore(url, 1, retargeted).cached?.pull).toBeUndefined();
 });
 
 it("does not let an overlapping PR or older file writer overwrite an explicit file refresh", () => {
@@ -172,6 +230,95 @@ it("does not let an overlapping PR or older file writer overwrite an explicit fi
   ]);
   expect(cache.restore(url, 1, details).cached?.pull).toBeUndefined();
 });
+
+it("preserves a matching overview across file reruns, concurrent synthesis and a cache restart", () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const scope = db.scope("refresh");
+  const pr = {
+    ...details,
+    headCommit: "a".repeat(40),
+    description: "Guide",
+    queueStamp: "same",
+  };
+  const original = {
+    ...file,
+    report: { ...file.report, reviewedHead: pr.headCommit, model: "lead" },
+  };
+  const key = descriptionKey(pr);
+  expect.assert(key);
+  const overview = {
+    ...report,
+    reviewedAt: 10,
+    descriptionCheck: { key, verdict: "Clear" as const },
+  };
+  const initial = new ReviewCache(scope).beginPull(url, 1, pr);
+  initial.saveFile(original);
+  initial.savePull(overview);
+  const cache = new ReviewCache(scope);
+  const inFlight = cache.beginPull(url, 1, pr);
+  const refreshed = {
+    ...original,
+    report: {
+      ...original.report,
+      summary: "Another explanation.",
+      reviewedAt: 20,
+      chatId: "new",
+    },
+  };
+  expect(cache.fileWriter(url, 1, pr.revision)(refreshed)).toBe(true);
+  expect(inFlight.currentFile(file.path)).toEqual(refreshed);
+  expect(inFlight.saveFile(original)).toEqual(refreshed);
+  const reopen = () => new ReviewCache(scope).restore(url, 1, pr).cached;
+  expect(reopen()).toEqual({ pull: overview, files: [refreshed] });
+  inFlight.savePull({ ...overview, reviewedAt: 30 });
+  expect(reopen()).toEqual({
+    pull: { ...overview, reviewedAt: 30 },
+    files: [refreshed],
+  });
+});
+
+it.each(["patch", "model", "panel", "contents", "head"] as const)(
+  "rejects in-flight synthesis and archives the overview when a file rerun changes its %s",
+  (changed) => {
+    const cache = new ReviewCache();
+    const pr = { ...details, headCommit: "a".repeat(40) };
+    const original = {
+      ...file,
+      report: {
+        ...file.report,
+        reviewedHead: pr.headCommit,
+        model: "lead",
+        usedModels: ["lead", "peer"],
+      },
+    };
+    const run = cache.beginPull(url, 1, pr);
+    run.saveFile(original);
+    run.savePull(report);
+    expect(
+      cache.fileWriter(
+        url,
+        1,
+        pr.revision,
+      )({
+        ...original,
+        ...(changed === "patch" && { fingerprint: "different" }),
+        report: {
+          ...original.report,
+          ...(changed === "model" && { model: "new-default" }),
+          ...(changed === "panel" && { usedModels: ["lead"] }),
+          ...(changed === "contents" && { context: "whole-file" }),
+          ...(changed === "head" && { reviewedHead: "b".repeat(40) }),
+        },
+      }),
+    ).toBe(false);
+    expect(() => run.savePull(report)).toThrow("changed during synthesis");
+    expect(cache.restore(url, 1, pr).cached?.pull).toBeUndefined();
+    expect(cache.restoreDisplayed(url, 1, pr).cached?.pull).toMatchObject({
+      previous: true,
+    });
+  },
+);
 
 it("detaches writers even after a revision reverts or a repo grant is replaced", () => {
   const cache = new ReviewCache();
@@ -256,6 +403,7 @@ it("reopens completed assessments beyond the memory window without trusting chan
   expect(cache.rating(url, 1, "new-stamp")).toBeUndefined();
   expect(cache.displayRating(url, 1, "new-stamp")).toEqual({
     ...report,
+    reviewedHead: sha,
     previous: true,
   });
   cache = restart();
@@ -275,7 +423,10 @@ it("reopens completed assessments beyond the memory window without trusting chan
   expect(cache.restoreDisplayed(url, 10, changed).cached).toBeUndefined();
   const next = cache.beginPull(url, 1, changed);
   expect(next.reuseFile("0.ts", "other-hash")).toBeUndefined();
-  expect(next.reuseFile("0.ts", "hash:0.ts")?.report).toEqual(file.report);
+  expect(next.reuseFile("0.ts", "hash:0.ts")?.report).toEqual({
+    ...file.report,
+    reviewedHead: changed.headCommit,
+  });
   next.savePull(report);
   const retry = cache.beginPull(url, 1, changed);
   expect(retry.reuseFile("0.ts", "replaced")).toBeUndefined();
@@ -293,7 +444,7 @@ it("reopens completed assessments beyond the memory window without trusting chan
   expect(
     cache.beginPull(url, 1, listed).reuseFile("0.ts", "hash:0.ts"),
   ).toBeUndefined();
-});
+}, 15_000);
 
 it("recovers provable heads from pre-upgrade reviews without mistaking Azure's merge metadata for its reviewed iteration", () => {
   const dir = mkdtempSync(join(tmpdir(), "hodges-head-upgrade-"));

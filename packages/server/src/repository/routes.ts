@@ -1,7 +1,10 @@
+import { readDescriptionImage } from "@workspace/core/description-image";
 import { readFileChange } from "@workspace/core/file-change";
+import { noteHostFailure } from "@workspace/core/host-diagnostics";
 import { readOpenPull } from "@workspace/core/pull-details";
 import { readPullPage } from "@workspace/core/pull-queue";
 import {
+  PullDetailError,
   parseRepository,
   RepositoryAccessError,
   RepositoryError,
@@ -29,6 +32,7 @@ export function registerRepositoryRoutes(
       currentSession(c)?.forget(url);
       return c.body(null, 204);
     } catch (error) {
+      noteHostFailure(error);
       if (error instanceof RepositoryError)
         return c.json({ error: error.message }, 400);
       throw error;
@@ -48,7 +52,8 @@ export function registerRepositoryRoutes(
         let input: unknown;
         try {
           input = await c.req.json();
-        } catch {
+        } catch (error) {
+          noteHostFailure(error);
           return c.json({ error: "Invalid repository settings." }, 400);
         }
         const grant = validateGrant(input);
@@ -70,6 +75,18 @@ export function registerRepositoryRoutes(
         c.req.raw.signal,
       ]);
       const path = c.req.query("file");
+      const image = c.req.query("image");
+      if (image !== undefined) {
+        const result = await readDescriptionImage(
+          grant,
+          credentials,
+          Number(number),
+          image,
+          signal,
+        );
+        c.header("Cache-Control", "no-store");
+        return c.json(result);
+      }
       if (path !== undefined) {
         const change = await readFileChange(
           grant,
@@ -134,6 +151,7 @@ export function registerRepositoryRoutes(
       signal.throwIfAborted();
       return compressibleJson(c, result);
     } catch (error) {
+      noteHostFailure(error);
       if (session.lifetime.signal.aborted)
         return c.json(
           { error: "Your session ended. Sign in again.", reconnect: true },
@@ -143,6 +161,11 @@ export function registerRepositoryRoutes(
         return c.json({ error: error.message, reconnect: true }, 400);
       if (error instanceof StaleFileDiffError)
         return c.json({ error: error.message }, 412);
+      if (error instanceof PullDetailError)
+        return c.json(
+          { error: error.message, code: PullDetailError.code },
+          400,
+        );
       if (error instanceof RepositoryError)
         return c.json({ error: error.message }, 400);
       throw error;

@@ -50,7 +50,7 @@ it("remembers collapsed file groups per PR until that PR starts another review",
   expect(JSON.stringify(records)).not.toContain("private-group");
 });
 
-it("restores filters per repository after switching and reopening, and forgets cleared or removed filters", async () => {
+it("restores each repository's filters and sort after switching and reopening, and forgets removed repositories' choices", async () => {
   const other = "https://github.com/example/second";
   const path = join(tmpdir(), `hodges-filters-${randomUUID()}.sqlite`);
   let db = new SqliteStore(path);
@@ -71,19 +71,28 @@ it("restores filters per repository after switching and reopening, and forgets c
     );
     await useWorkspaceProfile().load();
     const first = app.controller.pullQueue.value;
-    const second = app.mountRepository(other).pullQueue.value;
+    const otherController = app.mountRepository(other);
+    const second = otherController.pullQueue.value;
     assert.isDefined(first);
     assert.isDefined(second);
-    return { first, second, workspace: useWorkspace() };
+    return {
+      first,
+      second,
+      firstSort: app.controller.listSort,
+      secondSort: otherController.listSort,
+      workspace: useWorkspace(),
+    };
   }
-  const { first, second, workspace } = await reopen();
+  const { first, second, firstSort, secondSort, workspace } = await reopen();
   await workspace.selectRepository(repo);
+  await firstSort.setSort({ field: "risk", direction: "descending" });
   await first.setTags([
     { field: "author", value: pr.author },
     { field: "number", value: pr.number },
     { field: "risk", value: "Not reviewed" },
   ]);
   await workspace.selectRepository(other);
+  await secondSort.setSort({ field: "author", direction: "ascending" });
   await second.setTags([{ field: "title", value: "private-no-match" }]);
   await workspace.selectRepository(repo);
   expect(first.filteredItems.value).toEqual([pr]);
@@ -91,6 +100,14 @@ it("restores filters per repository after switching and reopening, and forgets c
   db.close();
   db = new SqliteStore(path);
   const restored = await reopen();
+  expect(restored.firstSort.selection.value).toEqual({
+    field: "risk",
+    direction: "descending",
+  });
+  expect(restored.secondSort.selection.value).toEqual({
+    field: "author",
+    direction: "ascending",
+  });
   expect(restored.first.tags.value).toEqual(first.tags.value);
   expect(restored.first.tags.value).toHaveLength(3);
   expect(restored.second.tags.value).toEqual([
@@ -100,6 +117,9 @@ it("restores filters per repository after switching and reopening, and forgets c
   await restored.workspace.forget(other);
   await restored.workspace.remember(other);
   expect(saved().read()?.pullFilters).toEqual({});
+  expect(saved().read()?.pullSorts).toEqual({
+    [repo]: { field: "risk", direction: "descending" },
+  });
 });
 
 it.each(["automatic", "manual"])(

@@ -1,9 +1,12 @@
+import { diagnosticLine } from "@workspace/core/activity-log";
 import {
   RepositoryAccessError,
   StaleFileDiffError,
 } from "@workspace/core/repositories";
 import { expect, it } from "vitest";
+import { captureActivity } from "../../../core/test/fixtures/capture-activity";
 import { fixtureScores } from "../../../core/test/fixtures/risk-scores";
+import { loggedWebClient, webActivity } from "../../../web/src/api/activity";
 import { IpcApiClient } from "../../../web/src/api/ipc";
 import { channels } from "../../src/ipc/channels";
 import { bridge, mock } from "./bridge-fixture";
@@ -49,6 +52,31 @@ it("preserves the recovery action across the desktop queue bridge", async () => 
     RepositoryAccessError,
   );
   await expect(api.getOpenPull("repo", 7)).resolves.toBeNull();
+});
+
+it("keeps the PR validation code across preload and ignores unrecognised error codes", async () => {
+  const records = captureActivity(webActivity);
+  const api = loggedWebClient(new IpcApiClient(bridge));
+  mock.invoke
+    .mockResolvedValueOnce({
+      error: "private-message",
+      code: "HODGES-PR-INVALID-DETAILS",
+    })
+    .mockResolvedValueOnce({ error: "private-message", code: "private-code" });
+  await expect(api.getPullDetails("private-repo", 7)).rejects.toThrow(
+    "unexpected pull request details",
+  );
+  await expect(api.getPullDetails("private-repo", 7)).rejects.toThrow(
+    "private-message",
+  );
+  const failed = records
+    .filter((record) => record.outcome === "failed")
+    .map((record) => diagnosticLine(record));
+  expect(failed[0]).toContain(
+    "(unexpected-pr-details) code=HODGES-PR-INVALID-DETAILS",
+  );
+  expect(failed[1]).not.toContain("code=");
+  expect(failed.join("")).not.toContain("private-");
 });
 
 it("preserves stale-file recovery across desktop preview and review requests", async () => {
@@ -168,6 +196,7 @@ it("accepts a file result through the bridge but rejects it as the terminal PR r
     level: "low",
     scores: fixtureScores(1),
     findings: [],
+    overviewCurrent: true,
   };
   mock.invoke.mockResolvedValue({ value: file });
   await expect(

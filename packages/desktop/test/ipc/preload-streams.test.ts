@@ -44,6 +44,68 @@ it("handles a pre-aborted renderer signal without sending IPC", async () => {
   expect(events.listenerCount(channels.text)).toBe(0);
 });
 
+it("validates description image replies and logs only the preview outcome", async () => {
+  const records = captureActivity(webActivity);
+  const api = loggedWebClient(new IpcApiClient(bridge));
+  const read = () =>
+    api.getDescriptionImage(
+      "https://github.com/private-org/private-repo",
+      88572,
+      "private-key",
+      new AbortController().signal,
+    );
+  mock.invoke.mockResolvedValueOnce({
+    value: "data:image/gif;base64,R0lGODdh",
+  });
+  expect(await read()).toBe("data:image/gif;base64,R0lGODdh");
+  expect(mock.invoke).toHaveBeenCalledWith(
+    channels.getDescriptionImage,
+    expect.objectContaining({ number: 88572, key: "private-key" }),
+  );
+  mock.invoke.mockResolvedValueOnce({ value: "https://private-media.example" });
+  await expect(read()).rejects.toThrow("Invalid description image");
+  expect(records.map(({ action, outcome }) => [action, outcome])).toEqual(
+    ["started", "completed", "started", "failed"].map((outcome) => [
+      "getDescriptionImage",
+      outcome,
+    ]),
+  );
+  expect(JSON.stringify(records)).not.toMatch(/private-|88572|R0lGODdh/);
+});
+
+it("forwards the overview-only scope and cancels that request by ID", async () => {
+  const records = captureActivity(webActivity);
+  const api = loggedWebClient(new IpcApiClient(bridge));
+  const controller = new AbortController();
+  let finish!: () => void;
+  mock.invoke.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ value: {} });
+      }),
+  );
+  const done = api.summarisePull(
+    "private-repo",
+    7,
+    controller.signal,
+    undefined,
+    undefined,
+    undefined,
+    { overviewOnly: true },
+  );
+  const input = mock.invoke.mock.calls[0][1];
+  expect(input).toMatchObject({ number: 7, overviewOnly: true });
+  controller.abort();
+  finish();
+  await expect(done).rejects.toMatchObject({ name: "AbortError" });
+  expect(mock.send.mock.calls).toEqual([[channels.cancel, input.id]]);
+  expect(records.map(({ action, outcome }) => [action, outcome])).toEqual([
+    ["reviewOverview", "started"],
+    ["reviewOverview", "cancelled"],
+  ]);
+  expect(JSON.stringify(records)).not.toContain("private-");
+});
+
 it("routes chat deltas to their own request and removes the listener after an error", async () => {
   const onText = vi.fn();
   mock.invoke.mockImplementationOnce(async (_, { streamId }) => {

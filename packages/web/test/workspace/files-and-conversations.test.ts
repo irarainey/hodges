@@ -30,11 +30,18 @@ it("does not reassess a changed file on opening it when new-head reviews are dis
   reviews.displayed(change);
   expect(reviews.completed.get(file.path)?.report.previous).toBe(true);
   expect(summarise).not.toHaveBeenCalled();
-  summarise.mockResolvedValueOnce(file.report);
+  const replacement = deferred<typeof file.report>();
+  summarise.mockReturnValueOnce(replacement.promise);
   controller.selectedFile.value = file.path;
   const reviewing = reviews.review(file.path, change);
-  expect(controller.selectedFile.value).toBeUndefined();
+  expect(controller.selectedFile.value).toBe(file.path);
+  reviews.displayed(change);
+  expect(reviews.visibleFile(file.path)).toBeUndefined();
+  expect(reviews.states.get(file.path)?.kind).toBe("running");
+  replacement.resolve(file.report);
   await reviewing;
+  expect(controller.selectedFile.value).toBe(file.path);
+  expect(reviews.completed.get(file.path)?.report).toEqual(file.report);
   expect(summarise.mock.calls.map((call) => call[3])).toEqual([
     { path: file.path, fingerprint: "new" },
   ]);
@@ -76,7 +83,7 @@ it("reloads stale file evidence without resubmitting it or automatically reviewi
   summarise.mockRejectedValueOnce(new StaleFileDiffError());
   await files.review(path, displayed);
   expect(files.states.get(path)?.kind).toBe("stale");
-  expect(files.completed.get(path)?.report.previous).toBe(true);
+  expect(files.visibleFile(path)?.report.previous).toBe(true);
   await files.review(path, displayed);
   await controller.refreshDetails(path);
   expect(controller.detailError.value).toBe("Provider unavailable");
@@ -95,6 +102,51 @@ it("reloads stale file evidence without resubmitting it or automatically reviewi
     { path, fingerprint: "old" },
     { path, fingerprint: "new" },
   ]);
+});
+
+it("refreshes the displayed head rather than marking a newly reviewed unchanged patch out of date", async () => {
+  const { controller, prefs, getDetails, summarise } = launch();
+  prefs.autoSummarise = false;
+  const old = "a".repeat(40),
+    pushed = "b".repeat(40);
+  const path = "a.ts",
+    fingerprint = "unchanged";
+  const fresh = { ...report, reviewedHead: pushed, findings: [] };
+  getDetails
+    .mockResolvedValueOnce({
+      ...data("old"),
+      headCommit: old,
+      cached: { pull: report, files: [] },
+    })
+    .mockResolvedValueOnce({
+      ...data("new"),
+      headCommit: pushed,
+      cached: {
+        pull: { ...report, previous: true },
+        outdatedHead: old,
+        files: [{ path, fingerprint, report: fresh }],
+      },
+    });
+  await controller.open(pr);
+  summarise.mockResolvedValueOnce(fresh);
+  await controller.fileReviews.value?.review(path, {
+    kind: "patch",
+    path,
+    fingerprint,
+    status: "modified",
+    patch: "+same",
+    partial: false,
+  });
+  await vi.waitFor(() =>
+    expect(controller.details.value?.headCommit).toBe(pushed),
+  );
+  expect(controller.fileReviews.value?.completed.get(path)?.report).toEqual(
+    fresh,
+  );
+  expect(
+    controller.pullReviews.value?.states.get(pr.number)?.outdatedHead,
+  ).toBe(old);
+  expect(summarise).toHaveBeenCalledOnce();
 });
 
 it("lists conversations by current review identity, not the file path or original commit", async () => {
@@ -214,26 +266,67 @@ it("clears previous file results on a fresh review and ignores stale progress af
   expect(row()).toBeUndefined();
 });
 
-it.each([false, true])(
-  "marks the PR report previous after a file review until a replacement starts (automatic reviews: %s)",
-  async (enabled) => {
+it("keeps the selected file and saved results when an overview-only review is cancelled or fails", async () => {
+  const { controller, prefs, getDetails, summarise } = launch();
+  prefs.autoSummarise = false;
+  const file = {
+    path: "a.ts",
+    fingerprint: "a",
+    report: { ...report, findings: [] },
+  };
+  getDetails.mockResolvedValue({
+    ...data("a"),
+    cached: { pull: report, files: [file] },
+  });
+  await controller.open(pr);
+  controller.selectedFile.value = file.path;
+  const reviews = controller.pullReviews.value;
+  assert.isDefined(reviews);
+  const host = deferred<PullReport>();
+  summarise.mockReturnValueOnce(host.promise);
+  const pending = reviews.review(pr.number, "manual", "overview");
+  expect(summarise.mock.lastCall?.[6]).toMatchObject({
+    overviewOnly: true,
+    fresh: false,
+  });
+  expect(reviews.states.get(pr.number)).toMatchObject({
+    phase: "running",
+    overviewOnly: true,
+    files: undefined,
+  });
+  controller.cancelReview(pr.number);
+  expect(summarise.mock.lastCall?.[2].aborted).toBe(true);
+  host.resolve({ ...report, summary: "Cancelled result." });
+  await pending;
+  summarise.mockRejectedValueOnce(new Error("Missing file evidence"));
+  await reviews.review(pr.number, "manual", "overview");
+  expect(reviews.states.get(pr.number)).toMatchObject({
+    report,
+    overviewError: "Missing file evidence",
+    phase: undefined,
+  });
+  expect(controller.selectedFile.value).toBe(file.path);
+  expect(controller.fileReviews.value?.completed.get(file.path)).toEqual(file);
+});
+
+it.each([true, false])(
+  "leaves overview regeneration manual after a file rerun (overview still current: %s)",
+  async (overviewCurrent) => {
     const { controller, prefs, getDetails, summarise } = launch();
-    prefs.autoSummarise = enabled;
+    prefs.autoSummarise = true;
     getDetails.mockResolvedValue({
       ...data("a"),
       cached: { pull: report, files: [] },
     });
     await controller.open(pr);
     expect(summarise).not.toHaveBeenCalled();
-    const replacement = deferred<PullReport>();
-    summarise
-      .mockResolvedValueOnce({
-        level: report.level,
-        scores: report.scores,
-        summary: report.summary,
-        findings: [],
-      })
-      .mockReturnValueOnce(replacement.promise);
+    summarise.mockResolvedValueOnce({
+      level: report.level,
+      scores: report.scores,
+      summary: report.summary,
+      findings: [],
+      ...(overviewCurrent && { overviewCurrent: true as const }),
+    });
     await controller.fileReviews.value?.review("a.ts", {
       path: "a.ts",
       kind: "patch",
@@ -242,12 +335,11 @@ it.each([false, true])(
       fingerprint: "a",
       partial: false,
     });
-    expect(controller.pullReviews.value?.states.get(pr.number)?.report).toEqual(
-      enabled ? undefined : { ...report, previous: true },
+    const state = controller.pullReviews.value?.states.get(pr.number);
+    expect(state?.report).toEqual(
+      overviewCurrent ? report : { ...report, previous: true },
     );
-    expect(summarise.mock.calls.map((call) => call[3]?.path)).toEqual(
-      enabled ? ["a.ts", undefined] : ["a.ts"],
-    );
-    replacement.resolve(report);
+    expect(state?.error ?? state?.overviewError).toBeUndefined();
+    expect(summarise.mock.calls.map((call) => call[3]?.path)).toEqual(["a.ts"]);
   },
 );

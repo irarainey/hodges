@@ -4,11 +4,14 @@ import {
   type PullReport,
 } from "../../contracts/reports";
 import { RepositoryError } from "../../repository/errors";
+import { outdatedReviewHead } from "../../repository/object-id";
 import { queueRiskQualifier } from "../../review/reports/risk";
 
 export interface PullFeedback {
+  authoredByMe?: boolean;
   approvedByMe?: boolean;
   approvalCount?: number;
+  minimumApprovals?: number;
   hasComments?: boolean | null;
   commentCount?: number;
 }
@@ -38,8 +41,10 @@ export interface PullVersions {
 }
 
 export interface PullSummary extends PullFeedback, PullVersions {
+  changedFiles?: { count: number; truncated: boolean };
   number: number;
   title: string;
+  openedAt?: number;
   author: string;
   source: string;
   target: string;
@@ -51,6 +56,7 @@ export interface PullSummary extends PullFeedback, PullVersions {
   headCommit?: string;
   reviewLevel?: PullReport["level"];
   reviewQualifier?: string;
+  outdatedHead?: string;
   descriptionStatus?: QueueDescriptionStatus;
   partiallyReviewed?: true;
 }
@@ -124,31 +130,41 @@ export function azureDescriptionVersion(description: unknown) {
 export type QueueRating = (
   number: number,
   stamp?: string,
-) => PullReport | "partial" | undefined;
+) => (PullReport & { reviewedHead?: string }) | "partial" | undefined;
 
 export function queueReview(
   report: ReturnType<QueueRating>,
+  head?: string,
 ): Pick<
   PullSummary,
-  "reviewLevel" | "reviewQualifier" | "descriptionStatus" | "partiallyReviewed"
+  | "reviewLevel"
+  | "reviewQualifier"
+  | "descriptionStatus"
+  | "partiallyReviewed"
+  | "outdatedHead"
 > {
   if (report === "partial") return { partiallyReviewed: true as const };
   if (!report) return {};
+  const outdatedHead = outdatedReviewHead(report.reviewedHead, head);
   return {
     reviewLevel: report.level,
-    descriptionStatus: report.previous
+    ...(outdatedHead && { outdatedHead }),
+    descriptionStatus: outdatedHead
       ? "Out of date"
-      : report.descriptionCheck
+      : !report.previous && report.descriptionCheck
         ? (report.descriptionCheck.verdict ??
           (report.descriptionCheck.timedOut ? "Timed out" : "Unavailable"))
         : "Not checked",
-    reviewQualifier: report.previous
+    reviewQualifier: outdatedHead
       ? "Previous review"
       : queueRiskQualifier(report),
   };
 }
 
-function mergeConflicts(row: unknown, github: boolean): boolean | undefined {
+export function mergeConflicts(
+  row: unknown,
+  github: boolean,
+): boolean | undefined {
   if (github) {
     const mergeable = field(row, "mergeable");
     if (typeof mergeable === "boolean") return !mergeable;
@@ -172,6 +188,9 @@ export async function queueItem(
   if (!row || typeof row !== "object") throw malformed();
   const number = field(row, github ? "number" : "pullRequestId");
   const title = field(row, "title");
+  const created = field(row, github ? "created_at" : "creationDate");
+  const openedAt = typeof created === "string" ? Date.parse(created) : NaN;
+  if (created != null && !Number.isFinite(openedAt)) throw malformed();
   const author = github
     ? field(field(row, "user"), "login")
     : field(field(row, "createdBy"), "displayName");
@@ -200,6 +219,7 @@ export async function queueItem(
   return {
     number,
     title,
+    ...(Number.isFinite(openedAt) && { openedAt }),
     author: typeof author === "string" ? author : "Unknown author",
     source: source.replace(/^refs\/heads\//, ""),
     target: target.replace(/^refs\/heads\//, ""),
@@ -207,6 +227,9 @@ export async function queueItem(
     ...(hasConflicts !== undefined && { hasConflicts }),
     ...(typeof head === "string" && head && { headCommit: head }),
     ...(stamp && { version: await queueVersion(stamp) }),
-    ...queueReview(report),
+    ...queueReview(
+      report,
+      github && typeof head === "string" ? head : undefined,
+    ),
   };
 }

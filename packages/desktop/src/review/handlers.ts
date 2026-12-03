@@ -123,6 +123,10 @@ export function registerReviewHandlers(
       const controller = new AbortController();
       requests.activeReviews.set(id, controller);
       try {
+        const overviewOnly =
+          "overviewOnly" in input ? input.overviewOnly : undefined;
+        if (overviewOnly !== undefined && overviewOnly !== true)
+          throw new RepositoryError("Invalid overview-only review request.");
         const resumeDescription =
           "resumeDescription" in input ? input.resumeDescription : undefined;
         if (
@@ -168,6 +172,7 @@ export function registerReviewHandlers(
             slots,
             prepared,
             fresh: "fresh" in input && input.fresh === true,
+            overviewOnly,
             resumeDescription,
             snapshot:
               "snapshot" in input && typeof input.snapshot === "string"

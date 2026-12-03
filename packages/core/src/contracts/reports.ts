@@ -1,5 +1,6 @@
 import type { PullDetails } from "../pulls/context";
 import type { PullFeedback, PullVersions } from "../pulls/list/item";
+import { isGitObjectId } from "../repository/object-id";
 import type { FileFinding } from "../review/reports/file-findings";
 import type { RiskLevel, RiskScores } from "../review/reports/risk";
 import type { ReviewBudget } from "./review-options";
@@ -54,12 +55,22 @@ interface ReviewSummary {
 }
 
 export interface FileReport extends ReviewSummary {
+  reviewedHead?: string;
   reviewedChunks?: number;
   contentsDiff?: true;
   context?: "whole-file" | "deleted";
   findingCheck?: "local" | "related";
   findings: FileFinding[];
   coverage?: never;
+}
+
+export function fileReviewAtHead(
+  report: FileReport,
+  head?: string,
+): FileReport {
+  return isGitObjectId(head) && head !== report.reviewedHead
+    ? { ...report, reviewedHead: head }
+    : report;
 }
 
 export const descriptionVerdicts = [

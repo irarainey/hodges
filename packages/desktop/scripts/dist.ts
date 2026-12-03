@@ -42,6 +42,8 @@ await build({
     appId: windowsAppId,
     productName: displayName,
     electronVersion: manifest.devDependencies.electron,
+    // The default legacy MakePri crashes when indexing the scaled APPX assets.
+    toolsets: { winCodeSign: "1.1.0" },
     directories: {
       output: release,
       buildResources: join(desktop, "resources"),

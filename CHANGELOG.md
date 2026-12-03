@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.4.0
+
+### Added
+
+- The toolbar below the repository selector opens either **Filter** or **Sort**; active filter tags stay visible. Sort all pages by time open, overview risk, author or approval count without closing the selected PR. Each repository remembers its order between launches and defaults to **Time open → Newest first**.
+- PR cards and the open PR header show how long a PR has been open: hours for the first day, then days. Choose **Date and time** under **Show when a PR was opened** in Preferences to see the local opening time instead.
+- When a refresh finds more comments on one of your PRs, the comments indicator pulses for ten seconds (a steady outline with reduced motion). If you're reading that PR, its badge says **New**; otherwise, the status bar links to it until you open it.
+- The PR toolbar can start or cancel a whole-PR review from any tab. **Review again** inside **Overview** rewrites only the overview from matching saved file reviews.
+- The **Description** tab shows the PR text and the verdict on whether it matches the changes. Recheck or cancel there without rerunning file reviews or the overview. By default, opening or refreshing a reviewed PR rechecks an edited title or description; turn off **Recheck edited PR descriptions** to do this manually.
+- Supported images in PR descriptions load inline as you scroll. Turn off **Automatically load images in PR descriptions** under **Preferences → General → Pull requests** to load individual previews with **Show image** instead.
+- In **Files**, a collapsible **Tests** section groups files recognised by test directory or filename. Grouping doesn't change which files are reviewed.
+- Choose **Inline** for a single diff column with old and new line numbers, or **Side by side** for two columns. The choice carries over to the next file.
+
+### Changed
+
+- The open PR list refreshes every five minutes by default, down from ten. Saved intervals are unchanged.
+- PR cards keep the overview risk rating; the description verdict is now on the **Description** tab. Beside the author, colour-coded indicators show the changed-file count, comments, approvals, draft status and merge conflicts.
+- In both panes, a tick shows the approval count and a separate marker identifies your vote. Azure DevOps can confirm your vote even when its reviewer list is incomplete: `2+` means at least two approvals. The pill stays hidden if no approvals are confirmed.
+- The overview stays expanded. Review actions are labelled **Review again** or **Cancel review** across sections. In **Files**, the change type sits beside the copy button and the risk rating stays at the far right of the row. Expand **Risk by area** above the diff without hiding any changed lines.
+- **Conversations** toggles the chat panel and stays highlighted while it's open. Chat follows the open file's latest current discussion without sending a question, or shows PR history if no file is open. Selecting a file discussion from history reopens that file if it's still in the PR.
+- Setup shows which step is pending: GitHub approval, sign-in confirmation, API key connection or model loading. The connection form stays hidden during confirmation, and Copilot model selectors in Setup and Preferences stay disabled until the list loads successfully.
+- Reviews, connection tests and model discovery pause after temporary failures and allow more time on each retry. **Ask Hodges** allows one minute for the first attempt, two for the second and four each for the last two. File reviews use the same three-retry budget for unreadable responses and fresh attempts.
+- [Opt-in diagnostics](docs/guide/preferences.md#record-diagnostics) include provider and model information, file and commit counts, risk ratings, handled failures, and the counts behind PR card indicators. A `pr=` label lets you follow one PR without logging its repository, number or account identity. Desktop background and interface events are labelled separately in one `hodges.log` per session.
+
+### Fixed
+
+- **Previous risk** and **Out of date** require a confirmed change from the commit reviewed, not a model change or a file re-review. Overviews and files each track their own reviewed commit. A banner flags an outdated overview; on the PR card, review progress temporarily replaces the warning while a replacement overview is being generated.
+- Re-reviewing a file with unchanged evidence and settings no longer interrupts an overview in progress. If the evidence or models do change, the saved overview remains available until you choose to regenerate it.
+- Reopening a reviewed PR after a push now triggers the configured re-review even when the overview came from cache or a review of the old commit overlaps the refresh.
+- File reviews can be started or cancelled from a collapsed row. If the diff is already open, it stays open and shows progress in place of the old review. Cancelling a re-review or losing the model connection brings the saved review back.
+- A file assessment timing out no longer interrupts other assessments running at the same time with the same model.
+- Large-file reviews combine block summaries in fewer model calls. If a stage fails, the error identifies it and a retry reuses matching blocks and intermediate summaries. PR overviews keep full file summaries when they fit without the patches.
+- Standalone file reviews start the model runtime while checking the diff if a slot is free. Large GitHub file reviews no longer download the same patch twice.
+- Azure DevOps PRs open and show deleted-file diffs even when Azure supplies only the original path.
+- In VS Code, **F5** with the **Desktop** profile prepares the local Electron executable instead of reporting a misleading missing Node binary error.
+
 ## 1.3.0
 
 ### Added

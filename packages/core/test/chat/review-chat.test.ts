@@ -143,6 +143,7 @@ it("keeps the original PR, file and parent-relative commit evidence and reopens 
       .thread,
   ).toMatchObject({
     label: "File: retry.ts",
+    filePath: "retry.ts",
     head: first,
     turns: [],
   });
@@ -159,6 +160,13 @@ it("keeps the original PR, file and parent-relative commit evidence and reopens 
     .threads;
   const commitThread = listed?.find((item) => item.id === commit.chatId);
   assert(commitThread?.commit === first);
+  const fileThread = listed?.find((item) => item.id === ids[1]);
+  assert(fileThread?.filePath === cachedFile.path);
+  scope.set(grant.url, index, fileThread.id, {
+    id: fileThread.id,
+    label: fileThread.label,
+    updatedAt: fileThread.updatedAt,
+  });
   // Simulate reopening an index saved before commit links were available.
   scope.set(grant.url, index, commitThread.id, {
     id: commitThread.id,
@@ -172,6 +180,9 @@ it("keeps the original PR, file and parent-relative commit evidence and reopens 
   const restored = (await chats.request(engine, opts, { action: "list" }))
     .threads;
   expect(restored?.map((t) => t.id).sort()).toEqual(ids.slice().sort());
+  expect(restored?.find((item) => item.id === fileThread.id)?.filePath).toBe(
+    cachedFile.path,
+  );
   expect(restored?.find((item) => item.id === commit.chatId)).toEqual(
     commitThread,
   );
@@ -285,6 +296,7 @@ it.each([true, false])(
     ).toEqual(["large.ts", "large.ts", "new.ts"]);
     expect(second.fileReviews?.find((f) => f.path === "retry.ts")).toEqual({
       ...unchanged,
+      report: { ...unchanged?.report, reviewedHead: head },
       discussed: true,
     });
     const reopened = await openReviewedPull(prepared, new ReviewCache(store), {

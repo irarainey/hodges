@@ -4,6 +4,10 @@ import type {
   Credentials,
   GitHubChallenge,
 } from "../contracts/account";
+import {
+  recordAccountContext,
+  recordHandledException,
+} from "../observability/host-diagnostics";
 
 export class GitHubLoginError extends Error {}
 
@@ -151,6 +155,7 @@ export function githubInstallationUrl() {
 export async function authStatus(
   credentials?: Credentials | null,
 ): Promise<AuthStatus> {
+  recordAccountContext(credentials);
   if (!credentials) return { mode: "signed-out" };
   if (credentials.mode === "byok")
     return {
@@ -182,6 +187,7 @@ export async function authStatus(
     }
   } catch (error) {
     if (error instanceof GitHubReconnectError) status.needsReconnect = true;
+    recordHandledException("account-profile", error);
     // An offline profile lookup must not invalidate a saved sign-in.
   }
   return status;

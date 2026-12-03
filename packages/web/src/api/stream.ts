@@ -5,6 +5,7 @@ import type {
   ReviewResult,
 } from "@workspace/core/contracts";
 import { StaleFileDiffError } from "@workspace/core/repositories";
+import { webActivity } from "../app/interface-errors";
 import {
   isReviewProgress,
   isReviewResult,
@@ -55,6 +56,7 @@ function isChatReply(value: unknown, id: string): value is ReviewChatResult {
     typeof thread.updatedAt === "number" &&
     (!("head" in thread) || typeof thread.head === "string") &&
     (!("lineRevision" in thread) || typeof thread.lineRevision === "string") &&
+    (!("filePath" in thread) || typeof thread.filePath === "string") &&
     "reviewSummary" in thread &&
     typeof thread.reviewSummary === "string" &&
     "turns" in thread &&
@@ -189,7 +191,11 @@ async function readEvents(
         throw new Error(`${label} stream ended before completion.`);
     }
   } finally {
-    await reader.cancel().catch(() => {});
+    await reader
+      .cancel()
+      .catch((cause: unknown) =>
+        webActivity("closeStream")("failed", undefined, cause),
+      );
     reader.releaseLock();
   }
 }

@@ -1,6 +1,7 @@
 import { closeSync, mkdirSync, openSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { backfillFileReviewHeads } from "./file-head-upgrade";
 
 // Host-only. Neither credentials nor a caller-supplied URL are authority to
 // choose a scope: the host supplies it after resolving its own session/vault.
@@ -59,7 +60,7 @@ export class SqliteStore {
             PRIMARY KEY(scope, repo, kind, key)
           );
           CREATE INDEX IF NOT EXISTS cache_expiry ON cache(expires);
-          PRAGMA user_version=2;
+          PRAGMA user_version=3;
           COMMIT;
         `);
       } else if (version === 1) {
@@ -87,8 +88,9 @@ export class SqliteStore {
           PRAGMA user_version=2;
           COMMIT;
         `);
-      } else if (version !== 2)
+      } else if (version !== 2 && version !== 3)
         throw new Error("Unsupported Hodges database version.");
+      if (version === 1 || version === 2) backfillFileReviewHeads(this.db);
       this.pruneExpired();
     } catch (error) {
       this.db.close();

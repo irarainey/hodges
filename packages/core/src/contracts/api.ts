@@ -6,6 +6,7 @@ import type { FileChange } from "../diff/patch";
 import type { ActivityRecord } from "../observability/diagnostic-record";
 import type { PullPage, PullSummary } from "../pulls/list/item";
 import type { RepositoryInput } from "../repository/address";
+import type { PullDetailError } from "../repository/errors";
 import type { AuthStatus, Credentials, GitHubChallenge } from "./account";
 import type { ChatDelta, ReviewChatRequest, ReviewChatResult } from "./chat";
 import type { ReviewedPullDetails } from "./reports";
@@ -67,6 +68,12 @@ export interface ApiClient {
     path: string,
     signal: AbortSignal,
   ): Promise<FileChange>;
+  getDescriptionImage(
+    url: string,
+    number: number,
+    key: string,
+    signal: AbortSignal,
+  ): Promise<string>;
   summarisePull(
     url: string,
     number: number,
@@ -92,7 +99,12 @@ export interface ApiClient {
 // Structured replies preserve recovery information across Electron's context bridge.
 export type RepositoryReply<T> =
   | { value: T }
-  | { error: string; reconnect?: true; staleFileDiff?: true };
+  | {
+      error: string;
+      reconnect?: true;
+      staleFileDiff?: true;
+      code?: typeof PullDetailError.code;
+    };
 
 // Electron can proxy callbacks across contextBridge, but not AbortSignal.
 export interface DiagnosticSettings {
@@ -107,7 +119,9 @@ export interface DesktopBridge
     | "testConnection"
     | "summarisePull"
     | "getFileChange"
+    | "getDescriptionImage"
     | "listPullRequests"
+    | "getPullDetails"
     | "getOpenPull"
   > {
   getDiagnostics(): Promise<DiagnosticSettings>;
@@ -117,6 +131,9 @@ export interface DesktopBridge
     directory: string,
   ): Promise<DiagnosticSettings>;
   recordActivity(record: ActivityRecord): void;
+  getPullDetails(
+    ...args: Parameters<ApiClient["getPullDetails"]>
+  ): Promise<RepositoryReply<ReviewedPullDetails>>;
   listPullRequests(
     ...args: Parameters<ApiClient["listPullRequests"]>
   ): Promise<RepositoryReply<PullPage>>;
@@ -129,6 +146,12 @@ export interface DesktopBridge
     path: string,
     registerCancel: (cancel: () => void) => void,
   ): Promise<RepositoryReply<FileChange>>;
+  getDescriptionImage(
+    url: string,
+    number: number,
+    key: string,
+    registerCancel: (cancel: () => void) => void,
+  ): Promise<RepositoryReply<string>>;
   summarisePull(
     url: string,
     number: number,

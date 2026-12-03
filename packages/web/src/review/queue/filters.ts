@@ -72,7 +72,7 @@ export function createQueueFilters(
         cause instanceof Error
           ? cause.message
           : "Could not save filters. Try again.";
-      finish("failed");
+      finish("failed", undefined, cause);
     } finally {
       savingFilters.value = false;
     }

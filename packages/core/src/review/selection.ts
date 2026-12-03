@@ -4,20 +4,46 @@ import type {
 } from "../contracts/analysis-engine";
 import { snapshotChange } from "../diff/snapshot-change";
 import {
+  recordReviewResult,
+  recordSelectedModels,
+} from "../observability/host-diagnostics";
+import {
   firstFileReady,
   measureReview,
+  recordReviewedFile,
+  recordReviewFileList,
   recordReviewMetric,
 } from "../observability/review-metrics";
-import { selectedFile } from "../pulls/changed-files";
+import { isChangedFilePath, selectedFile } from "../pulls/changed-files";
 import { RepositoryError, StaleFileDiffError } from "../repository/errors";
 import { isGitObjectId } from "../repository/object-id";
 import { createFileAssessment } from "./files/assessment";
-import type { ReviewRequest } from "./job";
+import { type ReviewJob, type ReviewRequest, warmReviewRuntime } from "./job";
 import { validateReviewModelProfile } from "./models/policy";
 import { assessPull } from "./overview/assessment";
 import { ReviewError, ReviewTimeoutError } from "./reports/parse";
 import { excludedFileCategory } from "./reports/risk";
 import { SessionReviewSlots } from "./scheduler";
+
+async function readSelectedChange(
+  { grant, credentials, number, signal, execution }: ReviewJob,
+  path: string,
+  fingerprint: string,
+) {
+  const selected = await selectedFile(grant, credentials, number, path, signal);
+  const prepared = await execution.prepared?.azurePreviews.take(
+    selected,
+    fingerprint,
+    signal,
+  );
+  const { completePatch, ...change } =
+    prepared ?? (await snapshotChange(selected, signal, true));
+  if (change.kind !== "patch") throw new ReviewError(change.reason);
+  if (change.fingerprint !== fingerprint) throw new StaleFileDiffError();
+  const verify =
+    change.partial || prepared ? selected.verifyRevision : undefined;
+  return { selected, completePatch, change, verify };
+}
 
 export function summariseSelection(
   service: PullAssessments & Pick<AnalysisEngine, "withPullReview">,
@@ -33,11 +59,17 @@ export function summariseSelection(
   const sha = commit;
   const resume = execution.resumeDescription;
   if (
-    resume !== undefined &&
-    (!/^[a-f0-9]{64}$/.test(resume) ||
+    execution.overviewOnly !== undefined &&
+    (execution.overviewOnly !== true ||
       sha ||
       selection !== undefined ||
+      resume !== undefined ||
       execution.fresh)
+  )
+    throw new RepositoryError("Invalid overview-only review request.");
+  if (
+    resume !== undefined &&
+    (!/^[a-f0-9]{64}$/.test(resume) || sha || selection !== undefined)
   )
     throw new RepositoryError("Invalid title and description check request.");
   const models = validateReviewModelProfile(model)?.split(",") ?? [];
@@ -58,7 +90,11 @@ export function summariseSelection(
       models,
     };
     const files = createFileAssessment(job);
-    if (selection === undefined) return assessPull(job, files, fresh);
+    if (selection === undefined) {
+      const report = await assessPull(job, files, fresh);
+      recordReviewResult(report);
+      return report;
+    }
     const { assessFile } = files;
     if (
       !selection ||
@@ -69,28 +105,15 @@ export function summariseSelection(
       !/^[0-9a-f]{64}$/.test(selection.fingerprint)
     )
       throw new RepositoryError("Invalid file review request.");
-    if (
-      typeof selection.path === "string" &&
-      excludedFileCategory(selection.path)
-    )
+    if (!isChangedFilePath(selection.path))
+      throw new RepositoryError("Invalid changed file path.");
+    if (excludedFileCategory(selection.path))
       throw new RepositoryError("This file type is excluded from review.");
-    const selected = await selectedFile(
-      grant,
-      credentials,
-      number,
-      selection.path,
-      signal,
-    );
-    const prepared = await execution.prepared?.azurePreviews.take(
-      selected,
-      selection.fingerprint,
-      signal,
-    );
-    const { completePatch, ...change } =
-      prepared ?? (await snapshotChange(selected, signal, true));
-    if (change.kind !== "patch") throw new ReviewError(change.reason);
-    if (change.fingerprint !== selection.fingerprint)
-      throw new StaleFileDiffError();
+    recordReviewFileList(1, 0, false);
+    const [{ selected, completePatch, change, verify }] = await Promise.all([
+      readSelectedChange(job, selection.path, selection.fingerprint),
+      warmReviewRuntime(job),
+    ]);
     signal.throwIfAborted();
     const save = cache?.fileWriter(
       grant.url,
@@ -114,27 +137,38 @@ export function summariseSelection(
       selected.relatedEntries,
       undefined,
       undefined,
-      change.partial || prepared ? selected.verifyRevision : undefined,
+      verify,
     );
     signal.throwIfAborted();
-    save?.({ path: change.path, fingerprint: change.fingerprint, report });
+    const overviewCurrent = save?.({
+      path: change.path,
+      fingerprint: change.fingerprint,
+      report,
+    });
     firstFileReady();
-    return report;
+    recordReviewedFile(report);
+    recordReviewResult(report);
+    return overviewCurrent
+      ? { ...report, overviewCurrent: true as const }
+      : report;
   }
-  const fresh = execution.fresh === true && !sha && selection === undefined;
+  const fresh =
+    execution.fresh === true && !resume && !sha && selection === undefined;
   const execute = (signal: AbortSignal) => {
-    if (selection === undefined && !resume)
+    if (selection === undefined && !resume && !execution.overviewOnly)
       cache?.clearCurrentCommit(grant.url, number, sha);
     return measureReview(
-      () =>
-        service.withPullReview
+      () => {
+        recordSelectedModels(models, credentials);
+        return service.withPullReview
           ? service.withPullReview(
               credentials,
               signal,
               (engine) => run(engine, signal),
               models.length > 1,
             )
-          : run(service, signal),
+          : run(service, signal);
+      },
       execution.metrics,
       execution.activity,
       signal,
@@ -144,13 +178,15 @@ export function summariseSelection(
     ? cache.runReview(
         grant.url,
         number,
-        resume
-          ? "description"
-          : sha
-            ? "commit"
-            : selection === undefined
-              ? "pull"
-              : "file",
+        execution.overviewOnly
+          ? "overview"
+          : resume
+            ? "description"
+            : sha
+              ? "commit"
+              : selection === undefined
+                ? "pull"
+                : "file",
         fresh,
         signal,
         execute,

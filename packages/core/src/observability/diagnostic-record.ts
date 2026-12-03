@@ -1,8 +1,12 @@
 import type { ApiClient } from "../contracts/api";
+import { PullDetailError } from "../repository/errors";
 import type {
   DiagnosticMetrics,
   rendererExitReason,
 } from "./diagnostic-details";
+import { type FailureReason, isFailureReason } from "./failure";
+import type { HostDiagnosticContext } from "./host-diagnostics";
+import { isPullActivity, isPullDiagnosticKey } from "./pull-correlation";
 
 const apiActions = {
   reviewChat: "review conversation",
@@ -16,6 +20,7 @@ const apiActions = {
   getOpenPull: "check PR status",
   getPullDetails: "read PR details",
   getFileChange: "read file changes",
+  getDescriptionImage: "read PR description image",
   summarisePull: "review PR",
   status: "check account status",
   startGitHubSignIn: "start GitHub sign-in",
@@ -30,15 +35,20 @@ const actions = {
   ...apiActions,
   reviewFile: "review file",
   reviewCommit: "review commit",
+  reviewOverview: "review overview",
   queueManualPull: "queue manual PR review",
   queueAutomaticPull: "queue automatic PR review",
   queueManualFile: "queue manual file review",
   queueAutomaticFile: "queue automatic file review",
   queueCommit: "queue manual commit review",
   application: "application",
+  interfaceError: "interface error",
+  unhandledRejection: "unhandled interface promise rejection",
+  closeStream: "close response stream",
   openSetup: "open setup",
   openWorkspace: "open workspace",
   filterPullQueue: "filter open PRs",
+  sortPullList: "sort open PRs",
   toggleFileGroup: "toggle file group",
   openDocumentation: "open documentation",
   openProviderPage: "open provider page",
@@ -65,7 +75,7 @@ const actions = {
   updateDiagnostics: "save diagnostic settings",
   restoreWindow: "restore window position",
   saveWindow: "save window position",
-  rendererExit: "renderer process exit",
+  rendererExit: "desktop interface exited",
   reviewExecution: "review execution",
   readReviewSnapshot: "read review snapshot",
   renderSplitDiff: "render split diff",
@@ -96,9 +106,11 @@ export interface ActivityRecord {
   action: Activity;
   outcome: Outcome | "started";
   operation: number;
+  pullKey?: string;
   durationMs?: number;
   httpStatus?: number;
-  reason?: "tls" | "authentication" | "network";
+  reason?: FailureReason;
+  context?: HostDiagnosticContext;
   metrics?: DiagnosticMetrics;
   rendererExit?: ReturnType<typeof rendererExitReason>;
 }
@@ -115,22 +127,26 @@ export function isRendererRecord(record: unknown): record is ActivityRecord {
   return (
     source === "web" &&
     !("metrics" in record) &&
+    !("context" in record) &&
     !("rendererExit" in record) &&
     typeof action === "string" &&
     Object.hasOwn(actions, action) &&
+    (!("pullKey" in record) ||
+      (isPullActivity(action) && isPullDiagnosticKey(record.pullKey))) &&
     outcomes.some((value) => value === outcome) &&
     natural(operation) &&
     (durationMs === undefined || natural(durationMs)) &&
     (httpStatus === undefined ||
       (natural(httpStatus) && httpStatus >= 100 && httpStatus <= 599)) &&
-    (reason === undefined ||
-      reason === "tls" ||
-      reason === "authentication" ||
-      reason === "network")
+    (reason === undefined || isFailureReason(reason))
   );
 }
 
-export function diagnosticLine(record: ActivityRecord) {
+export function diagnosticLine(
+  record: ActivityRecord,
+  source: ActivityRecord["source"] | "desktop interface" = record.source,
+  pr?: string,
+) {
   const { action, outcome, operation, durationMs, httpStatus, reason } = record;
   const level =
     outcome === "failed" || outcome === "timedOut"
@@ -143,11 +159,18 @@ export function diagnosticLine(record: ActivityRecord) {
         .map(([key, value]) => ` ${key}=${value}`)
         .join("")
     : "";
-  return `${new Date().toISOString()} ${level} [${record.source} #${operation}] ${actions[action]}: ${outcome === "timedOut" ? "timed out" : outcome}${durationMs === undefined ? "" : ` (${durationMs} ms)`}${httpStatus ? ` HTTP ${httpStatus}` : ""}${reason ? ` (${reason})` : ""}${record.rendererExit ? ` (${record.rendererExit})` : ""}${metrics}\n`;
+  const context = record.context
+    ? Object.entries(record.context)
+        .map(([key, value]) => ` ${key}=${value}`)
+        .join("")
+    : "";
+  const code =
+    reason === "unexpected-pr-details" ? ` code=${PullDetailError.code}` : "";
+  return `${new Date().toISOString()} ${level} [${source} #${operation}] ${actions[action]}: ${outcome === "timedOut" ? "timed out" : outcome}${durationMs === undefined ? "" : ` (${durationMs} ms)`}${httpStatus ? ` HTTP ${httpStatus}` : ""}${reason ? ` (${reason})` : ""}${code}${pr ? ` pr=${pr}` : ""}${record.rendererExit ? ` (${record.rendererExit})` : ""}${context}${metrics}\n`;
 }
 
-export function diagnosticConsole(record: ActivityRecord) {
-  const line = diagnosticLine(record).trimEnd();
+export function diagnosticConsole(record: ActivityRecord, pr?: string) {
+  const line = diagnosticLine(record, record.source, pr).trimEnd();
   if (record.outcome === "failed" || record.outcome === "timedOut")
     console.error(line);
   else console.info(line);

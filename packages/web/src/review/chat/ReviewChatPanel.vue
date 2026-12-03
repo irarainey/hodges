@@ -10,9 +10,10 @@ import MarkdownText from "../../content/MarkdownText";
 import { usePreferences } from "../../preferences/preferences";
 import RepositoryLink from "../../repository/RepositoryLink.vue";
 import ConversationList from "./ConversationList.vue";
+import { type ChatTarget, fileConversation } from "./chat-target";
 
-const props = defineProps<{ repository: string; pullNumber: number; target: { id?: string; lines?: LineChatSelection }; revision?: string; currentIds?: ReadonlySet<string>; noteDiscussion?: (id: string) => void }>();
-const emit = defineEmits<{ close: [] }>();
+const props = defineProps<{ repository: string; pullNumber: number; target: ChatTarget; revision?: string; currentIds?: ReadonlySet<string>; noteDiscussion?: (id: string) => void }>();
+const emit = defineEmits<{ close: []; openHistory: [thread: ReviewChatSummary] }>();
 const api = useApiClient();
 const prefs = usePreferences();
 const heading = useTemplateRef<HTMLElement>("heading");
@@ -28,6 +29,7 @@ const outdatedOpen = ref(false);
 const thread = shallowRef<ReviewChatResult["thread"]>();
 const currentThread = computed(() => !!thread.value && isCurrent(thread.value));
 const initialLines = shallowRef<LineChatSelection>();
+const fileScope = shallowRef<Extract<ChatTarget, { file: unknown }>>();
 const sending = ref("");
 const partialReply = ref("");
 const retrying = ref(false);
@@ -83,6 +85,11 @@ async function request(action: ReviewChatRequest): Promise<void> {
       if (!current()) return;
       if (!result.threads) throw new Error("The conversation list wasn't available.");
       threads.value = [...result.threads].sort((a, b) => b.updatedAt - a.updatedAt);
+      if (fileScope.value?.file) {
+        const { file, reviewId } = fileScope.value;
+        id.value = fileConversation(threads.value, file, reviewId && props.currentIds?.has(reviewId) ? reviewId : undefined, props.revision);
+        if (id.value) return load();
+      }
       return;
     }
     if (!result.thread || (action.action === "lines"
@@ -138,9 +145,10 @@ function load() {
   return request(id.value ? { action: "read", id: id.value } : initialLines.value
     ? { action: "lines", selection: initialLines.value, model: prefs.selectedModels[0] || undefined } : { action: "list" });
 }
-function open(reviewId?: string, lines?: LineChatSelection) {
-  void nextTick().then(() => heading.value?.focus({ preventScroll: true }));
-  if (version && !lines && !initialLines.value && id.value === reviewId) return;
+function open(reviewId?: string, lines?: LineChatSelection, scope?: typeof fileScope.value) {
+  if (!scope || !version) void nextTick().then(() => heading.value?.focus({ preventScroll: true }));
+  if (version && !scope && !fileScope.value && !lines && !initialLines.value && id.value === reviewId) return;
+  fileScope.value = scope;
   initialLines.value = lines;
   id.value = reviewId;
   threads.value = [];
@@ -159,7 +167,7 @@ async function backToList() {
 }
 watch(() => props.target, target => {
   outdatedOpen.value = false;
-  return open(target.id, target.lines);
+  return "file" in target ? open(undefined, undefined, target) : open(target.id, target.lines);
 }, { immediate: true });
 onBeforeUnmount(() => { version++; });
 function send() {
@@ -178,13 +186,13 @@ function composerKey(event: KeyboardEvent) {
 <template>
   <aside id="review-chat-panel" class="review-chat-panel" aria-labelledby="review-chat-title" @keydown.esc.stop.prevent="emit('close')">
       <header class="flex shrink-0 items-center gap-2 border-b px-4 py-3">
-        <Button v-if="id" type="button" size="icon-sm" variant="ghost" aria-label="Back to conversations" title="Back to conversations" @click="backToList"><ArrowLeft aria-hidden="true" /></Button>
+        <Button v-if="id || fileScope?.file || initialLines" type="button" size="icon-sm" variant="ghost" aria-label="Back to conversations" title="Back to conversations" @click="backToList"><ArrowLeft aria-hidden="true" /></Button>
         <img src="/favicon-32x32.png" alt="" width="32" height="32" class="shrink-0">
         <div class="min-w-0 flex-1">
           <p class="muted text-xs">Hodges · Pull request <RepositoryLink :repository="repository" :reference="pullNumber" /></p>
-          <h2 id="review-chat-title" ref="heading" tabindex="-1" class="truncate font-semibold" :title="thread?.label">
+          <h2 id="review-chat-title" ref="heading" tabindex="-1" class="truncate font-semibold" :title="thread?.label ?? fileScope?.file">
             <template v-if="thread?.commit">Commit <RepositoryLink :repository="repository" :reference="thread.commit" /></template>
-            <template v-else>{{ thread?.label ?? (initialLines ? "Explain these lines" : id ? "Review conversation" : "Current conversations") }}</template>
+            <template v-else>{{ thread?.label ?? fileScope?.file ?? (initialLines ? "Explain these lines" : id ? "Review conversation" : "Current conversations") }}</template>
           </h2>
         </div>
         <Button type="button" size="icon-sm" variant="ghost" aria-label="Close conversations" title="Close conversations" @click="emit('close')">
@@ -196,24 +204,26 @@ function composerKey(event: KeyboardEvent) {
         <strong>Read-only conversation.</strong> These answers are from an earlier review<template v-if="thread.head"> at <RepositoryLink :repository="repository" :reference="thread.head" /></template>. They may not apply to the current changes.
       </p>
       <div ref="transcript" class="workspace-scroll min-h-0 flex-1" :class="{ 'bg-muted/40': thread }">
-      <div v-if="!id && !initialLines && currentIds" class="px-6 py-4">
-        <ConversationList v-if="currentThreads.length" :repository="repository" :threads="currentThreads" aria-label="Current conversations, most recent first" @open="open" />
+      <div v-if="fileScope?.file && !id && !busy && !error" class="px-6 py-4 text-sm">
+        No current conversation for this file. Choose <strong>Ask Hodges</strong> on its review or <strong>Explain these lines</strong> in its diff to start one.
+      </div>
+      <div v-else-if="!fileScope?.file && !id && !initialLines && currentIds" class="px-6 py-4">
+        <ConversationList v-if="currentThreads.length" :repository="repository" :threads="currentThreads" aria-label="Current conversations, most recent first" @open="emit('openHistory', $event)" />
         <p v-else-if="!busy && !error" class="text-sm">No current conversations. Choose <strong>Ask Hodges</strong> on a review or <strong>Explain these lines</strong> in a file diff to start one.</p>
         <details v-if="earlierThreads.length" :open="outdatedOpen" @toggle="outdatedOpen = ($event.currentTarget as HTMLDetailsElement).open" class="mt-4 border-t pt-3 text-sm">
           <summary class="cursor-pointer">Outdated conversations ({{ earlierThreads.length }})</summary>
           <p class="muted mt-2">These conversations belong to earlier reviews. The file, commit, or review may have changed since then.</p>
-          <ConversationList :repository="repository" :threads="earlierThreads" aria-label="Outdated conversations, most recent first" @open="open" />
+          <ConversationList :repository="repository" :threads="earlierThreads" aria-label="Outdated conversations, most recent first" @open="emit('openHistory', $event)" />
         </details>
       </div>
       <div v-if="thread" class="px-4 py-4 text-sm sm:px-6">
         <ol aria-label="Conversation, oldest first" class="flex flex-col gap-3">
-          <li v-for="(message, index) in messages" :key="index" class="group/message flex min-w-0 max-w-[88%] flex-col gap-1 wrap-anywhere"
+          <li v-for="(message, index) in messages" :key="index" class="flex min-w-0 max-w-[88%] flex-col gap-1 wrap-anywhere"
             :class="message.speaker === 'You' ? 'items-end self-end' : 'items-start self-start'">
             <div class="muted flex flex-wrap items-center gap-x-1 px-1 text-xs">
               <strong>{{ message.speaker }}</strong>
               <span v-if="index === 0 && thread.head" class="ml-2">Review at <RepositoryLink :repository="repository" :reference="thread.head" /></span>
-              <CopyButton v-if="index !== messages.length - 1 || !partialReply" :text="message.text" label="Copy message" :aria-label="`Copy message ${index + 1} from ${message.speaker === 'You' ? 'you' : 'Hodges'}`"
-                class="opacity-60 group-hover/message:opacity-100 focus-visible:opacity-100" />
+              <CopyButton v-if="index !== messages.length - 1 || !partialReply" :text="message.text" label="Copy message" :aria-label="`Copy message ${index + 1} from ${message.speaker === 'You' ? 'you' : 'Hodges'}`" />
             </div>
             <div class="min-w-0 max-w-full rounded-xl border px-3 py-2 shadow-xs"
               :class="message.speaker === 'You' ? 'rounded-br-sm border-transparent bg-(--selected)' : 'rounded-bl-sm bg-background'">

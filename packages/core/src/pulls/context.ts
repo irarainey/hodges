@@ -4,7 +4,7 @@ import {
   type RepositoryGrant,
   validatePullNumber,
 } from "../repository/address";
-import { RepositoryError } from "../repository/errors";
+import { PullDetailError, type PullDetailField } from "../repository/errors";
 import { repositoryReader } from "../repository/reader";
 
 export interface CommitSummary {
@@ -33,26 +33,52 @@ export interface PullDetails {
   files: DetailList<FileSummary>;
 }
 
-export function invalid(): never {
-  throw new RepositoryError(
-    "The provider returned unexpected pull request details.",
-  );
+export function invalid(field?: PullDetailField): never {
+  throw new PullDetailError(field);
 }
 
-export function object(value: unknown): Record<string, unknown> {
-  return isRecord(value) ? value : invalid();
+function wrongType(
+  value: unknown,
+  field: PullDetailField,
+  expected: "object" | "list" | "string",
+): never {
+  const type = typeof value;
+  const received =
+    value === undefined
+      ? "missing"
+      : value === null
+        ? "null"
+        : Array.isArray(value)
+          ? "list"
+          : type === "object" ||
+              type === "string" ||
+              type === "number" ||
+              type === "boolean"
+            ? type
+            : "other";
+  throw new PullDetailError(field, expected, received);
+}
+
+export function object(
+  value: unknown,
+  field: PullDetailField = "record",
+): Record<string, unknown> {
+  return isRecord(value) ? value : wrongType(value, field, "object");
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-export function list(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : invalid();
+export function list(
+  value: unknown,
+  field: PullDetailField = "list",
+): unknown[] {
+  return Array.isArray(value) ? value : wrongType(value, field, "list");
 }
 
-export function text(value: unknown): string {
-  return typeof value === "string" ? value : invalid();
+export function text(value: unknown, field: PullDetailField = "text"): string {
+  return typeof value === "string" ? value : wrongType(value, field, "string");
 }
 
 export async function pullContext(
@@ -79,15 +105,18 @@ export async function pullContext(
       url.searchParams.set(key, value);
     return get(url);
   }
-  const pr = object((await read("")).data);
+  const pr = object((await read("")).data, "pull");
   lifetime?.throwIfAborted();
-  if ((github ? pr.number : pr.pullRequestId) !== number) return invalid();
+  if ((github ? pr.number : pr.pullRequestId) !== number)
+    return invalid("pull.number");
   if (
     !github &&
-    text(object(pr.repository).id).toLowerCase() !==
-      root.pathname.split("/").at(-2)?.toLowerCase()
+    text(
+      object(pr.repository, "pull.repository").id,
+      "pull.repository",
+    ).toLowerCase() !== root.pathname.split("/").at(-2)?.toLowerCase()
   )
-    return invalid();
+    return invalid("pull.repository");
   return { github, pr, root, read, get, request };
 }
 

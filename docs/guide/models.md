@@ -31,6 +31,6 @@ For a larger diff, Hodges repeats those steps for each change block. The lead mo
 
 Hodges can retry a temporary failure without asking the successful reviewers to start over. If the primary is unavailable, the first usable reviewer in your chosen order leads. With only one usable draft, or if combining the drafts fails, the result uses the lead's draft and reports the reduced coverage. If none returns a usable draft, that assessment fails; Hodges doesn't present it as agreement.
 
-On a familiar change, a targeted question to one model may be more useful than another full review. If you switch models with automatic reviews on, Hodges looks for a matching saved review or starts one with your new selection.
+Changing models doesn't rewrite a saved overview or mark its risk out of date. To get a fresh assessment with your new selection, choose **Review again** in the PR toolbar. For a question about an existing review, choose **Ask Hodges** on that review instead.
 
 **Next: [Connect a repository](repository-access.md)** · [Guide contents](../../USERGUIDE.md)

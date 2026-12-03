@@ -1,13 +1,23 @@
 import type { PullReviewResult, ReviewReport } from "@workspace/core/contracts";
 import type { PullSummary } from "@workspace/core/repositories";
-import { computed, shallowReactive, shallowRef, toRef, watch } from "vue";
+import {
+  computed,
+  onScopeDispose,
+  shallowReactive,
+  shallowRef,
+  toRef,
+  watch,
+} from "vue";
 import { useSession } from "../account/session";
-import { webActivity } from "../api/activity";
+import { webPullActivity } from "../api/activity";
 import { useApiClient } from "../api/injection";
 import { usePreferences } from "../preferences/preferences";
 import { useWorkspaceProfile } from "../preferences/workspace-profile";
 import { createPullReviews } from "../review/overview/pull-reviews";
+import { createCommentUpdates } from "../review/queue/comment-updates";
+import { usePullListSort } from "../review/queue/list-sort";
 import { createPullQueue } from "../review/queue/pull-queue";
+import { queueAssessment } from "../review/queue/queue-assessments";
 import { useSelectedPull } from "./selected-pull";
 import { useWorkspace } from "./workspace";
 
@@ -37,13 +47,45 @@ export function usePullWorkspace(repository: string) {
     close,
     closeFileFor,
   } = pane;
+  const openPull = computed(() =>
+    active.value && (!workspace.narrow || !workspace.mobileQueueVisible)
+      ? selected.value?.number
+      : undefined,
+  );
+  const commentUpdates = createCommentUpdates(() => openPull.value);
+  watch(
+    openPull,
+    (number) => {
+      if (number !== undefined) commentUpdates.unread.delete(number);
+    },
+    { flush: "sync" },
+  );
+  onScopeDispose(commentUpdates.clear);
+  const listSort = usePullListSort(
+    () => pullQueue.value?.filteredItems.value ?? [],
+    (pr) =>
+      queueAssessment(
+        pr,
+        pullReviews.value?.states.get(pr.number),
+        selected.value?.number === pr.number && !!details.value,
+      ),
+    {
+      read: () => profile.settings.pullSorts[repository],
+      save: (sort) =>
+        profile.update({ repositorySort: { url: repository, sort } }),
+    },
+  );
   const collapsedByPull = shallowReactive(new Map<number, string[]>());
   const collapsedFileGroups = computed({
     get: () =>
       (selected.value && collapsedByPull.get(selected.value.number)) ?? [],
     set(groups: string[]) {
       if (!selected.value) return;
-      const finish = webActivity("toggleFileGroup");
+      const finish = webPullActivity(
+        "toggleFileGroup",
+        repository,
+        selected.value.number,
+      );
       if (groups.length) collapsedByPull.set(selected.value.number, groups);
       else collapsedByPull.delete(selected.value.number);
       finish("completed");
@@ -68,11 +110,16 @@ export function usePullWorkspace(repository: string) {
   function cancelReview(number: number) {
     pullReviews.value?.cancel(number);
   }
-  function generated(result: PullReviewResult, number: number) {
+  function generated(
+    result: PullReviewResult,
+    number: number,
+    scope: "whole" | "overview",
+  ) {
     if (selected.value?.number === number && details.value) {
       if (
         details.value.revision !== result.revision ||
-        ((result.descriptionCheck || result.coverage?.reviewed) &&
+        ((result.descriptionCheck ||
+          (scope === "whole" && result.coverage?.reviewed)) &&
           details.value.descriptionKey !== result.descriptionCheck?.key)
       ) {
         void load(selected.value, "refresh");
@@ -96,6 +143,7 @@ export function usePullWorkspace(repository: string) {
     [account, () => preferences.reviewLength, () => preferences.reviewGuidance],
     ([identity, length], [oldIdentity], onCleanup) => {
       if (identity !== oldIdentity) {
+        commentUpdates.clear();
         collapsedByPull.clear();
         close();
       }
@@ -154,7 +202,9 @@ export function usePullWorkspace(repository: string) {
             data &&
             change === "New commits" &&
             current.headCommit === data.headCommit &&
-            (!running?.phase || running.revision === data.revision)
+            (!running?.phase ||
+              !running.revision ||
+              running.revision === data.revision)
           ) {
             // Opening details can already have picked up the push. Don't cancel
             // work on that revision just because the queue has now caught up.
@@ -168,6 +218,16 @@ export function usePullWorkspace(repository: string) {
               return;
             }
             change = "Updated";
+          }
+          if (
+            current &&
+            selected.value?.number === number &&
+            change === "Updated" &&
+            running?.phase === "description"
+          ) {
+            // Only full details can tell whether this update invalidates the check.
+            void load(current, "refresh");
+            return;
           }
           reviews.cancel(number);
           reviews.states.delete(number);
@@ -194,6 +254,7 @@ export function usePullWorkspace(repository: string) {
               selected.value.descriptionVersion,
           },
         (number) => reviews.states.get(number),
+        commentUpdates,
       );
       pullQueue.value = list;
       onCleanup(() => {
@@ -262,6 +323,8 @@ export function usePullWorkspace(repository: string) {
     details,
     detailError,
     pullQueue,
+    listSort,
+    commentUpdates,
     pullReviews,
     fileReviews,
     commitReviews,

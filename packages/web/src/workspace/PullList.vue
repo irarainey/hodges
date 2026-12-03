@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ChevronLeft, ChevronRight, Plus, RefreshCw } from "@lucide/vue";
+import { ChevronDown, ChevronLeft, ChevronRight, Plus, RefreshCw } from "@lucide/vue";
 import { type PullSummary, pullPageSize } from "@workspace/core/repositories";
+import { ToolbarButton, ToolbarRoot } from "reka-ui";
 import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { Button } from "@/components/ui/button";
@@ -8,28 +9,31 @@ import { useSession } from "../account/session";
 import RemoveRepositoryButton from "../repository/RemoveRepositoryButton.vue";
 import RepositoryLink from "../repository/RepositoryLink.vue";
 import RepositoryPicker from "../repository/RepositoryPicker.vue";
+import PullListSort from "../review/queue/PullListSort.vue";
 import PullQueueFilters from "../review/queue/PullQueueFilters.vue";
 import PullQueueRow from "../review/queue/PullQueueRow.vue";
-import { queueAssessment } from "../review/queue/queue-assessments";
 import ReviewProgress from "../review/reports/ReviewProgress.vue";
 import type { PullWorkspaceController } from "./pull-workspace";
 import { useWorkspace } from "./workspace";
 
 const props = defineProps<{ controller: PullWorkspaceController }>();
-const emit = defineEmits<{ open: [pr: PullSummary] }>();
+const emit = defineEmits<{ open: [pr: PullSummary, focusDetails?: boolean] }>();
 const workspace = useWorkspace();
 const session = useSession();
-const { repository, selected, details, pullQueue, pullReviews, fileReviews, commitsByPull, cancelReview, close } = props.controller;
+const { repository, selected, pullQueue, listSort, commentUpdates, pullReviews, fileReviews, commitsByPull, cancelReview, close } = props.controller;
+const { selection, setSort, saving: savingSort, error: sortError, rows } = listSort;
+const tools = [{ key: "filter", label: "Filter" }, { key: "sort", label: "Sort" }] as const;
+const openTool = ref<(typeof tools)[number]["key"]>();
 const fileActivity = computed(() => fileReviews.value?.activity.value);
 const page = ref(1);
 const items = computed(() => pullQueue.value?.items.value ?? []);
-const filteredItems = computed(() => pullQueue.value?.filteredItems.value ?? []);
-const pageCount = computed(() => Math.max(1, Math.ceil(filteredItems.value.length / pullPageSize)));
-const pageItems = computed(() => filteredItems.value.slice((page.value - 1) * pullPageSize, page.value * pullPageSize).map(pr => ({
-  pr,
-  assessment: queueAssessment(pr, pullReviews.value?.states.get(pr.number), selected.value?.number === pr.number ? details.value : undefined),
-})));
-watch(() => pullQueue.value?.tags.value, () => { page.value = 1; });
+const unreadPull = computed(() => {
+  const [first] = commentUpdates.unread;
+  return items.value.find(pr => pr.number === first);
+});
+const pageCount = computed(() => Math.max(1, Math.ceil(rows.value.length / pullPageSize)));
+const pageItems = computed(() => rows.value.slice((page.value - 1) * pullPageSize, page.value * pullPageSize));
+watch([() => pullQueue.value?.tags.value, () => selection.value.field, () => selection.value.direction], () => { page.value = 1; });
 watch(pageCount, count => { if (page.value > count) page.value = count; });
 const refreshing = computed(() => pullQueue.value?.busy.value);
 const refreshResult = computed(() => pullQueue.value?.notice.value);
@@ -47,6 +51,9 @@ function goToPage(index: number) {
       {{ typeof refreshing === "number" ? `Refreshing PR #${refreshing}…` : "Refreshing PRs…" }}
     </span>
     <span v-else-if="refreshResult" class="ms-3"><template v-if="refreshResult.number">PR <RepositoryLink :repository="repository" :reference="refreshResult.number" />: </template>{{ refreshResult.text }}</span>
+    <span v-if="unreadPull" class="ms-3">New comments on your PR
+      <button type="button" class="status-model" :aria-label="`Open PR #${unreadPull.number} with new comments`" @click="emit('open', unreadPull, true)">#{{ unreadPull.number }}</button><template v-if="commentUpdates.unread.size > 1"> and {{ commentUpdates.unread.size - 1 }} more</template>.
+    </span>
   </Teleport>
   <header class="queue-head">
     <h1>Pull requests</h1>
@@ -71,10 +78,22 @@ function goToPage(index: number) {
         ><RefreshCw :class="{ 'motion-safe:animate-spin': refreshing === 'all' }" /></Button
       >
     </div>
-    <PullQueueFilters v-if="pullQueue" :items="items" :tags="pullQueue.tags.value"
-      :saving="pullQueue.savingFilters.value" :error="pullQueue.filterError.value"
-      :matches="filteredItems.length" @change="pullQueue.setTags" />
   </header>
+  <div v-if="pullQueue" class="shrink-0 border-b border-border">
+    <ToolbarRoot aria-label="Pull request list tools" class="grid grid-cols-2 gap-1 p-1">
+      <ToolbarButton v-for="tool in tools" :key="tool.key" as-child>
+        <Button type="button" size="xs" :variant="openTool === tool.key ? 'secondary' : 'ghost'"
+          :aria-controls="`pull-${tool.key}-options`" :aria-expanded="openTool === tool.key"
+          @click="openTool = openTool === tool.key ? undefined : tool.key">
+          {{ tool.label }} <ChevronDown aria-hidden="true" :class="{ 'rotate-180': openTool === tool.key }" />
+        </Button>
+      </ToolbarButton>
+    </ToolbarRoot>
+    <PullListSort :expanded="openTool === 'sort'" :sort="selection" :saving="savingSort" :error="sortError" @change="setSort" />
+    <PullQueueFilters :expanded="openTool === 'filter'" :items="items" :tags="pullQueue.tags.value"
+      :saving="pullQueue.savingFilters.value" :error="pullQueue.filterError.value"
+      :matches="rows.length" @change="pullQueue.setTags" />
+  </div>
   <p v-if="workspace.layoutNotice" class="notice" role="status">{{ workspace.layoutNotice }}</p>
   <p v-if="workspace.repositoryNotice" class="notice" role="alert">{{ workspace.repositoryNotice }}</p>
   <p v-if="session.status?.mode === 'signed-out'" class="notice">
@@ -100,6 +119,7 @@ function goToPage(index: number) {
       </p>
       <ul v-if="pageItems.length" class="pull-list workspace-scroll">
         <PullQueueRow v-for="{ pr, assessment } in pageItems" :key="pr.number" :pr="pr" :assessment="assessment" :repository="repository"
+          :new-comments="commentUpdates.recent.has(pr.number)"
           :selected="selected?.number === pr.number" :state="pullReviews?.states.get(pr.number)"
           :change="pullQueue.badges.value.get(pr.number)" :refreshing="refreshing === pr.number" :refresh-disabled="refreshing !== undefined"
           :item-activity="commitsByPull.get(pr.number)?.progressLabel ?? (fileReviews?.pullNumber === pr.number && fileActivity ? 'Reviewing files' : undefined)"

@@ -17,8 +17,8 @@ For reviews and follow-up questions, use your **GitHub Copilot account** or [con
 - **Understand the change.** Start with the PR overview, then follow a change into a file and read the diff side by side or in one column. Hodges also checks whether the title and description match the code.
 - **Ask a follow-up question.** Start with a PR, file, commit or by selecting just a few lines. Ask how the change works, compare another tool, or explore a broader engineering question. You can [reopen a saved conversation](docs/guide/questions.md#return-to-a-conversation) without another model call.
 - **See what needs a closer look.** The PR overview counts files by risk and diff notes by issue type. Follow a note to the affected lines to see what could go wrong. You can also review the latest commit on its own. An explanation doesn't have to find a problem.
-- **Catch up after a push.** Hodges reviews new or changed files, reuses earlier reviews when the evidence and settings still match, and updates the overview.
-- **Find the PR you need.** Filter open PRs by author, number, title, draft status, your approval or risk. The list shows the risk of the change separately from the accuracy of its description.
+- **Catch up after a push.** See when a review is out of date. With automatic re-review enabled, Hodges updates the open PR's overview and reuses file reviews that still match the changes and settings.
+- **Find the PR you need.** Filter open PRs by author, number, title, draft status, your approval or risk. Sort by time open, risk, author or approval count. The cards show overview risk; the **Description** tab tells you whether the wording matches the changes.
 - **Choose how Hodges explains things.** Pick the review model, set the review length and add instructions about language or focus.
 - **Get another perspective.** With **Rubberduck**, up to three models review the same change independently. A lead model brings their assessments together for you to consider.
 

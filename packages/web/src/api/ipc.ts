@@ -10,7 +10,9 @@ import type {
   ReviewProgress,
   ReviewSelection,
 } from "@workspace/core/contracts";
+import { checkDescriptionImage } from "@workspace/core/description-markdown";
 import {
+  PullDetailError,
   RepositoryAccessError,
   type RepositoryInput,
   StaleFileDiffError,
@@ -54,6 +56,7 @@ export class IpcApiClient implements ApiClient {
     if ("value" in reply) return reply.value;
     if (reply.reconnect) throw new RepositoryAccessError(reply.error);
     if (reply.staleFileDiff) throw new StaleFileDiffError(reply.error);
+    if (reply.code === PullDetailError.code) throw new PullDetailError();
     throw new Error(reply.error);
   }
   listPullRequests(
@@ -101,11 +104,8 @@ export class IpcApiClient implements ApiClient {
     model?: string,
     length?: ReviewLength,
   ) {
-    const details = await this.bridge.getPullDetails(
-      url,
-      number,
-      model,
-      length,
+    const details = await this.repositoryResult(
+      this.bridge.getPullDetails(url, number, model, length),
     );
     checkCachedReviews(details.cached);
     return checkPullFeedback(details);
@@ -121,6 +121,18 @@ export class IpcApiClient implements ApiClient {
         this.bridge.getFileChange(url, number, path, register),
       ),
     );
+  }
+  getDescriptionImage(
+    url: string,
+    number: number,
+    key: string,
+    signal: AbortSignal,
+  ) {
+    return this.cancellable(signal, (register) =>
+      this.repositoryResult(
+        this.bridge.getDescriptionImage(url, number, key, register),
+      ),
+    ).then(checkDescriptionImage);
   }
   async summarisePull(
     url: string,

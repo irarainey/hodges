@@ -1,59 +1,35 @@
-import type {
-  CachedFileReport,
-  FileReport,
-  PullReport,
-  ReviewedPullDetails,
+import {
+  type CachedFileReport,
+  type FileReport,
+  fileReviewAtHead,
+  type PullReport,
+  type ReviewedPullDetails,
 } from "../contracts/reports";
 import type { ReviewLength } from "../contracts/review-options";
 import type { PullDetails } from "../pulls/context";
+import { descriptionKey } from "../pulls/revision";
 import { RepositoryError } from "../repository/errors";
+import { ChunkCheckpoints } from "./chunk-checkpoints";
 import { ReviewHistory } from "./history";
 import { profileKey } from "./profile";
-import { retain } from "./retention";
+import {
+  currentDescription,
+  sameComparison,
+  sameFileReviewInputs,
+} from "./pull-evidence";
 import { RevisionEntries } from "./revision-entries";
 import type { CacheScope } from "./sqlite-store";
+
+type ReviewScope = "pull" | "commit" | "file" | "description" | "overview";
 
 // Owned by one authenticated host session. History contains only completed
 // assessments, never raw patches; an exact fingerprint is required to promote one.
 export class ReviewCache {
-  private readonly unfinished = new Map<
-    string,
-    { url: string; reports: Map<number, FileReport> }
-  >();
-
-  chunkRun(
-    url: string,
-    number: number,
-    revision: string,
-    path: string,
-    fingerprint: string,
-    context: FileReport["context"],
-    contentsDiff: boolean,
-    model?: string,
-    length?: ReviewLength,
-    guidance?: string,
-  ) {
-    const key = JSON.stringify([
-      url,
-      number,
-      revision,
-      path,
-      fingerprint,
-      context,
-      contentsDiff,
-      profileKey(model, length, guidance),
-    ]);
-    const run = this.unfinished.get(key) ?? {
-      url,
-      reports: new Map<number, FileReport>(),
-    };
-    retain(this.unfinished, key, run, 16);
-    return { reports: run.reports, finish: () => this.unfinished.delete(key) };
-  }
+  readonly chunks = new ChunkCheckpoints();
   private order = 0;
   private readonly running = new Map<
     string,
-    Map<AbortController, "pull" | "commit" | "file" | "description">
+    Map<AbortController, ReviewScope>
   >();
 
   private readonly history: ReviewHistory;
@@ -65,7 +41,7 @@ export class ReviewCache {
   async runReview<T>(
     url: string,
     number: number,
-    scope: "pull" | "commit" | "file" | "description",
+    scope: ReviewScope,
     fresh: boolean,
     signal: AbortSignal,
     run: (signal: AbortSignal) => Promise<T>,
@@ -73,8 +49,7 @@ export class ReviewCache {
     signal.throwIfAborted();
     const key = JSON.stringify([url, number]);
     const jobs =
-      this.running.get(key) ??
-      new Map<AbortController, "pull" | "commit" | "file" | "description">();
+      this.running.get(key) ?? new Map<AbortController, ReviewScope>();
     for (const [previous, kind] of jobs)
       if (
         fresh ||
@@ -117,20 +92,27 @@ export class ReviewCache {
     length?: ReviewLength,
     guidance?: string,
   ) {
-    const current = this.rating(url, number, stamp, model, length, guidance);
-    if (current) return current;
+    const current = this.revisions.savedRating(
+      url,
+      number,
+      stamp,
+      model,
+      length,
+      guidance,
+    );
+    if (current)
+      return { ...current.report, reviewedHead: current.reviewedHead };
     return this.history.previousRating(url, number);
   }
   clear() {
-    this.unfinished.clear();
+    this.chunks.clear();
     this.history.clear();
     this.revisions.clear();
     this.sourceStore?.clear();
   }
 
   forget(url: string) {
-    for (const [key, run] of this.unfinished)
-      if (run.url === url) this.unfinished.delete(key);
+    this.chunks.forget(url);
     this.history.forget(url);
     this.revisions.forget(url);
     this.sourceStore?.forget(url);
@@ -144,7 +126,14 @@ export class ReviewCache {
     length?: ReviewLength,
     guidance?: string,
   ) {
-    return this.revisions.rating(url, number, stamp, model, length, guidance);
+    return this.revisions.savedRating(
+      url,
+      number,
+      stamp,
+      model,
+      length,
+      guidance,
+    )?.report;
   }
   restore(
     url: string,
@@ -171,7 +160,7 @@ export class ReviewCache {
       details.revision &&
       head.revision === details.revision &&
       head.id === details.headCommit &&
-      head.stamp === details.queueStamp
+      sameComparison(head.stamp, details.queueStamp)
         ? { id: head.id, report: head.report }
         : undefined;
     const files = new Map(
@@ -179,7 +168,8 @@ export class ReviewCache {
     );
     for (const { file } of slot?.entry.files.values() ?? [])
       files.set(file.path, file);
-    const pull = slot?.entry.pull?.report;
+    const saved = slot?.entry.pull?.report;
+    const pull = saved && currentDescription(saved, descriptionKey(details));
     if (!pull && !files.size && !commit) return result;
     return {
       ...result,
@@ -275,25 +265,44 @@ export class ReviewCache {
     );
     let epoch = entry?.epoch;
     const order = ++this.order;
+    const changedEvidence = () =>
+      new RepositoryError(
+        "The PR or a file review changed during synthesis. Regenerate the PR review.",
+      );
     const assertCurrent = () => {
       if (slot && (!slot.active() || entry?.epoch !== epoch))
-        throw new RepositoryError(
-          "The PR or a file review changed during synthesis. Regenerate the PR review.",
-        );
+        throw changedEvidence();
     };
+    const currentFile = (path: string) =>
+      entry?.files.get(path)?.file ?? slot?.storedFile(path) ?? files.get(path);
     const saveFile = (file: CachedFileReport) => {
       assertCurrent();
+      const report = fileReviewAtHead(file.report, details.headCommit);
+      if (report !== file.report) file = { ...file, report };
+      if (slot) {
+        const latest = slot.entry.files.get(file.path);
+        if (order < (latest?.order ?? slot.entry.evictedOrder)) {
+          // A newer manual review wins even when it did not invalidate synthesis.
+          const saved = latest?.file ?? slot.storedFile(file.path);
+          if (!saved || !sameFileReviewInputs(saved, file))
+            throw changedEvidence();
+          files.set(file.path, saved);
+          return saved;
+        }
+      }
       files.set(file.path, file);
-      if (!entry) return unversioned?.saveFile(file);
-      slot?.saveFile(file, order);
-      epoch = entry.epoch;
+      if (slot) {
+        slot.saveFile(file, order);
+        epoch = slot.entry.epoch;
+      } else unversioned?.saveFile(file);
+      return file;
     };
     return {
       files,
       currentPull: entry?.pull?.report,
       currentFile(path: string) {
         assertCurrent();
-        return files.get(path) ?? slot?.storedFile(path);
+        return currentFile(path);
       },
       reuseFile(
         path: string,
@@ -301,7 +310,7 @@ export class ReviewCache {
         context?: FileReport["context"],
       ) {
         assertCurrent();
-        const current = files.get(path) ?? slot?.storedFile(path);
+        const current = currentFile(path);
         if (
           current?.fingerprint === fingerprint &&
           current.report.context === context &&
@@ -332,8 +341,7 @@ export class ReviewCache {
           hit.report.context !== context
         )
           return;
-        saveFile(hit);
-        return hit;
+        return saveFile(hit);
       },
       saveFile,
       savePull(report: PullReport) {
@@ -368,8 +376,8 @@ export class ReviewCache {
       // Disjoint refreshes may finish in any order. An older writer must not
       // replace a later assessment, including one which has since been evicted.
       const current = entry.files.get(file.path);
-      if (order < (current?.order ?? entry.evictedOrder)) return;
-      slot.saveFile(file, order);
+      if (order < (current?.order ?? entry.evictedOrder)) return !!entry.pull;
+      return slot.saveFile(file, order);
     };
   }
 }

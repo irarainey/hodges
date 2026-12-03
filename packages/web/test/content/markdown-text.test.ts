@@ -79,3 +79,25 @@ it("renders Markdown blocks and inline formatting without interpreting provider 
   expect(html).not.toContain("<img");
   expect(html).not.toContain('href="file:');
 });
+
+it("offers previews only for description image tokens, outside any enclosing link", async () => {
+  const text =
+    '[![Diagram](docs/chart.png)](https://example.org/notes)\n\n<img width="600" alt="Screenshot" src="uploaded.png" loading="lazy">\n\n`![Example](literal.png)`';
+  const html = await renderToString(
+    h(
+      MarkdownText,
+      { text },
+      {
+        descriptionImage: ({ src, alt }: { src: string; alt: string }) =>
+          h("button", `Preview ${alt}: ${src}`),
+      },
+    ),
+  );
+  expect(html).toMatch(
+    />Diagram<\/a>.*?<button>Preview Diagram: docs\/chart\.png<\/button>/,
+  );
+  expect(html).toContain("<button>Preview Screenshot: uploaded.png</button>");
+  expect(html).toContain("<code>![Example](literal.png)</code>");
+  expect(html).not.toMatch(/<img|width=|loading=/);
+  expect(await render(text)).not.toContain("<button");
+});

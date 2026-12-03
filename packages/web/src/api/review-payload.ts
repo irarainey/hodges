@@ -12,6 +12,7 @@ import {
   withinFileFindingLimit,
 } from "@workspace/core/contracts";
 import {
+  isGitObjectId,
   isQueueDescriptionStatus,
   type PullPage,
 } from "@workspace/core/repositories";
@@ -36,6 +37,22 @@ function record(value: unknown): value is Record<string, unknown> {
 export function checkPullFeedback<T>(value: T): T {
   if (
     record(value) &&
+    value.openedAt !== undefined &&
+    (typeof value.openedAt !== "number" ||
+      !Number.isSafeInteger(value.openedAt) ||
+      !Number.isFinite(new Date(value.openedAt).getTime()))
+  )
+    throw new Error("Invalid PR opening time.");
+  if (
+    record(value) &&
+    value.changedFiles !== undefined &&
+    (!record(value.changedFiles) ||
+      !count(value.changedFiles.count) ||
+      typeof value.changedFiles.truncated !== "boolean")
+  )
+    throw new Error("Invalid PR file count.");
+  if (
+    record(value) &&
     value.descriptionStatus !== undefined &&
     !isQueueDescriptionStatus(value.descriptionStatus)
   )
@@ -44,10 +61,18 @@ export function checkPullFeedback<T>(value: T): T {
     value !== null &&
     (!record(value) ||
       (value.version !== undefined && typeof value.version !== "string") ||
+      (value.outdatedHead !== undefined &&
+        !isGitObjectId(value.outdatedHead)) ||
       (value.descriptionVersion !== undefined &&
         typeof value.descriptionVersion !== "string") ||
+      (value.authoredByMe !== undefined &&
+        typeof value.authoredByMe !== "boolean") ||
       (value.approvedByMe !== undefined &&
         typeof value.approvedByMe !== "boolean") ||
+      (value.minimumApprovals !== undefined &&
+        (typeof value.minimumApprovals !== "number" ||
+          !Number.isSafeInteger(value.minimumApprovals) ||
+          value.minimumApprovals < 1)) ||
       (value.commentCount !== undefined &&
         (typeof value.commentCount !== "number" ||
           !Number.isSafeInteger(value.commentCount) ||
@@ -123,6 +148,7 @@ function fileReport(value: unknown): value is FileReport {
       "headCommit" in value ||
       "fileReviews" in value
     ) &&
+    (value.reviewedHead === undefined || isGitObjectId(value.reviewedHead)) &&
     (value.context === undefined ||
       value.context === "deleted" ||
       value.context === "whole-file") &&
@@ -193,7 +219,11 @@ export function isReviewResult(
   value: unknown,
   scope: ReviewScope,
 ): value is ReviewResult {
-  if (scope === "file") return fileReport(value);
+  if (scope === "file")
+    return (
+      fileReport(value) &&
+      (!("overviewCurrent" in value) || value.overviewCurrent === true)
+    );
   return (
     report(value, scope) &&
     !("findings" in value) &&

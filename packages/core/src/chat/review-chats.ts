@@ -20,9 +20,9 @@ import { fileSource } from "../pulls/revision";
 import { parseRepository, type RepositoryGrant } from "../repository/address";
 import { RepositoryError } from "../repository/errors";
 import { isGitObjectId } from "../repository/object-id";
-import { maxReviewRetries } from "../review/models/policy";
 import {
   isReviewInterruption,
+  ModelRetryBudget,
   reviewFailureKind,
   waitForModelRetry,
 } from "../review/models/retries";
@@ -36,6 +36,7 @@ import {
   type ChatContext,
   chatKind,
   indexKind,
+  restoreSummary,
   type StoredChat,
   summary,
   view,
@@ -57,6 +58,8 @@ export class ReviewChats {
     let id: string;
     if (reuse) {
       const { chatId, previous, ...assessment } = report;
+      // Revalidating the same patch on another head preserves its conversation.
+      if ("reviewedHead" in assessment) delete assessment.reviewedHead;
       id =
         chatId ??
         createHash("sha256")
@@ -151,7 +154,8 @@ export class ReviewChats {
           file.report,
           `File: ${file.path}`,
           file.fingerprint,
-          file.report.previous ? undefined : details.headCommit,
+          file.report.reviewedHead ??
+            (file.report.previous ? undefined : details.headCommit),
           {
             path: file.path,
             fingerprint: file.fingerprint,
@@ -217,17 +221,11 @@ export class ReviewChats {
           .history<ReviewChatSummary>(url, indexKind(number))
           .map((row) => row.value)
           .filter((thread) => this.store.has(url, kind, thread.id))
-          .map((thread) => {
-            if (thread.commit || !/^Commit [a-f0-9]{8}$/i.test(thread.label))
-              return thread;
-            // Older indexes have only the abbreviated label.
-            const commit = this.store.get<StoredChat>(
-              url,
-              kind,
-              thread.id,
-            )?.head;
-            return isGitObjectId(commit) ? { ...thread, commit } : thread;
-          }),
+          .map((thread) =>
+            restoreSummary(thread, () =>
+              this.store.get<StoredChat>(url, kind, thread.id),
+            ),
+          ),
       };
     }
     const chat = this.store.get<StoredChat>(url, kind, op.id);
@@ -322,20 +320,23 @@ export class ReviewChats {
         question: op.question,
       };
       let answer: string;
-      for (let attempt = 0; ; attempt++) {
+      const budget = new ModelRetryBudget();
+      for (;;) {
         let active = true;
         try {
           answer = await slots.run(signal, () =>
-            answerReview(
-              credentials,
-              input,
-              signal,
-              chat.report ? chat.report.model : chat.model,
-              onText &&
-                ((delta) => {
-                  if (active && !signal.aborted) onText(delta);
-                }),
-              guidance,
+            budget.run(() =>
+              answerReview(
+                credentials,
+                input,
+                signal,
+                chat.report ? chat.report.model : chat.model,
+                onText &&
+                  ((delta) => {
+                    if (active && !signal.aborted) onText(delta);
+                  }),
+                guidance,
+              ),
             ),
           );
           signal.throwIfAborted();
@@ -348,7 +349,8 @@ export class ReviewChats {
           const failure = reviewFailureKind(error);
           if (isReviewInterruption(error) || failure === "permanent")
             throw error;
-          if (attempt === maxReviewRetries) {
+          recordHandledException("chat-retry", error);
+          if (!budget.takeRetry()) {
             if (failure === "timeout")
               throw new ReviewTimeoutError(
                 "Hodges timed out after four attempts. Try sending your question again.",
@@ -358,7 +360,7 @@ export class ReviewChats {
             );
           }
           onText?.(null);
-          await waitForModelRetry(attempt, signal);
+          await waitForModelRetry(budget.used - 1, signal);
         } finally {
           active = false;
         }
@@ -383,3 +385,5 @@ export class ReviewChats {
     }
   }
 }
+
+import { recordHandledException } from "../observability/host-diagnostics";

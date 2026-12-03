@@ -1,12 +1,30 @@
-import { githubCountedComments } from "../feedback";
+import { githubCountedComments, pullAuthorId } from "../feedback";
 import { queueItem, queueStamp } from "./item";
 
 export async function describeRow(row: unknown, github: boolean) {
   const item = await queueItem(row, github);
-  const base = row && typeof row === "object" && Reflect.get(row, "base")?.sha;
+  const base =
+    row &&
+    typeof row === "object" &&
+    (github
+      ? Reflect.get(row, "base")?.sha
+      : Reflect.get(row, "lastMergeTargetCommit")?.commitId);
+  const fileCount =
+    github &&
+    row &&
+    typeof row === "object" &&
+    Reflect.get(row, "changed_files");
+  if (isCount(fileCount))
+    item.changedFiles = { count: fileCount, truncated: false };
   const commits = row && typeof row === "object" && Reflect.get(row, "commits");
   return {
     item,
+    authorId: pullAuthorId(row, github),
+    iterationsDisabled:
+      !github &&
+      !!row &&
+      typeof row === "object" &&
+      Reflect.get(row, "supportsIterations") === false,
     stamp: queueStamp(row, github),
     base: typeof base === "string" ? base : undefined,
     commits: isCount(commits) ? commits : undefined,

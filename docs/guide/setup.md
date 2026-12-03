@@ -15,4 +15,6 @@ Pick a provider your team allows to receive repository content. [What a review s
 
 When the connection succeeds, setup takes you to **Review model**. If you're unsure whether the model can reply, you can [test the connection with a sample diff](preferences.md#check-or-change-your-account).
 
+The connection test starts with 15 seconds; loading the Copilot model list starts with 10 seconds. On temporary failures, each can retry up to three times, doubling the time allowed each time. If the connection test has already shown part of a reply, it reports the failure instead of replaying the text.
+
 **Next: [Choose review models](models.md)** · [Guide contents](../../USERGUIDE.md)

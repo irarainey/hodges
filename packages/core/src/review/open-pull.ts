@@ -1,5 +1,6 @@
 import type { ReviewCache } from "../cache/review-cache";
 import { usedFileContents } from "../contracts/reports";
+import { recordHandledException } from "../observability/host-diagnostics";
 import { azureDescriptionVersion, queueVersion } from "../pulls/list/item";
 import { descriptionKey } from "../pulls/revision";
 import type { PreparedPulls } from "../pulls/snapshots/prepared-pulls";
@@ -30,8 +31,10 @@ export async function canReadReviewedCommit(
     if (
       error instanceof RepositoryError &&
       (error.status === 403 || error.status === 404)
-    )
+    ) {
+      recordHandledException("restore-review", error);
       return false;
+    }
     throw error;
   }
 }

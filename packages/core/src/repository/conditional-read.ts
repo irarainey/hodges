@@ -63,10 +63,12 @@ export async function validatedRead<T>(
     // without the condition; repositoryReader rejects an unsolicited 304.
     response = await reader.request(url);
   }
-  const data: unknown = await response.json().catch(() => {
+  const data: unknown = await response.json().catch((error: unknown) => {
     signal?.throwIfAborted();
     throw new RepositoryError(
       "Expected repository data. Check the token and repository address.",
+      undefined,
+      { cause: error },
     );
   });
   const value = await project(data);

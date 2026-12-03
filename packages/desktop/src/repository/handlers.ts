@@ -1,9 +1,11 @@
 import type { activityLog } from "@workspace/core/activity-log";
 import type { AnalysisEngine, ReviewLength } from "@workspace/core/contracts";
+import { readDescriptionImage } from "@workspace/core/description-image";
 import { readFileChange } from "@workspace/core/file-change";
 import { readOpenPull } from "@workspace/core/pull-details";
 import { readPullPage } from "@workspace/core/pull-queue";
 import {
+  modelListRequestTimeoutMs,
   RepositoryError,
   validatePage,
   validatePullNumber,
@@ -91,7 +93,7 @@ export function registerRepositoryHandlers(
       try {
         const signal = AbortSignal.any([
           session.signal,
-          AbortSignal.timeout(30_000),
+          AbortSignal.timeout(modelListRequestTimeoutMs),
         ]);
         const credentials = await vault.read();
         if (!credentials)
@@ -188,6 +190,40 @@ export function registerRepositoryHandlers(
         length,
         chats: engine.answerReview ? reviewChats() : undefined,
       });
+    },
+  );
+  handleRepository(
+    channels.getDescriptionImage,
+    "Could not load the description image.",
+    async (input) => {
+      if (
+        !input ||
+        typeof input !== "object" ||
+        !("number" in input) ||
+        !("key" in input) ||
+        !("id" in input) ||
+        !isRequestId(input.id)
+      )
+        throw new RepositoryError("Invalid description image request.");
+      const number = validatePullNumber(input.number);
+      requests.descriptionImages ??= new Map();
+      const images = requests.descriptionImages;
+      if (images.has(input.id))
+        throw new RepositoryError("Duplicate description image request.");
+      const controller = new AbortController();
+      images.set(input.id, controller);
+      try {
+        const { grant, credentials, signal } = await savedRepository(input);
+        return await readDescriptionImage(
+          grant,
+          credentials,
+          number,
+          input.key,
+          AbortSignal.any([signal, controller.signal]),
+        );
+      } finally {
+        images.delete(input.id);
+      }
     },
   );
   handleRepository(

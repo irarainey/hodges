@@ -32,15 +32,24 @@ export function createFileReviews(
   repository: string,
   number: number,
   reports: CachedFileReport[],
-  onReport: (report: FileReport) => void,
+  onReport: (report: FileReport, overviewCurrent: boolean) => void,
   model?: MaybeRefOrGetter<string | undefined>,
   length?: ReviewLength,
   options?: () => ReviewOptions,
   revision?: string,
   autoReviewChanged?: (path: string) => boolean,
-  onManualRestart?: () => void,
 ) {
   const states = shallowReactive(new Map<string, State>());
+  const jobs = shallowReactive(
+    new Map<
+      string,
+      {
+        controller: AbortController;
+        done: Promise<void>;
+        automatic: boolean;
+      }
+    >(),
+  );
   const activity = computed<FileActivity | undefined>(() => {
     let remaining = 0;
     let running = false;
@@ -55,9 +64,13 @@ export function createFileReviews(
     };
   });
   const completed = shallowReactive(new Map(reports.map((r) => [r.path, r])));
+  function visibleFile(path: string) {
+    if (jobs.get(path)?.automatic === false) return;
+    return completed.get(path);
+  }
   const discussedChats = shallowReactive(new Set<string>());
   function discussionId(path: string) {
-    const file = completed.get(path);
+    const file = visibleFile(path);
     if (!file || file.report.previous) return;
     const id = file.report.chatId;
     if (id && (file.discussed || discussedChats.has(id))) return id;
@@ -77,10 +90,11 @@ export function createFileReviews(
   ) {
     const ranked = files
       .map((file) => {
-        const report = completed.get(file.path)?.report;
+        const report = visibleFile(file.path)?.report;
+        const level = completed.get(file.path)?.report.level;
         const rank =
-          report && report.level !== "unrated"
-            ? riskLevelsAscending.indexOf(report.level)
+          level && level !== "unrated"
+            ? riskLevelsAscending.indexOf(level)
             : -1;
         return { file, report, rank };
       })
@@ -99,10 +113,6 @@ export function createFileReviews(
     lifetime.signal,
     revision,
   );
-  const jobs = new Map<
-    string,
-    { controller: AbortController; done: Promise<void> }
-  >();
 
   function cancel(path: string) {
     jobs.get(path)?.controller.abort();
@@ -119,16 +129,11 @@ export function createFileReviews(
       states.get(path)?.kind === "stale"
     )
       return Promise.resolve();
-    if (
-      !automatic &&
-      (completed.has(path) || states.get(path)?.kind === "error")
-    )
-      onManualRestart?.();
     const job = new AbortController();
     const done = run(path, job, automatic, displayed).finally(() => {
       if (jobs.get(path)?.controller === job) jobs.delete(path);
     });
-    jobs.set(path, { controller: job, done });
+    jobs.set(path, { controller: job, done, automatic });
     return done;
   }
 
@@ -149,8 +154,11 @@ export function createFileReviews(
         return;
       }
       const { fingerprint } = change;
+      const saved = completed.get(path);
+      if (saved && saved.fingerprint !== fingerprint) markPrevious(path);
       const action = automatic ? "queueAutomaticFile" : "queueManualFile";
-      const report = await queueSummary(action, job.signal, () => {
+      const queued = { repository, number, signal: job.signal };
+      const result = await queueSummary(action, queued, () => {
         states.set(path, { kind: "running" });
         return api.summarisePull(
           repository,
@@ -175,23 +183,19 @@ export function createFileReviews(
         );
       });
       job.signal.throwIfAborted();
-      if (!report.findings) throw new Error("Expected a file review.");
+      if (!result.findings) throw new Error("Expected a file review.");
+      const { overviewCurrent, ...report } = result;
       const displayedReport =
         requestedModel === toValue(model)
           ? report
           : { ...report, previous: true as const };
       completed.set(path, { path, report: displayedReport, fingerprint });
       states.delete(path);
-      onReport(displayedReport);
+      onReport(displayedReport, overviewCurrent === true);
     } catch (error) {
       if (!job.signal.aborted) {
         forget(path);
-        const state = states.get(path);
-        if (
-          error instanceof StaleFileDiffError ||
-          (state?.kind === "running" && state.chunk)
-        )
-          markPrevious(path);
+        if (error instanceof StaleFileDiffError) markPrevious(path);
         states.set(path, {
           kind: error instanceof StaleFileDiffError ? "stale" : "error",
           message:
@@ -212,6 +216,7 @@ export function createFileReviews(
     states,
     activity,
     completed,
+    visibleFile,
     discussionId,
     noteDiscussion: (id: string) => {
       discussedChats.add(id);

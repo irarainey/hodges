@@ -7,7 +7,22 @@ import { checkPullPage } from "../../../src/api/review-payload";
 import { queueAssessment } from "../../../src/review/queue/queue-assessments";
 import { pr, setup } from "./fixture";
 
-it("projects the overview and description onto a PR card without exposing review text", () => {
+it("preserves partial file counts but rejects malformed counts on a PR card", () => {
+  const item = pr(1);
+  const page = {
+    items: [{ ...item, changedFiles: { count: 117, truncated: true } }],
+    more: false,
+  };
+  expect(checkPullPage(page)).toEqual(page);
+  expect(() =>
+    checkPullPage({
+      items: [{ ...item, changedFiles: { count: -1, truncated: false } }],
+      more: false,
+    }),
+  ).toThrow("Invalid PR file count");
+});
+
+it("keeps the PR list payload free of review text and the card assessment focused on overview risk", () => {
   const report = {
     level: "dangerous" as const,
     scores: fixtureScores(4),
@@ -17,13 +32,29 @@ it("projects the overview and description onto a PR card without exposing review
   const projection = queueReview(report);
   expect(JSON.stringify(projection)).not.toMatch(/private/i);
   const risky = { ...pr(1), ...projection };
-  expect(queueAssessment(risky)).toMatchObject({
-    level: "dangerous",
-    description: "Incorrect",
-  });
-  expect(queueReview({ ...report, previous: true }).descriptionStatus).toBe(
-    "Out of date",
-  );
+  expect(queueAssessment(risky).level).toBe("dangerous");
+  expect(queueAssessment(risky)).not.toHaveProperty("description");
+  const saved = {
+    ...report,
+    previous: true as const,
+    reviewedHead: "a".repeat(40),
+  };
+  for (const head of [saved.reviewedHead.toUpperCase(), undefined]) {
+    const sameOrUnknown = queueReview(saved, head);
+    expect(sameOrUnknown.descriptionStatus).toBe("Not checked");
+    const listed = { ...pr(1), headCommit: head, ...sameOrUnknown };
+    for (const card of [
+      queueAssessment(listed),
+      queueAssessment(listed, { report: saved }, true),
+    ]) {
+      expect(card.level).toBe("dangerous");
+      expect(card.outdatedHead).toBeUndefined();
+      expect(card.qualifier).toBeUndefined();
+    }
+  }
+  const pushed = queueReview(saved, "b".repeat(40));
+  expect(pushed.outdatedHead).toBe(saved.reviewedHead);
+  expect(pushed.descriptionStatus).toBe("Out of date");
   expect(
     queueReview({
       ...report,
@@ -40,7 +71,7 @@ it("projects the overview and description onto a PR card without exposing review
   ).toThrow("Invalid PR description check");
 });
 
-it("replaces a queued verdict with live PR progress and checks it against the selected description", () => {
+it("uses the current overview risk while the description is being checked", () => {
   const item = {
     ...pr(1),
     reviewLevel: "risky" as const,
@@ -48,26 +79,66 @@ it("replaces a queued verdict with live PR progress and checks it against the se
   };
   expect(
     queueAssessment(item, { run: Symbol(), phase: "files" }),
-  ).toMatchObject({ level: undefined, description: undefined });
+  ).toMatchObject({ level: undefined });
   const report = {
     level: "low" as const,
     scores: fixtureScores(1),
     summary: "Saved overview.",
   };
-  const details = { description: "Current text", descriptionKey: "now" };
   expect(
     queueAssessment(
       item,
       { report, phase: "description", checkingDescriptionKey: "now" },
-      details,
+      true,
     ),
-  ).toMatchObject({ level: "low", description: "Checking" });
+  ).toMatchObject({ level: "low" });
   const stale = {
     ...report,
     descriptionCheck: { key: "then", verdict: "Incorrect" as const },
   };
-  const row = queueAssessment(item, { report: stale }, details);
-  expect(row.description).toBe("Out of date");
+  const row = queueAssessment(item, { report: stale }, true);
+  expect(row.outdatedHead).toBeUndefined();
+  expect(row.qualifier).toBeUndefined(); // Only the description changed.
+});
+
+it("keeps a stale review marked while a list-started replacement has no result", () => {
+  const item = {
+    ...pr(1, "b".repeat(40)),
+    reviewLevel: "low",
+    descriptionStatus: "Out of date",
+    outdatedHead: "a".repeat(40),
+  } as const;
+  const run = Symbol();
+  expect(queueAssessment(item, { run, phase: "files" })).toMatchObject({
+    outdatedHead: item.outdatedHead,
+    level: undefined,
+  });
+  expect(
+    queueAssessment(item, { run, error: "Could not finish" }).outdatedHead,
+  ).toBe(item.outdatedHead);
+  const report = {
+    level: "ok",
+    scores: fixtureScores(0),
+    summary: "New review",
+  } as const;
+  expect(
+    queueAssessment(item, { run, phase: "description", report }),
+  ).toMatchObject({
+    outdatedHead: undefined,
+    level: "ok",
+  });
+  const stale = { report, outdatedHead: item.outdatedHead };
+  expect(
+    queueAssessment(item, { ...stale, overviewOnly: true, phase: "running" }),
+  ).toMatchObject({
+    replacingOutdated: true,
+    level: undefined,
+  });
+  expect(queueAssessment(item, stale)).toMatchObject({
+    replacingOutdated: false,
+    outdatedHead: item.outdatedHead,
+    level: "ok",
+  });
 });
 
 it("filters across loaded pages, combining field types and allowing alternatives within a field", async () => {

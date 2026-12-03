@@ -4,11 +4,11 @@ import { useEventListener } from "@vueuse/core";
 import type { FileReport, LineChatSelection } from "@workspace/core/contracts";
 import { sourceDiffLines } from "@workspace/core/diff-lines";
 import type { FilePatch } from "@workspace/core/file-change";
-import { azureFileSelectionUrl, type DiffLineRange, preparePullDiffLink } from "@workspace/core/repositories";
+import { azureFileSelectionUrl, type DiffLineRange, parsePullRequestUrl, preparePullDiffLink } from "@workspace/core/repositories";
 import { excludedFileCategory } from "@workspace/core/risk";
 import { computed, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { Button } from "@/components/ui/button";
-import { webActivity } from "../api/activity";
+import { webPullActivity } from "../api/activity";
 import { useWorkspace } from "../workspace/workspace";
 import { type DiffAnnotation, patchAnnotations } from "./annotations";
 import { bindCommentDrag, createDiffSelection, type SelectedRows } from "./comment-drag";
@@ -25,6 +25,10 @@ const props = defineProps<{
   revision?: string;
 }>();
 defineEmits<{ explain: [selection: LineChatSelection] }>();
+function diffActivity(action: "renderExtendedDiff" | "renderSplitDiff" | "prepareFileLink" | "handOffLink") {
+  const pull = parsePullRequestUrl(props.pullUrl);
+  return webPullActivity(action, pull?.repository, pull?.number);
+}
 const canExplain = computed(() => !!props.revision && !excludedFileCategory(props.change.path));
 const menu = useTemplateRef<InstanceType<typeof LineCommentMenu>>("commentMenu");
 const coordinates = computed(() => sourceDiffLines(props.change.patch));
@@ -41,9 +45,9 @@ watch(extendedHost, async (host, _, cleanup) => {
   try {
     const { showUnifiedPatch } = await import("./editor/monaco");
     if (active) dispose = showUnifiedPatch(host, props.change.patch + props.change.extra);
-  } catch {
+  } catch (error) {
     if (active) {
-      webActivity("renderExtendedDiff")("failed");
+      diffActivity("renderExtendedDiff")("failed", undefined, error);
       extendedError.value = true;
     }
   }
@@ -60,9 +64,9 @@ watch(() => [props.pullUrl, props.change] as const, async ([pull, file], _, onCl
     // Prepare the file hash before a click so opening the website keeps browser user activation.
     const link = await preparePullDiffLink(pull, file);
     if (current) linkFor.value = link;
-  } catch {
+  } catch (error) {
     if (current) {
-      webActivity("prepareFileLink")("failed");
+      diffActivity("prepareFileLink")("failed", undefined, error);
       linkError.value = "No direct link to these lines. Open the PR and find the file there.";
     }
   }
@@ -85,7 +89,7 @@ function openLine(selected: DiffLineRange) {
   }
   selectionNotice.value = "";
   window.open(pr, "_blank", "noopener,noreferrer");
-  if (!window.desktopApi) webActivity("handOffLink")("completed");
+  if (!window.desktopApi) diffActivity("handOffLink")("completed");
 }
 function outsideLink(range: DiffLineRange) {
   if (props.pullUrl.startsWith("https://dev.azure.com/"))
@@ -143,8 +147,8 @@ const notes = computed(() => patchAnnotations(props.change.patch, props.report))
 const outsideNotes = computed(() => props.report?.findings.filter(f => !notes.value.some(n =>
   n.side === f.side && n.startLine === f.startLine && n.endLine === f.endLine && n.comment === f.comment)) ?? []);
 const rows = computed(() => {
-  const lines = props.change.patch.split("\n").map((text) => ({
-    text, marked: false, notes: [] as DiffAnnotation[],
+  const lines = props.change.patch.split("\n").map((text, i) => ({
+    text, line: coordinates.value.get(i), marked: false, notes: [] as DiffAnnotation[],
   }));
   for (const note of notes.value) {
     for (const i of note.patchLines) lines[i].marked = true;
@@ -153,10 +157,6 @@ const rows = computed(() => {
   return lines;
 });
 const workspace = useWorkspace();
-const preference = ref<"split" | "unified">();
-const mode = computed(
-  () => preference.value ?? (workspace.narrow ? "unified" : "split"),
-);
 const root = ref<HTMLElement>();
 const selection = createDiffSelection();
 const selectedRows = ref<SelectedRows>();
@@ -179,14 +179,18 @@ watch(root, (element, _, cleanup) => {
 }, { flush: "post" });
 const editors = useTemplateRef<InstanceType<typeof SplitDiffBlock>[]>("editors");
 const failed = ref(false);
+const mode = computed(() => failed.value ? "inline" : (workspace.diffLayout ?? (workspace.narrow ? "inline" : "split")));
 const split = computed(() => mode.value === "split" && hasSplit.value);
 const blocks = computed(() => split.value
   ? parsed.value
   : [{ offset: 0, length: rows.value.length, hunk: undefined }]);
-function showUnifiedOnFailure() {
-  if (!failed.value) webActivity("renderSplitDiff")("failed");
+function chooseLayout(layout: "inline" | "split") {
+  failed.value = false;
+  workspace.diffLayout = layout;
+}
+function showUnifiedOnFailure(error: unknown) {
+  if (!failed.value) diffActivity("renderSplitDiff")("failed", undefined, error);
   failed.value = true;
-  preference.value = "unified";
 }
 function goTo(id: number) {
   const note = notes.value[id];
@@ -224,19 +228,16 @@ function goTo(id: number) {
         <button
           type="button"
           :aria-pressed="mode === 'split'"
-          @click="
-            failed = false;
-            preference = 'split';
-          "
+          @click="chooseLayout('split')"
         >
           Side by side
         </button>
         <button
           type="button"
-          :aria-pressed="mode === 'unified'"
-          @click="preference = 'unified'"
+          :aria-pressed="mode === 'inline'"
+          @click="chooseLayout('inline')"
         >
-          Unified
+          Inline
         </button>
       </fieldset>
     </div>
@@ -250,11 +251,11 @@ function goTo(id: number) {
     <p v-if="selectionNotice" role="status" class="notice">{{ selectionNotice }}</p>
     <p v-if="linkError" role="status" class="notice">{{ linkError }}</p>
     <p v-if="failed" role="alert">
-      The side-by-side editor could not load. Showing the unified diff instead.
+      The side-by-side editor could not load. Showing the inline diff instead.
     </p>
     <p v-if="!hasSplit">
       This preview has no complete change block to compare side by side. Showing
-      the unified diff.
+      the inline diff.
     </p>
     <div v-if="split" class="comparison-labels">
       <span><strong>Before</strong> · {{ change.previousPath ?? change.path }}</span>
@@ -275,11 +276,13 @@ function goTo(id: number) {
         @failed="showUnifiedOnFailure"
       />
       <div v-else class="file-diff">
-        <p v-if="split" class="muted">Unified excerpt</p>
-        <template v-for="({ text, marked, notes: attached }, i) in rows.slice(block.offset, block.offset + block.length)" :key="i">
-          <div class="unified-row" :data-patch-row="block.offset + i" :class="{ 'comment-range': selectedRows && block.offset + i >= selectedRows.first && block.offset + i <= selectedRows.last, 'comment-end': selectedRows?.last === block.offset + i }">
-            <button v-if="coordinates.has(block.offset + i)" type="button" :disabled="!linkFor" aria-label="Comment on PR (opens in browser)" title="Comment on PR (opens in browser)" @click="$event.detail === 0 && openUnifiedLine(block.offset + i)"><MessageSquare aria-hidden="true" /></button>
-            <pre :class="{ added: text.startsWith('+'), removed: text.startsWith('-'), hunk: text.startsWith('@@'), 'annotated-line': marked }"><code>{{ text || " " }}</code></pre>
+        <p v-if="split" class="muted">Inline excerpt</p>
+        <template v-for="({ text, line, marked, notes: attached }, i) in rows.slice(block.offset, block.offset + block.length)" :key="i">
+          <div class="unified-row" :data-patch-row="block.offset + i" :class="{ added: line && !line.before, removed: line && !line.after, 'comment-range': selectedRows && block.offset + i >= selectedRows.first && block.offset + i <= selectedRows.last, 'comment-end': selectedRows?.last === block.offset + i }">
+            <button v-if="line" type="button" :disabled="!linkFor" aria-label="Comment on PR (opens in browser)" title="Comment on PR (opens in browser)" @click="$event.detail === 0 && openUnifiedLine(block.offset + i)"><MessageSquare aria-hidden="true" /></button>
+            <span class="line-number" title="Before"><span v-if="line?.before" class="sr-only">Before line </span>{{ line?.before }}</span>
+            <span class="line-number" title="After"><span v-if="line?.after" class="sr-only">After line </span>{{ line?.after }}</span>
+            <pre :class="{ hunk: text.startsWith('@@'), 'annotated-line': marked }"><code>{{ text || " " }}</code></pre>
           </div>
           <DiffNote v-for="note in attached" :key="note.id" :note="note" @navigate="goTo" />
         </template>
@@ -289,10 +292,3 @@ function goTo(id: number) {
     </template>
   </div>
 </template>
-
-<style scoped>
-.unified-row { position: relative; padding-inline-start: 1.5rem; }
-.unified-row button { position: absolute; inset: 0 auto auto 0; opacity: 0; color: var(--primary); touch-action: none; }
-.unified-row button svg { width: 1rem; height: 1rem; }
-.unified-row:hover button, .unified-row.comment-end button, .unified-row button:focus-visible { opacity: 1; }
-</style>

@@ -1,7 +1,10 @@
 import { defineTool } from "@github/copilot-sdk";
 import type { Activity } from "../observability/activity-log";
+import {
+  recordHandledException,
+  recordUsedModel,
+} from "../observability/host-diagnostics";
 import { recordReviewMetric } from "../observability/review-metrics";
-import { ModelRetryBudget } from "../review/models/retries";
 import { ReviewFormatError } from "../review/reports/parse";
 import { reviewCorrection, withUserGuidance } from "./prompts";
 import type { ClientTask } from "./runtime";
@@ -21,12 +24,20 @@ export interface AgentTask<T> {
   maxOutputTokens?: number;
   instruction: string;
   prompt: string;
+  correctionPrompt?: string;
   onText?: (text: string) => void;
   result: (content: string, model?: string) => T;
 }
 
 export function sessionTask<T>(task: AgentTask<T>): ClientTask<T> {
-  return async (client, credentials, lifetime, home, timeoutMs) => {
+  return async (
+    client,
+    credentials,
+    lifetime,
+    home,
+    timeoutMs,
+    retryDeadline,
+  ) => {
     const model =
       task.model ??
       (credentials.mode === "byok" ? credentials.model : undefined);
@@ -92,31 +103,31 @@ export function sessionTask<T>(task: AgentTask<T>): ClientTask<T> {
         recordReviewMetric("sdkSends");
         const result = await session.sendAndWait(
           withUserGuidance(prompt, task.guidance),
-          task.tool ? 60_000 : timeoutMs,
+          timeoutMs,
         );
         lifetime.throwIfAborted();
+        const usedModel =
+          credentials.mode === "byok" ? model : (result?.data.model ?? model);
+        recordUsedModel(usedModel);
         if (task.onText && !streamed) {
           if (!result?.data.content)
             throw new Error("The provider returned no text.");
           task.onText?.(result.data.content);
         }
         try {
-          return task.result(
-            result?.data.content ?? "",
-            credentials.mode === "byok" ? model : (result?.data.model ?? model),
-          );
+          return task.result(result?.data.content ?? "", usedModel);
         } catch (error) {
-          if (
-            attempt ||
-            !(error instanceof ReviewFormatError) ||
-            !ModelRetryBudget.allowFormatCorrection()
-          )
-            throw error;
+          if (attempt || !(error instanceof ReviewFormatError)) throw error;
+          const next = await retryDeadline();
+          if (next === undefined) throw error;
+          timeoutMs = next;
           recordReviewMetric("formatRetries");
+          recordHandledException("model-format", error);
           prompt =
-            task.action === "checkDescription"
+            task.correctionPrompt ??
+            (task.action === "checkDescription"
               ? error.correction
-              : reviewCorrection(error.correction);
+              : reviewCorrection(error.correction));
         }
       }
     } finally {

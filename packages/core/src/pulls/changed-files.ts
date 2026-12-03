@@ -2,9 +2,15 @@ import { createHash } from "node:crypto";
 import type { Credentials } from "../contracts/account";
 import { incompleteHunk, reviewPatchChars } from "../diff/preview";
 import type { RepositoryGrant } from "../repository/address";
-import { RepositoryError, StaleFileDiffError } from "../repository/errors";
-import { isGitObjectId } from "../repository/object-id";
 import {
+  PullDetailError,
+  RepositoryError,
+  StaleFileDiffError,
+} from "../repository/errors";
+import { isGitObjectId } from "../repository/object-id";
+import { azureChangeDetails } from "./azure-change-diagnostics";
+import {
+  type FileSummary,
   invalid,
   list,
   object,
@@ -58,8 +64,8 @@ export function githubFile(
               typeof row.deletions === "number" ? row.deletions : undefined,
           },
     file: {
-      path: text(row.filename),
-      status: text(row.status),
+      path: text(row.filename, "change.path"),
+      status: text(row.status, "change.status"),
       previousPath:
         typeof row.previous_filename === "string"
           ? row.previous_filename
@@ -68,69 +74,116 @@ export function githubFile(
   };
 }
 
+export function isChangedFilePath(path: unknown): path is string {
+  return (
+    typeof path === "string" &&
+    path.length > 0 &&
+    path.length <= 4096 &&
+    !path.includes("\0")
+  );
+}
+
+function azureFile(
+  change: Record<string, unknown>,
+  itemPath: unknown,
+): FileSummary {
+  const status = text(change.changeType, "change.status");
+  const previousPath =
+    typeof change.originalPath === "string" ? change.originalPath : undefined;
+  // A deletion can have only a base-side path; a rename still needs its destination.
+  if (
+    itemPath == null &&
+    status.trim().toLowerCase() === "delete" &&
+    isChangedFilePath(previousPath)
+  )
+    return { path: previousPath, status };
+  return { path: text(itemPath, "change.path"), status, previousPath };
+}
+
 export function azureFileEntries(
-  rows: unknown[],
+  rows: unknown,
   before: unknown,
   after: unknown,
+  operation: NonNullable<PullDetailError["providerOperation"]>,
 ) {
   const items: ProviderFile[] = [];
-  for (const row of rows) {
-    const change = object(row),
-      item = object(change.item);
-    if (item.isFolder === true || item.gitObjectType === "tree") continue;
-    items.push({
-      row: {},
-      before,
-      after,
-      file: {
-        path: text(item.path),
-        status: text(change.changeType),
-        previousPath:
-          typeof change.originalPath === "string"
-            ? change.originalPath
-            : undefined,
-      },
-    });
+  let changeInPage = 0;
+  try {
+    for (const row of list(rows, "changes")) {
+      changeInPage++;
+      const change = object(row, "changes"),
+        item = object(change.item, "change.item");
+      if (item.isFolder === true || item.gitObjectType === "tree") continue;
+      items.push({
+        row: {},
+        before,
+        after,
+        file: azureFile(change, item.path),
+      });
+    }
+  } catch (error) {
+    if (error instanceof PullDetailError) {
+      error.providerOperation = operation;
+      if (Array.isArray(rows) && changeInPage > 0) {
+        error.azureChange = azureChangeDetails(rows, changeInPage);
+      }
+    }
+    throw error;
   }
   return items;
 }
 
-export function azureComparison(
-  { root, get }: PullContext,
+export function azureDiffQuery(
+  { root, get }: Pick<PullContext, "root" | "get">,
+  baseVersion: string,
+  targetVersion: string,
+  commonBase: boolean,
+) {
+  const url = new URL("diffs/commits", root);
+  url.search = new URLSearchParams({
+    "api-version": "7.1",
+    diffCommonCommit: String(commonBase),
+    baseVersionType: "commit",
+    targetVersionType: "commit",
+    baseVersion,
+    targetVersion,
+    $skip: "0",
+    $top: "100",
+  }).toString();
+  function files(first: unknown, match?: (entry: ProviderFile) => boolean) {
+    return collect(async (cursor) => {
+      const page = new URL(url);
+      if (cursor) page.searchParams.set("$skip", cursor);
+      const data = object(cursor ? (await get(page)).data : first, "changes"),
+        changes = list(data.changes, "changes");
+      return {
+        items: azureFileEntries(
+          changes,
+          commonBase ? data.commonCommit : baseVersion,
+          targetVersion,
+          "commit-comparison",
+        ),
+        next:
+          data.allChangesIncluded === true ||
+          !changes.length ||
+          (data.allChangesIncluded !== false && changes.length < 100)
+            ? null
+            : String(Number(cursor) + changes.length),
+      };
+    }, match);
+  }
+  return { url, files };
+}
+
+export async function azureComparison(
+  ctx: PullContext,
   baseVersion: string,
   targetVersion: string,
   commonBase: boolean,
   match?: (entry: ProviderFile) => boolean,
 ) {
-  return collect(async (cursor) => {
-    const url = new URL("diffs/commits", root);
-    const skip = Number(cursor);
-    url.search = new URLSearchParams({
-      "api-version": "7.1",
-      diffCommonCommit: String(commonBase),
-      baseVersionType: "commit",
-      targetVersionType: "commit",
-      baseVersion,
-      targetVersion,
-      $skip: String(skip),
-      $top: "100",
-    }).toString();
-    const data = object((await get(url)).data),
-      changes = list(data.changes);
-    return {
-      items: azureFileEntries(
-        changes,
-        commonBase ? data.commonCommit : baseVersion,
-        targetVersion,
-      ),
-      next:
-        data.allChangesIncluded === true ||
-        !changes.length ||
-        (data.allChangesIncluded !== false && changes.length < 100)
-          ? null
-          : String(skip + changes.length),
-    };
-  }, match);
+  const query = azureDiffQuery(ctx, baseVersion, targetVersion, commonBase);
+  return query.files((await ctx.get(query.url)).data, match);
 }
 
 export async function changedFiles(
@@ -163,8 +216,8 @@ export async function changedFiles(
   if (!iteration) {
     const files = await azureComparison(
       ctx,
-      text(before),
-      text(after),
+      text(before, "revision.base"),
+      text(after, "revision.head"),
       true,
       match,
     );
@@ -180,13 +233,18 @@ export async function changedFiles(
         })
       ).data,
     );
-    const items = azureFileEntries(list(data.changeEntries), before, after);
+    const items = azureFileEntries(
+      data.changeEntries,
+      before,
+      after,
+      "iteration-changes",
+    );
     const skip = data.nextSkip;
     if (
       skip != null &&
       (typeof skip !== "number" || !Number.isSafeInteger(skip) || skip < 0)
     )
-      return invalid();
+      return invalid("pagination");
     return { items, next: skip ? String(skip) : null };
   }, match);
   return { ...files, revision };
@@ -200,12 +258,7 @@ export async function fileLookup(
   signal: AbortSignal,
   bind: boolean,
 ) {
-  if (
-    typeof path !== "string" ||
-    !path.length ||
-    path.length > 4096 ||
-    path.includes("\0")
-  )
+  if (!isChangedFilePath(path))
     throw new RepositoryError("Invalid changed file path.");
   const ctx = await pullContext(grant, credentials, number, signal);
   const source = await fileSource(ctx);
@@ -255,7 +308,8 @@ export async function selectedFile(
   return {
     ctx: lookup.ctx,
     stamp: lookup.stamp,
-    entry: await lookup.locate(),
+    // Review needs the whole selected patch. Other rows on the page retain no patch.
+    entry: await lookup.locate(Infinity),
     revision: lookup.revision,
     verifyRevision: async () => {
       if (!lookup.revision) return;

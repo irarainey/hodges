@@ -14,8 +14,10 @@ import type {
   ReviewResult,
   ReviewSelection,
 } from "@workspace/core/contracts";
+import { checkDescriptionImage } from "@workspace/core/description-markdown";
 import type { FileChange } from "@workspace/core/file-change";
 import {
+  PullDetailError,
   type PullPage,
   type PullSummary,
   RepositoryAccessError,
@@ -43,8 +45,9 @@ export class HttpError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
   }
 }
 
@@ -65,6 +68,10 @@ export class HttpApiClient implements ApiClient {
             throw new StaleFileDiffError(detail.error);
           if (detail.reconnect === true)
             throw new RepositoryAccessError(detail.error, response.status);
+          if (detail.code === PullDetailError.code) {
+            const cause = new PullDetailError();
+            throw new HttpError(response.status, cause.message, { cause });
+          }
           throw new HttpError(response.status, detail.error);
         }
       }
@@ -208,6 +215,18 @@ export class HttpApiClient implements ApiClient {
       )
     ).json();
   }
+  async getDescriptionImage(
+    url: string,
+    number: number,
+    key: string,
+    signal: AbortSignal,
+  ) {
+    const response = await this.request(
+      `repositories?${new URLSearchParams({ url, pull: String(number), image: key })}`,
+      { cache: "no-store", signal },
+    );
+    return checkDescriptionImage(await response.json());
+  }
   async summarisePull(
     url: string,
     number: number,
@@ -220,7 +239,7 @@ export class HttpApiClient implements ApiClient {
   ): Promise<ReviewResult> {
     const file = selection && !("commit" in selection) ? selection : undefined;
     const scope = reviewScope(selection);
-    const path = `repositories/summary?${new URLSearchParams({ url, pull: String(number), ...(model && { model }), ...(length && { length }), ...(options?.concurrency !== undefined && { concurrency: String(options.concurrency) }), ...(options?.snapshot && { snapshot: options.snapshot }), ...(options?.fresh && { fresh: "true" }), ...(options?.resumeDescription !== undefined && { resumeDescription: options.resumeDescription }), ...(file && { file: file.path, fingerprint: file.fingerprint }), ...(selection && "commit" in selection && { commit: selection.commit }) })}`;
+    const path = `repositories/summary?${new URLSearchParams({ url, pull: String(number), ...(model && { model }), ...(length && { length }), ...(options?.concurrency !== undefined && { concurrency: String(options.concurrency) }), ...(options?.snapshot && { snapshot: options.snapshot }), ...(options?.fresh && { fresh: "true" }), ...(options?.overviewOnly && { overviewOnly: "true" }), ...(options?.resumeDescription !== undefined && { resumeDescription: options.resumeDescription }), ...(file && { file: file.path, fingerprint: file.fingerprint }), ...(selection && "commit" in selection && { commit: selection.commit }) })}`;
     // Fetch can abort before the host finishes releasing the previous model.
     // Only retry 409: the host declined the request before starting a model call.
     for (let attempt = 0; ; attempt++) {

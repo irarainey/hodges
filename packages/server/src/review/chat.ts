@@ -1,5 +1,6 @@
 import { failureOutcome } from "@workspace/core/activity-log";
 import type { ChatDelta } from "@workspace/core/contracts";
+import { noteHostFailure } from "@workspace/core/host-diagnostics";
 import { ReviewError } from "@workspace/core/pull-report";
 import {
   chatRequestTimeoutMs,
@@ -34,7 +35,8 @@ export function registerChatRoute(
     let input: unknown;
     try {
       input = await c.req.json();
-    } catch {
+    } catch (error) {
+      noteHostFailure(error);
       return c.json({ error: "Invalid review chat request." }, 400);
     }
     const failure = (error: unknown) => {
@@ -137,6 +139,7 @@ export function registerChatRoute(
       return compressibleJson(c, result);
     } catch (error) {
       const { status, ...body } = failure(error);
+      noteHostFailure(error);
       return c.json(body, status);
     }
   });

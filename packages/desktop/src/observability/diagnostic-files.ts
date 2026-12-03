@@ -12,10 +12,14 @@ import {
   type ActivityRecord,
   diagnosticLine,
 } from "@workspace/core/activity-log";
-import manifest from "../../package.json";
+import {
+  diagnosticHeader,
+  diagnosticPullLabels,
+} from "@workspace/core/host-diagnostics";
 
 const maxBytes = 32 * 1024 * 1024;
 const maxSessions = 128;
+const sessionFile = "hodges.log";
 const sessionName = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-[A-Za-z0-9]{6}$/;
 
 // The parent belongs to the user. Count only our session files; never evict
@@ -25,7 +29,7 @@ function remainingBytes(parent: string) {
   let sessions = 0;
   for (const entry of readdirSync(parent, { withFileTypes: true })) {
     if (!entry.isDirectory() || !sessionName.test(entry.name)) continue;
-    for (const file of ["main.log", "renderer.log"]) {
+    for (const file of [sessionFile, "main.log", "renderer.log"]) {
       const stat = lstatSync(join(parent, entry.name, file), {
         throwIfNoEntry: false,
       });
@@ -45,34 +49,30 @@ export function openDiagnosticFiles(parent: string) {
   const folder = mkdtempSync(
     join(parent, `${new Date().toISOString().replace(/[:.]/g, "-")}-`),
   );
-  const main = openSync(join(folder, "main.log"), "wx", 0o600);
-  let renderer: number;
-  try {
-    renderer = openSync(join(folder, "renderer.log"), "wx", 0o600);
-  } catch (error) {
-    closeSync(main);
-    throw error;
-  }
+  const file = openSync(join(folder, sessionFile), "wx", 0o600);
+  const pullLabel = diagnosticPullLabels();
   // Only release/runtime facts, never OS user, machine name or installation
-  // paths. Defer the header until a host record is written with saved consent.
-  let header = `# Hodges ${manifest.version} | ${process.platform} ${process.arch} | Copilot SDK ${manifest.dependencies["@github/copilot-sdk"]}${process.versions.electron ? ` | Electron ${process.versions.electron}` : ""}\n`;
+  // paths. Defer the header until the first record with saved consent.
+  let header = `${diagnosticHeader("desktop")}\n`;
   return {
     write(record: ActivityRecord) {
       const rendererRecord = record.source === "web";
-      const line = (rendererRecord ? "" : header) + diagnosticLine(record);
+      const line =
+        header +
+        diagnosticLine(
+          record,
+          rendererRecord ? "desktop interface" : "desktop",
+          pullLabel(record.pullKey),
+        );
       const bytes = Buffer.byteLength(line);
       if (bytes > remaining)
         throw new Error("Diagnostic folder limit reached.");
-      writeFileSync(rendererRecord ? renderer : main, line);
-      if (!rendererRecord) header = "";
+      writeFileSync(file, line);
+      header = "";
       remaining -= bytes;
     },
     close() {
-      try {
-        closeSync(main);
-      } finally {
-        closeSync(renderer);
-      }
+      closeSync(file);
     },
   };
 }

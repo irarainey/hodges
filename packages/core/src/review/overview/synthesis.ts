@@ -1,6 +1,7 @@
 import type { PullReport } from "../../contracts/reports";
 import { changedDiffLines, findingLines } from "../../diff/lines";
 import type { FindingCheck } from "../../diff/patch";
+import { recordHandledException } from "../../observability/host-diagnostics";
 import type { PullDetails } from "../../pulls/context";
 import {
   supportedAggregate,
@@ -212,6 +213,7 @@ export async function synthesisePull(
     signal.throwIfAborted();
     if (!(error instanceof UnsupportedAggregateRating)) throw error;
     if (minimum) throw error;
+    recordHandledException("overview-rating", error);
     if (reviewedTip && best && best.score > reviewedTip.score) {
       return {
         level: "unrated",

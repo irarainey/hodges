@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { ArrowLeft, ArrowRight, FileDiff, GitBranch, GitCommitHorizontal, GitPullRequest, Layers, MessagesSquare, UserRound } from "@lucide/vue";
+import { ArrowLeft, ArrowRight, FileDiff, FileText, GitBranch, GitCommitHorizontal, GitPullRequest, Layers, MessagesSquare, TriangleAlert, UserRound } from "@lucide/vue";
 import type { LineChatSelection } from "@workspace/core/contracts";
 import { parseRepository, pullRequestUrl } from "@workspace/core/repositories";
 import { computed, ref, watch } from "vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import DescriptionImage from "../content/DescriptionImage.vue";
 import MarkdownText from "../content/MarkdownText";
 import RepositoryLink from "../repository/RepositoryLink.vue";
 import CommitList from "../review/commits/CommitList.vue";
@@ -13,17 +14,20 @@ import ChangedFiles from "../review/files/ChangedFiles.vue";
 import { groupChangedFiles, nearbyPreviews, type RankedGroup, summariseFileReviews } from "../review/files/file-list";
 import DescriptionStatusPill from "../review/overview/DescriptionStatusPill.vue";
 import PullReviewSummary from "../review/overview/PullReviewSummary.vue";
-import { currentDescriptionStatus, missingDescriptionReason, reviewActivityLabel } from "../review/overview/pull-reviews";
+import { currentDescriptionStatus, missingDescriptionReason, reviewActivityLabel, reviewableDescriptionKey } from "../review/overview/pull-reviews";
 import ApprovalPill from "../review/queue/ApprovalPill.vue";
+import PullOpenedAt from "../review/queue/PullOpenedAt";
 import PullStatusBadges from "../review/queue/PullStatusBadges.vue";
+import { queueAssessment } from "../review/queue/queue-assessments";
 import ReportCard from "../review/reports/ReportCard.vue";
+import ReviewActionButton from "../review/reports/ReviewActionButton.vue";
 import ReviewProgress from "../review/reports/ReviewProgress.vue";
 import RiskPill from "../review/reports/RiskPill.vue";
 import type { PullWorkspaceController } from "./pull-workspace";
 import { useWorkspace } from "./workspace";
 
-const props = defineProps<{ controller: PullWorkspaceController }>();
-const emit = defineEmits<{ chat: [id?: string, lines?: LineChatSelection]; back: [] }>();
+const props = defineProps<{ controller: PullWorkspaceController; chatOpen: boolean }>();
+const emit = defineEmits<{ chat: [id?: string, lines?: LineChatSelection]; toggleChat: []; back: [] }>();
 const tab = defineModel<string>("tab", { required: true });
 function openChat(id?: string, lines?: LineChatSelection) {
   emit("chat", id, lines);
@@ -32,9 +36,13 @@ const workspace = useWorkspace();
 const { repository, selected, selectedFile, details, detailError, pullQueue, pullReviews, fileReviews, commitReviews, cancelReview, refreshDetails, retryDetails, collapsedFileGroups } = props.controller;
 const repo = parseRepository(repository);
 const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
-const overviewResult = computed(() => selectedReview.value?.phase ? undefined : selectedReview.value);
+const checkingDescription = computed(() => selectedReview.value?.phase === "description");
+const overviewBusy = computed(() => !!selectedReview.value?.phase && !checkingDescription.value);
+const overviewResult = computed(() => overviewBusy.value ? undefined : selectedReview.value);
+const checkKey = computed(() => reviewableDescriptionKey(selectedReview.value, details.value?.descriptionKey));
 const reviewCounts = computed(() => summariseFileReviews(details.value?.files.items ?? [], fileReviews.value?.completed));
-const descriptionStatus = computed(() => currentDescriptionStatus(selectedReview.value, details.value?.descriptionKey));
+const hasDescription = computed(() => !!details.value?.description.trim());
+const descriptionStatus = computed(() => hasDescription.value ? currentDescriptionStatus(selectedReview.value, details.value?.descriptionKey) : undefined);
 const fileActivity = computed(() => fileReviews.value?.activity.value);
 const reviewActivity = computed(() => reviewActivityLabel(
   selectedReview.value?.phase, fileActivity.value?.phase, commitReviews.value?.current.phase,
@@ -43,6 +51,7 @@ const awaitingFileResults = computed(() => selectedReview.value?.phase === "file
 const commitRisk = computed(() => commitReviews.value?.current.report?.level);
 const items = computed(() => pullQueue.value?.items.value ?? []);
 const selectedQueueItem = computed(() => items.value.find(pr => pr.number === selected.value?.number));
+const outdatedHead = computed(() => selected.value && queueAssessment(selectedQueueItem.value ?? selected.value, selectedReview.value, !!details.value).outdatedHead);
 const feedback = computed(() => selectedQueueItem.value ?? details.value ?? selected.value);
 const comments = computed(() => selectedQueueItem.value?.hasComments === undefined
   ? details.value : selectedQueueItem.value);
@@ -68,33 +77,42 @@ watch(details, () => {
       ><ArrowLeft /> Pull requests</Button
     >
     <header class="pr-heading">
+      <h2 class="min-w-0 wrap-anywhere">{{ details?.title ?? selected.title }}</h2>
       <div class="crumb">
         <GitPullRequest aria-hidden="true" />
         <a :href="repo.url" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">{{ repo.label }}</a>
         <span aria-hidden="true">/</span>
         <RepositoryLink class="shrink-0" :repository="repository" :reference="selected.number" />
       </div>
-      <h2 class="min-w-0 wrap-anywhere">{{ details?.title ?? selected.title }}</h2>
       <p class="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
         <UserRound class="size-4 shrink-0" aria-hidden="true" />
         <span class="sr-only">Author:</span>
         <span class="font-medium text-foreground wrap-anywhere">{{ selected.author }}</span>
+        <PullOpenedAt :opened-at="selectedQueueItem?.openedAt ?? selected.openedAt" class="pr-opened ml-auto max-w-[60%] shrink-0 text-right" />
       </p>
       <p class="branches">
-        <GitBranch aria-hidden="true" /><span class="sr-only">From branch</span>
-        <code>{{ selected.source }}</code>
-        <ArrowRight aria-hidden="true" /><span class="sr-only">to branch</span>
-        <code>{{ selected.target }}</code>
-        <span class="ml-auto inline-flex flex-wrap justify-end gap-1 empty:hidden">
-          <PullStatusBadges :pr="selectedQueueItem ?? selected" :has-comments="comments?.hasComments === true" :comment-count="comments?.commentCount">
+        <span class="inline-flex min-w-0 flex-wrap items-center gap-1">
+          <GitBranch aria-hidden="true" /><span class="sr-only">From branch</span>
+          <code>{{ selected.source }}</code>
+          <ArrowRight aria-hidden="true" /><span class="sr-only">to branch</span>
+          <code>{{ selected.target }}</code>
+        </span>
+        <span class="ml-auto inline-flex min-w-0 flex-wrap justify-end gap-1 self-start empty:hidden">
+          <PullStatusBadges :pr="selectedQueueItem ?? selected" :has-comments="comments?.hasComments === true" :comment-count="comments?.commentCount" :new-comments="controller.commentUpdates.recent.has(selected.number)">
             <small v-if="comments?.hasComments === null" class="text-muted-foreground" title="Open the PR on the repository website to check.">Comments unavailable</small>
-            <ApprovalPill v-if="feedback?.approvedByMe" show-label :count="feedback.approvalCount" />
-            <small v-else-if="details && feedback?.approvedByMe === undefined" class="text-muted-foreground" title="Hodges couldn't confirm your repository account's approval.">Your approval unavailable</small>
+            <ApprovalPill v-if="feedback" show-label :feedback="feedback" />
+            <small v-if="details && feedback?.approvalCount !== 0 && feedback?.approvedByMe === undefined" class="text-muted-foreground" title="Hodges couldn't confirm your repository account's approval.">Your approval unavailable</small>
           </PullStatusBadges>
         </span>
       </p>
     </header>
-    <div v-if="detailError" class="notice">
+    <p v-if="outdatedHead" role="status" class="mb-3 flex items-start gap-2 rounded-md border-l-2 border-red-500 bg-red-500/10 px-3 py-2 text-sm">
+      <TriangleAlert aria-hidden="true" class="mt-0.5 size-4 shrink-0 text-red-700 dark:text-red-300" />
+      <span><strong>Review out of date.</strong>
+        The PR head has changed since the review of <RepositoryLink :repository="repository" :reference="outdatedHead" :length="7" />.<template v-if="details?.headCommit"> Current head: <RepositoryLink :repository="repository" :reference="details.headCommit" :length="7" />.</template>
+      </span>
+    </p>
+    <div v-if="detailError" class="notice flex flex-col items-start gap-2">
       <p role="alert">{{ detailError }}</p>
       <Button size="sm" variant="outline" @click="retryDetails()"
         >Retry loading PR details</Button
@@ -104,7 +122,7 @@ watch(details, () => {
       <ReviewProgress label="Loading pull request details…" />
     </p>
     <Tabs v-else v-model="tab" class="review-tabs">
-      <div class="flex w-full items-center gap-1 rounded-lg bg-muted p-0.75 pr-2">
+      <div class="flex w-full flex-wrap items-center gap-1 rounded-lg bg-muted p-0.75 pr-2">
         <TabsList aria-label="Pull request sections" class="section-tabs h-auto min-w-0 items-stretch p-0">
           <TabsTrigger value="overview">
             <ReviewProgress v-if="selectedReview?.phase === 'running'" compact label="Generating PR overview…" /><Layers v-else /> Overview
@@ -118,6 +136,10 @@ watch(details, () => {
             </Badge>
             <RiskPill v-if="reviewCounts.highest" class="tab-risk" :level="reviewCounts.highest" title="Highest risk among current file reviews" />
           </TabsTrigger>
+          <TabsTrigger value="description">
+            <ReviewProgress v-if="descriptionStatus === 'Checking'" compact label="Checking the PR title and description…" /><FileText v-else /> Description
+            <span v-if="descriptionStatus && descriptionStatus !== 'Checking'" class="tab-risk inline-flex"><DescriptionStatusPill :status="descriptionStatus" /></span>
+          </TabsTrigger>
           <TabsTrigger value="commits">
             <ReviewProgress v-if="commitReviews?.progressLabel" compact :queued="commitReviews.current.phase === 'queued'" :label="commitReviews.progressLabel" /><GitCommitHorizontal v-else /> Commits
             <Badge as="span" variant="outline" class="min-w-7 border-muted-foreground/60 bg-background tabular-nums">
@@ -126,39 +148,58 @@ watch(details, () => {
             <RiskPill v-if="commitRisk" class="tab-risk" :level="commitRisk" title="Latest review of the current head commit" />
           </TabsTrigger>
         </TabsList>
-        <Button type="button" size="xs" variant="outline" class="ml-auto border-input text-primary"
-          aria-controls="review-chat-panel" aria-label="Current conversations" :disabled="!!reviewActivity"
-          :title="reviewActivity ? 'Conversations are available when reviews finish.' : 'Current conversations'" @click="openChat()">
-          <MessagesSquare aria-hidden="true" /><span class="hidden @min-[40rem]:inline">Conversations</span>
-        </Button>
+        <div class="ml-auto flex items-center gap-1">
+          <ReviewActionButton subject="whole pull request" :busy="!!selectedReview?.files" :disabled="!!selectedReview?.phase && !selectedReview.files"
+            @click="selectedReview?.files ? cancelReview(selected.number) : pullReviews?.review(selected.number)" />
+          <Button type="button" size="xs" variant="quiet"
+            aria-controls="review-chat-panel" aria-label="Conversations" :aria-expanded="chatOpen" :disabled="!chatOpen && !!reviewActivity"
+            :title="chatOpen ? 'Close conversations' : reviewActivity ? 'Conversations are available when reviews finish.' : 'Open conversations'" @click="emit('toggleChat')">
+            <MessagesSquare aria-hidden="true" /><span class="hidden @min-[40rem]:inline">Conversations</span>
+          </Button>
+        </div>
       </div>
       <TabsContent value="overview" class="section-body">
-        <ReportCard :key="selected.number" class="mb-3"
-          :repository="repository" :outdated-head="overviewResult?.outdatedHead" :head-commit="details.headCommit"
-          :busy="!!selectedReview?.phase" :report="overviewResult?.report" :error="overviewResult?.error"
-          cancel-label="Cancel PR review" :progress-label="reviewActivity"
-          @chat="openChat" @summarise="pullReviews?.review(selected.number)" @cancel="cancelReview(selected.number)"
+        <ReportCard :key="selected.number"
+          :outdated-head="overviewResult?.outdatedHead"
+          review-subject="PR overview" :busy="selectedReview?.overviewOnly" :read-only="!!selectedReview?.phase"
+          :report="overviewResult?.report" :error="overviewResult?.overviewError ?? overviewResult?.error"
+          :progress-label="reviewActivity"
+          @chat="openChat" @summarise="pullReviews?.review(selected.number, 'manual', 'overview')" @cancel="cancelReview(selected.number)"
         >
           <template v-if="overviewResult?.report" #default>
             <hr class="border-border">
             <PullReviewSummary :counts="reviewCounts" :truncated="details.files.truncated" />
           </template>
         </ReportCard>
-        <div class="flex flex-wrap items-center gap-2 pb-2">
-          <h3 class="mb-0!">Description</h3>
-          <span v-if="details.description.trim()" class="flex items-center" aria-live="polite">
-            <ReviewProgress v-if="descriptionStatus === 'Checking'" label="Checking the PR title and description…" />
-            <small v-else-if="descriptionStatus === 'Timed out' || descriptionStatus === 'Unavailable'" class="muted">
-              {{ descriptionStatus === "Timed out" ? "The title and description check timed out." : "The title and description check failed." }} Choose Review again to retry.
+      </TabsContent>
+      <TabsContent value="description" class="section-body">
+        <section class="hodges-report" aria-label="Pull request description">
+          <header class="report-bar">
+            <h3 class="warden-label mb-0!"><FileText aria-hidden="true" class="size-4" /> Pull request description</h3>
+            <div class="ml-auto flex min-w-0 items-center justify-end gap-1">
+              <ReviewActionButton v-if="checkingDescription || (hasDescription && checkKey)" subject="title and description" :busy="checkingDescription" :disabled="overviewBusy"
+                @click="checkingDescription ? cancelReview(selected.number) : checkKey && pullReviews?.review(selected.number, 'manual', { descriptionKey: checkKey })" />
+              <span v-if="descriptionStatus" aria-live="polite">
+                <ReviewProgress v-if="descriptionStatus === 'Checking'" compact label="Checking the PR title and description…" />
+                <DescriptionStatusPill v-else :status="descriptionStatus" />
+              </span>
+            </div>
+          </header>
+          <div class="report-body">
+            <p v-if="selectedReview?.descriptionError" role="alert" class="notice">{{ selectedReview.descriptionError }}</p>
+            <small v-if="descriptionStatus === 'Timed out' || descriptionStatus === 'Unavailable'" class="muted">
+              {{ descriptionStatus === "Timed out" ? "The title and description check timed out." : "The title and description check failed." }}
             </small>
-            <small v-else-if="descriptionStatus === 'Not checked'" class="muted">
-              {{ missingDescriptionReason(selectedReview, details.descriptionKey) }}
-            </small>
-            <DescriptionStatusPill v-else-if="descriptionStatus" :status="descriptionStatus" />
-          </span>
-        </div>
-        <MarkdownText v-if="details.description.trim()" :text="details.description" reflow class="max-w-none! wrap-anywhere" />
-        <p v-else class="muted">No description provided.</p>
+            <small v-else-if="descriptionStatus === 'Not checked'" class="muted">{{ missingDescriptionReason(selectedReview, details.descriptionKey) }}</small>
+            <small v-else-if="hasDescription && !selectedReview?.report" class="muted">The title and description are checked after the PR overview.</small>
+            <MarkdownText v-if="hasDescription" :text="details.description" reflow class="wrap-anywhere">
+              <template #descriptionImage="{ src, alt }">
+                <DescriptionImage :key="`${repository}:${selected.number}:${details.headCommit}:${src}`" :source="src" :alt="alt" :repository="repository" :number="selected.number" />
+              </template>
+            </MarkdownText>
+            <p v-else class="muted">No description provided.</p>
+          </div>
+        </section>
       </TabsContent>
       <TabsContent value="commits" class="section-body">
         <CommitList v-if="commitReviews" v-model:selected="selectedCommit" :repository="repository"
@@ -178,11 +219,12 @@ watch(details, () => {
           :files="details.files.items"
           :ranked-groups="rankedGroups"
           :host-files="selectedReview?.files"
-          :preparing="awaitingFileResults || selectedReview?.phase === 'queued'"
+          :preparing="awaitingFileResults || (!!selectedReview?.files && selectedReview.phase === 'queued')"
           :revision="details.revision"
+          :head-commit="details.headCommit"
           @chat="openChat"
           @explain="openChat(undefined, $event)"
-          @cancel-pr="pullReviews?.cancel(selected.number)"
+          @cancel-pr="cancelReview(selected.number)"
           @refresh="refreshDetails"
         />
         <p v-else-if="!details.files.truncated">No changed files.</p>

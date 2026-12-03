@@ -146,7 +146,7 @@ it("tracks host file progress and ignores events arriving after cancellation", a
   finish(report);
   await retry;
   expect(api.summarisePull).toHaveBeenCalledTimes(2);
-  expect(generated).toHaveBeenCalledWith(report, 7);
+  expect(generated).toHaveBeenCalledWith(report, 7, "whole");
 });
 
 it("shows only the verdict for the displayed PR text and current review", () => {
@@ -175,7 +175,7 @@ it("shows only the verdict for the displayed PR text and current review", () => 
   expect(currentDescriptionStatus({ report }, "original")).toBe("Not checked");
   expect(currentDescriptionStatus(undefined, "original")).toBeUndefined();
   expect(missingDescriptionReason({ report: checked }, "edited")).toContain(
-    "text or code has changed",
+    "title or description has changed",
   );
   expect(
     missingDescriptionReason(

@@ -7,6 +7,10 @@ import { apiKey } from "../api/injection";
 import { IpcApiClient } from "../api/ipc";
 import { loadDesktopDiagnostics } from "../preferences/diagnostic-settings";
 import App from "./App.vue";
+import {
+  listenForInterfaceErrors,
+  recordInterfaceError,
+} from "./interface-errors";
 import "../styles/index.css";
 
 const router = createRouter({
@@ -27,11 +31,9 @@ const api = loggedWebClient(
   window.desktopApi ? new IpcApiClient(window.desktopApi) : new HttpApiClient(),
 );
 const app = createApp(App);
-app.config.errorHandler = (error) =>
-  webActivity("application")("failed", undefined, error);
-router.onError((error) =>
-  webActivity("application")("failed", undefined, error),
-);
+listenForInterfaceErrors(window);
+app.config.errorHandler = recordInterfaceError;
+router.onError(recordInterfaceError);
 router.afterEach((to, _from, failure) => {
   webActivity(to.path === "/setup" ? "openSetup" : "openWorkspace")(
     failure ? "cancelled" : "completed",

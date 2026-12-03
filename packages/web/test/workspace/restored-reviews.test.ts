@@ -160,6 +160,109 @@ it("keeps the out-of-date notice when the saved report is unavailable and a manu
   expect(reviews.states.get(pr.number)?.report).toBeUndefined();
 });
 
+it("shows the reviewed head when opening a stale PR mid-review without restoring its old rating", async () => {
+  const { controller, getDetails, summarise } = launch();
+  const reviewing = deferred<PullReviewResult>();
+  const outdatedHead = "a".repeat(40);
+  const headCommit = "b".repeat(40);
+  summarise.mockReturnValueOnce(reviewing.promise);
+  getDetails.mockResolvedValue({
+    ...data("new"),
+    headCommit,
+    cached: { files: [], outdatedHead, pull: { ...report, previous: true } },
+  });
+  const reviews = controller.pullReviews.value;
+  assert.isDefined(reviews);
+  const running = reviews.review(pr.number);
+  await controller.open(pr);
+  expect(reviews.states.get(pr.number)?.outdatedHead).toBe(outdatedHead);
+  expect(reviews.states.get(pr.number)?.report).toBeUndefined();
+  reviewing.resolve({ ...report, revision: "new", headCommit });
+  await running;
+  expect(reviews.states.get(pr.number)?.outdatedHead).toBeUndefined();
+});
+
+it.each([true, false])(
+  "opening a pushed PR retires work on the old revision (re-review enabled: %s)",
+  async (enabled) => {
+    const { controller, prefs, getDetails, summarise } = launch();
+    prefs.autoReviewNewHead = enabled;
+    const old = "a".repeat(40),
+      head = "b".repeat(40);
+    const first = deferred<PullReviewResult>(),
+      replacement = deferred<PullReviewResult>();
+    summarise
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(replacement.promise);
+    const reviews = controller.pullReviews.value;
+    assert.isDefined(reviews);
+    const running = reviews.review(pr.number);
+    await vi.waitFor(() => expect(summarise).toHaveBeenCalledOnce());
+    summarise.mock.calls[0][7]?.({
+      kind: "files-listed",
+      revision: old,
+      total: 1,
+    });
+    getDetails.mockResolvedValue({
+      ...data(head),
+      headCommit: head,
+      cached: {
+        pull: { ...report, previous: true },
+        outdatedHead: old,
+        files: [],
+      },
+    });
+    await controller.open(pr);
+    expect(summarise.mock.calls[0][2].aborted).toBe(true);
+    first.resolve({ ...report, revision: old });
+    await running;
+    expect(reviews.states.get(pr.number)?.outdatedHead).toBe(old);
+    expect(summarise).toHaveBeenCalledTimes(enabled ? 2 : 1);
+    if (enabled) {
+      expect(summarise.mock.calls[1][6]).toMatchObject({
+        fresh: false,
+        snapshot: `snapshot-${head}`,
+      });
+      replacement.resolve({ ...report, revision: head, headCommit: head });
+      await vi.waitFor(() =>
+        expect(reviews.states.get(pr.number)?.outdatedHead).toBeUndefined(),
+      );
+    } else expect(reviews.states.get(pr.number)?.report?.previous).toBe(true);
+  },
+);
+
+it("acts on a stale saved head even if a metadata refresh replaces the first open", async () => {
+  const { controller, api, getDetails, summarise } = launch();
+  const old = "a".repeat(40),
+    head = "b".repeat(40);
+  const first = deferred<ReviewedPullDetails>(),
+    review = deferred<PullReviewResult>();
+  getDetails.mockReturnValueOnce(first.promise).mockResolvedValue({
+    ...data(head),
+    headCommit: head,
+    cached: {
+      pull: { ...report, previous: true },
+      outdatedHead: old,
+      files: [],
+    },
+  });
+  summarise.mockReturnValueOnce(review.promise);
+  await vi.waitFor(() =>
+    expect(controller.pullQueue.value?.busy.value).toBeUndefined(),
+  );
+  const opening = controller.open(pr);
+  vi.mocked(api.getOpenPull).mockResolvedValueOnce({ ...pr, title: "Updated" });
+  await controller.pullQueue.value?.refresh(pr.number);
+  first.resolve(data(old));
+  await opening;
+  expect(
+    controller.pullReviews.value?.states.get(pr.number)?.outdatedHead,
+  ).toBe(old);
+  expect(summarise).toHaveBeenCalledOnce();
+  expect(summarise.mock.calls[0][6]?.snapshot).toBe(`snapshot-${head}`);
+  review.resolve({ ...report, revision: head, headCommit: head });
+});
+
 it("does not restore a stale commit pill when opening details races a new queue review", async () => {
   const { controller, getDetails, summarise, prefs } = launch();
   prefs.autoSummarise = false;

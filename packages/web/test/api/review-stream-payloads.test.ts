@@ -50,6 +50,10 @@ describe("review stream payloads", () => {
   }
   it("preserves file findings in standalone results and in PR progress", async () => {
     await expect(read(event("done", file), true)).resolves.toEqual(file);
+    const refreshed = { ...file, overviewCurrent: true };
+    await expect(read(event("done", refreshed), true)).resolves.toEqual(
+      refreshed,
+    );
     const progress = vi.fn();
     await expect(
       read(
@@ -165,6 +169,12 @@ describe("review stream payloads", () => {
   it.each([
     ["file instead of a PR", "done", file, false],
     ["PR instead of a file", "done", pull, true],
+    [
+      "invalid overview status",
+      "done",
+      { ...file, overviewCurrent: "true" },
+      true,
+    ],
     [
       "legacy rating section",
       "done",

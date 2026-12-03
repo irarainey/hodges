@@ -69,6 +69,8 @@ it("restores reviews for this session and head and reuses only verified files on
       return Response.json([
         { filename: "guide.md", status: "modified", patch: "+# Guide" },
       ]);
+    if (path.endsWith("/commits"))
+      return Response.json([{ sha: head, commit: { message: "Change" } }]);
     return Response.json([]);
   });
   const open = async (session = cookie) =>
@@ -95,7 +97,11 @@ it("restores reviews for this session and head and reuses only verified files on
   ).json();
   const reviewedAt = expect.any(Number);
   const files = [
-    { path: "guide.md", fingerprint, report: { ...file, reviewedAt } },
+    {
+      path: "guide.md",
+      fingerprint,
+      report: { ...file, reviewedAt, reviewedHead: head },
+    },
   ];
   expect((await open()).cached).toEqual({
     pull: { ...pull, coverage, reviewedAt },
@@ -125,15 +131,23 @@ it("restores reviews for this session and head and reuses only verified files on
     undefined,
   );
   expect(summariseFile).toHaveBeenCalledOnce();
-  expect(
-    (await fileRequest(api, cookie, github, "guide.md", fingerprint)).ok,
-  ).toBe(true);
+  const refreshedFile = await fileRequest(
+    api,
+    cookie,
+    github,
+    "guide.md",
+    fingerprint,
+  );
+  expect(refreshedFile.ok).toBe(true);
+  expect(await refreshedFile.json()).toMatchObject({ overviewCurrent: true });
   expect((await open()).cached).toEqual({
-    pull: { ...pull, coverage, reviewedAt, previous: true },
+    pull: { ...pull, coverage, reviewedAt },
     files,
   });
   expect(summarisePull).toHaveBeenCalledOnce();
   expect(summariseFile).toHaveBeenCalledTimes(2);
+  expect((await listed()).outdatedHead).toBeUndefined();
+  expect((await listed()).reviewQualifier).toBeUndefined();
 
   expect((await generate()).ok).toBe(true);
   expect((await generate()).ok).toBe(false);
@@ -152,10 +166,10 @@ it("restores reviews for this session and head and reuses only verified files on
 
   const chosen = "other-model";
   expect((await generate(undefined, "huge")).status).toBe(400);
-  expect(await listed(cookie, undefined, "short")).toMatchObject({
-    reviewLevel: "ok",
-    reviewQualifier: "Previous review",
-  });
+  const shorter = await listed(cookie, undefined, "short");
+  expect(shorter.reviewLevel).toBe("ok");
+  expect(shorter.reviewQualifier).toBeUndefined();
+  expect(shorter.outdatedHead).toBeUndefined();
   const shortDetails = async () =>
     (await details(api, cookie, github, 7, undefined, "short")).json();
   expect((await shortDetails()).cached).toMatchObject({
@@ -194,9 +208,7 @@ it("restores reviews for this session and head and reuses only verified files on
     pull: { ...updated, coverage: reusedCoverage, reviewedAt },
     files,
   });
-  expect((await listed(cookie, chosen)).reviewQualifier).toBe(
-    "Previous review",
-  );
+  expect((await listed(cookie, chosen)).reviewQualifier).toBeUndefined();
   const forModel = async () =>
     (await details(api, cookie, github, 7, chosen)).json();
   expect((await forModel()).cached.pull).toMatchObject({
@@ -215,7 +227,12 @@ it("restores reviews for this session and head and reuses only verified files on
       {
         path: "guide.md",
         fingerprint,
-        report: { ...file, reviewedAt, usedModels: [chosen] },
+        report: {
+          ...file,
+          reviewedAt,
+          reviewedHead: head,
+          usedModels: [chosen],
+        },
       },
     ],
   });
@@ -241,6 +258,7 @@ it("restores reviews for this session and head and reuses only verified files on
   // Same metadata, returned commit list and file patch; only the provider tip changes.
   head = "b".repeat(40);
   expect(await listed()).toMatchObject({
+    outdatedHead: "a".repeat(40),
     reviewLevel: "ok",
     reviewQualifier: "Previous review",
   });
@@ -248,7 +266,7 @@ it("restores reviews for this session and head and reuses only verified files on
   expect(historical).toMatchObject({
     outdatedHead: "a".repeat(40),
     pull: { ...pull, previous: true },
-    files: [{ report: { previous: true } }],
+    files: [{ report: { previous: true, reviewedHead: "a".repeat(40) } }],
   });
   finish(pull);
   const stale = await oldReview;
@@ -261,7 +279,9 @@ it("restores reviews for this session and head and reuses only verified files on
   expect(summariseFile).toHaveBeenCalledTimes(fileCalls);
   expect((await open()).cached).toEqual({
     pull: { ...pull, coverage: reusedCoverage, reviewedAt },
-    files,
+    files: [
+      { ...files[0], report: { ...files[0].report, reviewedHead: head } },
+    ],
   });
   head = "a".repeat(40);
   expect((await open()).cached.pull.previous).toBe(true);

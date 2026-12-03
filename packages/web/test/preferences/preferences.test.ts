@@ -58,10 +58,14 @@ it("imports device preferences only once, does not drop them on failure, and pre
   expect(profile.settings).toEqual({
     diagnosticLogging: false,
     pullFilters: {},
+    pullSorts: {},
     autoRefreshPulls: true,
-    pullRefreshMinutes: 10,
+    pullOpenedFormat: "relative",
+    autoLoadDescriptionImages: true,
+    pullRefreshMinutes: 5,
     autoSummarise: false,
     autoReviewNewHead: true,
+    autoReviewDescription: true,
     concurrentReviews: 2,
     reviewLength: "long",
     reviewGuidance: "",
@@ -76,8 +80,11 @@ it("imports device preferences only once, does not drop them on failure, and pre
     await prefs.savePreferences(
       {
         autoRefreshPulls: false,
+        pullOpenedFormat: "date-time",
+        autoLoadDescriptionImages: false,
         pullRefreshMinutes: 20,
         autoReviewNewHead: false,
+        autoReviewDescription: false,
         reviewGuidance: "  Explain compatibility.  ",
       },
       [""],
@@ -88,8 +95,11 @@ it("imports device preferences only once, does not drop them on failure, and pre
   const next = launch(api);
   await next.profile.load();
   expect(next.prefs.autoRefreshPulls).toBe(false);
+  expect(next.prefs.pullOpenedFormat).toBe("date-time");
+  expect(next.prefs.autoLoadDescriptionImages).toBe(false);
   expect(next.prefs.pullRefreshMinutes).toBe(20);
   expect(next.prefs.autoReviewNewHead).toBe(false);
+  expect(next.prefs.autoReviewDescription).toBe(false);
   expect(next.prefs.autoSummarise).toBe(false);
   expect(next.prefs.reviewGuidance).toBe("Explain compatibility.");
   next.session.status = { mode: "byok", provider: "azure" };
@@ -102,15 +112,19 @@ it("imports device preferences only once, does not drop them on failure, and pre
   expect(next.prefs.error).toMatch(/save/);
 });
 
-it("defaults head-change reviews on for existing preferences without overriding a manual-only workspace", () => {
+it("defaults head and description rechecks on for existing preferences without overriding a manual-only workspace", () => {
   const db = new SqliteStore(":memory:");
   onTestFinished(() => db.close());
   const scope = db.scope("profile");
   const {
     autoRefreshPulls: _poll,
+    pullOpenedFormat: _openedFormat,
+    autoLoadDescriptionImages: _loadImages,
     pullRefreshMinutes: _minutes,
     autoReviewNewHead: _,
+    autoReviewDescription: _description,
     pullFilters: _filters,
+    pullSorts: _sorts,
     reviewGuidance: _guidance,
     ...old
   } = defaultPreferences();
@@ -122,22 +136,36 @@ it("defaults head-change reviews on for existing preferences without overriding 
   const prefs = workspacePreferences(scope);
   expect(prefs.read()).not.toHaveProperty("autoReviewCommits");
   expect(prefs.read()).toMatchObject({
+    pullSorts: {},
     autoRefreshPulls: true,
-    pullRefreshMinutes: 10,
+    pullOpenedFormat: "relative",
+    autoLoadDescriptionImages: true,
+    pullRefreshMinutes: 5,
     autoSummarise: false,
     autoReviewNewHead: true,
+    autoReviewDescription: true,
     reviewGuidance: "",
   });
+
   expect(() =>
     prefs.update({ changes: { autoReviewNewHead: "false" } }),
   ).toThrow("Invalid workspace preferences");
   expect(() =>
+    prefs.update({ changes: { autoReviewDescription: "false" } }),
+  ).toThrow("Invalid workspace preferences");
+  expect(() =>
     prefs.update({ changes: { autoRefreshPulls: "false" } }),
+  ).toThrow("Invalid workspace preferences");
+  expect(() =>
+    prefs.update({ changes: { autoLoadDescriptionImages: "false" } }),
   ).toThrow("Invalid workspace preferences");
   for (const pullRefreshMinutes of [0, 3, 31, "5", null])
     expect(() => prefs.update({ changes: { pullRefreshMinutes } })).toThrow(
       "Invalid workspace preferences",
     );
+  expect(() =>
+    prefs.update({ changes: { pullOpenedFormat: "minutes" } }),
+  ).toThrow("Invalid workspace preferences");
   for (const reviewGuidance of [123, "x".repeat(2001)]) {
     expect(() => prefs.update({ changes: { reviewGuidance } })).toThrow(
       "Review guidance",
@@ -147,6 +175,25 @@ it("defaults head-change reviews on for existing preferences without overriding 
   expect(
     prefs.update({ changes: { reviewGuidance: "  " } }).reviewGuidance,
   ).toBe("");
+});
+
+it("rejects unknown sort options and sort changes for a removed repository", () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const prefs = workspacePreferences(db.scope("sort"));
+  const url = "https://github.com/example/private-repo";
+  prefs.update({ changes: { repository: { action: "add", url } } });
+  const save = (sort: unknown) =>
+    prefs.update({ changes: { repositorySort: { url, sort } } });
+  for (const sort of [
+    { field: "title", direction: "ascending" },
+    { field: "age", direction: "newest" },
+  ])
+    expect(() => save(sort)).toThrow("Invalid workspace preferences");
+  prefs.update({ changes: { repository: { action: "remove", url } } });
+  expect(() => save({ field: "age", direction: "ascending" })).toThrow(
+    "no longer in the workspace",
+  );
 });
 
 it("shares discovery between model pickers and ignores a list from a disconnected account", async () => {

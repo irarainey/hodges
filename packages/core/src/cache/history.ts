@@ -7,6 +7,7 @@ import type {
 } from "../contracts/reports";
 import type { ReviewLength } from "../contracts/review-options";
 import type { PullDetails } from "../pulls/context";
+import { outdatedReviewHead } from "../repository/object-id";
 import { excludedFileCategory } from "../review/reports/risk";
 import { profileKey } from "./profile";
 import { retain } from "./retention";
@@ -103,7 +104,12 @@ export class ReviewHistory {
 
   previousRating(url: string, number: number) {
     const last = this.lastPull(url, number);
-    if (last) return { ...last.report, previous: true as const };
+    if (last)
+      return {
+        ...last.report,
+        reviewedHead: last.reviewedHead,
+        previous: true as const,
+      };
     const memory = this.display.get(JSON.stringify([url, number]));
     if (
       memory?.files.size ||
@@ -175,12 +181,10 @@ export class ReviewHistory {
         })) ?? Array.from(memory?.audit.values() ?? []).reverse()
     ).filter(({ id }) => ids.has(id));
     const last = result.cached?.pull ? undefined : this.lastPull(url, number);
-    const outdatedHead =
-      last?.reviewedHead &&
-      details.headCommit &&
-      last.reviewedHead.toLowerCase() !== details.headCommit.toLowerCase()
-        ? last.reviewedHead
-        : undefined;
+    const outdatedHead = outdatedReviewHead(
+      last?.reviewedHead,
+      details.headCommit,
+    );
     const pull =
       result.cached?.pull ??
       (last ? { ...last.report, previous: true as const } : undefined);

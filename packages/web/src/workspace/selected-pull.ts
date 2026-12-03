@@ -2,7 +2,10 @@ import type {
   ReviewedPullDetails,
   ReviewProgress,
 } from "@workspace/core/contracts";
-import type { PullSummary } from "@workspace/core/repositories";
+import {
+  outdatedReviewHead,
+  type PullSummary,
+} from "@workspace/core/repositories";
 import {
   type ComputedRef,
   onScopeDispose,
@@ -17,9 +20,10 @@ import { useApiClient } from "../api/injection";
 import { usePreferences } from "../preferences/preferences";
 import { createCommitReviews } from "../review/commits/commit-reviews";
 import { createFileReviews } from "../review/files/file-reviews";
-import type {
-  createPullReviews,
-  PullReviewState,
+import {
+  type createPullReviews,
+  type PullReviewState,
+  reviewableDescriptionKey,
 } from "../review/overview/pull-reviews";
 import type { createPullQueue } from "../review/queue/pull-queue";
 
@@ -105,18 +109,27 @@ export function useSelectedPull(
     const state = reviews.states.get(number);
     if (state?.phase || !autoReviewEnabled(state)) return;
     if (state?.report && !refreshOverview && !state.outdatedHead) {
-      if (!state.report.previous) {
-        const key = details.value.descriptionKey;
-        if (
-          key &&
-          state.report.coverage?.reviewed &&
-          !state.report.descriptionCheck
-        )
-          void reviews.review(number, "automatic", key);
-      }
+      maybeCheckDescription();
       return;
     }
     void reviews.review(number, "automatic");
+  }
+
+  function maybeCheckDescription() {
+    const number = selected.value?.number;
+    const reviews = pullReviews.value;
+    if (
+      !active.value ||
+      !preferences.autoSummarise ||
+      !preferences.autoReviewDescription ||
+      number === undefined ||
+      !reviews
+    )
+      return;
+    const state = reviews.states.get(number);
+    const key = reviewableDescriptionKey(state, details.value?.descriptionKey);
+    if (key && !state?.phase && state?.report?.descriptionCheck?.key !== key)
+      void reviews.review(number, "automatic", { descriptionKey: key });
   }
 
   async function load(
@@ -124,7 +137,12 @@ export function useSelectedPull(
     intent: "open" | "refresh" | "new-head",
     manualFile?: string,
   ) {
-    clearDetails(intent === "open");
+    const previousDetails =
+      selected.value?.number === pr.number ? details.value : undefined;
+    clearDetails(
+      intent === "open" ||
+        pullReviews.value?.states.get(pr.number)?.phase === "description",
+    );
     selected.value = pr;
     const version = detailVersion;
     const reviews = pullReviews.value;
@@ -145,6 +163,28 @@ export function useSelectedPull(
         if (version !== detailVersion) return;
         const state = reviews.states.get(number);
         const current = commitsByPull.get(number)?.current;
+        const obsoleteRun =
+          state?.phase &&
+          data.cached?.outdatedHead &&
+          state.revision &&
+          data.revision &&
+          state.revision !== data.revision;
+        if (
+          obsoleteRun ||
+          (state?.phase === "description" &&
+            state.checkingDescriptionKey !== data.descriptionKey)
+        ) {
+          if (
+            attempt === 1 &&
+            (initial?.run !== state?.run ||
+              initial?.revision !== state?.revision)
+          )
+            continue;
+          reviews.cancel(number);
+          restoreCurrent = true;
+          restoreCommit = current === commit;
+          break;
+        }
         restoreCurrent =
           !initial?.phase && !state?.phase && state?.run === initial?.run;
         restoreCommit = current === commit;
@@ -168,41 +208,51 @@ export function useSelectedPull(
           outdatedHead: data.cached?.outdatedHead,
           level: report?.level,
           partial: !!data.cached?.files.length,
+          descriptionError: undefined,
+          overviewError: undefined,
         });
       } else {
         const live = reviews.states.get(number);
         if (live?.report && live.revision !== data.revision)
           reviews.update(number, { report: undefined, level: undefined });
+        else if (live?.phase && !live.report && data.cached?.outdatedHead)
+          reviews.update(number, { outdatedHead: data.cached.outdatedHead });
       }
       const cachedModel =
         data.cached?.pull?.model ?? data.cached?.files[0]?.report.model;
+      const live = reviews.states.get(number);
+      const restoreFiles =
+        restoreCurrent ||
+        (live?.overviewOnly && live.revision === data.revision) ||
+        (live?.phase === "description" &&
+          live.revision === data.revision &&
+          !live.report?.previous);
       if (cachedModel && model === reviewModel.value)
         session.reviewModel = cachedModel;
       if (data.commits.items.length || data.headCommit) {
         commitReviews.value = commitsFor(number, data.headCommit);
-        commitReviews.value.restore(
-          data.cached,
-          restoreCurrent && restoreCommit,
-        );
+        commitReviews.value.restore(data.cached, restoreFiles && restoreCommit);
       }
       if (data.files.items.length) {
         const files = createFileReviews(
           api,
           repository,
           number,
-          restoreCurrent ? (data.cached?.files ?? []) : [],
-          (report) => {
+          restoreFiles ? (data.cached?.files ?? []) : [],
+          (report, overviewCurrent) => {
+            if (outdatedReviewHead(report.reviewedHead, data.headCommit)) {
+              // A new push can leave this file's fingerprint unchanged.
+              void load(pr, "new-head", selectedFile.value);
+              return;
+            }
             reviews.update(number, { partial: true });
             if (report.previous) return;
             session.reviewModel = report.model;
             const state = reviews.states.get(number);
-            if (state?.report) {
+            if (state?.report && !state.report.previous && !overviewCurrent) {
               reviews.update(number, {
                 report: { ...state.report, previous: true },
               });
-              if (!state.phase && preferences.autoSummarise) {
-                maybeAutoReview(true);
-              }
             }
           },
           reviewModel,
@@ -218,7 +268,6 @@ export function useSelectedPull(
               autoReviewEnabled(state)
             );
           },
-          () => closeFileFor(number),
         );
         fileReviews.value = files;
         for (const event of reviews.states.get(number)?.files?.values() ?? [])
@@ -229,7 +278,18 @@ export function useSelectedPull(
         data.files.items.some((file) => file.path === manualFile)
       )
         selectedFile.value = manualFile;
-      if (intent === "open") maybeAutoReview();
+      if (
+        intent === "open" ||
+        (intent === "refresh" &&
+          data.cached?.outdatedHead &&
+          previousDetails?.headCommit !== data.headCommit)
+      )
+        maybeAutoReview();
+      else if (
+        intent === "refresh" &&
+        previousDetails?.descriptionKey !== data.descriptionKey
+      )
+        maybeCheckDescription();
       if (intent === "new-head" && preferences.autoReviewNewHead)
         maybeAutoReview(reviews.states.get(number)?.report?.previous);
     } catch (cause) {

@@ -2,10 +2,15 @@ import type { CacheScope } from "../../cache/sqlite-store";
 import type { Credentials } from "../../contracts/account";
 import { AzureReviewPreviews } from "../../diff/azure-review-previews";
 import { reviewPatchChars } from "../../diff/preview";
+import { recordPullPills } from "../../observability/host-diagnostics";
 import type { RepositoryGrant } from "../../repository/address";
 import { isRecord, type PullDetails } from "../context";
-import { githubCountedComments, pullFeedbackReader } from "../feedback";
-import type { PullFeedback } from "../list/item";
+import {
+  githubCountedComments,
+  pullAuthorId,
+  pullFeedbackReader,
+} from "../feedback";
+import { mergeConflicts, type PullFeedback } from "../list/item";
 import { retainPatches } from "./patches";
 import {
   loadSnapshot,
@@ -63,12 +68,22 @@ export class PreparedPulls {
       this.cache,
     );
     signal.throwIfAborted();
-    const feedback = await pullFeedbackReader(
-      ctx,
-      ctx.root,
-      signal,
-    )(number, githubCountedComments(ctx.pr));
+    const feedback = await pullFeedbackReader(ctx, ctx.root, signal)(
+      number,
+      githubCountedComments(ctx.pr),
+      pullAuthorId(ctx.pr, ctx.github),
+    );
     signal.throwIfAborted();
+    const draft = ctx.pr[ctx.github ? "draft" : "isDraft"];
+    recordPullPills({
+      ...feedback,
+      changedFiles: {
+        count: details.files.items.length,
+        truncated: details.files.truncated,
+      },
+      draft: typeof draft === "boolean" ? draft : undefined,
+      hasConflicts: mergeConflicts(ctx.pr, ctx.github),
+    });
     const display = { details, feedback };
     if (displayOnly || generation !== this.generation) return display;
     const remaining = maxSnapshotChars - metadataChars(details);

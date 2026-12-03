@@ -17,6 +17,7 @@ export interface ReviewChatSummary {
   label: string;
   commit?: string;
   lineRevision?: string;
+  filePath?: string;
   updatedAt: number;
 }
 

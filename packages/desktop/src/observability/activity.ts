@@ -2,7 +2,12 @@ import {
   type Activity,
   type activityLog,
   failureOutcome,
+  pullDiagnosticKey,
 } from "@workspace/core/activity-log";
+import {
+  hostFinish,
+  withHostDiagnostics,
+} from "@workspace/core/host-diagnostics";
 import { channels, type InvokeChannel } from "../ipc/channels";
 
 const actions = {
@@ -28,6 +33,7 @@ const actions = {
   [channels.getOpenPull]: "getOpenPull",
   [channels.getPullDetails]: "getPullDetails",
   [channels.getFileChange]: "getFileChange",
+  [channels.getDescriptionImage]: "getDescriptionImage",
   [channels.summarisePull]: "summarisePull",
   [channels.reviewChat]: "reviewChat",
 } as const satisfies Record<InvokeChannel, Activity>;
@@ -69,31 +75,44 @@ export async function loggedInvoke<T>(
           ? "reviewCommit"
           : "resumeDescription" in arg
             ? "checkDescription"
-            : "summarisePull";
-  const finish = log(action);
-  if (!trusted) {
-    finish("denied");
-    throw new Error("Access denied");
-  }
-  try {
-    const result = await run();
-    if (result && typeof result === "object" && "error" in result)
-      finish(
-        "reconnect" in result && result.reconnect === true
-          ? "denied"
-          : "failed",
-      );
-    else if (channel === channels.chooseDiagnosticFolder && result === null)
-      finish("cancelled");
-    else
-      finish(
-        channel === channels.checkGitHub && result === false
-          ? "pending"
-          : "completed",
-      );
-    return result;
-  } catch (error) {
-    finish(failureOutcome(error), undefined, error);
-    throw error;
-  }
+            : "overviewOnly" in arg
+              ? "reviewOverview"
+              : "summarisePull";
+  const pullKey =
+    trusted &&
+    log.enabled() &&
+    arg &&
+    typeof arg === "object" &&
+    "url" in arg &&
+    "number" in arg
+      ? pullDiagnosticKey(action, arg.url, arg.number)
+      : undefined;
+  return withHostDiagnostics(async () => {
+    const finish = hostFinish(log(action, pullKey));
+    if (!trusted) {
+      finish("denied");
+      throw new Error("Access denied");
+    }
+    try {
+      const result = await run();
+      if (result && typeof result === "object" && "error" in result)
+        finish(
+          "reconnect" in result && result.reconnect === true
+            ? "denied"
+            : "failed",
+        );
+      else if (channel === channels.chooseDiagnosticFolder && result === null)
+        finish("cancelled");
+      else
+        finish(
+          channel === channels.checkGitHub && result === false
+            ? "pending"
+            : "completed",
+        );
+      return result;
+    } catch (error) {
+      finish(failureOutcome(error), undefined, error);
+      throw error;
+    }
+  }, pullKey);
 }

@@ -1,5 +1,6 @@
 import { failureOutcome } from "@workspace/core/activity-log";
 import type { ReviewProgress } from "@workspace/core/contracts";
+import { noteHostFailure } from "@workspace/core/host-diagnostics";
 import { ReviewError } from "@workspace/core/pull-report";
 import {
   parseRepository,
@@ -71,6 +72,9 @@ export function registerSummaryRoute(
       const model = validateReviewModelProfile(c.req.query("model"));
       const length = validateReviewLength(c.req.query("length"));
       const snapshot = c.req.query("snapshot");
+      const overviewOnly = c.req.query("overviewOnly");
+      if (overviewOnly !== undefined && overviewOnly !== "true")
+        throw new RepositoryError("Invalid overview-only review request.");
       const guidance = await reviewGuidance(c);
       const disconnect = new AbortController();
       const signal = AbortSignal.any([
@@ -102,6 +106,7 @@ export function registerSummaryRoute(
               prepared: session.prepared,
               snapshot,
               fresh: c.req.query("fresh") === "true",
+              overviewOnly: overviewOnly === "true" ? true : undefined,
               resumeDescription: c.req.query("resumeDescription"),
               concurrency,
               slots: session.slots,
@@ -143,6 +148,7 @@ export function registerSummaryRoute(
       return compressibleJson(c, await run());
     } catch (error) {
       const { message, status } = failure(error);
+      noteHostFailure(error);
       return c.json({ error: message }, status);
     }
   });

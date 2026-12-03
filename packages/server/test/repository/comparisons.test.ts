@@ -19,6 +19,8 @@ it.each([github, azure])(
     const api = app(),
       cookie = await login(api);
     const repositoryId = "00000000-0000-0000-0000-000000000007";
+    const viewerId = "12345678-1000-4000-8000-0123456789ab";
+    let own = true;
     let vote = "APPROVED",
       identifiable = true,
       incomplete = false;
@@ -36,7 +38,7 @@ it.each([github, azure])(
           ? Response.json(
               url === github
                 ? { id: 21 }
-                : { authenticatedUser: { id: "repo-user" } },
+                : { authenticatedUser: { id: viewerId } },
             )
           : new Response(null, { status: 403 });
       if (path.endsWith("/reviews")) {
@@ -61,7 +63,7 @@ it.each([github, azure])(
             { id: "group", isContainer: true, vote: 10 },
             { id: "model-user", displayName: "Same Name", vote: 10 },
             {
-              id: "REPO-USER",
+              id: viewerId.toUpperCase(),
               displayName: "Same Name",
               vote: vote === "APPROVED" ? 5 : 0,
             },
@@ -77,6 +79,7 @@ it.each([github, azure])(
               number: 7,
               state: "open",
               title: "PR",
+              user: { id: own ? 21 : 32, login: "author" },
               head: { ref: "topic" },
               base: { ref: "main" },
               comments: 0,
@@ -86,6 +89,10 @@ it.each([github, azure])(
               pullRequestId: 7,
               status: "active",
               title: "PR",
+              createdBy: {
+                id: own ? viewerId : repositoryId,
+                displayName: "Author",
+              },
               repository: { id: repositoryId },
               sourceRefName: "topic",
               targetRefName: "main",
@@ -107,10 +114,12 @@ it.each([github, azure])(
     const listed = async () =>
       (await (await queue(api, cookie, url)).json()).items[0];
     expect(await listed()).toMatchObject({
+      authoredByMe: true,
       approvedByMe: true,
       approvalCount: 2,
       hasComments: url === github,
     });
+    own = false;
     for (vote of ["CHANGES_REQUESTED", "DISMISSED"]) {
       const response = await api.request(
         `/api/repositories?${new URLSearchParams({ url, pull: "7", view: "status" })}`,
@@ -118,6 +127,7 @@ it.each([github, azure])(
       );
       const item = await response.json();
       expect(item).toMatchObject({
+        authoredByMe: false,
         approvedByMe: false,
         approvalCount: 1,
         hasComments: url === github,
@@ -134,7 +144,9 @@ it.each([github, azure])(
       expect(partial).not.toHaveProperty("approvalCount");
     }
     identifiable = false;
-    expect(await listed()).not.toHaveProperty("approvedByMe");
+    const unknown = await listed();
+    expect(unknown).not.toHaveProperty("approvedByMe");
+    expect(unknown).not.toHaveProperty("authoredByMe");
   },
 );
 
@@ -147,6 +159,7 @@ it.each([github, azure])(
     let head = "a".repeat(40),
       target = "release/v2",
       counts = [4, 1],
+      changedFiles = 3,
       conflict: boolean | null = true,
       draft = true,
       fork = false,
@@ -169,8 +182,40 @@ it.each([github, azure])(
         }
         if (path.endsWith("/diffs/commits")) {
           expect(path).toContain(`/${id}/diffs/commits`);
-          if (endpoint.searchParams.get("diffCommonCommit") === "true")
-            return Response.json({ allChangesIncluded: true, changes: [] });
+          if (endpoint.searchParams.get("diffCommonCommit") === "true") {
+            expect(endpoint.searchParams.get("baseVersion")).toBe(
+              "c".repeat(40),
+            );
+            expect(endpoint.searchParams.get("targetVersion")).toBe(head);
+            if (!changedFiles)
+              return Response.json({ allChangesIncluded: true, changes: [] });
+            if (endpoint.searchParams.get("$skip") === "3")
+              return Response.json({
+                allChangesIncluded: true,
+                changes: [
+                  {
+                    changeType: "delete",
+                    item: { path: null },
+                    originalPath: "/old.ts",
+                  },
+                ],
+              });
+            return Response.json({
+              allChangesIncluded: false,
+              changes: [
+                {
+                  changeType: "edit",
+                  item: { gitObjectType: "tree", path: "/src" },
+                },
+                { changeType: "add", item: { path: "/src/private.ts" } },
+                {
+                  changeType: "rename",
+                  item: { path: "/renamed.ts" },
+                  originalPath: "/original.ts",
+                },
+              ],
+            });
+          }
           expect(Object.fromEntries(endpoint.searchParams)).toMatchObject({
             baseVersionType: "branch",
             baseVersion: target,
@@ -221,6 +266,7 @@ it.each([github, azure])(
               ? {
                   ...row,
                   review_comments: 2,
+                  changed_files: changedFiles,
                   mergeable: conflict === null ? null : !conflict,
                 }
               : row,
@@ -247,10 +293,11 @@ it.each([github, azure])(
       draft: true,
       hasConflicts: true,
       hasComments: url === github ? true : null,
+      changedFiles: { count: 3, truncated: false },
     });
     provider.mockClear();
     expect(await (await check()).json()).toEqual(listed);
-    expect(provider).toHaveBeenCalledTimes(url === github ? 4 : 5);
+    expect(provider).toHaveBeenCalledTimes(url === github ? 4 : 7);
     if (url === azure) {
       description = `${"x".repeat(400)} private first ending`;
       const original = await (await check()).json();
@@ -279,11 +326,13 @@ it.each([github, azure])(
     fork = true;
     target = "next";
     counts = [0, 0];
+    changedFiles = 0;
     const fresh = await (await check()).json();
     expect(fresh).toMatchObject({
       headCommit: head,
       target,
       comparison: { ahead: 0, behind: 0 },
+      changedFiles: { count: 0, truncated: false },
     });
     expect(fresh.version).not.toBe(listed.version);
     provider.mockClear();

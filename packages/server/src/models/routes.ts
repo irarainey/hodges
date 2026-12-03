@@ -1,5 +1,13 @@
 import { failureOutcome } from "@workspace/core/activity-log";
-import { RepositoryError } from "@workspace/core/repositories";
+import {
+  noteHostFailure,
+  recordAccountContext,
+} from "@workspace/core/host-diagnostics";
+import {
+  connectionRequestTimeoutMs,
+  modelListRequestTimeoutMs,
+  RepositoryError,
+} from "@workspace/core/repositories";
 import {
   hostModelSlots,
   validatedConcurrency,
@@ -23,6 +31,7 @@ export function registerModelRoutes(
         validatedConcurrency(Number(c.req.query("limit"))),
       );
     } catch (error) {
+      noteHostFailure(error);
       if (error instanceof RepositoryError)
         return c.json({ error: error.message }, 400);
       throw error;
@@ -32,6 +41,7 @@ export function registerModelRoutes(
   app.get("/api/review-models", async (c) => {
     const session = currentSession(c);
     const credentials = await session?.read();
+    recordAccountContext(credentials);
     if (!session || !credentials)
       return c.json({ error: "Sign in to list review models." }, 401);
     if (session.listingModels)
@@ -43,7 +53,7 @@ export function registerModelRoutes(
     const signal = AbortSignal.any([
       session.lifetime.signal,
       c.req.raw.signal,
-      AbortSignal.timeout(30_000),
+      AbortSignal.timeout(modelListRequestTimeoutMs),
     ]);
     try {
       const models = await hostModelSlots.run(signal, () =>
@@ -67,6 +77,7 @@ export function registerModelRoutes(
   app.post("/api/connection", async (c) => {
     const session = currentSession(c);
     const credentials = await session?.read();
+    recordAccountContext(credentials);
     if (!session || !credentials) return c.text("Sign in first", 401);
     if (session.testingConnection || session.activeReviews)
       return c.text("A model request is already running", 409);
@@ -77,7 +88,7 @@ export function registerModelRoutes(
       const signal = AbortSignal.any([
         disconnect.signal,
         session.lifetime.signal,
-        AbortSignal.timeout(90000),
+        AbortSignal.timeout(connectionRequestTimeoutMs),
       ]);
       let pending = Promise.resolve();
       try {

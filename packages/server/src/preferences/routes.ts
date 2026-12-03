@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { noteHostFailure } from "@workspace/core/host-diagnostics";
 import { RepositoryError } from "@workspace/core/repositories";
 import type { Context } from "hono";
 import { deleteCookie, getSignedCookie, setSignedCookie } from "hono/cookie";
@@ -49,7 +50,8 @@ export function registerPreferenceRoutes(
     let update: unknown;
     try {
       update = await c.req.json();
-    } catch {
+    } catch (error) {
+      noteHostFailure(error);
       return c.json({ error: "Invalid workspace preferences." }, 400);
     }
     try {
@@ -58,6 +60,7 @@ export function registerPreferenceRoutes(
       await setKey(key);
       return c.json(saved);
     } catch (error) {
+      noteHostFailure(error);
       if (error instanceof RepositoryError)
         return c.json({ error: error.message }, 400);
       throw error;

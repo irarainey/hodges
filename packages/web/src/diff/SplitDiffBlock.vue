@@ -15,7 +15,7 @@ const props = defineProps<{
   newPath: string;
   notes: DiffAnnotation[];
 }>();
-const emit = defineEmits<{ failed: []; commentMenu: [request: CommentMenuRequest]; openLine: [location: DiffLineRange]; navigate: [id: number] }>();
+const emit = defineEmits<{ failed: [cause: unknown]; commentMenu: [request: CommentMenuRequest]; openLine: [location: DiffLineRange]; navigate: [id: number] }>();
 const host = ref<HTMLElement>();
 const nearby = ref(false);
 const editor = shallowRef<ReturnType<typeof showHunk>>();
@@ -40,8 +40,8 @@ watch([host, nearby, () => props.hunk], async ([element, active, hunk], _, onCle
     const { showHunk } = await import("./editor/monaco");
     if (current) editor.value = showHunk(element, hunk, props.oldPath, props.newPath, props.selection,
       request => emit("commentMenu", request), location => emit("openLine", location));
-  } catch {
-    if (current) emit("failed");
+  } catch (error) {
+    if (current) emit("failed", error);
   }
 }, { flush: "post" });
 watch([editor, () => props.notes], ([view, items]) => view?.annotate(items, id => emit("navigate", id)), { flush: "post" });

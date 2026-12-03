@@ -8,7 +8,11 @@ import {
 } from "@workspace/core/contracts";
 import { CopilotService } from "@workspace/core/copilot";
 import { githubInstallationUrl } from "@workspace/core/github-login";
-import { isRepositoryPageUrl } from "@workspace/core/repositories";
+import { currentPullKey } from "@workspace/core/host-diagnostics";
+import {
+  connectionRequestTimeoutMs,
+  isRepositoryPageUrl,
+} from "@workspace/core/repositories";
 import { SqliteStore } from "@workspace/core/sqlite-store";
 import {
   app,
@@ -43,7 +47,10 @@ protocol.registerSchemesAsPrivileged([
 ]);
 const page = `app://${appName}/index.html`;
 let window: BrowserWindow | null = null;
-const log = activityLog("desktop");
+const log = activityLog("desktop", undefined, currentPullKey);
+process.on("uncaughtExceptionMonitor", (error) =>
+  log("application")("failed", undefined, error),
+);
 const requests: DesktopRequests = { activeReviews: new Map() };
 
 function abortModelRequests() {
@@ -144,21 +151,25 @@ function installApi(
       )
         throw new Error("Invalid or busy");
       const controller = new AbortController();
+      const signal = AbortSignal.any([
+        controller.signal,
+        AbortSignal.timeout(connectionRequestTimeoutMs),
+      ]);
       requests.connectionTest = { id, controller };
       try {
         const credentials = await vault.read();
         if (!credentials) throw new Error("Not signed in");
-        controller.signal.throwIfAborted();
+        signal.throwIfAborted();
         await service.testConnection(
           credentials,
           (text) => {
-            if (!controller.signal.aborted && trusted(event)) {
+            if (!signal.aborted && trusted(event)) {
               event.senderFrame?.send(channels.text, id, text);
             }
           },
-          controller.signal,
+          signal,
         );
-        controller.signal.throwIfAborted();
+        signal.throwIfAborted();
       } finally {
         requests.connectionTest = undefined;
       }
@@ -172,6 +183,7 @@ function installApi(
     if (requests.connectionTest?.id === id)
       requests.connectionTest.controller.abort();
     if (requests.preview?.id === id) requests.preview.controller.abort();
+    requests.descriptionImages?.get(id)?.abort();
   });
 }
 
@@ -187,7 +199,7 @@ async function openWindow() {
         .filter((display) => display.id !== primary.id)
         .map((display) => display.workArea),
     ],
-    () => log("restoreWindow")("failed"),
+    (error) => log("restoreWindow")("failed", undefined, error),
   );
   const view = new BrowserWindow({
     x: placement.x,
@@ -226,7 +238,7 @@ async function openWindow() {
         maximized: view.isMaximized(),
         fullScreen: view.isFullScreen(),
       },
-      () => log("saveWindow")("failed"),
+      (error) => log("saveWindow")("failed", undefined, error),
     ),
   );
   if (process.platform !== "darwin") view.removeMenu();
@@ -242,7 +254,7 @@ async function openWindow() {
       );
       void shell.openExternal(url).then(
         () => finish("completed"),
-        () => finish("failed"),
+        (error) => finish("failed", undefined, error),
       );
     } else log("openProviderPage")("denied");
     return { action: "deny" };
@@ -312,8 +324,8 @@ if (!app.requestSingleInstanceLock()) {
         if (!window) void openWindow();
       });
     })
-    .catch(() => {
-      (finishStartup ?? log("application"))("failed");
+    .catch((error) => {
+      (finishStartup ?? log("application"))("failed", undefined, error);
       dialog.showErrorBox(
         displayName,
         "Unable to start Hodges. Check that its local data folder is accessible.",

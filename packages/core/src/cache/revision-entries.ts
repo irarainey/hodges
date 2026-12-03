@@ -6,9 +6,17 @@ import type {
 } from "../contracts/reports";
 import type { ReviewLength } from "../contracts/review-options";
 import type { PullDetails } from "../pulls/context";
-import { reviewMetadata } from "../review/reports/parse";
+import { descriptionKey } from "../pulls/revision";
+import { outdatedReviewHead } from "../repository/object-id";
 import type { ReviewHistory, SavedPull } from "./history";
 import { digest, profileKey } from "./profile";
+import {
+  currentDescription,
+  matchesLegacyFiles,
+  pullEvidenceKey,
+  sameComparison,
+  sameFileReviewInputs,
+} from "./pull-evidence";
 import { retain } from "./retention";
 import type { CacheScope } from "./sqlite-store";
 
@@ -24,6 +32,8 @@ interface Entry {
 interface StoredHead {
   revision: { id: string };
   evidence?: string;
+  fileList?: string;
+  descriptionKey?: string;
   stamp?: string;
   fileGeneration: string;
   pullGeneration: string;
@@ -38,8 +48,6 @@ function remember(entry: Entry, file: CachedFileReport, order: number) {
   const evicted = retain(entry.files, file.path, { file, order }, 128);
   if (evicted) entry.evictedOrder = Math.max(entry.evictedOrder, evicted.order);
   retain(entry.history, file.fingerprint, file, 128);
-  entry.pull = undefined;
-  entry.epoch++;
 }
 
 function invalidate(pull: Pull, revision?: string) {
@@ -144,7 +152,7 @@ export class RevisionEntries {
     );
   }
 
-  rating(
+  savedRating(
     url: string,
     number: number,
     stamp?: string,
@@ -155,19 +163,31 @@ export class RevisionEntries {
     if (!stamp) return;
     const pull = this.load(url, number);
     if (!pull) return;
-    if (pull.stamp !== undefined && pull.stamp !== stamp) {
-      // The queue stamp is opaque: a mismatch could also mean a new head.
-      invalidate(pull, pull.revision.id);
-      pull.evidence = undefined;
-    }
     if (pull.stamp !== stamp) {
-      pull.stamp = stamp;
-      this.saveHead(pull, number);
+      if (sameComparison(pull.stamp, stamp)) {
+        // A list read can't certify the full Azure wording. Leave the last
+        // verified details stamp intact, but reject writers using old text.
+        for (const entry of pull.profiles.values()) entry.epoch++;
+      } else {
+        if (pull.stamp !== undefined) invalidate(pull, pull.revision.id);
+        pull.evidence = undefined;
+        pull.fileList = undefined;
+        pull.stamp = stamp;
+        this.saveHead(pull, number);
+      }
     }
     const profile = profileKey(model, length, guidance);
     const result =
       pull.profiles.get(profile)?.pull ?? this.savedPull(pull, number, profile);
-    return result?.stamp === stamp ? result.report : undefined;
+    if (!result || !sameComparison(result.stamp, stamp)) return;
+    if (!pull.fileList && result.stamp === stamp) return result;
+    return {
+      ...result,
+      report: currentDescription(
+        result.report,
+        pull.stamp === stamp ? pull.descriptionKey : undefined,
+      ),
+    };
   }
 
   entry(
@@ -197,22 +217,29 @@ export class RevisionEntries {
     if (pull.revision.id !== revision) {
       invalidate(pull, revision);
       pull.evidence = undefined;
+      pull.fileList = undefined;
       pull.stamp = undefined;
       changed = true;
     }
     retain(this.entries, key, pull, 24);
     if (details) {
-      const metadata = reviewMetadata(details);
-      const evidence = digest([
-        metadata,
-        details.files,
-        details.queueStamp,
-        ...(metadata.partial ? [details.title, details.description] : []),
-      ]);
+      const evidence = pullEvidenceKey(details);
+      const fileList = digest(details.files);
       if (pull.evidence !== evidence) {
-        invalidate(pull);
+        if (
+          sameComparison(pull.stamp, details.queueStamp) &&
+          (pull.fileList === fileList ||
+            (!pull.fileList &&
+              matchesLegacyFiles(details, pull.stamp, pull.evidence)))
+        ) {
+          // Keep completed code assessments, but reject writers started with old wording.
+          for (const entry of pull.profiles.values()) entry.epoch++;
+        } else invalidate(pull);
         changed = true;
       }
+      if (pull.fileList !== fileList) changed = true;
+      pull.fileList = fileList;
+      pull.descriptionKey = descriptionKey(details);
       pull.evidence = evidence;
       pull.stamp = details.queueStamp;
     }
@@ -226,6 +253,11 @@ export class RevisionEntries {
       evictedOrder: 0,
     };
     retain(pull.profiles, profile, entry, 4);
+    if (outdatedReviewHead(entry.pull?.reviewedHead, details?.headCommit)) {
+      // The overview's recorded source takes precedence over its cache slot.
+      invalidate(pull, revision);
+      this.saveHead(pull, number);
+    }
     const head = pull.revision;
     const store = this.sourceStore;
     const current = JSON.stringify([
@@ -247,21 +279,30 @@ export class RevisionEntries {
         JSON.stringify([number, profile, "previous"]),
       );
     const memory = store ? undefined : this.history.memoryDisplay(url, number);
+    const storedFile = (path: string) =>
+      store?.get<CachedFileReport>(url, current, path);
     return {
       entry,
       storedFiles: () => store?.values<CachedFileReport>(url, current),
-      storedFile: (path: string) =>
-        store?.get<CachedFileReport>(url, current, path),
+      storedFile,
       historicalFile: (fingerprint: string) =>
         store?.get<CachedFileReport>(url, history, fingerprint),
       saveFile(file: CachedFileReport, order: number) {
+        const previous =
+          entry.files.get(file.path)?.file ?? storedFile(file.path);
+        const equivalent = sameFileReviewInputs(previous, file);
         store?.transaction(() => {
-          archivePull();
+          if (!equivalent) archivePull();
           store.set(url, current, file.path, file);
           store.set(url, history, file.fingerprint, file);
         });
+        if (!equivalent) {
+          entry.pull = undefined;
+          entry.epoch++;
+        }
         remember(entry, file, order);
         if (memory) retain(memory.files, file.path, file, 128);
+        return !!entry.pull;
       },
       discardFile(path: string) {
         store?.transaction(() => {

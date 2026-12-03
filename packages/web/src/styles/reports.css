@@ -90,9 +90,6 @@
 .warden-label img {
   border-radius: 50%;
 }
-.summary-action {
-  margin-inline-start: auto;
-}
 .report-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
