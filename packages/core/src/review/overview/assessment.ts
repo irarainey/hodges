@@ -209,7 +209,7 @@ export async function assessPull(
       );
     await verifyDescriptionSource(ctx, details, signal);
     const checked =
-      saved.descriptionCheck?.key === resume
+      !execution.fresh && saved.descriptionCheck?.key === resume
         ? saved
         : await finishDescription(
             saved,

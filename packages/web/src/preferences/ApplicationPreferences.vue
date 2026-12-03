@@ -31,6 +31,7 @@ const draftRefresh = ref(preferences.autoRefreshPulls);
 const draftMinutes = ref(preferences.pullRefreshMinutes);
 const draftAuto = ref(false);
 const draftNewHead = ref(preferences.autoReviewNewHead);
+const draftDescription = ref(preferences.autoReviewDescription);
 const draftLimit = ref(preferences.concurrentReviews);
 const draftLength = ref(preferences.reviewLength);
 const draftGuidance = ref(preferences.reviewGuidance);
@@ -45,10 +46,11 @@ const refreshChanged = computed(() => draftRefresh.value !== preferences.autoRef
 const minutesChanged = computed(() => draftMinutes.value !== preferences.pullRefreshMinutes);
 const autoChanged = computed(() => draftAuto.value !== preferences.autoSummarise);
 const newHeadChanged = computed(() => draftNewHead.value !== preferences.autoReviewNewHead);
+const descriptionChanged = computed(() => draftDescription.value !== preferences.autoReviewDescription);
 const limitChanged = computed(() => draftLimit.value !== preferences.concurrentReviews);
 const lengthChanged = computed(() => draftLength.value !== preferences.reviewLength);
 const guidanceChanged = computed(() => draftGuidance.value.trim() !== preferences.reviewGuidance);
-const hasChanges = computed(() => diagnostics.changed.value || refreshChanged.value || minutesChanged.value || modelChanged.value || autoChanged.value || newHeadChanged.value || limitChanged.value || lengthChanged.value || guidanceChanged.value || draftTheme.value !== props.theme);
+const hasChanges = computed(() => diagnostics.changed.value || refreshChanged.value || minutesChanged.value || modelChanged.value || autoChanged.value || newHeadChanged.value || descriptionChanged.value || limitChanged.value || lengthChanged.value || guidanceChanged.value || draftTheme.value !== props.theme);
 watch([() => preferences.githubConnection, () => session.status?.provider, () => session.status?.mode], () => {
   draftModels.value = [...preferences.selectedModels];
 });
@@ -58,6 +60,7 @@ async function open(section: "general" | "model" | "accounts" = "general") {
   draftMinutes.value = preferences.pullRefreshMinutes;
   draftAuto.value = preferences.autoSummarise;
   draftNewHead.value = preferences.autoReviewNewHead;
+  draftDescription.value = preferences.autoReviewDescription;
   draftLimit.value = preferences.concurrentReviews;
   draftLength.value = preferences.reviewLength;
   draftGuidance.value = preferences.reviewGuidance;
@@ -78,6 +81,7 @@ async function save() {
     ...(minutesChanged.value && { pullRefreshMinutes: draftMinutes.value }),
     ...(autoChanged.value && { autoSummarise: draftAuto.value }),
     ...(newHeadChanged.value && { autoReviewNewHead: draftNewHead.value }),
+    ...(descriptionChanged.value && { autoReviewDescription: draftDescription.value }),
     ...(limitChanged.value && { concurrentReviews: draftLimit.value }),
     ...(lengthChanged.value && { reviewLength: draftLength.value }),
     ...(guidanceChanged.value && { reviewGuidance: draftGuidance.value.trim() }),
@@ -155,6 +159,11 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
             Re-review when the PR head changes
           </label>
           <p id="new-head-preference-help" class="muted">Review changed files and update the overview when you open a PR after a push, or when a refresh finds a new commit on the PR you're reading. Turn this off to keep refreshing without starting a review.</p>
+          <label class="choice">
+            <input v-model="draftDescription" type="checkbox" :disabled="!draftAuto" aria-describedby="description-preference-help">
+            Recheck edited PR descriptions
+          </label>
+          <p id="description-preference-help" class="muted">When you open or refresh a reviewed PR, check its edited title or description without reviewing the files again. Turn this off to recheck the wording manually.</p>
           <label for="review-length">Review length</label>
           <select id="review-length" v-model="draftLength" class="select-control" aria-describedby="review-length-help">
             <option v-for="length in reviewLengths" :key="length" :value="length">{{ length[0].toUpperCase() + length.slice(1) }}</option>

@@ -35,6 +35,7 @@ export interface PullReviewState {
   outdatedHead?: string;
   phase?: "files" | "queued" | "running" | "description";
   checkingDescriptionKey?: string;
+  descriptionError?: string;
   files?: Map<string, ReviewProgress>;
   fileCount?: ReviewCount;
   error?: string;
@@ -75,6 +76,17 @@ export function currentDescriptionStatus(
   return "Not checked";
 }
 
+export function reviewableDescriptionKey(
+  state?: PullReviewState,
+  key?: string,
+) {
+  return state?.report?.coverage?.reviewed &&
+    !state.report.previous &&
+    !state.outdatedHead
+    ? key
+    : undefined;
+}
+
 export function missingDescriptionReason(
   state: PullReviewState | undefined,
   key: string | undefined,
@@ -85,12 +97,12 @@ export function missingDescriptionReason(
     return "The repository did not provide a revision for checking the title and description.";
   const check = state?.report?.descriptionCheck;
   if (check && check.key !== key)
-    return "The PR text or code has changed since the last check. Review again to check the current version.";
+    return "The title or description has changed since the last check.";
   if (state?.report?.previous)
     return "This overview is from a previous review. Review again to check the wording against the current changes and review settings.";
   if (state?.report?.coverage?.reviewed === 0)
     return "Not checked: no reviewed files to compare.";
-  return "The overview was saved without a title and description check.";
+  return "The current title and description have not been checked.";
 }
 
 // The queue and detail pane share requests for this repository.
@@ -165,6 +177,7 @@ export function createPullReviews(
       checkingDescriptionKey: resumeDescription,
       files,
       error: undefined,
+      descriptionError: undefined,
       run: Symbol(),
       model: requestedModel,
       ...(!resumeDescription && {
@@ -191,7 +204,7 @@ export function createPullReviews(
           length,
           {
             ...options?.(number),
-            fresh,
+            fresh: resumeDescription ? trigger === "manual" : fresh,
             ...(resumeDescription && { resumeDescription }),
           },
           resumeDescription
@@ -272,7 +285,7 @@ export function createPullReviews(
     } catch (cause) {
       if (!request.signal.aborted)
         update(number, {
-          error:
+          [resumeDescription ? "descriptionError" : "error"]:
             cause instanceof Error
               ? cause.message
               : "Could not review this PR.",

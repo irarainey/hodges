@@ -173,6 +173,16 @@ export function usePullWorkspace(repository: string) {
             }
             change = "Updated";
           }
+          if (
+            current &&
+            selected.value?.number === number &&
+            change === "Updated" &&
+            running?.phase === "description"
+          ) {
+            // Only full details can tell whether this update invalidates the check.
+            void load(current, "refresh");
+            return;
+          }
           reviews.cancel(number);
           reviews.states.delete(number);
           commitsByPull.get(number)?.reset();

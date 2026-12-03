@@ -210,7 +210,39 @@ it("reviews the head while the description check is pending and retains both res
   f.describe(`${prefix}Interrupted jobs can now be left unfinished.`);
   const edited = await f.client.getPullDetails(repo, 1);
   expect(edited.descriptionKey).not.toBe(details.descriptionKey);
-  expect(edited.cached?.pull?.previous).toBe(true);
+  expect(edited.cached?.pull).toMatchObject(report);
+  expect(edited.cached?.pull?.descriptionCheck).toBeUndefined();
+  expect(edited.cached?.commits).toMatchObject([
+    { id: details.headCommit, report },
+  ]);
+  expect(edited.cached?.pull?.previous).toBeUndefined();
+  const editedKey = edited.descriptionKey;
+  expect.assert(editedKey);
+  check
+    .mockResolvedValueOnce("Clear")
+    .mockResolvedValueOnce("Good description");
+  const recheck = (fresh: boolean) =>
+    f.client.summarisePull(repo, 1, signal(), undefined, undefined, undefined, {
+      resumeDescription: editedKey,
+      fresh,
+    });
+  const filesBefore = f.summariseFile.mock.calls.length;
+  const overviewsBefore = f.summarisePull.mock.calls.length;
+  await expect(recheck(false)).resolves.toMatchObject({
+    ...report,
+    descriptionCheck: { key: editedKey, verdict: "Clear" },
+  });
+  await expect(recheck(true)).resolves.toMatchObject({
+    ...report,
+    descriptionCheck: { key: editedKey, verdict: "Good description" },
+  });
+  const after = await f.client.getPullDetails(repo, 1);
+  expect(after.cached?.files).toEqual(edited.cached?.files);
+  expect(after.cached?.commits).toEqual(edited.cached?.commits);
+  expect(after.cached?.pull?.reviewedAt).toBe(edited.cached?.pull?.reviewedAt);
+  expect(check).toHaveBeenCalledTimes(3);
+  expect(f.summariseFile).toHaveBeenCalledTimes(filesBefore);
+  expect(f.summarisePull).toHaveBeenCalledTimes(overviewsBefore);
 });
 
 it.each(["description", "head"])(

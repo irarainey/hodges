@@ -62,6 +62,7 @@ it("imports device preferences only once, does not drop them on failure, and pre
     pullRefreshMinutes: 10,
     autoSummarise: false,
     autoReviewNewHead: true,
+    autoReviewDescription: true,
     concurrentReviews: 2,
     reviewLength: "long",
     reviewGuidance: "",
@@ -78,6 +79,7 @@ it("imports device preferences only once, does not drop them on failure, and pre
         autoRefreshPulls: false,
         pullRefreshMinutes: 20,
         autoReviewNewHead: false,
+        autoReviewDescription: false,
         reviewGuidance: "  Explain compatibility.  ",
       },
       [""],
@@ -90,6 +92,7 @@ it("imports device preferences only once, does not drop them on failure, and pre
   expect(next.prefs.autoRefreshPulls).toBe(false);
   expect(next.prefs.pullRefreshMinutes).toBe(20);
   expect(next.prefs.autoReviewNewHead).toBe(false);
+  expect(next.prefs.autoReviewDescription).toBe(false);
   expect(next.prefs.autoSummarise).toBe(false);
   expect(next.prefs.reviewGuidance).toBe("Explain compatibility.");
   next.session.status = { mode: "byok", provider: "azure" };
@@ -102,7 +105,7 @@ it("imports device preferences only once, does not drop them on failure, and pre
   expect(next.prefs.error).toMatch(/save/);
 });
 
-it("defaults head-change reviews on for existing preferences without overriding a manual-only workspace", () => {
+it("defaults head and description rechecks on for existing preferences without overriding a manual-only workspace", () => {
   const db = new SqliteStore(":memory:");
   onTestFinished(() => db.close());
   const scope = db.scope("profile");
@@ -110,6 +113,7 @@ it("defaults head-change reviews on for existing preferences without overriding 
     autoRefreshPulls: _poll,
     pullRefreshMinutes: _minutes,
     autoReviewNewHead: _,
+    autoReviewDescription: _description,
     pullFilters: _filters,
     reviewGuidance: _guidance,
     ...old
@@ -126,10 +130,14 @@ it("defaults head-change reviews on for existing preferences without overriding 
     pullRefreshMinutes: 10,
     autoSummarise: false,
     autoReviewNewHead: true,
+    autoReviewDescription: true,
     reviewGuidance: "",
   });
   expect(() =>
     prefs.update({ changes: { autoReviewNewHead: "false" } }),
+  ).toThrow("Invalid workspace preferences");
+  expect(() =>
+    prefs.update({ changes: { autoReviewDescription: "false" } }),
   ).toThrow("Invalid workspace preferences");
   expect(() =>
     prefs.update({ changes: { autoRefreshPulls: "false" } }),

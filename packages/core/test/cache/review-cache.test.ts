@@ -6,6 +6,7 @@ import { expect, it, onTestFinished } from "vitest";
 import { ReviewCache } from "../../src/cache/review-cache";
 import { SqliteStore } from "../../src/cache/sqlite-store";
 import type { PullDetails } from "../../src/pulls/details";
+import { descriptionKey } from "../../src/pulls/revision";
 import { fixtureScores } from "../fixtures/risk-scores";
 
 const url = "https://github.com/example/repo";
@@ -152,6 +153,41 @@ it("rejects stale synthesis across metadata changes, even if metadata reverts", 
   cache.restore(url, 1, details);
   expect(() => old.savePull(report)).toThrow();
   expect(cache.restore(url, 1, details).cached).toBeUndefined();
+});
+
+it("restores the overview and files after wording edits without returning the old verdict on the list or on reopen", () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const scope = db.scope("one");
+  const pr = (description: string, target = "main") => ({
+    ...details,
+    description,
+    queueStamp: JSON.stringify([
+      "head",
+      "base",
+      target,
+      details.title,
+      description,
+    ]),
+  });
+  const original = pr("Old wording"),
+    edited = pr("New wording");
+  const key = descriptionKey(original);
+  expect.assert(key);
+  const cache = new ReviewCache(scope);
+  const run = cache.beginPull(url, 1, original);
+  run.saveFile(file);
+  run.savePull({ ...report, descriptionCheck: { key, verdict: "Clear" } });
+  expect(cache.rating(url, 1, edited.queueStamp)).toEqual(report);
+  const reopened = new ReviewCache(scope);
+  expect(reopened.restore(url, 1, edited).cached).toEqual({
+    pull: report,
+    files: [file],
+  });
+  expect(reopened.rating(url, 1, edited.queueStamp)).toEqual(report);
+  const retargeted = pr("New wording", "release");
+  expect(reopened.rating(url, 1, retargeted.queueStamp)).toBeUndefined();
+  expect(reopened.restore(url, 1, retargeted).cached?.pull).toBeUndefined();
 });
 
 it("does not let an overlapping PR or older file writer overwrite an explicit file refresh", () => {

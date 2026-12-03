@@ -7,9 +7,11 @@ import {
 } from "../contracts/reports";
 import type { ReviewLength } from "../contracts/review-options";
 import type { PullDetails } from "../pulls/context";
+import { descriptionKey } from "../pulls/revision";
 import { RepositoryError } from "../repository/errors";
 import { ReviewHistory } from "./history";
 import { profileKey } from "./profile";
+import { currentDescription, sameComparison } from "./pull-evidence";
 import { retain } from "./retention";
 import { RevisionEntries } from "./revision-entries";
 import type { CacheScope } from "./sqlite-store";
@@ -187,7 +189,7 @@ export class ReviewCache {
       details.revision &&
       head.revision === details.revision &&
       head.id === details.headCommit &&
-      head.stamp === details.queueStamp
+      sameComparison(head.stamp, details.queueStamp)
         ? { id: head.id, report: head.report }
         : undefined;
     const files = new Map(
@@ -195,7 +197,8 @@ export class ReviewCache {
     );
     for (const { file } of slot?.entry.files.values() ?? [])
       files.set(file.path, file);
-    const pull = slot?.entry.pull?.report;
+    const saved = slot?.entry.pull?.report;
+    const pull = saved && currentDescription(saved, descriptionKey(details));
     if (!pull && !files.size && !commit) return result;
     return {
       ...result,

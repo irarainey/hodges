@@ -1,0 +1,63 @@
+import type { PullReport } from "../contracts/reports";
+import type { PullDetails } from "../pulls/context";
+import { reviewMetadata } from "../review/reports/parse";
+import { digest } from "./profile";
+
+// queueStamp records [head, base, target, title, body]. An unknown stamp
+// format cannot prove that two different stamps refer to the same comparison.
+function stampFields(stamp?: string): unknown[] | undefined {
+  if (!stamp?.startsWith("[")) return;
+  try {
+    const fields: unknown = JSON.parse(stamp);
+    if (
+      Array.isArray(fields) &&
+      fields.length === 5 &&
+      typeof fields[0] === "string"
+    )
+      return fields;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+}
+
+export function sameComparison(a?: string, b?: string) {
+  if (a === b) return true;
+  const left = stampFields(a),
+    right = stampFields(b);
+  return !!left && !!right && [0, 1, 2].every((i) => left[i] === right[i]);
+}
+
+export function currentDescription(report: PullReport, key?: string) {
+  if (!report.descriptionCheck || report.descriptionCheck.key === key)
+    return report;
+  const { descriptionCheck: _, ...overview } = report;
+  return overview;
+}
+
+export function pullEvidenceKey(details: PullDetails) {
+  const metadata = reviewMetadata(details);
+  return digest([
+    metadata,
+    details.files,
+    details.queueStamp,
+    ...(metadata.partial ? [details.title, details.description] : []),
+  ]);
+}
+
+// Older caches stored only the combined evidence hash. Use the original
+// wording when available; don't guess missing text from a truncated Azure stamp.
+export function matchesLegacyFiles(
+  details: PullDetails,
+  stamp?: string,
+  evidence?: string,
+) {
+  const fields = stampFields(stamp);
+  const title = fields?.[3],
+    description = fields?.[4];
+  return (
+    typeof title === "string" &&
+    typeof description === "string" &&
+    pullEvidenceKey({ ...details, queueStamp: stamp, title, description }) ===
+      evidence
+  );
+}

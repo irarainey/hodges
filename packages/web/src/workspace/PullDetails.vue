@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, ArrowRight, FileDiff, GitBranch, GitCommitHorizontal, GitPullRequest, Layers, MessagesSquare, TriangleAlert, UserRound } from "@lucide/vue";
+import { ArrowLeft, ArrowRight, FileDiff, GitBranch, GitCommitHorizontal, GitPullRequest, Layers, MessagesSquare, RefreshCw, TriangleAlert, UserRound } from "@lucide/vue";
 import type { LineChatSelection } from "@workspace/core/contracts";
 import { parseRepository, pullRequestUrl } from "@workspace/core/repositories";
 import { computed, ref, watch } from "vue";
@@ -13,7 +13,7 @@ import ChangedFiles from "../review/files/ChangedFiles.vue";
 import { groupChangedFiles, nearbyPreviews, type RankedGroup, summariseFileReviews } from "../review/files/file-list";
 import DescriptionStatusPill from "../review/overview/DescriptionStatusPill.vue";
 import PullReviewSummary from "../review/overview/PullReviewSummary.vue";
-import { currentDescriptionStatus, missingDescriptionReason, reviewActivityLabel } from "../review/overview/pull-reviews";
+import { currentDescriptionStatus, missingDescriptionReason, reviewActivityLabel, reviewableDescriptionKey } from "../review/overview/pull-reviews";
 import ApprovalPill from "../review/queue/ApprovalPill.vue";
 import PullStatusBadges from "../review/queue/PullStatusBadges.vue";
 import { queueAssessment } from "../review/queue/queue-assessments";
@@ -33,7 +33,10 @@ const workspace = useWorkspace();
 const { repository, selected, selectedFile, details, detailError, pullQueue, pullReviews, fileReviews, commitReviews, cancelReview, refreshDetails, retryDetails, collapsedFileGroups } = props.controller;
 const repo = parseRepository(repository);
 const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
-const overviewResult = computed(() => selectedReview.value?.phase ? undefined : selectedReview.value);
+const checkingDescription = computed(() => selectedReview.value?.phase === "description");
+const overviewBusy = computed(() => !!selectedReview.value?.phase && !checkingDescription.value);
+const overviewResult = computed(() => overviewBusy.value ? undefined : selectedReview.value);
+const checkKey = computed(() => reviewableDescriptionKey(selectedReview.value, details.value?.descriptionKey));
 const reviewCounts = computed(() => summariseFileReviews(details.value?.files.items ?? [], fileReviews.value?.completed));
 const descriptionStatus = computed(() => currentDescriptionStatus(selectedReview.value, details.value?.descriptionKey));
 const fileActivity = computed(() => fileReviews.value?.activity.value);
@@ -143,7 +146,7 @@ watch(details, () => {
       <TabsContent value="overview" class="section-body">
         <ReportCard :key="selected.number" class="mb-3"
           :outdated-head="overviewResult?.outdatedHead"
-          :busy="!!selectedReview?.phase" :report="overviewResult?.report" :error="overviewResult?.error"
+          :busy="overviewBusy" :read-only="checkingDescription" :report="overviewResult?.report" :error="overviewResult?.error"
           cancel-label="Cancel PR review" :progress-label="reviewActivity"
           @chat="openChat" @summarise="pullReviews?.review(selected.number)" @cancel="cancelReview(selected.number)"
         >
@@ -157,14 +160,19 @@ watch(details, () => {
           <span v-if="details.description.trim()" class="flex items-center" aria-live="polite">
             <ReviewProgress v-if="descriptionStatus === 'Checking'" label="Checking the PR title and description…" />
             <small v-else-if="descriptionStatus === 'Timed out' || descriptionStatus === 'Unavailable'" class="muted">
-              {{ descriptionStatus === "Timed out" ? "The title and description check timed out." : "The title and description check failed." }} Choose Review again to retry.
+              {{ descriptionStatus === "Timed out" ? "The title and description check timed out." : "The title and description check failed." }}
             </small>
             <small v-else-if="descriptionStatus === 'Not checked'" class="muted">
               {{ missingDescriptionReason(selectedReview, details.descriptionKey) }}
             </small>
             <DescriptionStatusPill v-else-if="descriptionStatus" :status="descriptionStatus" />
           </span>
+          <Button v-if="checkingDescription" type="button" size="xs" variant="outline" aria-label="Cancel description review" @click="cancelReview(selected.number)">Cancel review</Button>
+          <Button v-else-if="checkKey" type="button" size="xs" variant="outline" :disabled="overviewBusy" aria-label="Review title and description again" @click="pullReviews?.review(selected.number, 'manual', checkKey)">
+            <RefreshCw aria-hidden="true" /> Review again
+          </Button>
         </div>
+        <p v-if="selectedReview?.descriptionError" role="alert" class="notice">{{ selectedReview.descriptionError }}</p>
         <MarkdownText v-if="details.description.trim()" :text="details.description" reflow class="max-w-none! wrap-anywhere" />
         <p v-else class="muted">No description provided.</p>
       </TabsContent>

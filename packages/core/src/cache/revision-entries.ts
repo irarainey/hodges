@@ -6,9 +6,15 @@ import type {
 } from "../contracts/reports";
 import type { ReviewLength } from "../contracts/review-options";
 import type { PullDetails } from "../pulls/context";
-import { reviewMetadata } from "../review/reports/parse";
+import { descriptionKey } from "../pulls/revision";
 import type { ReviewHistory, SavedPull } from "./history";
 import { digest, profileKey } from "./profile";
+import {
+  currentDescription,
+  matchesLegacyFiles,
+  pullEvidenceKey,
+  sameComparison,
+} from "./pull-evidence";
 import { retain } from "./retention";
 import type { CacheScope } from "./sqlite-store";
 
@@ -24,6 +30,8 @@ interface Entry {
 interface StoredHead {
   revision: { id: string };
   evidence?: string;
+  fileList?: string;
+  descriptionKey?: string;
   stamp?: string;
   fileGeneration: string;
   pullGeneration: string;
@@ -155,19 +163,31 @@ export class RevisionEntries {
     if (!stamp) return;
     const pull = this.load(url, number);
     if (!pull) return;
-    if (pull.stamp !== undefined && pull.stamp !== stamp) {
-      // The queue stamp is opaque: a mismatch could also mean a new head.
-      invalidate(pull, pull.revision.id);
-      pull.evidence = undefined;
-    }
     if (pull.stamp !== stamp) {
-      pull.stamp = stamp;
-      this.saveHead(pull, number);
+      if (sameComparison(pull.stamp, stamp)) {
+        // A list read can't certify the full Azure wording. Leave the last
+        // verified details stamp intact, but reject writers using old text.
+        for (const entry of pull.profiles.values()) entry.epoch++;
+      } else {
+        if (pull.stamp !== undefined) invalidate(pull, pull.revision.id);
+        pull.evidence = undefined;
+        pull.fileList = undefined;
+        pull.stamp = stamp;
+        this.saveHead(pull, number);
+      }
     }
     const profile = profileKey(model, length, guidance);
     const result =
       pull.profiles.get(profile)?.pull ?? this.savedPull(pull, number, profile);
-    return result?.stamp === stamp ? result : undefined;
+    if (!result || !sameComparison(result.stamp, stamp)) return;
+    if (!pull.fileList && result.stamp === stamp) return result;
+    return {
+      ...result,
+      report: currentDescription(
+        result.report,
+        pull.stamp === stamp ? pull.descriptionKey : undefined,
+      ),
+    };
   }
 
   entry(
@@ -197,22 +217,29 @@ export class RevisionEntries {
     if (pull.revision.id !== revision) {
       invalidate(pull, revision);
       pull.evidence = undefined;
+      pull.fileList = undefined;
       pull.stamp = undefined;
       changed = true;
     }
     retain(this.entries, key, pull, 24);
     if (details) {
-      const metadata = reviewMetadata(details);
-      const evidence = digest([
-        metadata,
-        details.files,
-        details.queueStamp,
-        ...(metadata.partial ? [details.title, details.description] : []),
-      ]);
+      const evidence = pullEvidenceKey(details);
+      const fileList = digest(details.files);
       if (pull.evidence !== evidence) {
-        invalidate(pull);
+        if (
+          sameComparison(pull.stamp, details.queueStamp) &&
+          (pull.fileList === fileList ||
+            (!pull.fileList &&
+              matchesLegacyFiles(details, pull.stamp, pull.evidence)))
+        ) {
+          // Keep completed code assessments, but reject writers started with old wording.
+          for (const entry of pull.profiles.values()) entry.epoch++;
+        } else invalidate(pull);
         changed = true;
       }
+      if (pull.fileList !== fileList) changed = true;
+      pull.fileList = fileList;
+      pull.descriptionKey = descriptionKey(details);
       pull.evidence = evidence;
       pull.stamp = details.queueStamp;
     }

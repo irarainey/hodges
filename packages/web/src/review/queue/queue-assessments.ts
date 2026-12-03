@@ -38,16 +38,16 @@ export function queueAssessment(
   if (details && !details.description.trim()) description = "No description";
   else if (outdatedHead) description = "Out of date";
   else if (
+    state?.phase === "description" &&
+    (!details || state.checkingDescriptionKey === details.descriptionKey)
+  )
+    description = "Checking";
+  else if (
     details &&
     state?.report?.descriptionCheck &&
     state.report.descriptionCheck.key !== details.descriptionKey
   )
     description = "Not checked";
-  else if (
-    state?.phase === "description" &&
-    (!details || state.checkingDescriptionKey === details.descriptionKey)
-  )
-    description = "Checking";
   return {
     level: source.reviewLevel,
     qualifier: outdatedHead

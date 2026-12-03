@@ -22,7 +22,7 @@ If a PR is too large for all the diffs to fit, Hodges uses selected summaries an
 
 In **Overview**, look beside the description for the result of checking the PR title and description against the reviewed changes. If there's no description, Hodges skips this check. A missing verdict doesn't invalidate the risk review.
 
-If the overview was saved but the description check was interrupted, reopening the PR with automatic reviews on resumes just that check. If it failed or timed out, choose **Review again** for a fresh review. If the PR or review settings changed, a note explains why the previous verdict no longer applies.
+Choose **Review again** beside **Description** to check the current wording against the reviewed changes without rerunning the files or overview. **Cancel review** on that line stops the check and keeps the saved review. With automatic reviews and **Recheck edited PR descriptions** on (the defaults), opening or refreshing a reviewed PR checks edited wording even if the commit hasn't changed. Reopening also resumes a missing check; a failed or timed-out check can be retried manually.
 
 **To review only the latest commit**, follow [the head commit review steps](updates.md#find-whats-new). The commit row shows when the review is waiting, loading changes, checking files or writing the summary.
 

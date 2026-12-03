@@ -4,6 +4,7 @@
 
 ### Added
 
+- Choose **Review again** beside a PR description to recheck its wording without regenerating the overview or file reviews. You can cancel the check there. Opening or refreshing a reviewed PR also checks edited wording by default; turn off **Preferences → General → Recheck edited PR descriptions** to recheck manually.
 - A red **Out of date** pill and a banner flag a PR overview only when the source commit differs from the one reviewed. File reviews track their own reviewed commit. Neither warning depends on running a commit review.
 - Changed files now have a collapsible **Tests** section for common test directory and filename conventions. Test files are still reviewed normally.
 - Choose **Inline** to see removed and added lines in one column with their original and updated line numbers, or **Side by side** to compare columns. The layout choice carries over to the next file.

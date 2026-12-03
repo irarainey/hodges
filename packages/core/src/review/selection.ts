@@ -60,10 +60,7 @@ export function summariseSelection(
   const resume = execution.resumeDescription;
   if (
     resume !== undefined &&
-    (!/^[a-f0-9]{64}$/.test(resume) ||
-      sha ||
-      selection !== undefined ||
-      execution.fresh)
+    (!/^[a-f0-9]{64}$/.test(resume) || sha || selection !== undefined)
   )
     throw new RepositoryError("Invalid title and description check request.");
   const models = validateReviewModelProfile(model)?.split(",") ?? [];
@@ -140,7 +137,8 @@ export function summariseSelection(
     recordReviewResult(report);
     return report;
   }
-  const fresh = execution.fresh === true && !sha && selection === undefined;
+  const fresh =
+    execution.fresh === true && !resume && !sha && selection === undefined;
   const execute = (signal: AbortSignal) => {
     if (selection === undefined && !resume)
       cache?.clearCurrentCommit(grant.url, number, sha);
