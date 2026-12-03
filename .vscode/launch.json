@@ -5,7 +5,7 @@
       "name": "Desktop",
       "type": "node",
       "request": "launch",
-      "preLaunchTask": "Hodges: Build desktop",
+      "preLaunchTask": "Hodges: Prepare desktop",
       "cwd": "${workspaceFolder}${pathSeparator}packages${pathSeparator}desktop",
       "runtimeExecutable": "${workspaceFolder}${pathSeparator}packages${pathSeparator}desktop${pathSeparator}node_modules${pathSeparator}.bin${pathSeparator}electron",
       "windows": {
