@@ -4,7 +4,7 @@ A quick check on familiar code calls for a different explanation from a first vi
 
 ## Refresh the list of open PRs
 
-Under **General → Pull requests**, **Automatically refresh open PRs** is on by default. Choose **1, 5, 10, 20 or 30 minutes** (default **10**) or turn it off to refresh manually. Only the selected repository is checked. [Catch up after a push](updates.md#find-whats-new) explains what happens to an open PR after either kind of refresh.
+Under **General → Pull requests**, **Automatically refresh open PRs** is on by default. Choose **1, 5, 10, 20 or 30 minutes** (default **5**) or turn it off to refresh manually. Only the selected repository is checked. [Catch up after a push](updates.md#find-whats-new) explains what happens to an open PR after either kind of refresh.
 
 ## Choose the length and focus
 

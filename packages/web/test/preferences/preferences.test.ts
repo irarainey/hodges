@@ -59,7 +59,7 @@ it("imports device preferences only once, does not drop them on failure, and pre
     diagnosticLogging: false,
     pullFilters: {},
     autoRefreshPulls: true,
-    pullRefreshMinutes: 10,
+    pullRefreshMinutes: 5,
     autoSummarise: false,
     autoReviewNewHead: true,
     autoReviewDescription: true,
@@ -127,7 +127,7 @@ it("defaults head and description rechecks on for existing preferences without o
   expect(prefs.read()).not.toHaveProperty("autoReviewCommits");
   expect(prefs.read()).toMatchObject({
     autoRefreshPulls: true,
-    pullRefreshMinutes: 10,
+    pullRefreshMinutes: 5,
     autoSummarise: false,
     autoReviewNewHead: true,
     autoReviewDescription: true,

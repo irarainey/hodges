@@ -70,7 +70,7 @@ export function defaultPreferences(): WorkspacePreferences {
     reviewGuidance: "",
     concurrentReviews: defaultReviewConcurrency,
     autoRefreshPulls: true,
-    pullRefreshMinutes: 10,
+    pullRefreshMinutes: 5,
     autoSummarise: true,
     autoReviewNewHead: true,
     autoReviewDescription: true,
