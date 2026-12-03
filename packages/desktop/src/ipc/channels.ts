@@ -12,6 +12,7 @@ export const channels = {
   getOpenPull: "desktop:get-open-pull",
   getPullDetails: "desktop:get-pull-details",
   getFileChange: "desktop:get-file-change",
+  getDescriptionImage: "desktop:get-description-image",
   summarisePull: "desktop:summarise-pull",
   reviewChat: "desktop:review-chat",
   chatText: "desktop:chat-text",

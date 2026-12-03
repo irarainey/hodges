@@ -1,3 +1,4 @@
+import { readDescriptionImage } from "@workspace/core/description-image";
 import { readFileChange } from "@workspace/core/file-change";
 import { noteHostFailure } from "@workspace/core/host-diagnostics";
 import { readOpenPull } from "@workspace/core/pull-details";
@@ -74,6 +75,18 @@ export function registerRepositoryRoutes(
         c.req.raw.signal,
       ]);
       const path = c.req.query("file");
+      const image = c.req.query("image");
+      if (image !== undefined) {
+        const result = await readDescriptionImage(
+          grant,
+          credentials,
+          Number(number),
+          image,
+          signal,
+        );
+        c.header("Cache-Control", "no-store");
+        return c.json(result);
+      }
       if (path !== undefined) {
         const change = await readFileChange(
           grant,

@@ -32,6 +32,8 @@ A review sends your model provider the PR title, description, file paths and cha
 
 Open **Description** for the author's reason for the change. If that context is in a linked issue or work item, open it separately; Hodges doesn't read the linked discussion.
 
+Screenshots appear inline as you scroll through the description. If you turn off **Automatically load images in PR descriptions** in Preferences, choose **Show image** beside a screenshot's image icon to load just that one. Hodges can read repository-relative images, Azure DevOps PR attachments and publicly readable GitHub uploads. PNG, JPEG, GIF and WebP previews are limited to 5 MiB. For other image hosts or private uploads that require a browser sign-in, choose **Open PR**. The image bytes aren't sent to the model.
+
 While the PR review runs, **Hodges says…** shows its progress. Choose **Cancel review** in the PR toolbar to stop it, or open **Files** to read explanations as they finish. [How a PR review runs](review-order.md) shows what finishes first and why.
 
 When the review finishes, read **Hodges says…** to follow how the storage code reports a failed save and what the editor does next. Below the explanation, [**File risk count** and **Diff notes issues**](risk.md#find-the-reason-behind-a-rating) summarise this PR, regardless of queue filters.

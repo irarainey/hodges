@@ -37,6 +37,14 @@ function record(value: unknown): value is Record<string, unknown> {
 export function checkPullFeedback<T>(value: T): T {
   if (
     record(value) &&
+    value.openedAt !== undefined &&
+    (typeof value.openedAt !== "number" ||
+      !Number.isSafeInteger(value.openedAt) ||
+      !Number.isFinite(new Date(value.openedAt).getTime()))
+  )
+    throw new Error("Invalid PR opening time.");
+  if (
+    record(value) &&
     value.changedFiles !== undefined &&
     (!record(value.changedFiles) ||
       !count(value.changedFiles.count) ||

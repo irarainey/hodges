@@ -183,6 +183,7 @@ function installApi(
     if (requests.connectionTest?.id === id)
       requests.connectionTest.controller.abort();
     if (requests.preview?.id === id) requests.preview.controller.abort();
+    requests.descriptionImages?.get(id)?.abort();
   });
 }
 

@@ -14,6 +14,7 @@ import type {
   ReviewResult,
   ReviewSelection,
 } from "@workspace/core/contracts";
+import { checkDescriptionImage } from "@workspace/core/description-markdown";
 import type { FileChange } from "@workspace/core/file-change";
 import {
   PullDetailError,
@@ -213,6 +214,18 @@ export class HttpApiClient implements ApiClient {
         { cache: "no-store", signal },
       )
     ).json();
+  }
+  async getDescriptionImage(
+    url: string,
+    number: number,
+    key: string,
+    signal: AbortSignal,
+  ) {
+    const response = await this.request(
+      `repositories?${new URLSearchParams({ url, pull: String(number), image: key })}`,
+      { cache: "no-store", signal },
+    );
+    return checkDescriptionImage(await response.json());
   }
   async summarisePull(
     url: string,

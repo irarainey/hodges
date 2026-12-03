@@ -29,6 +29,8 @@ const showing = ref(false);
 const tab = ref("general");
 const draftRefresh = ref(preferences.autoRefreshPulls);
 const draftMinutes = ref(preferences.pullRefreshMinutes);
+const draftOpenedFormat = ref(preferences.pullOpenedFormat);
+const draftLoadImages = ref(preferences.autoLoadDescriptionImages);
 const draftAuto = ref(false);
 const draftNewHead = ref(preferences.autoReviewNewHead);
 const draftDescription = ref(preferences.autoReviewDescription);
@@ -44,13 +46,15 @@ const signedIn = computed(() => !!session.status && session.status.mode !== "sig
 const modelChanged = computed(() => signedIn.value && preferences.modelsChanged(draftModels.value));
 const refreshChanged = computed(() => draftRefresh.value !== preferences.autoRefreshPulls);
 const minutesChanged = computed(() => draftMinutes.value !== preferences.pullRefreshMinutes);
+const openedFormatChanged = computed(() => draftOpenedFormat.value !== preferences.pullOpenedFormat);
+const loadImagesChanged = computed(() => draftLoadImages.value !== preferences.autoLoadDescriptionImages);
 const autoChanged = computed(() => draftAuto.value !== preferences.autoSummarise);
 const newHeadChanged = computed(() => draftNewHead.value !== preferences.autoReviewNewHead);
 const descriptionChanged = computed(() => draftDescription.value !== preferences.autoReviewDescription);
 const limitChanged = computed(() => draftLimit.value !== preferences.concurrentReviews);
 const lengthChanged = computed(() => draftLength.value !== preferences.reviewLength);
 const guidanceChanged = computed(() => draftGuidance.value.trim() !== preferences.reviewGuidance);
-const hasChanges = computed(() => diagnostics.changed.value || refreshChanged.value || minutesChanged.value || modelChanged.value || autoChanged.value || newHeadChanged.value || descriptionChanged.value || limitChanged.value || lengthChanged.value || guidanceChanged.value || draftTheme.value !== props.theme);
+const hasChanges = computed(() => diagnostics.changed.value || refreshChanged.value || minutesChanged.value || openedFormatChanged.value || loadImagesChanged.value || modelChanged.value || autoChanged.value || newHeadChanged.value || descriptionChanged.value || limitChanged.value || lengthChanged.value || guidanceChanged.value || draftTheme.value !== props.theme);
 watch([() => preferences.githubConnection, () => session.status?.provider, () => session.status?.mode], () => {
   draftModels.value = [...preferences.selectedModels];
 });
@@ -58,6 +62,8 @@ async function open(section: "general" | "model" | "accounts" = "general") {
   void diagnostics.reset();
   draftRefresh.value = preferences.autoRefreshPulls;
   draftMinutes.value = preferences.pullRefreshMinutes;
+  draftOpenedFormat.value = preferences.pullOpenedFormat;
+  draftLoadImages.value = preferences.autoLoadDescriptionImages;
   draftAuto.value = preferences.autoSummarise;
   draftNewHead.value = preferences.autoReviewNewHead;
   draftDescription.value = preferences.autoReviewDescription;
@@ -79,6 +85,8 @@ async function save() {
   const changes = {
     ...(refreshChanged.value && { autoRefreshPulls: draftRefresh.value }),
     ...(minutesChanged.value && { pullRefreshMinutes: draftMinutes.value }),
+    ...(openedFormatChanged.value && { pullOpenedFormat: draftOpenedFormat.value }),
+    ...(loadImagesChanged.value && { autoLoadDescriptionImages: draftLoadImages.value }),
     ...(autoChanged.value && { autoSummarise: draftAuto.value }),
     ...(newHeadChanged.value && { autoReviewNewHead: draftNewHead.value }),
     ...(descriptionChanged.value && { autoReviewDescription: draftDescription.value }),
@@ -138,6 +146,17 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
           </fieldset>
           <p v-if="themeNotice" role="alert" class="notice">{{ themeNotice }}</p>
           <h3 class="eyebrow">Pull requests</h3>
+          <fieldset class="pb-1">
+            <legend>Show when a PR was opened</legend>
+            <div class="choice-group">
+              <label class="choice"><input v-model="draftOpenedFormat" type="radio" name="pr-opened-format" value="relative">Days or hours ago</label>
+              <label class="choice"><input v-model="draftOpenedFormat" type="radio" name="pr-opened-format" value="date-time">Date and time</label>
+            </div>
+          </fieldset>
+          <label class="choice">
+            <input v-model="draftLoadImages" type="checkbox">
+            Automatically load images in PR descriptions
+          </label>
           <label class="choice">
             <input v-model="draftRefresh" type="checkbox" aria-describedby="pull-refresh-help">
             Automatically refresh open PRs

@@ -59,6 +59,8 @@ it("imports device preferences only once, does not drop them on failure, and pre
     diagnosticLogging: false,
     pullFilters: {},
     autoRefreshPulls: true,
+    pullOpenedFormat: "relative",
+    autoLoadDescriptionImages: true,
     pullRefreshMinutes: 5,
     autoSummarise: false,
     autoReviewNewHead: true,
@@ -77,6 +79,8 @@ it("imports device preferences only once, does not drop them on failure, and pre
     await prefs.savePreferences(
       {
         autoRefreshPulls: false,
+        pullOpenedFormat: "date-time",
+        autoLoadDescriptionImages: false,
         pullRefreshMinutes: 20,
         autoReviewNewHead: false,
         autoReviewDescription: false,
@@ -90,6 +94,8 @@ it("imports device preferences only once, does not drop them on failure, and pre
   const next = launch(api);
   await next.profile.load();
   expect(next.prefs.autoRefreshPulls).toBe(false);
+  expect(next.prefs.pullOpenedFormat).toBe("date-time");
+  expect(next.prefs.autoLoadDescriptionImages).toBe(false);
   expect(next.prefs.pullRefreshMinutes).toBe(20);
   expect(next.prefs.autoReviewNewHead).toBe(false);
   expect(next.prefs.autoReviewDescription).toBe(false);
@@ -111,6 +117,8 @@ it("defaults head and description rechecks on for existing preferences without o
   const scope = db.scope("profile");
   const {
     autoRefreshPulls: _poll,
+    pullOpenedFormat: _openedFormat,
+    autoLoadDescriptionImages: _loadImages,
     pullRefreshMinutes: _minutes,
     autoReviewNewHead: _,
     autoReviewDescription: _description,
@@ -127,6 +135,8 @@ it("defaults head and description rechecks on for existing preferences without o
   expect(prefs.read()).not.toHaveProperty("autoReviewCommits");
   expect(prefs.read()).toMatchObject({
     autoRefreshPulls: true,
+    pullOpenedFormat: "relative",
+    autoLoadDescriptionImages: true,
     pullRefreshMinutes: 5,
     autoSummarise: false,
     autoReviewNewHead: true,
@@ -142,10 +152,16 @@ it("defaults head and description rechecks on for existing preferences without o
   expect(() =>
     prefs.update({ changes: { autoRefreshPulls: "false" } }),
   ).toThrow("Invalid workspace preferences");
+  expect(() =>
+    prefs.update({ changes: { autoLoadDescriptionImages: "false" } }),
+  ).toThrow("Invalid workspace preferences");
   for (const pullRefreshMinutes of [0, 3, 31, "5", null])
     expect(() => prefs.update({ changes: { pullRefreshMinutes } })).toThrow(
       "Invalid workspace preferences",
     );
+  expect(() =>
+    prefs.update({ changes: { pullOpenedFormat: "minutes" } }),
+  ).toThrow("Invalid workspace preferences");
   for (const reviewGuidance of [123, "x".repeat(2001)]) {
     expect(() => prefs.update({ changes: { reviewGuidance } })).toThrow(
       "Review guidance",

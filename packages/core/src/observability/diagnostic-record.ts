@@ -20,6 +20,7 @@ const apiActions = {
   getOpenPull: "check PR status",
   getPullDetails: "read PR details",
   getFileChange: "read file changes",
+  getDescriptionImage: "read PR description image",
   summarisePull: "review PR",
   status: "check account status",
   startGitHubSignIn: "start GitHub sign-in",

@@ -33,6 +33,7 @@ const actions = {
   [channels.getOpenPull]: "getOpenPull",
   [channels.getPullDetails]: "getPullDetails",
   [channels.getFileChange]: "getFileChange",
+  [channels.getDescriptionImage]: "getDescriptionImage",
   [channels.summarisePull]: "summarisePull",
   [channels.reviewChat]: "reviewChat",
 } as const satisfies Record<InvokeChannel, Activity>;

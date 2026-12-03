@@ -10,6 +10,7 @@ import type {
   ReviewProgress,
   ReviewSelection,
 } from "@workspace/core/contracts";
+import { checkDescriptionImage } from "@workspace/core/description-markdown";
 import {
   PullDetailError,
   RepositoryAccessError,
@@ -120,6 +121,18 @@ export class IpcApiClient implements ApiClient {
         this.bridge.getFileChange(url, number, path, register),
       ),
     );
+  }
+  getDescriptionImage(
+    url: string,
+    number: number,
+    key: string,
+    signal: AbortSignal,
+  ) {
+    return this.cancellable(signal, (register) =>
+      this.repositoryResult(
+        this.bridge.getDescriptionImage(url, number, key, register),
+      ),
+    ).then(checkDescriptionImage);
   }
   async summarisePull(
     url: string,

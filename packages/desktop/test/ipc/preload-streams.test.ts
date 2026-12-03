@@ -44,6 +44,35 @@ it("handles a pre-aborted renderer signal without sending IPC", async () => {
   expect(events.listenerCount(channels.text)).toBe(0);
 });
 
+it("validates description image replies and logs only the preview outcome", async () => {
+  const records = captureActivity(webActivity);
+  const api = loggedWebClient(new IpcApiClient(bridge));
+  const read = () =>
+    api.getDescriptionImage(
+      "https://github.com/private-org/private-repo",
+      88572,
+      "private-key",
+      new AbortController().signal,
+    );
+  mock.invoke.mockResolvedValueOnce({
+    value: "data:image/gif;base64,R0lGODdh",
+  });
+  expect(await read()).toBe("data:image/gif;base64,R0lGODdh");
+  expect(mock.invoke).toHaveBeenCalledWith(
+    channels.getDescriptionImage,
+    expect.objectContaining({ number: 88572, key: "private-key" }),
+  );
+  mock.invoke.mockResolvedValueOnce({ value: "https://private-media.example" });
+  await expect(read()).rejects.toThrow("Invalid description image");
+  expect(records.map(({ action, outcome }) => [action, outcome])).toEqual(
+    ["started", "completed", "started", "failed"].map((outcome) => [
+      "getDescriptionImage",
+      outcome,
+    ]),
+  );
+  expect(JSON.stringify(records)).not.toMatch(/private-|88572|R0lGODdh/);
+});
+
 it("forwards the overview-only scope and cancels that request by ID", async () => {
   const records = captureActivity(webActivity);
   const api = loggedWebClient(new IpcApiClient(bridge));

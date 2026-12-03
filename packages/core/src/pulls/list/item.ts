@@ -43,6 +43,7 @@ export interface PullSummary extends PullFeedback, PullVersions {
   changedFiles?: { count: number; truncated: boolean };
   number: number;
   title: string;
+  openedAt?: number;
   author: string;
   source: string;
   target: string;
@@ -186,6 +187,9 @@ export async function queueItem(
   if (!row || typeof row !== "object") throw malformed();
   const number = field(row, github ? "number" : "pullRequestId");
   const title = field(row, "title");
+  const created = field(row, github ? "created_at" : "creationDate");
+  const openedAt = typeof created === "string" ? Date.parse(created) : NaN;
+  if (created != null && !Number.isFinite(openedAt)) throw malformed();
   const author = github
     ? field(field(row, "user"), "login")
     : field(field(row, "createdBy"), "displayName");
@@ -214,6 +218,7 @@ export async function queueItem(
   return {
     number,
     title,
+    ...(Number.isFinite(openedAt) && { openedAt }),
     author: typeof author === "string" ? author : "Unknown author",
     source: source.replace(/^refs\/heads\//, ""),
     target: target.replace(/^refs\/heads\//, ""),

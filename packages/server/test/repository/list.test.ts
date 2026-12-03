@@ -18,6 +18,8 @@ it("verifies a GitHub connection with the session's token and returns only open 
   const row = {
     number: 4,
     title: "Change",
+    created_at: "2026-03-08T06:30:01Z",
+    updated_at: "2026-03-09T12:00:00Z",
     user: { login: "reviewer" },
     head: { ref: "topic" },
     base: { ref: "main" },
@@ -46,6 +48,7 @@ it("verifies a GitHub connection with the session's token and returns only open 
       {
         number: 4,
         title: "Change",
+        openedAt: Date.parse("2026-03-08T06:30:01Z"),
         author: "reviewer",
         hasComments: true,
         commentCount: 1,
@@ -179,6 +182,7 @@ it("keeps an Azure Code: Read token on the host and pages active PRs without fol
   const item = {
     pullRequestId: 7,
     title: "Change",
+    creationDate: "2026-03-08T01:30:01.1234567-05:00",
     createdBy: { displayName: "Reviewer" },
     sourceRefName: "refs/heads/topic",
     targetRefName: "refs/heads/main",
@@ -233,6 +237,7 @@ it("keeps an Azure Code: Read token on the host and pages active PRs without fol
   expect(data.items[0]).toEqual({
     number: 7,
     title: "Change",
+    openedAt: Date.parse("2026-03-08T06:30:01.123Z"),
     author: "Reviewer",
     source: "topic",
     target: "main",

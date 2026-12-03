@@ -7,6 +7,7 @@ export interface DesktopRequests {
   activeReviews: Map<string, AbortController>;
   chatReads?: AbortController;
   preview?: RequestHandle;
+  descriptionImages?: Map<string, AbortController>;
 }
 
 export type RegisterRepositoryHandler = (

@@ -136,6 +136,7 @@
   font-size: 0.72rem;
 }
 .queue-meta,
+.queue-opened,
 .queue-branches {
   display: flex;
   align-items: center;
@@ -159,6 +160,7 @@
   width: 0.8rem;
   height: 0.8rem;
 }
+.queue-opened,
 .queue-branches {
   margin-top: 0.2rem;
 }

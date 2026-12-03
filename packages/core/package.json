@@ -12,6 +12,8 @@
     "./copilot": "./src/copilot/service.ts",
     "./pull-requests": "./src/comment-prototype/pull-request.ts",
     "./pull-details": "./src/pulls/details.ts",
+    "./description-markdown": "./src/pulls/description-markdown.ts",
+    "./description-image": "./src/pulls/description-image.ts",
     "./pull-queue": "./src/pulls/list/read-page.ts",
     "./file-change": "./src/diff/file-change.ts",
     "./diff-lines": "./src/diff/lines.ts",
@@ -35,6 +37,7 @@
   "dependencies": {
     "@github/copilot-sdk": "1.0.34",
     "@noble/hashes": "1.8.0",
-    "diff": "^9.0.0"
+    "diff": "^9.0.0",
+    "markdown-it": "^15.0.3"
   }
 }

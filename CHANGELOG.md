@@ -6,6 +6,7 @@
 
 - **Review again** in the PR toolbar starts a whole review from any tab. Inside **Overview**, the same button regenerates only the overview using verified, saved file reviews; it does not rerun files, commits, or the description check.
 - The **Description** tab after **Files** shows the PR description and its verdict. Choose **Review again** or **Cancel review** there without regenerating the overview or file reviews. Opening or refreshing a reviewed PR also checks edited wording by default; turn off **Preferences → General → Recheck edited PR descriptions** to recheck manually.
+- Supported images in PR descriptions now appear inline as you scroll. Turn off **Automatically load images in PR descriptions** in **Preferences → General → Pull requests** to see an image icon and a **Show image** button for each preview instead.
 - A red **Out of date** pill and a banner flag a PR overview only when the source commit differs from the one reviewed. File reviews track their own reviewed commit. Neither warning depends on running a commit review.
 - Changed files now have a collapsible **Tests** section for common test directory and filename conventions. Test files are still reviewed normally.
 - Choose **Inline** to see removed and added lines in one column with their original and updated line numbers, or **Side by side** to compare columns. The layout choice carries over to the next file.

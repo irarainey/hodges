@@ -192,7 +192,7 @@ export async function readPullPage(
       };
     },
     signal,
-    compare ? entry("queue-page-v8", page) : undefined,
+    compare ? entry("queue-page-v9", page) : undefined,
   );
   const items: PullSummary[] = [];
   const feedback = pullFeedbackReader(reader, root, signal);

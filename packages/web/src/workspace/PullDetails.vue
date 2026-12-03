@@ -6,6 +6,7 @@ import { computed, ref, watch } from "vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import DescriptionImage from "../content/DescriptionImage.vue";
 import MarkdownText from "../content/MarkdownText";
 import RepositoryLink from "../repository/RepositoryLink.vue";
 import CommitList from "../review/commits/CommitList.vue";
@@ -15,6 +16,7 @@ import DescriptionStatusPill from "../review/overview/DescriptionStatusPill.vue"
 import PullReviewSummary from "../review/overview/PullReviewSummary.vue";
 import { currentDescriptionStatus, missingDescriptionReason, reviewActivityLabel, reviewableDescriptionKey } from "../review/overview/pull-reviews";
 import ApprovalPill from "../review/queue/ApprovalPill.vue";
+import PullOpenedAt from "../review/queue/PullOpenedAt";
 import PullStatusBadges from "../review/queue/PullStatusBadges.vue";
 import { queueAssessment } from "../review/queue/queue-assessments";
 import ReportCard from "../review/reports/ReportCard.vue";
@@ -86,6 +88,7 @@ watch(details, () => {
         <UserRound class="size-4 shrink-0" aria-hidden="true" />
         <span class="sr-only">Author:</span>
         <span class="font-medium text-foreground wrap-anywhere">{{ selected.author }}</span>
+        <PullOpenedAt :opened-at="selectedQueueItem?.openedAt ?? selected.openedAt" class="pr-opened ml-auto max-w-[60%] shrink-0 text-right" />
       </p>
       <p class="branches">
         <GitBranch aria-hidden="true" /><span class="sr-only">From branch</span>
@@ -187,7 +190,11 @@ watch(details, () => {
             </small>
             <small v-else-if="descriptionStatus === 'Not checked'" class="muted">{{ missingDescriptionReason(selectedReview, details.descriptionKey) }}</small>
             <small v-else-if="hasDescription && !selectedReview?.report" class="muted">The title and description are checked after the PR overview.</small>
-            <MarkdownText v-if="hasDescription" :text="details.description" reflow class="wrap-anywhere" />
+            <MarkdownText v-if="hasDescription" :text="details.description" reflow class="wrap-anywhere">
+              <template #descriptionImage="{ src, alt }">
+                <DescriptionImage :key="`${repository}:${selected.number}:${details.headCommit}:${src}`" :source="src" :alt="alt" :repository="repository" :number="selected.number" />
+              </template>
+            </MarkdownText>
             <p v-else class="muted">No description provided.</p>
           </div>
         </section>

@@ -12,6 +12,8 @@ export const usePreferences = defineStore("preferences", () => {
   const profile = useWorkspaceProfile();
   const {
     autoRefreshPulls,
+    pullOpenedFormat,
+    autoLoadDescriptionImages,
     pullRefreshMinutes,
     autoSummarise,
     autoReviewNewHead,
@@ -147,6 +149,8 @@ export const usePreferences = defineStore("preferences", () => {
     modelsError,
     loadModels,
     autoRefreshPulls,
+    pullOpenedFormat,
+    autoLoadDescriptionImages,
     pullRefreshMinutes,
     autoSummarise,
     autoReviewNewHead,

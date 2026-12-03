@@ -99,6 +99,10 @@ const bridge: DesktopBridge = {
       model,
       length,
     }),
+  getDescriptionImage: (url, number, key, register) =>
+    cancellable(register, (id) =>
+      invoke(channels.getDescriptionImage, { url, number, key, id }),
+    ),
   getFileChange: (url, number, path, register) =>
     cancellable(register, (id) =>
       invoke(channels.getFileChange, {

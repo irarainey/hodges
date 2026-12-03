@@ -43,6 +43,8 @@ export interface WorkspacePreferences {
   reviewGuidance: string;
   concurrentReviews: number;
   autoRefreshPulls: boolean;
+  pullOpenedFormat: "relative" | "date-time";
+  autoLoadDescriptionImages: boolean;
   pullRefreshMinutes: (typeof pullRefreshIntervals)[number];
   autoSummarise: boolean;
   autoReviewNewHead: boolean;
@@ -70,6 +72,8 @@ export function defaultPreferences(): WorkspacePreferences {
     reviewGuidance: "",
     concurrentReviews: defaultReviewConcurrency,
     autoRefreshPulls: true,
+    pullOpenedFormat: "relative",
+    autoLoadDescriptionImages: true,
     pullRefreshMinutes: 5,
     autoSummarise: true,
     autoReviewNewHead: true,
@@ -104,6 +108,8 @@ function apply(
       "reviewGuidance",
       "concurrentReviews",
       "autoRefreshPulls",
+      "pullOpenedFormat",
+      "autoLoadDescriptionImages",
       "pullRefreshMinutes",
       "autoSummarise",
       "autoReviewNewHead",
@@ -123,6 +129,8 @@ function apply(
         key === "autoReviewNewHead" ||
         key === "autoReviewDescription" ||
         key === "autoRefreshPulls" ||
+        key === "pullOpenedFormat" ||
+        key === "autoLoadDescriptionImages" ||
         key === "pullRefreshMinutes" ||
         key === "reviewGuidance" ||
         key === "pullFilters" ||
@@ -260,9 +268,18 @@ function apply(
     if (minutes === undefined) return invalid();
     next.pullRefreshMinutes = minutes;
   }
+  if ("pullOpenedFormat" in input) {
+    if (
+      input.pullOpenedFormat !== "relative" &&
+      input.pullOpenedFormat !== "date-time"
+    )
+      return invalid();
+    next.pullOpenedFormat = input.pullOpenedFormat;
+  }
   for (const key of [
     "diagnosticLogging",
     "autoRefreshPulls",
+    "autoLoadDescriptionImages",
     "autoSummarise",
     "autoReviewNewHead",
     "autoReviewDescription",

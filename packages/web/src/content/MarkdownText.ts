@@ -1,4 +1,8 @@
 import {
+  descriptionMarkdown,
+  imageSource,
+} from "@workspace/core/description-markdown";
+import {
   commitUrl,
   isRepositoryPageUrl,
   pullRequestUrl,
@@ -95,22 +99,26 @@ function isFormatted(token: Token): boolean {
   );
 }
 
-// Only create known elements; provider text never becomes HTML or a resource URL.
+// Only create known elements; the optional preview never uses a token as an img URL.
 function nodes(
   tokens: Token[],
   desktop: boolean,
   reflow: boolean,
   refs?: References,
+  image?: (src: string, alt: string) => VNodeChild,
 ): VNodeChild[] {
   const root: VNodeChild[] = [];
   const stack = [root];
   let inLink = false;
+  const afterLink: VNodeChild[] = [];
   for (const token of tokens) {
     if (token.hidden) continue;
     const parent = stack[stack.length - 1];
     if (token.nesting === -1) {
       if (token.tag === "a") inLink = false;
       stack.pop();
+      if (token.tag === "a")
+        stack[stack.length - 1].push(...afterLink.splice(0));
     } else if (token.nesting === 1) {
       if (token.tag === "a") inLink = true;
       const children: VNodeChild[] = [];
@@ -138,8 +146,25 @@ function nodes(
       }
       stack.push(children);
     } else if (token.type === "inline") {
-      for (const child of nodes(token.children ?? [], desktop, reflow, refs))
+      for (const child of nodes(
+        token.children ?? [],
+        desktop,
+        reflow,
+        refs,
+        image,
+      ))
         parent.push(child);
+    } else if (image && token.type === "image") {
+      const source = imageSource(token);
+      if (!source) {
+        parent.push(token.content);
+        continue;
+      }
+      const preview = image(source, token.content);
+      if (inLink) {
+        parent.push(token.content || "Image link");
+        afterLink.push(preview);
+      } else parent.push(preview);
     } else if (token.type === "fence" || token.type === "code_block") {
       parent.push(h("pre", [h("code", token.content)]));
     } else if (token.type === "code_inline") {
@@ -174,11 +199,15 @@ export default defineComponent({
     reflow: Boolean,
     plain: Boolean,
   },
-  setup(props) {
+  setup(props, { slots }) {
     const refs = inject(reviewReferences, undefined);
     return () => {
       if (props.plain) return h("p", [linkedText(props.text, refs?.value)]);
-      const tokens = markdown.parse(props.text, {});
+      const preview = slots.descriptionImage;
+      const tokens = (preview ? descriptionMarkdown : markdown).parse(
+        props.text,
+        {},
+      );
       return props.reflow || tokens.some(isFormatted)
         ? h(
             "div",
@@ -188,6 +217,7 @@ export default defineComponent({
               Boolean(globalThis.window?.desktopApi),
               props.reflow,
               refs?.value,
+              preview && ((src, alt) => preview({ src, alt })),
             ),
           )
         : h("p", { class: "markdown-text" }, [

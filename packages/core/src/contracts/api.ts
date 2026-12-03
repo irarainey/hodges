@@ -68,6 +68,12 @@ export interface ApiClient {
     path: string,
     signal: AbortSignal,
   ): Promise<FileChange>;
+  getDescriptionImage(
+    url: string,
+    number: number,
+    key: string,
+    signal: AbortSignal,
+  ): Promise<string>;
   summarisePull(
     url: string,
     number: number,
@@ -113,6 +119,7 @@ export interface DesktopBridge
     | "testConnection"
     | "summarisePull"
     | "getFileChange"
+    | "getDescriptionImage"
     | "listPullRequests"
     | "getPullDetails"
     | "getOpenPull"
@@ -139,6 +146,12 @@ export interface DesktopBridge
     path: string,
     registerCancel: (cancel: () => void) => void,
   ): Promise<RepositoryReply<FileChange>>;
+  getDescriptionImage(
+    url: string,
+    number: number,
+    key: string,
+    registerCancel: (cancel: () => void) => void,
+  ): Promise<RepositoryReply<string>>;
   summarisePull(
     url: string,
     number: number,

@@ -80,6 +80,7 @@ function requestAction({ req }: Context): Activity {
     case "DELETE /api/repositories":
       return "removeRepository";
     case "GET /api/repositories":
+      if (req.query("image") !== undefined) return "getDescriptionImage";
       if (req.query("file") !== undefined) return "getFileChange";
       if (req.query("view") === "status") return "getOpenPull";
       return req.query("pull") !== undefined
