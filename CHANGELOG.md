@@ -14,6 +14,7 @@
 
 ### Changed
 
+- File reviews now show **Risk by area** as an expandable section above the diff, just like the PR overview. Opening the scorecard no longer hides the changed lines.
 - Open PRs now refresh every five minutes by default, down from ten. Existing saved intervals are unchanged.
 - The **Conversations** button toggles the chat panel and stays highlighted while it's open. It opens the visible file's conversation, or the PR history if no file is open. Choosing a file discussion from history reopens that file if it's still in the PR.
 - Setup now shows a spinner and tells you when it is waiting for GitHub approval, finishing sign-in, connecting with an API key or loading Copilot models. The connection form no longer reappears while sign-in is being confirmed.

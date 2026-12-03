@@ -8,13 +8,11 @@ import { excludedFileCategory } from "@workspace/core/risk";
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useUiZoom } from "../../app/ui-zoom";
 import CopyButton from "../../content/CopyButton.vue";
 import FileComparison from "../../diff/FileComparison.vue";
 import ReportCard from "../reports/ReportCard.vue";
 import ReviewProgress from "../reports/ReviewProgress.vue";
-import RiskBreakdown from "../reports/RiskBreakdown.vue";
 import RiskPill from "../reports/RiskPill.vue";
 import FileTypeIcon from "./FileTypeIcon";
 import { adjacentFileReviews, type RankedGroup } from "./file-list";
@@ -282,25 +280,9 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
             <p v-if="change.kind === 'patch' && change.partial" class="notice mx-3">
               Only part of the diff is displayed here. <a :href="pullUrl" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">Open the PR</a> for the provider’s view.
             </p>
-            <Tabs default-value="diff" :unmount-on-hide="false">
-              <TabsList :aria-label="`Views for ${file.path}`" class="mx-3 mt-2">
-                <TabsTrigger value="diff">Diff</TabsTrigger>
-                <TabsTrigger v-if="!excluded" value="scores">Risk by area</TabsTrigger>
-              </TabsList>
-              <TabsContent value="diff">
-                <FileComparison v-if="change.kind === 'patch'" :key="`${pullUrl}:${change.fingerprint}`" :change="change" :pull-url="pullUrl"
-                  :report="displayedReport" :revision="change.revision" @explain="emit('explain', $event)" />
-                <div v-else class="px-3 py-2"><p class="notice">{{ change.reason }} <a :href="pullUrl" target="_blank" rel="noopener noreferrer">Open the PR</a></p></div>
-              </TabsContent>
-              <TabsContent v-if="!excluded" value="scores" class="px-3 pb-3">
-                <RiskBreakdown v-if="report" :scores="report.scores" />
-                <p v-else-if="change.kind === 'unavailable'" class="muted">This file cannot be scored without a text diff. {{ change.reason }}</p>
-                <p v-else-if="state?.kind === 'queued' || state?.kind === 'running'" class="muted" role="status">Waiting for file review scores…</p>
-                <p v-else-if="preparing" class="muted">PR review in progress…</p>
-                <p v-else-if="state?.kind === 'error'" class="muted">The file review failed. Choose <strong>Retry review</strong> to try again.</p>
-                <p v-else class="muted">Choose <strong>Review file</strong> to see the scores for this change.</p>
-              </TabsContent>
-            </Tabs>
+            <FileComparison v-if="change.kind === 'patch'" :key="`${pullUrl}:${change.fingerprint}`" :change="change" :pull-url="pullUrl"
+              :report="displayedReport" :revision="change.revision" @explain="emit('explain', $event)" />
+            <div v-else class="px-3 py-2"><p class="notice">{{ change.reason }} <a :href="pullUrl" target="_blank" rel="noopener noreferrer">Open the PR</a></p></div>
           </template>
         </section>
       </li>

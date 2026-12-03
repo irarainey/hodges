@@ -109,7 +109,7 @@ function panelNote(panel: PanelCoverage, subject: string) {
         <MarkdownText :text="report.summary" reflow />
       </template>
       <slot />
-      <details v-if="report && !report.findings && !(report.coverage?.excludedFiles && !report.coverage.listed)">
+      <details v-if="report && !(report.coverage?.excludedFiles && !report.coverage.listed)">
         <summary class="font-bold">Risk by area</summary>
         <RiskBreakdown :scores="report.scores" />
       </details>
