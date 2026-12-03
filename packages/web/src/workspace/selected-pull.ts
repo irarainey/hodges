@@ -239,7 +239,7 @@ export function useSelectedPull(
           repository,
           number,
           restoreFiles ? (data.cached?.files ?? []) : [],
-          (report) => {
+          (report, overviewCurrent) => {
             if (outdatedReviewHead(report.reviewedHead, data.headCommit)) {
               // A new push can leave this file's fingerprint unchanged.
               void load(pr, "new-head", selectedFile.value);
@@ -249,13 +249,10 @@ export function useSelectedPull(
             if (report.previous) return;
             session.reviewModel = report.model;
             const state = reviews.states.get(number);
-            if (state?.report) {
+            if (state?.report && !state.report.previous && !overviewCurrent) {
               reviews.update(number, {
                 report: { ...state.report, previous: true },
               });
-              if (!state.phase && preferences.autoSummarise) {
-                maybeAutoReview(true);
-              }
             }
           },
           reviewModel,

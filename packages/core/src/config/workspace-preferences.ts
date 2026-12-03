@@ -33,10 +33,19 @@ export type PullFilterTag =
   | { field: "risk"; value: (typeof riskFilterOptions)[number] }
   | { field: "approval"; value: "Approved" | "Unapproved" }
   | { field: "state"; value: "Draft" | "Not draft" };
+export interface PullSort {
+  field: "age" | "risk" | "author" | "approvals";
+  direction: "ascending" | "descending";
+}
+export const defaultPullSort = {
+  field: "age",
+  direction: "ascending",
+} as const satisfies PullSort;
 export interface WorkspacePreferences {
   diagnosticLogging: boolean;
   repositories: string[];
   pullFilters: Record<string, PullFilterTag[]>;
+  pullSorts: Record<string, PullSort>;
   selectedRepository: string | null;
   models: Partial<Record<ModelProvider, string>>;
   reviewLength: ReviewLength;
@@ -51,9 +60,13 @@ export interface WorkspacePreferences {
   autoReviewDescription: boolean;
 }
 export type PreferenceChanges = Partial<
-  Omit<WorkspacePreferences, "models" | "repositories" | "pullFilters">
+  Omit<
+    WorkspacePreferences,
+    "models" | "repositories" | "pullFilters" | "pullSorts"
+  >
 > & {
   repositoryFilters?: { url: string; tags: PullFilterTag[] };
+  repositorySort?: { url: string; sort: PullSort };
   models?: Partial<Record<ModelProvider, string | null>>;
   repository?: { action: "add" | "remove"; url: string };
 };
@@ -66,6 +79,7 @@ export function defaultPreferences(): WorkspacePreferences {
     diagnosticLogging: false,
     repositories: [],
     pullFilters: {},
+    pullSorts: {},
     selectedRepository: null,
     models: {},
     reviewLength: defaultReviewLength,
@@ -118,6 +132,7 @@ function apply(
       "selectedRepository",
       importing ? "repositories" : "repository",
       importing ? "pullFilters" : "repositoryFilters",
+      importing ? "pullSorts" : "repositorySort",
     ])
   )
     return invalid();
@@ -134,6 +149,7 @@ function apply(
         key === "pullRefreshMinutes" ||
         key === "reviewGuidance" ||
         key === "pullFilters" ||
+        key === "pullSorts" ||
         key === "selectedRepository" ||
         Object.hasOwn(input, key),
     )
@@ -143,6 +159,7 @@ function apply(
     ...current,
     models: { ...current.models },
     pullFilters: { ...current.pullFilters },
+    pullSorts: { ...current.pullSorts },
   };
   if ("repositories" in input) {
     if (!Array.isArray(input.repositories) || input.repositories.length > 512)
@@ -163,16 +180,21 @@ function apply(
     } else if (change.action === "remove") {
       next.repositories = current.repositories.filter((item) => item !== url);
       delete next.pullFilters[url];
+      delete next.pullSorts[url];
     } else return invalid();
     if (next.repositories.length > 512)
       throw new RepositoryError("The workspace repository list is full.");
   }
-  function setFilters(repository: unknown, tags: unknown) {
+  function workspaceRepository(repository: unknown) {
     const url = parseRepository(repository).url;
     if (!next.repositories.includes(url))
       throw new RepositoryError(
         "That repository is no longer in the workspace.",
       );
+    return url;
+  }
+  function setFilters(repository: unknown, tags: unknown) {
+    const url = workspaceRepository(repository);
     if (!Array.isArray(tags) || tags.length > 64)
       throw new RepositoryError("Use at most 64 filters per repository.");
     if (!tags.length) delete next.pullFilters[url];
@@ -217,6 +239,29 @@ function apply(
   if ("repositoryFilters" in input) {
     if (!record(input.repositoryFilters, ["url", "tags"])) return invalid();
     setFilters(input.repositoryFilters.url, input.repositoryFilters.tags);
+  }
+  function setSort(repository: unknown, sort: unknown) {
+    const url = workspaceRepository(repository);
+    if (!record(sort, ["field", "direction"])) return invalid();
+    const { field, direction } = sort;
+    if (
+      (field !== "age" &&
+        field !== "risk" &&
+        field !== "author" &&
+        field !== "approvals") ||
+      (direction !== "ascending" && direction !== "descending")
+    )
+      return invalid();
+    next.pullSorts[url] = { field, direction };
+  }
+  if ("pullSorts" in input) {
+    if (!record(input.pullSorts, next.repositories)) return invalid();
+    for (const [url, sort] of Object.entries(input.pullSorts))
+      setSort(url, sort);
+  }
+  if ("repositorySort" in input) {
+    if (!record(input.repositorySort, ["url", "sort"])) return invalid();
+    setSort(input.repositorySort.url, input.repositorySort.sort);
   }
   if ("selectedRepository" in input) {
     const url = input.selectedRepository;

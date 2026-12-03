@@ -12,7 +12,11 @@ import { RepositoryError } from "../repository/errors";
 import { ChunkCheckpoints } from "./chunk-checkpoints";
 import { ReviewHistory } from "./history";
 import { profileKey } from "./profile";
-import { currentDescription, sameComparison } from "./pull-evidence";
+import {
+  currentDescription,
+  sameComparison,
+  sameFileReviewInputs,
+} from "./pull-evidence";
 import { RevisionEntries } from "./revision-entries";
 import type { CacheScope } from "./sqlite-store";
 
@@ -261,16 +265,31 @@ export class ReviewCache {
     );
     let epoch = entry?.epoch;
     const order = ++this.order;
+    const changedEvidence = () =>
+      new RepositoryError(
+        "The PR or a file review changed during synthesis. Regenerate the PR review.",
+      );
     const assertCurrent = () => {
       if (slot && (!slot.active() || entry?.epoch !== epoch))
-        throw new RepositoryError(
-          "The PR or a file review changed during synthesis. Regenerate the PR review.",
-        );
+        throw changedEvidence();
     };
+    const currentFile = (path: string) =>
+      entry?.files.get(path)?.file ?? slot?.storedFile(path) ?? files.get(path);
     const saveFile = (file: CachedFileReport) => {
       assertCurrent();
       const report = fileReviewAtHead(file.report, details.headCommit);
       if (report !== file.report) file = { ...file, report };
+      if (slot) {
+        const latest = slot.entry.files.get(file.path);
+        if (order < (latest?.order ?? slot.entry.evictedOrder)) {
+          // A newer manual review wins even when it did not invalidate synthesis.
+          const saved = latest?.file ?? slot.storedFile(file.path);
+          if (!saved || !sameFileReviewInputs(saved, file))
+            throw changedEvidence();
+          files.set(file.path, saved);
+          return saved;
+        }
+      }
       files.set(file.path, file);
       if (slot) {
         slot.saveFile(file, order);
@@ -283,7 +302,7 @@ export class ReviewCache {
       currentPull: entry?.pull?.report,
       currentFile(path: string) {
         assertCurrent();
-        return files.get(path) ?? slot?.storedFile(path);
+        return currentFile(path);
       },
       reuseFile(
         path: string,
@@ -291,7 +310,7 @@ export class ReviewCache {
         context?: FileReport["context"],
       ) {
         assertCurrent();
-        const current = files.get(path) ?? slot?.storedFile(path);
+        const current = currentFile(path);
         if (
           current?.fingerprint === fingerprint &&
           current.report.context === context &&
@@ -357,8 +376,8 @@ export class ReviewCache {
       // Disjoint refreshes may finish in any order. An older writer must not
       // replace a later assessment, including one which has since been evicted.
       const current = entry.files.get(file.path);
-      if (order < (current?.order ?? entry.evictedOrder)) return;
-      slot.saveFile(file, order);
+      if (order < (current?.order ?? entry.evictedOrder)) return !!entry.pull;
+      return slot.saveFile(file, order);
     };
   }
 }

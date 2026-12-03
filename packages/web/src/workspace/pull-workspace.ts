@@ -7,7 +7,9 @@ import { useApiClient } from "../api/injection";
 import { usePreferences } from "../preferences/preferences";
 import { useWorkspaceProfile } from "../preferences/workspace-profile";
 import { createPullReviews } from "../review/overview/pull-reviews";
+import { usePullListSort } from "../review/queue/list-sort";
 import { createPullQueue } from "../review/queue/pull-queue";
+import { queueAssessment } from "../review/queue/queue-assessments";
 import { useSelectedPull } from "./selected-pull";
 import { useWorkspace } from "./workspace";
 
@@ -37,6 +39,20 @@ export function usePullWorkspace(repository: string) {
     close,
     closeFileFor,
   } = pane;
+  const listSort = usePullListSort(
+    () => pullQueue.value?.filteredItems.value ?? [],
+    (pr) =>
+      queueAssessment(
+        pr,
+        pullReviews.value?.states.get(pr.number),
+        selected.value?.number === pr.number && !!details.value,
+      ),
+    {
+      read: () => profile.settings.pullSorts[repository],
+      save: (sort) =>
+        profile.update({ repositorySort: { url: repository, sort } }),
+    },
+  );
   const collapsedByPull = shallowReactive(new Map<number, string[]>());
   const collapsedFileGroups = computed({
     get: () =>
@@ -283,6 +299,7 @@ export function usePullWorkspace(repository: string) {
     details,
     detailError,
     pullQueue,
+    listSort,
     pullReviews,
     fileReviews,
     commitReviews,

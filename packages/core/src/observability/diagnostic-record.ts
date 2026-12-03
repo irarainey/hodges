@@ -48,6 +48,7 @@ const actions = {
   openSetup: "open setup",
   openWorkspace: "open workspace",
   filterPullQueue: "filter open PRs",
+  sortPullList: "sort open PRs",
   toggleFileGroup: "toggle file group",
   openDocumentation: "open documentation",
   openProviderPage: "open provider page",

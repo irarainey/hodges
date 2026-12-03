@@ -309,26 +309,24 @@ it("keeps the selected file and saved results when an overview-only review is ca
   expect(controller.fileReviews.value?.completed.get(file.path)).toEqual(file);
 });
 
-it.each([false, true])(
-  "marks the PR report previous after a file review until a replacement starts (automatic reviews: %s)",
-  async (enabled) => {
+it.each([true, false])(
+  "leaves overview regeneration manual after a file rerun (overview still current: %s)",
+  async (overviewCurrent) => {
     const { controller, prefs, getDetails, summarise } = launch();
-    prefs.autoSummarise = enabled;
+    prefs.autoSummarise = true;
     getDetails.mockResolvedValue({
       ...data("a"),
       cached: { pull: report, files: [] },
     });
     await controller.open(pr);
     expect(summarise).not.toHaveBeenCalled();
-    const replacement = deferred<PullReport>();
-    summarise
-      .mockResolvedValueOnce({
-        level: report.level,
-        scores: report.scores,
-        summary: report.summary,
-        findings: [],
-      })
-      .mockReturnValueOnce(replacement.promise);
+    summarise.mockResolvedValueOnce({
+      level: report.level,
+      scores: report.scores,
+      summary: report.summary,
+      findings: [],
+      ...(overviewCurrent && { overviewCurrent: true as const }),
+    });
     await controller.fileReviews.value?.review("a.ts", {
       path: "a.ts",
       kind: "patch",
@@ -337,12 +335,11 @@ it.each([false, true])(
       fingerprint: "a",
       partial: false,
     });
-    expect(controller.pullReviews.value?.states.get(pr.number)?.report).toEqual(
-      enabled ? undefined : { ...report, previous: true },
+    const state = controller.pullReviews.value?.states.get(pr.number);
+    expect(state?.report).toEqual(
+      overviewCurrent ? report : { ...report, previous: true },
     );
-    expect(summarise.mock.calls.map((call) => call[3]?.path)).toEqual(
-      enabled ? ["a.ts", undefined] : ["a.ts"],
-    );
-    replacement.resolve(report);
+    expect(state?.error ?? state?.overviewError).toBeUndefined();
+    expect(summarise.mock.calls.map((call) => call[3]?.path)).toEqual(["a.ts"]);
   },
 );

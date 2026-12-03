@@ -154,7 +154,7 @@ export function queueReview(
         ? (report.descriptionCheck.verdict ??
           (report.descriptionCheck.timedOut ? "Timed out" : "Unavailable"))
         : "Not checked",
-    reviewQualifier: report.previous
+    reviewQualifier: outdatedHead
       ? "Previous review"
       : queueRiskQualifier(report),
   };

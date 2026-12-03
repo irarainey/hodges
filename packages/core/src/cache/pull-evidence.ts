@@ -1,7 +1,36 @@
-import type { PullReport } from "../contracts/reports";
+import type { CachedFileReport, PullReport } from "../contracts/reports";
 import type { PullDetails } from "../pulls/context";
+import { isGitObjectId } from "../repository/object-id";
 import { reviewMetadata } from "../review/reports/parse";
 import { digest } from "./profile";
+
+// Called only within one revision and review profile. An overview describes
+// the inputs it assessed, not the wording, timestamp or chat ID of a rerun.
+export function sameFileReviewInputs(
+  previous: CachedFileReport | undefined,
+  next: CachedFileReport,
+) {
+  if (
+    !previous ||
+    previous.path !== next.path ||
+    previous.fingerprint !== next.fingerprint
+  )
+    return false;
+  const a = previous.report,
+    b = next.report;
+  return (
+    isGitObjectId(a.reviewedHead) &&
+    a.reviewedHead.toLowerCase() === b.reviewedHead?.toLowerCase() &&
+    !a.previous &&
+    !b.previous &&
+    a.model === b.model &&
+    JSON.stringify(a.usedModels) === JSON.stringify(b.usedModels) &&
+    a.context === b.context &&
+    a.contentsDiff === b.contentsDiff &&
+    a.partialDiff === b.partialDiff &&
+    (a.findingCheck === "related") === (b.findingCheck === "related")
+  );
+}
 
 // queueStamp records [head, base, target, title, body]. An unknown stamp
 // format cannot prove that two different stamps refer to the same comparison.

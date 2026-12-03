@@ -94,11 +94,11 @@ function panelNote(panel: PanelCoverage, subject: string) {
           <ReviewActionButton v-if="busy || (!readOnly && (!file || canReview))" :busy="busy"
             :subject="reviewSubject ?? (commit ? 'latest commit' : 'whole pull request')"
             @click="busy ? $emit('cancel') : $emit('summarise')" />
-          <RiskPill v-if="report && !file" class="shrink-0" :level="report.level" :qualifier="report.previous ? 'Previous review' : undefined" />
+          <RiskPill v-if="report && !file" class="shrink-0" :level="report.level" :qualifier="outdatedHead ? 'Previous review' : undefined" />
         </template>
       </div>
     </fieldset>
-    <p v-if="!actionInRow && progressLabel && !report" class="report-progress flex justify-center py-4">
+    <p v-if="progressLabel && !report" class="report-progress flex justify-center py-4">
       <ReviewProgress class="max-w-full" :label="progressLabel" :queued="waiting" />
     </p>
     <div v-if="report ? !commit || commitExpanded : $slots.default" class="report-body">

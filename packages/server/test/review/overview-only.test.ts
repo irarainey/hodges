@@ -127,3 +127,41 @@ it("keeps the previous review when overview synthesis is cancelled", async () =>
   expect((await f.client.getPullDetails(repo, 1)).cached).toEqual(cached);
   expect(f.summariseFile).toHaveBeenCalledOnce();
 });
+
+it("finishes overview synthesis when a file is reviewed again with the same inputs", async () => {
+  const f = fixture(1, 80);
+  await f.client.summarisePull(repo, 1, signal());
+  const { cached } = await f.client.getPullDetails(repo, 1);
+  const file = cached?.files[0];
+  expect.assert(file);
+  const started = gate();
+  const release = gate();
+  f.summarisePull.mockImplementationOnce(async () => {
+    started.resolve();
+    await release.promise;
+    return report;
+  });
+  const overview = f.client.summarisePull(
+    repo,
+    1,
+    signal(),
+    undefined,
+    undefined,
+    undefined,
+    {
+      overviewOnly: true,
+    },
+  );
+  try {
+    await started.promise;
+    const refreshed = await f.client.summarisePull(repo, 1, signal(), {
+      path: file.path,
+      fingerprint: file.fingerprint,
+    });
+    expect(refreshed).toMatchObject({ overviewCurrent: true });
+  } finally {
+    release.resolve();
+  }
+  await expect(overview).resolves.toMatchObject({ summary: report.summary });
+  expect(f.summarisePull).toHaveBeenCalledTimes(2);
+});

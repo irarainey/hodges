@@ -58,6 +58,7 @@ it("imports device preferences only once, does not drop them on failure, and pre
   expect(profile.settings).toEqual({
     diagnosticLogging: false,
     pullFilters: {},
+    pullSorts: {},
     autoRefreshPulls: true,
     pullOpenedFormat: "relative",
     autoLoadDescriptionImages: true,
@@ -123,6 +124,7 @@ it("defaults head and description rechecks on for existing preferences without o
     autoReviewNewHead: _,
     autoReviewDescription: _description,
     pullFilters: _filters,
+    pullSorts: _sorts,
     reviewGuidance: _guidance,
     ...old
   } = defaultPreferences();
@@ -134,6 +136,7 @@ it("defaults head and description rechecks on for existing preferences without o
   const prefs = workspacePreferences(scope);
   expect(prefs.read()).not.toHaveProperty("autoReviewCommits");
   expect(prefs.read()).toMatchObject({
+    pullSorts: {},
     autoRefreshPulls: true,
     pullOpenedFormat: "relative",
     autoLoadDescriptionImages: true,
@@ -143,6 +146,7 @@ it("defaults head and description rechecks on for existing preferences without o
     autoReviewDescription: true,
     reviewGuidance: "",
   });
+
   expect(() =>
     prefs.update({ changes: { autoReviewNewHead: "false" } }),
   ).toThrow("Invalid workspace preferences");
@@ -171,6 +175,25 @@ it("defaults head and description rechecks on for existing preferences without o
   expect(
     prefs.update({ changes: { reviewGuidance: "  " } }).reviewGuidance,
   ).toBe("");
+});
+
+it("rejects unknown sort options and sort changes for a removed repository", () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const prefs = workspacePreferences(db.scope("sort"));
+  const url = "https://github.com/example/private-repo";
+  prefs.update({ changes: { repository: { action: "add", url } } });
+  const save = (sort: unknown) =>
+    prefs.update({ changes: { repositorySort: { url, sort } } });
+  for (const sort of [
+    { field: "title", direction: "ascending" },
+    { field: "age", direction: "newest" },
+  ])
+    expect(() => save(sort)).toThrow("Invalid workspace preferences");
+  prefs.update({ changes: { repository: { action: "remove", url } } });
+  expect(() => save({ field: "age", direction: "ascending" })).toThrow(
+    "no longer in the workspace",
+  );
 });
 
 it("shares discovery between model pickers and ignores a list from a disconnected account", async () => {

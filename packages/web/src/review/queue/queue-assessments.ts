@@ -9,8 +9,8 @@ import type { PullReviewState } from "../overview/pull-reviews";
 interface QueueAssessment {
   level?: ReviewReport["level"];
   qualifier?: string;
-  previous: boolean;
   outdatedHead?: string;
+  replacingOutdated: boolean;
 }
 
 export function queueAssessment(
@@ -27,14 +27,14 @@ export function queueAssessment(
     (!live || (!hasDetails && state?.run && !state.report)
       ? outdatedReviewHead(pr.outdatedHead, pr.headCommit)
       : undefined);
-  const previous =
-    !!outdatedHead || source.reviewQualifier === "Previous review";
+  const replacingOutdated =
+    !!outdatedHead && !!(state?.files || state?.overviewOnly);
   return {
-    level: source.reviewLevel,
+    level: replacingOutdated ? undefined : source.reviewLevel,
     qualifier: outdatedHead
       ? "Review out of date: the PR head changed"
       : source.reviewQualifier,
-    previous,
     outdatedHead,
+    replacingOutdated,
   };
 }

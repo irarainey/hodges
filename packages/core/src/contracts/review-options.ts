@@ -88,4 +88,6 @@ export interface PullReviewResult extends PullReport {
   revision?: string;
 }
 
-export type ReviewResult = FileReport | PullReviewResult;
+export type ReviewResult =
+  | (FileReport & { overviewCurrent?: true })
+  | PullReviewResult;

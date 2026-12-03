@@ -4,6 +4,7 @@
 
 ### Added
 
+- A full-width toolbar below the repository selector opens either **Filter** or **Sort** without hiding active filter tags. Sort by time open, overview risk, author or number of approvals in either direction. Each repository defaults to **Time open → Newest first** and remembers its order between launches. Sorting applies across all pages and keeps the selected PR open.
 - **Review again** in the PR toolbar starts a whole review from any tab. Inside **Overview**, the same button regenerates only the overview using verified, saved file reviews; it does not rerun files, commits, or the description check.
 - The **Description** tab after **Files** shows the PR description and its verdict. Choose **Review again** or **Cancel review** there without regenerating the overview or file reviews. Opening or refreshing a reviewed PR also checks edited wording by default; turn off **Preferences → General → Recheck edited PR descriptions** to recheck manually.
 - Supported images in PR descriptions now appear inline as you scroll. Turn off **Automatically load images in PR descriptions** in **Preferences → General → Pull requests** to see an image icon and a **Show image** button for each preview instead.
@@ -27,11 +28,13 @@
 
 ### Fixed
 
+- **Previous risk** and **Out of date** now agree: both require a confirmed change to the PR's source commit. Changing models or re-reviewing a file on the same commit no longer labels its overview risk as previous.
+- Re-reviewing a file with unchanged evidence and settings no longer interrupts an overview already in progress. If the file evidence or models change, the saved overview remains available without regenerating automatically. Choose **Review again** on **Overview** to update it.
 - Large-file reviews now combine short, structured block reports in fewer model calls. Retrying starts at the saved block count and reuses matching intermediate summaries. Errors identify the failed stage, and a format retry for the final explanation asks for prose rather than JSON. Large PR overviews retain full file summaries when they fit without the patches.
 - An unreadable file review now uses the remaining retries before Hodges shows an error. Format corrections and fresh attempts share the same three-retry limit.
 - Opening a reviewed PR now checks the saved overview's source commit against the current head even on a cache hit. If a push made it out of date, an overlapping refresh or review of the old revision no longer prevents the configured re-review.
 - The list and the open PR show a tick and count when anyone has approved, with a separate person-with-check icon when your vote is included. Zero approvals show no pill. Azure DevOps can confirm your vote separately when the reviewer list is incomplete; a `+` marks a lower bound.
-- Start or cancel a file review from its collapsed row. Choosing **Review again** keeps an open diff in place and shows progress instead of the old findings. **Cancel review** in the PR toolbar is available on every tab throughout a whole-PR review.
+- Start or cancel a file review from its collapsed row. Choosing **Review again** keeps an open diff in place and shows a **Reviewing…** label and spinner in the old review's place. **Cancel review** in the PR toolbar is available on every tab throughout a whole-PR review.
 - An open chat now follows the selected file instead of showing the previous file's conversation. Returning to a file reopens its latest current discussion without sending a new question.
 - Azure DevOps PRs can now open and show deleted-file diffs when Azure supplies only the file's original path.
 - Standalone file reviews now start the model runtime while checking the diff when a review slot is free. Large GitHub file reviews no longer download the same patch twice before starting.

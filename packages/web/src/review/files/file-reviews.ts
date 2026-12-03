@@ -32,7 +32,7 @@ export function createFileReviews(
   repository: string,
   number: number,
   reports: CachedFileReport[],
-  onReport: (report: FileReport) => void,
+  onReport: (report: FileReport, overviewCurrent: boolean) => void,
   model?: MaybeRefOrGetter<string | undefined>,
   length?: ReviewLength,
   options?: () => ReviewOptions,
@@ -154,7 +154,7 @@ export function createFileReviews(
       const { fingerprint } = change;
       const action = automatic ? "queueAutomaticFile" : "queueManualFile";
       const queued = { repository, number, signal: job.signal };
-      const report = await queueSummary(action, queued, () => {
+      const result = await queueSummary(action, queued, () => {
         states.set(path, { kind: "running" });
         return api.summarisePull(
           repository,
@@ -179,14 +179,15 @@ export function createFileReviews(
         );
       });
       job.signal.throwIfAborted();
-      if (!report.findings) throw new Error("Expected a file review.");
+      if (!result.findings) throw new Error("Expected a file review.");
+      const { overviewCurrent, ...report } = result;
       const displayedReport =
         requestedModel === toValue(model)
           ? report
           : { ...report, previous: true as const };
       completed.set(path, { path, report: displayedReport, fingerprint });
       states.delete(path);
-      onReport(displayedReport);
+      onReport(displayedReport, overviewCurrent === true);
     } catch (error) {
       if (!job.signal.aborted) {
         forget(path);

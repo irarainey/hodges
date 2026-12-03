@@ -15,6 +15,7 @@ import {
   matchesLegacyFiles,
   pullEvidenceKey,
   sameComparison,
+  sameFileReviewInputs,
 } from "./pull-evidence";
 import { retain } from "./retention";
 import type { CacheScope } from "./sqlite-store";
@@ -47,8 +48,6 @@ function remember(entry: Entry, file: CachedFileReport, order: number) {
   const evicted = retain(entry.files, file.path, { file, order }, 128);
   if (evicted) entry.evictedOrder = Math.max(entry.evictedOrder, evicted.order);
   retain(entry.history, file.fingerprint, file, 128);
-  entry.pull = undefined;
-  entry.epoch++;
 }
 
 function invalidate(pull: Pull, revision?: string) {
@@ -280,21 +279,30 @@ export class RevisionEntries {
         JSON.stringify([number, profile, "previous"]),
       );
     const memory = store ? undefined : this.history.memoryDisplay(url, number);
+    const storedFile = (path: string) =>
+      store?.get<CachedFileReport>(url, current, path);
     return {
       entry,
       storedFiles: () => store?.values<CachedFileReport>(url, current),
-      storedFile: (path: string) =>
-        store?.get<CachedFileReport>(url, current, path),
+      storedFile,
       historicalFile: (fingerprint: string) =>
         store?.get<CachedFileReport>(url, history, fingerprint),
       saveFile(file: CachedFileReport, order: number) {
+        const previous =
+          entry.files.get(file.path)?.file ?? storedFile(file.path);
+        const equivalent = sameFileReviewInputs(previous, file);
         store?.transaction(() => {
-          archivePull();
+          if (!equivalent) archivePull();
           store.set(url, current, file.path, file);
           store.set(url, history, file.fingerprint, file);
         });
+        if (!equivalent) {
+          entry.pull = undefined;
+          entry.epoch++;
+        }
         remember(entry, file, order);
         if (memory) retain(memory.files, file.path, file, 128);
+        return !!entry.pull;
       },
       discardFile(path: string) {
         store?.transaction(() => {

@@ -8,7 +8,11 @@ Suppose a PR says “Keep the draft if a save fails.” The editor, storage code
 
 Choose a repository to list its open PRs. Each card shows the source and target branches and how many commits the source is ahead (**↑**) or behind (**↓**). A dash means “unknown”, not zero. Icons beside the author indicate an existing discussion on the provider website, a draft or a confirmed merge conflict. Being behind isn't proof of a conflict.
 
-Choose **Filter pull requests**, select a field and choose **Filter** to add it. An author tag and a draft tag show only that author's drafts; two author tags match either author. PR numbers match exactly; titles match part of the text regardless of case. **My approval → Approved** uses your connected repository account's vote, not a teammate's. **Unapproved** includes unknowns. Remove a tag or choose **Clear filters** to widen the list without closing the PR you're reading.
+The toolbar below the repository selector has two buttons: **Filter** and **Sort**. Choose one to show its options, or choose it again to hide them. Switching panels doesn't change the list; applied filter tags stay visible in either view.
+
+In **Sort**, choose a field and direction, then select **Sort** to apply. Each repository starts with **Time open → Newest first** and remembers the applied order between launches. Choose **Oldest first** to find the longest-waiting PR, or **Risk → Highest first** to see the highest overview ratings first. You can also sort by **Author** or **Approvals**. Missing dates, ratings and approval counts come last in either direction.
+
+In **Filter**, select a field and value, then choose **Filter** to add the tag. An author tag and a draft tag show only that author's drafts; two author tags match either author. PR numbers match exactly; titles match part of the text regardless of case. **My approval → Approved** uses your connected repository account's vote, not a teammate's. **Unapproved** includes unknowns. Remove a tag or choose **Clear filters** to widen the list without closing the PR you're reading.
 
 Choose **Risk status** to filter by the overview rating on each card. Add both **Risky** and **Dangerous** to see either rating. **Not reviewed** finds cards with no review yet; **Partially reviewed** and **Not rated** are separate choices.
 
@@ -20,7 +24,7 @@ In the list and the open PR, a tick and a number show how many people approved. 
 
 On a reviewed card, **Overview risk** rates the change. Open the **Description** tab for the separate verdict on the wording. A low-risk change can have an **Incorrect** description. **Out of date** means the PR's source commit has changed since that overview or file was reviewed. A banner above the PR tabs links to the overview's reviewed commit and the current head; individual files have their own status. Choose **Review again** to update a review. Unchanged file diffs can be verified and reused on the new head.
 
-You don't need to review the commit itself. Editing the PR description, changing models or reviewing a file again can leave a **Previous risk** or **Not checked** label, but none means a new commit arrived. If Hodges can't confirm both commits, it doesn't show **Out of date**.
+You don't need to review the commit itself. **Previous risk** appears with **Out of date** only when Hodges can confirm that the overview reviewed a different source commit. Changing models, editing the description or reviewing a file again on the same commit doesn't make its risk previous. If the file evidence or review settings change, you can still read the saved overview. Choose **Review again** on **Overview** when you want a new one.
 
 **Partially reviewed** means some files have results but there's no completed overview for the current review. Use the card's **…** menu to refresh, review or cancel without opening it.
 

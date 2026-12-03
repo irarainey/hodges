@@ -131,16 +131,23 @@ it("restores reviews for this session and head and reuses only verified files on
     undefined,
   );
   expect(summariseFile).toHaveBeenCalledOnce();
-  expect(
-    (await fileRequest(api, cookie, github, "guide.md", fingerprint)).ok,
-  ).toBe(true);
+  const refreshedFile = await fileRequest(
+    api,
+    cookie,
+    github,
+    "guide.md",
+    fingerprint,
+  );
+  expect(refreshedFile.ok).toBe(true);
+  expect(await refreshedFile.json()).toMatchObject({ overviewCurrent: true });
   expect((await open()).cached).toEqual({
-    pull: { ...pull, coverage, reviewedAt, previous: true },
+    pull: { ...pull, coverage, reviewedAt },
     files,
   });
   expect(summarisePull).toHaveBeenCalledOnce();
   expect(summariseFile).toHaveBeenCalledTimes(2);
   expect((await listed()).outdatedHead).toBeUndefined();
+  expect((await listed()).reviewQualifier).toBeUndefined();
 
   expect((await generate()).ok).toBe(true);
   expect((await generate()).ok).toBe(false);
@@ -159,13 +166,10 @@ it("restores reviews for this session and head and reuses only verified files on
 
   const chosen = "other-model";
   expect((await generate(undefined, "huge")).status).toBe(400);
-  expect(await listed(cookie, undefined, "short")).toMatchObject({
-    reviewLevel: "ok",
-    reviewQualifier: "Previous review",
-  });
-  expect(
-    (await listed(cookie, undefined, "short")).outdatedHead,
-  ).toBeUndefined();
+  const shorter = await listed(cookie, undefined, "short");
+  expect(shorter.reviewLevel).toBe("ok");
+  expect(shorter.reviewQualifier).toBeUndefined();
+  expect(shorter.outdatedHead).toBeUndefined();
   const shortDetails = async () =>
     (await details(api, cookie, github, 7, undefined, "short")).json();
   expect((await shortDetails()).cached).toMatchObject({
@@ -204,9 +208,7 @@ it("restores reviews for this session and head and reuses only verified files on
     pull: { ...updated, coverage: reusedCoverage, reviewedAt },
     files,
   });
-  expect((await listed(cookie, chosen)).reviewQualifier).toBe(
-    "Previous review",
-  );
+  expect((await listed(cookie, chosen)).reviewQualifier).toBeUndefined();
   const forModel = async () =>
     (await details(api, cookie, github, 7, chosen)).json();
   expect((await forModel()).cached.pull).toMatchObject({

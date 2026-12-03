@@ -244,11 +244,11 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
               <Badge v-else-if="state?.kind === 'unavailable'" variant="secondary" class="whitespace-normal">Not reviewed: {{ state.reason ?? "No text diff available." }}</Badge>
               <Badge v-if="outdatedHead" variant="outline" class="border-red-300 text-red-900 dark:border-red-800 dark:text-red-200" :title="`File reviewed at ${outdatedHead.slice(0, 7)}; the PR head has changed.`">Out of date</Badge>
             </div>
-            <ReviewProgress v-if="actionInRow && progressLabel" class="file-row-progress min-w-0 justify-self-end" :label="progressLabel" :queued="state?.kind === 'queued'" />
+            <ReviewProgress v-if="selected !== file.path && progressLabel" class="file-row-progress min-w-0 justify-self-end" :label="progressLabel" :queued="state?.kind === 'queued'" />
             <ReviewActionButton v-if="actionInRow && (progressLabel || canReview)" class="file-row-action relative col-start-3 justify-self-start" :busy="!!progressLabel"
               :subject="reviewingPrFile ? `whole pull request (reviewing ${file.path})` : file.path"
               @click="progressLabel ? cancelReview(file.path, reviewingPrFile) : reviews.review(file.path)" />
-            <RiskPill v-if="report" class="col-start-4 justify-self-end" :level="report.level" :qualifier="report.previous ? 'Previous review' : undefined" />
+            <RiskPill v-if="report" class="col-start-4 justify-self-end" :level="report.level" :qualifier="outdatedHead ? 'Previous review' : undefined" />
           </div>
           <section
             v-if="selected === file.path"

@@ -217,7 +217,11 @@ export function isReviewResult(
   value: unknown,
   scope: ReviewScope,
 ): value is ReviewResult {
-  if (scope === "file") return fileReport(value);
+  if (scope === "file")
+    return (
+      fileReport(value) &&
+      (!("overviewCurrent" in value) || value.overviewCurrent === true)
+    );
   return (
     report(value, scope) &&
     !("findings" in value) &&

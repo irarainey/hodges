@@ -140,11 +140,17 @@ export function summariseSelection(
       verify,
     );
     signal.throwIfAborted();
-    save?.({ path: change.path, fingerprint: change.fingerprint, report });
+    const overviewCurrent = save?.({
+      path: change.path,
+      fingerprint: change.fingerprint,
+      report,
+    });
     firstFileReady();
     recordReviewedFile(report);
     recordReviewResult(report);
-    return report;
+    return overviewCurrent
+      ? { ...report, overviewCurrent: true as const }
+      : report;
   }
   const fresh =
     execution.fresh === true && !resume && !sha && selection === undefined;

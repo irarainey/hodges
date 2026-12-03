@@ -42,9 +42,15 @@ it("keeps the PR list payload free of review text and the card assessment focuse
   for (const head of [saved.reviewedHead.toUpperCase(), undefined]) {
     const sameOrUnknown = queueReview(saved, head);
     expect(sameOrUnknown.descriptionStatus).toBe("Not checked");
-    expect(
-      queueAssessment({ ...pr(1), ...sameOrUnknown }).outdatedHead,
-    ).toBeUndefined();
+    const listed = { ...pr(1), headCommit: head, ...sameOrUnknown };
+    for (const card of [
+      queueAssessment(listed),
+      queueAssessment(listed, { report: saved }, true),
+    ]) {
+      expect(card.level).toBe("dangerous");
+      expect(card.outdatedHead).toBeUndefined();
+      expect(card.qualifier).toBeUndefined();
+    }
   }
   const pushed = queueReview(saved, "b".repeat(40));
   expect(pushed.outdatedHead).toBe(saved.reviewedHead);
@@ -92,7 +98,7 @@ it("uses the current overview risk while the description is being checked", () =
   };
   const row = queueAssessment(item, { report: stale }, true);
   expect(row.outdatedHead).toBeUndefined();
-  expect(row.previous).toBe(false); // Only the description changed.
+  expect(row.qualifier).toBeUndefined(); // Only the description changed.
 });
 
 it("keeps a stale review marked while a list-started replacement has no result", () => {
@@ -104,12 +110,12 @@ it("keeps a stale review marked while a list-started replacement has no result",
   } as const;
   const run = Symbol();
   expect(queueAssessment(item, { run, phase: "files" })).toMatchObject({
-    previous: true,
+    outdatedHead: item.outdatedHead,
     level: undefined,
   });
   expect(
-    queueAssessment(item, { run, error: "Could not finish" }).previous,
-  ).toBe(true);
+    queueAssessment(item, { run, error: "Could not finish" }).outdatedHead,
+  ).toBe(item.outdatedHead);
   const report = {
     level: "ok",
     scores: fixtureScores(0),
@@ -118,7 +124,19 @@ it("keeps a stale review marked while a list-started replacement has no result",
   expect(
     queueAssessment(item, { run, phase: "description", report }),
   ).toMatchObject({
-    previous: false,
+    outdatedHead: undefined,
+    level: "ok",
+  });
+  const stale = { report, outdatedHead: item.outdatedHead };
+  expect(
+    queueAssessment(item, { ...stale, overviewOnly: true, phase: "running" }),
+  ).toMatchObject({
+    replacingOutdated: true,
+    level: undefined,
+  });
+  expect(queueAssessment(item, stale)).toMatchObject({
+    replacingOutdated: false,
+    outdatedHead: item.outdatedHead,
     level: "ok",
   });
 });

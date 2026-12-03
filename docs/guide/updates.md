@@ -22,6 +22,6 @@ At the same commit, **Review again** in the PR toolbar beside **Conversations** 
 
 To reconsider one file, choose **Review again** on its row in **Files**. You don't need to open the diff first. If it's already open, it stays in place and shows progress. The file says **Reviewing…** whether you started it on its own or as part of a PR review. **Cancel review** stops the review that started the work: just that file for a standalone review, or the whole PR for a PR review. The button's tooltip tells you which.
 
-A new file review marks any saved PR overview as previous. With automatic reviews on, Hodges updates the overview when needed; in manual mode, choose **Review again** on the previous overview when you're ready. You don't need to start another review to reread a saved one.
+A file review doesn't start another PR overview, even with automatic reviews on. If the file evidence or models change on the same commit, the overview still shows its saved rating. Choose **Review again** on **Overview** when you want it to use the latest file reviews. Only a change to the PR's source commit marks the rating **Previous risk**.
 
 [Adjust your review preferences](preferences.md) · [Guide contents](../../USERGUIDE.md)

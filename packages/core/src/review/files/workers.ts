@@ -139,7 +139,7 @@ export async function assessListedFiles(
         return;
       }
       file = { path: change.path, fingerprint: change.fingerprint, report };
-      snapshot?.saveFile(file);
+      file = snapshot?.saveFile(file) ?? file;
     } else if (execution.overviewOnly) {
       reusedFiles++;
     } else if (!resume) {
@@ -156,7 +156,7 @@ export async function assessListedFiles(
             { identity: file.fingerprint },
           ),
         };
-        snapshot?.saveFile(file);
+        file = snapshot?.saveFile(file) ?? file;
       }
       if (!sha && chats) file = chats.withDiscussion(grant.url, number, file);
     }

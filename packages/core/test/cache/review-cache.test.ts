@@ -231,6 +231,95 @@ it("does not let an overlapping PR or older file writer overwrite an explicit fi
   expect(cache.restore(url, 1, details).cached?.pull).toBeUndefined();
 });
 
+it("preserves a matching overview across file reruns, concurrent synthesis and a cache restart", () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const scope = db.scope("refresh");
+  const pr = {
+    ...details,
+    headCommit: "a".repeat(40),
+    description: "Guide",
+    queueStamp: "same",
+  };
+  const original = {
+    ...file,
+    report: { ...file.report, reviewedHead: pr.headCommit, model: "lead" },
+  };
+  const key = descriptionKey(pr);
+  expect.assert(key);
+  const overview = {
+    ...report,
+    reviewedAt: 10,
+    descriptionCheck: { key, verdict: "Clear" as const },
+  };
+  const initial = new ReviewCache(scope).beginPull(url, 1, pr);
+  initial.saveFile(original);
+  initial.savePull(overview);
+  const cache = new ReviewCache(scope);
+  const inFlight = cache.beginPull(url, 1, pr);
+  const refreshed = {
+    ...original,
+    report: {
+      ...original.report,
+      summary: "Another explanation.",
+      reviewedAt: 20,
+      chatId: "new",
+    },
+  };
+  expect(cache.fileWriter(url, 1, pr.revision)(refreshed)).toBe(true);
+  expect(inFlight.currentFile(file.path)).toEqual(refreshed);
+  expect(inFlight.saveFile(original)).toEqual(refreshed);
+  const reopen = () => new ReviewCache(scope).restore(url, 1, pr).cached;
+  expect(reopen()).toEqual({ pull: overview, files: [refreshed] });
+  inFlight.savePull({ ...overview, reviewedAt: 30 });
+  expect(reopen()).toEqual({
+    pull: { ...overview, reviewedAt: 30 },
+    files: [refreshed],
+  });
+});
+
+it.each(["patch", "model", "panel", "contents", "head"] as const)(
+  "rejects in-flight synthesis and archives the overview when a file rerun changes its %s",
+  (changed) => {
+    const cache = new ReviewCache();
+    const pr = { ...details, headCommit: "a".repeat(40) };
+    const original = {
+      ...file,
+      report: {
+        ...file.report,
+        reviewedHead: pr.headCommit,
+        model: "lead",
+        usedModels: ["lead", "peer"],
+      },
+    };
+    const run = cache.beginPull(url, 1, pr);
+    run.saveFile(original);
+    run.savePull(report);
+    expect(
+      cache.fileWriter(
+        url,
+        1,
+        pr.revision,
+      )({
+        ...original,
+        ...(changed === "patch" && { fingerprint: "different" }),
+        report: {
+          ...original.report,
+          ...(changed === "model" && { model: "new-default" }),
+          ...(changed === "panel" && { usedModels: ["lead"] }),
+          ...(changed === "contents" && { context: "whole-file" }),
+          ...(changed === "head" && { reviewedHead: "b".repeat(40) }),
+        },
+      }),
+    ).toBe(false);
+    expect(() => run.savePull(report)).toThrow("changed during synthesis");
+    expect(cache.restore(url, 1, pr).cached?.pull).toBeUndefined();
+    expect(cache.restoreDisplayed(url, 1, pr).cached?.pull).toMatchObject({
+      previous: true,
+    });
+  },
+);
+
 it("detaches writers even after a revision reverts or a repo grant is replaced", () => {
   const cache = new ReviewCache();
   const other = `${url}-other`;

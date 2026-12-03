@@ -196,6 +196,7 @@ it("accepts a file result through the bridge but rejects it as the terminal PR r
     level: "low",
     scores: fixtureScores(1),
     findings: [],
+    overviewCurrent: true,
   };
   mock.invoke.mockResolvedValue({ value: file });
   await expect(
