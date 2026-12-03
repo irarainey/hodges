@@ -34,6 +34,7 @@ const actions = {
   ...apiActions,
   reviewFile: "review file",
   reviewCommit: "review commit",
+  reviewOverview: "review overview",
   queueManualPull: "queue manual PR review",
   queueAutomaticPull: "queue automatic PR review",
   queueManualFile: "queue manual file review",

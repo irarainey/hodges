@@ -16,15 +16,6 @@ export interface ReviewCount {
   reused?: number;
 }
 
-export function reviewActionLabel(
-  target: "PR" | "file" | "commit",
-  hasReview: boolean,
-  error?: string,
-) {
-  if (error) return "Retry review";
-  return hasReview ? "Review again" : `Review ${target}`;
-}
-
 export interface PullReviewState {
   run?: symbol;
   model?: string;
@@ -34,8 +25,11 @@ export interface PullReviewState {
   revision?: string;
   outdatedHead?: string;
   phase?: "files" | "queued" | "running" | "description";
+  overviewOnly?: boolean;
+  overviewError?: string;
   checkingDescriptionKey?: string;
   descriptionError?: string;
+  // Present for the lifetime of a whole-PR review, even before its first file.
   files?: Map<string, ReviewProgress>;
   fileCount?: ReviewCount;
   error?: string;
@@ -92,14 +86,14 @@ export function missingDescriptionReason(
   key: string | undefined,
 ) {
   if (state?.outdatedHead)
-    return "The PR has new commits. Review again to check the title and description against them.";
+    return "The PR has new commits. Choose Review again in the PR toolbar to check the title and description against them.";
   if (!key)
     return "The repository did not provide a revision for checking the title and description.";
   const check = state?.report?.descriptionCheck;
   if (check && check.key !== key)
     return "The title or description has changed since the last check.";
   if (state?.report?.previous)
-    return "This overview is from a previous review. Review again to check the wording against the current changes and review settings.";
+    return "This overview is from a previous review. Choose Review again in the PR toolbar to check the wording against the current changes and review settings.";
   if (state?.report?.coverage?.reviewed === 0)
     return "Not checked: no reviewed files to compare.";
   return "The current title and description have not been checked.";
@@ -110,7 +104,11 @@ export function createPullReviews(
   api: Pick<ApiClient, "summarisePull">,
   repository: string,
   model: MaybeRefOrGetter<string | undefined>,
-  generated: (result: PullReviewResult, number: number) => void,
+  generated: (
+    result: PullReviewResult,
+    number: number,
+    scope: "whole" | "overview",
+  ) => void,
   length?: ReviewLength,
   options?: (number: number) => ReviewOptions,
   progressed?: (number: number, event: ReviewProgress) => void,
@@ -142,6 +140,7 @@ export function createPullReviews(
     jobs.delete(number);
     update(number, {
       phase: undefined,
+      overviewOnly: undefined,
       files: undefined,
       fileCount: undefined,
     });
@@ -154,7 +153,7 @@ export function createPullReviews(
   async function review(
     number: number,
     trigger: "manual" | "automatic" = "manual",
-    resumeDescription?: string,
+    scope: "whole" | "overview" | { descriptionKey: string } = "whole",
   ) {
     if (jobs.has(number)) return;
     const request = new AbortController();
@@ -164,8 +163,11 @@ export function createPullReviews(
         ? file
         : { ...file, report: { ...file.report, previous: true } };
     const previous = states.get(number);
+    const resumeDescription =
+      typeof scope === "object" ? scope.descriptionKey : undefined;
+    const overviewOnly = scope === "overview";
     const fresh =
-      !resumeDescription &&
+      scope === "whole" &&
       trigger === "manual" &&
       !previous?.outdatedHead &&
       !previous?.error &&
@@ -174,13 +176,14 @@ export function createPullReviews(
     const files = shallowReactive(new Map<string, ReviewProgress>());
     update(number, {
       phase: resumeDescription ? "description" : "queued",
+      overviewOnly,
       checkingDescriptionKey: resumeDescription,
-      files,
-      error: undefined,
-      descriptionError: undefined,
+      files: scope === "whole" ? files : undefined,
+      ...(!overviewOnly && { error: undefined, descriptionError: undefined }),
+      ...(!resumeDescription && { overviewError: undefined }),
       run: Symbol(),
       model: requestedModel,
-      ...(!resumeDescription && {
+      ...(scope === "whole" && {
         report: undefined,
         revision: undefined,
         level: undefined,
@@ -188,14 +191,15 @@ export function createPullReviews(
       }),
       fileCount: undefined,
     });
-    if (!resumeDescription) started?.(number, fresh, trigger);
+    if (scope === "whole") started?.(number, fresh, trigger);
     let completed: PullReviewResult | undefined;
     try {
       const action =
         trigger === "automatic" ? "queueAutomaticPull" : "queueManualPull";
       const queued = { repository, number, signal: request.signal };
       const result = await queueSummary(action, queued, () => {
-        if (!resumeDescription) update(number, { phase: "files" });
+        if (!resumeDescription)
+          update(number, { phase: overviewOnly ? "running" : "files" });
         return api.summarisePull(
           repository,
           number,
@@ -207,8 +211,9 @@ export function createPullReviews(
             ...options?.(number),
             fresh: resumeDescription ? trigger === "manual" : fresh,
             ...(resumeDescription && { resumeDescription }),
+            ...(overviewOnly && { overviewOnly: true }),
           },
-          resumeDescription
+          scope !== "whole"
             ? undefined
             : (event) => {
                 if (
@@ -277,6 +282,7 @@ export function createPullReviews(
           revision,
           level: report.level,
           outdatedHead: undefined,
+          ...(overviewOnly && { error: undefined }),
         });
       completed = {
         ...result,
@@ -286,7 +292,11 @@ export function createPullReviews(
     } catch (cause) {
       if (!request.signal.aborted)
         update(number, {
-          [resumeDescription ? "descriptionError" : "error"]:
+          [resumeDescription
+            ? "descriptionError"
+            : overviewOnly
+              ? "overviewError"
+              : "error"]:
             cause instanceof Error
               ? cause.message
               : "Could not review this PR.",
@@ -296,6 +306,7 @@ export function createPullReviews(
         jobs.delete(number);
         update(number, {
           phase: undefined,
+          overviewOnly: undefined,
           files: undefined,
           fileCount: undefined,
         });
@@ -303,7 +314,8 @@ export function createPullReviews(
     }
     // A revision mismatch can reload details; the finished job must no longer
     // look active when that load decides whether to restore the host's cache.
-    if (completed && !resumeDescription) generated(completed, number);
+    if (completed && typeof scope === "string")
+      generated(completed, number, scope);
   }
   function dispose() {
     for (const number of jobs.keys()) cancel(number);

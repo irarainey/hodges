@@ -72,11 +72,16 @@ export function usePullWorkspace(repository: string) {
   function cancelReview(number: number) {
     pullReviews.value?.cancel(number);
   }
-  function generated(result: PullReviewResult, number: number) {
+  function generated(
+    result: PullReviewResult,
+    number: number,
+    scope: "whole" | "overview",
+  ) {
     if (selected.value?.number === number && details.value) {
       if (
         details.value.revision !== result.revision ||
-        ((result.descriptionCheck || result.coverage?.reviewed) &&
+        ((result.descriptionCheck ||
+          (scope === "whole" && result.coverage?.reviewed)) &&
           details.value.descriptionKey !== result.descriptionCheck?.key)
       ) {
         void load(selected.value, "refresh");

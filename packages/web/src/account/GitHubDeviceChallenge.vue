@@ -47,7 +47,7 @@ function openGitHub(event: MouseEvent) {
       <strong>Enter this code on GitHub</strong>
       <div class="device-code">
         <code ref="codeElement">{{ session.githubCode.userCode }}</code>
-        <Button type="button" size="sm" variant="ghost" @click="copyCode"><Copy />Copy code</Button>
+        <Button type="button" size="sm" variant="ghost" class="copy-action" @click="copyCode"><Copy aria-hidden="true" />Copy code</Button>
       </div>
       <p v-if="copyFailed" role="status" class="notice">Could not copy the code. Select it and copy it manually.</p>
       <Button as-child>

@@ -16,7 +16,7 @@ If you already know the spot, right-click a line in **Files**, or drag across se
 
 ## Copy a message
 
-To keep a question or answer for your own notes, use the copy icon beside the speaker's name. It becomes clearer when you hover over the message or focus the button with the keyboard. It copies only that message, including any Markdown or code blocks. For a live reply, the icon appears when the answer finishes.
+To keep a question or answer for your own notes, use the copy icon beside the speaker's name. It copies only that message, including any Markdown or code blocks. For a live reply, the icon appears when the answer finishes.
 
 ## Return to a conversation
 

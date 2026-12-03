@@ -16,6 +16,8 @@ import { retain } from "./retention";
 import { RevisionEntries } from "./revision-entries";
 import type { CacheScope } from "./sqlite-store";
 
+type ReviewScope = "pull" | "commit" | "file" | "description" | "overview";
+
 // Owned by one authenticated host session. History contains only completed
 // assessments, never raw patches; an exact fingerprint is required to promote one.
 export class ReviewCache {
@@ -56,7 +58,7 @@ export class ReviewCache {
   private order = 0;
   private readonly running = new Map<
     string,
-    Map<AbortController, "pull" | "commit" | "file" | "description">
+    Map<AbortController, ReviewScope>
   >();
 
   private readonly history: ReviewHistory;
@@ -68,7 +70,7 @@ export class ReviewCache {
   async runReview<T>(
     url: string,
     number: number,
-    scope: "pull" | "commit" | "file" | "description",
+    scope: ReviewScope,
     fresh: boolean,
     signal: AbortSignal,
     run: (signal: AbortSignal) => Promise<T>,
@@ -76,8 +78,7 @@ export class ReviewCache {
     signal.throwIfAborted();
     const key = JSON.stringify([url, number]);
     const jobs =
-      this.running.get(key) ??
-      new Map<AbortController, "pull" | "commit" | "file" | "description">();
+      this.running.get(key) ?? new Map<AbortController, ReviewScope>();
     for (const [previous, kind] of jobs)
       if (
         fresh ||

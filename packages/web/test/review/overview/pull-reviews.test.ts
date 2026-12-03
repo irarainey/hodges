@@ -146,7 +146,7 @@ it("tracks host file progress and ignores events arriving after cancellation", a
   finish(report);
   await retry;
   expect(api.summarisePull).toHaveBeenCalledTimes(2);
-  expect(generated).toHaveBeenCalledWith(report, 7);
+  expect(generated).toHaveBeenCalledWith(report, 7, "whole");
 });
 
 it("shows only the verdict for the displayed PR text and current review", () => {

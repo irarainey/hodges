@@ -34,8 +34,7 @@ it("does not reassess a changed file on opening it when new-head reviews are dis
   summarise.mockReturnValueOnce(replacement.promise);
   controller.selectedFile.value = file.path;
   const reviewing = reviews.review(file.path, change);
-  expect(controller.selectedFile.value).toBeUndefined();
-  controller.selectedFile.value = file.path;
+  expect(controller.selectedFile.value).toBe(file.path);
   reviews.displayed(change);
   expect(reviews.completed.has(file.path)).toBe(false);
   expect(reviews.states.get(file.path)?.kind).toBe("running");
@@ -265,6 +264,49 @@ it("clears previous file results on a fresh review and ignores stale progress af
   host.resolve(report);
   await reviewing;
   expect(row()).toBeUndefined();
+});
+
+it("keeps the selected file and saved results when an overview-only review is cancelled or fails", async () => {
+  const { controller, prefs, getDetails, summarise } = launch();
+  prefs.autoSummarise = false;
+  const file = {
+    path: "a.ts",
+    fingerprint: "a",
+    report: { ...report, findings: [] },
+  };
+  getDetails.mockResolvedValue({
+    ...data("a"),
+    cached: { pull: report, files: [file] },
+  });
+  await controller.open(pr);
+  controller.selectedFile.value = file.path;
+  const reviews = controller.pullReviews.value;
+  assert.isDefined(reviews);
+  const host = deferred<PullReport>();
+  summarise.mockReturnValueOnce(host.promise);
+  const pending = reviews.review(pr.number, "manual", "overview");
+  expect(summarise.mock.lastCall?.[6]).toMatchObject({
+    overviewOnly: true,
+    fresh: false,
+  });
+  expect(reviews.states.get(pr.number)).toMatchObject({
+    phase: "running",
+    overviewOnly: true,
+    files: undefined,
+  });
+  controller.cancelReview(pr.number);
+  expect(summarise.mock.lastCall?.[2].aborted).toBe(true);
+  host.resolve({ ...report, summary: "Cancelled result." });
+  await pending;
+  summarise.mockRejectedValueOnce(new Error("Missing file evidence"));
+  await reviews.review(pr.number, "manual", "overview");
+  expect(reviews.states.get(pr.number)).toMatchObject({
+    report,
+    overviewError: "Missing file evidence",
+    phase: undefined,
+  });
+  expect(controller.selectedFile.value).toBe(file.path);
+  expect(controller.fileReviews.value?.completed.get(file.path)).toEqual(file);
 });
 
 it.each([false, true])(

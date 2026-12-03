@@ -16,13 +16,15 @@ These are **not deadlines for the whole file**: a [large diff](first-review.md#w
 
 After the files have been checked, Hodges uses their explanations and diffs to write the **Overview**. This isn't an average of the file ratings. One file might report a save timeout; a change in another determines whether the editor keeps the draft. The PR explanation connects those two effects.
 
+Choose **Review again** inside **Overview** to regenerate just that explanation from current file reviews. To run the whole sequence, use **Review again** in the PR toolbar beside **Conversations**, from any tab.
+
 If a PR is too large for all the diffs to fit, Hodges uses selected summaries and findings instead. The coverage below the overview says what was reviewed, reused, missing or left out. A file review can still be worth reading even if the overview didn't include it.
 
 ## 3. After the overview: does the description match?
 
-In **Overview**, look beside the description for the result of checking the PR title and description against the reviewed changes. If there's no description, Hodges skips this check. A missing verdict doesn't invalidate the risk review.
+Open **Description**, just after **Files**, to read the PR description and see whether the title and description match the reviewed changes. If there's no description, Hodges skips this check. A missing verdict doesn't invalidate the risk review.
 
-Choose **Review again** beside **Description** to check the current wording against the reviewed changes without rerunning the files or overview. **Cancel review** on that line stops the check and keeps the saved review. With automatic reviews and **Recheck edited PR descriptions** on (the defaults), opening or refreshing a reviewed PR checks edited wording even if the commit hasn't changed. Reopening also resumes a missing check; a failed or timed-out check can be retried manually.
+Choose **Review again** in the description panel to check the current wording without rerunning the files or overview. **Cancel review** stops the check and keeps the saved review. With automatic reviews and **Recheck edited PR descriptions** on (the defaults), opening or refreshing a reviewed PR checks edited wording even if the commit hasn't changed. Reopening also resumes a missing check; a failed or timed-out check can be retried manually.
 
 **To review only the latest commit**, follow [the head commit review steps](updates.md#find-whats-new). The commit row shows when the review is waiting, loading changes, checking files or writing the summary.
 

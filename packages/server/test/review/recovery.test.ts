@@ -68,7 +68,30 @@ it("passes missing queue access to the browser as a reconnect action", async () 
   );
 });
 
-it("shows reviewers a recovery message instead of model correction instructions", async () => {
+it("publishes only the finished file when the last retry returns a readable review", async () => {
+  let attempts = 0;
+  const f = fixture(1, 80, async () => {
+    if (++attempts < 4) throw new ReviewFormatError("Private correction.");
+    return fileReport;
+  });
+  const events: ReviewProgress[] = [];
+  const result = await f.client.summarisePull(
+    repo,
+    1,
+    signal(),
+    undefined,
+    undefined,
+    undefined,
+    {},
+    (e) => events.push(e),
+  );
+  expect(result.coverage?.reviewed).toBe(1);
+  expect(
+    events.filter((e) => e.kind.startsWith("file-")).map((e) => e.kind),
+  ).toEqual(["file-start", "file-done"]);
+});
+
+it("shows a recovery message only after the last unreadable response", async () => {
   const f = fixture(1, 80, async () => {
     throw new ReviewFormatError("Return only summary, scores and findings.");
   });
@@ -84,7 +107,11 @@ it("shows reviewers a recovery message instead of model correction instructions"
       undefined,
       undefined,
       {},
-      (e) => events.push(e),
+      (e) => {
+        if (e.kind === "file-error")
+          expect(f.summariseFile).toHaveBeenCalledTimes(4);
+        events.push(e);
+      },
     ),
   ).rejects.toThrow(message);
   expect(events).toContainEqual(
@@ -118,7 +145,7 @@ it("keeps reviewing after an exhausted file-format retry and reuses only success
     }),
   ]);
   expect(events.filter((e) => e.kind === "file-done")).toHaveLength(3);
-  expect(f.summariseFile).toHaveBeenCalledTimes(4);
+  expect(f.summariseFile).toHaveBeenCalledTimes(7);
   expect(result.coverage).toMatchObject({
     listed: 4,
     reviewed: 3,
@@ -136,6 +163,9 @@ it("keeps reviewing after an exhausted file-format retry and reuses only success
   expect(retried.coverage?.failedReviews).toBeUndefined();
   expect(f.summariseFile.mock.calls.map(([, change]) => change.path)).toEqual([
     "f0.ts",
+    "f1.ts",
+    "f1.ts",
+    "f1.ts",
     "f1.ts",
     "f2.ts",
     "f3.ts",

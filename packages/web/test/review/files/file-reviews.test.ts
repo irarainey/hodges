@@ -141,6 +141,53 @@ it("restores cached ratings without starting any requests", () => {
   expect(client.summarisePull).not.toHaveBeenCalled();
 });
 
+it("keeps a restarted row ranked without displaying its old report and cancels only that file", async () => {
+  const client = api();
+  const files = ["other.ts", "priority.ts"].map((path) => ({
+    path,
+    status: "modified",
+  }));
+  const cached = {
+    path: "priority.ts",
+    fingerprint: "priority.ts",
+    report,
+  };
+  const reviews = createFileReviews(client, "repo", 1, [cached], vi.fn());
+  let finish!: (value: FileReport) => void;
+  client.summarisePull.mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  const priority = reviews.review(cached.path);
+  const other = reviews.review("other.ts");
+  try {
+    const [first] = reviews.rankFiles(files);
+    expect(first.file.path).toBe(cached.path);
+    expect(first.report).toBeUndefined();
+    await vi.waitFor(() =>
+      expect(client.summarisePull).toHaveBeenCalledTimes(2),
+    );
+    reviews.cancel(cached.path);
+    expect(
+      client.summarisePull.mock.calls.map((call) => [
+        call[3]?.path,
+        call[2].aborted,
+      ]),
+    ).toEqual([
+      [cached.path, true],
+      ["other.ts", false],
+    ]);
+    expect(reviews.states.has(cached.path)).toBe(false);
+    expect(reviews.rankFiles(files)[0].file.path).toBe("other.ts");
+  } finally {
+    finish(report);
+    await Promise.all([priority, other]);
+  }
+  expect(reviews.completed.has(cached.path)).toBe(false);
+  expect(reviews.completed.get("other.ts")?.report).toEqual(report);
+});
+
 it("marks only the discussed file review, including after reuse or replacement", () => {
   const first = {
     path: "one.ts",

@@ -72,6 +72,9 @@ export function registerSummaryRoute(
       const model = validateReviewModelProfile(c.req.query("model"));
       const length = validateReviewLength(c.req.query("length"));
       const snapshot = c.req.query("snapshot");
+      const overviewOnly = c.req.query("overviewOnly");
+      if (overviewOnly !== undefined && overviewOnly !== "true")
+        throw new RepositoryError("Invalid overview-only review request.");
       const guidance = await reviewGuidance(c);
       const disconnect = new AbortController();
       const signal = AbortSignal.any([
@@ -103,6 +106,7 @@ export function registerSummaryRoute(
               prepared: session.prepared,
               snapshot,
               fresh: c.req.query("fresh") === "true",
+              overviewOnly: overviewOnly === "true" ? true : undefined,
               resumeDescription: c.req.query("resumeDescription"),
               concurrency,
               slots: session.slots,

@@ -156,6 +156,7 @@ const bridge: DesktopBridge = {
           concurrency: options?.concurrency,
           snapshot: options?.snapshot,
           ...(options?.fresh && { fresh: true }),
+          ...(options?.overviewOnly && { overviewOnly: true }),
           ...(options?.resumeDescription !== undefined && {
             resumeDescription: options.resumeDescription,
           }),

@@ -129,7 +129,7 @@ export function useSelectedPull(
     const state = reviews.states.get(number);
     const key = reviewableDescriptionKey(state, details.value?.descriptionKey);
     if (key && !state?.phase && state?.report?.descriptionCheck?.key !== key)
-      void reviews.review(number, "automatic", key);
+      void reviews.review(number, "automatic", { descriptionKey: key });
   }
 
   async function load(
@@ -209,6 +209,7 @@ export function useSelectedPull(
           level: report?.level,
           partial: !!data.cached?.files.length,
           descriptionError: undefined,
+          overviewError: undefined,
         });
       } else {
         const live = reviews.states.get(number);
@@ -222,6 +223,7 @@ export function useSelectedPull(
       const live = reviews.states.get(number);
       const restoreFiles =
         restoreCurrent ||
+        (live?.overviewOnly && live.revision === data.revision) ||
         (live?.phase === "description" &&
           live.revision === data.revision &&
           !live.report?.previous);
@@ -269,7 +271,6 @@ export function useSelectedPull(
               autoReviewEnabled(state)
             );
           },
-          () => closeFileFor(number),
         );
         fileReviews.value = files;
         for (const event of reviews.states.get(number)?.files?.values() ?? [])

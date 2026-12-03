@@ -1,7 +1,11 @@
 import type { PanelCoverage } from "../../contracts/reports";
 import { recordHandledException } from "../../observability/host-diagnostics";
 import { recordReviewMetric } from "../../observability/review-metrics";
-import { ReviewError, ReviewTimeoutError } from "../reports/parse";
+import {
+  ReviewError,
+  ReviewFormatError,
+  ReviewTimeoutError,
+} from "../reports/parse";
 import type { SessionReviewSlots } from "../scheduler";
 import {
   isReviewInterruption,
@@ -21,8 +25,15 @@ export async function reviewWithModels<T>(
     model: string | undefined,
     ...drafts: [] | [readonly T[]]
   ) => Promise<T>,
-  onStart?: () => Promise<void>,
-  reportModel?: (value: T) => string | undefined,
+  {
+    onStart,
+    reportModel,
+    retryFileFormat,
+  }: {
+    onStart?: () => Promise<void>;
+    reportModel?: (value: T) => string | undefined;
+    retryFileFormat?: boolean;
+  } = {},
 ): Promise<{ value: T; panelCoverage?: PanelCoverage; usedModels?: string[] }> {
   function contributors(results: { draft: T; model?: string }[]) {
     if (!reportModel) return {};
@@ -75,8 +86,14 @@ export async function reviewWithModels<T>(
       pending = pending.filter((i) => {
         const r = results[i];
         if (r.ok) return false;
-        // A single model already had its in-session format correction.
-        if (single && r.error instanceof ReviewError) return false;
+        // A file can start a fresh session after an unsuccessful correction;
+        // both attempts draw from this reviewer's existing retry budget.
+        if (
+          single &&
+          r.error instanceof ReviewError &&
+          !(retryFileFormat && r.error instanceof ReviewFormatError)
+        )
+          return false;
         const kind = reviewFailureKind(r.error);
         return (
           (kind === "transient" || (kind === "timeout" && !hasDraft)) &&

@@ -169,7 +169,7 @@ it.each(["open", "refresh"] as const)(
     expect(currentDescriptionStatus(state(), key)).toBe("Not checked");
     prefs.autoSummarise = false;
     summarise.mockResolvedValue(checked);
-    await reviews.review(pr.number, "manual", key);
+    await reviews.review(pr.number, "manual", { descriptionKey: key });
     expect(summarise.mock.calls[1][6]).toMatchObject({
       resumeDescription: key,
       fresh: true,
@@ -216,7 +216,9 @@ it("leaves edited wording unchecked on open and refresh when only description re
     revision: "a",
     descriptionCheck: { key, verdict: "Clear" },
   });
-  await controller.pullReviews.value?.review(pr.number, "manual", key);
+  await controller.pullReviews.value?.review(pr.number, "manual", {
+    descriptionKey: key,
+  });
   expect(summarise).toHaveBeenCalledOnce();
   expect(
     currentDescriptionStatus(

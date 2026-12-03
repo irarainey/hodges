@@ -4,7 +4,8 @@
 
 ### Added
 
-- Choose **Review again** beside a PR description to recheck its wording without regenerating the overview or file reviews. You can cancel the check there. Opening or refreshing a reviewed PR also checks edited wording by default; turn off **Preferences → General → Recheck edited PR descriptions** to recheck manually.
+- **Review again** in the PR toolbar starts a whole review from any tab. Inside **Overview**, the same button regenerates only the overview using verified, saved file reviews; it does not rerun files, commits, or the description check.
+- The **Description** tab after **Files** shows the PR description and its verdict. Choose **Review again** or **Cancel review** there without regenerating the overview or file reviews. Opening or refreshing a reviewed PR also checks edited wording by default; turn off **Preferences → General → Recheck edited PR descriptions** to recheck manually.
 - A red **Out of date** pill and a banner flag a PR overview only when the source commit differs from the one reviewed. File reviews track their own reviewed commit. Neither warning depends on running a commit review.
 - Changed files now have a collapsible **Tests** section for common test directory and filename conventions. Test files are still reviewed normally.
 - Choose **Inline** to see removed and added lines in one column with their original and updated line numbers, or **Side by side** to compare columns. The layout choice carries over to the next file.
@@ -14,7 +15,9 @@
 
 ### Changed
 
-- File reviews now show **Risk by area** as an expandable section above the diff, just like the PR overview. Opening the scorecard no longer hides the changed lines.
+- PR list cards show the overview risk without a description verdict. When a review is **Out of date**, that pill appears first, followed by any progress spinner and status.
+- The main overview stays expanded. Review actions use **Review again** or **Cancel review** across sections. The rating stays at the far right. **Review again** has a subtle border and the same text colour as **Ask Hodges** and **Conversations**. File review buttons align in one column, with progress immediately to the left of **Cancel review**. File rows show the change type in a small outlined pill beside the copy button. Copy icons use the same size and stroke throughout the app.
+- A file’s risk pill stays on its row instead of being repeated in the open review. **Risk by area** expands above the diff without hiding the changed lines.
 - Open PRs now refresh every five minutes by default, down from ten. Existing saved intervals are unchanged.
 - The **Conversations** button toggles the chat panel and stays highlighted while it's open. It opens the visible file's conversation, or the PR history if no file is open. Choosing a file discussion from history reopens that file if it's still in the PR.
 - Setup now shows a spinner and tells you when it is waiting for GitHub approval, finishing sign-in, connecting with an API key or loading Copilot models. The connection form no longer reappears while sign-in is being confirmed.
@@ -23,9 +26,10 @@
 
 ### Fixed
 
+- An unreadable file review now uses the remaining retries before Hodges shows an error. Format corrections and fresh attempts share the same three-retry limit.
 - Opening a reviewed PR now checks the saved overview's source commit against the current head even on a cache hit. If a push made it out of date, an overlapping refresh or review of the old revision no longer prevents the configured re-review.
 - The list and the open PR show a tick and count when anyone has approved, with a separate person-with-check icon when your vote is included. Zero approvals show no pill. Azure DevOps can confirm your vote separately when the reviewer list is incomplete; a `+` marks a lower bound.
-- Choosing **Review again** on a file closes it and clears its previous summary, risk scores and diff notes. Reopening the file shows review progress until the new result is ready.
+- Start or cancel a file review from its collapsed row. Choosing **Review again** keeps an open diff in place and shows progress instead of the old findings. **Cancel review** in the PR toolbar is available on every tab throughout a whole-PR review.
 - An open chat now follows the selected file instead of showing the previous file's conversation. Returning to a file reopens its latest current discussion without sending a new question.
 - Azure DevOps PRs can now open and show deleted-file diffs when Azure supplies only the file's original path.
 - Standalone file reviews now start the model runtime while checking the diff when a review slot is free. Large GitHub file reviews no longer download the same patch twice before starting.

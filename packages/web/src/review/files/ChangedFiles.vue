@@ -12,6 +12,7 @@ import { useUiZoom } from "../../app/ui-zoom";
 import CopyButton from "../../content/CopyButton.vue";
 import FileComparison from "../../diff/FileComparison.vue";
 import ReportCard from "../reports/ReportCard.vue";
+import ReviewActionButton from "../reports/ReviewActionButton.vue";
 import ReviewProgress from "../reports/ReviewProgress.vue";
 import RiskPill from "../reports/RiskPill.vue";
 import FileTypeIcon from "./FileTypeIcon";
@@ -81,17 +82,26 @@ const visibleGroups = computed(() => {
       if (excluded) return { file, excluded };
       const report = cached;
       const progress = props.hostFiles?.get(file.path);
-      const kind = progress?.revision === props.revision ? progress?.kind : undefined;
-      const hostState = kind === "file-start" ? "running" : kind === "file-unavailable" ? "unavailable" : undefined;
-      const state = props.reviews.states.get(file.path) ?? (hostState && {kind: hostState, chunk: progress?.kind === "file-start" ? progress.chunk : undefined, reason: progress?.kind === "file-unavailable" ? progress.reason : undefined});
-      const progressLabel = state?.kind === "queued" ? "Waiting to start file review…"
+      const host = progress?.revision === props.revision ? progress : undefined;
+      const local = props.reviews.states.get(file.path);
+      const reviewingPrFile = host?.kind === "file-start" && local?.kind !== "running" && local?.kind !== "queued";
+      const state = reviewingPrFile ? { kind: "running" as const, chunk: host.chunk }
+        : local ?? (host?.kind === "file-unavailable" ? { kind: "unavailable" as const, reason: host.reason } : undefined);
+      const progressLabel = reviewingPrFile ? "Part of pull request review…"
+        : state?.kind === "queued" ? "Waiting to start file review…"
         : state?.kind === "running" ? "Generating file review…" : undefined;
-      return { file, excluded, report, outdatedHead: outdatedReviewHead(report?.reviewedHead, props.headCommit), discussionId: props.reviews.discussionId(file.path), hostState, state, progressLabel };
+      const canReview = !props.preparing && state?.kind !== "stale" && state?.kind !== "unavailable";
+      return { file, excluded, report, outdatedHead: outdatedReviewHead(report?.reviewedHead, props.headCommit), discussionId: props.reviews.discussionId(file.path), reviewingPrFile, canReview, state, progressLabel };
     });
     remaining -= rows.length;
     return { ...group, collapsed, rows };
   });
 });
+
+function cancelReview(path: string, reviewingPrFile?: boolean) {
+  if (reviewingPrFile) emit("cancelPr");
+  else props.reviews.cancel(path);
+}
 
 const expanded = useTemplateRef<HTMLElement[]>("expanded");
 const neighbours = computed(() => selected.value === undefined ? undefined :
@@ -197,95 +207,103 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
 </script>
 
 <template>
-  <section v-for="group in visibleGroups" :key="group.label" class="not-first:mt-4">
-    <h3>
-      <button type="button" class="flex w-full items-center gap-2 text-left" :aria-expanded="!group.collapsed" @click="toggleGroup(group)">
-        <ChevronRight class="size-4" :class="{ 'rotate-90': !group.collapsed }" aria-hidden="true" />
-        {{ group.label }}
-        <Badge variant="secondary">{{ group.ranked.length }}<span class="sr-only"> {{ group.ranked.length === 1 ? "file" : "files" }}</span></Badge>
-      </button>
-    </h3>
-    <TransitionGroup v-if="!group.collapsed" tag="ul" name="file-rank" class="change-list file-list" :aria-label="group.label">
-      <li v-for="{ file, excluded, state, report, outdatedHead, hostState, discussionId, progressLabel } in group.rows" :key="file.path" :class="{ 'file-open': selected === file.path }">
-        <div class="file-header change-toggle" :class="{ 'is-open': selected === file.path }">
-          <button
-            type="button"
-            class="file-disclosure"
-            :aria-expanded="selected === file.path"
-            @click="selected = selected === file.path ? undefined : file.path"
+  <div class="file-groups">
+    <template v-for="group in visibleGroups" :key="group.label">
+      <h3 class="col-span-full not-first:mt-4">
+        <button type="button" class="flex w-full items-center gap-2 text-left" :aria-expanded="!group.collapsed" @click="toggleGroup(group)">
+          <ChevronRight class="size-4" :class="{ 'rotate-90': !group.collapsed }" aria-hidden="true" />
+          {{ group.label }}
+          <Badge variant="secondary">{{ group.ranked.length }}<span class="sr-only"> {{ group.ranked.length === 1 ? "file" : "files" }}</span></Badge>
+        </button>
+      </h3>
+      <TransitionGroup v-if="!group.collapsed" tag="ul" name="file-rank" class="change-list file-list" :aria-label="group.label">
+        <li v-for="{ file, excluded, state, report, outdatedHead, reviewingPrFile, canReview, discussionId, progressLabel } in group.rows" :key="file.path" :class="{ 'file-open': selected === file.path }">
+          <div class="file-header change-toggle" :class="{ 'is-open': selected === file.path }">
+            <div class="file-row-details flex min-w-0 flex-wrap items-center gap-1.5">
+              <div class="flex min-w-0 max-w-full items-center gap-1.5">
+                <button
+                  type="button"
+                  class="file-disclosure"
+                  :aria-expanded="selected === file.path"
+                  @click="selected = selected === file.path ? undefined : file.path"
+                >
+                  <ChevronRight class="disclosure-chevron" aria-hidden="true" />
+                  <FileTypeIcon :path="file.path" />
+                  <span class="file-path">
+                    <code>{{ file.path }}</code>
+                    <small v-if="file.previousPath">Previously {{ file.previousPath }}</small>
+                  </span>
+                </button>
+                <CopyButton class="relative" :text="file.path" :label="`Copy file path: ${file.path}`" />
+                <Badge as="span" variant="outline" class="border-input px-1.5 py-0 text-[0.6875rem] font-normal text-muted-foreground"><span class="sr-only">Change type: </span>{{ file.status }}</Badge>
+              </div>
+              <small v-if="state?.kind === 'running' && state.chunk" class="muted" role="status">{{ state.chunk.completed === state.chunk.total ? "Combining file review…" : `Blocks reviewed: ${state.chunk.completed} of ${state.chunk.total}` }}</small>
+              <Button v-if="discussionId" type="button" class="relative" variant="ghost" size="icon-xs"
+                aria-controls="review-chat-panel" :aria-label="`Open review and conversation for ${file.path}`" title="Open review and conversation"
+                @click="openFileChat(file.path, discussionId)"><MessagesSquare aria-hidden="true" /></Button>
+              <Badge v-if="excluded" variant="secondary">Not reviewed: {{ excluded.toUpperCase() }} files are excluded</Badge>
+              <Badge v-else-if="state?.kind === 'error'" variant="secondary" class="whitespace-normal">Review failed: {{ state.message }}</Badge>
+              <small v-else-if="state?.kind === 'stale'" class="muted">Diff changed</small>
+              <Badge v-else-if="state?.kind === 'unavailable'" variant="secondary" class="whitespace-normal">Not reviewed: {{ state.reason ?? "No text diff available." }}</Badge>
+              <Badge v-if="outdatedHead" variant="outline" class="border-red-300 text-red-900 dark:border-red-800 dark:text-red-200" :title="`File reviewed at ${outdatedHead.slice(0, 7)}; the PR head has changed.`">Out of date</Badge>
+            </div>
+            <ReviewProgress v-if="progressLabel && selected !== file.path" class="file-row-progress min-w-0 justify-self-end" :label="progressLabel" :queued="state?.kind === 'queued'" />
+            <ReviewActionButton v-if="selected !== file.path && (progressLabel || canReview)" class="file-row-action relative col-start-3 justify-self-start" :busy="!!progressLabel"
+              :subject="reviewingPrFile ? `whole pull request (reviewing ${file.path})` : file.path"
+              @click="progressLabel ? cancelReview(file.path, reviewingPrFile) : reviews.review(file.path)" />
+            <RiskPill v-if="report" class="col-start-4 justify-self-end" :level="report.level" :qualifier="report.previous ? 'Previous review' : undefined" />
+          </div>
+          <section
+            v-if="selected === file.path"
+            ref="expanded"
+            :aria-label="`Changes to ${file.path}`"
           >
-            <ChevronRight class="disclosure-chevron" aria-hidden="true" />
-            <FileTypeIcon :path="file.path" />
-            <span class="file-path">
-              <code>{{ file.path }}</code>
-              <small v-if="file.previousPath">Previously {{ file.previousPath }}</small>
-            </span>
-          </button>
-          <CopyButton class="copy-file-path" :text="file.path" :label="`Copy file path: ${file.path}`" />
-          <span class="ml-auto"></span>
-          <ReviewProgress v-if="progressLabel && selected !== file.path" :label="progressLabel" :queued="state?.kind === 'queued'" />
-          <small v-if="state?.kind === 'running' && state.chunk" class="muted" role="status">{{ state.chunk.completed === state.chunk.total ? "Combining file review…" : `Blocks reviewed: ${state.chunk.completed} of ${state.chunk.total}` }}</small>
-          <Button v-if="discussionId" type="button" class="relative" variant="ghost" size="icon-xs"
-            aria-controls="review-chat-panel" :aria-label="`Open review and conversation for ${file.path}`" title="Open review and conversation"
-            @click="openFileChat(file.path, discussionId)"><MessagesSquare aria-hidden="true" /></Button>
-          <Badge v-if="excluded" variant="secondary">Not reviewed: {{ excluded.toUpperCase() }} files are excluded</Badge>
-          <Badge v-else-if="state?.kind === 'error'" variant="secondary" class="whitespace-normal">Review failed: {{ state.message }}</Badge>
-          <small v-else-if="state?.kind === 'stale'" class="muted">Diff changed</small>
-          <Badge v-else-if="state?.kind === 'unavailable'" variant="secondary" class="whitespace-normal">Not reviewed: {{ state.reason ?? "No text diff available." }}</Badge>
-          <Badge v-if="outdatedHead" variant="outline" class="border-red-300 text-red-900 dark:border-red-800 dark:text-red-200" :title="`File reviewed at ${outdatedHead.slice(0, 7)}; the PR head has changed.`">Out of date</Badge>
-          <RiskPill v-if="report" :level="report.level" :qualifier="report.previous ? 'Previous review' : undefined" />
-          <Badge variant="secondary" :data-change="file.status">{{ file.status }}</Badge>
-        </div>
-        <section
-          v-if="selected === file.path"
-          ref="expanded"
-          :aria-label="`Changes to ${file.path}`"
-        >
-          <ReportCard v-if="!excluded && (progressLabel || report || change?.kind === 'patch')" v-model:expanded="reviewExpanded" file
-            :report="report" :outdated-head="outdatedHead" :can-review="change?.kind === 'patch' && !preparing && state?.kind !== 'stale'"
-            :error="state?.kind === 'error' ? state.message : undefined"
-            :busy="!!progressLabel" :progress-label="progressLabel"
-            :waiting="state?.kind === 'queued'"
-            :cancel-label="hostState ? 'Cancel PR review' : 'Cancel file review'"
-            @chat="id => openFileChat(file.path, id)"
-            @summarise="reviews.review(file.path, change)" @cancel="hostState ? $emit('cancelPr') : reviews.cancel(file.path)">
-            <template #navigation>
-              <nav v-if="neighbours?.previous || neighbours?.next" aria-label="File review navigation"
-                class="inline-flex items-center gap-0.5 border-l pl-1">
-                <Button type="button" size="icon-xs" variant="ghost" data-file-nav="previous" aria-label="Previous file review"
-                  :title="neighbours.previous ? `Previous file review: ${neighbours.previous.path}` : 'No previous file review'"
-                  :disabled="!neighbours.previous" @click="navigateReview('previous')"><ArrowUp aria-hidden="true" /></Button>
-                <Button type="button" size="icon-xs" variant="ghost" data-file-nav="next" aria-label="Next file review"
-                  :title="neighbours.next ? `Next file review: ${neighbours.next.path}` : 'No next file review'"
-                  :disabled="!neighbours.next" @click="navigateReview('next')"><ArrowDown aria-hidden="true" /></Button>
-              </nav>
+            <ReportCard v-if="!excluded && (progressLabel || report || change?.kind === 'patch')" v-model:expanded="reviewExpanded" file
+              :report="report" :outdated-head="outdatedHead" :can-review="change?.kind === 'patch' && canReview"
+              :error="state?.kind === 'error' ? state.message : undefined"
+              :busy="!!progressLabel" :progress-label="progressLabel"
+              :waiting="state?.kind === 'queued'"
+              :review-subject="reviewingPrFile ? 'whole pull request' : file.path"
+              @chat="id => openFileChat(file.path, id)"
+              @summarise="reviews.review(file.path, change)" @cancel="cancelReview(file.path, reviewingPrFile)">
+              <template #navigation>
+                <nav v-if="neighbours?.previous || neighbours?.next" aria-label="File review navigation"
+                  class="inline-flex items-center gap-0.5 border-l pl-1">
+                  <Button type="button" size="icon-xs" variant="ghost" data-file-nav="previous" aria-label="Previous file review"
+                    :title="neighbours.previous ? `Previous file review: ${neighbours.previous.path}` : 'No previous file review'"
+                    :disabled="!neighbours.previous" @click="navigateReview('previous')"><ArrowUp aria-hidden="true" /></Button>
+                  <Button type="button" size="icon-xs" variant="ghost" data-file-nav="next" aria-label="Next file review"
+                    :title="neighbours.next ? `Next file review: ${neighbours.next.path}` : 'No next file review'"
+                    :disabled="!neighbours.next" @click="navigateReview('next')"><ArrowDown aria-hidden="true" /></Button>
+                </nav>
+              </template>
+            </ReportCard>
+            <details v-if="report?.findings.length && (change || error) && !displayedReport" class="px-3 pb-3">
+              <summary>Notes from the previous diff</summary>
+              <ul><li v-for="finding in report.findings" :key="`${finding.side}:${finding.startLine}:${finding.comment}`">{{ finding.comment }}</li></ul>
+            </details>
+            <template v-if="state?.kind === 'stale' || error instanceof StaleFileDiffError">
+              <p role="alert" class="notice">{{ state?.kind === 'stale' ? state.message : error?.message }}</p>
+              <Button size="sm" variant="outline" @click="emit('refresh', file.path)">Refresh PR details</Button>
             </template>
-          </ReportCard>
-          <details v-if="report?.findings.length && (change || error) && !displayedReport" class="px-3 pb-3">
-            <summary>Notes from the previous diff</summary>
-            <ul><li v-for="finding in report.findings" :key="`${finding.side}:${finding.startLine}:${finding.comment}`">{{ finding.comment }}</li></ul>
-          </details>
-          <template v-if="state?.kind === 'stale' || error instanceof StaleFileDiffError">
-            <p role="alert" class="notice">{{ state?.kind === 'stale' ? state.message : error?.message }}</p>
-            <Button size="sm" variant="outline" @click="emit('refresh', file.path)">Refresh PR details</Button>
-          </template>
-          <template v-else-if="error">
-            <p role="alert" class="notice">{{ error.message }}</p>
-            <Button size="sm" variant="outline" @click="retry++"
-              >Retry loading diff</Button
-            >
-          </template>
-          <ReviewProgress v-else-if="!change" label="Loading diff…" class="notice mx-3" />
-          <template v-else>
-            <p v-if="change.kind === 'patch' && change.partial" class="notice mx-3">
-              Only part of the diff is displayed here. <a :href="pullUrl" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">Open the PR</a> for the provider’s view.
-            </p>
-            <FileComparison v-if="change.kind === 'patch'" :key="`${pullUrl}:${change.fingerprint}`" :change="change" :pull-url="pullUrl"
-              :report="displayedReport" :revision="change.revision" @explain="emit('explain', $event)" />
-            <div v-else class="px-3 py-2"><p class="notice">{{ change.reason }} <a :href="pullUrl" target="_blank" rel="noopener noreferrer">Open the PR</a></p></div>
-          </template>
-        </section>
-      </li>
-    </TransitionGroup>
-  </section>
+            <template v-else-if="error">
+              <p role="alert" class="notice">{{ error.message }}</p>
+              <Button size="sm" variant="outline" @click="retry++"
+                >Retry loading diff</Button
+              >
+            </template>
+            <ReviewProgress v-else-if="!change" label="Loading diff…" class="notice mx-3" />
+            <template v-else>
+              <p v-if="change.kind === 'patch' && change.partial" class="notice mx-3">
+                Only part of the diff is displayed here. <a :href="pullUrl" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">Open the PR</a> for the provider’s view.
+              </p>
+              <FileComparison v-if="change.kind === 'patch'" :key="`${pullUrl}:${change.fingerprint}`" :change="change" :pull-url="pullUrl"
+                :report="displayedReport" :revision="change.revision" @explain="emit('explain', $event)" />
+              <div v-else class="px-3 py-2"><p class="notice">{{ change.reason }} <a :href="pullUrl" target="_blank" rel="noopener noreferrer">Open the PR</a></p></div>
+            </template>
+          </section>
+        </li>
+      </TransitionGroup>
+    </template>
+  </div>
 </template>

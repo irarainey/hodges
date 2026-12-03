@@ -4,6 +4,7 @@ import type {
   DescriptionVerdict,
   PullReport,
 } from "../../contracts/reports";
+import { usedFileContents } from "../../contracts/reports";
 import type { ReviewProgress } from "../../contracts/review-options";
 import { reviewPatchChars } from "../../diff/preview";
 import { trackWork } from "../../observability/activity-log";
@@ -75,12 +76,17 @@ export async function assessPull(
     ),
     models.length <= 1 &&
     !resume &&
+    !execution.overviewOnly &&
     prepared?.entries.some(({ file }) => !excludedFileCategory(file.path))
       ? warmReviewRuntime(job)
       : undefined,
   ]);
   signal.throwIfAborted();
   const { details, ctx, entries: listed } = read;
+  if (execution.overviewOnly && !details.revision)
+    throw new RepositoryError(
+      "Cannot verify saved file reviews for this PR. Use Review again in the PR toolbar to run a whole review.",
+    );
   recordReviewMetric("commitsListed", sha ? 1 : details.commits.items.length);
   recordReviewMetric("commitListTruncated", Number(details.commits.truncated));
   const entries = listed.filter(({ file }) => !excludedFileCategory(file.path));
@@ -101,7 +107,7 @@ export async function assessPull(
         fresh,
         guidance,
       );
-  const saved = resume ? snapshot?.currentPull : undefined;
+  const saved = snapshot?.currentPull;
   if (resume) {
     if (
       !saved?.coverage?.reviewed ||
@@ -142,11 +148,31 @@ export async function assessPull(
       : undefined;
   const progress = async (event: ReviewProgress) => {
     signal.throwIfAborted();
-    if (resume && event.kind !== "checking-description") return;
+    if (
+      (resume && event.kind !== "checking-description") ||
+      (execution.overviewOnly && event.kind !== "synthesis")
+    )
+      return;
     await execution.progress?.({ ...event, revision: details.revision });
   };
   const { changes, postChangeFiles, fileResults, reusedFiles, reviewFailure } =
     await assessListedFiles(job, read, entries, snapshot, tip, files, progress);
+  if (
+    execution.overviewOnly &&
+    ctx.github &&
+    (saved?.coverage?.contextualFiles ||
+      changes.some(
+        (change) => "review" in change && usedFileContents(change.review),
+      )) &&
+    !(await canReadReviewedCommit(
+      ctx.get,
+      parseRepository(grant.url).endpoint,
+      details.headCommit,
+    ))
+  )
+    throw new RepositoryError(
+      "Cannot reuse these file reviews. Check Contents: Read-only access on GitHub.",
+    );
   async function finishDescription(
     report: PullReport,
     evidence: PullEvidence,
@@ -239,7 +265,12 @@ export async function assessPull(
     changes,
     async (evidence) => {
       recordReviewMetric("finalAssessments");
-      if (!sha && engine.checkDescription && evidence.coverage.reviewed)
+      if (
+        !sha &&
+        !execution.overviewOnly &&
+        engine.checkDescription &&
+        evidence.coverage.reviewed
+      )
         descriptionEvidence = evidence;
       if (chats) {
         chatEvidence = {
@@ -266,8 +297,7 @@ export async function assessPull(
             guidance,
             ...drafts,
           ),
-        undefined,
-        (draft) => draft.model,
+        { reportModel: (draft) => draft.model },
       );
       return { ...report, ...panel };
     },
@@ -281,12 +311,22 @@ export async function assessPull(
   signal.throwIfAborted();
   if (assessment.coverage && reusedFiles)
     assessment.coverage = { ...assessment.coverage, reusedFiles };
-  if (details.queueStamp || (descriptionEvidence && details.revision))
+  if (
+    execution.overviewOnly ||
+    details.queueStamp ||
+    (descriptionEvidence && details.revision)
+  )
     await verifyDescriptionSource(ctx, details, signal);
   signal.throwIfAborted();
   if ("verifyHead" in read) await read.verifyHead();
   signal.throwIfAborted();
   assessment.reviewedAt = Date.now();
+  if (
+    execution.overviewOnly &&
+    saved?.descriptionCheck &&
+    saved.descriptionCheck.key === descriptionKey(details)
+  )
+    assessment.descriptionCheck = saved.descriptionCheck;
   let report = chats
     ? chats.capture(grant.url, number, assessment, {
         label: sha ? `Commit ${sha.slice(0, 8)}` : "PR review",
@@ -329,6 +369,7 @@ export async function assessPull(
     revision: details.revision,
     ...(!sha && details.headCommit && { headCommit: details.headCommit }),
     ...(!sha &&
+      !execution.overviewOnly &&
       !execution.progress && {
         fileReviews: fileResults.filter(
           (file): file is CachedFileReport => !!file,

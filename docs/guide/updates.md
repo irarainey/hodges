@@ -8,7 +8,7 @@ While the workspace is open, Hodges checks the selected repository every five mi
 
 If the PR you're reading has closed or merged, its detail pane closes. If its source branch has a new commit, Hodges updates the review without waiting for you to reopen it, provided **Automatically review PRs and files** and **Re-review when the PR head changes** are both on. With automatic reviews and **Recheck edited PR descriptions** on, a title or description edit on the same revision reruns only the description check. Refreshing another PR, or finding only a comment or approval change, doesn't start a review.
 
-Open **Commits**, expand the latest commit (the **head**) and choose **Review commit**. Its review compares that commit with the one immediately before it, not with the whole PR. For a merge commit it compares with the first parent. If several commits arrived together, use **Overview** for the combined PR change. **Review history** keeps earlier commit explanations separate from the current rating.
+Open **Commits**, expand the latest commit (the **head**) and choose **Review again**. Its review compares that commit with the one immediately before it, not with the whole PR. For a merge commit it compares with the first parent. If several commits arrived together, use **Overview** for the combined PR change. **Review history** keeps earlier commit explanations separate from the current rating.
 
 ## Know what gets reviewed again
 
@@ -18,6 +18,10 @@ Suppose yesterday's review covered the editor, storage and tests. Today's commit
 
 ## Ask for a fresh explanation
 
-At the same commit, **Review again** on a completed PR reviews its files again and writes a new overview. To reconsider one file, choose **Review again** on that file instead. This marks any saved PR overview as previous. With automatic reviews on, Hodges updates the overview when needed; in manual mode, choose **Review again** on the previous overview when you're ready. **Retry review** starts another attempt after a failure. You don't need either action to reread a saved review.
+At the same commit, **Review again** in the PR toolbar beside **Conversations** starts a whole review: it reviews the files again, writes a new overview, and checks the description if present. **Review again** inside the **Overview** panel rewrites only the overview. It uses saved file reviews that still match the changes and review settings. If any needed review is missing, use the whole-review button in the toolbar.
+
+To reconsider one file, choose **Review again** on its row in **Files**. You don't need to open the diff first. If it's already open, it stays in place and shows progress. **Cancel review** on a standalone file review stops only that file. In the PR toolbar, or on a file marked **Part of pull request review…**, it stops the whole review.
+
+A new file review marks any saved PR overview as previous. With automatic reviews on, Hodges updates the overview when needed; in manual mode, choose **Review again** on the previous overview when you're ready. You don't need to start another review to reread a saved one.
 
 [Adjust your review preferences](preferences.md) · [Guide contents](../../USERGUIDE.md)

@@ -4,7 +4,7 @@ Suppose a PR says “Keep the draft if a save fails.” The editor, storage code
 
 ## Before you open the PR
 
-**To browse without sending code to a model**, turn off **Preferences → General → Automatically review PRs and files** before opening the PR. Automatic reviews are on by default. With them off, you can still read the diff and choose **Review PR** when you want an explanation.
+**To browse without sending code to a model**, turn off **Preferences → General → Automatically review PRs and files** before opening the PR. Automatic reviews are on by default. With them off, you can still read the diff and choose **Review again** in the PR toolbar beside **Conversations** when you want a whole review.
 
 Choose a repository to list its open PRs. Each card shows the source and target branches and how many commits the source is ahead (**↑**) or behind (**↓**). A dash means “unknown”, not zero. Icons beside the author indicate an existing discussion on the provider website, a draft or a confirmed merge conflict. Being behind isn't proof of a conflict.
 
@@ -18,7 +18,7 @@ Beside the author, the file icon shows how many files the PR changes, including 
 
 In the list and the open PR, a tick and a number show how many people approved. A `+` means at least that many. If Hodges can't confirm any approvals, it doesn't show the pill. A person-with-check icon beside the count means your approval is included; the open PR also labels it **You**. The list's speech bubble shows the comment count when known; the bubble alone means there are comments but the total is unknown. A pencil on a shaded background marks a draft.
 
-On a reviewed card, **Overview risk** rates the change; **Description** rates the wording. A low-risk change can have an **Incorrect** description. **Out of date** means the PR's source commit has changed since that overview or file was reviewed. A banner above the PR tabs links to the overview's reviewed commit and the current head; individual files have their own status. Choose **Review again** to update a review. Unchanged file diffs can be verified and reused on the new head.
+On a reviewed card, **Overview risk** rates the change. Open the **Description** tab for the separate verdict on the wording. A low-risk change can have an **Incorrect** description. **Out of date** means the PR's source commit has changed since that overview or file was reviewed. A banner above the PR tabs links to the overview's reviewed commit and the current head; individual files have their own status. Choose **Review again** to update a review. Unchanged file diffs can be verified and reused on the new head.
 
 You don't need to review the commit itself. Editing the PR description, changing models or reviewing a file again can leave a **Previous risk** or **Not checked** label, but none means a new commit arrived. If Hodges can't confirm both commits, it doesn't show **Out of date**.
 
@@ -30,9 +30,9 @@ A review sends your model provider the PR title, description, file paths and cha
 
 ## Start with the promise
 
-Read the PR description for the author's reason for the change. If that context is in a linked issue or work item, open it separately; Hodges doesn't read the linked discussion.
+Open **Description** for the author's reason for the change. If that context is in a linked issue or work item, open it separately; Hodges doesn't read the linked discussion.
 
-While the PR review runs, **Hodges says…** shows its progress. Choose **Cancel PR review** beside **Ask Hodges** to stop it, or open **Files** to read explanations as they finish. [How a PR review runs](review-order.md) shows what finishes first and why.
+While the PR review runs, **Hodges says…** shows its progress. Choose **Cancel review** in the PR toolbar to stop it, or open **Files** to read explanations as they finish. [How a PR review runs](review-order.md) shows what finishes first and why.
 
 When the review finishes, read **Hodges says…** to follow how the storage code reports a failed save and what the editor does next. Below the explanation, [**File risk count** and **Diff notes issues**](risk.md#find-the-reason-behind-a-rating) summarise this PR, regardless of queue filters.
 
@@ -44,7 +44,7 @@ Check the coverage note beneath the summary for missing or partial diffs. On a l
 
 A large file with a small change can still get a single review. For a large diff, **Blocks reviewed: 3 of 8** means three blocks have finished, not that Hodges is reading the fourth block. Two blocks can run at once when slots are free. After all eight finish, **Combining file review…** means Hodges is putting their explanations together in source order. The file gets a new rating only when that step succeeds.
 
-If a block or the final explanation fails, choose **Retry review**. In the same session, Hodges can reuse completed blocks for the same revision and settings. It checks blocks that used related-file evidence again rather than assuming it still has access.
+If a block or the final explanation fails, choose **Review again**. In the same session, Hodges can reuse completed blocks for the same revision and settings. It checks blocks that used related-file evidence again rather than assuming it still has access.
 
 The diff you see can be shorter than the diff Hodges reviewed. When available, choose **Show full unified diff** or **Show larger unified excerpt** to inspect more text. This view is read-only: choose **Back to review excerpt** for line actions and review notes. Notes outside the excerpt link to the lines on the provider's website. If Hodges cannot obtain a complete text diff, the file list explains why it was not reviewed.
 

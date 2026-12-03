@@ -105,8 +105,7 @@ export function createFileAssessment({
           guidance,
           ...drafts,
         ),
-      onStart,
-      (draft) => draft.model,
+      { onStart, reportModel: (draft) => draft.model, retryFileFormat: true },
     );
     const context = reviewContext(change);
     let checkedSources: FindingCheck["related"] | undefined;
@@ -134,6 +133,7 @@ export function createFileAssessment({
             guidance,
             ...drafts,
           ),
+        { retryFileFormat: true },
       );
       final = checked.value;
       signal.throwIfAborted();
@@ -274,16 +274,21 @@ export function createFileAssessment({
             const { value } = await reviewWithModels<{
               summary: string;
               model?: string;
-            }>(lead ? [lead] : [], slots, signal, (id, ..._drafts) =>
-              combine(
-                credentials,
-                change.path,
-                group,
-                signal,
-                id,
-                length,
-                guidance,
-              ),
+            }>(
+              lead ? [lead] : [],
+              slots,
+              signal,
+              (id, ..._drafts) =>
+                combine(
+                  credentials,
+                  change.path,
+                  group,
+                  signal,
+                  id,
+                  length,
+                  guidance,
+                ),
+              { retryFileFormat: true },
             );
             return value;
           },

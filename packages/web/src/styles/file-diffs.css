@@ -3,9 +3,6 @@
   border-radius: 0.5rem;
   overflow: clip;
 }
-.change-list > li + li {
-  border-top: 1px solid var(--border);
-}
 .file-list > .file-open {
   position: relative;
   z-index: 1;
@@ -26,9 +23,6 @@
   padding: 0.55rem 0.7rem;
   text-align: left;
 }
-.change-toggle [data-change] {
-  min-inline-size: 4.75rem;
-}
 .change-toggle:hover,
 .file-header.is-open,
 .change-toggle[aria-expanded="true"] {
@@ -37,8 +31,48 @@
 .change-toggle:focus-visible {
   outline-offset: -2px;
 }
+.file-groups {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(28%) max-content max-content;
+  column-gap: 0.25rem;
+}
+.file-list,
+.file-list > li,
+.file-header {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+.change-list > li + li {
+  border-top: 1px solid var(--border);
+}
+.file-list > li > section {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
 .file-header {
   position: relative;
+  column-gap: inherit;
+}
+.file-row-details {
+  grid-column: 1 / 3;
+}
+.file-row-details:only-child {
+  grid-column: 1 / -1;
+}
+.file-header:has(.file-row-progress) .file-row-details {
+  grid-column-end: 2;
+}
+.file-row-progress {
+  grid-column: 2;
+}
+@container (max-width: 32rem) {
+  .file-header:has(.file-row-action) .file-row-details {
+    grid-column: 1 / -1;
+  }
+  .file-row-progress {
+    grid-column: 1 / 3;
+  }
 }
 .file-disclosure {
   display: flex;
@@ -52,14 +86,7 @@
   position: absolute;
   inset: 0;
 }
-.copy-file-path {
-  position: relative;
-  opacity: 0.55;
-}
-.copy-file-path:is(:hover, :focus-visible) {
-  opacity: 1;
-}
-.change-toggle svg {
+.file-disclosure svg {
   width: 1rem;
   height: 1rem;
   flex: none;

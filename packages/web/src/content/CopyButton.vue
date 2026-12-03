@@ -27,7 +27,7 @@ async function copy() {
 </script>
 
 <template>
-  <Button type="button" size="icon-xs" variant="ghost" :aria-label="label" :title="feedback || label" @click="copy">
+  <Button type="button" size="icon-xs" variant="ghost" class="copy-action" :aria-label="label" :title="feedback || label" @click="copy">
     <Check v-if="feedback === 'Copied'" aria-hidden="true" />
     <CircleAlert v-else-if="feedback" aria-hidden="true" />
     <Copy v-else aria-hidden="true" />

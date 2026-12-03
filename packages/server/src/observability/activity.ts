@@ -91,7 +91,9 @@ function requestAction({ req }: Context): Activity {
         ? "reviewCommit"
         : req.query("resumeDescription") !== undefined
           ? "checkDescription"
-          : "summarisePull";
+          : req.query("overviewOnly") !== undefined
+            ? "reviewOverview"
+            : "summarisePull";
     case "POST /api/repositories/chat":
       return "reviewChat";
     default:

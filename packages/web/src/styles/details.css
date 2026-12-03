@@ -117,13 +117,20 @@
   container-type: inline-size;
   margin-top: 1rem;
 }
-@container (max-width: 40rem) {
+@container (max-width: 54rem) {
   .section-tabs [role="tab"] {
     flex-wrap: wrap;
   }
   .section-tabs .tab-risk {
     flex-basis: 100%;
     justify-content: center;
+  }
+}
+@container (max-width: 30rem) {
+  .section-tabs {
+    display: grid;
+    flex: 1 0 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 .section-body {

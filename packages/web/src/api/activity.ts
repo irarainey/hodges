@@ -85,7 +85,9 @@ export function loggedWebClient(api: ApiClient): ApiClient {
             : "reviewFile"
           : args[6]?.resumeDescription !== undefined
             ? "checkDescription"
-            : "summarisePull",
+            : args[6]?.overviewOnly
+              ? "reviewOverview"
+              : "summarisePull",
         api.summarisePull,
       )(...args);
     },

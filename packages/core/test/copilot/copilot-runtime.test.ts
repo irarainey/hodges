@@ -398,11 +398,11 @@ it.each([false, true])(
         findingCheck: "related",
       });
     expect(reads.sort()).toEqual(["src/caller.ts", "src/guard.ts"]);
-    expect(send).toHaveBeenCalledTimes(invalid ? 3 : 2);
+    expect(send).toHaveBeenCalledTimes(invalid ? 5 : 2);
     expect(send.mock.calls[0][1]).not.toContain(guard);
     expect(send.mock.calls[1][1]).toContain(guard);
     expect(clients).toHaveLength(1);
-    expect(clients[0].sessions).toHaveLength(2);
+    expect(clients[0].sessions).toHaveLength(invalid ? 3 : 2);
     expect(clients[0].stop).toHaveBeenCalledOnce();
     expect(clients[0].sessions[1].config).toMatchObject({
       availableTools: [],
@@ -744,7 +744,7 @@ it("counts in-session format corrections and fresh sessions against the same thr
   const invalid = { data: { content: "Not a review" } };
   send
     .mockResolvedValueOnce(invalid)
-    .mockRejectedValueOnce(Error("Connection lost during correction"))
+    .mockResolvedValueOnce(invalid)
     .mockRejectedValueOnce(Error("Provider unavailable"))
     .mockResolvedValueOnce(invalid);
   const signal = new AbortController().signal;
@@ -763,6 +763,7 @@ it("counts in-session format corrections and fresh sessions against the same thr
           undefined,
           ...drafts,
         ),
+      { retryFileFormat: true },
     ),
   ).rejects.toThrow("Hodges couldn’t read");
   expect(send).toHaveBeenCalledTimes(4);

@@ -218,13 +218,12 @@ function composerKey(event: KeyboardEvent) {
       </div>
       <div v-if="thread" class="px-4 py-4 text-sm sm:px-6">
         <ol aria-label="Conversation, oldest first" class="flex flex-col gap-3">
-          <li v-for="(message, index) in messages" :key="index" class="group/message flex min-w-0 max-w-[88%] flex-col gap-1 wrap-anywhere"
+          <li v-for="(message, index) in messages" :key="index" class="flex min-w-0 max-w-[88%] flex-col gap-1 wrap-anywhere"
             :class="message.speaker === 'You' ? 'items-end self-end' : 'items-start self-start'">
             <div class="muted flex flex-wrap items-center gap-x-1 px-1 text-xs">
               <strong>{{ message.speaker }}</strong>
               <span v-if="index === 0 && thread.head" class="ml-2">Review at <RepositoryLink :repository="repository" :reference="thread.head" /></span>
-              <CopyButton v-if="index !== messages.length - 1 || !partialReply" :text="message.text" label="Copy message" :aria-label="`Copy message ${index + 1} from ${message.speaker === 'You' ? 'you' : 'Hodges'}`"
-                class="opacity-60 group-hover/message:opacity-100 focus-visible:opacity-100" />
+              <CopyButton v-if="index !== messages.length - 1 || !partialReply" :text="message.text" label="Copy message" :aria-label="`Copy message ${index + 1} from ${message.speaker === 'You' ? 'you' : 'Hodges'}`" />
             </div>
             <div class="min-w-0 max-w-full rounded-xl border px-3 py-2 shadow-xs"
               :class="message.speaker === 'You' ? 'rounded-br-sm border-transparent bg-(--selected)' : 'rounded-bl-sm bg-background'">

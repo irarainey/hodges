@@ -1,13 +1,12 @@
 <script setup lang="ts">
-import { ArrowDown, ArrowRight, ArrowUp, Ellipsis, FileDiff, FilePenLine, GitBranch, LoaderCircle, MessageSquare, Play, RefreshCw, TriangleAlert, X } from "@lucide/vue";
+import { ArrowDown, ArrowRight, ArrowUp, Ellipsis, FileDiff, FilePenLine, GitBranch, LoaderCircle, MessageSquare, RefreshCw, TriangleAlert, X } from "@lucide/vue";
 import type { PullSummary } from "@workspace/core/repositories";
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from "reka-ui";
 import { computed } from "vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import RepositoryLink from "../../repository/RepositoryLink.vue";
-import DescriptionStatusPill from "../overview/DescriptionStatusPill.vue";
-import { type PullReviewState, reviewActionLabel } from "../overview/pull-reviews";
+import type { PullReviewState } from "../overview/pull-reviews";
 import RiskPill from "../reports/RiskPill.vue";
 import ApprovalPill from "./ApprovalPill.vue";
 import { commentCountLabel } from "./pull-queue";
@@ -21,7 +20,6 @@ const fileLabel = computed(() => {
   if (!files) return "Changed file count unavailable";
   return `${files.truncated ? "At least " : ""}${files.count} changed ${files.count === 1 ? "file" : "files"}`;
 });
-const reviewLabel = computed(() => reviewActionLabel("PR", !!props.assessment.level, props.state?.error));
 const activity = computed(() => {
   switch (props.state?.phase) {
     case "queued": return "Review queued";
@@ -51,9 +49,9 @@ const branchLabel = computed(() => {
         </DropdownMenuTrigger>
         <DropdownMenuPortal>
           <DropdownMenuContent align="end" :side-offset="4" class="queue-action-menu">
-            <DropdownMenuItem :disabled="busy" @select="emit('review')"><Play />{{ reviewLabel }}</DropdownMenuItem>
-            <DropdownMenuItem :disabled="refreshDisabled" @select="emit('refresh')"><RefreshCw />Refresh PR</DropdownMenuItem>
             <DropdownMenuItem v-if="busy" @select="emit('cancel')"><X />Cancel review</DropdownMenuItem>
+            <DropdownMenuItem v-else @select="emit('review')"><RefreshCw />Review again</DropdownMenuItem>
+            <DropdownMenuItem :disabled="refreshDisabled" @select="emit('refresh')"><RefreshCw />Refresh PR</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenuPortal>
       </DropdownMenuRoot>
@@ -83,17 +81,13 @@ const branchLabel = computed(() => {
       <span class="queue-count" aria-hidden="true"><ArrowDown />{{ pr.comparison?.behind ?? "—" }}</span>
     </div>
     <div :id="`queue-status-${pr.number}`" class="queue-assessment">
-      <span v-if="change" class="sr-only">{{ change }}</span>
-      <span v-if="activity" role="status" class="inline-flex items-center gap-1">
-        <LoaderCircle aria-hidden="true" class="size-3 motion-safe:animate-spin" />{{ activity }}…
-      </span>
       <Badge v-if="assessment.outdatedHead" variant="outline" class="border-red-300 bg-red-100 text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
         :title="assessment.qualifier ?? 'This review is no longer current.'">
         <TriangleAlert aria-hidden="true" /><span class="sr-only">Review </span>Out of date
       </Badge>
-      <span v-else-if="assessment.level && assessment.description !== 'Checking'" class="inline-flex items-center gap-1">
-        <span aria-hidden="true">Description:</span>
-        <DescriptionStatusPill :status="assessment.description ?? 'Not checked'" />
+      <span v-if="change" class="sr-only">{{ change }}</span>
+      <span v-if="activity" role="status" class="inline-flex items-center gap-1">
+        <LoaderCircle aria-hidden="true" class="size-3 motion-safe:animate-spin" />{{ activity }}…
       </span>
       <span v-if="assessment.level" class="ml-auto inline-flex items-center gap-1">
         {{ assessment.previous ? "Previous risk" : "Overview risk" }}

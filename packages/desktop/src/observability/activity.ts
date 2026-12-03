@@ -74,7 +74,9 @@ export async function loggedInvoke<T>(
           ? "reviewCommit"
           : "resumeDescription" in arg
             ? "checkDescription"
-            : "summarisePull";
+            : "overviewOnly" in arg
+              ? "reviewOverview"
+              : "summarisePull";
   const pullKey =
     trusted &&
     log.enabled() &&

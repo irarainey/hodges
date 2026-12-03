@@ -22,7 +22,7 @@ it("preserves partial file counts but rejects malformed counts on a PR card", ()
   ).toThrow("Invalid PR file count");
 });
 
-it("projects the overview and description onto a PR card without exposing review text", () => {
+it("keeps the PR list payload free of review text and the card assessment focused on overview risk", () => {
   const report = {
     level: "dangerous" as const,
     scores: fixtureScores(4),
@@ -32,10 +32,8 @@ it("projects the overview and description onto a PR card without exposing review
   const projection = queueReview(report);
   expect(JSON.stringify(projection)).not.toMatch(/private/i);
   const risky = { ...pr(1), ...projection };
-  expect(queueAssessment(risky)).toMatchObject({
-    level: "dangerous",
-    description: "Incorrect",
-  });
+  expect(queueAssessment(risky).level).toBe("dangerous");
+  expect(queueAssessment(risky)).not.toHaveProperty("description");
   const saved = {
     ...report,
     previous: true as const,
@@ -67,7 +65,7 @@ it("projects the overview and description onto a PR card without exposing review
   ).toThrow("Invalid PR description check");
 });
 
-it("replaces a queued verdict with live PR progress and checks it against the selected description", () => {
+it("uses the current overview risk while the description is being checked", () => {
   const item = {
     ...pr(1),
     reviewLevel: "risky" as const,
@@ -75,26 +73,24 @@ it("replaces a queued verdict with live PR progress and checks it against the se
   };
   expect(
     queueAssessment(item, { run: Symbol(), phase: "files" }),
-  ).toMatchObject({ level: undefined, description: undefined });
+  ).toMatchObject({ level: undefined });
   const report = {
     level: "low" as const,
     scores: fixtureScores(1),
     summary: "Saved overview.",
   };
-  const details = { description: "Current text", descriptionKey: "now" };
   expect(
     queueAssessment(
       item,
       { report, phase: "description", checkingDescriptionKey: "now" },
-      details,
+      true,
     ),
-  ).toMatchObject({ level: "low", description: "Checking" });
+  ).toMatchObject({ level: "low" });
   const stale = {
     ...report,
     descriptionCheck: { key: "then", verdict: "Incorrect" as const },
   };
-  const row = queueAssessment(item, { report: stale }, details);
-  expect(row.description).toBe("Not checked");
+  const row = queueAssessment(item, { report: stale }, true);
   expect(row.outdatedHead).toBeUndefined();
   expect(row.previous).toBe(false); // Only the description changed.
 });

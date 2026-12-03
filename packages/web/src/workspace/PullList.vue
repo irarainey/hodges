@@ -27,7 +27,7 @@ const filteredItems = computed(() => pullQueue.value?.filteredItems.value ?? [])
 const pageCount = computed(() => Math.max(1, Math.ceil(filteredItems.value.length / pullPageSize)));
 const pageItems = computed(() => filteredItems.value.slice((page.value - 1) * pullPageSize, page.value * pullPageSize).map(pr => ({
   pr,
-  assessment: queueAssessment(pr, pullReviews.value?.states.get(pr.number), selected.value?.number === pr.number ? details.value : undefined),
+  assessment: queueAssessment(pr, pullReviews.value?.states.get(pr.number), selected.value?.number === pr.number && !!details.value),
 })));
 watch(() => pullQueue.value?.tags.value, () => { page.value = 1; });
 watch(pageCount, count => { if (page.value > count) page.value = count; });

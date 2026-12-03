@@ -38,9 +38,18 @@ export function createFileReviews(
   options?: () => ReviewOptions,
   revision?: string,
   autoReviewChanged?: (path: string) => boolean,
-  onManualRestart?: () => void,
 ) {
   const states = shallowReactive(new Map<string, State>());
+  const jobs = shallowReactive(
+    new Map<
+      string,
+      {
+        controller: AbortController;
+        done: Promise<void>;
+        previousLevel?: FileReport["level"];
+      }
+    >(),
+  );
   const activity = computed<FileActivity | undefined>(() => {
     let remaining = 0;
     let running = false;
@@ -78,9 +87,10 @@ export function createFileReviews(
     const ranked = files
       .map((file) => {
         const report = completed.get(file.path)?.report;
+        const level = report?.level ?? jobs.get(file.path)?.previousLevel;
         const rank =
-          report && report.level !== "unrated"
-            ? riskLevelsAscending.indexOf(report.level)
+          level && level !== "unrated"
+            ? riskLevelsAscending.indexOf(level)
             : -1;
         return { file, report, rank };
       })
@@ -99,10 +109,6 @@ export function createFileReviews(
     lifetime.signal,
     revision,
   );
-  const jobs = new Map<
-    string,
-    { controller: AbortController; done: Promise<void> }
-  >();
 
   function cancel(path: string) {
     jobs.get(path)?.controller.abort();
@@ -119,18 +125,13 @@ export function createFileReviews(
       states.get(path)?.kind === "stale"
     )
       return Promise.resolve();
-    if (
-      !automatic &&
-      (completed.has(path) || states.get(path)?.kind === "error")
-    ) {
-      completed.delete(path);
-      onManualRestart?.();
-    }
+    const previousLevel = completed.get(path)?.report.level;
+    if (!automatic) completed.delete(path);
     const job = new AbortController();
     const done = run(path, job, automatic, displayed).finally(() => {
       if (jobs.get(path)?.controller === job) jobs.delete(path);
     });
-    jobs.set(path, { controller: job, done });
+    jobs.set(path, { controller: job, done, previousLevel });
     return done;
   }
 

@@ -59,6 +59,15 @@ export function summariseSelection(
   const sha = commit;
   const resume = execution.resumeDescription;
   if (
+    execution.overviewOnly !== undefined &&
+    (execution.overviewOnly !== true ||
+      sha ||
+      selection !== undefined ||
+      resume !== undefined ||
+      execution.fresh)
+  )
+    throw new RepositoryError("Invalid overview-only review request.");
+  if (
     resume !== undefined &&
     (!/^[a-f0-9]{64}$/.test(resume) || sha || selection !== undefined)
   )
@@ -140,7 +149,7 @@ export function summariseSelection(
   const fresh =
     execution.fresh === true && !resume && !sha && selection === undefined;
   const execute = (signal: AbortSignal) => {
-    if (selection === undefined && !resume)
+    if (selection === undefined && !resume && !execution.overviewOnly)
       cache?.clearCurrentCommit(grant.url, number, sha);
     return measureReview(
       () => {
@@ -163,13 +172,15 @@ export function summariseSelection(
     ? cache.runReview(
         grant.url,
         number,
-        resume
-          ? "description"
-          : sha
-            ? "commit"
-            : selection === undefined
-              ? "pull"
-              : "file",
+        execution.overviewOnly
+          ? "overview"
+          : resume
+            ? "description"
+            : sha
+              ? "commit"
+              : selection === undefined
+                ? "pull"
+                : "file",
         fresh,
         signal,
         execute,

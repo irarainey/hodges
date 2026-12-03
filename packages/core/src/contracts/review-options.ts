@@ -74,6 +74,7 @@ export type ReviewProgress = { revision?: string } & (
 
 export interface ReviewOptions {
   fresh?: boolean;
+  overviewOnly?: true;
   resumeDescription?: string;
   concurrency?: number;
   snapshot?: string;
