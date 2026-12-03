@@ -7,6 +7,7 @@ import type {
 import type { ReviewLength } from "../contracts/review-options";
 import type { PullDetails } from "../pulls/context";
 import { descriptionKey } from "../pulls/revision";
+import { outdatedReviewHead } from "../repository/object-id";
 import type { ReviewHistory, SavedPull } from "./history";
 import { digest, profileKey } from "./profile";
 import {
@@ -253,6 +254,11 @@ export class RevisionEntries {
       evictedOrder: 0,
     };
     retain(pull.profiles, profile, entry, 4);
+    if (outdatedReviewHead(entry.pull?.reviewedHead, details?.headCommit)) {
+      // The overview's recorded source takes precedence over its cache slot.
+      invalidate(pull, revision);
+      this.saveHead(pull, number);
+    }
     const head = pull.revision;
     const store = this.sourceStore;
     const current = JSON.stringify([

@@ -145,6 +145,28 @@ it("keeps reviews made with other guidance as history, not current PR or commit 
   });
 });
 
+it("checks the saved overview's own source head on first open, even when the cache slot appears current", () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const scope = db.scope("first-open");
+  const reviewedHead = "a".repeat(40),
+    headCommit = "b".repeat(40);
+  const saved = new ReviewCache(scope).beginPull(url, 1, {
+    ...details,
+    headCommit: reviewedHead,
+  });
+  saved.saveFile(file);
+  saved.savePull(report);
+  const reopened = new ReviewCache(scope);
+  const current = { ...details, headCommit };
+  expect(reopened.restoreDisplayed(url, 1, current).cached).toMatchObject({
+    outdatedHead: reviewedHead,
+    pull: { ...report, previous: true },
+    files: [{ report: { reviewedHead, previous: true } }],
+  });
+  expect(reopened.beginPull(url, 1, current).currentPull).toBeUndefined();
+});
+
 it("rejects stale synthesis across metadata changes, even if metadata reverts", () => {
   const cache = new ReviewCache();
   const old = cache.beginPull(url, 1, details);

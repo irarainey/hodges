@@ -158,7 +158,9 @@ export function usePullWorkspace(repository: string) {
             data &&
             change === "New commits" &&
             current.headCommit === data.headCommit &&
-            (!running?.phase || running.revision === data.revision)
+            (!running?.phase ||
+              !running.revision ||
+              running.revision === data.revision)
           ) {
             // Opening details can already have picked up the push. Don't cancel
             // work on that revision just because the queue has now caught up.

@@ -163,11 +163,23 @@ export function useSelectedPull(
         if (version !== detailVersion) return;
         const state = reviews.states.get(number);
         const current = commitsByPull.get(number)?.current;
+        const obsoleteRun =
+          state?.phase &&
+          data.cached?.outdatedHead &&
+          state.revision &&
+          data.revision &&
+          state.revision !== data.revision;
         if (
-          state?.phase === "description" &&
-          state.checkingDescriptionKey !== data.descriptionKey
+          obsoleteRun ||
+          (state?.phase === "description" &&
+            state.checkingDescriptionKey !== data.descriptionKey)
         ) {
-          if (initial?.run !== state.run && attempt === 1) continue;
+          if (
+            attempt === 1 &&
+            (initial?.run !== state?.run ||
+              initial?.revision !== state?.revision)
+          )
+            continue;
           reviews.cancel(number);
           restoreCurrent = true;
           restoreCommit = current === commit;
@@ -268,8 +280,14 @@ export function useSelectedPull(
         data.files.items.some((file) => file.path === manualFile)
       )
         selectedFile.value = manualFile;
-      if (intent === "open") maybeAutoReview();
       if (
+        intent === "open" ||
+        (intent === "refresh" &&
+          data.cached?.outdatedHead &&
+          previousDetails?.headCommit !== data.headCommit)
+      )
+        maybeAutoReview();
+      else if (
         intent === "refresh" &&
         previousDetails?.descriptionKey !== data.descriptionKey
       )

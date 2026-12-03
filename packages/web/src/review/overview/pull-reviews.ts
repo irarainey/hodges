@@ -182,6 +182,7 @@ export function createPullReviews(
       model: requestedModel,
       ...(!resumeDescription && {
         report: undefined,
+        revision: undefined,
         level: undefined,
         partial: false,
       }),
