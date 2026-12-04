@@ -16,7 +16,7 @@ If the browser UI is slow to download, enable compression for static JavaScript 
 
 A session cookie lets the same browser resume an unexpired session after a server restart. The cookie is HttpOnly and SameSite, and Secure over HTTPS. SQLite stores only a hash of its value. Each session has its own credentials, repository access and review cache. Signing out deletes the session and its cached data. Removing one repository deletes its access and cached data, not the rest of the session. Sessions expire **one hour after creation**, even if you're still using them. The server removes expired records on startup and while running.
 
-Running reviews, unfinished block checkpoints, pending device codes and snapshot tickets do not survive a restart. If you review an Azure DevOps file within a minute of opening its diff, the host can reuse the evidence once from session memory. It still checks the revision and access to the relevant file versions. That temporary copy is separate from cached display previews in SQLite.
+Restarting the server stops active reviews and discards unfinished work, pending sign-in codes and temporary copies of diffs. Completed reviews and saved previews remain available to an unexpired session.
 
 `HODGES_DATA_DIR` selects a **private, persistent directory**, defaulting to `~/.hodges/server` for a local install or `/var/lib/hodges` in the image. Keep the named volume in the Docker examples when recreating the container. Use a single server process with a local filesystem; sharing this directory between replicas is unsupported.
 
@@ -32,6 +32,6 @@ To back up, stop the server and copy the whole directory, including its key and 
 
 ## Model provider endpoints
 
-The browser version allows API-key connections to `https://api.openai.com/v1` and `https://api.anthropic.com` by default. To use another trusted endpoint, such as an Azure deployment, set `BYOK_BASE_URLS` to its exact base URL (comma-separated for multiple endpoints). Use only providers approved for your repository's contents. See [What a review shares](guide/first-review.md#what-a-review-shares) before reviewing private code.
+The server allows `https://api.openai.com/v1` and `https://api.anthropic.com` by default. To allow another model provider, set `BYOK_BASE_URLS` to its exact base URL (comma-separated for multiple endpoints). This applies to Azure deployments and [local models](guide/setup.md#use-a-local-model), even when the endpoint doesn't need a key. Allow only providers you trust with [the data a review sends](guide/first-review.md#what-a-review-shares).
 
 With Docker, set `BYOK_BASE_URLS` in your shell and insert `--env BYOK_BASE_URLS` **before the image name** in the [run command](../DEVELOPERGUIDE.md#run-with-docker). Recreate the container for changes to take effect. Without Docker, restart the local server with the new environment. The variable contains endpoint URLs, not credentials; if the endpoint needs an API key, enter it in Hodges.

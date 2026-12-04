@@ -15,14 +15,19 @@
   min-width: 7rem;
 }
 .form-page {
-  width: min(100% - 2rem, 36rem);
+  --form-width: 36rem;
+  width: min(100% - 2rem, var(--form-width));
   margin: clamp(1.5rem, 6vh, 4rem) auto;
+}
+.form-page:has(.saved-list) {
+  --form-width: 46rem;
 }
 .titlebar ~ .form-page {
   flex: 1;
   width: auto;
   margin: 0;
-  padding: clamp(1.5rem, 6vh, 4rem) max(1rem, calc((100% - 36rem) / 2));
+  padding: clamp(1.5rem, 6vh, 4rem)
+    max(1rem, calc((100% - var(--form-width)) / 2));
 }
 .preferences-dialog,
 .compact-dialog {

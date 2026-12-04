@@ -12,6 +12,7 @@ export type AuthStatus = {
   mode: "signed-out" | Credentials["mode"];
   githubInstallationUrl?: string;
   login?: string;
+  connectedRepositories?: string[];
   needsReconnect?: true;
   provider?: Extract<Credentials, { mode: "byok" }>["provider"];
   model?: string;

@@ -66,7 +66,11 @@ export function launch() {
   const app = createApp({}).provide(apiKey, api).use(pinia);
   useWorkspace(pinia).repositories = [repo];
   const session = useSession(pinia);
-  session.status = { mode: "github", login: "reviewer" };
+  session.status = {
+    mode: "github",
+    login: "reviewer",
+    connectedRepositories: [repo, "https://github.com/example/second"],
+  };
   const prefs = usePreferences(pinia);
   const scope = effectScope();
   onTestFinished(() => {

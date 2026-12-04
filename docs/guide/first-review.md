@@ -10,7 +10,9 @@ Choose your repository, then select a PR title to open it. If the list is long, 
 
 ### What a review shares
 
-A review sends your model provider the PR title, description, file paths and changes, including documents. A file review can also include unchanged lines and excerpts from related files, such as a test that might disprove a concern. The overview can include text from reviewed files. A commit review includes the commit message and its changes. This is true whether you start a review or it starts automatically. If the material shouldn't go to your provider, keep automatic reviews off and don't send it through a manual review, line explanation or chat.
+File reviews send paths and changes to your model provider, including changes to documents. They can also send unchanged lines or excerpts from related files, such as a test that might disprove a concern. In a whole-PR review, a separate check sends the PR title and description to compare them with the reviewed files. The overview uses file evidence and may use context from that check; it doesn't receive the author's wording. A commit review sends the commit message and its changes.
+
+Manual and automatic reviews share the same kinds of evidence. If the material shouldn't go to your provider, keep automatic reviews off and don't request a review, line explanation or chat about it.
 
 ## Start with the promise
 
@@ -34,7 +36,7 @@ The diff you see can be shorter than the diff Hodges reviewed. When available, c
 
 ## Follow one behaviour into the diff
 
-In **Files**, select a heading such as **Code**, **Tests** or **Configuration** to show or hide that group. **Tests** groups files by name or location; tests inside production files stay with the code. Collapsing a group doesn't exclude it from review. Hodges remembers which groups you closed until you start a new PR review.
+In **Files**, select a heading such as **Code**, **Tests** or **Configuration** to show or hide that group. **Tests** groups files by name or location; tests inside production files stay with the code. Collapsing a group doesn't exclude it from review. Starting a whole-PR review reopens the groups.
 
 1. In **Files**, expand the editor file. The diff appears below its review. Read the additions and deletions side by side or in one column. Switching layouts doesn't call the model.
 2. Find the line that clears the draft. Does it run after every save attempt, or only after a successful one? Select the lines and choose **Explain these lines** if you need help with the condition.

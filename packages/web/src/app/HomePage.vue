@@ -12,16 +12,16 @@ const workspace = useWorkspace();
 const session = useSession();
 const router = useRouter();
 const visitedRepositories = computed<string[]>((previous = []) =>
-  workspace.repositories.filter(url => url === workspace.selectedRepository || previous.includes(url)),
+  workspace.connectedRepositories.filter(url => url === workspace.selectedRepository || previous.includes(url)),
 );
 onBeforeUnmount(() => {
   workspace.queueCollapsed = false;
   workspace.mobileQueueVisible = true;
 });
-watch([() => workspace.repositories.length, () => session.connected], ([count, connected], [previous]) => {
+watch([() => workspace.connectedRepositories.length, () => session.connected], ([count, connected], [previous]) => {
   if (session.status?.needsReconnect) void router.replace({ path: "/setup", query: { step: "connection" } });
   else if (!count && connected)
-    void router.replace(previous ? { path: "/setup", query: { step: "repositories" } } : "/setup");
+    void router.replace(previous || workspace.repositories.length ? { path: "/setup", query: { step: "repositories" } } : "/setup");
 }, { immediate: true });
 </script>
 

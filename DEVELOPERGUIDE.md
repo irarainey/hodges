@@ -4,7 +4,7 @@ To work on Hodges, [run it locally](#run-locally). To host the browser version w
 
 ## Where instructions belong
 
-Start with the [contributor instructions](AGENTS.md) when changing Hodges. They guide people and coding agents working on this checkout. To change instructions the running app sends to a model, edit the [review prompts](#review-prompts) instead. Product documentation isn't model input.
+Before editing the app, read the [contributor instructions](AGENTS.md). To change what Hodges asks a model, see [Review prompts](#review-prompts).
 
 ## Run locally
 
@@ -21,12 +21,7 @@ The model connection and read-only repository access are separate. See [Set up y
 
 ## Check a change
 
-From the repository root, run `bun run check` to lint, test and build in order. It stops at the first failure. Run the type check and SDK smoke test separately:
-
-```sh
-bun run typecheck
-bun run sdk:smoke
-```
+From the repository root, run `bun run check`. It runs lint, type-checking, the tests, the [SDK smoke test](#copilot-runtime) and the build, in that order. It stops at the first failure. To repeat just one step, use its [package script](package.json), for example `bun run typecheck`.
 
 For file-review performance changes, the [file throughput tests](packages/core/test/review/files/file-throughput.test.ts) count provider reads and simultaneous model calls against a simulated GitHub PR. The [Azure preview test](packages/server/test/review/azure-preview-handoff.test.ts) checks that opening and reviewing a diff avoids duplicate downloads without bypassing a revoked permission. Neither measures live model latency.
 
@@ -76,6 +71,6 @@ Start with the [PR prompt](packages/core/src/copilot/prompts/pull-request.md) or
 
 The [core adapter](packages/core/src/copilot/service.ts) uses `@github/copilot-sdk`, pinned in the [core manifest](packages/core/package.json). Upstream deprecated it in favour of `@microsoft/copilot-sdk`; don't silently substitute the successor. Keep the matching optional platform package installed: it contains the CLI runtime. No separate CLI login or download is needed.
 
-Bun hosts the SDK on the web server and in Docker; Electron uses its built-in Node main process. `bun run sdk:smoke` exercises the real SDK, platform CLI, tool calls and streamed text in an isolated temporary directory with a loopback provider and dummy key. It doesn't use your account or contact a live model provider.
+Bun runs the SDK on the web server and in Docker; Electron runs it in its Node main process. `bun run sdk:smoke` runs the real SDK and CLI against a simulated local provider. It tests a keyless connection, then reviews and chat with a test key. It doesn't use your account or contact a live model.
 
 Run `bun run bench:batch` to compare individual file calls with small batches using the real SDK and a loopback provider. It checks which response belongs to which file, malformed responses and call counts, not live-model quality. Production reviews files individually.

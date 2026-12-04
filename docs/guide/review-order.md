@@ -10,9 +10,9 @@ The counter on the **Files** tab shows how many files Hodges has checked. Open t
 
 ## 2. Description: does the wording match the files?
 
-If the PR has a description, Hodges compares it and the title with the reviewed files. Open **Description** to read the author's wording and see the verdict. An empty description skips this step. If the check fails, the file-based overview still runs.
+If the PR has a description and at least one reviewed file, Hodges checks whether the title and description match the file evidence. Open **Description** to read the author's wording alongside the verdict. With no description or no reviewed files, there's nothing to compare. If the model can't complete the check, Hodges can still write the overview from the files.
 
-Once the overview is ready, **Review again** on the **Description** tab checks just the wording. Opening or refreshing a PR with an edited title or description normally does this for you. This updates the verdict and any mismatch warning, not the saved overview or its rating. To use newly checked context in the explanation, choose **Review again** on the **Overview** tab. You can [turn automatic rechecks off](preferences.md#choose-when-to-spend-a-model-call).
+With a current overview, **Review again** on the **Description** tab checks just the wording. By default, opening or refreshing a PR after the author edits the title or description does this for you. The verdict and mismatch warning can change; the saved overview and rating don't. To use the new context, choose **Review again** on **Overview**. You can [turn automatic rechecks off](preferences.md#review-runs).
 
 ## 3. Overview: how do the edits work together?
 
@@ -26,7 +26,7 @@ If the diffs don't fit, Hodges uses the file summaries and findings instead. If 
 
 ## How long will Hodges wait?
 
-If a model times out or has a temporary failure, Hodges can retry up to three times. Asking for an unreadable response to be corrected uses one of those retries. These are limits for one attempt, not the whole review: a [large diff](first-review.md#when-a-file-is-reviewed-in-blocks) may need several assessments and a final explanation.
+Each model assessment gets one initial attempt and up to three retries. Asking the model to correct an unreadable answer uses one of those retries. The table shows how long each attempt can take, not how long the whole PR will take: one [large file](first-review.md#when-a-file-is-reviewed-in-blocks) may need several assessments.
 
 | Request                       | First attempt                                    | Later attempts                   |
 | ----------------------------- | ------------------------------------------------ | -------------------------------- |

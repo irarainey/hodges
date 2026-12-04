@@ -6,9 +6,7 @@ If an explanation skips the step you're trying to understand, you don't have to 
 
 Choose **Ask Hodges** on a PR, file or commit review. For example: “I see how storage reports a timeout. Where does the editor use that result?” Hodges can use the review, its changes and the file context it received. It can't search the rest of the repository or run a test. Asking doesn't change the rating.
 
-You can take the same conversation beyond the change. “How would retries work with RabbitMQ instead?” is a useful question even if the project doesn't use RabbitMQ. You can also ask “What makes an operation safe to retry?” without tying it to a file. Hodges can explain the trade-offs from general knowledge. If you ask how another service in your repository handles retries, it may need you to describe that service before it can give a specific answer.
-
-For a question about the code itself, choose the review that has the evidence. Ask the **PR** how the editor and storage changes fit together. Ask the **file** what a particular error handler does. Ask the **commit** what the latest fix does differently from its parent. If the reply assumes the draft survives, ask “Which changed line supports that?” rather than asking for another verdict.
+Choose the review that has the evidence: the **PR** for how changes fit together, the **file** for one error handler, or the **commit** for what the latest fix did differently. You can also ask a broader question like “What makes an operation safe to retry?” Hodges can answer from general knowledge, but if you ask about a service outside the supplied changes, you'll need to provide that context.
 
 After you send a question, **Hodges is thinking** appears in a reply bubble. The answer takes its place as it arrives. If the model times out or hits a temporary problem, Hodges clears the unfinished text and [retries](review-order.md#how-long-will-hodges-wait). You don't need to resend your question. Only the completed reply is saved.
 

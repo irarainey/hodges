@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useApiClient } from "../api/injection";
 import { useWorkspace } from "../workspace/workspace";
 
-const props = defineProps<{ url: string; disabled?: boolean }>();
+const props = defineProps<{ url: string; disabled?: boolean; compact?: boolean }>();
 const emit = defineEmits<{ removed: [label: string] }>();
 const api = useApiClient();
 const workspace = useWorkspace();
@@ -39,7 +39,7 @@ async function remove() {
 </script>
 
 <template>
-  <Button type="button" size="icon-sm" variant="ghost" :disabled="disabled" :aria-label="`Remove ${repo.label} from workspace`" title="Remove repository from workspace" @click="open">
+  <Button type="button" :size="compact ? 'icon-xs' : 'icon-sm'" variant="ghost" :disabled="disabled" :aria-label="`Remove ${repo.label} from workspace`" title="Remove repository from workspace" @click="open">
     <Trash2 />
   </Button>
   <dialog ref="dialog" class="compact-dialog" :aria-labelledby="titleId" @cancel="pending && $event.preventDefault()">

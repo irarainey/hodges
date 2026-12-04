@@ -9,6 +9,7 @@ These notes describe each release as it shipped. For current controls, settings 
 - **New conversation** opens a fresh chat immediately with the same review evidence. Hodges archives the previous messages and names the transcript in the background. Reopening **Conversations** resumes the last current chat, and streamed replies replace **Hodges is thinking** in the transcript.
 - Delete individual archived chats directly from **Conversation history**. The current PR conversation is labelled **Asking Hodges...**.
 - Sort PRs by **Last updated**. Independently choose **Opened** or **Last updated** as the timestamp shown in the list and PR header. If the provider doesn't report an update time, Hodges uses the head commit's time instead.
+- Select the account in the status bar to open **Preferences → Account**. When signed out, the same shortcut opens account setup.
 
 ### Changed
 
@@ -21,6 +22,8 @@ These notes describe each release as it shipped. For current controls, settings 
 ### Fixed
 
 - Signing out now returns to **Account connection** without selecting a sign-in method. Account action errors stay with the form that needs attention. Local model endpoints no longer need a dummy API key.
+- After signing back in, reconnect saved GitHub and Azure DevOps repositories without re-entering their URLs. Use your current GitHub sign-in where it has access, or enter a read-only token for each repository. A failed check leaves the address in the list so you can retry.
+- **Manage repositories** stays open while you reconnect repositories or update their tokens. Choose **Open workspace** when you're ready. Each row shows its connection status, with compact controls grouped on a second line when space is tight.
 - Saving **Review guidance** keeps existing PR ratings visible without starting another review. The preference now explains that changes apply only to new reviews and chat requests.
 
 ## 1.4.0

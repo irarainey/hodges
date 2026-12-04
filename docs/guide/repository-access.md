@@ -6,7 +6,7 @@ Hodges only needs to read your PRs. In **Setup → Repositories**, paste the rep
 
 Use an address like `https://github.com/OWNER/REPOSITORY`. If you signed in with GitHub, choose **Install or configure the GitHub App**. Signing in tells Hodges who you are; installing the app tells GitHub which repositories Hodges may read. Choose the account or organisation that owns the repository and select the repository. If the app is already installed, add the repository to that installation. An organisation owner may need to approve it. Back in Hodges, choose **Connect repository**.
 
-If you use a model API key or prefer separate repository access, use a **fine-grained personal access token (PAT)**. A token works like a password with limits. Restrict it to this repository:
+If you connected a model provider directly (including a local model), use a **fine-grained personal access token (PAT)** for GitHub. You can also use one instead of your Copilot sign-in for repository access. Restrict it to this repository:
 
 1. In GitHub, go to **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**. Give it a name and short expiry. Set **Resource owner** to the account that owns the repository.
 2. Choose **Only select repositories** and select your repository. Grant **Pull requests: Read-only** for PRs and the diffs GitHub supplies. For private repositories, add **Contents: Read-only** if you want to review individual commits, compare branches, read whole files for context or fill in missing diffs. Without it, Hodges can still review a complete PR diff supplied by GitHub. GitHub includes **Metadata: Read-only** automatically. No write permission is needed.
@@ -26,6 +26,16 @@ Use an address like `https://dev.azure.com/ORGANISATION/PROJECT/_git/REPOSITORY`
 
 ## Once connected
 
-Choose **Open workspace**, or add another repository. Never put tokens in URLs, logs, issues or chat. To replace an expiring token, reconnect the same repository with the new token, then revoke the old one at the provider. **If a token leaks, revoke it immediately.** Removing a repository from Hodges doesn't revoke its token elsewhere. See the [GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) or [Azure DevOps](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate?view=azure-devops) token settings guide.
+Choose **Open workspace**, or add another repository.
+
+### Open a saved repository
+
+After you sign in again, go to **Setup → Repositories → Saved repositories**. For GitHub, **Connect with GitHub** checks read access with your current sign-in. To use a GitHub or Azure DevOps token instead, choose **Enter token** beside the repository. Hodges fills in the address; enter its token and choose **Connect repository**. Repeat for each repository you need, then choose **Open workspace**.
+
+Signing out clears tokens, not addresses. A failed access check leaves the saved repository in place so you can try again.
+
+To replace a token later, choose **Manage repositories** (the **+** beside the workspace repository picker), then **Update token** beside the repository. Copy any reviews or chats you need before choosing **Update access**: replacing access clears that repository’s saved work. Once every repository that used the old token has been updated, revoke it at [GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) or [Azure DevOps](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate?view=azure-devops).
+
+Never put tokens in URLs, logs, issues or chat. **If a token leaks, revoke it at the provider immediately.** Removing a repository from Hodges doesn't revoke the token.
 
 **Next: [Understand your first PR](first-review.md)** · [Guide contents](../../USERGUIDE.md)

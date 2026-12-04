@@ -18,7 +18,10 @@ export function registerAccountHandlers(
   handle(
     channels.status,
     "Cannot read the OS-backed credential store",
-    async () => authStatus(await vault.read()),
+    async () => {
+      const profile = await vault.profile();
+      return authStatus(profile?.credentials, profile?.repositories);
+    },
   );
   handle(channels.startGitHub, "Could not start GitHub sign-in", async () => {
     const attempt = GitHubLogin.start();

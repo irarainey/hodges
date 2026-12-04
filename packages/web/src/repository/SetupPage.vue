@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { ArrowRight, Check, ExternalLink, FolderGit2 } from "@lucide/vue";
 import { parseRepository, RepositoryError } from "@workspace/core/repositories";
-import { computed, onMounted, ref, watch } from "vue";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import LinkedAccounts from "../account/LinkedAccounts.vue";
 import SignInPage from "../account/SignInPage.vue";
 import { useSession } from "../account/session";
-import { useApiClient } from "../api/injection";
 import { usePreferences } from "../preferences/preferences";
 import ReviewModelPicker from "../preferences/ReviewModelPicker.vue";
 import { useWorkspace } from "../workspace/workspace";
@@ -17,7 +16,6 @@ import RepositoryLabel from "./RepositoryLabel.vue";
 
 const session = useSession();
 const workspace = useWorkspace();
-const api = useApiClient();
 const route = useRoute();
 const router = useRouter();
 const preferences = usePreferences();
@@ -75,7 +73,9 @@ const separateToken = ref(false);
 const token = ref("");
 const pending = ref(false);
 const repositoryError = ref("");
+const errorMessage = ref<HTMLElement>();
 const notice = ref("");
+const savedMessage = ref<HTMLElement>();
 const canReuse = computed(
   () => service.value === "github" && session.status?.mode === "github",
 );
@@ -85,9 +85,31 @@ watch([service, needsToken], ([provider], [previous]) => {
   if (provider !== previous) separateToken.value = false;
 }, { flush: "sync" });
 watch(url, () => {
+  token.value = "";
   repositoryError.value = "";
   notice.value = "";
 }, { flush: "sync" });
+const updatingAccess = computed(() => !!address.value.repo &&
+  workspace.connectedRepositories.includes(address.value.repo.url));
+const savedRepositories = computed(() => {
+  const connected = new Set(workspace.connectedRepositories);
+  return workspace.repositories.map(url => ({ url, connected: connected.has(url) }));
+});
+function usesGitHubSignIn(saved: string) {
+  return session.status?.mode === "github" && parseRepository(saved).provider === "github";
+}
+async function useSavedRepository(saved: string, method: "github" | "token") {
+  url.value = saved;
+  token.value = "";
+  separateToken.value = method === "token" && canReuse.value;
+  repositoryError.value = "";
+  notice.value = "";
+  if (method === "github") await connect();
+  else {
+    await nextTick();
+    document.getElementById("repo-token")?.focus();
+  }
+}
 async function connect() {
   if (pending.value) return;
   repositoryError.value = "";
@@ -99,20 +121,23 @@ async function connect() {
   }
   pending.value = true;
   try {
-    const saved = await api.connectRepository(
+    await workspace.connectRepository(
       needsToken.value
         ? { url: repo.url, auth: "token", token: token.value }
         : { url: repo.url, auth: "github" },
     );
-    await workspace.remember(saved);
     token.value = "";
     url.value = "";
-    notice.value = `Connected ${repo.label}. Add another repository or open your workspace.`;
+    notice.value = `Read access confirmed for ${repo.label}.`;
+    await nextTick();
+    savedMessage.value?.focus();
   } catch (cause) {
     repositoryError.value =
       cause instanceof Error
         ? cause.message
         : "Could not connect the repository.";
+    await nextTick();
+    errorMessage.value?.focus();
   } finally {
     pending.value = false;
   }
@@ -156,7 +181,26 @@ async function connect() {
     </form>
   </template>
   <template v-else>
-    <h1>Connect a repository</h1>
+    <h1>{{ workspace.repositories.length ? "Manage repositories" : "Connect a repository" }}</h1>
+    <p v-if="notice" ref="savedMessage" tabindex="-1" role="status" class="notice success">{{ notice }}</p>
+    <template v-if="workspace.repositories.length">
+      <h2 class="subheading">Saved repositories</h2>
+      <p class="text-sm text-muted-foreground">
+        Connect or update as many repositories as you need, then choose Open workspace.
+      </p>
+      <ul class="saved-list">
+        <li v-for="{ url: repo, connected } in savedRepositories" :key="repo">
+          <RepositoryLabel :url="repo" />
+          <span class="whitespace-nowrap text-xs" :class="connected ? 'positive' : 'text-muted-foreground'">{{ connected ? "Connected" : "Not connected" }}</span>
+          <div class="saved-repo-actions">
+            <Button v-if="!connected && usesGitHubSignIn(repo)" type="button" size="xs" variant="outline" :disabled="pending || session.busy" @click="useSavedRepository(repo, 'github')">Connect with GitHub</Button>
+            <Button type="button" size="xs" variant="outline" :disabled="pending || session.busy" @click="useSavedRepository(repo, 'token')">{{ connected ? "Update token" : "Enter token" }}</Button>
+          </div>
+          <RemoveRepositoryButton :url="repo" compact :disabled="pending" @removed="notice = `Removed ${$event} from the workspace.`" />
+        </li>
+      </ul>
+      <Button v-if="workspace.connectedRepositories.length" type="button" size="sm" :disabled="pending || session.busy" @click="router.push('/')">Open workspace <ArrowRight /></Button>
+    </template>
     <p class="page-intro">
       Enter the HTTPS URL of a GitHub or Azure DevOps repository. Hodges checks
       read access before saving it.
@@ -209,30 +253,18 @@ async function connect() {
             autocomplete="off"
           />
         </label>
-        <p v-if="repositoryError" role="alert" class="notice">
+        <p v-if="repositoryError" ref="errorMessage" tabindex="-1" role="alert" class="notice">
           {{ repositoryError }}
         </p>
+        <p v-if="updatingAccess" class="muted">Updating access clears this repository’s saved reviews and chats. Other repositories are not affected.</p>
         <Button
           type="submit"
-          :variant="workspace.repositories.length ? 'outline' : 'default'"
+          :variant="workspace.connectedRepositories.length ? 'outline' : 'default'"
           ><FolderGit2 />{{
-            pending ? "Checking access…" : "Connect repository"
+            pending ? "Checking access…" : updatingAccess ? "Update access" : "Connect repository"
           }}</Button
         >
       </fieldset>
     </form>
-    <p v-if="notice" role="status" class="notice success">{{ notice }}</p>
-    <template v-if="workspace.repositories.length">
-      <h2 class="subheading">Saved repositories</h2>
-      <ul class="saved-list">
-        <li v-for="repo in workspace.repositories" :key="repo">
-          <RepositoryLabel :url="repo" show-provider />
-          <RemoveRepositoryButton :url="repo" :disabled="pending" @removed="notice = `Removed ${$event} from the workspace.`" />
-        </li>
-      </ul>
-      <Button as-child
-        ><RouterLink to="/">Open workspace <ArrowRight /></RouterLink></Button
-      >
-    </template>
   </template>
 </template>

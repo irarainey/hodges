@@ -98,6 +98,7 @@ describe("GitHub device sign-in", () => {
     ).toEqual({
       mode: "github",
       login: "same-account",
+      connectedRepositories: [repository],
     });
     expect((await queue(api, current, repository)).ok).toBe(true);
     expect((await queue(api, current, repository)).ok).toBe(true);

@@ -59,12 +59,12 @@ function goToPage(index: number) {
   <header class="queue-head">
     <h1>Pull requests</h1>
     <div class="repo-tools">
-      <RepositoryPicker :model-value="repository" :repositories="workspace.repositories" @update:model-value="workspace.selectRepository" />
+      <RepositoryPicker :model-value="repository" :repositories="workspace.connectedRepositories" @update:model-value="workspace.selectRepository" />
       <Button as-child size="icon-sm" variant="ghost"
         ><RouterLink
           to="/setup"
-          aria-label="Connect repository"
-          title="Connect repository"
+          aria-label="Manage repositories"
+          title="Manage repositories"
           ><Plus /></RouterLink
         ></Button
       >
@@ -110,12 +110,9 @@ function goToPage(index: number) {
   <template v-else>
     <ReviewProgress v-if="refreshing === 'all' && !items.length" aria-hidden="true"
       class="flex-1 justify-center" label="Loading pull requests…" />
-    <div v-if="queueError" class="notice" role="alert">
-      {{ queueError.message }}
-      <RouterLink v-if="queueError.reconnect && session.status?.mode === 'github'" :to="{ query: { preferences: 'accounts' } }">Open account preferences</RouterLink>
-      <RouterLink v-if="queueError.reconnect" :to="{ path: '/setup', query: { repository } }"
-        >Reconnect repository</RouterLink
-      >
+    <div v-if="queueError" class="notice flex flex-col items-start gap-2" role="alert">
+      <p>{{ queueError.message }}</p>
+      <Button v-if="queueError.reconnect" as-child size="sm" variant="outline"><RouterLink :to="{ path: '/setup', query: { step: 'repositories', repository } }">Reconnect repository</RouterLink></Button>
       <Button v-else size="sm" variant="outline" @click="pullQueue?.refresh(queueError.number)">Retry refresh</Button>
     </div>
     <template v-if="pullQueue">

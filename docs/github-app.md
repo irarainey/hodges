@@ -1,6 +1,6 @@
 # Register a GitHub App for Hodges
 
-This guide is for publishers shipping GitHub sign-in with their own app registration. People using the standard Hodges build do not need to register an app. Connecting a model provider with an API key doesn't require one either.
+Use these steps if you're publishing Hodges with your own GitHub App registration. If you're setting up an existing Hodges installation, use the [repository access guide](guide/repository-access.md#github) instead. Connecting a model provider directly doesn't require a GitHub App.
 
 **Keep the registration read-only.** Hodges reads repository data to explain pull requests. Even the comment shortcut only opens GitHub in the user's browser; it needs no write permission.
 

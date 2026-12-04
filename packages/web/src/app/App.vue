@@ -75,7 +75,7 @@ watch([preferences, () => route.query.preferences, () => profile.ready, () => se
 const homeLayout = computed(() => {
   if (route.path !== "/" || !session.status || !profile.ready) return;
   if (session.status?.mode === "signed-out") return "welcome-shell";
-  if (session.connected && workspace.repositories.length) return "workspace-shell";
+  if (workspace.connectedRepositories.length) return "workspace-shell";
 });
 const inWorkspace = computed(() => homeLayout.value === "workspace-shell");
 const themeKey = `${appName}.theme`;
@@ -212,7 +212,12 @@ onMounted(() => {
       </TooltipProvider>
       <button type="button" aria-label="Zoom in" title="Zoom in (Ctrl + +)" :disabled="!zoom.canZoomIn" @click="zoom.zoomIn"><Plus aria-hidden="true" /></button>
     </fieldset>
-    <span><span class="sr-only">Account connection: </span><strong>{{ connectionLabel }}</strong></span>
+    <button v-if="profile.ready && session.connected" type="button" class="status-model" aria-haspopup="dialog"
+      :aria-label="`Open account preferences: ${connectionLabel}`" title="Open account preferences"
+      @click="preferences?.open('accounts')">{{ connectionLabel }}</button>
+    <RouterLink v-else-if="profile.ready && session.status && !session.busy" class="status-model" :to="connectionStep"
+      :aria-label="`Open account setup: ${connectionLabel}`" title="Open account setup">{{ connectionLabel }}</RouterLink>
+    <span v-else><span class="sr-only">Account connection: </span><strong>{{ connectionLabel }}</strong></span>
   </footer>
   <ApplicationPreferences v-if="session.connected" ref="preferences" :theme="theme" :set-theme="setTheme" :theme-notice="themeNotice" />
   <dialog ref="about" class="compact-dialog" aria-labelledby="about-title">

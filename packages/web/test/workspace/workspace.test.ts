@@ -23,6 +23,64 @@ function launch(api = new HttpApiClient()) {
 
 afterEach(() => vi.unstubAllGlobals());
 
+it("keeps saved addresses on sign-out but opens them only after the new account's access check succeeds", async () => {
+  const github = "https://github.com/acme/first";
+  const azure = "https://dev.azure.com/acme/project/_git/second";
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const saved = workspacePreferences(db.scope("profile"));
+  for (const url of [github, azure])
+    saved.update({ changes: { repository: { action: "add", url } } });
+  const api = new HttpApiClient();
+  vi.stubGlobal("localStorage", { removeItem: vi.fn() });
+  vi.spyOn(api, "getPreferences").mockResolvedValue(saved.read());
+  vi.spyOn(api, "updatePreferences").mockImplementation(async (update) =>
+    saved.update(update),
+  );
+  vi.spyOn(api, "signOut").mockResolvedValue();
+  vi.spyOn(api, "signIn").mockResolvedValue();
+  vi.spyOn(api, "status").mockResolvedValue({ mode: "github" });
+  const connect = vi
+    .spyOn(api, "connectRepository")
+    .mockImplementation(async (input) => input.url);
+  const workspace = launch(api);
+  const session = useSession();
+  await useWorkspaceProfile().load();
+  session.status = { mode: "github", connectedRepositories: [github, azure] };
+  expect(workspace.selectedRepository).toBe(azure);
+  expect(await session.signOut()).toBe(true);
+  expect(await session.signIn({ mode: "github", token: "new-sign-in" })).toBe(
+    true,
+  );
+  expect(workspace.repositories).toEqual([azure, github]);
+  expect(workspace.selectedRepository).toBeUndefined();
+  connect.mockRejectedValueOnce(new Error("Access denied"));
+  await expect(
+    workspace.connectRepository({ url: azure, auth: "token", token: "wrong" }),
+  ).rejects.toThrow("Access denied");
+  expect(workspace.connectedRepositories).toEqual([]);
+  await workspace.connectRepository({ url: github, auth: "github" });
+  expect(workspace.connectedRepositories).toEqual([github]);
+  expect(workspace.selectedRepository).toBe(github);
+  await workspace.connectRepository({
+    url: azure,
+    auth: "token",
+    token: "private-pat",
+  });
+  expect(workspace.selectedRepository).toBe(azure);
+  expect(workspace.repositories).toEqual([azure, github]);
+  await workspace.connectRepository({
+    url: github,
+    auth: "token",
+    token: "replacement-pat",
+  });
+  expect(workspace.connectedRepositories).toEqual([azure, github]);
+  expect(workspace.selectedRepository).toBe(azure);
+  expect(JSON.stringify([saved.read(), session.status])).not.toContain(
+    "private-pat",
+  );
+});
+
 it("reopens the last picked repository's queue and falls back when that repository is removed", async () => {
   const first = "https://github.com/acme/first";
   const second = "https://dev.azure.com/acme/project/_git/second";
@@ -49,7 +107,10 @@ it("reopens the last picked repository's queue and falls back when that reposito
     const pinia = createPinia();
     const app = createApp({}).provide(apiKey, api).use(pinia);
     await useWorkspaceProfile(pinia).load();
-    useSession(pinia).status = { mode: "github" };
+    useSession(pinia).status = {
+      mode: "github",
+      connectedRepositories: [first, second],
+    };
     const view = effectScope();
     view.run(() =>
       app.runWithContext(() => {

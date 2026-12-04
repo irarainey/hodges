@@ -11,7 +11,7 @@ With one model selected, choose **Continue to repositories** to finish this step
 
 ## Get a second opinion with Rubberduck
 
-**Rubberduck** gives a second or third model the same change to read independently. The lead model brings their answers together. This takes longer and uses more of your allowance or API budget; it's another perspective, not a vote on whether to merge.
+**Rubberduck** gives a second or third model the same change to read independently. The lead model brings their answers together. This takes more model calls: allow for the extra time on a local machine or the extra usage on a paid plan. It's another perspective, not a vote on whether to merge.
 
 1. Choose a **specific** primary model rather than the default. Under **Rubberduck**, select **Add model** and choose a different model (or enter its ID).
 2. Add one more if useful: the maximum is **three models in total**. Choose **Continue to repositories** in setup or **Save** in Preferences. To return to a single model, use **Remove** beside each additional one.

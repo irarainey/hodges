@@ -1,6 +1,6 @@
 # Make reviews work for you
 
-Press `Ctrl` + `P` to open **Preferences**. You can edit settings in several panes before choosing **Save** or **Cancel**. Account actions, such as testing the connection or signing out, take effect when you choose them.
+Once you've connected a model account, press `Ctrl` + `P` to open **Preferences**. You can change settings on several tabs before choosing **Save** or **Cancel**. Account actions such as **Test connection** and **Sign out** don't wait for **Save**.
 
 <a name="refresh-the-list-of-open-prs"></a>
 <a name="make-the-diff-easier-to-read"></a>
@@ -62,9 +62,11 @@ Choose a primary model or add [Rubberduck reviewers](models.md#get-a-second-opin
 
 ## Account
 
-**Test connection** asks the model to explain a sample diff. It doesn't send your PR or test access to the repository. It may incur a charge; choose **Cancel test** to stop the test.
+Select your account in the status bar to open this tab directly.
 
-**Reconnect GitHub** renews the GitHub connection. **Sign out** ends the session or lets you switch providers. Both clear saved reviews and chats. Before choosing either, check [what you'll keep and what you'll lose](saved-work.md#reconnect-remove-a-repository-or-sign-out).
+**Test connection** asks the model to explain a sample diff. It doesn't send your PR or test repository access. A hosted model may charge for the request. Choose **Cancel test** to stop it. If the model has already started replying, Hodges reports a failure rather than retrying and showing the same text twice.
+
+Use **Reconnect GitHub** to renew an existing GitHub sign-in, or **Sign out** to end the session or switch providers. Both clear saved reviews and chats. See [what stays and what gets deleted](saved-work.md#reconnect-remove-a-repository-or-sign-out) before continuing.
 
 <a name="record-diagnostics"></a>
 

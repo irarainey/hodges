@@ -4,7 +4,9 @@ import { join } from "node:path";
 import { GitHubConnection } from "@workspace/core/github-login";
 import { safeStorage } from "electron";
 import { expect, it, vi } from "vitest";
+import { registerAccountHandlers } from "../../src/account/handlers";
 import { Vault } from "../../src/account/vault";
+import { channels } from "../../src/ipc/channels";
 
 vi.mock("electron", () => ({
   safeStorage: {
@@ -92,6 +94,21 @@ it("opens a legacy login, retains multiple repository grants across restarts and
       repositories: [a, b],
     });
     expect(await readFile(file, "utf8")).not.toContain(b.token);
+    const handlers = vi.fn();
+    registerAccountHandlers(handlers, restarted, vi.fn());
+    const status = handlers.mock.calls.find(
+      ([channel]) => channel === channels.status,
+    )?.[2];
+    const lookup = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => Response.json({ login: "reviewer" }));
+    try {
+      const current = await status();
+      expect(current.connectedRepositories).toEqual([a.url, b.url]);
+      expect(JSON.stringify(current)).not.toMatch(/fake-pat|fake-device-token/);
+    } finally {
+      lookup.mockRestore();
+    }
     await restarted.removeRepository(b.url);
     expect(await new Vault(file).profile()).toEqual({
       credentials,
@@ -99,6 +116,14 @@ it("opens a legacy login, retains multiple repository grants across restarts and
     });
     await restarted.write(null);
     expect(await vault.profile()).toBeNull();
+    expect(await status()).toEqual({ mode: "signed-out" });
+    await restarted.write({
+      mode: "byok",
+      provider: "openai",
+      baseUrl: "http://localhost:1234",
+      model: "fixture",
+    });
+    expect(await status()).not.toHaveProperty("connectedRepositories");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
