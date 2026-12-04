@@ -68,6 +68,7 @@ const actions = {
   assessFile: "assess file",
   validateFinding: "check review finding",
   assessPull: "assess PR",
+  combineOverviewGroup: "combine PR review evidence",
   assessCommit: "assess commit",
   checkDescription: "check PR description",
   answerQuestion: "answer question",

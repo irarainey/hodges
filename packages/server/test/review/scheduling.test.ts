@@ -45,17 +45,28 @@ it("runs queue reviews with bounded parallelism and regenerates only the final s
 });
 
 it.each([300, 1500])(
-  "reviews all %i files individually plus one bounded final assessment on a cold PR",
+  "groups all %i file reviews before one bounded final assessment on a cold PR",
   async (count) => {
     const f = fixture(count, 80);
     const result = await f.client.summarisePull(repo, 1, signal());
     expect(f.summariseFile).toHaveBeenCalledTimes(count);
     expect(f.summarisePull).toHaveBeenCalledOnce();
     const evidence = f.summarisePull.mock.calls[0][1];
+    const grouped = f.combineOverviewGroup.mock.calls.flatMap(([, inputs]) =>
+      inputs.filter((input) => "severity" in input).map((input) => input.path),
+    );
+    expect(grouped.sort()).toEqual(
+      Array.from({ length: count }, (_, i) => `f${i}.ts`).sort(),
+    );
+    expect(evidence.groupOutcomes?.length).toBeGreaterThan(0);
     expect(evidence.coverage.digest?.omittedFileDetails).toBe(
       count - evidence.changes.length,
     );
-    expect(result.coverage).toMatchObject({ reviewed: count, listed: count });
+    expect(result.coverage).toMatchObject({
+      reviewed: count,
+      listed: count,
+      groupedFiles: count,
+    });
     expect.assert(!("findings" in result));
     expect(result.fileReviews).toHaveLength(count);
     const included = new Set(evidence.changes.map((row) => row.path));

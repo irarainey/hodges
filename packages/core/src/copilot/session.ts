@@ -122,7 +122,8 @@ export function sessionTask<T>(task: AgentTask<T>): ClientTask<T> {
           recordHandledException("model-format", error);
           prompt =
             task.correctionPrompt ??
-            (task.action === "checkDescription"
+            (task.action === "checkDescription" ||
+            task.action === "combineOverviewGroup"
               ? error.correction
               : reviewCorrection(error.correction));
         }

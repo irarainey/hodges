@@ -8,6 +8,7 @@ import {
 import {
   descriptionPrompt,
   findingCheckInstruction,
+  overviewGroupPrompt,
   reviewCorrection,
   reviewPrompt,
   rubberduckInstruction,
@@ -32,6 +33,7 @@ const promptVersions = new Map(
       ),
       reviewCorrection("{{problem}}"),
       descriptionPrompt,
+      overviewGroupPrompt,
       findingCheckInstruction,
     ]),
   ]),

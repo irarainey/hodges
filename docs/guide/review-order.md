@@ -20,7 +20,9 @@ Hodges uses the file explanations and diffs to write the **Overview**. This isn'
 
 If a **Good** description helps explain the change, Hodges works the detail into the overview in its own words. It doesn't repeat the description or add a section about it. If the wording could give the wrong impression, a short note beneath the overview points out the difference. The risk rating comes from the files, not the wording.
 
-If the diffs don't fit, Hodges uses the file summaries and findings instead. If those still don't fit, it shortens them and gives priority to serious findings and examples from the changed folders. The coverage note tells you what was reviewed, reused or left out. To repeat just one stage, see [Ask for a fresh explanation](updates.md#ask-for-a-fresh-explanation).
+If the diffs don't fit in one request, Hodges uses the file summaries and findings instead. If the full summaries won't fit either, the primary model reads them in groups. Each group explains the features or behaviours the files contribute to. Hodges combines those explanations, in several rounds if needed, before writing the overview. This takes extra model calls, but it doesn't drop a file review just because the PR is large. If a group can't be combined, the overview fails rather than quietly skipping it.
+
+The coverage note distinguishes completed reviews from missing diffs, failed reviews or an incomplete file list. **Files** keeps the individual reviews and their findings. To repeat just the overview, see [Ask for a fresh explanation](updates.md#ask-for-a-fresh-explanation).
 
 **To review one commit**, follow [the commit review steps](updates.md#find-whats-new). Its row shows when the review is waiting, loading changes, checking files or writing the summary.
 

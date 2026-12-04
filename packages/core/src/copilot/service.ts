@@ -36,6 +36,10 @@ import {
 } from "../review/overview/description";
 import type { PullEvidence } from "../review/overview/evidence";
 import {
+  type OverviewInput,
+  parseOverviewNotes,
+} from "../review/overview/groups";
+import {
   narrative,
   parsePullReport,
   supportedAggregate,
@@ -46,6 +50,7 @@ import {
   chatPrompt,
   conversationTitlePrompt,
   descriptionPrompt,
+  overviewGroupPrompt,
   reviewPrompt,
   rubberduckInstruction,
 } from "./prompts";
@@ -85,6 +90,7 @@ export class CopilotService implements AnalysisEngine {
             prepareRuntime: () => use(async () => undefined),
             summariseFile: scoped.summariseFile.bind(scoped),
             combineFileSummaries: scoped.combineFileSummaries.bind(scoped),
+            combineOverviewGroup: scoped.combineOverviewGroup.bind(scoped),
             summarisePull: scoped.summarisePull.bind(scoped),
             checkDescription: scoped.checkDescription.bind(scoped),
           });
@@ -154,6 +160,28 @@ export class CopilotService implements AnalysisEngine {
           evidence.reviewedTip?.score,
           evidence.commitMinimum,
         ),
+    );
+  }
+
+  async combineOverviewGroup(
+    input: Credentials,
+    inputs: OverviewInput[],
+    signal: AbortSignal,
+    model?: string,
+    guidance?: string,
+  ) {
+    return this.assessEvidence(
+      input,
+      signal,
+      {
+        ...overviewGroupPrompt,
+        model,
+        guidance,
+        action: "combineOverviewGroup",
+        maxOutputTokens: 2000,
+        evidence: inputs,
+      },
+      (content) => parseOverviewNotes(content, inputs),
     );
   }
 

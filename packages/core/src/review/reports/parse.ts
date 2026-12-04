@@ -178,6 +178,25 @@ function summaryFields(
   };
 }
 
+// Internal receipts link each group input to an outcome, and each final
+// outcome to the prose. One feature can account for many inputs.
+export function coversEveryInput(
+  refs: unknown,
+  count: number,
+): refs is number[][] {
+  if (!Array.isArray(refs)) return false;
+  const seen = new Set<number>();
+  for (const indexes of refs) {
+    if (!Array.isArray(indexes)) return false;
+    for (const index of indexes) {
+      if (!Number.isSafeInteger(index) || index < 0 || index >= count)
+        return false;
+      seen.add(index);
+    }
+  }
+  return seen.size === count;
+}
+
 export function parsePullReport(
   content: string,
   budget: ReviewBudget,
@@ -185,6 +204,18 @@ export function parsePullReport(
   evidence?: PullEvidence,
 ): PullReport {
   const data = parseData(content);
+  if (evidence?.groupOutcomes) {
+    const { outcomeRefs, ...rest } = data;
+    const fields = summaryFields(rest, budget, profile);
+    if (
+      !coversEveryInput(outcomeRefs, evidence.groupOutcomes.length) ||
+      outcomeRefs.length !== fields.summary.split("\n").filter(Boolean).length
+    )
+      throw new ReviewFormatError(
+        "Include outcomeRefs: one array per nonblank summary line, in order. Cite the zero-based groupOutcomes indexes each line explains. Cover every outcome; combine related indexes rather than listing files.",
+      );
+    return fields;
+  }
   const minimum = evidence?.commitMinimum;
   if (!minimum) return summaryFields(data, budget, profile);
   const { checkedPaths, escalation, ...rest } = data;

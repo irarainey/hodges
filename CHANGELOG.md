@@ -13,6 +13,8 @@ These notes describe each release as it shipped. For current controls, settings 
 
 ### Changed
 
+- Large PR overviews now use every completed file review, even when the summaries won't fit in one request. Hodges combines them in stages. If a stage fails, it reports the error instead of publishing an overview that skips those files.
+- The overview explains related changes together rather than listing files one by one. Its word limit grows with the number of reviewed files and changed lines, up to 650 words on **Short**, 1,000 on **Medium** and 1,500 on **Long**. A change repeated across hundreds of files can still take just one paragraph.
 - Whole-PR reviews now check the description against the reviewed files before writing the overview. Useful details from a good description go into the explanation itself. A misleading claim gets a brief note, not a higher risk rating. Empty descriptions are skipped.
 - Preferences now opens on **Workspace**. **Review runs** controls when reviews start and how many can run at once; **Review style** controls their length and focus. Logging is under **Diagnostics**.
 - The **Filter** button shows a count when filters are applied, even when the filter panel is closed.

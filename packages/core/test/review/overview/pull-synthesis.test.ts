@@ -16,6 +16,7 @@ import {
   ReviewFormatError,
 } from "../../../src/review/reports/parse";
 import { isRiskScores, overallRisk } from "../../../src/review/reports/risk";
+import { SessionReviewSlots } from "../../../src/review/scheduler";
 import { fixtureScores } from "../../fixtures/risk-scores";
 
 const review = {
@@ -55,7 +56,10 @@ async function synthesise(
   sources?: ReadonlyMap<string, string>,
   scope: PullEvidence["scope"] = "whole PR",
 ) {
-  const assess = vi.fn(async (_: PullEvidence) => review);
+  const assess = vi.fn(async (e: PullEvidence) => ({
+    ...review,
+    scores: fixtureScores(e.highestFileScore),
+  }));
   const report = await synthesisePull(
     pr,
     changes,
@@ -65,6 +69,14 @@ async function synthesise(
     0,
     undefined,
     sources,
+    undefined,
+    undefined,
+    {
+      slots: new SessionReviewSlots(),
+      combine: async ([first]) => [
+        { path: first.path, summary: "Combined fixture." },
+      ],
+    },
   );
   expect(assess).toHaveBeenCalledOnce();
   const evidence = assess.mock.calls[0][0];
@@ -333,6 +345,7 @@ it("ranks findings across all files, interleaves directories and areas on ties, 
   const evidence = await synthesise(changes);
   expect(await synthesise(changes.reverse())).toEqual(evidence);
   expect(evidence.largestFolders?.[0]).toEqual({ folder: "src", files: 1501 });
+  expect(evidence.findingsByKind).toEqual({ loss: 1 });
   expect(
     evidence.changes.find((row) => row.path === "cli/start.ts"),
   ).not.toHaveProperty("findings");
@@ -371,6 +384,7 @@ it("ranks findings across all files, interleaves directories and areas on ties, 
   expect(evidence.coverage).toEqual({
     listed: 1505,
     reviewed: 1504,
+    groupedFiles: 1504,
     partialDiffs: 1,
     listTruncated: false,
     digest: {

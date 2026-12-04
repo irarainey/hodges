@@ -28,7 +28,7 @@ Open **Overview** and look under **Hodges says…**. While the review runs, you 
 
 When the overview is ready, use it to trace how the storage code reports a failed save and what the editor does next. Below it, [**File risk count** and **Diff notes issues**](risk.md#find-the-reason-behind-a-rating) help you choose which file to open.
 
-Check the coverage note beneath the summary for missing or partial diffs. On a large PR, the overview may use selected file summaries instead of full diffs. If the editor file was left out of the overview, go to **Files** for its own review. If the diff itself is incomplete, check the missing part in the repository.
+Check the coverage note beneath the summary for missing or partial diffs. On a large PR, Hodges [combines file reviews in groups](review-order.md#3-overview-how-do-the-edits-work-together). An overview may explain the editor and its tests together without naming either file. Open **Files** for the individual reviews. If a diff is incomplete, check the missing part in the repository.
 
 ### When a file is reviewed in blocks
 

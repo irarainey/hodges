@@ -217,12 +217,18 @@ const severities = new Set<string>([
   "unavailable",
   "failed",
 ]);
-function coverage(value: unknown) {
+function coverage(value: unknown, scope: ReviewScope) {
   if (!record(value)) return false;
   const digest = value.digest;
   return (
     count(value.listed) &&
     count(value.reviewed) &&
+    (value.groupedFiles === undefined ||
+      (scope === "whole PR" &&
+        record(digest) &&
+        value.reviewed > 0 &&
+        value.reviewed <= value.listed &&
+        value.groupedFiles === value.reviewed)) &&
     (value.reusedFiles === undefined ||
       (count(value.reusedFiles) && value.reusedFiles <= value.reviewed)) &&
     (value.contextualFiles === undefined || count(value.contextualFiles)) &&
@@ -274,7 +280,7 @@ export function isReviewResult(
     report(value, scope) &&
     !("findings" in value) &&
     validDescriptionCheck(value.descriptionCheck) &&
-    (value.coverage === undefined || coverage(value.coverage)) &&
+    (value.coverage === undefined || coverage(value.coverage, scope)) &&
     (value.revision === undefined || typeof value.revision === "string") &&
     (value.headCommit === undefined ||
       (typeof value.headCommit === "string" &&

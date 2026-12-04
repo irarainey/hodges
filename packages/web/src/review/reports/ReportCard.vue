@@ -31,18 +31,17 @@ const reviewFooter = computed(() => {
     if (report.findingCheck === "related") sentences.push("Hodges checked possible serious findings against related files.");
     else if (report.findingCheck === "local") sentences.push("Hodges checked possible serious findings using only this file. No related files were available.");
   } else if (report?.coverage) {
-    const { listed, reviewed, reusedFiles, digest, overviewContextFiles, excludedFiles, failedReviews, partialDiffs, listTruncated, metadataPartial } = report.coverage;
+    const { listed, reviewed, reusedFiles, groupedFiles, digest, overviewContextFiles, excludedFiles, failedReviews, partialDiffs, listTruncated, metadataPartial } = report.coverage;
     if (listed || !excludedFiles) {
       if (reusedFiles) {
         const fresh = reviewed - reusedFiles;
         sentences.push(`Reused ${reusedFiles} unchanged file ${reusedFiles === 1 ? "review" : "reviews"}; reviewed ${fresh} ${fresh === 1 ? "file" : "files"} this time.`);
       } else if (commit) sentences.push(`Reviewed ${reviewed} of ${listed} eligible ${listed === 1 ? "file" : "files"}.`);
-      const source = commit ? "the commit message" : "the PR title and description";
-      sentences.push(digest
-        ? `This review used ${source} and selected file summaries and findings instead of full diffs. File reviews left out: ${digest.omittedFileDetails}.`
-        : `This review used ${source}, file reviews and their diffs.`);
+      if (groupedFiles) sentences.push(`This overview combined all ${groupedFiles} completed file ${groupedFiles === 1 ? "review" : "reviews"} in groups. See Files for individual findings and diffs.`);
+      else if (digest) sentences.push(`This review used file summaries and findings instead of full diffs. File details left out: ${digest.omittedFileDetails}.`);
+      else sentences.push(commit ? "This review used the commit message, file reviews and their diffs." : "This overview used file reviews and their diffs.");
       if (overviewContextFiles) sentences.push(`It also used all or part of ${overviewContextFiles} updated ${overviewContextFiles === 1 ? "file" : "files"}.`);
-      if (digest?.omittedSeriousFiles) sentences.push(`See Files for ${digest.omittedSeriousFiles} Risky or Dangerous file ${digest.omittedSeriousFiles === 1 ? "review" : "reviews"} left out of the overview.`);
+      if (digest?.omittedSeriousFiles) sentences.push(`See Files for ${digest.omittedSeriousFiles} Risky or Dangerous file ${digest.omittedSeriousFiles === 1 ? "review" : "reviews"} not shown in detail here.`);
     }
     if (excludedFiles) sentences.push(`Excluded from review: ${excludedFiles} ${excludedFiles === 1 ? "file" : "files"}.`);
     const unavailable = listed - reviewed - (failedReviews ?? 0);

@@ -6,6 +6,7 @@ import type {
 import type { ReviewPatch } from "../diff/patch";
 import type { DescriptionEvidence } from "../review/overview/description";
 import type { PullEvidence } from "../review/overview/evidence";
+import type { OverviewInput, OverviewNote } from "../review/overview/groups";
 import type { Credentials } from "./account";
 import type { ReviewChatInput, ReviewChatTurn } from "./chat";
 import type { DescriptionAssessment, FileReport, PullReport } from "./reports";
@@ -17,9 +18,17 @@ export type PullAssessments = Pick<
   | "summarisePull"
   | "checkDescription"
   | "combineFileSummaries"
+  | "combineOverviewGroup"
 > & { prepareRuntime?(): Promise<void> };
 
 export interface AnalysisEngine {
+  combineOverviewGroup?(
+    credentials: Credentials,
+    inputs: OverviewInput[],
+    signal: AbortSignal,
+    model?: string,
+    guidance?: string,
+  ): Promise<OverviewNote[]>;
   combineFileSummaries?(
     credentials: Credentials,
     path: string,

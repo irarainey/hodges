@@ -30,6 +30,7 @@ export type ServerEngine = Pick<
       | "titleConversation"
       | "checkDescription"
       | "combineFileSummaries"
+      | "combineOverviewGroup"
     >
   >;
 export type ServerOptions = { origin?: string; byokUrls: string[] };

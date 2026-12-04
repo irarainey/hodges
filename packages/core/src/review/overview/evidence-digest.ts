@@ -42,7 +42,7 @@ export function displayPath(path: string) {
 
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-function digestRow(change: ChangeEvidence): DigestFinding {
+export function digestRow(change: ChangeEvidence): DigestFinding {
   const file = {
     path: displayPath(change.path),
     status: excerpt(change.status, 32),

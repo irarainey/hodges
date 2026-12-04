@@ -119,6 +119,7 @@ export interface PullReport extends ReviewSummary {
     reusedFiles?: number;
     contextualFiles?: number;
     overviewContextFiles?: number;
+    groupedFiles?: number;
     excludedFiles?: number;
     failedReviews?: number;
     partialDiffs: number;

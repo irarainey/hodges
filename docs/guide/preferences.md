@@ -48,7 +48,9 @@ Lower the limit if you're short of memory or your provider is limiting requests.
 | Medium (default) | 275 words |    350 words | 585 words |
 | Long             | 475 words |    550 words | 975 words |
 
-PR and commit summaries get 50% more room at 8 reviewed files or 150 reviewed changed lines, and double at 25 files or 600 lines. The file limit stays the same. Length doesn't change how risk is scored or how many line notes a review can include.
+PR overviews get gradually more room as the number of reviewed files and changed lines grows, up to 650 words on **Short**, 1,000 on **Medium** or 1,500 on **Long**. That's room for distinct changes, not a paragraph per file. A rename across hundreds of files may still need only a few sentences. Every length setting considers the same file reviews.
+
+Commit summaries get 50% more room at 8 reviewed files or 150 reviewed changed lines, and double at 25 files or 600 lines. The file limit stays the same. Length doesn't change how risk is scored or how many line notes a review can include.
 
 Use **Review guidance** to tell the model who the explanation is for or what to follow. For example: “Explain what changes for callers of the old API.” Guidance applies to new reviews and chat requests. Saving it **doesn't start a review or remove existing ratings**. To apply it to a PR you've already reviewed, choose **Review again** in the PR toolbar. You have up to 2,000 characters; don't include secrets. Guidance can't grant permissions or change the scoring rules.
 

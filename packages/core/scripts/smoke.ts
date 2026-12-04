@@ -6,6 +6,10 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { appName, reviewBudget } from "../src/contracts/api";
 import { CopilotService } from "../src/copilot/service";
+import {
+  type ActivityRecord,
+  activityLog,
+} from "../src/observability/activity-log";
 import { measureReview } from "../src/observability/review-metrics";
 
 assert(process.versions.bun, "Run this runtime compatibility probe with Bun.");
@@ -231,8 +235,22 @@ const provider = createServer(async (request, response) => {
         }),
       });
       frame(response, {}, "stop");
+    } else if (calls === 8) {
+      assert.match(
+        JSON.stringify(body.messages.at(-1)?.content),
+        /chapter\.md/,
+      );
+      frame(response, {
+        role: "assistant",
+        content: JSON.stringify({
+          outcomes: [
+            { summary: "Readers reach the renamed guide.", inputs: [1, 0] },
+          ],
+        }),
+      });
+      frame(response, {}, "stop");
     } else {
-      assert.equal(calls, 8);
+      assert.equal(calls, 9);
       assert.match(JSON.stringify(body.messages), /IN_SCOPE/);
       frame(response, {
         role: "assistant",
@@ -257,7 +275,12 @@ try {
   const address = provider.address();
   assert(address && typeof address !== "string");
   try {
-    const service = new CopilotService({ stateDirectory, loopbackOnly: true });
+    const recorded: ActivityRecord[] = [];
+    const service = new CopilotService({
+      stateDirectory,
+      loopbackOnly: true,
+      activity: activityLog("server", (event) => recorded.push(event)),
+    });
     const localConnection = {
       mode: "byok",
       provider: "openai",
@@ -380,6 +403,23 @@ try {
             guidance,
           );
           assert.equal(settings.level, "ok");
+          assert(assessments.combineOverviewGroup);
+          assert.deepEqual(
+            await assessments.combineOverviewGroup(
+              credentials,
+              [
+                {
+                  path: "private-chapter.md",
+                  summary: "Uses the new name in a link.",
+                },
+                { path: "guide.md", summary: "Renames the guide." },
+              ],
+              lifetime,
+              reviewModel,
+              guidance,
+            ),
+            [{ path: "guide.md", summary: "Readers reach the renamed guide." }],
+          );
           assert.deepEqual(Object.keys(settings.scores).sort(), [
             "compatibility",
             "exposure",
@@ -389,7 +429,7 @@ try {
         }),
       (metrics) => {
         assert.equal(metrics.runtimeStarts, 1);
-        assert.equal(metrics.sdkSessions, 4);
+        assert.equal(metrics.sdkSessions, 5);
         assert.equal(metrics.formatRetries, 1);
       },
     );
@@ -415,11 +455,21 @@ try {
       "The guide was renamed. The link follows its new name.",
     );
     assert.equal(answer, reply.join(""));
+    assert.deepEqual(
+      recorded
+        .filter((e) => e.action === "combineOverviewGroup")
+        .map((e) => e.outcome),
+      ["started", "completed"],
+    );
+    assert.doesNotMatch(
+      JSON.stringify(recorded),
+      /private-chapter|smoke-only|Readers reach the renamed guide/,
+    );
   } catch (error) {
     throw providerFailure ?? error;
   }
   assert.ifError(providerFailure);
-  assert.equal(calls, 8);
+  assert.equal(calls, 9);
   assert(
     chunks.length >= 2,
     "Expected incremental SDK text deltas, not a final-message fallback.",

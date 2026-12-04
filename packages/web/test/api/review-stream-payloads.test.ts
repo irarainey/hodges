@@ -109,6 +109,31 @@ describe("review stream payloads", () => {
     };
     await expect(read(event("done", four), true)).resolves.toEqual(four);
   });
+  it("reports all completed file reviews in groups without counting unavailable files", async () => {
+    const coverage = {
+      listed: 501,
+      reviewed: 500,
+      groupedFiles: 500,
+      partialDiffs: 0,
+      listTruncated: false,
+      digest: {
+        omittedFileDetails: 400,
+        bySeverity: { ok: 500, unavailable: 1 },
+      },
+    };
+    await expect(
+      read(event("done", { ...pull, coverage }), false),
+    ).resolves.toMatchObject({ coverage });
+    await expect(
+      read(
+        event("done", {
+          ...pull,
+          coverage: { ...coverage, groupedFiles: 501 },
+        }),
+        false,
+      ),
+    ).rejects.toThrow("Invalid review event");
+  });
   it("accepts a settings review inside a mixed PR but not a mixed scorecard as a file review", async () => {
     const ok = { score: 0, reason: "No change to this behaviour." };
     const config = {
