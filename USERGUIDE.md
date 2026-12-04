@@ -11,7 +11,7 @@ Hodges helps you understand a pull request (PR): what the code did before, how i
 ### Get started
 
 1. [Install and open Hodges](docs/guide/install.md). Choose the Windows app or use Hodges in your browser.
-2. <a name="connect-to-github-copilot"></a>[Set up your account connection](docs/guide/setup.md). Sign in to GitHub Copilot or connect your own model provider.
+2. <a name="connect-to-github-copilot"></a>[Set up your account connection](docs/guide/setup.md). Use GitHub Copilot, a cloud provider or a [local model](docs/guide/setup.md#use-a-local-model).
 3. <a name="choose-a-review-model"></a>[Choose review models](docs/guide/models.md). Start with one model, or add a second opinion with Rubberduck.
 4. <a name="connect-a-repository"></a><a name="github-reuse-your-sign-in-or-use-a-fine-grained-pat"></a><a name="azure-devops-services-use-an-organisation-scoped-pat"></a><a name="if-github-sign-in-works-but-repository-access-fails"></a><a name="look-after-your-token"></a>[Connect a repository](docs/guide/repository-access.md). Give Hodges read-only access to the PRs you want to understand.
 

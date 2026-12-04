@@ -12,10 +12,17 @@ export const providerNames = {
 export const useSession = defineStore("session", () => {
   const api = useApiClient();
   const status = ref<AuthStatus | null>(null);
+  const connected = computed(
+    () =>
+      !!status.value &&
+      status.value.mode !== "signed-out" &&
+      !status.value.needsReconnect,
+  );
   const progress = ref("");
   const busy = computed(() => !!progress.value);
   const reviewModel = ref<string>();
   const error = ref("");
+  const statusError = ref("");
   const githubPending = ref(false);
   const githubReconnects = ref(0);
   const githubCode = ref<{ userCode: string; expiresAt: number }>();
@@ -94,15 +101,18 @@ export const useSession = defineStore("session", () => {
   async function update(
     message: string,
     action: () => Promise<AuthStatus>,
+    feedback = error,
   ): Promise<boolean> {
     if (busy.value) return false;
     progress.value = message;
-    error.value = "";
+    feedback.value = "";
     try {
       status.value = await action();
+      statusError.value = "";
       return true;
     } catch (cause) {
-      error.value = cause instanceof Error ? cause.message : "Request failed.";
+      feedback.value =
+        cause instanceof Error ? cause.message : "Request failed.";
       return false;
     } finally {
       progress.value = "";
@@ -113,7 +123,7 @@ export const useSession = defineStore("session", () => {
   // Leave the account check to approval so it can't lose the busy guard.
   const refresh = async () =>
     !githubPending.value &&
-    update("Checking account connection…", () => api.status());
+    update("Checking account connection…", () => api.status(), statusError);
   const cancelGitHubSignIn = () =>
     update("Cancelling GitHub sign-in…", async () => {
       stopGitHub();
@@ -138,9 +148,11 @@ export const useSession = defineStore("session", () => {
 
   return {
     status,
+    connected,
     busy,
     progress,
     error,
+    statusError,
     reviewModel,
     refresh,
     signIn,

@@ -20,6 +20,7 @@ These notes describe each release as it shipped. For current controls, settings 
 
 ### Fixed
 
+- Signing out now returns to **Account connection** without selecting a sign-in method. Account action errors stay with the form that needs attention. Local model endpoints no longer need a dummy API key.
 - Saving **Review guidance** keeps existing PR ratings visible without starting another review. The preference now explains that changes apply only to new reviews and chat requests.
 
 ## 1.4.0

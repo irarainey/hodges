@@ -62,6 +62,7 @@ watch([() => preferences.githubConnection, () => session.status?.provider, () =>
 });
 async function open(section: "workspace" | "model" | "accounts" = "workspace") {
   void diagnostics.reset();
+  session.error = "";
   preferences.error = "";
   draftRefresh.value = preferences.autoRefreshPulls;
   draftMinutes.value = preferences.pullRefreshMinutes;
@@ -127,7 +128,7 @@ async function save() {
 useEventListener(window, "pagehide", () => {
   if (dialog.value?.open && modelChanged.value && !saving.value) void preferences.savePreferences({}, draftModels.value);
 });
-defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.value?.open });
+defineExpose({ open });
 </script>
 
 <template>

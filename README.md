@@ -8,7 +8,7 @@
 
 Hodges reads pull requests from GitHub or Azure DevOps and explains how the code worked before, how it works now and how the edits fit together. You can follow an explanation into the diff or ask about a part of the code that's new to you.
 
-For reviews and follow-up questions, use your **GitHub Copilot account** or [connect an OpenAI, Anthropic or Azure endpoint](docs/guide/setup.md#choose-who-explains-the-code) with your own API key. Your choice of model provider is independent of where the pull request is hosted.
+For reviews and follow-up questions, use GitHub Copilot, connect to OpenAI, Anthropic or Azure, or [run a local model with Ollama](docs/guide/setup.md#use-a-local-model). Your model choice is independent of where the pull request is hosted.
 
 **Hodges is read-only.** It can't change your code, post comments, approve or merge a pull request. If you want to raise something with the author, it can open the relevant lines on GitHub or Azure DevOps. You write the comment there.
 

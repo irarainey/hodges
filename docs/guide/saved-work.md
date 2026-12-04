@@ -12,7 +12,7 @@ The credential vault does not protect review text, conversations or cached sourc
 
 - **If GitHub asks you to sign in again**, use **Preferences → Account → Reconnect GitHub** and approve the new code. Reconnecting an existing GitHub session keeps its repository connections but clears its saved reviews and chats. Copy anything you need first. If your browser session has already expired, sign in and reconnect the repositories instead.
 - **If you're done with one repository**, use the trash button beside the repository picker or in **Setup → Saved repositories**. This clears its address, access and saved work from Hodges. It doesn't delete the repository or revoke a token at GitHub or Azure DevOps. Removing the last repository takes you back to Setup.
-- **If you're done with the account**, choose **Preferences → Account → Sign out**. This clears credentials, reviews and chats. Preferences and saved repository addresses stay, but an address alone can't grant access. Sign in and reconnect the repositories when you return.
+- **If you're done with the account**, choose **Preferences → Account → Sign out**. This clears credentials, reviews and chats and takes you back to **Account connection**. Neither sign-in method is selected. Preferences and repository addresses stay, but you need to connect a model account and reconnect each repository to use it again.
 
 ## If something fails
 

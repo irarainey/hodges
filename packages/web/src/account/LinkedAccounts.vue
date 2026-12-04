@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import { Radio } from "@lucide/vue";
-import { onBeforeUnmount, ref, useId } from "vue";
+import { onBeforeUnmount, onMounted, ref, useId } from "vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import LoadingStatus from "@/components/ui/LoadingStatus.vue";
 import { useApiClient } from "../api/injection";
 import GitHubDeviceChallenge from "./GitHubDeviceChallenge.vue";
-import SignInPage from "./SignInPage.vue";
 import { providerNames, useSession } from "./session";
 
 const api = useApiClient();
 const session = useSession();
+onMounted(() => { session.error = ""; });
 const testHelp = useId();
 const running = ref(false);
 const output = ref("");
@@ -20,6 +20,7 @@ let controller: AbortController | undefined;
 
 async function test() {
   if (running.value) return;
+  session.error = "";
   const request = new AbortController();
   controller = request;
   running.value = true;
@@ -62,27 +63,24 @@ onBeforeUnmount(() => controller?.abort());
 
 <template>
   <h3 class="eyebrow">Account</h3>
-  <template v-if="session.status">
+  <template v-if="session.status && session.status.mode !== 'signed-out'">
     <div v-if="!session.progress" class="settings-heading">
-      <strong>{{ session.status.mode === "github" ? "GitHub Copilot" : session.status.provider ? providerNames[session.status.provider] : "GitHub or API key" }}</strong>
+      <strong>{{ session.status.mode === "github" ? "GitHub Copilot" : session.status.provider ? providerNames[session.status.provider] : "Model provider" }}</strong>
       <Badge
         variant="secondary"
         :class="{ positive: session.status.mode === 'byok' || !!session.status.login }"
         >{{
-          session.status.needsReconnect ? "Sign in again" : session.status.mode === "signed-out" ? "Signed out" : session.status.mode === "github" && !session.status.login ? "Not verified" : "Connected"
+          session.status.needsReconnect ? "Sign in again" : session.status.mode === "github" && !session.status.login ? "Not verified" : "Connected"
         }}</Badge
       >
     </div>
-    <template v-if="session.status?.mode === 'signed-out'">
-      <SignInPage embedded />
-    </template>
-    <GitHubDeviceChallenge v-else-if="session.githubPending" />
+    <GitHubDeviceChallenge v-if="session.githubPending" />
     <LoadingStatus v-else-if="session.progress">{{ session.progress }}</LoadingStatus>
     <template v-else>
       <p>
         <template v-if="session.status.needsReconnect">GitHub no longer accepts this sign-in. Choose Reconnect GitHub to get a new code.</template>
         <template v-else-if="session.status.mode === 'github'">{{ session.status.login ? `Signed in as @${session.status.login}.` : "GitHub sign-in saved; account could not be verified." }}</template>
-        <template v-else>Connected with your API key<span v-if="session.status.model"> ({{ session.status.model }})</span>.</template>
+        <template v-else>Connected to your model provider<span v-if="session.status.model"> ({{ session.status.model }})</span>.</template>
       </p>
       <p :id="testHelp" class="muted">The test sends a sample diff to your default model, not your code. It may use your Copilot allowance or incur API charges.</p>
       <div class="action-row">

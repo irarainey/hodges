@@ -27,9 +27,8 @@ const steps = [
   { key: "repositories", label: "Repositories" },
 ] as const;
 type Step = (typeof steps)[number]["key"];
-const signedIn = computed(() => !!session.status && session.status.mode !== "signed-out");
 const initialStep = workspace.repositories.length ? "repositories" : "model";
-const step = computed<Step>(() => signedIn.value
+const step = computed<Step>(() => session.connected
   ? steps.find(({ key }) => key === route.query.step)?.key ?? initialStep
   : "connection");
 const stepNumber = computed(() => steps.findIndex(({ key }) => key === step.value) + 1);
@@ -40,11 +39,11 @@ watch([step, () => preferences.reviewModel], () => {
 function showStep(next: Step) {
   return router.replace({ path: "/setup", query: { ...route.query, step: next } });
 }
-watch(signedIn, (connected) => {
+watch(() => session.connected, (connected) => {
   if (connected) void showStep("model");
 });
 async function chooseStep(next: Step) {
-  if (!signedIn.value || pending.value || session.busy || next === step.value) return;
+  if (!session.connected || pending.value || session.busy || next === step.value) return;
   if (next === "repositories") {
     if (step.value !== "model") return;
     pending.value = true;
@@ -57,7 +56,7 @@ async function chooseStep(next: Step) {
   void showStep(next);
 }
 onMounted(() => {
-  void session.refresh();
+  if (session.status?.mode !== "signed-out") void session.refresh();
 });
 const existing = workspace.repositories.find(
   (url) => url === route.query.repository,
@@ -125,20 +124,20 @@ async function connect() {
   <ol class="steps" aria-label="Setup progress">
     <li v-for="(item, index) in steps" :key="item.key">
       <button type="button" :aria-current="item.key === step ? 'step' : undefined"
-        :disabled="item.key === step || !signedIn || pending || session.busy || (item.key === 'repositories' && step === 'connection')"
+        :disabled="item.key === step || !session.connected || pending || session.busy || (item.key === 'repositories' && step === 'connection')"
         @click="chooseStep(item.key)">
         <span aria-hidden="true"><Check v-if="index + 1 < stepNumber" /><template v-else>{{ index + 1 }}</template></span>{{ item.label }}
       </button>
     </li>
   </ol>
   <template v-if="step === 'connection'">
-    <SignInPage v-if="!signedIn" />
+    <SignInPage v-if="session.status?.mode === 'signed-out'" />
     <template v-else>
       <h1>Manage account connection</h1>
       <p class="page-intro">Test your connection here. To switch accounts or model providers, sign out first.</p>
       <div class="form-card">
         <LinkedAccounts />
-        <Button type="button" :disabled="session.busy" @click="chooseStep('model')">Continue to review model <ArrowRight /></Button>
+        <Button v-if="session.connected" type="button" :disabled="session.busy" @click="chooseStep('model')">Continue to review model <ArrowRight /></Button>
       </div>
     </template>
   </template>

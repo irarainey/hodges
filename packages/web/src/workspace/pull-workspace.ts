@@ -133,6 +133,7 @@ export function usePullWorkspace(repository: string) {
   const account = computed(() =>
     JSON.stringify([
       session.status?.mode,
+      session.connected,
       session.status?.login,
       session.status?.provider,
       session.status?.model,
@@ -147,7 +148,7 @@ export function usePullWorkspace(repository: string) {
         collapsedByPull.clear();
         close();
       }
-      if (!session.status || session.status.mode === "signed-out") return;
+      if (!session.connected) return;
       const reviews = createPullReviews(
         api,
         repository,

@@ -15,6 +15,21 @@ import {
 } from "../../src/review/overview/pull-reviews";
 import { data, deferred, launch, pr, repo, report } from "./fixture";
 
+it("stops workspace reads and reviews when GitHub rejects the model account", async () => {
+  const { controller, session, summarise, api } = launch();
+  const pending = deferred<PullReviewResult>();
+  summarise.mockReturnValueOnce(pending.promise);
+  await controller.open(pr);
+  const signal = summarise.mock.calls[0][2];
+  const requests = vi.mocked(api.listPullRequests).mock.calls.length;
+  session.status = { mode: "github", needsReconnect: true };
+  expect(signal.aborted).toBe(true);
+  expect(controller.pullReviews.value).toBeUndefined();
+  expect(controller.selected.value).toBeUndefined();
+  expect(api.listPullRequests).toHaveBeenCalledTimes(requests);
+  pending.resolve(report);
+});
+
 it("keeps the saved pane ratings after a guidance edit and on reopen, without starting a review", async () => {
   const { controller, prefs, getDetails, summarise } = launch();
   const cache = new ReviewCache();

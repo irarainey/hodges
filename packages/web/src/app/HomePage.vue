@@ -18,8 +18,9 @@ onBeforeUnmount(() => {
   workspace.queueCollapsed = false;
   workspace.mobileQueueVisible = true;
 });
-watch([() => workspace.repositories.length, () => session.status?.mode], ([count, mode], [previous]) => {
-  if (!count && mode && mode !== "signed-out")
+watch([() => workspace.repositories.length, () => session.connected], ([count, connected], [previous]) => {
+  if (session.status?.needsReconnect) void router.replace({ path: "/setup", query: { step: "connection" } });
+  else if (!count && connected)
     void router.replace(previous ? { path: "/setup", query: { step: "repositories" } } : "/setup");
 }, { immediate: true });
 </script>
@@ -32,7 +33,7 @@ watch([() => workspace.repositories.length, () => session.status?.mode], ([count
       ><RouterLink to="/setup">Set up Hodges</RouterLink></Button
     >
   </div>
-  <template v-else>
+  <template v-else-if="session.connected">
     <RepositoryWorkspace v-for="url in visitedRepositories" :key="url" :repository="url" />
   </template>
 </template>

@@ -45,7 +45,7 @@ const connectionLabel = computed(() => {
   if (!status) return "Connection unavailable";
   if (status.needsReconnect) return "GitHub: sign in again";
   if (status.mode === "github") return `GitHub: ${status.login ? `@${status.login}` : "username unavailable"}`;
-  if (status.mode === "byok") return `${status.provider ? providerNames[status.provider] : "Model provider"}: API key`;
+  if (status.mode === "byok") return `${status.provider ? providerNames[status.provider] : "Model provider"}: connected`;
   return "Signed out";
 });
 const workspace = useWorkspace();
@@ -54,22 +54,28 @@ const caption = computed(() => workspace.selectedPull?.title ? `${displayName} �
 watchEffect(() => { document.title = caption.value; });
 const route = useRoute();
 const router = useRouter();
-watch(() => session.status?.mode, (mode, previous) => {
-  if (mode === "signed-out" && (previous === "github" || previous === "byok")) {
-    if (route.path === "/setup" && !preferences.value?.isOpen()) return;
-    preferences.value?.close();
-    void router.replace("/");
-  }
+const connectionStep = { path: "/setup", query: { step: "connection" } };
+const setupGeneration = ref(0);
+watch(() => session.status, (status, previous) => {
+  const signedOut = status?.mode === "signed-out" && previous && previous.mode !== "signed-out";
+  if (!signedOut && !(status?.needsReconnect && !previous?.needsReconnect)) return;
+  setupGeneration.value++;
+  void router.replace(connectionStep);
 });
-watch([preferences, () => route.query.preferences, () => profile.ready], ([dialog, section, ready]) => {
-  if (!ready || !dialog || section !== "accounts") return;
+watch([preferences, () => route.query.preferences, () => profile.ready, () => session.status], ([dialog, section, ready, status]) => {
+  if (!ready || !status || section !== "accounts") return;
+  if (!session.connected) {
+    void router.replace(connectionStep);
+    return;
+  }
+  if (!dialog) return;
   void dialog.open("accounts");
   void router.replace({ path: route.path, query: { ...route.query, preferences: undefined } });
 });
 const homeLayout = computed(() => {
   if (route.path !== "/" || !session.status || !profile.ready) return;
   if (session.status?.mode === "signed-out") return "welcome-shell";
-  if (workspace.repositories.length) return "workspace-shell";
+  if (session.connected && workspace.repositories.length) return "workspace-shell";
 });
 const inWorkspace = computed(() => homeLayout.value === "workspace-shell");
 const themeKey = `${appName}.theme`;
@@ -168,7 +174,7 @@ onMounted(() => {
   <main :class="homeLayout ?? 'form-page'">
     <p v-if="zoom.notice" class="notice" role="status">{{ zoom.notice }}</p>
     <p v-if="themeNotice" class="notice" role="status">{{ themeNotice }}</p>
-    <p v-if="session.error" class="notice" role="alert">{{ session.error }}</p>
+    <p v-if="session.statusError" class="notice" role="alert">{{ session.statusError }}</p>
     <p v-if="profile.notice" class="notice" role="status">{{ profile.notice }}</p>
     <div v-if="profile.error" class="notice">
       <p role="alert">{{ profile.error }}</p>
@@ -178,7 +184,7 @@ onMounted(() => {
       <Button v-if="profile.migrationFailed" size="sm" variant="outline" @click="profile.load(true)">Use default workspace settings</Button>
     </div>
     <p v-else-if="!profile.ready" class="notice" role="status">Loading workspace preferences…</p>
-    <RouterView v-else-if="session.status" />
+    <RouterView v-else-if="session.status" :key="setupGeneration" />
     <p v-else-if="session.busy" class="notice" role="status">
       Checking account…
     </p>
@@ -188,7 +194,7 @@ onMounted(() => {
   </main>
   <footer class="status-bar">
     <div class="flex flex-wrap items-center">
-      <span>{{ modelNoun }}: <button type="button" class="status-model" :disabled="!profile.ready" aria-haspopup="dialog" :aria-label="`Change review ${modelNoun.toLowerCase()}: ${settings.modelLabel}`" :title="`Change review ${modelNoun.toLowerCase()}`" @click="preferences?.open('model')">{{ settings.modelLabel }}</button></span>
+      <span>{{ modelNoun }}: <button type="button" class="status-model" :disabled="!profile.ready || !session.connected" aria-haspopup="dialog" :aria-label="`Change review ${modelNoun.toLowerCase()}: ${settings.modelLabel}`" :title="`Change review ${modelNoun.toLowerCase()}`" @click="preferences?.open('model')">{{ settings.modelLabel }}</button></span>
       <span id="pr-refresh-status" role="status" class="inline-flex flex-wrap"></span>
     </div>
     <fieldset v-if="zoom.percent !== 100" ref="zoomControls" class="status-zoom">
@@ -208,7 +214,7 @@ onMounted(() => {
     </fieldset>
     <span><span class="sr-only">Account connection: </span><strong>{{ connectionLabel }}</strong></span>
   </footer>
-  <ApplicationPreferences ref="preferences" :theme="theme" :set-theme="setTheme" :theme-notice="themeNotice" />
+  <ApplicationPreferences v-if="session.connected" ref="preferences" :theme="theme" :set-theme="setTheme" :theme-notice="themeNotice" />
   <dialog ref="about" class="compact-dialog" aria-labelledby="about-title">
     <header class="preferences-header"><h2 id="about-title">About {{ displayName }}</h2></header>
     <div class="about-details">

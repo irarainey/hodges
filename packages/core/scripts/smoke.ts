@@ -65,7 +65,9 @@ const provider = createServer(async (request, response) => {
   try {
     assert.equal(request.method, "POST");
     assert.equal(request.url, "/v1/chat/completions");
-    assert.equal(request.headers.authorization, "Bearer smoke-only");
+    if (calls >= 2)
+      assert.equal(request.headers.authorization, "Bearer smoke-only");
+    else assert.notEqual(request.headers.authorization, "Bearer smoke-only");
     const parts: Buffer[] = [];
     for await (const part of request) parts.push(part);
     const body = JSON.parse(Buffer.concat(parts).toString()) as {
@@ -256,18 +258,18 @@ try {
   assert(address && typeof address !== "string");
   try {
     const service = new CopilotService({ stateDirectory, loopbackOnly: true });
-    const credentials = {
+    const localConnection = {
       mode: "byok",
       provider: "openai",
       baseUrl: `http://127.0.0.1:${address.port}/v1`,
       model,
-      apiKey: "smoke-only",
     } as const;
     await service.testConnection(
-      credentials,
+      localConnection,
       (text) => chunks.push(text),
       AbortSignal.timeout(60_000),
     );
+    const credentials = { ...localConnection, apiKey: "smoke-only" };
     const lifetime = AbortSignal.timeout(60_000);
     await measureReview(
       () =>

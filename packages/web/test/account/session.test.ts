@@ -22,6 +22,42 @@ function launch() {
 
 afterEach(() => vi.useRealTimers());
 
+it.each(["github", "byok"] as const)(
+  "keeps a failed %s sign-out recoverable, then clears the old session on success",
+  async (mode) => {
+    const { session, api, issue } = launch();
+    session.status = { mode };
+    session.reviewModel = "old-model";
+    session.githubReconnects = 2;
+    const signOut = vi
+      .spyOn(api, "signOut")
+      .mockRejectedValueOnce(new Error("Could not sign out."));
+    expect(await session.signOut()).toBe(false);
+    expect(session.connected).toBe(true);
+    expect(session.reviewModel).toBe("old-model");
+    expect(session.error).toBe("Could not sign out.");
+    expect(session.statusError).toBe("");
+    signOut.mockResolvedValueOnce();
+    expect(await session.signOut()).toBe(true);
+    expect(session.status).toEqual({ mode: "signed-out" });
+    expect(session.connected).toBe(false);
+    expect(session.reviewModel).toBeUndefined();
+    expect(session.githubReconnects).toBe(0);
+    expect(session.error).toBe("");
+    expect(issue).not.toHaveBeenCalled();
+  },
+);
+
+it("reports an unavailable status check separately from account actions", async () => {
+  const { session, status } = launch();
+  status.mockRejectedValueOnce(new Error("Account check unavailable."));
+  expect(await session.refresh()).toBe(false);
+  expect(session.statusError).toBe("Account check unavailable.");
+  expect(session.error).toBe("");
+  expect(await session.refresh()).toBe(true);
+  expect(session.statusError).toBe("");
+});
+
 it("keeps sign-in in progress after device approval until account confirmation settles", async () => {
   const { session, check, status, issue } = launch();
   session.status = { mode: "signed-out" };

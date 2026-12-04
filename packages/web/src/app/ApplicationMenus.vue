@@ -3,6 +3,7 @@ import { ExternalLink } from "@lucide/vue";
 import { useEventListener } from "@vueuse/core";
 import { displayName, userGuideUrl } from "@workspace/core/contracts";
 import { ref } from "vue";
+import { useSession } from "../account/session";
 import { useWorkspaceProfile } from "../preferences/workspace-profile";
 import { useWorkspace } from "../workspace/workspace";
 import { useUiZoom } from "./ui-zoom";
@@ -10,6 +11,7 @@ import { useUiZoom } from "./ui-zoom";
 const props = defineProps<{ desktop?: boolean; inWorkspace: boolean }>();
 const emit = defineEmits<{ preferences: []; about: []; quit: [] }>();
 const workspace = useWorkspace();
+const session = useSession();
 const profile = useWorkspaceProfile();
 const zoom = useUiZoom();
 const helpMenu = ref<HTMLElement>();
@@ -21,7 +23,7 @@ function openDocumentation() {
 useEventListener(window, "keydown", (event) => {
   if (!event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || event.isComposing) return;
   const key = event.key.toLowerCase();
-  if (!(key === "p" && profile.ready) && !(key === "e" && props.desktop)) return;
+  if (!(key === "p" && profile.ready && session.connected) && !(key === "e" && props.desktop)) return;
   event.preventDefault();
   event.stopPropagation();
   if (event.repeat) return;
