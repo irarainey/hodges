@@ -4,10 +4,11 @@ import type {
   RiskAssessment,
 } from "../comment-prototype/pull-request";
 import type { ReviewPatch } from "../diff/patch";
+import type { DescriptionEvidence } from "../review/overview/description";
 import type { PullEvidence } from "../review/overview/evidence";
 import type { Credentials } from "./account";
 import type { ReviewChatInput, ReviewChatTurn } from "./chat";
-import type { DescriptionVerdict, FileReport, PullReport } from "./reports";
+import type { DescriptionAssessment, FileReport, PullReport } from "./reports";
 import type { ReviewLength, ReviewModel } from "./review-options";
 
 export type PullAssessments = Pick<
@@ -30,13 +31,12 @@ export interface AnalysisEngine {
   ): Promise<{ summary: string; model?: string }>;
   checkDescription?(
     credentials: Credentials,
-    evidence: PullEvidence,
-    overview: string,
+    evidence: DescriptionEvidence,
     signal: AbortSignal,
     model?: string,
     guidance?: string,
-    drafts?: readonly DescriptionVerdict[],
-  ): Promise<DescriptionVerdict>;
+    drafts?: readonly DescriptionAssessment[],
+  ): Promise<DescriptionAssessment>;
   answerReview(
     credentials: Credentials,
     input: ReviewChatInput,

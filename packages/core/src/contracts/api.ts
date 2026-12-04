@@ -201,6 +201,7 @@ export {
   type DescriptionVerdict,
   descriptionVerdicts,
   type FileReport,
+  isDescriptionNote,
   isDescriptionVerdict,
   isReviewNarrative,
   type PanelCoverage,

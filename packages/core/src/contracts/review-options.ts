@@ -63,12 +63,10 @@ export type ReviewProgress = { revision?: string } & (
   | { kind: "file-unavailable"; path: string; reason?: string }
   | { kind: "file-error"; path: string; message: string }
   | { kind: "file-done"; file: CachedFileReport; reused?: true }
-  | { kind: "synthesis" }
+  | { kind: "synthesis"; descriptionCheck?: PullReport["descriptionCheck"] }
   | {
       kind: "checking-description";
-      report: PullReport;
       key: string;
-      headCommit?: string;
     }
 );
 

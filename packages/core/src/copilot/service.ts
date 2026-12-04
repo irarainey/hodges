@@ -13,11 +13,10 @@ import {
   type ReviewChatInput,
   type ReviewChatTurn,
 } from "../contracts/chat";
-import {
-  type DescriptionVerdict,
-  descriptionVerdicts,
-  type FileReport,
-  type PullReport,
+import type {
+  DescriptionAssessment,
+  FileReport,
+  PullReport,
 } from "../contracts/reports";
 import {
   type ReviewLength,
@@ -31,11 +30,14 @@ import {
   chatTimeout,
   panelAssessmentTimeoutMs,
 } from "../review/models/policy";
+import {
+  type DescriptionEvidence,
+  parseDescriptionAssessment,
+} from "../review/overview/description";
 import type { PullEvidence } from "../review/overview/evidence";
 import {
   narrative,
   parsePullReport,
-  ReviewFormatError,
   supportedAggregate,
 } from "../review/reports/parse";
 import { chatAnswer } from "./chat-answer";
@@ -157,14 +159,12 @@ export class CopilotService implements AnalysisEngine {
 
   async checkDescription(
     input: Credentials,
-    evidence: PullEvidence,
-    overview: string,
+    evidence: DescriptionEvidence,
     signal: AbortSignal,
     model?: string,
     guidance?: string,
-    drafts?: readonly DescriptionVerdict[],
+    drafts?: readonly DescriptionAssessment[],
   ) {
-    const { title, description, coverage, changes } = evidence;
     return this.assessEvidence(
       input,
       signal,
@@ -174,40 +174,10 @@ export class CopilotService implements AnalysisEngine {
         action: "checkDescription",
         drafts,
         guidance,
-        maxOutputTokens: 64,
-        evidence: {
-          title,
-          description,
-          overview,
-          coverage,
-          files: changes.map((change) => ({
-            path: change.path,
-            status: change.status,
-            summary:
-              "review" in change
-                ? change.review.summary
-                : "summary" in change
-                  ? change.summary
-                  : undefined,
-          })),
-        },
+        maxOutputTokens: 192,
+        evidence,
       },
-      (content) => {
-        // Accept a formatted label, never extract a verdict from free-form prose.
-        const label = content
-          .trim()
-          .replace(/\.$/u, "")
-          .replace(/^\*\*(.+)\*\*$/u, "$1")
-          .toLowerCase();
-        const verdict = descriptionVerdicts.find(
-          (v) => v.toLowerCase() === label,
-        );
-        if (!verdict)
-          throw new ReviewFormatError(
-            "Return just one label: Clear, Good description, Misleading, or Incorrect. Do not return JSON or an explanation.",
-          );
-        return verdict;
-      },
+      (content) => parseDescriptionAssessment(content, evidence),
     );
   }
 
@@ -320,7 +290,7 @@ export class CopilotService implements AnalysisEngine {
       action?: Activity;
       model?: string;
       evidence: object;
-      drafts?: readonly (PullReport | FileReport | DescriptionVerdict)[];
+      drafts?: readonly (PullReport | FileReport | DescriptionAssessment)[];
       guidance?: string;
       instruction: string;
       prompt: string;

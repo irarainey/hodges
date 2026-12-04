@@ -121,21 +121,27 @@ it("tracks host file progress and ignores events arriving after cancellation", a
     file: { path: "a.ts", fingerprint: "new", report: file },
   });
   expect(count()).toEqual({ checked: 4, total: 4, reused: 1 });
-  progress({ kind: "synthesis" });
-  expect(reviews.states.get(7)?.phase).toBe("running");
+  progress({ kind: "checking-description", key: "original" });
   expect(count()).toBeUndefined();
-  progress({ kind: "checking-description", key: "original", report });
   expect(currentDescriptionStatus(reviews.states.get(7), "original")).toBe(
     "Checking",
   );
-  expect(currentDescriptionStatus(reviews.states.get(7), "edited")).toBe(
-    "Not checked",
+  expect(
+    currentDescriptionStatus(reviews.states.get(7), "edited"),
+  ).toBeUndefined();
+  progress({
+    kind: "synthesis",
+    descriptionCheck: { key: "original", verdict: "Clear" },
+  });
+  expect(reviews.states.get(7)?.phase).toBe("running");
+  expect(currentDescriptionStatus(reviews.states.get(7), "original")).toBe(
+    "Clear",
   );
   reviews.cancel(7);
-  expect(reviews.states.get(7)?.report).toEqual(report);
-  expect(currentDescriptionStatus(reviews.states.get(7), "original")).toBe(
-    "Not checked",
-  );
+  expect(reviews.states.get(7)?.report).toBeUndefined();
+  expect(
+    currentDescriptionStatus(reviews.states.get(7), "original"),
+  ).toBeUndefined();
   progress({ kind: "file-start", path: "late.ts" });
   expect(reviews.states.get(7)?.files).toBeUndefined();
   finish(report);

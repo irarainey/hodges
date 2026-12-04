@@ -1,6 +1,6 @@
 # How a PR review runs
 
-**Files first, then the PR overview, then the description check.** You can read completed file reviews while the rest of the PR review runs. Reviewing an individual commit is a manual action, not part of this sequence.
+**Files first, then the description check, then the PR overview.** You can read completed file reviews while the rest of the PR review runs. Reviewing an individual commit is a manual action, not part of this sequence.
 
 ## 1. Files: what changed here?
 
@@ -8,19 +8,19 @@ Hodges looks at the changed files for this version of the PR. An automatic revie
 
 The counter on the **Files** tab shows how many files Hodges has checked. Open the tab to read results as they finish, not necessarily in the order the files are listed. “Checked” doesn't mean a new model call for every file: a result can be reused or a diff can be unavailable. If a review finds a potentially serious problem, Hodges checks the claim again, using nearby evidence such as a changed caller or test when available, before showing a line note.
 
-## 2. Overview: how do the edits work together?
+## 2. Description: does the wording match the files?
 
-After the files have been checked, Hodges uses their explanations and diffs to write the **Overview**. This isn't an average of the file ratings. One file might report a save timeout; a change in another determines whether the editor keeps the draft. The PR explanation connects those two effects.
+If the PR has a description, Hodges compares it and the title with the reviewed files. Open **Description** to read the author's wording and see the verdict. An empty description skips this step. If the check fails, the file-based overview still runs.
 
-To repeat just one stage instead of the full review, see [Ask for a fresh explanation](updates.md#ask-for-a-fresh-explanation).
+Once the overview is ready, **Review again** on the **Description** tab checks just the wording. Opening or refreshing a PR with an edited title or description normally does this for you. This updates the verdict and any mismatch warning, not the saved overview or its rating. To use newly checked context in the explanation, choose **Review again** on the **Overview** tab. You can [turn automatic rechecks off](preferences.md#choose-when-to-spend-a-model-call).
 
-If the diffs don't fit, Hodges uses the file summaries and findings instead. If those still don't fit, it shortens them and gives priority to serious findings and examples from the changed folders. The coverage note tells you what was reviewed, reused or left out.
+## 3. Overview: how do the edits work together?
 
-## 3. After the overview: does the description match?
+Hodges uses the file explanations and diffs to write the **Overview**. This isn't an average of the file ratings. One file might report a save timeout; a change in another determines whether the editor keeps the draft. The PR explanation connects those two effects.
 
-Open **Description**, just after **Files**, to read the PR description and see whether the title and description match the reviewed changes. If there's no description, Hodges skips this check. A missing verdict doesn't invalidate the risk review.
+If a **Good** description helps explain the change, Hodges works the detail into the overview in its own words. It doesn't repeat the description or add a section about it. If the wording could give the wrong impression, a short note beneath the overview points out the difference. The risk rating comes from the files, not the wording.
 
-With a current overview based on reviewed files, **Review again** in the description panel checks just the wording. **Cancel review** stops the check without discarding the overview. By default, opening or refreshing that PR rechecks an edited title or description even on the same commit. You can [turn automatic rechecks off](preferences.md#choose-when-to-spend-a-model-call) or retry a failed check manually.
+If the diffs don't fit, Hodges uses the file summaries and findings instead. If those still don't fit, it shortens them and gives priority to serious findings and examples from the changed folders. The coverage note tells you what was reviewed, reused or left out. To repeat just one stage, see [Ask for a fresh explanation](updates.md#ask-for-a-fresh-explanation).
 
 **To review one commit**, follow [the commit review steps](updates.md#find-whats-new). Its row shows when the review is waiting, loading changes, checking files or writing the summary.
 

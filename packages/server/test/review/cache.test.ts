@@ -110,7 +110,6 @@ it("restores reviews for this session and head and reuses only verified files on
   expect(summarisePull).toHaveBeenCalledWith(
     expect.anything(),
     expect.objectContaining({
-      title: "Guide",
       changes: [
         {
           path: "guide.md",

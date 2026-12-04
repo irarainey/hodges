@@ -43,6 +43,11 @@ const checkKey = computed(() => reviewableDescriptionKey(selectedReview.value, d
 const reviewCounts = computed(() => summariseFileReviews(details.value?.files.items ?? [], fileReviews.value?.completed, details.value?.headCommit));
 const hasDescription = computed(() => !!details.value?.description.trim());
 const descriptionStatus = computed(() => hasDescription.value ? currentDescriptionStatus(selectedReview.value, details.value?.descriptionKey) : undefined);
+const descriptionMismatch = computed(() => {
+  const check = overviewResult.value?.report?.descriptionCheck;
+  if (!check || overviewResult.value?.outdatedHead || check.key !== details.value?.descriptionKey) return;
+  if (check.verdict === "Misleading" || check.verdict === "Incorrect") return check.note;
+});
 const fileActivity = computed(() => fileReviews.value?.activity.value);
 const reviewActivity = computed(() => reviewActivityLabel(
   selectedReview.value?.phase, fileActivity.value?.phase, commitReviews.value?.phase,
@@ -167,6 +172,7 @@ watch(details, () => {
           @chat="openChat" @summarise="pullReviews?.review(selected.number, 'manual', 'overview')" @cancel="cancelReview(selected.number)"
         >
           <template v-if="overviewResult?.report" #default>
+            <p v-if="descriptionMismatch" class="wrap-anywhere text-sm text-muted-foreground">Description mismatch: {{ descriptionMismatch }}</p>
             <hr class="border-border">
             <PullReviewSummary :counts="reviewCounts" :truncated="details.files.truncated" />
           </template>
@@ -177,7 +183,7 @@ watch(details, () => {
           <header class="report-bar">
             <h3 class="warden-label mb-0!"><FileText aria-hidden="true" class="size-4" /> Pull request description</h3>
             <div class="ml-auto flex min-w-0 items-center justify-end gap-1">
-              <ReviewActionButton v-if="checkingDescription || (hasDescription && checkKey)" subject="title and description" :busy="checkingDescription" :disabled="overviewBusy"
+              <ReviewActionButton v-if="checkingDescription || (hasDescription && checkKey)" :subject="checkingDescription && selectedReview?.files ? 'whole pull request' : 'title and description'" :busy="checkingDescription" :disabled="overviewBusy"
                 @click="checkingDescription ? cancelReview(selected.number) : checkKey && pullReviews?.review(selected.number, 'manual', { descriptionKey: checkKey })" />
               <span v-if="descriptionStatus" aria-live="polite">
                 <ReviewProgress v-if="descriptionStatus === 'Checking'" compact label="Checking the PR title and description…" />
@@ -191,7 +197,7 @@ watch(details, () => {
               {{ descriptionStatus === "Timed out" ? "The title and description check timed out." : "The title and description check failed." }}
             </small>
             <small v-else-if="descriptionStatus === 'Not checked'" class="muted">{{ missingDescriptionReason(selectedReview, details.descriptionKey) }}</small>
-            <small v-else-if="hasDescription && !selectedReview?.report" class="muted">The title and description are checked after the PR overview.</small>
+            <small v-else-if="hasDescription && !descriptionStatus" class="muted">Hodges checks the title and description against the reviewed files before writing the overview.</small>
             <MarkdownText v-if="hasDescription" :text="details.description" reflow class="wrap-anywhere">
               <template #descriptionImage="{ src, alt }">
                 <DescriptionImage :key="`${repository}:${selected.number}:${details.headCommit}:${src}`" :source="src" :alt="alt" :repository="repository" :number="selected.number" />
@@ -203,7 +209,7 @@ watch(details, () => {
       </TabsContent>
       <TabsContent value="commits" class="section-body">
         <CommitList v-if="commitReviews" v-model:selected="selectedCommit" :repository="repository"
-          :commits="details.commits.items" :reviews="commitReviews" :reviewing-pr="!!selectedReview?.phase && selectedReview.phase !== 'description'" @chat="openChat" />
+          :commits="details.commits.items" :reviews="commitReviews" :reviewing-pr="!!selectedReview?.phase && (!checkingDescription || !!selectedReview.files)" @chat="openChat" />
         <p v-else-if="!details.commits.truncated">No commits.</p>
         <p v-if="details.commits.truncated" class="notice">
           Some commits are not shown here. Open the PR on {{ repo.provider === "github" ? "GitHub" : "Azure DevOps" }} for the full list.

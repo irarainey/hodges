@@ -12,6 +12,7 @@ These notes describe each release as it shipped. For current controls, settings 
 
 ### Changed
 
+- Whole-PR reviews now check the description against the reviewed files before writing the overview. Useful details from a good description go into the explanation itself. A misleading claim gets a brief note, not a higher risk rating. Empty descriptions are skipped.
 - Preferences now opens on **Workspace**. **Review runs** controls when reviews start and how many can run at once; **Review style** controls their length and focus. Logging is under **Diagnostics**.
 - The **Filter** button shows a count when filters are applied, even when the filter panel is closed.
 - PR opening times now use ten-minute intervals during the first hour, in both the list and the PR header.

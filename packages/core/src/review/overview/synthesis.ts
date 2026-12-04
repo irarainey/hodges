@@ -148,6 +148,7 @@ export async function synthesisePull(
   tipReport?: PullReport,
   postChangeFiles?: ReadonlyMap<string, string>,
   checkedSources?: ReadonlyMap<string, FindingCheck["related"]>,
+  checkedContext?: string,
 ): Promise<PullReport> {
   signal.throwIfAborted();
   if (excludedFiles && !changes.length) {
@@ -200,6 +201,7 @@ export async function synthesisePull(
     context?.reserve ?? 0,
     reviewedTip,
     minimum,
+    checkedContext ? { checkedContext, partial: false } : undefined,
   );
   context?.attach(evidence, maxPullEvidenceBytes);
   try {

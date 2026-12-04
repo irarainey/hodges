@@ -148,9 +148,7 @@ it("keeps a running PR and a manually queued commit on their original models whe
   expect(first[2].aborted).toBe(false);
   first[7]?.({
     kind: "checking-description",
-    report,
     key: "key",
-    headCommit: head,
     revision: "tip",
   });
   expect(controller.commitReviews.value?.current.phase).toBe("queued");

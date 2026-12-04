@@ -1,7 +1,7 @@
 import type { AnalysisEngine } from "../../contracts/analysis-engine";
 import type {
   CachedFileReport,
-  DescriptionVerdict,
+  DescriptionAssessment,
   PullReport,
 } from "../../contracts/reports";
 import { usedFileContents } from "../../contracts/reports";
@@ -27,11 +27,8 @@ import { reviewWithModels } from "../models/rubberduck";
 import { canReadReviewedCommit } from "../open-pull";
 import { ReviewError } from "../reports/parse";
 import { excludedFileCategory, overallRisk } from "../reports/risk";
-import {
-  maxPullEvidenceBytes,
-  type PullEvidence,
-  pullEvidence,
-} from "./evidence";
+import { descriptionEvidence } from "./description";
+import { maxPullEvidenceBytes, type PullEvidence } from "./evidence";
 import { overviewContext } from "./source-context";
 import { synthesisePull } from "./synthesis";
 
@@ -174,39 +171,27 @@ export async function assessPull(
     throw new RepositoryError(
       "Cannot reuse these file reviews. Check Contents: Read-only access on GitHub.",
     );
-  async function finishDescription(
-    report: PullReport,
-    evidence: PullEvidence,
+  const excludedFiles = listed.length - entries.length;
+  const reviewedFiles = changes.filter((change) => "review" in change).length;
+  async function checkWording(
     key: string,
     check: NonNullable<AnalysisEngine["checkDescription"]>,
   ) {
-    await progress({
-      kind: "checking-description",
-      key,
-      report,
-      headCommit: details.headCommit,
-    });
-    const { value: verdict, ...checkStatus } =
-      await reviewWithModels<DescriptionVerdict>(
+    const evidence = descriptionEvidence(details, changes, excludedFiles);
+    await progress({ kind: "checking-description", key });
+    const { value, ...checkStatus } =
+      await reviewWithModels<DescriptionAssessment>(
         models,
         slots,
         signal,
         (id, ...drafts) =>
-          check(
-            credentials,
-            evidence,
-            report.summary,
-            signal,
-            id,
-            guidance,
-            ...drafts,
-          ),
+          check(credentials, evidence, signal, id, guidance, ...drafts),
       ).catch((error: unknown) => {
         signal.throwIfAborted();
         if (isReviewInterruption(error)) throw error;
         recordHandledException("description-check", error);
         return {
-          value: null,
+          value: { verdict: null },
           ...(reviewFailureKind(error) === "timeout" && {
             timedOut: true as const,
           }),
@@ -214,36 +199,25 @@ export async function assessPull(
       });
     signal.throwIfAborted();
     await verifyDescriptionSource(ctx, details, signal);
-    const checked = {
-      ...report,
-      descriptionCheck: { key, verdict, ...checkStatus },
-    };
-    snapshot?.savePull(checked);
-    return checked;
+    return { key, ...value, ...checkStatus };
   }
   if (resume && saved && engine.checkDescription) {
-    const evidence = pullEvidence(
-      details,
-      changes,
-      "whole PR",
-      listed.length - entries.length,
-      null,
-      0,
-    );
-    if (evidence.coverage.reviewed !== saved.coverage?.reviewed)
+    if (reviewedFiles !== saved.coverage?.reviewed)
       throw new RepositoryError(
         "The saved file reviews no longer match the available changes. Review the PR again to check its description.",
       );
     await verifyDescriptionSource(ctx, details, signal);
-    const checked =
-      !execution.fresh && saved.descriptionCheck?.key === resume
-        ? saved
-        : await finishDescription(
-            saved,
-            evidence,
-            resume,
-            engine.checkDescription.bind(engine),
-          );
+    let checked = saved;
+    if (execution.fresh || saved.descriptionCheck?.key !== resume) {
+      checked = {
+        ...saved,
+        descriptionCheck: await checkWording(
+          resume,
+          engine.checkDescription.bind(engine),
+        ),
+      };
+      snapshot?.savePull(checked);
+    }
     return {
       ...checked,
       revision: details.revision,
@@ -258,21 +232,30 @@ export async function assessPull(
     )
   )
     throw reviewFailure;
-  if (entries.length || !listed.length) await progress({ kind: "synthesis" });
+  const key = !sha && descriptionKey(details);
+  let descriptionCheck: PullReport["descriptionCheck"];
+  if (key && reviewedFiles) {
+    if (execution.overviewOnly) {
+      if (saved?.descriptionCheck?.key === key)
+        descriptionCheck = saved.descriptionCheck;
+    } else if (engine.checkDescription) {
+      descriptionCheck = await checkWording(
+        key,
+        engine.checkDescription.bind(engine),
+      );
+    }
+  }
+  if (entries.length || !listed.length)
+    await progress({
+      kind: "synthesis",
+      ...(descriptionCheck && { descriptionCheck }),
+    });
   let chatEvidence: PullEvidence | undefined;
-  let descriptionEvidence: PullEvidence | undefined;
   const assessment = await synthesisePull(
     details,
     changes,
     async (evidence) => {
       recordReviewMetric("finalAssessments");
-      if (
-        !sha &&
-        !execution.overviewOnly &&
-        engine.checkDescription &&
-        evidence.coverage.reviewed
-      )
-        descriptionEvidence = evidence;
       if (chats) {
         chatEvidence = {
           ...evidence,
@@ -304,31 +287,28 @@ export async function assessPull(
     },
     signal,
     sha ? "commit" : "whole PR",
-    listed.length - entries.length,
+    excludedFiles,
     tip?.report,
     postChangeFiles,
     checkedCommitSources,
+    descriptionCheck?.verdict === "Good description"
+      ? descriptionCheck.note
+      : undefined,
   );
   signal.throwIfAborted();
   if (assessment.coverage && reusedFiles)
     assessment.coverage = { ...assessment.coverage, reusedFiles };
   if (
-    execution.overviewOnly ||
-    details.queueStamp ||
-    (descriptionEvidence && details.revision)
+    !sha &&
+    (execution.overviewOnly || details.queueStamp || details.revision)
   )
     await verifyDescriptionSource(ctx, details, signal);
   signal.throwIfAborted();
   if ("verifyHead" in read) await read.verifyHead();
   signal.throwIfAborted();
   assessment.reviewedAt = Date.now();
-  if (
-    execution.overviewOnly &&
-    saved?.descriptionCheck &&
-    saved.descriptionCheck.key === descriptionKey(details)
-  )
-    assessment.descriptionCheck = saved.descriptionCheck;
-  let report = chats
+  if (descriptionCheck) assessment.descriptionCheck = descriptionCheck;
+  const report = chats
     ? chats.capture(grant.url, number, assessment, {
         label: sha ? `Commit ${sha.slice(0, 8)}` : "PR review",
         head: sha ?? details.headCommit,
@@ -359,15 +339,6 @@ export async function assessPull(
         : undefined,
     );
   snapshot?.savePull(report);
-  const key = descriptionEvidence && descriptionKey(details);
-  if (engine.checkDescription && descriptionEvidence && key) {
-    report = await finishDescription(
-      report,
-      descriptionEvidence,
-      key,
-      engine.checkDescription.bind(engine),
-    );
-  }
   // Streaming callers already received every file report.
   return {
     ...report,

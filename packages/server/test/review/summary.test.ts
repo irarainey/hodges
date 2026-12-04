@@ -128,14 +128,14 @@ it("summarises only granted PRs on an explicit POST and does not expose model fa
   expect(model).toHaveBeenLastCalledWith(
     expect.objectContaining({ mode: "github" }),
     expect.objectContaining({
-      title: "Rename guide",
-      description: "Selected PR",
+      scope: "whole PR",
     }),
     expect.any(AbortSignal),
     undefined,
     "medium",
     undefined,
   );
+  expect(model.mock.lastCall?.[1]).not.toHaveProperty("description");
   expect(fetcher.mock.calls.every(([, init]) => init?.method === "GET")).toBe(
     true,
   );
@@ -226,7 +226,6 @@ it("does not publish a combined review after a file failure and reuses finished 
     )?.report.partialDiff,
   ).toBeUndefined();
   expect(summarisePull.mock.calls[0][1]).toMatchObject({
-    description: "Keep old callers working",
     scope: "whole PR",
     partial: true,
     changes: [

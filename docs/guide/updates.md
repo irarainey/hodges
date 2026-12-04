@@ -20,7 +20,7 @@ Suppose today's push changes only the editor's timeout handler. Open the editor 
 
 ## Ask for a fresh explanation
 
-To repeat a completed review on the same commit, choose **Review again** in the PR toolbar beside **Conversations**. Hodges reviews the files again, writes a new overview and checks the description if present. **Review again** inside the **Overview** panel rewrites only the overview, using saved file reviews that still match the changes and settings. If a needed review is missing, use the whole-review button in the toolbar.
+To repeat a completed review on the same commit, choose **Review again** in the PR toolbar beside **Conversations**. Hodges reviews the files again, checks the description if present, then writes a new overview. **Review again** inside the **Overview** panel rewrites only the overview, using saved file reviews that still match the changes and settings. If a needed review is missing, use the whole-review button in the toolbar.
 
 To reconsider one file, choose **Review again** on its row in **Files**. You don't need to open the diff first. If it's already open, it stays in place and shows progress. If you cancel the file re-review or it fails, the last saved file review reappears. **Cancel review** stops just that file for a standalone review, or the whole PR if that's what started the work. The button's tooltip tells you which.
 

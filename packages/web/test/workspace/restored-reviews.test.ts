@@ -26,9 +26,7 @@ it("withholds progress and results for a newer revision until matching details a
   progress({ kind: "file-done", file, revision: "b" });
   progress({
     kind: "checking-description",
-    report,
     revision: "b",
-    headCommit: "b",
     key: "key",
   });
   expect(controller.details.value?.revision).toBe("a");

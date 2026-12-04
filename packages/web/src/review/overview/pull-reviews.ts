@@ -28,6 +28,7 @@ export interface PullReviewState {
   overviewOnly?: boolean;
   overviewError?: string;
   checkingDescriptionKey?: string;
+  pendingDescriptionCheck?: PullReport["descriptionCheck"];
   descriptionError?: string;
   // Present for the lifetime of a whole-PR review, even before its first file.
   files?: Map<string, ReviewProgress>;
@@ -59,11 +60,15 @@ export function currentDescriptionStatus(
   state: PullReviewState | undefined,
   key: string | undefined,
 ) {
-  if (!state?.report) return;
-  if (!key || state.outdatedHead) return "Not checked";
-  if (state.phase === "description" && state.checkingDescriptionKey === key)
+  if (
+    key &&
+    state?.phase === "description" &&
+    state.checkingDescriptionKey === key
+  )
     return "Checking";
-  const check = state.report.descriptionCheck;
+  if (!state?.report && !state?.pendingDescriptionCheck) return;
+  if (!key || state.outdatedHead) return "Not checked";
+  const check = state.pendingDescriptionCheck ?? state.report?.descriptionCheck;
   if (check?.key === key)
     return check.verdict ?? (check.timedOut ? "Timed out" : "Unavailable");
   return "Not checked";
@@ -140,6 +145,7 @@ export function createPullReviews(
     update(number, {
       phase: undefined,
       overviewOnly: undefined,
+      pendingDescriptionCheck: undefined,
       files: undefined,
       fileCount: undefined,
     });
@@ -220,14 +226,6 @@ export function createPullReviews(
                   !matchesRevision(number, event.revision)
                 )
                   return;
-                if (
-                  event.kind === "checking-description" &&
-                  requestedModel !== toValue(model)
-                )
-                  event = {
-                    ...event,
-                    report: { ...event.report, previous: true },
-                  };
                 if (event.kind === "file-done")
                   event = { ...event, file: displayFile(event.file) };
                 if (event.kind === "files-listed") {
@@ -236,15 +234,17 @@ export function createPullReviews(
                     fileCount: { checked: 0, total: event.total },
                   });
                 } else if (event.kind === "synthesis") {
-                  update(number, { phase: "running", fileCount: undefined });
+                  update(number, {
+                    phase: "running",
+                    fileCount: undefined,
+                    pendingDescriptionCheck: event.descriptionCheck,
+                  });
                 } else if (event.kind === "checking-description") {
                   update(number, {
                     phase: "description",
                     checkingDescriptionKey: event.key,
                     revision: event.revision,
-                    report: event.report,
-                    level: event.report.level,
-                    outdatedHead: undefined,
+                    fileCount: undefined,
                   });
                 } else {
                   const path =
@@ -306,6 +306,7 @@ export function createPullReviews(
         update(number, {
           phase: undefined,
           overviewOnly: undefined,
+          pendingDescriptionCheck: undefined,
           files: undefined,
           fileCount: undefined,
         });

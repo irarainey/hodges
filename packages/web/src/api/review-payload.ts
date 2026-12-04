@@ -1,6 +1,7 @@
 import {
   type CachedFileReport,
   type FileReport,
+  isDescriptionNote,
   isDescriptionVerdict,
   isFileFinding,
   isReviewChatId,
@@ -245,6 +246,21 @@ function coverage(value: unknown) {
   );
 }
 
+function validDescriptionCheck(value: unknown) {
+  return (
+    value === undefined ||
+    (record(value) &&
+      validPanelCoverage(value.panelCoverage) &&
+      isDescriptionKey(value.key) &&
+      (value.verdict === null
+        ? value.note === undefined &&
+          (value.timedOut === undefined || value.timedOut === true)
+        : isDescriptionVerdict(value.verdict) &&
+          value.timedOut === undefined &&
+          (value.note === undefined || isDescriptionNote(value.note))))
+  );
+}
+
 export function isReviewResult(
   value: unknown,
   scope: ReviewScope,
@@ -257,15 +273,7 @@ export function isReviewResult(
   return (
     report(value, scope) &&
     !("findings" in value) &&
-    (value.descriptionCheck === undefined ||
-      (record(value.descriptionCheck) &&
-        validPanelCoverage(value.descriptionCheck.panelCoverage) &&
-        isDescriptionKey(value.descriptionCheck.key) &&
-        (value.descriptionCheck.timedOut === undefined ||
-          (value.descriptionCheck.timedOut === true &&
-            value.descriptionCheck.verdict === null)) &&
-        (value.descriptionCheck.verdict === null ||
-          isDescriptionVerdict(value.descriptionCheck.verdict)))) &&
+    validDescriptionCheck(value.descriptionCheck) &&
     (value.coverage === undefined || coverage(value.coverage)) &&
     (value.revision === undefined || typeof value.revision === "string") &&
     (value.headCommit === undefined ||
@@ -321,13 +329,9 @@ export function isReviewProgress(value: unknown): value is ReviewProgress {
   return (
     record(value) &&
     (value.revision === undefined || typeof value.revision === "string") &&
-    (value.kind === "synthesis" ||
-      (value.kind === "checking-description" &&
-        isDescriptionKey(value.key) &&
-        (value.headCommit === undefined ||
-          (typeof value.headCommit === "string" &&
-            /^[a-f0-9]{40}$/i.test(value.headCommit))) &&
-        isReviewResult(value.report, "whole PR")) ||
+    ((value.kind === "synthesis" &&
+      validDescriptionCheck(value.descriptionCheck)) ||
+      (value.kind === "checking-description" && isDescriptionKey(value.key)) ||
       (value.kind === "files-listed" &&
         typeof value.total === "number" &&
         Number.isSafeInteger(value.total) &&

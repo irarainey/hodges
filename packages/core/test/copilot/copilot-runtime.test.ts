@@ -99,7 +99,7 @@ beforeEach(() => {
   listModels.mockReset();
   send.mockReset().mockImplementation(async (_, prompt) => {
     if (prompt.startsWith("Check the PR title and description"))
-      return { data: { content: "Clear" } };
+      return { data: { content: '{"verdict":"Clear","note":null}' } };
     return prompt.includes('"scope":"whole PR"')
       ? {
           data: {
@@ -623,11 +623,16 @@ it("starts under a model slot and reuses idle runtimes, never sessions", async (
   });
   expect(clients.length).toBeLessThanOrEqual(2);
   expect(clients.flatMap((client) => client.sessions)).toHaveLength(5);
-  const prompt = send.mock.lastCall?.[1] ?? "";
-  expect(prompt).toContain('"overview":"Updates fixtures.');
+  const prompt = send.mock.calls.at(-2)?.[1] ?? "";
+  expect(prompt).toContain("Update the labels in the example files.");
+  expect(prompt).not.toContain('"overview":');
   expect(prompt).toContain('"summary":"Updates a fixture.');
   expect(prompt).not.toContain('"patch":');
   expect(prompt).not.toContain('"scores":');
+  expect(send.mock.lastCall?.[1]).toContain('"scope":"whole PR"');
+  expect(send.mock.lastCall?.[1]).not.toContain(
+    "Update the labels in the example files.",
+  );
   for (const client of clients) {
     expect(client.start).toHaveBeenCalledOnce();
     expect(client.stop).toHaveBeenCalledOnce();
@@ -637,6 +642,44 @@ it("starts under a model slot and reuses idle runtimes, never sessions", async (
     }
   }
   expect(await readdir(stateDirectory)).toEqual([]);
+});
+
+it("corrects a copied description and sends only the checked paraphrase to synthesis", async () => {
+  mockPull();
+  const respond = send.getMockImplementation();
+  expect.assert(respond);
+  const raw = "Update the labels in the example files.";
+  const note = "Readers see consistent labels across the examples.";
+  send.mockImplementation(async (client, prompt) => {
+    if (prompt.startsWith("Check the PR title and description"))
+      return {
+        data: {
+          content: JSON.stringify({
+            verdict: "Good description",
+            note: `The author says: "${raw}"`,
+          }),
+        },
+      };
+    if (prompt.startsWith("Paraphrase"))
+      return {
+        data: {
+          content: JSON.stringify({ verdict: "Good description", note }),
+        },
+      };
+    return respond(client, prompt);
+  });
+  const result = await summariseSelection(service, {
+    grant: { url: "https://github.com/example/fixture", auth: "github" },
+    number: 1,
+    signal: new AbortController().signal,
+    credentials,
+  });
+  expect(result).toMatchObject({
+    descriptionCheck: { verdict: "Good description", note },
+  });
+  const overview = send.mock.lastCall?.[1];
+  expect(overview).toContain(`"checkedContext":"${note}"`);
+  expect(overview).not.toContain(raw);
 });
 
 it("keeps a single-model file's extended attempt alive when a concurrent file times out", async () => {
@@ -742,7 +785,7 @@ it("runs independent tool-free panel sessions under the shared limit, then recon
       )[1],
     );
     expect(drafts).toHaveLength(3);
-    if (typeof drafts[0] !== "string")
+    if (!("verdict" in drafts[0]))
       expect(drafts.map((d: { model: string }) => d.model)).toEqual([
         "lead",
         "second",
@@ -1057,7 +1100,7 @@ it("gives an inflated synthesis one correction and keeps the supported cross-fil
     .flatMap((c) => c.sessions)
     .filter((s) => s.sendAndWait.mock.calls.length === 2);
   expect(correctedSessions).toHaveLength(2);
-  // The fake returned a full review instead of a label. Keep the overview
+  // The fake returned a full review instead of a description check. Keep the overview
   // but never display that prose, or invent a verdict.
   expect(result).toMatchObject({ descriptionCheck: { verdict: null } });
 });
@@ -1084,7 +1127,7 @@ it("recovers a timed-out single-model description check on a new runtime without
         ?.abort(new DOMException("Deadline expired", "TimeoutError"));
       return response;
     }
-    return { data: { content: "**Clear**." } };
+    return { data: { content: '{"verdict":"Clear","note":null}' } };
   });
   await expect(
     summariseSelection(service, {
@@ -1098,7 +1141,7 @@ it("recovers a timed-out single-model description check on a new runtime without
   expect(checks).toBe(2);
   expect(clients).toHaveLength(2);
   expect(clients[0].forceStop).toHaveBeenCalledOnce();
-  expect(clients[1].sessions).toHaveLength(1);
+  expect(clients[1].sessions).toHaveLength(2);
   expect(clients[1].sessions[0].sendAndWait).toHaveBeenCalledWith(
     expect.any(String),
     90_000,

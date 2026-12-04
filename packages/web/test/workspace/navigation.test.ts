@@ -220,9 +220,7 @@ it("keeps background PR progress in its repository without launching a head revi
   expect(signal.aborted).toBe(false);
   progress?.({
     kind: "checking-description",
-    report,
     key: "key",
-    headCommit: head,
     revision: "a",
   });
   expect(

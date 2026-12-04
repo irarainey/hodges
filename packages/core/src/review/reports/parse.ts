@@ -87,7 +87,7 @@ export function supportedAggregate(
   return { ...report, level: riskLevelFor(score) };
 }
 
-function parseData(content: string): Record<string, unknown> {
+export function parseData(content: string): Record<string, unknown> {
   let json = content.trim();
   if (json.startsWith("```") && json.endsWith("\n```")) {
     const newline = json.indexOf("\n");

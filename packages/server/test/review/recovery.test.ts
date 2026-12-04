@@ -17,9 +17,9 @@ it("streams a finished file, not a failure, and restores the timeout notice with
       return { ...fileReport, model };
     },
     undefined,
-    async (_, __, ___, ____, model) => {
+    async (_, __, ___, model) => {
       if (model === "lead") throw timeout;
-      return "Clear";
+      return { verdict: "Clear" };
     },
   );
   f.describe("Change how interrupted jobs restart.");

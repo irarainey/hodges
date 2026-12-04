@@ -64,7 +64,7 @@ describe("review stream payloads", () => {
     ).resolves.toEqual(pull);
     expect(progress).toHaveBeenCalledExactlyOnceWith(fileDone(file));
   });
-  it("preserves overview bullets through description progress, stream completion and reopening, but not as a commit report", async () => {
+  it("streams a description check before the overview and preserves overview bullets on reopening, but not as a commit report", async () => {
     const overview = {
       ...pull,
       summary:
@@ -73,7 +73,6 @@ describe("review stream payloads", () => {
     const checking = {
       kind: "checking-description",
       key: "a".repeat(64),
-      report: overview,
     };
     const progress = vi.fn();
     await expect(
@@ -211,6 +210,32 @@ describe("review stream payloads", () => {
     ],
     ["incorrect PR label", "done", { ...pull, level: "dangerous" }, false],
     ["malformed PR coverage", "done", { ...pull, coverage: {} }, false],
+    [
+      "note on an unavailable check",
+      "progress",
+      {
+        kind: "synthesis",
+        descriptionCheck: {
+          key: "a".repeat(64),
+          verdict: null,
+          note: "Unchecked text.",
+        },
+      },
+      false,
+    ],
+    [
+      "oversized description note",
+      "done",
+      {
+        ...pull,
+        descriptionCheck: {
+          key: "a".repeat(64),
+          verdict: "Clear",
+          note: "x".repeat(241),
+        },
+      },
+      false,
+    ],
     [
       "incorrect file label",
       "progress",

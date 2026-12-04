@@ -93,7 +93,6 @@ it("provides available raw patches and original assessments when the entire payl
     scope: "whole PR",
     profile: "mixed",
     partial: true,
-    description: details.description,
     changes: [
       {
         path: "writer.ts",
@@ -118,6 +117,8 @@ it("provides available raw patches and original assessments when the entire payl
   });
   expect(evidence.changes[0]).not.toHaveProperty("review.level");
   expect(evidence).not.toHaveProperty("commits");
+  expect(evidence).not.toHaveProperty("description");
+  expect(evidence).not.toHaveProperty("title");
   expect(evidence.coverage).not.toHaveProperty("digest");
 });
 
@@ -159,7 +160,7 @@ it("keeps every full file summary when the patches alone are too large for the P
     );
 });
 
-it("connects PR intent and file findings with the resulting source, without widening the commit or diff-only scope", async () => {
+it("connects file findings with the resulting source, without widening the commit or diff-only scope", async () => {
   const caller = {
     ...writer,
     path: "reader.ts",
@@ -176,8 +177,6 @@ it("connects PR intent and file findings with the resulting source, without wide
   const changes = [writer, caller, missing];
   const evidence = await synthesise(changes, details, sources);
   expect(evidence).toMatchObject({
-    title: details.title,
-    description: details.description,
     changes: [
       { path: writer.path, patch: writer.patch, review: writer.review },
       { path: caller.path },
@@ -474,7 +473,7 @@ it("bounds escaped JSON even for oversized metadata, fields and paths with ident
       })),
     },
   };
-  const evidence = await synthesise(changes, pr);
+  const evidence = await synthesise(changes, pr, undefined, "commit");
   expect(evidence.changes).toHaveLength(2);
   expect(new Set(evidence.changes.map((row) => row.path)).size).toBe(2);
   for (const row of evidence.changes) {

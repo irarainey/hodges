@@ -53,8 +53,9 @@ export type DigestFinding = FileSummary & {
 };
 
 export interface PullEvidence {
-  title: string;
-  description: string;
+  title?: string;
+  description?: string;
+  checkedContext?: string;
   partial: boolean;
   scope: "whole PR" | "commit";
   reviewedChangedLines: number;
@@ -87,8 +88,11 @@ export function pullEvidence(
   contextReserve: number,
   reviewedTip?: PullEvidence["reviewedTip"],
   commitMinimum?: PullEvidence["commitMinimum"],
+  metadata: Pick<
+    PullEvidence,
+    "title" | "description" | "checkedContext" | "partial"
+  > = scope === "commit" ? reviewMetadata(details) : { partial: false },
 ) {
-  const metadata = reviewMetadata(details);
   const failed = changes.filter((change) => "reviewFailed" in change).length;
   const contextualFiles = changes.filter(
     (change) => "review" in change && usedFileContents(change.review),

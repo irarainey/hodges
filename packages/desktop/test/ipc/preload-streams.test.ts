@@ -240,11 +240,6 @@ it("delivers only matching review progress and removes the listener on cancellat
   const event = {
     kind: "checking-description",
     key: input.resumeDescription,
-    report: {
-      level: "low",
-      scores: fixtureScores(1),
-      summary: "Changes restart handling.\n\nInterrupted jobs now resume.",
-    },
   };
   events.emit(channels.progress, {}, "other", event);
   events.emit(channels.progress, {}, input.id, event);

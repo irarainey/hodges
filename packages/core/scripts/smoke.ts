@@ -136,7 +136,7 @@ const provider = createServer(async (request, response) => {
       const evidence = JSON.stringify(
         body.messages.filter((m) => m.role === "user"),
       );
-      assert.match(evidence, /Move the review guide/);
+      assert.match(evidence, /Links follow the relocated guide/);
       assert.match(evidence, /README\.md/);
       assert.match(evidence, /\+Welcome to the guide/);
       assert.match(evidence, /example greeting/);
@@ -276,8 +276,7 @@ try {
             await assessments.summarisePull(
               credentials,
               {
-                title: "Rename the guide",
-                description: "Move the review guide.",
+                checkedContext: "Links follow the relocated guide.",
                 changes: [
                   {
                     path: "review-guide.md",
