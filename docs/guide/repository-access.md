@@ -14,7 +14,12 @@ If you connected a model provider directly (including a local model), use a **fi
 
 ### If GitHub says the repository is not found
 
-A 404 can mean a private repository isn't visible to the account or app. Open the repository on GitHub with the same account. If it opens, check the app installation includes it and any approval has come through. If your organisation uses single sign-on, [start a sign-on session before authorising the app again](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-with-a-github-app-on-behalf-of-a-user). Then retry **Connect repository**. You don't need to grant write access or change your model sign-in.
+A 404 can mean GitHub is hiding a private repository. First open the URL on GitHub with the same account. If it opens there, check the credential you used in Hodges:
+
+- **GitHub sign-in:** Check that the app installation includes the repository and that any required approval has come through. If your organisation uses single sign-on, [start a sign-on session before authorising the app again](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app-on-behalf-of-a-user).
+- **Fine-grained token:** Check the token's expiry, resource owner, selected repositories and approval status. Installing the app won't change what a token can read.
+
+Retry **Connect repository**. You don't need write access or a different model account.
 
 ## Azure DevOps Services
 
@@ -24,17 +29,22 @@ Use an address like `https://dev.azure.com/ORGANISATION/PROJECT/_git/REPOSITORY`
 2. Under **Scopes**, choose **Custom defined → Code → Read** (`vso.code`), then **Create**. This token is scoped to an organisation, not a single repository; your account's permissions still apply. Leave **Full access** and write permissions off.
 3. Copy the token into Hodges' **Azure DevOps personal access token (Code: Read)** field and choose **Connect repository**. If it fails, check the organisation, expiry and scope. If your organisation blocks PATs, ask an administrator about the policy rather than adding permissions.
 
-## Once connected
+<a name="once-connected"></a>
 
-Choose **Open workspace**, or add another repository.
+After you connect a repository, choose **Open workspace**, or stay on this screen to add another repository.
 
-### Open a saved repository
+## Open a saved repository
 
-After you sign in again, go to **Setup → Repositories → Saved repositories**. For GitHub, **Connect with GitHub** checks read access with your current sign-in. To use a GitHub or Azure DevOps token instead, choose **Enter token** beside the repository. Hodges fills in the address; enter its token and choose **Connect repository**. Repeat for each repository you need, then choose **Open workspace**.
+Signing out clears tokens, not addresses. After signing back in, open **Repositories** in Setup and find your repository under **Saved repositories**.
 
-Signing out clears tokens, not addresses. A failed access check leaves the saved repository in place so you can try again.
+1. If you're signed in with GitHub and the repository is on GitHub, choose **Connect with GitHub** to check access with that sign-in. Otherwise, or if you prefer a separate token, choose **Enter token**. Hodges fills in the URL; paste the repository token and choose **Connect repository**.
+2. Repeat for as many repositories as you need, then choose **Open workspace**. Only connected repositories appear in the workspace picker. The others stay in Setup, even if an access check failed.
 
-To replace a token later, choose **Manage repositories** (the **+** beside the workspace repository picker), then **Update token** beside the repository. Copy any reviews or chats you need before choosing **Update access**: replacing access clears that repository’s saved work. Once every repository that used the old token has been updated, revoke it at [GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) or [Azure DevOps](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate?view=azure-devops).
+## Replace a repository token
+
+Choose **Manage repositories** (the **+** beside the workspace repository picker), then **Update token** on a connected repository. **Copy any reviews or chats you want to keep before choosing Update access.** Replacing access clears that repository's saved work, not the others'.
+
+If several repositories use the same token, update each one before revoking the old token at [GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) or [Azure DevOps](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate?view=azure-devops).
 
 Never put tokens in URLs, logs, issues or chat. **If a token leaks, revoke it at the provider immediately.** Removing a repository from Hodges doesn't revoke the token.
 

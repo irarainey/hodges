@@ -10,7 +10,7 @@
 
 ## Find the action
 
-Start with the UTC time and the action you took. For example, if a PR wouldn't open, look for `read PR details: failed`. `desktop` is the part of the Windows app that talks to providers; `desktop interface` is the window. In the browser version the sources are `server` and `web`. The platform in the log header is the host's, not necessarily yours.
+Start with the UTC time and the action you took. For example, if a PR wouldn't open, look for `read PR details: failed`. In the Windows app, `desktop` is the process that talks to providers and `desktop interface` is the window. In the browser app, `server` is the host and `web` is the browser. The platform in the log header describes the host.
 
 The `#` number pairs the start and end of **one operation from one source**. It's not a PR number: `desktop #8` and `desktop interface #8` can be unrelated. To follow one PR across actions, search for its `pr=` value instead. That label changes with each desktop log file. On the server it's separate for each workspace and changes on restart.
 
@@ -22,7 +22,7 @@ The `#` number pairs the start and end of **one operation from one source**. It'
 
 ## A review is slow
 
-Compare the time waiting in `queue`, the time reading changes in `read review snapshot`, and `review execution`. `firstFileMs` is time to the first file result; `totalMs` includes cleanup. `fileCacheHits` counts reused results, `fileAssessments` counts newly assessed blocks, and `sdkSends` counts sends to the model. Calls can overlap, so adding their durations won't give you elapsed time.
+First check whether the review was waiting in `queue` or fetching changes in `read review snapshot`. Then look at `review execution`: `firstFileMs` tells you how long you waited for the first file result; `totalMs` includes cleanup. `fileCacheHits` counts reused results, `fileAssessments` counts newly assessed blocks, and `sdkSends` counts requests sent through the model SDK. Calls can overlap, so don't add their durations to get elapsed time.
 
 The review entry also reports the selected models, recognised model names used, risk and finding counts, and the number of files listed and reviewed. Listed files include excluded formats; reviewed files include reused reviews. `fileListTruncated=1` means the provider's list was incomplete. A cancelled review may have only partial counts.
 

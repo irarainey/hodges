@@ -57,7 +57,7 @@ See the [architecture map](ARCHITECTURE.md) for how the web and desktop apps wor
 
 Changing `name` in [`app.config.json`](app.config.json) renames the application, not just its display label. It also changes the desktop app identity and the device keys used for theme, layout and legacy settings migration. Plan how to carry those over for existing users. The `@workspace/*` imports do not change.
 
-See the [shared contracts](packages/core/src/contracts/api.ts) for the request and result types. `GET /api/auth` returns connection status and display details, never tokens or API keys. `PUT /api/auth` starts a new session and discards the old session's grants, reviews and chats; it is not an in-place credential update. `DELETE /api/auth` signs out. `POST /api/connection` tests the model connection rather than reviewing a PR.
+See the [shared contracts](packages/core/src/contracts/api.ts) for the request and result types. `GET /api/auth` returns account status and the addresses this session can access, never tokens or API keys. Saved repository addresses belong to workspace preferences; their presence alone doesn't grant access. `PUT /api/auth` replaces the session, including its repository access, reviews and chats. `DELETE /api/auth` signs out. `POST /api/connection` tests the default model with a sample diff.
 
 ### Review prompts
 

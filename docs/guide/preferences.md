@@ -62,9 +62,9 @@ Choose a primary model or add [Rubberduck reviewers](models.md#get-a-second-opin
 
 ## Account
 
-Select your account in the status bar to open this tab directly.
+Select your account in the status bar to open this tab directly. If you're signed out, the shortcut opens account setup instead.
 
-**Test connection** asks the model to explain a sample diff. It doesn't send your PR or test repository access. A hosted model may charge for the request. Choose **Cancel test** to stop it. If the model has already started replying, Hodges reports a failure rather than retrying and showing the same text twice.
+**Test connection** asks your account's default model to explain a sample diff. It doesn't send your PR or test repository access. The request may use your Copilot allowance or incur a provider charge. Choose **Cancel test** to stop it. If the connection fails partway through a reply, Hodges shows the error rather than repeating the partial answer.
 
 Use **Reconnect GitHub** to renew an existing GitHub sign-in, or **Sign out** to end the session or switch providers. Both clear saved reviews and chats. See [what stays and what gets deleted](saved-work.md#reconnect-remove-a-repository-or-sign-out) before continuing.
 

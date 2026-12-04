@@ -4,7 +4,7 @@
 
 # Hodges
 
-**Hodges helps engineers understand pull requests, especially large changes written with coding agents.** A large pull request can be written faster than it can be understood. The description may explain why a change is needed, but seeing what it means for a caller or a user often takes reading across several files.
+**Hodges helps engineers understand pull requests, especially large changes written with coding agents.** A PR description might explain why a change is needed. Finding out what happens to a caller or a user often means following the code across several files.
 
 Hodges reads pull requests from GitHub or Azure DevOps and explains how the code worked before, how it works now and how the edits fit together. You can follow an explanation into the diff or ask about a part of the code that's new to you.
 
@@ -15,7 +15,7 @@ For reviews and follow-up questions, use GitHub Copilot, connect to OpenAI, Anth
 ## Features
 
 - **Understand the change.** Start with the PR overview, then follow a change into a file and read the diff side by side or in one column. Hodges also checks whether the title and description match the code.
-- **Ask a follow-up question.** Start with a PR, file, commit or by selecting just a few lines. Ask how the change works, compare another tool, or explore a broader engineering question. You can [reopen a saved conversation](docs/guide/questions.md#return-to-a-conversation) without another model call.
+- **Ask a follow-up question.** Ask about a PR, a file, a commit or just a few selected lines. For example, what happens to a draft if a save fails? You can [reopen a saved conversation](docs/guide/questions.md#return-to-a-conversation) without asking the model again.
 - **See what needs a closer look.** The PR overview counts files by risk and diff notes by issue type. Follow a note to the affected lines to see what could go wrong. You can also review any listed commit on its own. An explanation doesn't have to find a problem.
 - **Catch up after a push.** See when a review is out of date. With automatic re-review enabled, Hodges updates the open PR's overview and reuses file reviews that still match the changes and settings.
 - **Find the PR you need.** Sort by **Last updated** to catch up on recent activity, or by time open to find the PR that's waited longest. You can also [filter the list](docs/guide/pull-list.md) by author, risk or your own approval.
