@@ -8,7 +8,7 @@ import type {
 } from "../../../src/contracts/api";
 import { changedDiffLines } from "../../../src/diff/lines";
 import { streamedPatch } from "../../../src/diff/streamed-patch";
-import { fileChunks } from "../../../src/review/files/chunks";
+import { fileChunks, fileReviewParts } from "../../../src/review/files/chunks";
 import { ReviewError } from "../../../src/review/reports/parse";
 import { summariseSelection } from "../../../src/review/selection";
 import { fixtureScores } from "../../fixtures/risk-scores";
@@ -62,12 +62,47 @@ it("preserves every signed coordinate and every Unicode fragment across chunk bo
     parts.filter((p) => !p.segment).flatMap((p) => coords(p.patch)),
   ).toEqual(coords(patch).filter((r) => r !== "after:5"));
   for (const p of parts) {
-    expect(Buffer.byteLength(p.patch)).toBeLessThanOrEqual(24_000);
-    expect(p.patch.split("\n").length).toBeLessThanOrEqual(800);
+    expect(Buffer.byteLength(p.patch)).toBeLessThanOrEqual(48_000);
+    expect(p.patch.split("\n").length).toBeLessThanOrEqual(1_600);
   }
   expect(() => fileChunks("@@ -0,0 +1,2 @@\n+missing second line")).toThrow(
     "complete diff",
   );
+});
+
+it("keeps a full block together at either limit and splits the first row or byte over it", () => {
+  const rows = (n: number) =>
+    `@@ -0,0 +1,${n} @@\n${Array(n).fill("+x").join("\n")}`;
+  expect(fileChunks(rows(1599))).toEqual([{ patch: rows(1599) }]);
+  const byLine = fileChunks(rows(1600));
+  expect(byLine.map((p) => changedDiffLines(p.patch).length)).toEqual([
+    1599, 1,
+  ]);
+
+  const header = "@@ -0,0 +1,1 @@\n+";
+  const marker = "\n\\ No newline at end of file";
+  const content = "a".repeat(48_000 - header.length - marker.length);
+  const exact = header + content + marker;
+  expect(fileChunks(exact)).toEqual([{ patch: exact }]);
+  const byByte = fileChunks(`${header}${content}b${marker}`);
+  expect(byByte).toHaveLength(2);
+  expect(byByte.every((p) => Buffer.byteLength(p.patch) <= 48_000)).toBe(true);
+  expect(byByte.at(-1)?.patch).toMatch(/b\n\\ No newline at end of file$/);
+});
+
+it("chunks a multibyte patch that fits the preview's character limit but exceeds the byte limit", () => {
+  const text = "界".repeat(17_000);
+  const parts = fileReviewParts({
+    kind: "patch",
+    path: "wide.txt",
+    status: "added",
+    partial: false,
+    fingerprint: "wide",
+    patch: `@@ -0,0 +1 @@\n+${text}`,
+  });
+  expect(parts).toHaveLength(2);
+  expect(parts.every((p) => Buffer.byteLength(p.patch) <= 48_000)).toBe(true);
+  expect(parts.map((p) => p.patch.split("\n")[1].slice(1)).join("")).toBe(text);
 });
 
 it("resumes a failed 20,000-line review and retains a validated finding from its last line", async () => {

@@ -197,6 +197,23 @@ export function coversEveryInput(
   return seen.size === count;
 }
 
+export function parseBlockSummary(
+  content: string,
+  budget: ReviewBudget,
+  count: number,
+) {
+  const { summary, blockRefs } = parseData(content);
+  if (
+    !coversEveryInput(blockRefs, count) ||
+    blockRefs.length !== 2 ||
+    blockRefs.some((refs) => !refs.length)
+  )
+    throw new ReviewFormatError(
+      "Link both paragraphs to their supporting block summaries and cover every input.",
+    );
+  return narrative(summary, budget);
+}
+
 export function parsePullReport(
   content: string,
   budget: ReviewBudget,

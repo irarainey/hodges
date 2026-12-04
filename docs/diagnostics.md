@@ -22,7 +22,9 @@ The `#` number pairs the start and end of **one operation from one source**. It'
 
 ## A review is slow
 
-First check whether the review was waiting in `queue` or fetching changes in `read review snapshot`. Then look at `review execution`: `firstFileMs` tells you how long you waited for the first file result; `totalMs` includes cleanup. `fileCacheHits` counts reused results, `fileAssessments` counts newly assessed blocks, and `sdkSends` counts requests sent through the model SDK. Calls can overlap, so don't add their durations to get elapsed time.
+For a PR review, start with `queue manual PR review` or `queue automatic PR review`. A `completed` queue entry means the request got a turn, not that the review finished. `read review snapshot` measures the time spent fetching or checking the changes.
+
+Then look at `review execution`. Its clock starts on the host: `firstFileMs` is the time to the first file result, not the time since you clicked **Review again**. `totalMs` includes cleanup. `fileCacheHits` counts reused results; `fileAssessments` counts new assessments (a large file can have several); `sdkSends` counts requests to the model SDK. Calls can overlap, so don't add their durations.
 
 If all the files have finished but the overview hasn't, look for `combine PR review evidence`. On a large PR, several of these calls can run before `assess PR`. They combine completed reviews; they don't review the files again.
 

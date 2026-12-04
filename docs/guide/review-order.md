@@ -20,7 +20,9 @@ Hodges uses the file explanations and diffs to write the **Overview**. This isn'
 
 If a **Good** description helps explain the change, Hodges works the detail into the overview in its own words. It doesn't repeat the description or add a section about it. If the wording could give the wrong impression, a short note beneath the overview points out the difference. The risk rating comes from the files, not the wording.
 
-If the diffs don't fit in one request, Hodges uses the file summaries and findings instead. If the summaries are too long for one request, the primary model reads them in groups. It might explain a new API, its callers and its tests as one change. Hodges checks that every completed file review contributes, then combines the groups into one overview. This can take extra model calls. If a group fails, Hodges reports the error rather than publishing an overview without it.
+If the diffs don't fit in one request, Hodges uses file summaries and findings instead. Unlike the description check, the overview must account for **every completed file review**. On a PR with hundreds of files, the primary model reads the summaries in groups. Hodges checks that each input is accounted for and combines the results, repeating that step if needed. If a group fails, you see an error rather than an overview that leaves it out.
+
+The groups don't dictate what you have to read. A new API, its callers and its tests can share one paragraph, even if they were reviewed in different groups. The [overview word limit](preferences.md#review-style) grows with the change, not with the number of groups.
 
 The coverage note distinguishes completed reviews from missing diffs, failed reviews or an incomplete file list. **Files** keeps the individual reviews and their findings. To repeat just the overview, see [Ask for a fresh explanation](updates.md#ask-for-a-fresh-explanation).
 

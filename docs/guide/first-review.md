@@ -32,7 +32,9 @@ If the overview doesn't name the editor file, that doesn't mean it was skipped. 
 
 ### When a file is reviewed in blocks
 
-A large change may not fit in one model request. **Blocks reviewed: 3 of 8** means three parts have finished; more than one can run at once. **Combining file review…** means Hodges is putting their explanations together. The file gets a rating only when the whole review succeeds. If it fails, choose **Review again** in the same session. Hodges can reuse completed work that still matches the diff and settings.
+If one file's diff is too large for a single request, Hodges reviews it in blocks. **Blocks reviewed: 3 of 8** means three parts of that file have finished. At **Combining file review…**, Hodges compares their explanations. If two blocks describe the same change to the save handler, it can explain that change once. The scores and line notes come from the block reviews, not from this final wording.
+
+If a block or the final explanation fails, the file gets no new rating. Choose **Review again** in the same session so Hodges can reuse completed work that still matches. If you were [repeating a saved file review](updates.md#ask-for-a-fresh-explanation), the old result is still available.
 
 The diff you see can be shorter than the diff Hodges reviewed. When available, choose **Show full unified diff** or **Show larger unified excerpt** to inspect more text. This view is read-only: choose **Back to review excerpt** for line actions and review notes. Notes outside the excerpt link to the lines on the provider's website. If Hodges cannot obtain a complete text diff, the file list explains why it was not reviewed.
 

@@ -32,6 +32,11 @@ const paths = Array.from(
 function summary(path: string) {
   return (
     common +
+    (path >= paths[240]
+      ? 'The adapter preserves the caller’s "処理中" status until the read finishes. '.repeat(
+          16,
+        )
+      : "") +
     (path === paths.at(-1) ? unexpected : "Closing the view stops the read.")
   );
 }
@@ -81,22 +86,24 @@ afterEach(() => vi.restoreAllMocks());
 it("carries all 500 full reviews and a change past character 200 through multiple bounded rounds", async () => {
   repository();
   const seen: string[] = [];
+  const leafSizes: { count: number; bytes: number }[] = [];
   let mergeCalls = 0;
   const result = await summariseSelection(
     {
       summariseFile: file,
       combineFileSummaries: async (_, path) => ({ summary: summary(path) }),
       async combineOverviewGroup(_, inputs) {
-        expect(Buffer.byteLength(JSON.stringify(inputs))).toBeLessThanOrEqual(
-          24_000,
-        );
+        const bytes = Buffer.byteLength(JSON.stringify(inputs));
+        expect(bytes).toBeLessThanOrEqual(48_000);
         const leaf = "severity" in inputs[0];
-        if (leaf)
+        if (leaf) {
+          expect(inputs.length).toBeLessThanOrEqual(48);
+          leafSizes.push({ count: inputs.length, bytes });
           for (const input of inputs) {
             expect(input.summary).toBe(summary(input.path));
             seen.push(input.path);
           }
-        else mergeCalls++;
+        } else mergeCalls++;
         const rare = inputs.findIndex((i) => i.summary.includes(unexpected));
         // Verbose first-round notes force a second reduction before synthesis.
         const outcomes = [
@@ -141,6 +148,10 @@ it("carries all 500 full reviews and a change past character 200 through multipl
   );
   expect(result.summary).toContain(unexpected);
   expect(seen.sort()).toEqual(paths);
+  expect(leafSizes.some(({ count }) => count === 48)).toBe(true);
+  expect(
+    leafSizes.some(({ count, bytes }) => count < 48 && bytes > 24_000),
+  ).toBe(true);
   expect(mergeCalls).toBeGreaterThan(0);
 });
 

@@ -12,7 +12,7 @@ Use the rating to decide what to read next, not whether to merge. A large rename
 | **3 · Risky**     | An important task can fail without a practical workaround, or recovery takes substantial effort. |
 | **4 · Dangerous** | The change could cause severe harm, such as permanently losing someone's work.                   |
 
-**Not reviewed** means there's no review to show. **Not scored** means Hodges couldn't assess one area. **Not rated** means a review has no overall rating: evidence may be missing, or a serious concern couldn't be confirmed. None means “safe”. Changing review guidance doesn't erase an existing rating. An **Out of date** warning on an overview or file review means the PR has moved to a different commit since that review.
+**Not reviewed** means there's no review to show. **Not scored** means Hodges couldn't assess one area. **Not rated** means there's a review but no overall rating: evidence may be missing, or a serious concern couldn't be confirmed. Don't read any of these as **OK**. **Out of date** means the PR has moved to a different commit since the overview or file review was written.
 
 ## Find the reason behind a rating
 
@@ -30,7 +30,9 @@ For example, a note on a removed timeout guard might say that a failed save now 
 
 ## Why the file, PR and commit can have different ratings
 
-A file review looks at one file. The PR overview asks how the changes work together. Another file may handle the failure, so the PR can rate lower than the highest-rated file, but not higher. A commit is assessed against its first parent: changes in that commit can make one another more serious. If Hodges can't confirm the concern, it leaves the commit unrated and explains why.
+A file rating describes the change in that file, even when Hodges used a caller or test to check a finding. The PR rating describes the changes together. For example, another file might handle the failure, so the PR can rate lower than the highest-rated file, but not higher.
+
+A commit review asks a different question: what did this commit change compared with its first parent? Two changes in that commit can make one another more serious. If the evidence doesn't resolve a serious concern, the review can explain the uncertainty without assigning a commit rating.
 
 <details>
 <summary>How the scores are combined</summary>

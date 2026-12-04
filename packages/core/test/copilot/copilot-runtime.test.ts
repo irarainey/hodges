@@ -869,7 +869,7 @@ it("keeps a peer's finished review when the other panel runtime hits its extende
   expect(await readdir(stateDirectory)).toEqual([]);
 });
 
-it("requests short structured block reports but corrects the final file explanation as prose at the selected length", async () => {
+it("requests short block reports and checks that merging overlapping summaries still covers the independent change", async () => {
   const signal = new AbortController().signal;
   const block = await service.summariseFile(
     credentials,
@@ -887,26 +887,29 @@ it("requests short structured block reports but corrects the final file explanat
     findings: [],
     scores: fixtureScores(0),
   });
+  const summary =
+    "Writers preserve record IDs when retrying a save.\n\nA separate migration fills in IDs for old records.";
+  const reply = (blockRefs: number[][]) => ({
+    data: { content: JSON.stringify({ summary, blockRefs }) },
+  });
   send
-    .mockResolvedValueOnce({ data: { content: "Only one paragraph." } })
-    .mockResolvedValueOnce({
-      data: {
-        content: "The writer keeps record IDs.\n\nReaders now use those IDs.",
-      },
-    });
+    .mockResolvedValueOnce(reply([[0], [1]]))
+    .mockResolvedValueOnce(reply([[0, 1], [2]]));
   await expect(
     service.combineFileSummaries(
       credentials,
       patch.path,
-      [block.summary, block.summary],
+      [
+        "Retried saves keep their ID.",
+        "Retrying a write preserves its ID.",
+        "Existing records get IDs during migration.",
+      ],
       signal,
       undefined,
       "long",
     ),
-  ).resolves.toMatchObject({
-    summary: expect.stringContaining("Readers now use those IDs."),
-  });
-  expect(send.mock.lastCall?.[1]).toContain("two plain-text paragraphs");
+  ).resolves.toMatchObject({ summary });
+  expect(send.mock.lastCall?.[1]).toContain("blockRefs");
   expect(send.mock.lastCall?.[1]).toContain("475 words");
   expect(send.mock.lastCall?.[1]).not.toContain("corrected JSON");
 });

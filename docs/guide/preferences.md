@@ -68,7 +68,7 @@ Select your account in the status bar to open this tab directly. If you're signe
 
 **Test connection** asks your account's default model to explain a sample diff. It doesn't send your PR or test repository access. The request may use your Copilot allowance or incur a provider charge. Choose **Cancel test** to stop it. If the connection fails partway through a reply, Hodges shows the error rather than repeating the partial answer.
 
-Use **Reconnect GitHub** to renew an existing GitHub sign-in, or **Sign out** to end the session or switch providers. Both clear saved reviews and chats. See [what stays and what gets deleted](saved-work.md#reconnect-remove-a-repository-or-sign-out) before continuing.
+Use **Reconnect GitHub** if GitHub no longer accepts your sign-in. Use **Sign out** to end the session or switch providers. Both clear saved reviews and chats. Check [which repository connections you'll keep](saved-work.md#reconnect-remove-a-repository-or-sign-out) before continuing.
 
 <a name="record-diagnostics"></a>
 

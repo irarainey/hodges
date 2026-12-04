@@ -111,17 +111,15 @@ it("loads only the selected file's bounded patch and checks it again before call
   expect(reviewed.ok).toBe(true);
   expect(await reviewed.json()).toEqual({
     ...fileReport,
-    reviewedChunks: 2,
     reviewedAt: expect.any(Number),
   });
   const { extra, displayComplete } = preview;
   expect(preview.patch + extra).toBe(patch);
   expect(displayComplete).toBe(true);
-  expect(
-    summariseFile.mock.calls.flatMap(([, part]) =>
-      part.patch.split("\n").slice(1),
-    ),
-  ).toEqual(patch.trimEnd().split("\n").slice(1));
+  expect(summariseFile.mock.calls[0][1]).toMatchObject({
+    patch,
+    partial: false,
+  });
   expect(JSON.stringify(preview)).not.toMatch(
     /private contents|Other metadata/,
   );
@@ -129,7 +127,7 @@ it("loads only the selected file's bounded patch and checks it again before call
   expect(
     (await fileRequest(api, cookie, github, path, preview.fingerprint)).status,
   ).toBe(412);
-  expect(summariseFile).toHaveBeenCalledTimes(2);
+  expect(summariseFile).toHaveBeenCalledOnce();
 });
 
 it.each([undefined, "@@ -1 +1 @@\n-old"])(

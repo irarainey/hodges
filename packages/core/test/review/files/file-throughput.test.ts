@@ -123,10 +123,14 @@ it.each([1, 8])(
     const result = await summariseSelection(
       {
         async summariseFile(_, change) {
-          const { line } = changedDiffLines(change.patch)[0];
+          const lines = changedDiffLines(change.patch);
+          const { line } = lines[0];
           if (change.findingCheck) {
             validated++;
-            return { ...report, summary: String(line) };
+            return {
+              ...report,
+              summary: lines.map((row) => row.line).join(","),
+            };
           }
           peak = Math.max(peak, ++assessing);
           await setImmediate();
@@ -168,12 +172,12 @@ it.each([1, 8])(
       },
     );
     expect(result).toMatchObject({
-      reviewedChunks: 8,
+      reviewedChunks: 3,
       summary: "1,2,3,4,5,6,7,8",
     });
-    expect(progress).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(progress).toEqual([0, 1, 2, 3]);
     expect([peak, mergePeak]).toEqual([Math.min(limit, 2), 1]);
-    expect(validated).toBe(8);
+    expect(validated).toBe(3);
     // Read each page once to locate the target, then once for related entries.
     expect(pages).toEqual([2, 2, 2]);
   },
@@ -229,7 +233,7 @@ it.each([
       await expect(reviewing).resolves.toMatchObject({
         coverage: { reviewed: 8 },
       });
-      expect(engine.summariseFile).toHaveBeenCalledTimes(16);
+      expect(engine.summariseFile).toHaveBeenCalledTimes(8);
     }
     expect(reads).toBe(2); // Initial listing plus one full-page refill.
   },

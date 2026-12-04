@@ -15,7 +15,7 @@ export interface OverviewGrouping {
   combine: (inputs: OverviewInput[]) => Promise<OverviewNote[]>;
 }
 
-const batchBytes = 24_000;
+const batchBytes = 48_000;
 const noteBytes = 4_800;
 const finalNoteBytes = 14_000;
 
@@ -119,7 +119,7 @@ export async function coverOverview(
       findings[f.kind] = (findings[f.kind] ?? 0) + 1;
     return fileInputs({ ...digestRow(c), summary: c.review.summary });
   });
-  const leaves = batches(inputs, 24);
+  const leaves = batches(inputs, 48);
   const stage = (groups: OverviewInput[][]) =>
     chunkStage(groups.length, grouping.slots, signal, async (i) => {
       const result = await grouping.combine(groups[i]);

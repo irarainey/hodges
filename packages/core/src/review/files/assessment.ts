@@ -19,7 +19,7 @@ import { ReviewError, reviewMetadata } from "../reports/parse";
 import { blockFailure } from "./block-failure";
 import { combineBlockSummaries } from "./block-summaries";
 import { chunkStage } from "./chunk-stage";
-import { combinedScores, fileChunks } from "./chunks";
+import { combinedScores, fileReviewParts } from "./chunks";
 import { findingContext } from "./finding-check";
 
 export function chatMetadata(ctx: {
@@ -168,9 +168,10 @@ export function createFileAssessment({
     onStart?: () => Promise<void>,
     verify?: () => Promise<void>,
   ) {
-    if (!change.partial) {
+    const parts = fileReviewParts(change, completePatch);
+    if (parts.length === 1) {
       const { assessed, checkedSources } = await assessPart(
-        change,
+        { ...change, ...parts[0], partial: false },
         ctx,
         head,
         entries,
@@ -187,11 +188,6 @@ export function createFileAssessment({
         checkedSources,
       );
     }
-    if (!completePatch)
-      throw new ReviewError(
-        "The complete diff is unavailable. No file rating was assigned.",
-      );
-    const parts = fileChunks(completePatch);
     const checkpoint =
       revision && cache
         ? cache.chunks.open(
@@ -236,7 +232,7 @@ export function createFileAssessment({
       await chunkStage(pending.length, slots, signal, async (i) => {
         const index = pending[i];
         const result = await assessPart(
-          { ...change, ...parts[index] },
+          { ...change, ...parts[index], partial: true },
           ctx,
           head,
           entries,
@@ -269,54 +265,50 @@ export function createFileAssessment({
       reports.flatMap((r) => r.usedModels ?? (r.model ? [r.model] : [])),
     );
     const lead = reports[0].model ?? models[0];
-    let summary = reports[0].summary;
-    if (reports.length > 1) {
-      const combine = engine.combineFileSummaries?.bind(engine);
-      if (!combine)
-        throw new ReviewError("This engine cannot consolidate block reviews.");
-      const combined = await combineBlockSummaries(
-        reports.map((r) => r.summary),
-        slots,
-        signal,
-        lead,
-        checkpoint?.summaries,
-        async (group) => {
-          const { value } = await reviewWithModels<{
-            summary: string;
-            model?: string;
-          }>(
-            lead ? [lead] : [],
-            slots,
-            signal,
-            (id, ..._drafts) =>
-              combine(
-                credentials,
-                change.path,
-                group,
-                signal,
-                id,
-                length,
-                guidance,
-              ),
-            { retryFileFormat: true },
-          );
-          return value;
-        },
-      ).catch((error: unknown) => {
-        throw blockFailure(
-          error,
-          `All ${parts.length} blocks were assessed, but the file explanation could not be combined.`,
-          checkpoint?.reports.size ?? 0,
+    const combine = engine.combineFileSummaries?.bind(engine);
+    if (!combine)
+      throw new ReviewError("This engine cannot consolidate block reviews.");
+    const combined = await combineBlockSummaries(
+      reports.map((r) => r.summary),
+      slots,
+      signal,
+      lead,
+      checkpoint?.summaries,
+      async (group) => {
+        const { value } = await reviewWithModels<{
+          summary: string;
+          model?: string;
+        }>(
+          lead ? [lead] : [],
+          slots,
           signal,
+          (id, ..._drafts) =>
+            combine(
+              credentials,
+              change.path,
+              group,
+              signal,
+              id,
+              length,
+              guidance,
+            ),
+          { retryFileFormat: true },
         );
-      });
-      for (const id of combined.models) ids.add(id);
-      summary = combined.summary;
-    }
+        return value;
+      },
+    ).catch((error: unknown) => {
+      throw blockFailure(
+        error,
+        `All ${parts.length} blocks were assessed, but the file explanation could not be combined.`,
+        checkpoint?.reports.size ?? 0,
+        signal,
+      );
+    });
+    for (const id of combined.models) ids.add(id);
     signal.throwIfAborted();
     const assessed: FileReport = {
       ...combinedScores(reports),
-      summary,
+      summary: combined.summary,
       reviewedChunks: parts.length,
       reviewedAt: Date.now(),
       model: lead,

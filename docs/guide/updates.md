@@ -10,7 +10,7 @@ If the PR you're reading has closed or merged, its detail pane closes. If it's s
 
 Open **Commits** and choose **Review** on any commit row, or **Review again** if that commit already has a review. Each row shows the commit date and time in your local time zone when the provider supplies it. **HEAD** beside the short commit ID marks the latest commit. Only its current review supplies the rating on the **Commits** tab; reviewing an older commit won't change it.
 
-Expand a commit to read its message. Its review appears there only once one exists, and you see just the latest explanation for that commit. It describes what changed from the commit's first parent (or from an empty tree for the first commit in a repository). If several commits arrived together, use **Overview** for the combined PR change.
+Expand a commit to read its message. If you've reviewed it, the latest explanation appears below the message. It compares the commit with its first parent, or with an empty tree if it's the repository's first commit. To see the effect of several commits together, use the PR **Overview**.
 
 ## Know what gets reviewed again
 
