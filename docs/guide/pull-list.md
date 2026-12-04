@@ -1,0 +1,29 @@
+# Find a pull request
+
+Choose a repository to see its open PRs. Select a title to read the PR, or use the card's **…** menu to refresh, review or cancel without opening it.
+
+## Filter or sort the list
+
+Open **Filter** below the repository selector, choose a field and value, then choose **Filter** to add a tag. For example, an author tag and a draft tag show only that author's drafts. Two author tags match either author. PR numbers match exactly; titles match part of the text and ignore case.
+
+**My approval → Approved** means the account you connected to the repository approved the PR. **Unapproved** includes PRs where Hodges couldn't confirm your vote. **Risk status** uses the [overview rating](risk.md), not the verdict on the description. Add both **Risky** and **Dangerous** to see either.
+
+The number on **Filter** shows how many tags are active, even when **Sort** is open. The tags stay visible. Remove one or choose **Clear filters** to widen the list without closing the PR you're reading.
+
+In **Sort**, choose a field and direction, then choose **Sort** to apply. **Time open → Newest first** is the default. Choose **Oldest first** for the longest-waiting PR, or **Last updated → Most recent first** for recent activity. If the provider doesn't give an update time, Hodges uses the latest source commit's time. You can also sort by **Risk**, **Author** or **Approvals**. Unknown dates, ratings and counts come last in either direction.
+
+Filters and sorting apply across all pages. Use the arrows below the list if more than 30 PRs match. Each repository remembers its own filters and order. The [timestamp you display](preferences.md#workspace) doesn't change that order.
+
+## Read a PR card
+
+| Indicator               | What it tells you                                                                                                                                                                                                        |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Branches and arrows     | The PR merges the source branch into the target. **↑** and **↓** count commits ahead and behind. Being behind doesn't necessarily mean there's a conflict; a warning triangle marks a conflict reported by the provider. |
+| File count              | Includes deleted files and files excluded from model review. A dash means unknown, `0` means none and `12+` means at least 12.                                                                                           |
+| Approval tick           | Counts confirmed approvals. A person with a check mark means your vote is included; the open PR also says **You**. No tick means no confirmed approvals, not necessarily that nobody approved.                           |
+| Speech bubble or pencil | A bubble means there are comments; it shows the count when known. A shaded pencil marks a draft.                                                                                                                         |
+| Overview risk           | The saved rating for the change. **Previous risk** means the reviewed commit differs from the current head. **Partially reviewed** means some files have results but there is no completed overview for this review.     |
+
+If a refresh finds new comments on one of your PRs, its bubble pulses briefly (or shows a steady outline with reduced motion). An open PR also shows **New**. If you're reading something else, select the PR number in the status bar to go straight to it, even if a filter hides its card.
+
+[Understand your first PR](first-review.md) · [Guide contents](../../USERGUIDE.md)

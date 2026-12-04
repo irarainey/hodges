@@ -4,17 +4,7 @@ This page is for people hosting the browser app, whether [with Docker](../DEVELO
 
 ## Diagnostic logging
 
-Hodges writes no application logs by default, including at startup. Enable **Preferences → Diagnostics → Write diagnostic logs** and save in the browser workspace you want to troubleshoot. In Docker, `docker logs --tail 100 -f <container-name-or-id>` streams new entries. Without Docker, use the server terminal. The hosted app does not open a log file. Turning logging off stops output for that workspace, including further events from running jobs; it does not erase earlier console output.
-
-Each line has a UTC timestamp, level, source, operation number and outcome. For example, `list review models: failed` with `(tls)` points to a certificate or trust-store problem rather than an empty catalogue. Server and renderer events both reach the server console. HTTP failures include the status when available. Reviews, chat and connection tests report stream failure or cancellation even after HTTP headers were sent. No individual tokens or progress chunks are logged.
-
-These are operational logs, not an audit trail of who did what. They omit account identities, credentials, device codes, cookies, URLs, repository and file identifiers, custom deployment names, prompts, diffs, answers and raw exception text. Repository operations identify the provider and account configuration. The [diagnostics guide](guide/preferences.md#record-diagnostics) explains validation fields and handled exceptions. Container log retention is managed by your Docker logging driver.
-
-For slow reviews, find `review execution` in the host output. `firstFileMs` measures time to the first file result; `totalMs` includes cleanup. Counts such as `fileCacheHits`, `sdkSends` and `formatRetries` distinguish reuse from additional model work. UI records also distinguish a rejected result, a diff editor fallback, and failures copying a sign-in code or saving device settings. They never include the value involved.
-
-The renderer's `queue` entry distinguishes a manual review from an automatic one and times the wait for a slot. The host times the PR or commit snapshot separately. The `review execution` line gives the initial concurrency limit, selected models and recognised public model names used. For a PR or commit it includes file and commit counts once the snapshot is available. `filesListed` includes excluded files; `filesReviewed` includes cache hits. `fileListTruncated=1` means the listing was incomplete, even if every eligible file in it was reviewed.
-
-For one slow file, `fileAssessments` counts blocks that needed a new assessment, not individual model calls. `check review finding` is a separate pass. Calls can overlap, so adding their durations does not give the elapsed review time; use `totalMs` for that. The logs do not identify which file a call belongs to.
+Hodges writes no application logs by default, including at startup. A browser workspace can opt in to server-console logging; it can't turn logging on for other visitors. See [Read a diagnostic log](diagnostics.md) for the Docker command, retention and examples of failure and timing entries.
 
 ## Serving behind a reverse proxy
 
@@ -24,7 +14,7 @@ If the browser UI is slow to download, enable compression for static JavaScript 
 
 ## Sessions and storage
 
-An opaque HttpOnly, SameSite cookie identifies the session and is marked Secure for HTTPS. The server stores only a hash of that bearer in SQLite. The same cookie resumes its credentials, repository grants and completed reviews after a restart; no other session shares its cache. Sign-out deletes the session and its cached data. Removing a repository deletes its grant and cached data. Each session expires **one hour after creation**: requests, token renewal and restarts do not extend it. Expired records are pruned on startup and while the server runs.
+A session cookie lets the same browser resume an unexpired session after a server restart. The cookie is HttpOnly and SameSite, and Secure over HTTPS. SQLite stores only a hash of its value. Each session has its own credentials, repository access and review cache. Signing out deletes the session and its cached data. Removing one repository deletes its access and cached data, not the rest of the session. Sessions expire **one hour after creation**, even if you're still using them. The server removes expired records on startup and while running.
 
 Running reviews, unfinished block checkpoints, pending device codes and snapshot tickets do not survive a restart. If you review an Azure DevOps file within a minute of opening its diff, the host can reuse the evidence once from session memory. It still checks the revision and access to the relevant file versions. That temporary copy is separate from cached display previews in SQLite.
 

@@ -1,5 +1,7 @@
 # Changelog
 
+These notes describe each release as it shipped. For current controls, settings and defaults, see the [user guide](USERGUIDE.md).
+
 ## 1.5.0
 
 ### Added
@@ -10,10 +12,10 @@
 
 ### Changed
 
-- Preferences now opens on **Workspace** for display and list refresh. Use **Review runs** for automatic reviews and concurrency, **Review style** for length and guidance, and **Diagnostics** for logging.
+- Preferences now opens on **Workspace**. **Review runs** controls when reviews start and how many can run at once; **Review style** controls their length and focus. Logging is under **Diagnostics**.
 - The **Filter** button shows a count when filters are applied, even when the filter panel is closed.
 - PR opening times now use ten-minute intervals during the first hour, in both the list and the PR header.
-- Review any commit without expanding its row. Each row shows its commit date and time when available, and the expanded pane shows a Hodges review only once one exists. The **HEAD** badge sits beside the short commit ID; only that commit's current rating appears on the **Commits** tab.
+- Choose **Review** on any commit row without expanding it, or **Review again** for a commit you've already reviewed. Each row shows the commit time when available. Expand it to read the message and the latest review, if there is one. Only the commit marked **HEAD** supplies the rating on the **Commits** tab.
 
 ### Fixed
 

@@ -2,10 +2,9 @@
 
 You can reopen a saved review or conversation without asking the model again. How long you can return to it depends on where you use Hodges.
 
-| Where you work | What to expect                                                                                                                                                                                                                                                                                                                                       |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Windows app    | Reviews and chats are cached on this device for up to 90 days after they're saved. Older entries can be removed sooner to keep the cache within its size limit. Credentials are kept separately in an OS-protected vault.                                                                                                                            |
-| Browser        | Reviews and chats belong to a session that expires one hour after it's created, even while you're using it. For GitHub sign-in that clock starts when Hodges issues the sign-in code, not when you approve it. The same browser can resume an unexpired session after a restart if the [server data](../local-data.md#sessions-and-storage) is kept. |
+**Windows app:** Reviews and chats stay on this device for up to 90 days after they're saved. Hodges may remove older entries sooner to keep the cache within its size limit. Credentials stay in a separate, OS-protected vault.
+
+**Browser:** Reviews and chats belong to a session that expires one hour after it starts, even if you're still working. On a fresh GitHub sign-in, that clock starts when Hodges issues the code, not when you approve it. The same browser can resume an unexpired session after a restart if the host keeps the [server data](../local-data.md#sessions-and-storage).
 
 The credential vault does not protect review text, conversations or cached source: Hodges stores those separately without encrypting them. Protect the device, the server's data directory and any backups as you would the repository. Browser preferences belong to that browser, not to your GitHub account.
 

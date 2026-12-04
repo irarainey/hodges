@@ -4,11 +4,7 @@ To work on Hodges, [run it locally](#run-locally). To host the browser version w
 
 ## Where instructions belong
 
-| Audience                                   | Source                                                                                                                                                                                                                                       |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| People and coding agents developing Hodges | [Contributor instructions](AGENTS.md), [development context](CONTEXT.md), and [path-specific rules](.github/instructions). The [architecture map](ARCHITECTURE.md) and [decisions](DECISIONS.md) explain what implementations must preserve. |
-| Models invoked by Hodges                   | The [prompt builder](packages/core/src/copilot/prompts.ts) composes the [runtime templates](packages/core/src/copilot/prompts). Reviews receive these instructions and host-supplied evidence, not the contributor docs as instructions.     |
-| People using or hosting Hodges             | The [user guide](USERGUIDE.md) covers reviewing a change; [local data and logs](docs/local-data.md) covers hosting. These guides are not model input.                                                                                        |
+Start with the [contributor instructions](AGENTS.md) when changing Hodges. They guide people and coding agents working on this checkout. To change instructions the running app sends to a model, edit the [review prompts](#review-prompts) instead. Product documentation isn't model input.
 
 ## Run locally
 
@@ -54,7 +50,7 @@ docker build -t hodges:local .
 docker run -d --rm --name hodges -p 127.0.0.1:3000:3000 -v hodges-data:/var/lib/hodges hodges:local
 ```
 
-Open [http://localhost:3000](http://localhost:3000). The port mapping limits access to your machine. For diagnostics, enable **Preferences → Diagnostics → Write diagnostic logs** in the browser and run `docker logs -f hodges`. Run `docker stop hodges` to stop and remove the container. Both routes reuse the `hodges-data` volume, so recreating the container doesn't discard settings or end an unexpired session. [Local data and logs](docs/local-data.md) explains what the volume contains and how to configure model endpoints.
+Open [http://localhost:3000](http://localhost:3000). The port mapping limits access to your machine. Run `docker stop hodges` to stop and remove the container. Both routes reuse the `hodges-data` volume, so the next container can restore settings and unexpired sessions. See [hosting and storage](docs/local-data.md) for private volume permissions, HTTPS and model endpoints, or [diagnostics](docs/diagnostics.md) to troubleshoot an action.
 
 ## Package a release
 
@@ -72,7 +68,7 @@ See the [shared contracts](packages/core/src/contracts/api.ts) for the request a
 
 The [prompt builder](packages/core/src/copilot/prompts.ts) gives assessments and [review chat](packages/core/src/copilot/prompts/review-chat.md) the same read-only boundary. File, PR and commit assessments use the [pair-programmer guidance](packages/core/src/copilot/prompts/pair-programmer.md) and must return prose explanations, not code or commands. Chat shares that guidance but may show a short example in response to an engineering question. It cannot run the example or inspect the repository on demand.
 
-The [review length setting](docs/guide/preferences.md#choose-the-length-and-focus) controls how much room file, commit and PR summaries get. Larger commits and PRs get more room automatically; scorecards and line notes have separate limits.
+The [review length setting](docs/guide/preferences.md#review-style) controls summary length. The [word limits and size thresholds](packages/core/src/contracts/review-options.ts) apply to explanations, not to risk scores.
 
 Start with the [PR prompt](packages/core/src/copilot/prompts/pull-request.md) or [file prompt](packages/core/src/copilot/prompts/file-review.md). Both use the [shared instructions](packages/core/src/copilot/prompts/review.md) and the relevant rubric: [code](packages/core/src/copilot/prompts/risk-rubric.md), [document](packages/core/src/copilot/prompts/document-rubric.md), [configuration](packages/core/src/copilot/prompts/configuration-rubric.md) or [mixed changes](packages/core/src/copilot/prompts/mixed-rubric.md). The [scoring rule](packages/core/src/review/reports/risk.ts), not the model, applies the weights and converts area scores to a rating. Reviews receive host-supplied evidence with the first request and have no tools. Only the [connection test](packages/core/src/copilot/prompts/connection-test.md) calls `get_pr_diff`, on a fixed sample. Restart the local server or rebuild the Docker image or desktop app after editing prompts.
 

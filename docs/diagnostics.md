@@ -1,0 +1,35 @@
+# Read a diagnostic log
+
+[Turn on logging in Preferences](guide/preferences.md#diagnostics) before repeating the action that failed. Hodges doesn't keep a log of what happened before you turned it on.
+
+## Find the output
+
+**Windows app:** Look in the folder selected in **Diagnostics** (default `%USERPROFILE%\Hodges\log`). Each session has a timestamped folder containing `hodges.log`. Older sessions may have separate `main.log` and `renderer.log` files. Hodges stops writing at 32 MiB or 128 sessions per destination; it doesn't delete your files. Choose a new folder, or move old sessions out and select the folder again with **Browse…**, then save.
+
+**Browser:** Ask the person running Hodges to check the server console. In Docker, `docker logs --tail 100 -f <container-name-or-id>` follows new entries. The browser workspace controls whether its events are logged; the Docker logging driver controls how long the output is kept. Turning logging off stops new entries, including those from work in progress. It doesn't erase previous output.
+
+## Find the action
+
+Start with the UTC time and the action you took. For example, if a PR wouldn't open, look for `read PR details: failed`. `desktop` is the part of the Windows app that talks to providers; `desktop interface` is the window. In the browser version the sources are `server` and `web`. The platform in the log header is the host's, not necessarily yours.
+
+The `#` number pairs the start and end of **one operation from one source**. It's not a PR number: `desktop #8` and `desktop interface #8` can be unrelated. To follow one PR across actions, search for its `pr=` value instead. That label changes with each desktop log file. On the server it's separate for each workspace and changes on restart.
+
+## A PR won't open, or a count looks wrong
+
+`list open PRs` gives totals for the page. Open or refresh the PR, then check `read PR details` or `check PR status` for its individual counts. For example, `approvals=2 approvedByMe=no` means two approvals, neither yours. `unknown` is not zero; `2+` means at least two. On Azure, `azureReviewerList` and `azureViewerVote` help distinguish an incomplete list from an unknown vote.
+
+`code=HODGES-PR-INVALID-DETAILS` means Hodges couldn't read part of the provider's response. It's not a provider status code. `field=commit.message` identifies the field, not its contents. For an Azure change, `changeInPage=2 changesInPage=3` identifies the second entry on that page; `originalPath=present` says the old path was supplied without printing it.
+
+## A review is slow
+
+Compare the time waiting in `queue`, the time reading changes in `read review snapshot`, and `review execution`. `firstFileMs` is time to the first file result; `totalMs` includes cleanup. `fileCacheHits` counts reused results, `fileAssessments` counts newly assessed blocks, and `sdkSends` counts sends to the model. Calls can overlap, so adding their durations won't give you elapsed time.
+
+The review entry also reports the selected models, recognised model names used, risk and finding counts, and the number of files listed and reviewed. Listed files include excluded formats; reviewed files include reused reviews. `fileListTruncated=1` means the provider's list was incomplete. A cancelled review may have only partial counts.
+
+## An action reports an error
+
+Read the final outcome. A review or chat can fail or be cancelled after HTTP reports success. The reverse can happen too: `handled=feedback:repository-access:403(2)` on a completed action means two optional reads were denied, not that the whole action failed. On a failed model list, `(tls)` points to a certificate or trust-store problem, not an empty list.
+
+If you report a problem, share the relevant failure line rather than a network trace or a full transcript. Logs omit account identities, credentials, paths, URLs, prompts, diffs, answers and raw exception text. Model names outside the list of recognised public names appear as `custom-or-unlisted`.
+
+[Manage your saved work](guide/saved-work.md) · [Hosting and storage](local-data.md)

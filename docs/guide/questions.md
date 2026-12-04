@@ -10,7 +10,7 @@ You can take the same conversation beyond the change. “How would retries work 
 
 For a question about the code itself, choose the review that has the evidence. Ask the **PR** how the editor and storage changes fit together. Ask the **file** what a particular error handler does. Ask the **commit** what the latest fix does differently from its parent. If the reply assumes the draft survives, ask “Which changed line supports that?” rather than asking for another verdict.
 
-After you send a question, **Hodges is thinking** appears in a reply bubble. The answer streams into that same bubble. The model has 1 minute to finish its first reply. If it times out or has a temporary failure, Hodges pauses before retrying. The next attempt gets up to 2 minutes, and the final two get up to 4 minutes each. You don't need to resend your question. The chat clears any unfinished text before retrying and saves only the completed reply.
+After you send a question, **Hodges is thinking** appears in a reply bubble. The answer takes its place as it arrives. If the model times out or hits a temporary problem, Hodges clears the unfinished text and [retries](review-order.md#how-long-will-hodges-wait). You don't need to resend your question. Only the completed reply is saved.
 
 If you already know the spot, right-click a line in **Files**, or drag across several lines and right-click the selection. **Selecting text sends nothing.** Choosing **Explain these lines** sends the selection and nearby changes to the primary model, even if the file hasn't been reviewed. The reply cites **Before** or **After** line numbers so you can check it. If that conversation already has an explanation, Hodges opens it without another model call.
 
@@ -20,17 +20,15 @@ To keep a question or answer for your own notes, use the copy icon beside the sp
 
 ## Return to a conversation
 
-In **Files**, opening a file collapses the previous one. If chat is open, it follows the selected file and shows its most recent current conversation, including discussions about selected lines. If there is no history, you see the file's review ready for a first question, or an empty chat if there is no current review. Switching files doesn't send a question to the model.
+Choose **Conversations** in the PR toolbar to return to the last chat you opened for this PR. If that chat is no longer current, Hodges opens the most recent current one, if there is one. On the **Files** tab, an expanded file takes priority: chat follows that file and can reopen a discussion about selected lines. Switching files or reading a saved conversation doesn't send anything to the model.
 
-Choose **Conversations** in the PR toolbar. If you're viewing an expanded file, the panel opens on that file. Otherwise it reopens the last conversation you opened for this PR if it's still current, or the most recent current conversation if one exists. Use the back arrow to browse the list instead. Choosing a file discussion in history also opens the file if it's still in the PR. If the file is gone, you can still read the saved discussion.
+Use the back arrow to browse other conversations. Selecting a file discussion also opens its file if it's still in the PR. If the file is gone, you can still read the transcript. The default name for the current PR chat is **Asking Hodges...**.
 
-Choose **New conversation** after a reply to start typing straight away with the same review or selected lines but none of the earlier messages. The previous transcript is saved in **Conversation history** under its opening question. In the background, Hodges asks the model for a short title using that question and a brief excerpt of the first reply. If naming fails or the app closes first, the question stays as the title. Reading history doesn't generate another title.
+Choose **New conversation** after a reply to start typing straight away with the same review or selected lines but none of the earlier messages. The previous transcript is saved in **Conversation history** under its opening question. In the background, Hodges asks the model for a short title using that question and a brief excerpt of the first reply. If no title comes back, the opening question stays. Reading history doesn't generate another title.
 
-The **Conversations** button is highlighted while the panel is open; choose it again to close it. While a review is queued or running for the selected PR, you can close the panel but not reopen it with this button. To ask the first question about a completed review, choose **Ask Hodges** on the review itself. **Current conversations** accept follow-up questions; conversations from earlier reviews are read-only because their answers may no longer match the diff.
+**Current conversations** accept follow-ups. Archived chats and chats tied to earlier reviews are read-only. Only archived transcripts have a trash button: deleting one is permanent, but doesn't change your review or current chat. Choose **Conversations** again to close the panel. If a review is waiting or running for this PR, the button can close the panel but can't reopen it until the review finishes.
 
-The current PR conversation is labelled **Asking Hodges...**. To permanently remove an archived transcript, choose the trash button beside it in **Conversation history**. This doesn't change the review, your current chat or any other conversation.
-
-Reading a saved chat doesn't call the model. A follow-up sends your question, the saved review evidence and up to the last six question-and-answer pairs, not the entire transcript. If you need the model to consider an older detail, quote it in your question. [How long chats stay available](saved-work.md) depends on where you use Hodges.
+A follow-up sends your question, the saved review evidence and up to the last six question-and-answer pairs. If you need the model to consider an older detail, quote it in your question. [How long chats stay available](saved-work.md) depends on where you use Hodges.
 
 For example, yesterday's answer may describe a line that cleared the draft. After a fix, use that conversation to remember the failure you were checking, then select the replacement lines to ask about today's behaviour. The old answer isn't evidence about the new code.
 

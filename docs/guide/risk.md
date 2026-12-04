@@ -12,7 +12,7 @@ Use the rating to decide what to read next, not whether to merge. A large rename
 | **3 · Risky**     | An important task can fail without a practical workaround, or recovery takes substantial effort. |
 | **4 · Dangerous** | The change could cause severe harm, such as permanently losing someone's work.                   |
 
-**Not reviewed** means there's no current review for your settings. **Not scored** means one area couldn't be assessed. **Not rated** means there's no overall rating: evidence might be missing, or a serious concern couldn't be confirmed. None means “safe”.
+**Not reviewed** means there's no review to show. **Not scored** means Hodges couldn't assess one area. **Not rated** means a review has no overall rating: evidence may be missing, or a serious concern couldn't be confirmed. None means “safe”. Changing review guidance doesn't erase an existing rating. An **Out of date** warning on an overview or file review means the PR has moved to a different commit since that review.
 
 ## Find the reason behind a rating
 
