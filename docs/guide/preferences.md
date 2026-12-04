@@ -22,7 +22,7 @@ Under **General → Review length**, choose how much room the explanation gets. 
 
 Larger PRs and commits get more room at any length: 50% more at 8 reviewed files or 150 reviewed changed lines, and double at 25 files or 600 lines. For a large PR that means up to 780, 1,170 or 1,950 words. A PR overview can use a paragraph for a narrow change, or several paragraphs and bullets to explain distinct changes across a branch. The file limit stays the same. Length applies to summaries, not the scorecard or line notes; choosing Long doesn't make a change riskier.
 
-Use **General → Review guidance** to say who the explanation is for or what to follow: “Explain what changes for callers of the old API” or “Answer in French.” Leave it blank for the usual explanation. Guidance goes with new reviews and chat requests. It doesn't rewrite saved reviews, change the scoring rules or grant new permissions. You have up to 2,000 characters; don't include secrets.
+Use **General → Review guidance** to say who the explanation is for or what to follow: “Explain what changes for callers of the old API” or “Answer in French.” Leave it blank for the usual explanation. Saving guidance keeps the ratings on an unchanged PR and doesn't start a review. Choose **Review again** in the PR toolbar to apply it to that PR. Guidance goes with new reviews and chat requests; it doesn't change the scoring rules or grant new permissions. You have up to 2,000 characters; don't include secrets.
 
 ## Choose when to spend a model call
 

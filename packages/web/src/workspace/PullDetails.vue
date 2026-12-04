@@ -40,7 +40,7 @@ const checkingDescription = computed(() => selectedReview.value?.phase === "desc
 const overviewBusy = computed(() => !!selectedReview.value?.phase && !checkingDescription.value);
 const overviewResult = computed(() => overviewBusy.value ? undefined : selectedReview.value);
 const checkKey = computed(() => reviewableDescriptionKey(selectedReview.value, details.value?.descriptionKey));
-const reviewCounts = computed(() => summariseFileReviews(details.value?.files.items ?? [], fileReviews.value?.completed));
+const reviewCounts = computed(() => summariseFileReviews(details.value?.files.items ?? [], fileReviews.value?.completed, details.value?.headCommit));
 const hasDescription = computed(() => !!details.value?.description.trim());
 const descriptionStatus = computed(() => hasDescription.value ? currentDescriptionStatus(selectedReview.value, details.value?.descriptionKey) : undefined);
 const fileActivity = computed(() => fileReviews.value?.activity.value);
@@ -134,7 +134,7 @@ watch(details, () => {
               <template v-if="selectedReview?.fileCount">{{ selectedReview.fileCount.checked }}/{{ selectedReview.fileCount.total }}</template>
               <template v-else>{{ details.files.items.length }}{{ details.files.truncated ? "+" : "" }}</template>
             </Badge>
-            <RiskPill v-if="reviewCounts.highest" class="tab-risk" :level="reviewCounts.highest" title="Highest risk among current file reviews" />
+            <RiskPill v-if="reviewCounts.highest" class="tab-risk" :level="reviewCounts.highest" title="Highest file rating for this PR head" />
           </TabsTrigger>
           <TabsTrigger value="description">
             <ReviewProgress v-if="descriptionStatus === 'Checking'" compact label="Checking the PR title and description…" /><FileText v-else /> Description

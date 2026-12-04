@@ -280,11 +280,7 @@ export function usePullWorkspace(repository: string) {
         for (const path of fileReviews.value?.completed.keys() ?? [])
           fileReviews.value?.markPrevious(path);
         commitReviews.value?.markPrevious();
-      } else if (pr)
-        void load(
-          pr,
-          reviews === oldReviews && details.value ? "refresh" : "open",
-        );
+      } else if (pr) void load(pr, details.value ? "refresh" : "open");
     },
     { immediate: true, flush: "sync" },
   );

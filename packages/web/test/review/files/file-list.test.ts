@@ -25,11 +25,12 @@ it("counts files and diff notes separately using only current reviews for the se
     scores: fixtureScores(3),
     findings: [note, { ...note, startLine: 3, endLine: 3 }],
   };
+  const head = "a".repeat(40);
   const cached = new Map<string, CachedFileReport>();
   for (const [path, saved] of [
     ["a.ts", risky],
     ["b.ts", report],
-    ["old.ts", { ...risky, previous: true }],
+    ["old.ts", { ...risky, reviewedHead: head, previous: true }],
     ["removed.ts", risky],
     ["rows.csv", risky],
   ] as const)
@@ -49,6 +50,10 @@ it("counts files and diff notes separately using only current reviews for the se
   expect(summariseFileReviews(files, cached).highest).toBe("low");
   cached.delete("b.ts");
   expect(summariseFileReviews(files, cached).highest).toBeUndefined();
+  expect(
+    summariseFileReviews(files, cached, "b".repeat(40)).highest,
+  ).toBeUndefined();
+  expect(summariseFileReviews(files, cached, head).highest).toBe("risky");
   expect(summariseFileReviews(files)).toMatchObject({
     eligible: 4,
     reviewed: 0,

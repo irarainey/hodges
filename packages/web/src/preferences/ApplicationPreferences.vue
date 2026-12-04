@@ -191,7 +191,7 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
           <label for="review-guidance">Review guidance</label>
           <Textarea id="review-guidance" v-model="draftGuidance" :maxlength="maxReviewGuidanceChars" rows="3" aria-describedby="review-guidance-help"
             placeholder="For example: explain how changes affect someone upgrading from the previous release." />
-          <p id="review-guidance-help" class="muted">Tell Hodges what to focus on or how to explain it. This is optional and goes to your model with each review and chat. It cannot change the review rules or enable tools. Do not include secrets.</p>
+          <p id="review-guidance-help" class="muted">Your model receives this optional guidance only with new reviews and chat requests. Saving changes won't start a review or change existing reviews and ratings. Guidance cannot change the review rules or enable tools. Do not include secrets.</p>
           <label for="review-limit">Concurrent reviews</label>
           <select id="review-limit" v-model="draftLimit" class="select-control" aria-describedby="review-limit-help">
             <option v-for="n in reviewConcurrency" :key="n" :value="n">{{ n }}</option>

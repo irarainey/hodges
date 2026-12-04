@@ -14,6 +14,8 @@
 
 ### Fixed
 
+- Saving **Review guidance** keeps existing PR ratings visible without starting another review. The preference now explains that changes apply only to new reviews and chat requests.
+
 ## 1.4.0
 
 ### Added

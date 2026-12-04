@@ -142,6 +142,7 @@ export class ReviewCache {
     model?: string,
     length?: ReviewLength,
     guidance?: string,
+    displayPreviousCommit = false,
   ): ReviewedPullDetails {
     const slot = this.revisions.entry(
       url,
@@ -154,14 +155,20 @@ export class ReviewCache {
     );
     const { queueStamp: _stamp, ...result } = details;
     const head = this.history.currentCommit(url, number);
+    const sameProfile = head?.profile === profileKey(model, length, guidance);
     const commit =
       head &&
-      head.profile === profileKey(model, length, guidance) &&
+      (sameProfile || displayPreviousCommit) &&
       details.revision &&
       head.revision === details.revision &&
       head.id === details.headCommit &&
       sameComparison(head.stamp, details.queueStamp)
-        ? { id: head.id, report: head.report }
+        ? {
+            id: head.id,
+            report: sameProfile
+              ? head.report
+              : { ...head.report, previous: true as const },
+          }
         : undefined;
     const files = new Map(
       slot?.storedFiles()?.map((file) => [file.path, file]),
@@ -192,7 +199,15 @@ export class ReviewCache {
     length?: ReviewLength,
     guidance?: string,
   ): ReviewedPullDetails {
-    const result = this.restore(url, number, details, model, length, guidance);
+    const result = this.restore(
+      url,
+      number,
+      details,
+      model,
+      length,
+      guidance,
+      true,
+    );
     return this.history.addHistory(result, url, number, details);
   }
   saveCommit(...args: Parameters<ReviewHistory["saveCommit"]>) {

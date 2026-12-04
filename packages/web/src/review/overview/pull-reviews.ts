@@ -60,7 +60,7 @@ export function currentDescriptionStatus(
   key: string | undefined,
 ) {
   if (!state?.report) return;
-  if (!key || state.report.previous || state.outdatedHead) return "Not checked";
+  if (!key || state.outdatedHead) return "Not checked";
   if (state.phase === "description" && state.checkingDescriptionKey === key)
     return "Checking";
   const check = state.report.descriptionCheck;

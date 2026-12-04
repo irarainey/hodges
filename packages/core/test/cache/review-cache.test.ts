@@ -122,7 +122,12 @@ it("keeps reviews made with other guidance as history, not current PR or commit 
     files: [{ report: { previous: true } }],
     commitHistory: [{ id: pr.headCommit }],
   });
-  expect(restored("Focus on readers.")?.commits).toBeUndefined();
+  expect(restored("Focus on readers.")?.commits).toEqual([
+    { id: pr.headCommit, report: { ...report, previous: true } },
+  ]);
+  expect(
+    cache.restore(url, 1, pr, undefined, "short", "Focus on readers.").cached,
+  ).toBeUndefined();
   expect(
     cache.reviewedTip(
       url,

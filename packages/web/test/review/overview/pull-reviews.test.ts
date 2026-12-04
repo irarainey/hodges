@@ -149,7 +149,7 @@ it("tracks host file progress and ignores events arriving after cancellation", a
   expect(generated).toHaveBeenCalledWith(report, 7, "whole");
 });
 
-it("shows only the verdict for the displayed PR text and current review", () => {
+it("shows a saved verdict only for the reviewed revision and wording", () => {
   const checked = {
     ...report,
     descriptionCheck: { key: "original", verdict: "Misleading" as const },
@@ -165,7 +165,7 @@ it("shows only the verdict for the displayed PR text and current review", () => 
       { report: { ...checked, previous: true } },
       "original",
     ),
-  ).toBe("Not checked");
+  ).toBe("Misleading");
   expect(
     currentDescriptionStatus(
       { report: checked, outdatedHead: "old" },
