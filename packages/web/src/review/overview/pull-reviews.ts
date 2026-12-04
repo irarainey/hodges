@@ -48,9 +48,8 @@ export function reviewActivityLabel(
   if (pull === "files" || file === "running") actions.push("reviewing files");
   else if (file === "queued") actions.push("waiting to review files");
   if (pull === "running") actions.push("generating an overview");
-  if (commit === "running") actions.push("reviewing the latest commit");
-  else if (commit === "queued")
-    actions.push("waiting to review the latest commit");
+  if (commit === "running") actions.push("reviewing a commit");
+  else if (commit === "queued") actions.push("waiting to review a commit");
   if (pull === "description")
     actions.push("checking the PR title and description");
   if (actions.length) return `Hodges is ${activityList.format(actions)}…`;

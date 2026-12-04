@@ -30,7 +30,7 @@ For example, a note on a removed timeout guard might say that a failed save now 
 
 ## Why the file, PR and commit can have different ratings
 
-A file review looks at one file. The PR overview asks how the changes work together. Another file may handle the failure, so the PR can rate lower than the highest-rated file, but not higher. The latest commit is assessed against its parent: changes in that commit can make one another more serious. If Hodges can't confirm the concern, it leaves the commit unrated and explains why.
+A file review looks at one file. The PR overview asks how the changes work together. Another file may handle the failure, so the PR can rate lower than the highest-rated file, but not higher. A commit is assessed against its first parent: changes in that commit can make one another more serious. If Hodges can't confirm the concern, it leaves the commit unrated and explains why.
 
 <details>
 <summary>How the scores are combined</summary>

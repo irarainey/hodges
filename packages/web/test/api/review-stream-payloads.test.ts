@@ -85,7 +85,9 @@ describe("review stream payloads", () => {
     ).resolves.toEqual(overview);
     expect(progress).toHaveBeenCalledWith(checking);
     const cached = { pull: overview, files: [] };
-    const client = new HttpApiClient(async () => Response.json({ cached }));
+    const client = new HttpApiClient(async () =>
+      Response.json({ cached, commits: { items: [], truncated: false } }),
+    );
     expect((await client.getPullDetails("repo", 1)).cached).toEqual(cached);
     const commit = new HttpApiClient(async () => Response.json(overview));
     await expect(
@@ -159,11 +161,31 @@ describe("review stream payloads", () => {
   it("rejects a cached PR substituted for a file when reopening details", async () => {
     const client = new HttpApiClient(async () =>
       Response.json({
+        commits: { items: [], truncated: false },
         cached: { pull, files: [{ ...selection, report: pull }] },
       }),
     );
     await expect(client.getPullDetails("repo", 1)).rejects.toThrow(
       "Invalid cached review",
+    );
+  });
+  it("rejects a commit timestamp outside the displayable date range", async () => {
+    const client = new HttpApiClient(async () =>
+      Response.json({
+        commits: {
+          items: [
+            {
+              id: "a".repeat(40),
+              message: "Change",
+              committedAt: Number.MAX_SAFE_INTEGER,
+            },
+          ],
+          truncated: false,
+        },
+      }),
+    );
+    await expect(client.getPullDetails("repo", 1)).rejects.toThrow(
+      "commit time",
     );
   });
   it.each([

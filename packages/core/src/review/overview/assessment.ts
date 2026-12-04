@@ -133,7 +133,8 @@ export async function assessPull(
       throw new ReviewError("The title and description check is unavailable.");
   }
   const reviewed =
-    sha &&
+    "isHead" in read &&
+    read.isHead &&
     cache?.reviewedTip(
       grant.url,
       number,
@@ -347,11 +348,15 @@ export async function assessPull(
       number,
       sha,
       report,
-      read.prRevision,
-      queueStamp(ctx.pr, ctx.github),
-      model,
-      length,
-      guidance,
+      read.isHead
+        ? {
+            revision: read.prRevision,
+            stamp: queueStamp(ctx.pr, ctx.github),
+            model,
+            length,
+            guidance,
+          }
+        : undefined,
     );
   snapshot?.savePull(report);
   const key = descriptionEvidence && descriptionKey(details);

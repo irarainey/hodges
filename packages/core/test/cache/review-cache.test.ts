@@ -109,17 +109,12 @@ it("keeps reviews made with other guidance as history, not current PR or commit 
   );
   previous.saveFile(file);
   previous.savePull(report);
-  cache.saveCommit(
-    url,
-    1,
-    pr.headCommit,
-    report,
-    pr.revision,
-    pr.queueStamp,
-    undefined,
-    "short",
-    "Focus on upgrades.",
-  );
+  cache.saveCommit(url, 1, pr.headCommit, report, {
+    revision: pr.revision,
+    stamp: pr.queueStamp,
+    length: "short",
+    guidance: "Focus on upgrades.",
+  });
   const restored = (guidance: string) =>
     cache.restoreDisplayed(url, 1, pr, undefined, "short", guidance).cached;
   expect(restored("Focus on readers.")).toMatchObject({
@@ -387,7 +382,10 @@ it("reopens completed assessments beyond the memory window without trusting chan
   for (const { path } of listed.files.items)
     writer.saveFile({ ...file, path, fingerprint: `hash:${path}` });
   writer.savePull(report);
-  cache.saveCommit(url, 1, sha, report, listed.revision, listed.queueStamp);
+  cache.saveCommit(url, 1, sha, report, {
+    revision: listed.revision,
+    stamp: listed.queueStamp,
+  });
   cache = restart();
   const restored = cache.restore(url, 1, listed).cached;
   expect(restored?.files).toHaveLength(160);
@@ -526,16 +524,15 @@ it("retains repeated commit reviews across fresh runs and restarts only as audit
     id: sha,
     report,
   });
-  cache.saveCommit(
-    url,
-    1,
-    sha,
-    high,
-    current.revision,
-    current.queueStamp,
-    "first-model",
-  );
-  cache.saveCommit(url, 1, sha, report, current.revision, current.queueStamp);
+  cache.saveCommit(url, 1, sha, high, {
+    revision: current.revision,
+    stamp: current.queueStamp,
+    model: "first-model",
+  });
+  cache.saveCommit(url, 1, sha, report, {
+    revision: current.revision,
+    stamp: current.queueStamp,
+  });
   expect(
     cache.restore(url, 1, current, "first-model").cached?.commits,
   ).toBeUndefined();

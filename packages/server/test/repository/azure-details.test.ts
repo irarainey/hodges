@@ -228,8 +228,16 @@ it.each([true, false])(
       title: "Update files",
       commits: {
         items: [
-          { id: "second", message: "Next" },
-          { id: "first", message: "Start" },
+          {
+            id: "second",
+            message: "Next",
+            committedAt: Date.parse("2026-01-02T12:00:00Z"),
+          },
+          {
+            id: "first",
+            message: "Start",
+            committedAt: Date.parse("2026-01-01T12:00:00Z"),
+          },
         ],
         truncated: false,
       },

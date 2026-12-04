@@ -48,8 +48,9 @@ export function metadataChars(details: PullDetails) {
   );
 }
 
-async function pullCommits(
+export async function pullCommits(
   ctx: PullContext,
+  findId?: string,
 ): Promise<DetailList<CommitSummary>> {
   function summary(
     id: unknown,
@@ -71,11 +72,19 @@ async function pullCommits(
       time,
     };
   }
+  const match = findId
+    ? (commit: ReturnType<typeof summary>) => commit.id === findId
+    : undefined;
   const { items, truncated } = ctx.github
-    ? await pages(ctx, "/commits", (row) => {
-        const commit = object(row.commit, "commits");
-        return summary(row.sha, commit.message, commit);
-      })
+    ? await pages(
+        ctx,
+        "/commits",
+        (row) => {
+          const commit = object(row.commit, "commits");
+          return summary(row.sha, commit.message, commit);
+        },
+        match,
+      )
     : await collect(async (cursor) => {
         const { data, headers } = await ctx.read("/commits", {
           $top: "100",
@@ -88,13 +97,17 @@ async function pullCommits(
           },
         );
         return { items, next: headers.get("x-ms-continuationtoken") || null };
-      });
+      }, match);
   // GitHub lists PR commits oldest first. Break ties (including missing
   // dates) in newest-first provider order, after collecting every page.
   if (ctx.github) items.reverse();
   items.sort((a, b) => (a.time === b.time ? 0 : b.time - a.time));
   return {
-    items: items.map(({ id, message }) => ({ id, message })),
+    items: items.map(({ id, message, time }) => ({
+      id,
+      message,
+      ...(Number.isFinite(time) && { committedAt: time }),
+    })),
     truncated,
   };
 }
@@ -150,7 +163,7 @@ export async function loadSnapshot(
   // witness for their mutable PR commits endpoint.
   const binding =
     cache && (github || source.iteration) && sourceStamp(ctx, source);
-  const cacheKind = "pr-details-v3";
+  const cacheKind = "pr-details-v4";
   const key = String(number);
   if (binding) {
     const hit = cache?.get<{ binding: string; details: PullDetails }>(

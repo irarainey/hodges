@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ChevronDown, MessageCircle } from "@lucide/vue";
+import { MessageCircle } from "@lucide/vue";
 import type { PanelCoverage, ReviewReport } from "@workspace/core/contracts";
-import { computed, ref } from "vue";
+import { computed } from "vue";
 import { Button } from "@/components/ui/button";
 import CopyButton from "../../content/CopyButton.vue";
 import MarkdownText from "../../content/MarkdownText";
@@ -12,7 +12,6 @@ import RiskPill from "./RiskPill.vue";
 
 const props = defineProps<{ file?: boolean; commit?: boolean; historical?: boolean; report?: ReviewReport; outdatedHead?: string; readOnly?: boolean; canReview?: boolean; actionInRow?: boolean; busy?: boolean; waiting?: boolean; error?: string; reviewSubject?: string; progressLabel?: string }>();
 defineEmits<{ summarise: []; cancel: []; chat: [id: string] }>();
-const commitExpanded = ref(true);
 const chatHint = computed(() => {
   if (props.busy && !props.report) return "You can ask a question when the review finishes.";
   if (!props.report) return "A review is needed before you can ask a question.";
@@ -75,9 +74,6 @@ function panelNote(panel: PanelCoverage, subject: string) {
   <section class="hodges-report" :class="{ 'file-report': file }" :aria-label="file ? 'Hodges file review' : commit ? 'Hodges commit review' : 'Hodges PR review'">
     <fieldset class="report-bar min-w-0" aria-label="Review actions">
       <strong class="warden-label"><img src="/favicon-32x32.png" width="22" height="22" alt=""> Hodges says…</strong>
-      <Button v-if="report && commit" variant="ghost" size="xs" :aria-expanded="commitExpanded" @click="commitExpanded = !commitExpanded">
-        {{ commitExpanded ? "Hide" : "Show" }} review details <ChevronDown aria-hidden="true" :class="{ 'rotate-180': commitExpanded }" />
-      </Button>
       <CopyButton v-if="report" :text="report.summary" label="Copy review summary" />
       <span class="inline-flex" :title="chatHint">
         <Button type="button" size="xs" variant="quiet" aria-controls="review-chat-panel"
@@ -101,7 +97,7 @@ function panelNote(panel: PanelCoverage, subject: string) {
     <p v-if="progressLabel && !report" class="report-progress flex justify-center py-4">
       <ReviewProgress class="max-w-full" :label="progressLabel" :queued="waiting" />
     </p>
-    <div v-if="report ? !commit || commitExpanded : $slots.default" class="report-body">
+    <div v-if="report || $slots.default" class="report-body">
       <template v-if="report">
         <small v-if="report.previous && !outdatedHead">Saved review; the changes or review settings may differ now.</small>
         <MarkdownText :text="report.summary" reflow />

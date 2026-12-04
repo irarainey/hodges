@@ -270,7 +270,7 @@ export function usePullWorkspace(repository: string) {
         pr &&
         (state?.phase ||
           fileReviews.value?.activity.value ||
-          commitsByPull.get(pr.number)?.current.phase);
+          commitsByPull.get(pr.number)?.phase);
       reviews.loadPage(keep ? pr.number : undefined);
       if (keep) {
         if (state?.report)

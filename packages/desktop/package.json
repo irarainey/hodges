@@ -1,6 +1,6 @@
 {
   "name": "@workspace/desktop",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "description": "Desktop client for the shared workspace UI",
   "type": "module",

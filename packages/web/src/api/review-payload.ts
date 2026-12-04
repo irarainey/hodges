@@ -6,6 +6,7 @@ import {
   isReviewChatId,
   isReviewNarrative,
   type ReviewBudget,
+  type ReviewedPullDetails,
   type ReviewProgress,
   type ReviewResult,
   type ReviewSelection,
@@ -34,13 +35,35 @@ function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+function validTime(value: unknown) {
+  return (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    Number.isFinite(new Date(value).getTime())
+  );
+}
+
+export function checkPullDetails(details: ReviewedPullDetails) {
+  if (
+    !Array.isArray(details.commits?.items) ||
+    !details.commits.items.every(
+      (commit) =>
+        record(commit) &&
+        typeof commit.id === "string" &&
+        typeof commit.message === "string" &&
+        (commit.committedAt === undefined || validTime(commit.committedAt)),
+    )
+  )
+    throw new Error("Invalid PR commit list or commit time.");
+  checkCachedReviews(details.cached);
+  return checkPullFeedback(details);
+}
+
 export function checkPullFeedback<T>(value: T): T {
   if (
     record(value) &&
     value.openedAt !== undefined &&
-    (typeof value.openedAt !== "number" ||
-      !Number.isSafeInteger(value.openedAt) ||
-      !Number.isFinite(new Date(value.openedAt).getTime()))
+    !validTime(value.openedAt)
   )
     throw new Error("Invalid PR opening time.");
   if (

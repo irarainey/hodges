@@ -21,6 +21,7 @@ import { queueStamp } from "../list/item";
 import { collect } from "../pagination";
 import { fileSource } from "../revision";
 import type { ProviderFile } from "./patches";
+import { pullCommits } from "./pull";
 
 export async function readCommitSnapshot(
   grant: RepositoryGrant,
@@ -31,9 +32,10 @@ export async function readCommitSnapshot(
 ) {
   const ctx = await pullContext(grant, credentials, number, signal);
   const source = await fileSource(ctx);
-  if (source.after !== sha)
+  const isHead = source.after === sha;
+  if (!isHead && !(await pullCommits(ctx, sha)).items.length)
     throw new RepositoryError(
-      "Only the current head commit can be reviewed. Refresh the pull request details.",
+      "This commit is not listed on the pull request. Refresh the pull request details.",
     );
   const url = new URL(`commits/${sha}`, ctx.root);
   let message = "";
@@ -118,12 +120,15 @@ export async function readCommitSnapshot(
     const current = { ...ctx, pr: object((await ctx.read("")).data) };
     const now = await fileSource(current);
     if (
-      now.after !== sha ||
+      now.after !== source.after ||
       now.revision !== source.revision ||
-      queueStamp(current.pr, ctx.github) !== queueStamp(ctx.pr, ctx.github)
+      now.iteration !== source.iteration ||
+      queueStamp(current.pr, ctx.github) !== queueStamp(ctx.pr, ctx.github) ||
+      (!isGitObjectId(source.after) &&
+        !(await pullCommits(current, sha)).items.length)
     )
       throw new RepositoryError(
-        "The PR changed during the commit review. Refresh and review the new head.",
+        "The PR changed during the commit review. Refresh and try again.",
       );
   }
   return {
@@ -132,6 +137,7 @@ export async function readCommitSnapshot(
     ctx,
     resolveEntry: undefined,
     prRevision: source.revision,
+    isHead,
     verifyHead,
   };
 }

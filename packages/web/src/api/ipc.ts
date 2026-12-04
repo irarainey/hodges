@@ -19,7 +19,7 @@ import {
 } from "@workspace/core/repositories";
 import type { PreferenceUpdate } from "@workspace/core/workspace-preferences";
 import {
-  checkCachedReviews,
+  checkPullDetails,
   checkPullFeedback,
   checkPullPage,
   isReviewProgress,
@@ -107,8 +107,7 @@ export class IpcApiClient implements ApiClient {
     const details = await this.repositoryResult(
       this.bridge.getPullDetails(url, number, model, length),
     );
-    checkCachedReviews(details.cached);
-    return checkPullFeedback(details);
+    return checkPullDetails(details);
   }
   getFileChange(
     url: string,

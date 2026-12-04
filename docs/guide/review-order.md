@@ -1,6 +1,6 @@
 # How a PR review runs
 
-**Files first, then the PR overview, then the description check.** You can read completed file reviews while the rest of the PR review runs. Reviewing the latest commit separately is a manual action, not part of this sequence.
+**Files first, then the PR overview, then the description check.** You can read completed file reviews while the rest of the PR review runs. Reviewing an individual commit is a manual action, not part of this sequence.
 
 ## 1. Files: what changed here?
 
@@ -26,6 +26,6 @@ Open **Description**, just after **Files**, to read the PR description and see w
 
 With a current overview based on reviewed files, **Review again** in the description panel checks just the wording. **Cancel review** stops the check without discarding the overview. By default, opening or refreshing that PR rechecks an edited title or description even on the same commit. You can [turn automatic rechecks off](preferences.md#choose-when-to-spend-a-model-call) or retry a failed check manually.
 
-**To review only the latest commit**, follow [the head commit review steps](updates.md#find-whats-new). The commit row shows when the review is waiting, loading changes, checking files or writing the summary.
+**To review one commit**, follow [the commit review steps](updates.md#find-whats-new). Its row shows when the review is waiting, loading changes, checking files or writing the summary.
 
 [How Rubberduck changes the work](models.md#what-three-models-do-for-one-file) · [Control concurrent reviews](preferences.md#how-many-calls-run-at-once) · [Guide contents](../../USERGUIDE.md)

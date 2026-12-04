@@ -8,7 +8,9 @@ While the workspace is open, Hodges checks the selected repository every five mi
 
 If the PR you're reading has closed or merged, its detail pane closes. If its source branch has a new commit, Hodges updates the review without waiting for you to reopen it, provided **Automatically review PRs and files** and **Re-review when the PR head changes** are both on. With automatic reviews and **Recheck edited PR descriptions** on, a title or description edit on the same revision reruns only the description check. Refreshing another PR, or finding only a comment or approval change, doesn't start a review.
 
-Open **Commits**, expand the latest commit (the **head**) and choose **Review again**. Its review compares that commit with the one immediately before it, not with the whole PR. For a merge commit it compares with the first parent. If several commits arrived together, use **Overview** for the combined PR change. **Review history** keeps earlier commit explanations separate from the current rating.
+Open **Commits** and choose **Review** on any commit row, or **Review again** if that commit already has a review. Each row shows the commit date and time in your local time zone when the provider supplies it. **HEAD** beside the short commit ID marks the latest commit. Only its current review supplies the rating on the **Commits** tab; reviewing an older commit won't change it.
+
+You can start or cancel a review without expanding the commit. Expand it to read the commit message and its current review, if available. A new review replaces the explanation shown for that commit. The review compares the commit with its first parent, not with the whole PR. If several commits arrived together, use **Overview** for the combined PR change.
 
 ## Know what gets reviewed again
 

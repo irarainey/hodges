@@ -195,28 +195,8 @@ export class ReviewCache {
     const result = this.restore(url, number, details, model, length, guidance);
     return this.history.addHistory(result, url, number, details);
   }
-  saveCommit(
-    url: string,
-    number: number,
-    id: string,
-    report: PullReport,
-    revision: string | undefined,
-    stamp: string | undefined,
-    model?: string,
-    length?: ReviewLength,
-    guidance?: string,
-  ) {
-    return this.history.saveCommit(
-      url,
-      number,
-      id,
-      report,
-      revision,
-      stamp,
-      model,
-      length,
-      guidance,
-    );
+  saveCommit(...args: Parameters<ReviewHistory["saveCommit"]>) {
+    return this.history.saveCommit(...args);
   }
   beginPull(
     url: string,

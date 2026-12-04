@@ -29,7 +29,7 @@ import type {
   WorkspacePreferences,
 } from "@workspace/core/workspace-preferences";
 import {
-  checkCachedReviews,
+  checkPullDetails,
   checkPullFeedback,
   checkPullPage,
   isReviewResult,
@@ -143,8 +143,7 @@ export class HttpApiClient implements ApiClient {
         { cache: "no-store" },
       )
     ).json();
-    checkCachedReviews(details.cached);
-    return checkPullFeedback(details);
+    return checkPullDetails(details);
   }
 
   async getOpenPull(

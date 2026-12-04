@@ -45,7 +45,7 @@ const hasDescription = computed(() => !!details.value?.description.trim());
 const descriptionStatus = computed(() => hasDescription.value ? currentDescriptionStatus(selectedReview.value, details.value?.descriptionKey) : undefined);
 const fileActivity = computed(() => fileReviews.value?.activity.value);
 const reviewActivity = computed(() => reviewActivityLabel(
-  selectedReview.value?.phase, fileActivity.value?.phase, commitReviews.value?.current.phase,
+  selectedReview.value?.phase, fileActivity.value?.phase, commitReviews.value?.phase,
 ));
 const awaitingFileResults = computed(() => selectedReview.value?.phase === "files");
 const commitRisk = computed(() => commitReviews.value?.current.report?.level);
@@ -141,7 +141,7 @@ watch(details, () => {
             <span v-if="descriptionStatus && descriptionStatus !== 'Checking'" class="tab-risk inline-flex"><DescriptionStatusPill :status="descriptionStatus" /></span>
           </TabsTrigger>
           <TabsTrigger value="commits">
-            <ReviewProgress v-if="commitReviews?.progressLabel" compact :queued="commitReviews.current.phase === 'queued'" :label="commitReviews.progressLabel" /><GitCommitHorizontal v-else /> Commits
+            <ReviewProgress v-if="commitReviews?.progressLabel" compact :queued="commitReviews.phase === 'queued'" :label="commitReviews.progressLabel" /><GitCommitHorizontal v-else /> Commits
             <Badge as="span" variant="outline" class="min-w-7 border-muted-foreground/60 bg-background tabular-nums">
               {{ details.commits.items.length }}{{ details.commits.truncated ? "+" : "" }}
             </Badge>

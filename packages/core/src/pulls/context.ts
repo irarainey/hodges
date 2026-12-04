@@ -10,6 +10,7 @@ import { repositoryReader } from "../repository/reader";
 export interface CommitSummary {
   id: string;
   message: string;
+  committedAt?: number;
 }
 
 export interface FileSummary {

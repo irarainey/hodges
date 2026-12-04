@@ -158,11 +158,12 @@ export function useSelectedPull(
       let restoreCommit: boolean;
       for (let attempt = 1; ; attempt++) {
         const initial = reviews.states.get(number);
-        const commit = commitsByPull.get(number)?.current;
+        const commit = commitsByPull.get(number)?.states;
         data = await api.getPullDetails(repository, number, model, length);
         if (version !== detailVersion) return;
         const state = reviews.states.get(number);
-        const current = commitsByPull.get(number)?.current;
+        const commits = commitsByPull.get(number);
+        const current = commits?.states;
         const obsoleteRun =
           state?.phase &&
           data.cached?.outdatedHead &&
@@ -194,7 +195,7 @@ export function useSelectedPull(
           attempt === 2 ||
           (restoreCurrent && restoreCommit) ||
           state?.phase ||
-          current?.phase
+          commits?.phase
         )
           break;
       }
