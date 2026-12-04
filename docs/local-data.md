@@ -28,7 +28,9 @@ The server creates `hodges.sqlite` and a random `session.key`. It encrypts model
 
 On POSIX the directory and key must be owned by the server account, with no group or other access (normally `0700` and `0600`). On Windows, startup uses Windows PowerShell to verify that the directory and key are owned by the server account, `SYSTEM` or the local `Administrators` group, and grant access only to those identities. This includes inherited permissions and permissions the directory grants to new files. If Hodges cannot verify the ACLs, it refuses to start. Use a private parent directory and correct the permissions in **Properties → Security → Advanced**; for an existing installation, keep the original key. Tightening permissions does not revoke any credentials that were already exposed.
 
-To back up, stop the server and copy the whole directory, including its key and any SQLite journal files. Losing the key makes saved grants unrecoverable. To reset the instance, stop it and remove the whole directory or volume; users must sign in and reconnect repositories. Restoring an old backup can also restore grants or sessions revoked since that backup until their original expiry. Discard session data rather than rolling revocation back.
+To back up, stop the server and copy the whole directory, including its key and any SQLite journal files. Without the key, Hodges can't recover saved credentials. Be careful when restoring a backup: it can bring back access that someone revoked after the backup was taken, until the session expires.
+
+To start over without restoring old access, stop the server and remove its data directory or volume. This deletes saved reviews, chats, preferences and connections for everyone on that instance. Users will need to sign in and connect their repositories again.
 
 ## Model provider endpoints
 

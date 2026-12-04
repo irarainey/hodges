@@ -25,7 +25,7 @@ Imagine the first model thinks a retry keeps the draft, while the second says th
 2. **One more pass to resolve differences.** The lead model, normally your primary, receives the usable drafts and the original evidence. Its job is to check the timeout path, not to take a vote or average three scores. You see one assessment. With all three responding, that's **three draft assessments plus one combining pass** for that file, before any retries or serious-finding check.
 3. **A check on a serious claim.** If the combined assessment still identifies a Risky or Dangerous finding, one model checks it again with related code when available. Three models repeating a claim isn't evidence that the draft is lost.
 
-For a larger diff, Hodges reviews the change in blocks, then combines their summaries into one explanation. [PR and commit overviews and the description check](review-order.md) also use independent drafts and a combining pass.
+For a larger diff, Hodges reviews the change in blocks, then combines their summaries into one file explanation. The panel also reviews the PR description and writes PR and commit overviews. On a large PR, the primary model [combines the file summaries](review-order.md#3-overview-how-do-the-edits-work-together) first, so each panel member gets the same evidence for the overview.
 
 ### If a model doesn't answer
 

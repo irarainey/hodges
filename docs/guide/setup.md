@@ -10,14 +10,14 @@ On the [Windows app or browser](install.md) welcome screen, choose **Set up Hodg
 
 ## Connect your model account
 
-In **Setup → Account connection**, choose a provider your team allows to receive [the code and context a review shares](first-review.md#what-a-review-shares).
+In **Setup → Account connection**, choose a service your team trusts with [the code a review shares](first-review.md#what-a-review-shares).
 
 - **Sign in with GitHub** uses your [Copilot allowance](https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/billing). Choose **Sign in**, open the verification page Hodges shows you, enter the one-time code **on GitHub** and approve the connection. You don't need an API key or your own GitHub App.
-- **Use a model provider** connects to a cloud service or a [local model](#use-a-local-model). Choose the provider, check the **Base URL** and enter its **Default model or deployment ID**. For Azure, choose **Azure** for a native resource URL or **OpenAI or compatible** for an `/openai/v1/` endpoint. OpenAI, Anthropic and Azure cloud accounts need an API key. For a compatible endpoint that doesn't require a key, leave it blank. Choose **Connect provider**.
+- **Use a model provider** connects directly to a cloud service or [local model](#use-a-local-model). Enter the provider's **Base URL** and **Default model or deployment ID**. For Azure, select **Azure** for a native resource URL or **OpenAI or compatible** for an `/openai/v1/` endpoint. Enter your API key for OpenAI, Anthropic or Azure. If your compatible endpoint doesn't require a key, leave it blank. Choose **Connect provider**.
 
 In the browser app, the server connects to the model. The standard OpenAI and Anthropic addresses are allowed by default. For Azure, Ollama or another custom endpoint, ask the person running Hodges to [allow the exact base URL](../local-data.md#model-provider-endpoints). `localhost` means the server, or its container if it runs in Docker. A provider on another host needs a reachable HTTPS address.
 
-Setup takes you to **Review model** once the connection is saved. To check that your default model can actually reply, return to **Account connection** and choose [**Test connection**](preferences.md#account). The test uses a sample diff, not your code.
+Saving the connection opens **Review model**. It doesn't test the model. To try it with a sample diff instead of your code, return to **Account connection** and choose [**Test connection**](preferences.md#account).
 
 ## Use a local model
 

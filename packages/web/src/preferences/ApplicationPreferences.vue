@@ -213,7 +213,7 @@ defineExpose({ open });
           <select id="review-length" v-model="draftLength" class="select-control" aria-describedby="review-length-help">
             <option v-for="length in reviewLengths" :key="length" :value="length">{{ length[0].toUpperCase() + length.slice(1) }}</option>
           </select>
-          <p id="review-length-help" class="muted">Up to {{ totalWords("whole PR") }} words for a small PR overview, {{ totalWords("commit") }} for a small commit, and {{ totalWords("file") }} for a file. PR and commit limits can double with the number of reviewed files or changed lines. Scorecards and line notes are separate.</p>
+          <p id="review-length-help" class="muted">Up to {{ totalWords("whole PR") }} words for a small PR overview, {{ totalWords("commit") }} for a small commit, and {{ totalWords("file") }} for a file. PR overviews get more room as the number of reviewed files and changed lines grows. For larger commits, the limit can double. Scorecards and line notes are separate.</p>
           <label for="review-guidance">Review guidance</label>
           <Textarea id="review-guidance" v-model="draftGuidance" :maxlength="maxReviewGuidanceChars" rows="3" aria-describedby="review-guidance-help"
             placeholder="For example: explain how changes affect someone upgrading from the previous release." />

@@ -24,6 +24,8 @@ The `#` number pairs the start and end of **one operation from one source**. It'
 
 First check whether the review was waiting in `queue` or fetching changes in `read review snapshot`. Then look at `review execution`: `firstFileMs` tells you how long you waited for the first file result; `totalMs` includes cleanup. `fileCacheHits` counts reused results, `fileAssessments` counts newly assessed blocks, and `sdkSends` counts requests sent through the model SDK. Calls can overlap, so don't add their durations to get elapsed time.
 
+If all the files have finished but the overview hasn't, look for `combine PR review evidence`. On a large PR, several of these calls can run before `assess PR`. They combine completed reviews; they don't review the files again.
+
 The review entry also reports the selected models, recognised model names used, risk and finding counts, and the number of files listed and reviewed. Listed files include excluded formats; reviewed files include reused reviews. `fileListTruncated=1` means the provider's list was incomplete. A cancelled review may have only partial counts.
 
 ## An action reports an error

@@ -40,15 +40,15 @@ Lower the limit if you're short of memory or your provider is limiting requests.
 
 ## Review style
 
-**Review length** sets an upper limit, not a target. Choose **Short** for the main effect, or **Long** if you're new to the code and want more context.
+**Review length** sets a word limit, not a target. Choose **Short** for the main effect, or **Long** if you're new to the code and want more context. All three settings consider the same file reviews.
 
-| Length           |      File | Small commit |  Small PR |
-| ---------------- | --------: | -----------: | --------: |
-| Short            | 175 words |    250 words | 390 words |
-| Medium (default) | 275 words |    350 words | 585 words |
-| Long             | 475 words |    550 words | 975 words |
+| Length           | File | Small commit | Smallest PR | Largest PR |
+| ---------------- | ---: | -----------: | ----------: | ---------: |
+| Short            |  175 |          250 |         390 |        650 |
+| Medium (default) |  275 |          350 |         585 |      1,000 |
+| Long             |  475 |          550 |         975 |      1,500 |
 
-PR overviews get gradually more room as the number of reviewed files and changed lines grows, up to 650 words on **Short**, 1,000 on **Medium** or 1,500 on **Long**. That's room for distinct changes, not a paragraph per file. A rename across hundreds of files may still need only a few sentences. Every length setting considers the same file reviews.
+For a PR, the limit grows gradually with the number of reviewed files and changed lines. A large but repetitive change can still get a short explanation.
 
 Commit summaries get 50% more room at 8 reviewed files or 150 reviewed changed lines, and double at 25 files or 600 lines. The file limit stays the same. Length doesn't change how risk is scored or how many line notes a review can include.
 

@@ -35,14 +35,14 @@ After you connect a repository, choose **Open workspace**, or stay on this scree
 
 ## Open a saved repository
 
-Signing out clears tokens, not addresses. After signing back in, open **Repositories** in Setup and find your repository under **Saved repositories**.
+Signing out clears tokens, not addresses. After signing back in, choose **Continue to repositories** on the **Review model** screen. Your previous addresses are under **Saved repositories**.
 
 1. If you're signed in with GitHub and the repository is on GitHub, choose **Connect with GitHub** to check access with that sign-in. Otherwise, or if you prefer a separate token, choose **Enter token**. Hodges fills in the URL; paste the repository token and choose **Connect repository**.
 2. Repeat for as many repositories as you need, then choose **Open workspace**. Only connected repositories appear in the workspace picker. The others stay in Setup, even if an access check failed.
 
 ## Replace a repository token
 
-Choose **Manage repositories** (the **+** beside the workspace repository picker), then **Update token** on a connected repository. **Copy any reviews or chats you want to keep before choosing Update access.** Replacing access clears that repository's saved work, not the others'.
+Choose **Manage repositories** (the **+** beside the repository picker), then **Update token** beside the repository. Enter the new token. **Copy any reviews or chats you want to keep before choosing Update access.** If the new token passes the access check, Hodges replaces the old connection and clears that repository's saved work. A failed check leaves the old connection in place.
 
 If several repositories use the same token, update each one before revoking the old token at [GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) or [Azure DevOps](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate?view=azure-devops).
 

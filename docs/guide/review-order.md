@@ -10,7 +10,7 @@ The counter on the **Files** tab shows how many files Hodges has checked. Open t
 
 ## 2. Description: does the wording match the files?
 
-If the PR has a description and at least one reviewed file, Hodges checks whether the title and description match the file evidence. Open **Description** to read the author's wording alongside the verdict. With no description or no reviewed files, there's nothing to compare. If the model can't complete the check, Hodges can still write the overview from the files.
+If the PR has a description and at least one reviewed file, Hodges compares the author's wording with the file summaries. On a large PR, only some summaries may fit in this check. Open **Description** to see the verdict. If there's no description or the check fails, Hodges can still write the overview from the files.
 
 With a current overview, **Review again** on the **Description** tab checks just the wording. By default, opening or refreshing a PR after the author edits the title or description does this for you. The verdict and mismatch warning can change; the saved overview and rating don't. To use the new context, choose **Review again** on **Overview**. You can [turn automatic rechecks off](preferences.md#review-runs).
 
@@ -20,11 +20,11 @@ Hodges uses the file explanations and diffs to write the **Overview**. This isn'
 
 If a **Good** description helps explain the change, Hodges works the detail into the overview in its own words. It doesn't repeat the description or add a section about it. If the wording could give the wrong impression, a short note beneath the overview points out the difference. The risk rating comes from the files, not the wording.
 
-If the diffs don't fit in one request, Hodges uses the file summaries and findings instead. If the full summaries won't fit either, the primary model reads them in groups. Each group explains the features or behaviours the files contribute to. Hodges combines those explanations, in several rounds if needed, before writing the overview. This takes extra model calls, but it doesn't drop a file review just because the PR is large. If a group can't be combined, the overview fails rather than quietly skipping it.
+If the diffs don't fit in one request, Hodges uses the file summaries and findings instead. If the summaries are too long for one request, the primary model reads them in groups. It might explain a new API, its callers and its tests as one change. Hodges checks that every completed file review contributes, then combines the groups into one overview. This can take extra model calls. If a group fails, Hodges reports the error rather than publishing an overview without it.
 
 The coverage note distinguishes completed reviews from missing diffs, failed reviews or an incomplete file list. **Files** keeps the individual reviews and their findings. To repeat just the overview, see [Ask for a fresh explanation](updates.md#ask-for-a-fresh-explanation).
 
-**To review one commit**, follow [the commit review steps](updates.md#find-whats-new). Its row shows when the review is waiting, loading changes, checking files or writing the summary.
+To see what one commit changed, [review it from the **Commits** tab](updates.md#find-whats-new).
 
 ## How long will Hodges wait?
 
