@@ -14,6 +14,11 @@ export const pullSortOptions = {
     ascending: "Newest first",
     descending: "Oldest first",
   },
+  updated: {
+    label: "Last updated",
+    ascending: "Most recent first",
+    descending: "Least recent first",
+  },
   risk: {
     label: "Risk",
     ascending: "Lowest first",
@@ -44,6 +49,10 @@ function numericValue(
     case "age":
       // A newer timestamp means less time open; no clock or rounded age is needed.
       return pr.openedAt === undefined ? undefined : -pr.openedAt;
+    case "updated": {
+      const time = pr.updatedAt ?? pr.headCommittedAt;
+      return time === undefined ? undefined : -time;
+    }
     case "risk":
       return level && level !== "unrated"
         ? riskLevelsAscending.indexOf(level)

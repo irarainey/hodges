@@ -45,6 +45,8 @@ export interface PullSummary extends PullFeedback, PullVersions {
   number: number;
   title: string;
   openedAt?: number;
+  updatedAt?: number;
+  headCommittedAt?: number;
   author: string;
   source: string;
   target: string;
@@ -188,9 +190,15 @@ export async function queueItem(
   if (!row || typeof row !== "object") throw malformed();
   const number = field(row, github ? "number" : "pullRequestId");
   const title = field(row, "title");
-  const created = field(row, github ? "created_at" : "creationDate");
-  const openedAt = typeof created === "string" ? Date.parse(created) : NaN;
-  if (created != null && !Number.isFinite(openedAt)) throw malformed();
+  function timestamp(key: string) {
+    const raw = field(row, key);
+    if (raw == null) return;
+    const time = typeof raw === "string" ? Date.parse(raw) : NaN;
+    if (!Number.isFinite(time)) throw malformed();
+    return time;
+  }
+  const openedAt = timestamp(github ? "created_at" : "creationDate");
+  const updatedAt = github ? timestamp("updated_at") : undefined;
   const author = github
     ? field(field(row, "user"), "login")
     : field(field(row, "createdBy"), "displayName");
@@ -219,7 +227,8 @@ export async function queueItem(
   return {
     number,
     title,
-    ...(Number.isFinite(openedAt) && { openedAt }),
+    ...(openedAt !== undefined && { openedAt }),
+    ...(updatedAt !== undefined && { updatedAt }),
     author: typeof author === "string" ? author : "Unknown author",
     source: source.replace(/^refs\/heads\//, ""),
     target: target.replace(/^refs\/heads\//, ""),

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { RepositoryError } from "../repository/errors";
 import { isGitObjectId } from "../repository/object-id";
+import { commitTime } from "./commit-time";
 import {
   invalid,
   isRecord,
@@ -21,6 +22,7 @@ function revision(head: unknown, base: unknown) {
 }
 
 export interface FileSource {
+  committedAt?: number;
   before?: unknown;
   after?: unknown;
   iteration?: number;
@@ -53,6 +55,7 @@ export async function fileSource({
 export function latestIteration(data: unknown): FileSource {
   const iterations = list(object(data, "iterations").value, "iterations");
   let latest = 0;
+  let committedAt: number | undefined;
   let before: unknown, after: unknown;
   for (const row of iterations) {
     const iteration = object(row, "iterations");
@@ -61,6 +64,7 @@ export function latestIteration(data: unknown): FileSource {
       return invalid("iteration.id");
     if (id > latest) {
       latest = id;
+      committedAt = commitTime(iteration.sourceRefCommit);
       before = isRecord(iteration.commonRefCommit)
         ? iteration.commonRefCommit.commitId
         : undefined;
@@ -77,6 +81,7 @@ export function latestIteration(data: unknown): FileSource {
     before,
     after,
     iteration: latest,
+    ...(committedAt !== undefined && { committedAt }),
     revision: revision(after, before) ?? JSON.stringify(["iteration", latest]),
   };
 }

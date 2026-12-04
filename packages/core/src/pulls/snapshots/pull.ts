@@ -5,10 +5,10 @@ import { recordReviewMetric } from "../../observability/review-metrics";
 import type { RepositoryGrant } from "../../repository/address";
 import { isGitObjectId } from "../../repository/object-id";
 import { changedFiles, githubFile } from "../changed-files";
+import { commitTime } from "../commit-time";
 import {
   type CommitSummary,
   type DetailList,
-  isRecord,
   list,
   object,
   type PullContext,
@@ -57,19 +57,10 @@ export async function pullCommits(
     message: unknown,
     commit: Record<string, unknown>,
   ) {
-    let time = -Infinity;
-    for (const actor of [commit.committer, commit.author]) {
-      if (!isRecord(actor) || typeof actor.date !== "string") continue;
-      const parsed = Date.parse(actor.date);
-      if (Number.isFinite(parsed)) {
-        time = parsed;
-        break;
-      }
-    }
     return {
       id: text(id, "commit.id"),
       message: text(message, "commit.message"),
-      time,
+      time: commitTime(commit) ?? -Infinity,
     };
   }
   const match = findId

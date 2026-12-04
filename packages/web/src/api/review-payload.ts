@@ -68,6 +68,13 @@ export function checkPullFeedback<T>(value: T): T {
     throw new Error("Invalid PR opening time.");
   if (
     record(value) &&
+    ((value.updatedAt !== undefined && !validTime(value.updatedAt)) ||
+      (value.headCommittedAt !== undefined &&
+        !validTime(value.headCommittedAt)))
+  )
+    throw new Error("Invalid PR update time.");
+  if (
+    record(value) &&
     value.changedFiles !== undefined &&
     (!record(value.changedFiles) ||
       !count(value.changedFiles.count) ||

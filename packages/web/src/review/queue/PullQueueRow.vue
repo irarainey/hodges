@@ -9,7 +9,7 @@ import RepositoryLink from "../../repository/RepositoryLink.vue";
 import type { PullReviewState } from "../overview/pull-reviews";
 import RiskPill from "../reports/RiskPill.vue";
 import ApprovalPill from "./ApprovalPill.vue";
-import PullOpenedAt from "./PullOpenedAt";
+import PullTimestamp from "./PullTimestamp";
 import { commentCountLabel } from "./pull-queue";
 import type { queueAssessment } from "./queue-assessments";
 
@@ -75,7 +75,7 @@ const branchLabel = computed(() => {
         <span v-if="pr.hasConflicts" class="queue-flag summary-pill [--pill-accent:var(--color-amber-500)]" :title="`Merge conflicts with ${pr.target}`"><TriangleAlert aria-hidden="true" /><span class="sr-only">Merge conflicts</span></span>
       </label>
     </div>
-    <PullOpenedAt :opened-at="pr.openedAt" class="queue-opened" />
+    <PullTimestamp :pull="pr" class="queue-timestamp" />
     <div class="queue-branches">
       <span class="sr-only">{{ branchLabel }}</span>
       <span class="queue-branch-pair" aria-hidden="true"><GitBranch /><code class="truncate">{{ pr.source }}</code><ArrowRight /><code class="truncate">{{ pr.target }}</code></span>

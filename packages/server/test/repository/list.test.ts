@@ -49,6 +49,7 @@ it("verifies a GitHub connection with the session's token and returns only open 
         number: 4,
         title: "Change",
         openedAt: Date.parse("2026-03-08T06:30:01Z"),
+        updatedAt: Date.parse("2026-03-09T12:00:00Z"),
         author: "reviewer",
         hasComments: true,
         commentCount: 1,

@@ -1,3 +1,5 @@
+import { commitTime } from "../commit-time";
+import { isRecord } from "../context";
 import { githubCountedComments, pullAuthorId } from "../feedback";
 import { queueItem, queueStamp } from "./item";
 
@@ -19,6 +21,10 @@ export async function describeRow(row: unknown, github: boolean) {
   const commits = row && typeof row === "object" && Reflect.get(row, "commits");
   return {
     item,
+    sourceCommittedAt:
+      !github && isRecord(row)
+        ? commitTime(row.lastMergeSourceCommit)
+        : undefined,
     authorId: pullAuthorId(row, github),
     iterationsDisabled:
       !github &&

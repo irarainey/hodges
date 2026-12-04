@@ -10,13 +10,13 @@ Choose a repository to see its open PRs. Each card shows the source and target b
 
 Use **Filter** or **Sort** below the repository selector. Only one panel opens at a time; select its button again to close it. Both work across the whole list. If more than 30 PRs match, use the arrows at the bottom to change pages.
 
-In **Sort**, choose a field and direction, then select **Sort** to apply. Each repository starts with **Time open → Newest first** and remembers the applied order between launches. Choose **Oldest first** to find the longest-waiting PR, or **Risk → Highest first** to see the highest overview ratings first. You can also sort by **Author** or **Approvals**. Missing dates, ratings and approval counts come last in either direction.
+In **Sort**, choose a field and direction, then select **Sort** to apply. Each repository starts with **Time open → Newest first** and remembers the applied order between launches. Choose **Oldest first** to find the longest-waiting PR, or **Last updated → Most recent first** to find recent activity, even if your cards show opening times. If the provider doesn't supply a PR update time, Hodges sorts by the head commit's time instead. You can also sort by **Risk**, **Author** or **Approvals**. Missing dates, ratings and approval counts come last in either direction.
 
 In **Filter**, select a field and value, then choose **Filter** to add a tag. An author tag and a draft tag show only that author's drafts; two author tags match either author. PR numbers match exactly; titles match part of the text regardless of case. **My approval → Approved** uses your connected repository account's vote. **Unapproved** includes PRs where your vote couldn't be confirmed.
 
 Choose **Risk status** to filter by the overview rating on each card. Add both **Risky** and **Dangerous** to see either rating. **Not reviewed** finds cards with no review yet; **Partially reviewed** and **Not rated** are separate choices.
 
-Filter tags stay visible when the panel is closed and are saved per repository. Remove a tag or choose **Clear filters** to widen this list without closing the PR you're reading.
+The **Filter** button shows how many filters are active, even while **Sort** is open. Filter tags stay visible when the panel is closed and are saved per repository. Remove a tag or choose **Clear filters** to widen this list without closing the PR you're reading.
 
 Beside the author, the file icon shows how many files the PR changes, including deletions and files excluded from model review. `0` means no changed files, a dash means the count is unavailable, and a `+` marks a lower bound when the file list is truncated.
 

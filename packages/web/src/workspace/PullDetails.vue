@@ -16,8 +16,8 @@ import DescriptionStatusPill from "../review/overview/DescriptionStatusPill.vue"
 import PullReviewSummary from "../review/overview/PullReviewSummary.vue";
 import { currentDescriptionStatus, missingDescriptionReason, reviewActivityLabel, reviewableDescriptionKey } from "../review/overview/pull-reviews";
 import ApprovalPill from "../review/queue/ApprovalPill.vue";
-import PullOpenedAt from "../review/queue/PullOpenedAt";
 import PullStatusBadges from "../review/queue/PullStatusBadges.vue";
+import PullTimestamp from "../review/queue/PullTimestamp";
 import { queueAssessment } from "../review/queue/queue-assessments";
 import ReportCard from "../review/reports/ReportCard.vue";
 import ReviewActionButton from "../review/reports/ReviewActionButton.vue";
@@ -88,7 +88,7 @@ watch(details, () => {
         <UserRound class="size-4 shrink-0" aria-hidden="true" />
         <span class="sr-only">Author:</span>
         <span class="font-medium text-foreground wrap-anywhere">{{ selected.author }}</span>
-        <PullOpenedAt :opened-at="selectedQueueItem?.openedAt ?? selected.openedAt" class="pr-opened ml-auto max-w-[60%] shrink-0 text-right" />
+        <PullTimestamp :pull="selectedQueueItem ?? selected" class="pr-timestamp ml-auto max-w-[60%] shrink-0 text-right" />
       </p>
       <p class="branches">
         <span class="inline-flex min-w-0 flex-wrap items-center gap-1">

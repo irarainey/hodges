@@ -24,6 +24,7 @@ const { repository, selected, pullQueue, listSort, commentUpdates, pullReviews, 
 const { selection, setSort, saving: savingSort, error: sortError, rows } = listSort;
 const tools = [{ key: "filter", label: "Filter" }, { key: "sort", label: "Sort" }] as const;
 const openTool = ref<(typeof tools)[number]["key"]>();
+const activeFilterCount = computed(() => pullQueue.value?.tags.value.length ?? 0);
 const fileActivity = computed(() => fileReviews.value?.activity.value);
 const page = ref(1);
 const items = computed(() => pullQueue.value?.items.value ?? []);
@@ -85,7 +86,11 @@ function goToPage(index: number) {
         <Button type="button" size="xs" :variant="openTool === tool.key ? 'secondary' : 'ghost'"
           :aria-controls="`pull-${tool.key}-options`" :aria-expanded="openTool === tool.key"
           @click="openTool = openTool === tool.key ? undefined : tool.key">
-          {{ tool.label }} <ChevronDown aria-hidden="true" :class="{ 'rotate-180': openTool === tool.key }" />
+          {{ tool.label }}
+          <span v-if="tool.key === 'filter' && activeFilterCount" class="rounded-full bg-sky-100 px-1.5 text-sky-800 tabular-nums dark:bg-sky-950 dark:text-sky-200">
+            {{ activeFilterCount }}<span class="sr-only"> active {{ activeFilterCount === 1 ? "filter" : "filters" }}</span>
+          </span>
+          <ChevronDown aria-hidden="true" :class="{ 'rotate-180': openTool === tool.key }" />
         </Button>
       </ToolbarButton>
     </ToolbarRoot>

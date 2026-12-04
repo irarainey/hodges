@@ -18,7 +18,7 @@ import {
 import { repositoryReader } from "../../repository/reader";
 import { pullFeedbackReader } from "../feedback";
 import { azureFileCount } from "./azure-file-count";
-import { compareRow, rated } from "./branch-comparison";
+import { compareRow } from "./branch-comparison";
 import {
   azureDescriptionVersion,
   type PullPage,
@@ -27,6 +27,7 @@ import {
   type QueueRating,
   validatePage,
 } from "./item";
+import { rated } from "./rated-row";
 import { describeRow, type QueueRow } from "./row";
 
 export async function readQueueItem(
@@ -192,7 +193,7 @@ export async function readPullPage(
       };
     },
     signal,
-    compare ? entry("queue-page-v10", page) : undefined,
+    compare ? entry("queue-page-v11", page) : undefined,
   );
   const items: PullSummary[] = [];
   const feedback = pullFeedbackReader(reader, root, signal);

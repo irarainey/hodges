@@ -13,7 +13,7 @@ watch([() => props.sort.field, () => props.sort.direction], ([field, direction])
 <template>
   <fieldset class="mx-3 min-w-0 text-xs" :disabled="saving" aria-label="Pull request sorting">
     <form v-show="expanded" id="pull-sort-options" class="queue-sort flex flex-wrap items-center gap-x-3 gap-y-1 py-2" aria-label="Set pull request order" @submit.prevent="emit('change', { ...draft })">
-      <select v-model="draft.field" class="select-control" aria-label="Sort by">
+      <select v-model="draft.field" class="select-control" aria-label="Sort by" @change="draft.field === 'updated' && (draft.direction = 'ascending')">
         <option v-for="(option, key) in pullSortOptions" :key="key" :value="key">{{ option.label }}</option>
       </select>
       <select v-model="draft.direction" class="select-control" aria-label="Sort direction">

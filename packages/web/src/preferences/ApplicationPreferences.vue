@@ -29,7 +29,8 @@ const showing = ref(false);
 const tab = ref("general");
 const draftRefresh = ref(preferences.autoRefreshPulls);
 const draftMinutes = ref(preferences.pullRefreshMinutes);
-const draftOpenedFormat = ref(preferences.pullOpenedFormat);
+const draftTimestamp = ref(preferences.pullTimestamp);
+const draftTimeFormat = ref(preferences.pullOpenedFormat);
 const draftLoadImages = ref(preferences.autoLoadDescriptionImages);
 const draftAuto = ref(false);
 const draftNewHead = ref(preferences.autoReviewNewHead);
@@ -46,7 +47,8 @@ const signedIn = computed(() => !!session.status && session.status.mode !== "sig
 const modelChanged = computed(() => signedIn.value && preferences.modelsChanged(draftModels.value));
 const refreshChanged = computed(() => draftRefresh.value !== preferences.autoRefreshPulls);
 const minutesChanged = computed(() => draftMinutes.value !== preferences.pullRefreshMinutes);
-const openedFormatChanged = computed(() => draftOpenedFormat.value !== preferences.pullOpenedFormat);
+const timestampChanged = computed(() => draftTimestamp.value !== preferences.pullTimestamp);
+const timeFormatChanged = computed(() => draftTimeFormat.value !== preferences.pullOpenedFormat);
 const loadImagesChanged = computed(() => draftLoadImages.value !== preferences.autoLoadDescriptionImages);
 const autoChanged = computed(() => draftAuto.value !== preferences.autoSummarise);
 const newHeadChanged = computed(() => draftNewHead.value !== preferences.autoReviewNewHead);
@@ -54,7 +56,7 @@ const descriptionChanged = computed(() => draftDescription.value !== preferences
 const limitChanged = computed(() => draftLimit.value !== preferences.concurrentReviews);
 const lengthChanged = computed(() => draftLength.value !== preferences.reviewLength);
 const guidanceChanged = computed(() => draftGuidance.value.trim() !== preferences.reviewGuidance);
-const hasChanges = computed(() => diagnostics.changed.value || refreshChanged.value || minutesChanged.value || openedFormatChanged.value || loadImagesChanged.value || modelChanged.value || autoChanged.value || newHeadChanged.value || descriptionChanged.value || limitChanged.value || lengthChanged.value || guidanceChanged.value || draftTheme.value !== props.theme);
+const hasChanges = computed(() => diagnostics.changed.value || refreshChanged.value || minutesChanged.value || timestampChanged.value || timeFormatChanged.value || loadImagesChanged.value || modelChanged.value || autoChanged.value || newHeadChanged.value || descriptionChanged.value || limitChanged.value || lengthChanged.value || guidanceChanged.value || draftTheme.value !== props.theme);
 watch([() => preferences.githubConnection, () => session.status?.provider, () => session.status?.mode], () => {
   draftModels.value = [...preferences.selectedModels];
 });
@@ -62,7 +64,8 @@ async function open(section: "general" | "model" | "accounts" = "general") {
   void diagnostics.reset();
   draftRefresh.value = preferences.autoRefreshPulls;
   draftMinutes.value = preferences.pullRefreshMinutes;
-  draftOpenedFormat.value = preferences.pullOpenedFormat;
+  draftTimestamp.value = preferences.pullTimestamp;
+  draftTimeFormat.value = preferences.pullOpenedFormat;
   draftLoadImages.value = preferences.autoLoadDescriptionImages;
   draftAuto.value = preferences.autoSummarise;
   draftNewHead.value = preferences.autoReviewNewHead;
@@ -85,7 +88,8 @@ async function save() {
   const changes = {
     ...(refreshChanged.value && { autoRefreshPulls: draftRefresh.value }),
     ...(minutesChanged.value && { pullRefreshMinutes: draftMinutes.value }),
-    ...(openedFormatChanged.value && { pullOpenedFormat: draftOpenedFormat.value }),
+    ...(timestampChanged.value && { pullTimestamp: draftTimestamp.value }),
+    ...(timeFormatChanged.value && { pullOpenedFormat: draftTimeFormat.value }),
     ...(loadImagesChanged.value && { autoLoadDescriptionImages: draftLoadImages.value }),
     ...(autoChanged.value && { autoSummarise: draftAuto.value }),
     ...(newHeadChanged.value && { autoReviewNewHead: draftNewHead.value }),
@@ -147,10 +151,18 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
           <p v-if="themeNotice" role="alert" class="notice">{{ themeNotice }}</p>
           <h3 class="eyebrow">Pull requests</h3>
           <fieldset class="pb-1">
-            <legend>Show when a PR was opened</legend>
+            <legend>Show PR timestamp</legend>
             <div class="choice-group">
-              <label class="choice"><input v-model="draftOpenedFormat" type="radio" name="pr-opened-format" value="relative">Minutes, hours or days ago</label>
-              <label class="choice"><input v-model="draftOpenedFormat" type="radio" name="pr-opened-format" value="date-time">Date and time</label>
+              <label class="choice"><input v-model="draftTimestamp" type="radio" name="pr-timestamp" value="opened">Opened</label>
+              <label class="choice"><input v-model="draftTimestamp" type="radio" name="pr-timestamp" value="updated" aria-describedby="updated-time-help">Last updated</label>
+            </div>
+            <p id="updated-time-help" class="muted">If the provider doesn't supply an update time, Hodges shows the latest commit time instead.</p>
+          </fieldset>
+          <fieldset class="pb-1">
+            <legend>Timestamp format</legend>
+            <div class="choice-group">
+              <label class="choice"><input v-model="draftTimeFormat" type="radio" name="pr-time-format" value="relative">Minutes, hours or days ago</label>
+              <label class="choice"><input v-model="draftTimeFormat" type="radio" name="pr-time-format" value="date-time">Date and time</label>
             </div>
           </fieldset>
           <label class="choice">

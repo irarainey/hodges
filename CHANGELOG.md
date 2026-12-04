@@ -6,9 +6,11 @@
 
 - **New conversation** opens a fresh chat immediately with the same review evidence. Hodges archives the previous messages and names the transcript in the background. Reopening **Conversations** resumes the last current chat, and streamed replies replace **Hodges is thinking** in the transcript.
 - Delete individual archived chats directly from **Conversation history**. The current PR conversation is labelled **Asking Hodges...**.
+- Sort PRs by **Last updated**. Independently choose **Opened** or **Last updated** as the timestamp shown in the list and PR header. If the provider doesn't report an update time, Hodges uses the head commit's time instead.
 
 ### Changed
 
+- The **Filter** button shows a count when filters are applied, even when the filter panel is closed.
 - PR opening times now use ten-minute intervals during the first hour, in both the list and the PR header.
 - Review any commit without expanding its row. Each row shows its commit date and time when available, and the expanded pane shows a Hodges review only once one exists. The **HEAD** badge sits beside the short commit ID; only that commit's current rating appears on the **Commits** tab.
 

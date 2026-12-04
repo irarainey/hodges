@@ -4,7 +4,9 @@ A quick check on familiar code calls for a different explanation from a first vi
 
 ## Refresh the list of open PRs
 
-**Show when a PR was opened** applies to both the list and the PR header. During the first hour, the default shows ten-minute intervals: a PR opened 14 minutes ago reads **Opened less than 20 minutes ago**. After that it shows whole hours, then whole days. Choose **Date and time** to see the opening time in your local time zone instead.
+**Show PR timestamp** sets the one time shown in both the list and the PR header. Choose **Opened** (the default) or **Last updated**. If the provider doesn't report when the PR was updated, as on Azure DevOps, Hodges shows **Latest commit** with the source head's commit time instead. If neither time is available, no timestamp is shown. This choice doesn't change the list's sort order.
+
+**Timestamp format** applies to either choice. Relative times use ten-minute intervals during the first hour: a PR opened 14 minutes ago reads **Opened less than 20 minutes ago**. After that, times appear in whole hours, then days. Choose **Date and time** for the exact local date and time instead.
 
 **Automatically load images in PR descriptions** is on by default. Turn it off to see an image icon and a **Show image** button instead. Each button loads only that image.
 

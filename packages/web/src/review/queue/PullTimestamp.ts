@@ -1,5 +1,6 @@
 import { createSharedComposable, useIntervalFn } from "@vueuse/core";
-import { defineComponent, h, ref } from "vue";
+import type { PullSummary } from "@workspace/core/repositories";
+import { defineComponent, h, type PropType, ref } from "vue";
 import { useWorkspaceProfile } from "../../preferences/workspace-profile";
 
 const clock = createSharedComposable(() => {
@@ -14,8 +15,8 @@ const dateTime = new Intl.DateTimeFormat(undefined, {
   timeStyle: "short",
 });
 
-export function openedAgo(openedAt: number, now: number) {
-  const minutes = Math.max(0, Math.floor((now - openedAt) / 60_000));
+export function timeAgo(timestamp: number, now: number) {
+  const minutes = Math.max(0, Math.floor((now - timestamp) / 60_000));
   if (minutes < 60) {
     const upperBound = (Math.floor(minutes / 10) + 1) * 10;
     return `less than ${upperBound} minutes ago`;
@@ -27,21 +28,31 @@ export function openedAgo(openedAt: number, now: number) {
 }
 
 export default defineComponent({
-  name: "PullOpenedAt",
-  props: { openedAt: Number },
+  name: "PullTimestamp",
+  props: {
+    pull: {
+      type: Object as PropType<
+        Pick<PullSummary, "openedAt" | "updatedAt" | "headCommittedAt">
+      >,
+      required: true,
+    },
+  },
   setup(props) {
     const now = clock();
     const profile = useWorkspaceProfile();
     return () => {
-      if (props.openedAt === undefined) return null;
+      const updated = profile.settings.pullTimestamp === "updated";
+      const { openedAt, updatedAt, headCommittedAt } = props.pull;
+      const timestamp = updated ? (updatedAt ?? headCommittedAt) : openedAt;
+      if (timestamp === undefined) return null;
       const label =
         profile.settings.pullOpenedFormat === "relative"
-          ? openedAgo(props.openedAt, now.value)
-          : dateTime.format(props.openedAt);
+          ? timeAgo(timestamp, now.value)
+          : dateTime.format(timestamp);
       return h(
         "time",
-        { datetime: new Date(props.openedAt).toISOString() },
-        `Opened ${label}`,
+        { datetime: new Date(timestamp).toISOString() },
+        `${!updated ? "Opened" : updatedAt !== undefined ? "Updated" : "Latest commit"} ${label}`,
       );
     };
   },

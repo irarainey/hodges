@@ -60,6 +60,7 @@ it("imports device preferences only once, does not drop them on failure, and pre
     pullFilters: {},
     pullSorts: {},
     autoRefreshPulls: true,
+    pullTimestamp: "opened",
     pullOpenedFormat: "relative",
     autoLoadDescriptionImages: true,
     pullRefreshMinutes: 5,
@@ -80,6 +81,7 @@ it("imports device preferences only once, does not drop them on failure, and pre
     await prefs.savePreferences(
       {
         autoRefreshPulls: false,
+        pullTimestamp: "updated",
         pullOpenedFormat: "date-time",
         autoLoadDescriptionImages: false,
         pullRefreshMinutes: 20,
@@ -95,6 +97,7 @@ it("imports device preferences only once, does not drop them on failure, and pre
   const next = launch(api);
   await next.profile.load();
   expect(next.prefs.autoRefreshPulls).toBe(false);
+  expect(next.prefs.pullTimestamp).toBe("updated");
   expect(next.prefs.pullOpenedFormat).toBe("date-time");
   expect(next.prefs.autoLoadDescriptionImages).toBe(false);
   expect(next.prefs.pullRefreshMinutes).toBe(20);
@@ -118,6 +121,7 @@ it("defaults head and description rechecks on for existing preferences without o
   const scope = db.scope("profile");
   const {
     autoRefreshPulls: _poll,
+    pullTimestamp: _timestamp,
     pullOpenedFormat: _openedFormat,
     autoLoadDescriptionImages: _loadImages,
     pullRefreshMinutes: _minutes,
@@ -138,6 +142,7 @@ it("defaults head and description rechecks on for existing preferences without o
   expect(prefs.read()).toMatchObject({
     pullSorts: {},
     autoRefreshPulls: true,
+    pullTimestamp: "opened",
     pullOpenedFormat: "relative",
     autoLoadDescriptionImages: true,
     pullRefreshMinutes: 5,
@@ -165,6 +170,9 @@ it("defaults head and description rechecks on for existing preferences without o
     );
   expect(() =>
     prefs.update({ changes: { pullOpenedFormat: "minutes" } }),
+  ).toThrow("Invalid workspace preferences");
+  expect(() =>
+    prefs.update({ changes: { pullTimestamp: "refreshed" } }),
   ).toThrow("Invalid workspace preferences");
   for (const reviewGuidance of [123, "x".repeat(2001)]) {
     expect(() => prefs.update({ changes: { reviewGuidance } })).toThrow(
