@@ -15,8 +15,12 @@ const dateTime = new Intl.DateTimeFormat(undefined, {
 });
 
 export function openedAgo(openedAt: number, now: number) {
-  const hours = Math.floor((now - openedAt) / 3_600_000);
-  if (hours < 1) return "less than an hour ago";
+  const minutes = Math.max(0, Math.floor((now - openedAt) / 60_000));
+  if (minutes < 60) {
+    const upperBound = (Math.floor(minutes / 10) + 1) * 10;
+    return `less than ${upperBound} minutes ago`;
+  }
+  const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
   const days = Math.floor(hours / 24);
   return `${days} ${days === 1 ? "day" : "days"} ago`;

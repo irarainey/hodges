@@ -4,7 +4,7 @@ A quick check on familiar code calls for a different explanation from a first vi
 
 ## Refresh the list of open PRs
 
-**Show when a PR was opened** applies to both the list and the PR header. The default shows elapsed days, or hours for PRs less than a day old. Choose **Date and time** to see the opening time in your local time zone instead.
+**Show when a PR was opened** applies to both the list and the PR header. During the first hour, the default shows ten-minute intervals: a PR opened 14 minutes ago reads **Opened less than 20 minutes ago**. After that it shows whole hours, then whole days. Choose **Date and time** to see the opening time in your local time zone instead.
 
 **Automatically load images in PR descriptions** is on by default. Turn it off to see an image icon and a **Show image** button instead. Each button loads only that image.
 

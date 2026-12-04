@@ -149,7 +149,7 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
           <fieldset class="pb-1">
             <legend>Show when a PR was opened</legend>
             <div class="choice-group">
-              <label class="choice"><input v-model="draftOpenedFormat" type="radio" name="pr-opened-format" value="relative">Days or hours ago</label>
+              <label class="choice"><input v-model="draftOpenedFormat" type="radio" name="pr-opened-format" value="relative">Minutes, hours or days ago</label>
               <label class="choice"><input v-model="draftOpenedFormat" type="radio" name="pr-opened-format" value="date-time">Date and time</label>
             </div>
           </fieldset>
