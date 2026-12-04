@@ -54,7 +54,7 @@ docker build -t hodges:local .
 docker run -d --rm --name hodges -p 127.0.0.1:3000:3000 -v hodges-data:/var/lib/hodges hodges:local
 ```
 
-Open [http://localhost:3000](http://localhost:3000). The port mapping limits access to your machine. For diagnostics, enable **Preferences → Developer → Write diagnostic logs** in the browser and run `docker logs -f hodges`. Run `docker stop hodges` to stop and remove the container. Both routes reuse the `hodges-data` volume, so recreating the container doesn't discard settings or end an unexpired session. [Local data and logs](docs/local-data.md) explains what the volume contains and how to configure model endpoints.
+Open [http://localhost:3000](http://localhost:3000). The port mapping limits access to your machine. For diagnostics, enable **Preferences → Diagnostics → Write diagnostic logs** in the browser and run `docker logs -f hodges`. Run `docker stop hodges` to stop and remove the container. Both routes reuse the `hodges-data` volume, so recreating the container doesn't discard settings or end an unexpired session. [Local data and logs](docs/local-data.md) explains what the volume contains and how to configure model endpoints.
 
 ## Package a release
 

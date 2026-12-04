@@ -147,7 +147,7 @@ async function connect() {
     <p class="page-intro">
       Reviews send file changes and PR details to your model provider. A file review can include unchanged text from that file. To check a serious finding, Hodges may also send excerpts from related files.
     </p>
-    <p v-if="preferences.autoSummarise" class="page-intro">Automatic reviews are on. To browse without sending code, open Preferences (Ctrl + P) and turn off automatic reviews under General before opening a PR.</p>
+    <p v-if="preferences.autoSummarise" class="page-intro">Automatic reviews are on. To browse without sending code, open Preferences (Ctrl + P) and turn off automatic reviews under Review runs before opening a PR.</p>
     <p v-else class="page-intro">Automatic reviews are off. Opening a PR won’t start a review.</p>
     <form class="form-card" @submit.prevent="chooseStep('repositories')">
       <ReviewModelPicker id="setup-review-model" v-model="draftModels" active>

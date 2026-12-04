@@ -4,7 +4,7 @@ Suppose a PR says “Keep the draft if a save fails.” The editor, storage code
 
 ## Before you open the PR
 
-**To browse without sending code to a model**, turn off **Preferences → General → Automatically review PRs and files** before opening the PR. Automatic reviews are on by default. With them off, you can still read the diff and choose **Review again** in the PR toolbar beside **Conversations** when you want a whole review.
+**To browse without sending code to a model**, turn off **Preferences → Review runs → Automatically review PRs and files** before opening the PR. Automatic reviews are on by default. With them off, you can still read the diff and choose **Review again** in the PR toolbar beside **Conversations** when you want a whole review.
 
 Choose a repository to see its open PRs. Each card shows the source and target branches and how many commits the source is ahead (**↑**) or behind (**↓**). A dash means “unknown”, not zero. A warning triangle beside the author means the provider reported a merge conflict; being behind isn't enough to tell.
 

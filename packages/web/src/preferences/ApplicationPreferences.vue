@@ -26,7 +26,7 @@ const diagnostics = useDiagnosticSettings();
 const desktop = !!window.desktopApi;
 const { enabled: writeLogs, directory: logDirectory, error: logError, saved: logSettings } = diagnostics;
 const showing = ref(false);
-const tab = ref("general");
+const tab = ref("workspace");
 const draftRefresh = ref(preferences.autoRefreshPulls);
 const draftMinutes = ref(preferences.pullRefreshMinutes);
 const draftTimestamp = ref(preferences.pullTimestamp);
@@ -60,8 +60,9 @@ const hasChanges = computed(() => diagnostics.changed.value || refreshChanged.va
 watch([() => preferences.githubConnection, () => session.status?.provider, () => session.status?.mode], () => {
   draftModels.value = [...preferences.selectedModels];
 });
-async function open(section: "general" | "model" | "accounts" = "general") {
+async function open(section: "workspace" | "model" | "accounts" = "workspace") {
   void diagnostics.reset();
+  preferences.error = "";
   draftRefresh.value = preferences.autoRefreshPulls;
   draftMinutes.value = preferences.pullRefreshMinutes;
   draftTimestamp.value = preferences.pullTimestamp;
@@ -103,12 +104,12 @@ async function save() {
     const saved = await preferences.savePreferences(changes, modelChanged.value ? draftModels.value : undefined);
     saving.value = false;
     if (!saved) {
-      tab.value = preferences.modelError ? "model" : "general";
+      if (preferences.modelError) tab.value = "model";
       return;
     }
   }
   if (draftTheme.value !== props.theme && !props.setTheme(draftTheme.value)) {
-    tab.value = "general";
+    tab.value = "workspace";
     return;
   }
   if (diagnostics.changed.value) {
@@ -116,7 +117,7 @@ async function save() {
     const saved = await diagnostics.save();
     saving.value = false;
     if (!saved) {
-      tab.value = "developer";
+      tab.value = "diagnostics";
       return;
     }
   }
@@ -135,21 +136,23 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
       <header class="preferences-header"><h2 id="preferences-title">Preferences</h2></header>
       <Tabs v-model="tab" orientation="vertical" class="preferences-body">
         <TabsList class="preferences-tabs" aria-label="Preferences sections">
-          <TabsTrigger value="general">General</TabsTrigger>
+          <TabsTrigger value="workspace">Workspace</TabsTrigger>
+          <TabsTrigger value="review-runs">Review runs</TabsTrigger>
+          <TabsTrigger value="review-style">Review style</TabsTrigger>
           <TabsTrigger value="model">Models</TabsTrigger>
           <TabsTrigger value="accounts">Account</TabsTrigger>
-          <TabsTrigger value="developer">Developer</TabsTrigger>
+          <TabsTrigger value="diagnostics">Diagnostics</TabsTrigger>
         </TabsList>
-        <TabsContent value="general" class="preferences-panel">
+        <TabsContent value="workspace" class="preferences-panel">
+          <h3 class="eyebrow">Display</h3>
           <fieldset>
-            <legend class="eyebrow">Theme</legend>
+            <legend>Theme</legend>
             <div class="choice-group">
               <label class="choice"><input type="radio" v-model="draftTheme" name="theme" value="light">Light</label>
               <label class="choice"><input type="radio" v-model="draftTheme" name="theme" value="dark">Dark</label>
             </div>
           </fieldset>
           <p v-if="themeNotice" role="alert" class="notice">{{ themeNotice }}</p>
-          <h3 class="eyebrow">Pull requests</h3>
           <fieldset class="pb-1">
             <legend>Show PR timestamp</legend>
             <div class="choice-group">
@@ -169,6 +172,7 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
             <input v-model="draftLoadImages" type="checkbox">
             Automatically load images in PR descriptions
           </label>
+          <h3 class="eyebrow">List refresh</h3>
           <label class="choice">
             <input v-model="draftRefresh" type="checkbox" aria-describedby="pull-refresh-help">
             Automatically refresh open PRs
@@ -178,13 +182,14 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
           <select id="pull-refresh-minutes" v-model="draftMinutes" class="select-control" :disabled="!draftRefresh">
             <option v-for="minutes in pullRefreshIntervals" :key="minutes" :value="minutes">{{ minutes }} {{ minutes === 1 ? "minute" : "minutes" }}</option>
           </select>
+        </TabsContent>
+        <TabsContent value="review-runs" class="preferences-panel">
           <h3 class="eyebrow">Automatic reviews</h3>
           <label class="choice">
             <input v-model="draftAuto" type="checkbox" aria-describedby="summary-preference-help">
             Automatically review PRs and files
           </label>
           <p id="summary-preference-help" class="muted">Opening a PR starts a review when needed. Your model provider receives the PR details and changes. File reviews can include unchanged text from the file and, to check a serious finding, excerpts from related files. Turn this off to start reviews manually.</p>
-          <p v-if="preferences.error" class="notice" role="alert">{{ preferences.error }}</p>
           <label class="choice">
             <input v-model="draftNewHead" type="checkbox" :disabled="!draftAuto" aria-describedby="new-head-preference-help">
             Re-review when the PR head changes
@@ -195,6 +200,14 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
             Recheck edited PR descriptions
           </label>
           <p id="description-preference-help" class="muted">When you open or refresh a reviewed PR, check its edited title or description without reviewing the files again. Turn this off to recheck the wording manually.</p>
+          <h3 class="eyebrow">Run limit</h3>
+          <label for="review-limit">Concurrent reviews</label>
+          <select id="review-limit" v-model="draftLimit" class="select-control" aria-describedby="review-limit-help">
+            <option v-for="n in reviewConcurrency" :key="n" :value="n">{{ n }}</option>
+          </select>
+          <p id="review-limit-help" class="muted">This limit applies to both manual and automatic reviews. Lower it if memory is low or your model provider limits requests. Reviews already running will finish.</p>
+        </TabsContent>
+        <TabsContent value="review-style" class="preferences-panel">
           <label for="review-length">Review length</label>
           <select id="review-length" v-model="draftLength" class="select-control" aria-describedby="review-length-help">
             <option v-for="length in reviewLengths" :key="length" :value="length">{{ length[0].toUpperCase() + length.slice(1) }}</option>
@@ -204,11 +217,6 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
           <Textarea id="review-guidance" v-model="draftGuidance" :maxlength="maxReviewGuidanceChars" rows="3" aria-describedby="review-guidance-help"
             placeholder="For example: explain how changes affect someone upgrading from the previous release." />
           <p id="review-guidance-help" class="muted">Your model receives this optional guidance only with new reviews and chat requests. Saving changes won't start a review or change existing reviews and ratings. Guidance cannot change the review rules or enable tools. Do not include secrets.</p>
-          <label for="review-limit">Concurrent reviews</label>
-          <select id="review-limit" v-model="draftLimit" class="select-control" aria-describedby="review-limit-help">
-            <option v-for="n in reviewConcurrency" :key="n" :value="n">{{ n }}</option>
-          </select>
-          <p id="review-limit-help" class="muted">How many PR, file and commit reviews can run at once. Lower this if memory is low or your model provider limits requests. Reviews already running will finish.</p>
         </TabsContent>
         <TabsContent as="form" value="model" class="preferences-panel" @submit.prevent="save">
           <ReviewModelPicker v-if="signedIn" id="review-model" v-model="draftModels" :active="showing && tab === 'model'">
@@ -219,8 +227,8 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
         <TabsContent value="accounts" class="preferences-panel">
           <LinkedAccounts v-if="showing" />
         </TabsContent>
-        <TabsContent value="developer" class="preferences-panel">
-          <h3 class="eyebrow">Diagnostics</h3>
+        <TabsContent value="diagnostics" class="preferences-panel">
+          <h3 class="eyebrow">Logging</h3>
           <label class="choice"><input v-model="writeLogs" type="checkbox" :disabled="!logSettings || saving" aria-describedby="logging-help">Write diagnostic logs</label>
           <p id="logging-help" class="muted">Save to start or stop recording. Logs include actions, timing and outcomes, not repository content or credentials.</p>
           <template v-if="desktop">
@@ -237,6 +245,7 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
         </TabsContent>
       </Tabs>
       <footer class="preferences-footer">
+        <p v-if="preferences.error && !preferences.modelError" class="notice mr-auto" role="alert">{{ preferences.error }}</p>
         <Button type="button" size="sm" variant="outline" :disabled="saving" @click="dialog?.close()">Cancel</Button>
         <Button type="button" size="sm" :disabled="!hasChanges || saving" @click="save">{{ saving ? "Saving…" : "Save" }}</Button>
       </footer>

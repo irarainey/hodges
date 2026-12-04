@@ -10,6 +10,7 @@
 
 ### Changed
 
+- Preferences now opens on **Workspace** for display and list refresh. Use **Review runs** for automatic reviews and concurrency, **Review style** for length and guidance, and **Diagnostics** for logging.
 - The **Filter** button shows a count when filters are applied, even when the filter panel is closed.
 - PR opening times now use ten-minute intervals during the first hour, in both the list and the PR header.
 - Review any commit without expanding its row. Each row shows its commit date and time when available, and the expanded pane shows a Hodges review only once one exists. The **HEAD** badge sits beside the short commit ID; only that commit's current rating appears on the **Commits** tab.

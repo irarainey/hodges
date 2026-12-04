@@ -4,7 +4,7 @@ This page is for people hosting the browser app, whether [with Docker](../DEVELO
 
 ## Diagnostic logging
 
-Hodges writes no application logs by default, including at startup. Enable **Preferences → Developer → Write diagnostic logs** and save in the browser workspace you want to troubleshoot. In Docker, `docker logs --tail 100 -f <container-name-or-id>` streams new entries. Without Docker, use the server terminal. The hosted app does not open a log file. Turning logging off stops output for that workspace, including further events from running jobs; it does not erase earlier console output.
+Hodges writes no application logs by default, including at startup. Enable **Preferences → Diagnostics → Write diagnostic logs** and save in the browser workspace you want to troubleshoot. In Docker, `docker logs --tail 100 -f <container-name-or-id>` streams new entries. Without Docker, use the server terminal. The hosted app does not open a log file. Turning logging off stops output for that workspace, including further events from running jobs; it does not erase earlier console output.
 
 Each line has a UTC timestamp, level, source, operation number and outcome. For example, `list review models: failed` with `(tls)` points to a certificate or trust-store problem rather than an empty catalogue. Server and renderer events both reach the server console. HTTP failures include the status when available. Reviews, chat and connection tests report stream failure or cancellation even after HTTP headers were sent. No individual tokens or progress chunks are logged.
 

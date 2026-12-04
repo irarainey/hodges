@@ -1,6 +1,6 @@
 # Make reviews work for you
 
-A quick check on familiar code calls for a different explanation from a first visit to an unfamiliar service. Press `Ctrl` + `P` to open **Preferences**. **General** controls how you read and when reviews run. **Models** chooses who explains the change; **Account** manages the connection that pays for those requests. **Developer** controls diagnostic logging. Use **Save** to apply changes or **Cancel** to discard them.
+Press `Ctrl` + `P` to open **Preferences**. **Workspace** controls how PRs appear and when the list refreshes. **Review runs** controls when reviews start and how many can run at once. **Review style** sets their length and focus. Choose reviewers in **Models**, manage your connection in **Account**, or turn on logging in **Diagnostics**. You can switch panes before choosing **Save** or **Cancel**; either applies to preference edits across all panes.
 
 ## Refresh the list of open PRs
 
@@ -10,11 +10,11 @@ A quick check on familiar code calls for a different explanation from a first vi
 
 **Automatically load images in PR descriptions** is on by default. Turn it off to see an image icon and a **Show image** button instead. Each button loads only that image.
 
-Under **General → Pull requests**, **Automatically refresh open PRs** is on by default. Choose **1, 5, 10, 20 or 30 minutes** (default **5**) or turn it off to refresh manually. Only the selected repository is checked. [Catch up after a push](updates.md#find-whats-new) explains what happens to an open PR after either kind of refresh.
+Under **Workspace → List refresh**, **Automatically refresh open PRs** is on by default. Choose **1, 5, 10, 20 or 30 minutes** (default **5**) or turn it off to refresh manually. Only the selected repository is checked. You can leave list refresh on while starting reviews manually. [Catch up after a push](updates.md#find-whats-new) explains what happens to an open PR after either kind of refresh.
 
 ## Choose the length and focus
 
-Under **General → Review length**, choose how much room the explanation gets. These are maximums, not targets:
+Under **Review style → Review length**, choose how much room the explanation gets. These are maximums, not targets:
 
 | Length           | When to use it                                                             |      File | Small commit |  Small PR |
 | ---------------- | -------------------------------------------------------------------------- | --------: | -----------: | --------: |
@@ -24,11 +24,11 @@ Under **General → Review length**, choose how much room the explanation gets. 
 
 Larger PRs and commits get more room at any length: 50% more at 8 reviewed files or 150 reviewed changed lines, and double at 25 files or 600 lines. For a large PR that means up to 780, 1,170 or 1,950 words. A PR overview can use a paragraph for a narrow change, or several paragraphs and bullets to explain distinct changes across a branch. The file limit stays the same. Length applies to summaries, not the scorecard or line notes; choosing Long doesn't make a change riskier.
 
-Use **General → Review guidance** to say who the explanation is for or what to follow: “Explain what changes for callers of the old API” or “Answer in French.” Leave it blank for the usual explanation. Saving guidance keeps the ratings on an unchanged PR and doesn't start a review. Choose **Review again** in the PR toolbar to apply it to that PR. Guidance goes with new reviews and chat requests; it doesn't change the scoring rules or grant new permissions. You have up to 2,000 characters; don't include secrets.
+Use **Review style → Review guidance** to say who the explanation is for or what to follow: “Explain what changes for callers of the old API” or “Answer in French.” Leave it blank for the usual explanation. Saving guidance keeps the ratings on an unchanged PR and doesn't start a review. Choose **Review again** in the PR toolbar to apply it to that PR. Guidance goes with new reviews and chat requests; it doesn't change the scoring rules or grant new permissions. You have up to 2,000 characters; don't include secrets.
 
 ## Choose when to spend a model call
 
-Under **General**, the automatic review switches are on by default:
+Under **Review runs**, the automatic review switches are on by default:
 
 | Switch                                 | Leave it on if…                                                                                                           | Turn it off if…                                                                                                                        |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
@@ -52,7 +52,7 @@ Lower the limit if the machine is low on memory or the provider reports too many
 
 ## Make the diff easier to read
 
-Under **General → Theme**, choose **Dark** (the default) or **Light** for the workspace. It changes how the diff looks, not the meaning of its labels.
+Under **Workspace → Display**, choose **Dark** (the default) or **Light** for the workspace. It changes how the diff looks, not the meaning of its labels.
 
 Outside Preferences, drag the divider beside the PR list or chat, or choose **View → Hide PR queue** to give the diff more room. **Show PR queue** brings the list back. In narrow windows the diff defaults to one column. Use **View → Zoom in** or **Zoom out** to resize text, and `Ctrl` + `0` to reset it. Theme, layout and zoom stay on this device.
 
@@ -68,7 +68,7 @@ Use **Reconnect GitHub** to renew an existing GitHub connection. Use **Sign out*
 
 ## Record diagnostics
 
-Logging is off by default. To troubleshoot, open **Preferences → Developer**, check **Write diagnostic logs**, choose **Save**, then reproduce the problem. Uncheck it and save to stop immediately.
+Logging is off by default. To troubleshoot, open **Preferences → Diagnostics**, check **Write diagnostic logs**, choose **Save**, then reproduce the problem. Uncheck it and save to stop immediately.
 
 On desktop, **Browse…** lets you choose the parent folder. The Windows default is `%USERPROFILE%\Hodges\log`. Each launch with logging enabled, or change of destination, creates a timestamped subfolder containing one file: `hodges.log`. Older sessions keep their original `main.log` and `renderer.log` files. Turning logging off doesn't delete existing files.
 
