@@ -94,6 +94,11 @@ export const chatPrompt = {
     "Answer the engineering question. Use the review context when relevant:",
 };
 
+export const conversationTitlePrompt = {
+  instruction: `${reviewBoundary}\n\n${readPrompt("conversation-title")}`,
+  prompt: "Name the conversation from this opening exchange:",
+};
+
 export const descriptionPrompt = {
   instruction: `${assessmentBoundary}\n\n${readPrompt("description-check")}`,
   prompt: "Check the PR title and description against these reviewed changes:",

@@ -5,6 +5,8 @@ export interface ReviewChatTurn {
   answer: string;
 }
 
+export const conversationTitleLimit = 64;
+
 export function isReviewChatId(value: unknown): value is string {
   return (
     typeof value === "string" &&
@@ -14,6 +16,8 @@ export function isReviewChatId(value: unknown): value is string {
 
 export interface ReviewChatSummary {
   id: string;
+  archived?: true;
+  title?: string;
   label: string;
   commit?: string;
   lineRevision?: string;
@@ -33,13 +37,23 @@ export type ReviewChatRequest =
   | { action: "list" }
   | { action: "lines"; selection: LineChatSelection; model?: string }
   | { action: "read"; id: string }
-  | { action: "ask"; id: string; question: string; expectedTurns: number };
+  | { action: "deleteArchive"; id: string }
+  | { action: "restart"; id: string; expectedUpdatedAt: number }
+  | {
+      action: "ask";
+      id: string;
+      question: string;
+      expectedTurns: number;
+      expectedUpdatedAt?: number;
+    };
 
 // null starts a retry: discard the preceding attempt's partial text.
 export type ChatDelta = string | null;
 
 export interface ReviewChatResult {
+  deletedId?: string;
   threads?: ReviewChatSummary[];
+  lastId?: string;
   thread?: ReviewChatSummary & {
     turns: ReviewChatTurn[];
     reviewSummary: string;

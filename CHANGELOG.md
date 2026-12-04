@@ -4,6 +4,9 @@
 
 ### Added
 
+- **New conversation** opens a fresh chat immediately with the same review evidence. Hodges archives the previous messages and names the transcript in the background. Reopening **Conversations** resumes the last current chat, and streamed replies replace **Hodges is thinking** in the transcript.
+- Delete individual archived chats directly from **Conversation history**. The current PR conversation is labelled **Asking Hodges...**.
+
 ### Changed
 
 - Review any commit without expanding its row. Each row shows its commit date and time when available, and the expanded pane shows a Hodges review only once one exists. The **HEAD** badge sits beside the short commit ID; only that commit's current rating appears on the **Commits** tab.

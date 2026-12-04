@@ -8,7 +8,11 @@ import type {
   AnalysisEngine,
   PullAssessments,
 } from "../contracts/analysis-engine";
-import type { ReviewChatInput } from "../contracts/chat";
+import {
+  conversationTitleLimit,
+  type ReviewChatInput,
+  type ReviewChatTurn,
+} from "../contracts/chat";
 import {
   type DescriptionVerdict,
   descriptionVerdicts,
@@ -38,6 +42,7 @@ import { chatAnswer } from "./chat-answer";
 import { fileAssessment } from "./file-assessment";
 import {
   chatPrompt,
+  conversationTitlePrompt,
   descriptionPrompt,
   reviewPrompt,
   rubberduckInstruction,
@@ -230,6 +235,39 @@ export class CopilotService implements AnalysisEngine {
       answer.result,
     );
   }
+
+  async titleConversation(
+    credentials: Credentials,
+    opening: ReviewChatTurn,
+    signal: AbortSignal,
+    model?: string,
+  ) {
+    return this.assessEvidence(
+      credentials,
+      signal,
+      {
+        ...conversationTitlePrompt,
+        action: "titleConversation",
+        model,
+        maxOutputTokens: 48,
+        evidence: {
+          question: opening.question,
+          answerExcerpt: opening.answer.slice(0, 320),
+        },
+      },
+      (content) => {
+        const title = content.trim();
+        if (
+          !title ||
+          title.length > conversationTitleLimit ||
+          /[\p{Cc}\p{Zl}\p{Zp}]/u.test(title)
+        )
+          throw new Error("The model returned an invalid conversation title.");
+        return title;
+      },
+    );
+  }
+
   async combineFileSummaries(
     input: Credentials,
     path: string,

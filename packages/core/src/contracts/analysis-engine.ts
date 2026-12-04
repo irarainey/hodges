@@ -6,7 +6,7 @@ import type {
 import type { ReviewPatch } from "../diff/patch";
 import type { PullEvidence } from "../review/overview/evidence";
 import type { Credentials } from "./account";
-import type { ReviewChatInput } from "./chat";
+import type { ReviewChatInput, ReviewChatTurn } from "./chat";
 import type { DescriptionVerdict, FileReport, PullReport } from "./reports";
 import type { ReviewLength, ReviewModel } from "./review-options";
 
@@ -44,6 +44,12 @@ export interface AnalysisEngine {
     model?: string,
     onText?: (delta: string) => void,
     guidance?: string,
+  ): Promise<string>;
+  titleConversation(
+    credentials: Credentials,
+    opening: ReviewChatTurn,
+    signal: AbortSignal,
+    model?: string,
   ): Promise<string>;
   withPullReview?<T>(
     credentials: Credentials,

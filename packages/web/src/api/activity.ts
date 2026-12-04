@@ -92,6 +92,14 @@ export function loggedWebClient(api: ApiClient): ApiClient {
         api.summarisePull,
       )(...args);
     },
-    reviewChat: wrap("reviewChat", api.reviewChat),
+    reviewChat: (...args) =>
+      wrap(
+        args[2].action === "restart"
+          ? "restartConversation"
+          : args[2].action === "deleteArchive"
+            ? "deleteArchive"
+            : "reviewChat",
+        api.reviewChat,
+      )(...args),
   };
 }

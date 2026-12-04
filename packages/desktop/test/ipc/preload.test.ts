@@ -125,6 +125,31 @@ it("sends a chat question through the named bridge and unwraps safe host errors"
   );
 });
 
+it("deletes an archive through the chat bridge without putting its identifiers into diagnostics", async () => {
+  const records = captureActivity(webActivity);
+  const api = loggedWebClient(new IpcApiClient(bridge));
+  const url = "https://github.com/private-example/private-repository";
+  const request = { action: "deleteArchive", id: crypto.randomUUID() } as const;
+  const ack = { deletedId: request.id };
+  mock.invoke
+    .mockResolvedValueOnce({ value: ack })
+    .mockResolvedValueOnce({ error: "private-error" });
+  await expect(api.reviewChat(url, 78641, request)).resolves.toEqual(ack);
+  expect(mock.invoke).toHaveBeenLastCalledWith(channels.reviewChat, {
+    url,
+    number: 78641,
+    request,
+  });
+  await expect(api.reviewChat(url, 78641, request)).rejects.toThrow(
+    "private-error",
+  );
+  expect(
+    records.filter((r) => r.action === "deleteArchive").map((r) => r.outcome),
+  ).toEqual(["started", "completed", "started", "failed"]);
+  expect(JSON.stringify(records)).not.toContain(request.id);
+  expect(JSON.stringify(records)).not.toMatch(/private-|78641/);
+});
+
 it("sends a cloneable line selection on both the initial desktop request and retry", async () => {
   const api = new IpcApiClient(bridge);
   const lines = {

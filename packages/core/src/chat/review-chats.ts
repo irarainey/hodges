@@ -1,12 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { CacheScope } from "../cache/sqlite-store";
-import type { Credentials } from "../contracts/account";
 import type { AnalysisEngine } from "../contracts/analysis-engine";
-import type {
-  ChatDelta,
-  ReviewChatResult,
-  ReviewChatSummary,
-} from "../contracts/chat";
+import type { ChatDelta, ReviewChatResult } from "../contracts/chat";
 import {
   type CachedFileReport,
   type ReviewedPullDetails,
@@ -14,6 +9,7 @@ import {
   usedFileContents,
 } from "../contracts/reports";
 import { snapshotChange } from "../diff/snapshot-change";
+import { recordHandledException } from "../observability/host-diagnostics";
 import { fileLookup } from "../pulls/changed-files";
 import { pullContext } from "../pulls/context";
 import { fileSource } from "../pulls/revision";
@@ -31,16 +27,21 @@ import {
   ReviewTimeoutError,
   reviewMetadata,
 } from "../review/reports/parse";
-import type { SessionReviewSlots } from "../review/scheduler";
 import {
   type ChatContext,
   chatKind,
   indexKind,
-  restoreSummary,
   type StoredChat,
-  summary,
   view,
 } from "./conversation";
+import {
+  type ChatModelHost,
+  deleteArchive,
+  listConversations,
+  rememberConversation,
+  restartConversation,
+  saveReply,
+} from "./conversation-history";
 import { openLineThread } from "./line-thread";
 import { request } from "./request";
 
@@ -189,45 +190,34 @@ export class ReviewChats {
   }
 
   async request(
-    engine: Partial<Pick<AnalysisEngine, "answerReview">>,
-    {
-      grant,
-      credentials,
-      number,
-      signal,
-      slots,
-      guidance,
-    }: {
+    engine: Partial<Pick<AnalysisEngine, "answerReview" | "titleConversation">>,
+    host: ChatModelHost & {
       grant: RepositoryGrant;
-      credentials: Credentials;
       number: number;
       signal: AbortSignal;
-      slots: SessionReviewSlots;
       guidance?: string;
     },
     input: unknown,
     onText?: (delta: ChatDelta) => void,
   ): Promise<ReviewChatResult> {
+    const { grant, credentials, number, signal, slots, guidance } = host;
     const op = request(input);
     const url = grant.url;
     const kind = chatKind(number);
-    if (op.action === "lines")
-      return openLineThread(this.store, grant, credentials, number, signal, op);
-    const ctx = await pullContext(grant, credentials, number, signal);
-    if (op.action === "list") {
-      // Only conversation metadata, never source, messages, or model output.
-      return {
-        threads: this.store
-          .history<ReviewChatSummary>(url, indexKind(number))
-          .map((row) => row.value)
-          .filter((thread) => this.store.has(url, kind, thread.id))
-          .map((thread) =>
-            restoreSummary(thread, () =>
-              this.store.get<StoredChat>(url, kind, thread.id),
-            ),
-          ),
-      };
+    if (op.action === "lines") {
+      const result = await openLineThread(
+        this.store,
+        grant,
+        credentials,
+        number,
+        signal,
+        op,
+      );
+      signal.throwIfAborted();
+      return rememberConversation(this.store, url, number, result);
     }
+    const ctx = await pullContext(grant, credentials, number, signal);
+    if (op.action === "list") return listConversations(this.store, url, number);
     const chat = this.store.get<StoredChat>(url, kind, op.id);
     if (!chat)
       throw new RepositoryError(
@@ -259,7 +249,12 @@ export class ReviewChats {
         );
     }
     signal.throwIfAborted();
-    if (op.action === "read") return view(op.id, chat);
+    if (op.action === "read")
+      return rememberConversation(this.store, url, number, view(op.id, chat));
+    if (op.action === "deleteArchive")
+      return deleteArchive(this.store, url, number, op.id);
+    if (chat.archived)
+      throw new RepositoryError("Archived conversations are read-only.");
     if (
       chat.lineRevision &&
       (await fileSource(ctx)).revision !== chat.lineRevision
@@ -267,16 +262,32 @@ export class ReviewChats {
       throw new RepositoryError(
         "The PR changed. Select lines from the current diff to ask a new question.",
       );
-    if (!engine.answerReview)
-      throw new RepositoryError("Review chat is unavailable.");
-    const answerReview = engine.answerReview.bind(engine);
     const key = JSON.stringify([url, number, op.id]);
-    if (this.pending.has(key) || op.expectedTurns !== chat.turns.length)
+    if (
+      this.pending.has(key) ||
+      (op.expectedUpdatedAt !== undefined &&
+        op.expectedUpdatedAt !== chat.updatedAt) ||
+      (op.action === "ask" && op.expectedTurns !== chat.turns.length)
+    )
       throw new RepositoryError(
         "This conversation changed or is awaiting a reply. Reopen it before sending again.",
       );
+    signal.throwIfAborted();
+    if (op.action === "restart")
+      return restartConversation(
+        this.store,
+        url,
+        number,
+        op.id,
+        chat,
+        host,
+        engine.titleConversation?.bind(engine),
+      );
     this.pending.add(key);
     try {
+      if (!engine.answerReview)
+        throw new RepositoryError("Review chat is unavailable.");
+      const answerReview = engine.answerReview.bind(engine);
       if (chat.legacyFile && !chat.turns.length) {
         const lookup = await fileLookup(
           grant,
@@ -366,24 +377,12 @@ export class ReviewChats {
         }
       }
       signal.throwIfAborted();
-      return this.store.transaction(() => {
-        if (
-          this.store.get<StoredChat>(url, kind, op.id)?.turns.length !==
-          op.expectedTurns
-        )
-          throw new RepositoryError(
-            "This conversation changed. Reopen it before sending again.",
-          );
-        chat.turns.push({ question: op.question, answer: answer.trim() });
-        chat.updatedAt = Date.now();
-        this.store.set(url, kind, op.id, chat);
-        this.store.set(url, indexKind(number), op.id, summary(op.id, chat));
-        return view(op.id, chat);
+      return saveReply(this.store, url, number, op.id, chat, {
+        question: op.question,
+        answer: answer.trim(),
       });
     } finally {
       this.pending.delete(key);
     }
   }
 }
-
-import { recordHandledException } from "../observability/host-diagnostics";

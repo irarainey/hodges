@@ -26,9 +26,13 @@ export function fixture(
   const answer = vi.fn<AnalysisEngine["answerReview"]>(
     async () => "Only its wording.",
   );
+  const titleConversation = vi.fn<AnalysisEngine["titleConversation"]>(
+    async () => "Label wording changes",
+  );
   const app = createApp(
     {
       answerReview: answer,
+      titleConversation,
       testConnection: vi.fn(),
       listReviewModels: vi.fn(),
       summariseFile: vi.fn(async () => ({ ...report, findings: [] })),
@@ -69,5 +73,5 @@ export function fixture(
     });
     return { client, cookie };
   }
-  return { app, answer, browser, provider, credentials };
+  return { app, answer, titleConversation, browser, provider, credentials };
 }

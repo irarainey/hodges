@@ -83,6 +83,31 @@ it("logs a failed web operation without its arguments, response body or exceptio
   expect(JSON.stringify(records)).not.toContain("private-");
 });
 
+it("logs starting a fresh conversation without its identifiers or transcript", async () => {
+  const records = captureActivity(webActivity);
+  const api = loggedWebClient(
+    new HttpApiClient(async () =>
+      Response.json({
+        thread: {
+          id: "private-chat",
+          reviewSummary: "private-review",
+          turns: [],
+        },
+      }),
+    ),
+  );
+  await api.reviewChat("https://github.com/private-org/private-repo", 94852, {
+    action: "restart",
+    id: "private-chat",
+    expectedUpdatedAt: 123,
+  });
+  expect(records.map(({ action, outcome }) => [action, outcome])).toEqual([
+    ["restartConversation", "started"],
+    ["restartConversation", "completed"],
+  ]);
+  expect(JSON.stringify(records)).not.toMatch(/private-|94852/);
+});
+
 it("distinguishes a host PR validation failure from the HTTP status used to deliver it", async () => {
   const records = captureActivity(webActivity);
   const api = loggedWebClient(

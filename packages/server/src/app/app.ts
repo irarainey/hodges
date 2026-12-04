@@ -26,7 +26,10 @@ export type ServerEngine = Pick<
   Partial<
     Pick<
       AnalysisEngine,
-      "answerReview" | "checkDescription" | "combineFileSummaries"
+      | "answerReview"
+      | "titleConversation"
+      | "checkDescription"
+      | "combineFileSummaries"
     >
   >;
 export type ServerOptions = { origin?: string; byokUrls: string[] };

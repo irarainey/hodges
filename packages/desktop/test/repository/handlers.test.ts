@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { activityLog } from "@workspace/core/activity-log";
 import {
+  type AnalysisEngine,
+  type ReviewChatResult,
   type ReviewedPullDetails,
   reviewConcurrency,
 } from "@workspace/core/contracts";
@@ -67,6 +69,7 @@ it("restores desktop reviews across restarts and identifies previous results aft
     rmSync(directory, { recursive: true, force: true });
   });
   const answerReview = vi.fn(async () => "Only its name changed.");
+  const titleConversation = vi.fn<AnalysisEngine["titleConversation"]>();
   const record = vi.fn();
   function host(withChat = false) {
     const handlers = new Map<
@@ -81,7 +84,7 @@ it("restores desktop reviews across restarts and identifies previous results aft
         removeRepository: vi.fn(),
         saveRepository: vi.fn(),
       },
-      withChat ? { ...engine, answerReview } : engine,
+      withChat ? { ...engine, answerReview, titleConversation } : engine,
       { activeReviews: new Map() },
       db.scope("desktop"),
       db.scope("desktop-preferences"),
@@ -185,10 +188,11 @@ it("restores desktop reviews across restarts and identifies previous results aft
   const id = restored.cached?.pull?.chatId;
   expect.assert(id);
   const question = "Which callers changed?";
-  await upgraded(channels.reviewChat, {
+  const { thread } = (await upgraded(channels.reviewChat, {
     ...pr,
     request: { action: "ask", id, question, expectedTurns: 0 },
-  });
+  })) as ReviewChatResult;
+  expect.assert(thread);
   expect(answerReview.mock.lastCall?.at(-1)).toBe(guidance);
   db.close();
   db = new SqliteStore(path);
@@ -199,8 +203,37 @@ it("restores desktop reviews across restarts and identifies previous results aft
   });
   revoked = true;
   await expect(restarted(channels.reviewChat, read)).rejects.toThrow(/401/);
+  const restart = {
+    ...pr,
+    request: { action: "restart", id, expectedUpdatedAt: thread.updatedAt },
+  };
+  await expect(restarted(channels.reviewChat, restart)).rejects.toThrow(/401/);
+  expect(titleConversation).not.toHaveBeenCalled();
   revoked = false;
+  let releaseTitle!: (title: string) => void;
+  titleConversation.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        releaseTitle = resolve;
+      }),
+  );
+  await expect(restarted(channels.reviewChat, restart)).resolves.toMatchObject({
+    thread: { id, turns: [] },
+  });
+  await expect(
+    restarted(channels.reviewChat, { ...pr, request: { action: "list" } }),
+  ).resolves.toMatchObject({
+    threads: expect.arrayContaining([
+      expect.objectContaining({
+        archived: true,
+        title: question,
+      }),
+    ]),
+  });
   await restarted(channels.removeRepository, url);
+  expect(titleConversation.mock.calls[0][2].aborted).toBe(true);
+  releaseTitle("Callers after the rename");
+  await setImmediate();
   await expect(restarted(channels.reviewChat, read)).rejects.toThrow(
     /no longer available/,
   );

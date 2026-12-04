@@ -14,6 +14,7 @@ import type {
 import { CopilotService } from "../../src/copilot/service";
 import type { FilePatch } from "../../src/diff/file-change";
 import { boundedPatch } from "../../src/diff/preview";
+import { activityLog } from "../../src/observability/activity-log";
 import { PreparedPulls } from "../../src/pulls/details";
 import { StaleFileDiffError } from "../../src/repository/errors";
 import { reviewWithModels } from "../../src/review/models/rubberduck";
@@ -412,6 +413,45 @@ it.each([false, true])(
     });
   },
 );
+
+it("names an archive from only its opening question and a brief reply excerpt, without logging either", async () => {
+  const sink = vi.fn();
+  const model = new CopilotService({
+    stateDirectory,
+    activity: activityLog("server", sink),
+  });
+  const opening = {
+    question: "Why did private-upload change?",
+    answer: `${"A".repeat(320)}private-answer-tail`,
+  };
+  const title = "Private upload retry limits";
+  send.mockResolvedValueOnce({ data: { content: title } });
+  const name = () =>
+    model.titleConversation(
+      credentials,
+      opening,
+      new AbortController().signal,
+      "chosen-model",
+    );
+  await expect(name()).resolves.toBe(title);
+  expect(clients[0].sessions[0].config).toMatchObject({
+    model: "chosen-model",
+    availableTools: [],
+  });
+  expect(send.mock.lastCall?.[1]).toContain(opening.question);
+  expect(send.mock.lastCall?.[1]).not.toContain("private-answer-tail");
+  send.mockResolvedValueOnce({
+    data: { content: "Title\nprivate explanation" },
+  });
+  await expect(name()).rejects.toThrow("invalid conversation title");
+  expect(
+    sink.mock.calls
+      .map(([r]) => r)
+      .filter((r) => r.action === "titleConversation")
+      .map((r) => r.outcome),
+  ).toEqual(["started", "completed", "started", "failed"]);
+  expect(JSON.stringify(sink.mock.calls)).not.toMatch(/private|chosen-model/i);
+});
 
 it("keeps follow-ups tool-free and returns only a scope reminder for an unrelated question", async () => {
   const deadline = vi.spyOn(AbortSignal, "timeout");

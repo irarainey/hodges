@@ -27,6 +27,8 @@ export type StoredChat = ChatContext &
         report?: never;
       }
   ) & {
+    archived?: true;
+    title?: string;
     updatedAt: number;
     turns: ReviewChatTurn[];
   };
@@ -59,6 +61,7 @@ export function restoreSummary(
 export function summary(id: string, chat: StoredChat): ReviewChatSummary {
   return {
     id,
+    ...(chat.archived && { archived: true, title: chat.title }),
     label: chat.label,
     filePath: chat.filePath ?? chat.legacyFile?.path,
     updatedAt: chat.updatedAt,

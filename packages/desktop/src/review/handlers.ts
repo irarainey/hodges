@@ -26,7 +26,12 @@ export type ReviewEngine = Pick<
   AnalysisEngine,
   "summariseFile" | "summarisePull"
 > &
-  Partial<Pick<AnalysisEngine, "answerReview" | "checkDescription">>;
+  Partial<
+    Pick<
+      AnalysisEngine,
+      "answerReview" | "titleConversation" | "checkDescription"
+    >
+  >;
 
 export function registerReviewHandlers(
   handleRepository: RegisterRepositoryHandler,
@@ -57,11 +62,12 @@ export function registerReviewHandlers(
         throw new RepositoryError("Invalid review chat request.");
       const number = validatePullNumber(input.number);
       const request = input.request;
-      const ask =
+      const action =
         request &&
         typeof request === "object" &&
         "action" in request &&
-        request.action === "ask";
+        request.action;
+      const ask = action === "ask";
       const streamId = "streamId" in input ? input.streamId : undefined;
       if (streamId !== undefined && (!ask || !isRequestId(streamId)))
         throw new RepositoryError("Invalid chat stream ID.");
@@ -91,6 +97,25 @@ export function registerReviewHandlers(
             number,
             signal,
             slots,
+            activity,
+            runTitleJob: async (work) => {
+              if (reviewBusy())
+                throw new RepositoryError("No slot for a conversation title.");
+              const jobId = randomUUID();
+              const job = new AbortController();
+              requests.activeReviews.set(jobId, job);
+              try {
+                await work(
+                  AbortSignal.any([
+                    lifetime,
+                    job.signal,
+                    AbortSignal.timeout(90_000),
+                  ]),
+                );
+              } finally {
+                requests.activeReviews.delete(jobId);
+              }
+            },
           },
           request,
           streamId ? (delta) => sendProgress(streamId, delta) : undefined,

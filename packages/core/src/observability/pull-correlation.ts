@@ -14,6 +14,8 @@ const pullActions = new Set<Activity>([
   "reviewCommit",
   "reviewOverview",
   "reviewChat",
+  "restartConversation",
+  "deleteArchive",
   "checkDescription",
   "queueManualPull",
   "queueAutomaticPull",
