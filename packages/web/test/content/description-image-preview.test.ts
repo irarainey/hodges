@@ -5,17 +5,22 @@ import { deferred } from "../workspace/fixture";
 
 function preview(
   automatic: boolean,
-  read: (signal: AbortSignal, fresh: boolean) => Promise<string>,
+  read: (
+    signal: AbortSignal,
+    fresh: boolean,
+    onCached: (preview: string) => void,
+  ) => Promise<string>,
+  onCheckingCached = vi.fn<(checking: boolean) => void>(),
 ) {
   const enabled = ref(automatic);
   const visible = ref(false);
   const scope = effectScope();
   onTestFinished(() => scope.stop());
   const state = scope.run(() =>
-    useDescriptionImagePreview(enabled, visible, read),
+    useDescriptionImagePreview(enabled, visible, read, onCheckingCached),
   );
   if (!state) throw new Error("Missing preview");
-  return { enabled, visible, ...state };
+  return { enabled, visible, stop: () => scope.stop(), ...state };
 }
 
 it("loads a visible image automatically, but leaves failures for an explicit retry", async () => {
@@ -55,6 +60,70 @@ it("does not fetch an opted-out image until requested, even when another image i
   second.enabled.value = false;
   await nextTick();
   expect(second.image.value).toBe("");
+});
+
+it("displays the provisional preview while the check is pending, then replaces it in place", async () => {
+  const updated = deferred<string>();
+  const state = preview(false, (_signal, _fresh, onCached) => {
+    onCached("previous");
+    return updated.promise;
+  });
+  const checking = state.load();
+  expect(state.image.value).toBe("previous");
+  expect(state.loading.value).toBe(true);
+  updated.resolve("updated");
+  await checking;
+  expect(state.image.value).toBe("updated");
+  expect(state.loading.value).toBe(false);
+});
+
+it("removes a provisional preview when the live check fails", async () => {
+  const report = vi.fn<(checking: boolean) => void>();
+  const state = preview(
+    false,
+    async (_signal, _fresh, onCached) => {
+      onCached("previous");
+      throw new Error("Image removed");
+    },
+    report,
+  );
+  const checking = state.load();
+  expect(state.image.value).toBe("previous");
+  await checking;
+  expect(state.image.value).toBe("");
+  expect(state.error.value).toBe("Image removed");
+  expect(report.mock.calls).toEqual([[true], [false]]);
+});
+
+it("reports overlapping cached checks until the last preview closes, excluding initial loads", async () => {
+  const first = deferred<string>();
+  const second = deferred<string>();
+  const cold = deferred<string>();
+  const report = vi.fn<(checking: boolean) => void>();
+  const cachedRead = (result: Promise<string>) =>
+    preview(
+      false,
+      (_signal, _fresh, onCached) => {
+        onCached("previous");
+        return result;
+      },
+      report,
+    );
+  const one = cachedRead(first.promise);
+  const two = cachedRead(second.promise);
+  const checking = [one.load(), two.load()];
+  const loading = preview(false, () => cold.promise, report).load();
+  await nextTick();
+  expect(report.mock.calls).toEqual([[true], [true]]);
+  first.resolve("updated");
+  await checking[0];
+  expect(report.mock.calls).toEqual([[true], [true], [false]]);
+  two.stop();
+  expect(report.mock.calls).toEqual([[true], [true], [false], [false]]);
+  second.resolve("late");
+  cold.resolve("current");
+  await Promise.all([...checking, loading]);
+  expect(report).toHaveBeenCalledTimes(4);
 });
 
 it("requests fresh bytes on explicit retry after a decode error, even if the first retry fails", async () => {

@@ -1,19 +1,21 @@
 import type { Credentials } from "../contracts/account";
 import { githubContentsUrl, itemUrl } from "../diff/file-contents";
-import {
-  parseRepository,
-  type RepositoryGrant,
-  validatePullNumber,
-} from "../repository/address";
+import { parseRepository, type RepositoryGrant } from "../repository/address";
 import { RepositoryError } from "../repository/errors";
 import { gitlabRawFileUrl } from "../repository/gitlab-urls";
 import { isGitObjectId } from "../repository/object-id";
 import { isRecord, type PullContext, pullContext } from "./context";
-import type { DescriptionImageCache } from "./description-image-cache";
+import {
+  type DescriptionImageCache,
+  descriptionImageSelection,
+} from "./description-image-cache";
 import { descriptionImageSource } from "./description-markdown";
 import { fileSource } from "./revision";
 
-export { DescriptionImageCache } from "./description-image-cache";
+export {
+  DescriptionImageCache,
+  descriptionImageSelection,
+} from "./description-image-cache";
 
 const unavailable = () =>
   new RepositoryError(
@@ -178,39 +180,46 @@ export async function readDescriptionImage(
   cache: DescriptionImageCache,
   fresh = false,
 ) {
-  validatePullNumber(number);
-  if (typeof key !== "string" || !/^[0-9a-f]{64}$/.test(key))
-    throw new RepositoryError("Invalid description image selection.");
+  const selection = descriptionImageSelection(grant.url, number, key);
+  const previous = cache.cached(selection);
   const signal = AbortSignal.any([lifetime, AbortSignal.timeout(20_000)]);
-  const ctx = await pullContext(grant, credentials, number, signal);
-  const text = ctx.pr[ctx.github ? "body" : "description"];
-  const src = typeof text === "string" && descriptionImageSource(text, key);
-  if (!src)
-    throw new RepositoryError(
-      "This image is no longer in the PR description. Refresh the PR.",
-    );
-  const source = await resolveSource(ctx, src, number, grant.url);
-  const { accept } = source;
-  let url = source.url;
-  for (let hop = 0; hop < 4; hop++) {
-    const result = await cache.read(
-      grant.url,
-      number,
-      url,
-      (etag) =>
-        accept
-          ? ctx.request(url, etag, accept)
-          : publicImage(url, signal, etag),
-      signal,
-      fresh,
-    );
-    signal.throwIfAborted();
-    if ("preview" in result) return result;
-    await result.body?.cancel();
-    const next = result.headers.get("location");
-    if (accept || ![301, 302, 303, 307, 308].includes(result.status) || !next)
-      throw unavailable();
-    url = new URL(next, url);
+  try {
+    const ctx = await pullContext(grant, credentials, number, signal);
+    const text = ctx.pr[ctx.github ? "body" : "description"];
+    const src =
+      typeof text === "string" &&
+      typeof key === "string" &&
+      descriptionImageSource(text, key);
+    if (!src)
+      throw new RepositoryError(
+        "This image is no longer in the PR description. Refresh the PR.",
+      );
+    const source = await resolveSource(ctx, src, number, grant.url);
+    const { accept } = source;
+    let url = source.url;
+    for (let hop = 0; hop < 4; hop++) {
+      const result = await cache.read(
+        grant.url,
+        selection,
+        url,
+        (etag) =>
+          accept
+            ? ctx.request(url, etag, accept)
+            : publicImage(url, signal, etag),
+        signal,
+        fresh,
+      );
+      signal.throwIfAborted();
+      if ("preview" in result) return result;
+      await result.body?.cancel();
+      const next = result.headers.get("location");
+      if (accept || ![301, 302, 303, 307, 308].includes(result.status) || !next)
+        throw unavailable();
+      url = new URL(next, url);
+    }
+    throw unavailable();
+  } catch (error) {
+    if (!lifetime.aborted) cache.discard(selection, previous?.tag);
+    throw error;
   }
-  throw unavailable();
 }

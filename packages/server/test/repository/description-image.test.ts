@@ -14,9 +14,10 @@ function preview(
   url: string,
   src: string,
   headers?: Record<string, string>,
+  cachedFirst = false,
 ) {
   return api.request(
-    `/api/repositories?${new URLSearchParams({ url, pull: "7", image: descriptionImageKey(src) })}`,
+    `/api/repositories?${new URLSearchParams({ url, pull: "7", image: descriptionImageKey(src), ...(cachedFirst && { preview: "cached-first" }) })}`,
     { headers: { Cookie: cookie, ...headers } },
   );
 }
@@ -155,7 +156,6 @@ it("reuses image bytes only after a live description and conditional Contents re
   });
   const grant = { url: github, auth: "github" };
   await connect(api, cookie, grant);
-  const read = () => preview(api, cookie, github, src);
   const first = await preview(api, cookie, github, src, {
     "Accept-Encoding": "gzip",
   });
@@ -185,12 +185,19 @@ it("reuses image bytes only after a live description and conditional Contents re
   expect(conditions).toEqual([null, '"chart"', '"chart"']);
   description = `![Chart](${src})`;
   head = "c".repeat(40);
-  expect(await (await confirm()).json()).toBe(expected);
+  const next = await confirm();
+  const nextTag = next.headers.get("etag");
+  expect.assert(nextTag);
+  expect(await next.json()).toBe(expected);
   const other = await login(api);
+  const prefer = (cookie: string) =>
+    preview(api, cookie, github, src, { "If-None-Match": nextTag }, true);
+  expect((await prefer(cookie)).status).toBe(204);
+  expect((await prefer(other)).status).toBe(403);
   await connect(api, other, grant);
-  expect(await (await preview(api, other, github, src)).json()).toBe(expected);
+  expect(await (await prefer(other)).json()).toBe(expected);
   await connect(api, cookie, grant);
-  expect(await (await read()).json()).toBe(expected);
+  expect(await (await prefer(cookie)).json()).toBe(expected);
   expect(conditions.slice(3)).toEqual([null, null, null]);
 });
 
@@ -200,6 +207,8 @@ it("repairs an unreadable browser preview with an unconditional read, then reope
   const src = "chart.png";
   const bytes = Buffer.from(png, "base64");
   const providerTags: (string | null)[] = [];
+  let version = '"unchanged"';
+  let denied = false;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (address, init) => {
     const url = new URL(String(address));
     if (url.pathname.endsWith("/pulls")) return Response.json([]);
@@ -211,11 +220,14 @@ it("repairs an unreadable browser preview with an unconditional read, then reope
       });
     const tag = new Headers(init?.headers).get("If-None-Match");
     providerTags.push(tag);
-    if (tag) return new Response(null, { status: 304 });
+    if (denied) return new Response(null, { status: 403 });
+    if (tag === version) return new Response(null, { status: 304 });
+    if (version === '"updated"')
+      return new Response("GIF89a", { headers: { ETag: version } });
     return new Response(
       providerTags.length === 1 ? bytes.subarray(0, 8) : bytes,
       {
-        headers: { ETag: '"unchanged"' },
+        headers: { ETag: version },
       },
     );
   });
@@ -229,21 +241,43 @@ it("repairs an unreadable browser preview with an unconditional read, then reope
     if (response.status === 304) expect(response.body).toBeNull();
     return response;
   });
-  const read = (fresh?: boolean) =>
+  const read = (fresh?: boolean, onCached?: (preview: string) => void) =>
     browser.getDescriptionImage(
       github,
       7,
       descriptionImageKey(src),
       new AbortController().signal,
       fresh,
+      onCached,
     );
   expect(await read()).toBe(
     `data:image/png;base64,${bytes.subarray(0, 8).toString("base64")}`,
   );
   expect(await read(true)).toBe(`data:image/png;base64,${png}`);
-  expect(await read()).toBe(`data:image/png;base64,${png}`);
-  expect(statuses).toEqual([200, 200, 304]);
+  const shown = vi.fn((preview: string) => ({
+    preview,
+    reads: providerTags.length,
+  }));
+  expect(await read(false, shown)).toBe(`data:image/png;base64,${png}`);
+  expect(shown.mock.results[0].value).toEqual({
+    preview: `data:image/png;base64,${png}`,
+    reads: 2,
+  });
+  expect(statuses).toEqual([200, 200, 204, 304]);
   expect(providerTags).toEqual([null, null, '"unchanged"']);
+  version = '"updated"';
+  const updated = await read(false, shown);
+  expect(updated).toBe(
+    `data:image/gif;base64,${Buffer.from("GIF89a").toString("base64")}`,
+  );
+  expect(shown.mock.lastCall).toEqual([`data:image/png;base64,${png}`]);
+  expect(statuses.slice(-2)).toEqual([204, 200]);
+  denied = true;
+  await expect(read(false, shown)).rejects.toThrow();
+  expect(shown.mock.lastCall).toEqual([updated]);
+  shown.mockClear();
+  await expect(read(false, shown)).rejects.toThrow();
+  expect(shown).not.toHaveBeenCalled();
 });
 
 it("checks each GitHub upload redirect without credentials and rejects disallowed destinations or oversized/non-image bodies", async () => {

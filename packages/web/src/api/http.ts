@@ -239,8 +239,16 @@ export class HttpApiClient implements ApiClient {
     key: string,
     signal: AbortSignal,
     fresh?: boolean,
+    onCached?: (preview: string) => void,
   ) {
-    return this.descriptionImages.read(url, number, key, signal, fresh);
+    return this.descriptionImages.read(
+      url,
+      number,
+      key,
+      signal,
+      fresh,
+      onCached,
+    );
   }
   async getInlineComments(
     url: string,

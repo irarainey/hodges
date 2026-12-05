@@ -1,4 +1,7 @@
-import { checkDescriptionImage } from "@workspace/core/description-markdown";
+import {
+  checkDescriptionImage,
+  isDescriptionPreviewTag,
+} from "@workspace/core/description-markdown";
 import { DescriptionPreviewStore } from "@workspace/core/description-preview-store";
 import { RepositoryLifetimes } from "@workspace/core/repositories";
 
@@ -29,6 +32,7 @@ export class HttpDescriptionImages {
     image: string,
     lifetime: AbortSignal,
     fresh = false,
+    onCached?: (preview: string) => void,
   ) {
     const signal = this.lifetimes.signal(repository, lifetime);
     signal.throwIfAborted();
@@ -43,26 +47,44 @@ export class HttpDescriptionImages {
       query.set("fresh", "true");
     }
     const hit = this.copies.get(key);
-    const response = await this.request(`repositories?${query}`, {
-      cache: "no-store",
-      signal,
-      ...(hit && { headers: { "If-None-Match": hit.tag } }),
-    });
-    signal.throwIfAborted();
-    const tag = response.headers.get("ETag");
-    if (response.status === 304) {
-      if (!hit || tag !== hit.tag) {
-        this.copies.delete(key);
-        throw new Error("Invalid description image confirmation.");
+    const request = (cachedFirst: boolean) =>
+      this.request(
+        `repositories?${query}${cachedFirst ? "&preview=cached-first" : ""}`,
+        {
+          cache: "no-store",
+          signal,
+          ...(hit && { headers: { "If-None-Match": hit.tag } }),
+        },
+      );
+    try {
+      let response = await request(!!(hit && onCached));
+      signal.throwIfAborted();
+      if (response.status === 204) {
+        if (!hit || !onCached || response.headers.get("ETag") !== hit.tag)
+          throw new Error("Invalid description image confirmation.");
+        if (this.copies.get(key) === hit) onCached(hit.preview);
+        signal.throwIfAborted();
+        response = await request(false);
       }
-      if (this.copies.get(key) === hit) this.copies.set(key, hit);
-      return hit.preview;
+      signal.throwIfAborted();
+      const tag = response.headers.get("ETag");
+      if (response.status === 304) {
+        if (!hit || tag !== hit.tag) {
+          throw new Error("Invalid description image confirmation.");
+        }
+        if (this.copies.get(key) === hit) this.copies.set(key, hit);
+        return hit.preview;
+      }
+      const preview = checkDescriptionImage(await response.json());
+      signal.throwIfAborted();
+      this.copies.delete(key);
+      if (isDescriptionPreviewTag(tag))
+        this.copies.set(key, { repository, tag, preview });
+      return preview;
+    } catch (error) {
+      if (!signal.aborted && this.copies.get(key) === hit)
+        this.copies.delete(key);
+      throw error;
     }
-    const preview = checkDescriptionImage(await response.json());
-    signal.throwIfAborted();
-    this.copies.delete(key);
-    if (tag && /^W\/"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"$/u.test(tag))
-      this.copies.set(key, { repository, tag, preview });
-    return preview;
   }
 }

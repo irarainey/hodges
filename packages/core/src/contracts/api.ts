@@ -75,6 +75,7 @@ export interface ApiClient {
     key: string,
     signal: AbortSignal,
     fresh?: boolean,
+    onCached?: (preview: string) => void,
   ): Promise<string>;
   getInlineComments(
     url: string,
@@ -167,7 +168,8 @@ export interface DesktopBridge
     key: string,
     registerCancel: (cancel: () => void) => void,
     fresh?: boolean,
-  ): Promise<RepositoryReply<string>>;
+    cache?: "cached-first" | { tag: string },
+  ): Promise<RepositoryReply<string | { cached: string; tag: string } | null>>;
   getInlineComments(
     url: string,
     number: number,

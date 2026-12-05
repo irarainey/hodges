@@ -1,5 +1,8 @@
 import { isInlineCommentRevision } from "@workspace/core/contracts";
-import { readDescriptionImage } from "@workspace/core/description-image";
+import {
+  descriptionImageSelection,
+  readDescriptionImage,
+} from "@workspace/core/description-image";
 import { readFileChange } from "@workspace/core/file-change";
 import { noteHostFailure } from "@workspace/core/host-diagnostics";
 import {
@@ -110,6 +113,19 @@ export function registerRepositoryRoutes(
         const fresh = c.req.query("fresh");
         if (fresh !== undefined && fresh !== "true")
           throw new RepositoryError("Invalid description image request.");
+        const clientTag = c.req.header("If-None-Match");
+        if (!fresh && clientTag && c.req.query("preview") === "cached-first") {
+          const selection = descriptionImageSelection(
+            url,
+            Number(number),
+            image,
+          );
+          if (session.descriptionImages.cached(selection)?.tag === clientTag) {
+            signal.throwIfAborted();
+            c.header("ETag", clientTag);
+            return c.body(null, 204);
+          }
+        }
         const result = await readDescriptionImage(
           grant,
           credentials,
@@ -123,7 +139,7 @@ export function registerRepositoryRoutes(
         c.header("Cache-Control", "no-store");
         if (result.tag) {
           c.header("ETag", result.tag);
-          if (!fresh && c.req.header("If-None-Match") === result.tag) {
+          if (!fresh && clientTag === result.tag) {
             c.header("Vary", "Accept-Encoding");
             return c.body(null, 304);
           }

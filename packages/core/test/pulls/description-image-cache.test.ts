@@ -20,7 +20,7 @@ it("re-fetches on a contradictory 304 and doesn't retain a replacement marked no
       }),
     )
     .mockResolvedValueOnce(new Response(null, { status: 403 }));
-  const read = () => cache.read(repository, 1, url, request, signal);
+  const read = () => cache.read(repository, "one", url, request, signal);
   expect(await read()).toMatchObject({
     preview: expect.stringMatching(/^data:image\/png/),
   });
@@ -46,7 +46,7 @@ it("evicts old previews by encoded size and retains a recently revalidated previ
       : new Response(bytes, { headers: { ETag: '"large"' } }),
   );
   for (const number of [1, 2, 1, 3, 1, 2]) {
-    await cache.read(repository, number, url, request, signal);
+    await cache.read(repository, String(number), url, request, signal);
   }
   expect(request.mock.calls.flat()).toEqual([
     undefined,

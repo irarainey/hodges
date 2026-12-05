@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { boundedBody } from "../diff/file-contents";
+import { validatePullNumber } from "../repository/address";
 import { RepositoryError } from "../repository/errors";
 import { confirmsEntityTag, isEntityTag } from "../repository/reader";
 import { descriptionImageByteLimit } from "./description-markdown";
@@ -29,32 +30,53 @@ async function rasterPreview(response: Response, signal: AbortSignal) {
   return `data:image/${type};base64,${body.toString("base64")}`;
 }
 
+export function descriptionImageSelection(
+  repository: string,
+  number: number,
+  image: unknown,
+) {
+  validatePullNumber(number);
+  if (typeof image !== "string" || !/^[0-9a-f]{64}$/.test(image))
+    throw new RepositoryError("Invalid description image selection.");
+  return JSON.stringify([repository, number, image]);
+}
+
 export class DescriptionImageCache {
   private readonly entries = new DescriptionPreviewStore<{
     repository: string;
     etag: string;
     preview: string;
     tag: string;
+    resource: string;
   }>();
 
   clear(repository?: string) {
     this.entries.clear(repository);
   }
 
+  cached(selection: string) {
+    const hit = this.entries.get(selection);
+    if (hit) return { preview: hit.preview, tag: hit.tag };
+  }
+
+  discard(selection: string, tag: string | undefined) {
+    if (tag && this.entries.get(selection)?.tag === tag)
+      this.entries.delete(selection);
+  }
+
   async read(
     repository: string,
-    number: number,
+    key: string,
     url: URL,
     request: (etag?: string) => Promise<Response>,
     signal: AbortSignal,
     fresh = false,
   ): Promise<{ preview: string; tag?: string } | Response> {
     // Include the pinned ref or exact signed destination, but don't retain signed URLs.
-    const key = createHash("sha256")
-      .update(JSON.stringify([repository, number, url.href]))
-      .digest("hex");
+    const resource = createHash("sha256").update(url.href).digest("hex");
     if (fresh) this.entries.delete(key);
-    const hit = this.entries.get(key);
+    const previous = this.entries.get(key);
+    const hit = previous?.resource === resource ? previous : undefined;
     let response = await request(hit?.etag);
     signal.throwIfAborted();
     if (hit && response.status === 304) {
@@ -80,7 +102,7 @@ export class DescriptionImageCache {
     if (response.status === 200 && isEntityTag(etag) && !noStore(response)) {
       // The browser validates this host entry, never a provider ETag or signed URL.
       const tag = `W/"${randomUUID()}"`;
-      this.entries.set(key, { repository, etag, preview, tag });
+      this.entries.set(key, { repository, etag, preview, tag, resource });
       return { preview, tag };
     }
     return { preview };

@@ -73,3 +73,10 @@ export function checkDescriptionImage(value: unknown): string {
     throw new Error("Invalid description image.");
   return value;
 }
+
+export function isDescriptionPreviewTag(tag: unknown): tag is string {
+  return (
+    typeof tag === "string" &&
+    /^W\/"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"$/u.test(tag)
+  );
+}

@@ -13,6 +13,7 @@
 
 ### Changed
 
+- Images in PR descriptions start loading as you scroll toward them. When you reopen a description, cached images appear without waiting for an update check. The status bar shows when the check is running, and updated images replace the previews in place.
 - Large files now use review blocks of up to 48,000 UTF-8 bytes or 1,600 diff lines, whichever comes first. Hodges compares the block summaries so it can explain a shared change once. This step doesn't rescore the file or change its line notes.
 - Large PR overviews now use every completed file review, even when the summaries won't fit in one request. Hodges combines them in groups of up to 48 inputs or 48,000 UTF-8 bytes, then combines the results if needed. If a stage fails, it reports the error instead of publishing an overview that skips those files.
 - The overview explains related changes together rather than listing files one by one. Its word limit grows with the number of reviewed files and changed lines, up to 650 words on **Short**, 1,000 on **Medium** and 1,500 on **Long**. A change repeated across hundreds of files can still take just one paragraph.
