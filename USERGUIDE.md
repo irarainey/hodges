@@ -1,8 +1,8 @@
 # Hodges user guide
 
-**Latest release covered by this guide: [Hodges 1.5.0](CHANGELOG.md#150).** Find published downloads on [GitHub Releases](https://github.com/irarainey/hodges/releases). In Hodges, choose **Help → Documentation** to open this guide without closing your workspace.
+This guide covers [Hodges 1.5.0](CHANGELOG.md#150). Find published downloads on [GitHub Releases](https://github.com/irarainey/hodges/releases). In Hodges, **Help → Documentation** opens this guide without closing your workspace.
 
-Hodges helps you understand a pull request (PR) on GitHub or Azure DevOps, or a merge request (MR) on GitLab.com: what the code did before, how it works now and what that means for someone using it. It doesn't change code, write comments or approve changes. When this guide says **PR**, the same review steps apply to an MR unless noted. [Connect a GitLab.com project](docs/guide/repository-access.md#gitlabcom) to get started.
+Hodges helps you understand what changed in the code and what that means for someone using it. It doesn't change code, write comments or approve changes. This guide uses **PR** for a pull request. On GitLab.com, look for **MR** (merge request) in the same controls. Where the steps differ, the guide says so.
 
 ## Table of contents
 

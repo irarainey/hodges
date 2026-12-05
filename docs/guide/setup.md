@@ -1,6 +1,6 @@
 # Set up Hodges
 
-You need a model to explain the changes and permission to read the repository that holds them. They are separate: for example, you can use GitHub Copilot to review a merge request on GitLab.com, but you'll need a [separate project token](repository-access.md#gitlabcom).
+Choose a model to explain the change, then connect the repository that holds it. They don't have to be on the same service: you can use GitHub Copilot to review a GitLab.com merge request with a [GitLab token](repository-access.md#gitlabcom).
 
 ## Open the app
 
@@ -21,7 +21,7 @@ Saving the connection opens **Review model**. It doesn't test the model. To try 
 
 ## Use a local model
 
-Hodges can send reviews and follow-up questions to a local OpenAI-compatible endpoint instead of a cloud model. You don't need a Copilot subscription for this. You still need read access to fetch changes from GitHub, GitLab.com or Azure DevOps.
+Hodges can send reviews and follow-up questions to a local OpenAI-compatible endpoint instead of a cloud model. You don't need a Copilot subscription for this.
 
 For example, if [Ollama](https://docs.ollama.com/api/openai-compatibility#local-server-usage) is running on the same machine as the Hodges desktop app:
 

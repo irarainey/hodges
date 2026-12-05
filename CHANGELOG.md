@@ -6,7 +6,7 @@ These notes describe each release as it shipped. For current controls, settings 
 
 ### Added
 
-- Review GitLab.com merge requests in the browser or desktop app. [Connect a project](docs/guide/repository-access.md#gitlabcom) by its HTTPS address, including subgroups, with a token that grants `read_api` access to the project. GitLab connections don't reuse model sign-ins or support self-managed hosts. **Comment on MR** opens the first selected line in GitLab's **Changes** tab without posting anything.
+- Review [GitLab.com merge requests](docs/guide/repository-access.md#gitlabcom) in the browser or desktop app, including projects in subgroups. **Comment on MR** opens the first selected line on GitLab without posting anything.
 - **New conversation** opens a fresh chat immediately with the same review evidence. Hodges archives the previous messages and names the transcript in the background. Reopening **Conversations** resumes the last current chat, and streamed replies replace **Hodges is thinking** in the transcript.
 - Delete individual archived chats directly from **Conversation history**. The current PR conversation is labelled **Asking Hodges...**.
 - Sort PRs by **Last updated**. Independently choose **Opened** or **Last updated** as the timestamp shown in the list and PR header. If the provider doesn't report an update time, Hodges uses the head commit's time instead.

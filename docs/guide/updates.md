@@ -14,7 +14,9 @@ Expand a commit to read its message. If you've reviewed it, the latest explanati
 
 ## Know what gets reviewed again
 
-Reopening a current overview doesn't rerun its file reviews. After a push, Hodges can reuse a file review and its chat when the diff, context and settings still match. A file that needed a second check for a serious finding is reviewed again: a caller or safeguard might have changed elsewhere. The overview shows how many file reviews were reused. Notes are only attached to the diff they describe.
+Reopening a current overview doesn't rerun its file reviews. After a push to GitHub or Azure DevOps, Hodges can reuse a file review and its chat if the diff, context and settings still match. A file that needed a second check for a serious finding is reviewed again: a caller or safeguard might have changed elsewhere.
+
+On GitLab.com, each file review is tied to both commits being compared. A new push means a new file review even if the changed lines look the same. The overview shows how many reviews were reused; notes stay with the diff they describe.
 
 Suppose today's push changes only the editor's timeout handler. Open the editor diff to inspect that fix, **Commits** to see what the latest commit did, or **Overview** to understand the whole PR. If automatic re-review is off, the saved overview stays available until you request a new one.
 

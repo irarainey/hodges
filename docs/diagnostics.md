@@ -10,7 +10,7 @@
 
 ## Find the action
 
-Start with the UTC time and the action you took. For example, if a PR wouldn't open, look for `read PR details: failed`. In the Windows app, `desktop` is the process that talks to providers and `desktop interface` is the window. In the browser app, `server` is the host and `web` is the browser. The platform in the log header describes the host.
+Start with the UTC time and the action you took. If a PR wouldn't open, look for `read PR details: failed`. The log uses the same action names for GitLab merge requests, so search for `PR`, not `MR`. In the Windows app, `desktop` is the process that talks to providers and `desktop interface` is the window. In the browser app, `server` is the host and `web` is the browser.
 
 The `#` number pairs the start and end of **one operation from one source**. It's not a PR number: `desktop #8` and `desktop interface #8` can be unrelated. To follow one PR across actions, search for its `pr=` value instead. That label changes with each desktop log file. On the server it's separate for each workspace and changes on restart.
 

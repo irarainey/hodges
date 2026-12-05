@@ -20,11 +20,13 @@ Hodges uses the file explanations and diffs to write the **Overview**. This isn'
 
 If a **Good** description helps explain the change, Hodges works the detail into the overview in its own words. It doesn't repeat the description or add a section about it. If the wording could give the wrong impression, a short note beneath the overview points out the difference. The risk rating comes from the files, not the wording.
 
-If the diffs don't fit in one request, Hodges uses file summaries and findings instead. Unlike the description check, the overview must account for **every completed file review**. On a PR with hundreds of files, the primary model reads the summaries in groups. Hodges checks that each input is accounted for and combines the results, repeating that step if needed. If a group fails, you see an error rather than an overview that leaves it out.
+If the diffs don't fit in one request, Hodges uses file summaries and findings instead. Unlike the description check, the overview must account for **every completed file review**. When even the summaries won't fit, the primary model reads them in groups. Hodges checks that each review contributed before combining the results. If a group fails, you see an error rather than an overview that leaves it out.
 
 The groups don't dictate what you have to read. A new API, its callers and its tests can share one paragraph, even if they were reviewed in different groups. The [overview word limit](preferences.md#review-style) grows with the change, not with the number of groups.
 
-The coverage note distinguishes completed reviews from missing diffs, failed reviews or an incomplete file list. **Files** keeps the individual reviews and their findings. To repeat just the overview, see [Ask for a fresh explanation](updates.md#ask-for-a-fresh-explanation).
+The coverage note tells you how many files were reviewed and whether any reviews failed, diffs were missing or the provider's list was incomplete. To repeat just the overview, see [Ask for a fresh explanation](updates.md#ask-for-a-fresh-explanation).
+
+**On GitLab.com**, Hodges needs a complete list of files and commits before it starts a whole-MR review. For example, GitLab may report `1000+` changed files without identifying them all. If GitLab leaves out a file's diff, Hodges tries to compare the old and new versions in the connected project. If the list is incomplete or an eligible file still has no reviewable diff, you won't get a new overall rating. You can still open listed files and read their individual reviews when available.
 
 To see what one commit changed, [review it from the **Commits** tab](updates.md#find-whats-new).
 

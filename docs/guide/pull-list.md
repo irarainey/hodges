@@ -8,7 +8,7 @@ For GitLab.com, the list is **Merge requests**. Use the project's MR number (for
 
 Open **Filter** below the repository selector, choose a field and value, then choose **Filter** to add a tag. For example, an author tag and a draft tag show only that author's drafts. Two author tags match either author. PR numbers match exactly; titles match part of the text and ignore case.
 
-**My approval → Approved** means the account you connected to the repository approved the PR. **Unapproved** includes PRs where Hodges couldn't confirm your vote. **Risk status** uses the [overview rating](risk.md), not the verdict on the description. Add both **Risky** and **Dangerous** to see either.
+**My approval → Approved** means the account behind the repository connection approved the PR. That may not be your personal account, especially with a [GitLab project token](repository-access.md#gitlabcom). **Unapproved** includes PRs where Hodges couldn't confirm your vote. **Risk status** uses the [overview rating](risk.md), not the verdict on the description. Add both **Risky** and **Dangerous** to see either.
 
 The number on **Filter** shows how many tags are active, even when **Sort** is open. The tags stay visible. Remove one or choose **Clear filters** to widen the list without closing the PR you're reading.
 
