@@ -11,6 +11,7 @@ import { webActivity } from "../api/activity";
 import { useApiClient } from "../api/injection";
 import { useUiZoom } from "../app/ui-zoom";
 import { useWorkspaceProfile } from "../preferences/workspace-profile";
+import { requestTerms } from "../repository/provider-presentation";
 
 export const queueWidth = { min: 21, max: 43, initial: 25 } as const;
 
@@ -125,6 +126,7 @@ export const useWorkspace = defineStore("workspace", () => {
     repositories,
     connectedRepositories,
     selectedRepository,
+    terms: computed(() => requestTerms(selectedRepository.value)),
     selectRepository,
     repositoryNotice,
     selectedPull,

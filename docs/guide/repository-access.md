@@ -1,6 +1,6 @@
 # Connect a repository
 
-Hodges only needs to read your PRs. In **Setup → Repositories**, paste the repository's HTTPS URL, then follow the route for the site that hosts it. First check you can open the repository on that site yourself: connecting Hodges can't give you access you don't already have.
+Hodges only needs to read your pull or merge requests. In **Setup → Repositories**, paste the repository's HTTPS URL, then follow the route for the site that hosts it. First check you can open the repository on that site yourself: connecting Hodges can't give you access you don't already have.
 
 ## GitHub
 
@@ -20,6 +20,16 @@ A 404 can mean GitHub is hiding a private repository. First open the URL on GitH
 - **Fine-grained token:** Check the token's expiry, resource owner, selected repositories and approval status. Installing the app won't change what a token can read.
 
 Retry **Connect repository**. You don't need write access or a different model account.
+
+## GitLab.com
+
+Paste the **project** address, not a merge request or group page. For example, use `https://gitlab.com/group/project` or `https://gitlab.com/group/subgroup/project` (include all subgroups). An HTTPS clone address ending in `.git` also works. SSH addresses and self-managed GitLab hosts are not supported.
+
+1. In GitLab, open the project's **Settings → Access tokens** and create a [project access token](https://docs.gitlab.com/user/project/settings/project_access_tokens/) with a short expiry. Use the **Reporter** role and select **`read_api`**, not `api` or a write scope. The token must be able to read this project's code and merge requests. `read_repository` alone isn't enough to read merge request metadata.
+2. In Hodges, paste the token in **GitLab project access token (read_api)** and choose **Connect repository**. If project tokens aren't available, a personal access token with `read_api` can also read projects the account can access; prefer a project token to limit its reach.
+3. If access fails, check the project path, the token's expiry, role and scope. No model sign-in (including GitHub Copilot) supplies GitLab access. Don't paste the token into the project URL or the model API-key field.
+
+A project token belongs to a GitLab bot account. Hodges still shows confirmed approvals, but **My approval** checks the bot's vote, not yours. Use a personal token if you want that filter to reflect your own GitLab account.
 
 ## Azure DevOps Services
 
@@ -44,7 +54,7 @@ Signing out clears tokens, not addresses. After signing back in, choose **Contin
 
 Choose **Manage repositories** (the **+** beside the repository picker), then **Update token** beside the repository. Enter the new token. **Copy any reviews or chats you want to keep before choosing Update access.** If the new token passes the access check, Hodges replaces the old connection and clears that repository's saved work. A failed check leaves the old connection in place.
 
-If several repositories use the same token, update each one before revoking the old token at [GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) or [Azure DevOps](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate?view=azure-devops).
+If several repositories use the same token, update each one before revoking the old token at [GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens), [GitLab.com](https://docs.gitlab.com/user/project/settings/project_access_tokens/) or [Azure DevOps](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate?view=azure-devops).
 
 Never put tokens in URLs, logs, issues or chat. **If a token leaks, revoke it at the provider immediately.** Removing a repository from Hodges doesn't revoke the token.
 

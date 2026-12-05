@@ -71,7 +71,7 @@ export function createFilePreviews(
           throw new Error("The host returned an invalid extended diff.");
         if (revision !== undefined && change.revision !== revision)
           throw new StaleFileDiffError(
-            "The PR changed. Refresh its details to see this diff.",
+            "The revision changed. Refresh the details to see this diff.",
           );
         cached.set(path, change);
         const oldest = cached.keys().next().value;

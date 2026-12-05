@@ -18,6 +18,7 @@ import {
   pullContext,
   text,
 } from "./context";
+import { gitlabFiles } from "./gitlab-diffs";
 import { collect, pages } from "./pagination";
 import {
   type FileSource,
@@ -199,6 +200,10 @@ export async function changedFiles(
     selected === undefined
       ? undefined
       : (entry: ProviderFile) => entry.file.path === selected;
+  if (ctx.gitlab) {
+    const files = await gitlabFiles(ctx, before, after, selected, patchChars);
+    return { ...files, revision };
+  }
   if (github) {
     const files = await pages(
       ctx,
@@ -263,7 +268,7 @@ export async function fileLookup(
   const ctx = await pullContext(grant, credentials, number, signal);
   const source = await fileSource(ctx);
   signal.throwIfAborted();
-  const stamp = bind ? sourceStamp(ctx, source) : undefined;
+  const stamp = bind || ctx.gitlab ? sourceStamp(ctx, source) : undefined;
   return {
     ctx,
     revision: source.revision,
@@ -305,11 +310,13 @@ export async function selectedFile(
     true,
   );
   let related: ReturnType<typeof lookup.relatedEntries> | undefined;
+  // Review needs the whole selected patch. Other rows on the page retain no patch.
+  const entry = await lookup.locate(Infinity);
+  if (lookup.ctx.gitlab) await lookup.verify();
   return {
     ctx: lookup.ctx,
     stamp: lookup.stamp,
-    // Review needs the whole selected patch. Other rows on the page retain no patch.
-    entry: await lookup.locate(Infinity),
+    entry,
     revision: lookup.revision,
     verifyRevision: async () => {
       if (!lookup.revision) return;

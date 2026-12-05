@@ -87,13 +87,22 @@ it("opens a legacy login, retains multiple repository grants across restarts and
       url: "https://dev.azure.com/org/project/_git/repo",
       token: "fake-pat",
     } as const;
-    await Promise.all([vault.saveRepository(a), vault.saveRepository(b)]);
+    const gitlab = {
+      auth: "token",
+      url: "https://gitlab.com/org/subgroup/repo",
+      token: "fake-project-token",
+    } as const;
+    await Promise.all(
+      [a, b, gitlab].map((grant) => vault.saveRepository(grant)),
+    );
     const restarted = new Vault(file);
     expect(await restarted.profile()).toEqual({
       credentials,
-      repositories: [a, b],
+      repositories: [a, b, gitlab],
     });
-    expect(await readFile(file, "utf8")).not.toContain(b.token);
+    expect(await readFile(file, "utf8")).not.toMatch(
+      /fake-pat|fake-project-token/,
+    );
     const handlers = vi.fn();
     registerAccountHandlers(handlers, restarted, vi.fn());
     const status = handlers.mock.calls.find(
@@ -104,15 +113,17 @@ it("opens a legacy login, retains multiple repository grants across restarts and
       .mockImplementation(async () => Response.json({ login: "reviewer" }));
     try {
       const current = await status();
-      expect(current.connectedRepositories).toEqual([a.url, b.url]);
-      expect(JSON.stringify(current)).not.toMatch(/fake-pat|fake-device-token/);
+      expect(current.connectedRepositories).toEqual([a.url, b.url, gitlab.url]);
+      expect(JSON.stringify(current)).not.toMatch(
+        /fake-pat|fake-device-token|fake-project-token/,
+      );
     } finally {
       lookup.mockRestore();
     }
     await restarted.removeRepository(b.url);
     expect(await new Vault(file).profile()).toEqual({
       credentials,
-      repositories: [a],
+      repositories: [a, gitlab],
     });
     await restarted.write(null);
     expect(await vault.profile()).toBeNull();

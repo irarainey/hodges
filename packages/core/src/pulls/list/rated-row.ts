@@ -24,12 +24,14 @@ export async function rated(
   const report = rating?.(row.item.number, row.stamp);
   const checkReview =
     report && report !== "partial" && isGitObjectId(report.reviewedHead);
-  const needTime = includeCommitTime && row.item.updatedAt === undefined;
+  const needTime =
+    includeCommitTime && !reader.gitlab && row.item.updatedAt === undefined;
   let head = row.item.headCommit;
   let headCommittedAt: number | undefined;
   try {
     if (
       !reader.github &&
+      !reader.gitlab &&
       !row.iterationsDisabled &&
       (checkReview || needTime)
     ) {

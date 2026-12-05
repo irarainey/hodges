@@ -34,6 +34,8 @@ For example, yesterday's answer may describe a line that cleared the draft. Afte
 
 If you decide the author needs to hear a question, **Comment on PR** takes you to the change on the provider's website. Click the comment icon beside a line, or select several lines, right-click and choose **Comment on PR**. Press **Escape** to clear the selection.
 
+On GitLab.com the action is **Comment on MR**. It opens the **Changes** tab at the first selected line; it doesn't highlight the full range. Select the rest of the range on GitLab if you need it.
+
 GitHub highlights the selected range. If it spans removed and surviving lines, GitHub highlights the surviving lines; for a deletion alone it highlights the old lines. Azure DevOps opens the file and highlights the lines when it can match them. Otherwise, select the lines on the website. You write and post any comment there, under your own account. Hodges doesn't draft or send it, and doesn't need write access.
 
 [Catch up after a push](updates.md) · [Guide contents](../../USERGUIDE.md)

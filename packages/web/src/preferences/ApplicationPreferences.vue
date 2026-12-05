@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import LinkedAccounts from "../account/LinkedAccounts.vue";
 import { useSession } from "../account/session";
 import { diagnosticDeliveryFailed } from "../api/hosted-diagnostics";
+import { useWorkspace } from "../workspace/workspace";
 import { useDiagnosticSettings } from "./diagnostic-settings";
 import { usePreferences } from "./preferences";
 import ReviewModelPicker from "./ReviewModelPicker.vue";
@@ -21,6 +22,8 @@ const props = defineProps<{
 }>();
 const dialog = ref<HTMLDialogElement>();
 const preferences = usePreferences();
+const workspace = useWorkspace();
+const short = computed(() => workspace.terms.short);
 const session = useSession();
 const diagnostics = useDiagnosticSettings();
 const desktop = !!window.desktopApi;
@@ -155,7 +158,7 @@ defineExpose({ open });
           </fieldset>
           <p v-if="themeNotice" role="alert" class="notice">{{ themeNotice }}</p>
           <fieldset class="pb-1">
-            <legend>Show PR timestamp</legend>
+            <legend>Show {{ short }} timestamp</legend>
             <div class="choice-group">
               <label class="choice"><input v-model="draftTimestamp" type="radio" name="pr-timestamp" value="opened">Opened</label>
               <label class="choice"><input v-model="draftTimestamp" type="radio" name="pr-timestamp" value="updated" aria-describedby="updated-time-help">Last updated</label>
@@ -171,14 +174,14 @@ defineExpose({ open });
           </fieldset>
           <label class="choice">
             <input v-model="draftLoadImages" type="checkbox">
-            Automatically load images in PR descriptions
+            Automatically load images in {{ short }} descriptions
           </label>
           <h3 class="eyebrow">List refresh</h3>
           <label class="choice">
             <input v-model="draftRefresh" type="checkbox" aria-describedby="pull-refresh-help">
-            Automatically refresh open PRs
+            Automatically refresh open {{ short }}s
           </label>
-          <p id="pull-refresh-help" class="muted">Check only the selected repository, even in the background. If the PR you're reading has closed, its pane closes. If it has new commits, your automatic review settings apply.</p>
+          <p id="pull-refresh-help" class="muted">Check only the selected repository, even in the background. If the {{ short }} you're reading has closed, its pane closes. If it has new commits, your automatic review settings apply.</p>
           <label for="pull-refresh-minutes">Refresh interval</label>
           <select id="pull-refresh-minutes" v-model="draftMinutes" class="select-control" :disabled="!draftRefresh">
             <option v-for="minutes in pullRefreshIntervals" :key="minutes" :value="minutes">{{ minutes }} {{ minutes === 1 ? "minute" : "minutes" }}</option>
@@ -188,19 +191,19 @@ defineExpose({ open });
           <h3 class="eyebrow">Automatic reviews</h3>
           <label class="choice">
             <input v-model="draftAuto" type="checkbox" aria-describedby="summary-preference-help">
-            Automatically review PRs and files
+            Automatically review {{ short }}s and files
           </label>
-          <p id="summary-preference-help" class="muted">Opening a PR starts a review when needed. Your model provider receives the PR details and changes. File reviews can include unchanged text from the file and, to check a serious finding, excerpts from related files. Turn this off to start reviews manually.</p>
+          <p id="summary-preference-help" class="muted">Opening a {{ workspace.terms.noun }} starts a review when needed. Your model provider receives the {{ short }} details and changes. File reviews can include unchanged text from the file and, to check a serious finding, excerpts from related files. Turn this off to start reviews manually.</p>
           <label class="choice">
             <input v-model="draftNewHead" type="checkbox" :disabled="!draftAuto" aria-describedby="new-head-preference-help">
-            Re-review when the PR head changes
+            Re-review when the {{ short }} head changes
           </label>
-          <p id="new-head-preference-help" class="muted">Review changed files and update the overview when you open a PR after a push, or when a refresh finds a new commit on the PR you're reading. Turn this off to keep refreshing without starting a review.</p>
+          <p id="new-head-preference-help" class="muted">Review changed files and update the overview when you open a {{ workspace.terms.noun }} after a push, or when a refresh finds a new commit on the {{ short }} you're reading. Turn this off to keep refreshing without starting a review.</p>
           <label class="choice">
             <input v-model="draftDescription" type="checkbox" :disabled="!draftAuto" aria-describedby="description-preference-help">
-            Recheck edited PR descriptions
+            Recheck edited {{ short }} descriptions
           </label>
-          <p id="description-preference-help" class="muted">When you open or refresh a reviewed PR, check its edited title or description without reviewing the files again. Turn this off to recheck the wording manually.</p>
+          <p id="description-preference-help" class="muted">When you open or refresh a reviewed {{ short }}, check its edited title or description without reviewing the files again. Turn this off to recheck the wording manually.</p>
           <h3 class="eyebrow">Run limit</h3>
           <label for="review-limit">Concurrent reviews</label>
           <select id="review-limit" v-model="draftLimit" class="select-control" aria-describedby="review-limit-help">
@@ -213,7 +216,7 @@ defineExpose({ open });
           <select id="review-length" v-model="draftLength" class="select-control" aria-describedby="review-length-help">
             <option v-for="length in reviewLengths" :key="length" :value="length">{{ length[0].toUpperCase() + length.slice(1) }}</option>
           </select>
-          <p id="review-length-help" class="muted">Up to {{ totalWords("whole PR") }} words for a small PR overview, {{ totalWords("commit") }} for a small commit, and {{ totalWords("file") }} for a file. PR overviews get more room as the number of reviewed files and changed lines grows. For larger commits, the limit can double. Scorecards and line notes are separate.</p>
+          <p id="review-length-help" class="muted">Up to {{ totalWords("whole PR") }} words for a small {{ short }} overview, {{ totalWords("commit") }} for a small commit, and {{ totalWords("file") }} for a file. {{ short }} overviews get more room as the number of reviewed files and changed lines grows. For larger commits, the limit can double. Scorecards and line notes are separate.</p>
           <label for="review-guidance">Review guidance</label>
           <Textarea id="review-guidance" v-model="draftGuidance" :maxlength="maxReviewGuidanceChars" rows="3" aria-describedby="review-guidance-help"
             placeholder="For example: explain how changes affect someone upgrading from the previous release." />

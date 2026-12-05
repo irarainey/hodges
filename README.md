@@ -6,11 +6,11 @@
 
 **Hodges helps engineers understand pull requests, especially large changes written with coding agents.** A PR description might explain why a change is needed. Finding out what happens to a caller or a user often means following the code across several files.
 
-Hodges reads pull requests from GitHub or Azure DevOps and explains how the code worked before, how it works now and how the edits fit together. You can follow an explanation into the diff or ask about a part of the code that's new to you.
+Hodges reads GitHub and Azure DevOps pull requests and GitLab.com merge requests. It explains how the code worked before, how it works now and how the edits fit together. You can follow an explanation into the diff or ask about a part of the code that's new to you.
 
 For reviews and follow-up questions, use GitHub Copilot, connect to OpenAI, Anthropic or Azure, or [run a local model with Ollama](docs/guide/setup.md#use-a-local-model). Your model choice is independent of where the pull request is hosted.
 
-**Hodges is read-only.** It can't change your code, post comments, approve or merge a pull request. If you want to raise something with the author, it can open the relevant lines on GitHub or Azure DevOps. You write the comment there.
+**Hodges is read-only.** It can't change your code, post comments, approve or merge a change. If you want to raise something with the author, it can open the diff on GitHub, GitLab.com or Azure DevOps. You write the comment there.
 
 ## Features
 
@@ -27,6 +27,8 @@ For reviews and follow-up questions, use GitHub Copilot, connect to OpenAI, Anth
 Use the Windows app or open the Hodges address your team provides. The [installation guide](docs/guide/install.md) covers Windows and Docker. Published Windows downloads are on [GitHub Releases](https://github.com/irarainey/hodges/releases).
 
 The **[user guide](USERGUIDE.md)** walks you through connecting your model and repository. For a worked example, [follow your first PR from its description into the diff](docs/guide/first-review.md). See the [changelog](CHANGELOG.md) for release notes.
+
+To [connect GitLab.com](docs/guide/repository-access.md#gitlabcom), paste the project's HTTPS address, including any subgroups, and use a token with `read_api` access to that project. Hodges doesn't reuse your model sign-in for GitLab or connect to self-managed GitLab hosts.
 
 ## Why the name?
 
@@ -54,4 +56,4 @@ Using Hodges to review a repository doesn't change that repository's licence. Th
 
 ## Credits
 
-The repository icons are from Microsoft's [Codicons](https://github.com/microsoft/vscode-codicons), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The GitHub and Azure DevOps repository icons are from Microsoft's [Codicons](https://github.com/microsoft/vscode-codicons), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The GitLab mark identifies GitLab projects.

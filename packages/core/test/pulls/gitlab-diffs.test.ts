@@ -1,0 +1,344 @@
+import { expect, it, onTestFinished, vi } from "vitest";
+import { readFileChange } from "../../src/diff/file-change";
+import { reviewPatchChars } from "../../src/diff/preview";
+import { snapshotChange } from "../../src/diff/snapshot-change";
+import { readCommitSnapshot } from "../../src/pulls/snapshots/commit";
+import {
+  readPullDetails,
+  readPullSnapshot,
+} from "../../src/pulls/snapshots/pull";
+import { summariseSelection } from "../../src/review/selection";
+import { fixtureScores } from "../fixtures/risk-scores";
+
+const grant = {
+  url: "https://gitlab.com/group/sub/project",
+  auth: "token",
+  token: "repo-token",
+} as const;
+const creds = { mode: "github", token: "model-token" } as const;
+const prefix = "https://gitlab.com/api/v4/projects/group%2Fsub%2Fproject/";
+const head = "a".repeat(40);
+const base = "b".repeat(40);
+const parent = "c".repeat(40);
+const mr = {
+  iid: 7,
+  sha: head,
+  title: "Changes",
+  changes_count: "1",
+  diff_refs: { base_sha: base, head_sha: head },
+  target_project_id: 1,
+  source_project_id: 77,
+  web_url: "https://gitlab.com/other/project/-/merge_requests/7",
+};
+const signal = new AbortController().signal;
+const args = [grant, creds, 7] as const;
+const file = {
+  old_path: "src/old.ts",
+  new_path: "src/new.ts",
+  renamed_file: true,
+  diff: "@@ -1 +1 @@\n-old\n+new\n",
+};
+
+function provider(read: (path: string, url: URL) => Response | undefined) {
+  const requests: string[] = [];
+  const spy = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      requests.push(url.href);
+      if (!url.href.startsWith(prefix))
+        throw new Error("Outside target project");
+      const path = url.href.slice(prefix.length).split("?")[0];
+      const result = read(path, url);
+      if (result) return result;
+      if (path === "merge_requests/7") return Response.json(mr);
+      if (path === "merge_requests/7/commits") return Response.json([]);
+      throw new Error(`Unexpected read: ${path}`);
+    });
+  onTestFinished(() => spy.mockRestore());
+  return requests;
+}
+
+it("paginates MR files and commits, preserving rename/delete paths and newest commit first", async () => {
+  provider((path, url) => {
+    const next = url.searchParams.get("page") === "1";
+    const headers = next ? { "x-next-page": "2" } : undefined;
+    if (path === "merge_requests/7")
+      return Response.json({ ...mr, changes_count: "2" });
+    if (path.endsWith("/diffs"))
+      return Response.json(
+        next
+          ? [file]
+          : [{ old_path: "gone", new_path: "gone", deleted_file: true }],
+        { headers },
+      );
+    if (path.endsWith("/commits"))
+      return Response.json(
+        [
+          {
+            id: next ? parent : head,
+            message: next ? "Earlier" : "Later",
+            committed_date: `2026-01-0${next ? "1" : "2"}T00:00:00Z`,
+          },
+        ],
+        { headers },
+      );
+  });
+  const details = await readPullDetails(...args, signal);
+  expect(details.commits.items.map((row) => row.id)).toEqual([head, parent]);
+  expect(details.files).toEqual({
+    items: [
+      { path: file.new_path, previousPath: file.old_path, status: "renamed" },
+      { path: "gone", status: "removed" },
+    ],
+    truncated: false,
+  });
+});
+
+it("shows a capped file listing but does not permit a whole-MR review of it", async () => {
+  provider((path) => {
+    if (path === "merge_requests/7")
+      return Response.json({ ...mr, changes_count: "1000+" });
+    if (path.endsWith("/diffs")) return Response.json([file]);
+  });
+  expect((await readPullDetails(...args, signal)).files.truncated).toBe(true);
+  await expect(
+    readPullSnapshot(...args, signal, reviewPatchChars),
+  ).rejects.toThrow("complete merge request listing");
+});
+
+it("binds display and review to the same full diff, and rejects a changed tail on page refill", async () => {
+  const long = `@@ -0,0 +1 @@\n+${"a".repeat(30_000)}\n`;
+  let diff = long;
+  provider((path) => {
+    if (path.endsWith("/diffs"))
+      return Response.json([
+        {
+          ...file,
+          old_path: file.new_path,
+          new_file: true,
+          renamed_file: false,
+          diff,
+        },
+      ]);
+  });
+  const preview = await readFileChange(...args, file.new_path, signal);
+  const {
+    ctx,
+    details,
+    entries: [entry],
+  } = await readPullSnapshot(...args, signal, reviewPatchChars);
+  const selection = { ctx, entry, revision: details.revision };
+  const review = await snapshotChange(selection, signal, true);
+  expect(preview).toMatchObject({
+    kind: "patch",
+    partial: true,
+    commits: { before: base, after: head },
+    fingerprint: review.kind === "patch" && review.fingerprint,
+  });
+  expect(review.completePatch).toBe(long);
+  diff = `${long.slice(0, -2)}b\n`;
+  await expect(snapshotChange(selection, signal, true)).rejects.toThrow(
+    "diff changed",
+  );
+});
+
+it.each([
+  { collapsed: true, diff: file.diff },
+  { too_large: true, diff: file.diff },
+  { diff: "@@ -1,2 +1,2 @@\n-old\n+new\n" },
+])(
+  "reconstructs omitted or incomplete fork diffs from pinned target-project versions",
+  async (row) => {
+    const requests = provider((path, url) => {
+      if (path.endsWith("/diffs")) return Response.json([{ ...file, ...row }]);
+      if (
+        path === "repository/files/src%2Fold.ts/raw" &&
+        url.searchParams.get("ref") === base
+      )
+        return new Response("original\n");
+      if (
+        path === "repository/files/src%2Fnew.ts/raw" &&
+        url.searchParams.get("ref") === head
+      )
+        return new Response("updated\n");
+    });
+    const change = await readFileChange(...args, file.new_path, signal);
+    expect(change).toMatchObject({
+      kind: "patch",
+      patch: expect.stringContaining("-original\n+updated"),
+    });
+    expect(requests.every((url) => url.startsWith(prefix))).toBe(true);
+  },
+);
+
+it("never substitutes a fork URL or a partial provider patch for a forbidden version", async () => {
+  const requests = provider((path) => {
+    if (path.endsWith("/diffs"))
+      return Response.json([{ ...file, too_large: true }]);
+    if (path.endsWith("/raw")) return new Response(null, { status: 403 });
+  });
+
+  expect(await readFileChange(...args, file.new_path, signal)).toMatchObject({
+    kind: "unavailable",
+  });
+  expect(requests.every((url) => url.startsWith(prefix))).toBe(true);
+});
+
+it("keeps available file reviews without issuing an MR rating for an unreadable change", async () => {
+  provider((path) => {
+    if (path === "merge_requests/7")
+      return Response.json({ ...mr, changes_count: "2" });
+    if (path.endsWith("/diffs"))
+      return Response.json([
+        {
+          old_path: "ready.ts",
+          new_path: "ready.ts",
+          new_file: true,
+          diff: "@@ -0,0 +1 @@\n+added\n",
+        },
+        { ...file, too_large: true },
+      ]);
+    if (path.endsWith("/raw")) return new Response(null, { status: 403 });
+  });
+  const engine = {
+    summariseFile: vi.fn(async () => ({
+      level: "ok" as const,
+      scores: fixtureScores(0),
+      summary: "Adds a file.",
+      findings: [],
+    })),
+    summarisePull: vi.fn(),
+  };
+  await expect(
+    summariseSelection(engine, {
+      grant,
+      credentials: creds,
+      number: 7,
+      signal,
+    }),
+  ).rejects.toThrow("No overall rating");
+  expect(engine.summariseFile).toHaveBeenCalledOnce();
+  expect(engine.summarisePull).not.toHaveBeenCalled();
+});
+
+it("rejects an MR preview when the head moves during the paginated read", async () => {
+  let moved = false;
+  provider((path) => {
+    if (path === "merge_requests/7" && moved)
+      return Response.json({
+        ...mr,
+        sha: parent,
+        diff_refs: { base_sha: base, head_sha: parent },
+      });
+    if (path.endsWith("/diffs")) {
+      moved = true;
+      return Response.json([file]);
+    }
+  });
+  await expect(readFileChange(...args, file.new_path, signal)).rejects.toThrow(
+    "changed during this read",
+  );
+});
+
+it("requires MR membership and compares a merge commit to its first parent, not the MR base", async () => {
+  const selected = "d".repeat(40);
+  const requests = provider((path, url) => {
+    if (path === "merge_requests/7/commits")
+      return Response.json([{ id: selected, message: "Selected" }]);
+    if (path === `repository/commits/${selected}`)
+      return Response.json({
+        id: selected,
+        parent_ids: [parent, base],
+        message: "Merge",
+        stats: { additions: 1, deletions: 1 },
+      });
+    if (path === `repository/commits/${selected}/diff`)
+      return Response.json([{ ...file, diff: "" }]);
+    if (path.endsWith("/raw") && url.searchParams.get("ref") === parent)
+      return new Response("parent version\n");
+    if (path.endsWith("/raw") && url.searchParams.get("ref") === selected)
+      return new Response("merge version\n");
+  });
+  await expect(
+    readCommitSnapshot(...args, "e".repeat(40), signal),
+  ).rejects.toThrow("not listed");
+  expect(requests.some((url) => url.includes("/repository/commits/"))).toBe(
+    false,
+  );
+  const {
+    ctx,
+    entries: [entry],
+    details,
+    verifyHead,
+  } = await readCommitSnapshot(...args, selected, signal);
+  const change = await snapshotChange(
+    { ctx, entry, revision: details.revision },
+    signal,
+    true,
+  );
+  expect(change).toMatchObject({
+    kind: "patch",
+    contentsDiff: true,
+    patch: expect.stringContaining("-parent version\n+merge version"),
+  });
+  await verifyHead();
+});
+
+it("compares a root commit against an empty base and rejects inconsistent commit statistics", async () => {
+  let diff = "";
+  const requests = provider((path, url) => {
+    if (path === `repository/commits/${head}`)
+      return Response.json({
+        id: head,
+        parent_ids: [],
+        message: "Initial",
+        stats: { additions: 2, deletions: 0 },
+      });
+    if (path === `repository/commits/${head}/diff`)
+      return Response.json([
+        { old_path: "file", new_path: "file", new_file: true, diff },
+      ]);
+    if (
+      path === "repository/files/file/raw" &&
+      url.searchParams.get("ref") === head
+    )
+      return new Response("first\nsecond\n");
+  });
+  const {
+    ctx,
+    entries: [entry],
+  } = await readCommitSnapshot(...args, head, signal);
+  expect(
+    await snapshotChange({ ctx, entry, revision: head }, signal, true),
+  ).toMatchObject({
+    kind: "patch",
+    patch: expect.stringContaining("+first\n+second"),
+  });
+  expect(requests.filter((url) => url.includes("/raw?"))).toHaveLength(1);
+  diff = "@@ -0,0 +1 @@\n+first\n";
+  await expect(readCommitSnapshot(...args, head, signal)).rejects.toThrow(
+    "complete commit file listing",
+  );
+});
+
+it("does not reuse the fingerprint for the same hunk after a push", async () => {
+  let sha = head;
+  provider((path) => {
+    if (path === "merge_requests/7")
+      return Response.json({
+        ...mr,
+        sha,
+        diff_refs: { base_sha: base, head_sha: sha },
+      });
+    if (path.endsWith("/diffs")) return Response.json([file]);
+  });
+  const open = async () => {
+    const change = await readFileChange(...args, file.new_path, signal);
+    if (change.kind !== "patch") throw new Error("Missing patch");
+    return change.fingerprint;
+  };
+  const first = await open();
+  sha = parent;
+  expect(await open()).not.toBe(first);
+});

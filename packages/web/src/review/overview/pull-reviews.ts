@@ -43,16 +43,17 @@ export function reviewActivityLabel(
   pull: PullReviewState["phase"],
   file?: ItemReviewPhase,
   commit?: ItemReviewPhase,
+  short = "PR",
 ) {
   const actions: string[] = [];
-  if (pull === "queued") actions.push("waiting to start the PR review");
+  if (pull === "queued") actions.push(`waiting to start the ${short} review`);
   if (pull === "files" || file === "running") actions.push("reviewing files");
   else if (file === "queued") actions.push("waiting to review files");
   if (pull === "running") actions.push("generating an overview");
   if (commit === "running") actions.push("reviewing a commit");
   else if (commit === "queued") actions.push("waiting to review a commit");
   if (pull === "description")
-    actions.push("checking the PR title and description");
+    actions.push(`checking the ${short} title and description`);
   if (actions.length) return `Hodges is ${activityList.format(actions)}…`;
 }
 
@@ -88,16 +89,17 @@ export function reviewableDescriptionKey(
 export function missingDescriptionReason(
   state: PullReviewState | undefined,
   key: string | undefined,
+  short = "PR",
 ) {
   if (state?.outdatedHead)
-    return "The PR has new commits. Choose Review again in the PR toolbar to check the title and description against them.";
+    return `The ${short} has new commits. Choose Review again in the ${short} toolbar to check the title and description against them.`;
   if (!key)
     return "The repository did not provide a revision for checking the title and description.";
   const check = state?.report?.descriptionCheck;
   if (check && check.key !== key)
     return "The title or description has changed since the last check.";
   if (state?.report?.previous)
-    return "This overview is from a previous review. Choose Review again in the PR toolbar to check the wording against the current changes and review settings.";
+    return `This overview is from a previous review. Choose Review again in the ${short} toolbar to check the wording against the current changes and review settings.`;
   if (state?.report?.coverage?.reviewed === 0)
     return "Not checked: no reviewed files to compare.";
   return "The current title and description have not been checked.";
@@ -272,7 +274,8 @@ export function createPullReviews(
         );
       });
       request.signal.throwIfAborted();
-      if (result.findings) throw new Error("Expected a PR review.");
+      if (result.findings)
+        throw new Error("Expected an overview, not a file review.");
       const { fileReviews, revision, headCommit, ...report } = result;
       if (requestedModel !== toValue(model)) report.previous = true;
       if (matchesRevision(number, revision))
@@ -298,7 +301,7 @@ export function createPullReviews(
               : "error"]:
             cause instanceof Error
               ? cause.message
-              : "Could not review this PR.",
+              : "Could not complete the review.",
         });
     } finally {
       if (jobs.get(number)?.request === request) {

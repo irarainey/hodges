@@ -3,9 +3,46 @@ import {
   azureFileSelectionUrl,
   commitUrl,
   isRepositoryPageUrl,
+  parsePullRequestUrl,
   preparePullDiffLink,
   pullRequestUrl,
 } from "../../src/repository/index";
+
+it("opens a nested GitLab project, MR, commit and selected diff line, never forwarding a comment", async () => {
+  const project = "https://gitlab.com/example/team/project";
+  const pull = `${project}/-/merge_requests/12`;
+  expect(pullRequestUrl(project, 12)).toBe(pull);
+  expect(parsePullRequestUrl(pull)).toEqual({
+    repository: project,
+    number: 12,
+  });
+  const sha = "9a".repeat(20);
+  const commit = `${project}/-/commit/${sha}`;
+  expect(commitUrl(project, sha)).toBe(commit);
+  for (const url of [project, pull, commit])
+    expect(isRepositoryPageUrl(url)).toBe(true);
+  const link = await preparePullDiffLink(pull, {
+    path: "src/test #1.ts",
+    patch: "@@ -8,2 +12,2 @@\n-old\n+new\n same",
+  });
+  for (const [side, line, anchor] of [
+    ["before", 8, "8"],
+    ["after", 12, "A12"],
+    ["after", 13, "9"],
+  ] as const) {
+    const url = link({ side, start: line, end: line + 1 });
+    expect(url).toBe(`${pull}/diffs#line_5200556b1_${anchor}`);
+    expect(isRepositoryPageUrl(url)).toBe(true);
+    expect(isRepositoryPageUrl(`${url}?private=1`)).toBe(false);
+  }
+  for (const url of [
+    `${project}/-/settings`,
+    `${project}/-/commit/main`,
+    `${pull}/edit`,
+    pull.replace("gitlab.com", "gitlab.com.example"),
+  ])
+    expect(isRepositoryPageUrl(url)).toBe(false);
+});
 
 it("links the correct GitHub diff side and range without including a comment body", async () => {
   const pull = "https://github.com/example/project/pull/12";

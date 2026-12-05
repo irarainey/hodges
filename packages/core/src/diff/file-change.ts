@@ -35,7 +35,10 @@ export async function readFileChange(
   signal.throwIfAborted();
   const { ctx, stamp } = selected;
   const key = JSON.stringify([number, path]);
-  const hit = stamp && cache?.get<StoredPreview>(grant.url, previewKind, key);
+  const hit =
+    !ctx.gitlab &&
+    stamp &&
+    cache?.get<StoredPreview>(grant.url, previewKind, key);
   if (hit && hit.stamp === stamp) {
     // GitHub's PR detail and files APIs use the same PR-read permission. An
     // Azure patch also used item reads: recheck those exact paths and commits
@@ -51,12 +54,15 @@ export async function readFileChange(
   }
   const entry = await selected.locate(displayPatchChars);
   signal.throwIfAborted();
-  const handoff = !ctx.github && previews && stamp;
+  const handoff = !ctx.github && !ctx.gitlab && previews && stamp;
   const result = await snapshotChange(
     { ...selected, entry },
     signal,
     handoff ? "azure-handoff" : false,
   );
+  // A GitLab MR listing is mutable. Its stored contents may also require
+  // repository access beyond permission to read the MR, so never replay it.
+  if (ctx.gitlab) await selected.verify();
   if (result.kind !== "patch") return result;
   const {
     fileContext: _context,
@@ -68,7 +74,7 @@ export async function readFileChange(
     before: typeof entry.before === "string" ? entry.before : undefined,
     after: typeof entry.after === "string" ? entry.after : undefined,
   };
-  if ((cache || handoff) && stamp) {
+  if (!ctx.gitlab && (cache || handoff) && stamp) {
     await selected.verify();
     signal.throwIfAborted();
     // A reconstructed GitHub patch requires Contents access on every read.

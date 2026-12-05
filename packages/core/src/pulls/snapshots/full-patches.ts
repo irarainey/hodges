@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { reviewPatchChars } from "../../diff/preview";
 import { RepositoryError } from "../../repository/errors";
 import { isRecord, type PullContext } from "../context";
+import { gitlabDiffPage } from "../gitlab-diffs";
 import type { ProviderFile } from "./patches";
 
 // Workers share in-flight page reads. Keep at most one bounded page for later
@@ -14,7 +15,7 @@ export function fullPatchReader(
   const remaining = new Set(entries.map((entry) => entry.file.path));
   let retained: { key: string; patches: Map<string, string> } | undefined;
   return async (entry: ProviderFile) => {
-    const page = String(entry.githubPage ?? 1);
+    const page = String(entry.gitlabDiff?.page ?? entry.githubPage ?? 1);
     const key = JSON.stringify([entry.after, page]);
     const path = entry.file.path;
     remaining.delete(path);
@@ -22,14 +23,20 @@ export function fullPatchReader(
     if (patch === undefined) {
       let reading = pending.get(key);
       if (!reading) {
-        const request = entry.after
-          ? ctx.get(
-              new URL(
-                `commits/${entry.after}?per_page=100&page=${page}`,
-                ctx.root,
-              ),
+        const request = entry.gitlabDiff
+          ? gitlabDiffPage(
+              ctx,
+              { per_page: "100", page },
+              entry.gitlabDiff.commit,
             )
-          : ctx.read("/files", { per_page: "100", page });
+          : entry.after
+            ? ctx.get(
+                new URL(
+                  `commits/${entry.after}?per_page=100&page=${page}`,
+                  ctx.root,
+                ),
+              )
+            : ctx.read("/files", { per_page: "100", page });
         reading = request
           .then(({ data }) => {
             const rows = isRecord(data) ? data.files : data;
@@ -39,17 +46,28 @@ export function fullPatchReader(
             for (const row of Array.isArray(rows) ? rows : []) {
               if (
                 !isRecord(row) ||
-                typeof row.filename !== "string" ||
-                typeof row.patch !== "string" ||
-                row.patch.length <= reviewPatchChars
+                row.collapsed === true ||
+                row.too_large === true
               )
                 continue;
-              patches.set(row.filename, row.patch);
-              if (!remaining.has(row.filename)) continue;
-              const size = Buffer.byteLength(row.patch);
+              const filename = entry.gitlabDiff
+                ? row.deleted_file === true
+                  ? row.old_path
+                  : row.new_path
+                : row.filename;
+              const diff = entry.gitlabDiff ? row.diff : row.patch;
+              if (
+                typeof filename !== "string" ||
+                typeof diff !== "string" ||
+                diff.length <= reviewPatchChars
+              )
+                continue;
+              patches.set(filename, diff);
+              if (!remaining.has(filename)) continue;
+              const size = Buffer.byteLength(diff);
               if (size + bytes <= 2_000_000) {
                 bytes += size;
-                keep.set(row.filename, row.patch);
+                keep.set(filename, diff);
               }
             }
             retained = { key, patches: keep };

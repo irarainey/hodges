@@ -8,6 +8,7 @@ import { useApiClient } from "../../api/injection";
 import CopyButton from "../../content/CopyButton.vue";
 import MarkdownText from "../../content/MarkdownText";
 import { usePreferences } from "../../preferences/preferences";
+import { useRequestTerms } from "../../repository/provider-presentation";
 import RepositoryLink from "../../repository/RepositoryLink.vue";
 import ConversationList from "./ConversationList.vue";
 import { type ChatTarget, conversationName, fileConversation, isCurrentConversation, resumeConversation } from "./chat-target";
@@ -16,6 +17,7 @@ const props = defineProps<{ repository: string; pullNumber: number; target: Chat
 const emit = defineEmits<{ close: []; openHistory: [thread: ReviewChatSummary] }>();
 const api = useApiClient();
 const prefs = usePreferences();
+const terms = useRequestTerms();
 const heading = useTemplateRef<HTMLElement>("heading");
 const transcript = useTemplateRef<HTMLElement>("transcript");
 const composer = useTemplateRef<HTMLFormElement>("composer");
@@ -252,7 +254,7 @@ function composerKey(event: KeyboardEvent) {
         <Button v-if="id || fileScope?.file || initialLines" type="button" size="icon-sm" variant="ghost" aria-label="Back to conversations" title="Back to conversations" @click="backToList"><ArrowLeft aria-hidden="true" /></Button>
         <img src="/favicon-32x32.png" alt="" width="32" height="32" class="shrink-0">
         <div class="min-w-0 flex-1">
-          <p class="muted text-xs">Hodges · Pull request <RepositoryLink :repository="repository" :reference="pullNumber" /></p>
+          <p class="muted text-xs">Hodges · {{ terms.title }} <RepositoryLink :repository="repository" :reference="pullNumber" /></p>
           <h2 id="review-chat-title" ref="heading" tabindex="-1" class="truncate font-semibold" :title="threadName ?? fileScope?.file">
             <template v-if="thread?.commit && !thread.title">Commit <RepositoryLink :repository="repository" :reference="thread.commit" /></template>
             <template v-else>{{ threadName ?? fileScope?.file ?? (initialLines ? "Explain these lines" : id ? "Review conversation" : "Current conversations") }}</template>
@@ -264,7 +266,7 @@ function composerKey(event: KeyboardEvent) {
           <X aria-hidden="true" />
         </Button>
       </header>
-      <p v-if="!currentIds" role="status" class="muted shrink-0 border-b px-4 py-2 text-sm">Load the pull request details to see which reviews are current.</p>
+      <p v-if="!currentIds" role="status" class="muted shrink-0 border-b px-4 py-2 text-sm">Load the {{ terms.noun }} details to see which reviews are current.</p>
       <p v-else-if="thread?.archived" role="note" class="shrink-0 border-b bg-muted px-4 py-2 text-sm">Archived conversation. You can read these messages, but you can't add to them.</p>
       <p v-else-if="thread && !currentThread" role="note" class="shrink-0 border-b bg-muted px-4 py-2 text-sm">
         <strong>Read-only conversation.</strong> These answers are from an earlier review<template v-if="thread.head"> at <RepositoryLink :repository="repository" :reference="thread.head" /></template>. They may not apply to the current changes.
@@ -328,7 +330,7 @@ function composerKey(event: KeyboardEvent) {
             :disabled="composerBusy || !!error || !question.trim() || question.length > limit"><ArrowUp aria-hidden="true" /></Button>
         </div>
         <span id="review-chat-count" class="muted text-right text-xs tabular-nums" :class="{ 'sr-only': question.length < limit - 200 }">{{ question.length }} / {{ limit }}</span>
-        <p id="review-chat-help" class="muted text-center text-[0.6875rem] leading-tight">Questions go to the model, not the PR.</p>
+        <p id="review-chat-help" class="muted text-center text-[0.6875rem] leading-tight">Questions go to the model, not the {{ terms.short }}.</p>
       </form>
   </aside>
 </template>

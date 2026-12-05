@@ -5,6 +5,7 @@ import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenu
 import { computed } from "vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useRequestTerms } from "../../repository/provider-presentation";
 import RepositoryLink from "../../repository/RepositoryLink.vue";
 import type { PullReviewState } from "../overview/pull-reviews";
 import RiskPill from "../reports/RiskPill.vue";
@@ -16,6 +17,8 @@ import type { queueAssessment } from "./queue-assessments";
 const props = defineProps<{ repository: string; pr: PullSummary; assessment: ReturnType<typeof queueAssessment>; selected: boolean; state?: PullReviewState; itemActivity?: string; change?: string; newComments: boolean; refreshing: boolean; refreshDisabled: boolean }>();
 const emit = defineEmits<{ open: []; refresh: []; review: []; cancel: [] }>();
 const busy = computed(() => !!props.state?.phase);
+const terms = useRequestTerms();
+const actions = computed(() => `Actions for ${terms.short} ${terms.prefix}${props.pr.number}`);
 const fileLabel = computed(() => {
   const files = props.pr.changedFiles;
   if (!files) return "Changed file count unavailable";
@@ -44,7 +47,7 @@ const branchLabel = computed(() => {
       <DropdownMenuRoot>
         <DropdownMenuTrigger as-child>
           <Button type="button" variant="ghost" size="icon-xs" class="relative shrink-0 text-muted-foreground"
-            :aria-label="`Actions for PR #${pr.number}`" :title="`Actions for PR #${pr.number}`">
+            :aria-label="actions" :title="actions">
             <RefreshCw v-if="refreshing" class="motion-safe:animate-spin" /><Ellipsis v-else />
           </Button>
         </DropdownMenuTrigger>
@@ -52,7 +55,7 @@ const branchLabel = computed(() => {
           <DropdownMenuContent align="end" :side-offset="4" class="queue-action-menu">
             <DropdownMenuItem v-if="busy" @select="emit('cancel')"><X />Cancel review</DropdownMenuItem>
             <DropdownMenuItem v-else @select="emit('review')"><RefreshCw />Review again</DropdownMenuItem>
-            <DropdownMenuItem :disabled="refreshDisabled" @select="emit('refresh')"><RefreshCw />Refresh PR</DropdownMenuItem>
+            <DropdownMenuItem :disabled="refreshDisabled" @select="emit('refresh')"><RefreshCw />Refresh {{ terms.short }}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenuPortal>
       </DropdownMenuRoot>

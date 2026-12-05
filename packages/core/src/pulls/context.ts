@@ -91,7 +91,7 @@ export async function pullContext(
 ) {
   validatePullNumber(number);
   lifetime?.throwIfAborted();
-  const { github, get, request, pullsUrl } = repositoryReader(
+  const { github, gitlab, get, request, pullsUrl } = repositoryReader(
     grant,
     credentials,
     lifetime,
@@ -101,24 +101,25 @@ export async function pullContext(
   const base = `${root.href}/${number}`;
   function read(path: string, params: Record<string, string> = {}) {
     const url = new URL(base + path);
-    if (!github) url.searchParams.set("api-version", "7.1");
+    if (!github && !gitlab) url.searchParams.set("api-version", "7.1");
     for (const [key, value] of Object.entries(params))
       url.searchParams.set(key, value);
     return get(url);
   }
   const pr = object((await read("")).data, "pull");
   lifetime?.throwIfAborted();
-  if ((github ? pr.number : pr.pullRequestId) !== number)
+  if ((github ? pr.number : gitlab ? pr.iid : pr.pullRequestId) !== number)
     return invalid("pull.number");
   if (
     !github &&
+    !gitlab &&
     text(
       object(pr.repository, "pull.repository").id,
       "pull.repository",
     ).toLowerCase() !== root.pathname.split("/").at(-2)?.toLowerCase()
   )
     return invalid("pull.repository");
-  return { github, pr, root, read, get, request };
+  return { github, ...(gitlab && { gitlab }), pr, root, read, get, request };
 }
 
 export type PullContext = Awaited<ReturnType<typeof pullContext>>;

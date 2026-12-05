@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { computed, createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import MarkdownText, { reviewReferences } from "../../src/content/MarkdownText";
@@ -55,6 +55,27 @@ it("reflows review prose while preserving paragraphs and intentional Markdown br
   );
 });
 
+it("links GitLab merge requests, not issue numbers or MRs from a different project", async () => {
+  const repository = "https://gitlab.com/group/subgroup/project";
+  const app = createSSRApp(() =>
+    h(MarkdownText, {
+      text: "See `!12`, MR !7 and merge request !8. Not #12, other/project!12 or !9.",
+    }),
+  );
+  app.provide(
+    reviewReferences,
+    computed(() => ({
+      repository,
+      pulls: new Set([12]),
+      commits: new Set<string>(),
+    })),
+  );
+  const html = await renderToString(app);
+  expect(html.match(/<a /g)).toHaveLength(3);
+  for (const id of [12, 7, 8])
+    expect(html).toContain(`href="${repository}/-/merge_requests/${id}"`);
+});
+
 it("renders Markdown blocks and inline formatting without interpreting provider HTML", async () => {
   const html = await render(
     [
@@ -78,6 +99,25 @@ it("renders Markdown blocks and inline formatting without interpreting provider 
   expect(html).toContain("&lt;em&gt;literal HTML&lt;/em&gt;");
   expect(html).not.toContain("<img");
   expect(html).not.toContain('href="file:');
+});
+
+it("keeps a canonical GitLab MR link active on desktop, but not a self-managed or credential-bearing URL", async () => {
+  vi.stubGlobal("window", { desktopApi: {} });
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const project = "https://gitlab.com/group/subgroup/project";
+  const path = "/-/merge_requests/23";
+  const html = await render(
+    [
+      `[Review](${project}${path})`,
+      `[Self-managed](https://gitlab.example.org/group/project${path})`,
+      `[Credential](https://private-token@gitlab.com/group/project${path})`,
+    ].join("\n\n"),
+  );
+  expect(html.match(/<a /g)).toHaveLength(1);
+  expect(html).toContain(`href="${project}${path}"`);
+  expect(html).not.toContain("private-token");
 });
 
 it("offers previews only for description image tokens, outside any enclosing link", async () => {

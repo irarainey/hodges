@@ -5,6 +5,7 @@ import { computed } from "vue";
 import { Button } from "@/components/ui/button";
 import CopyButton from "../../content/CopyButton.vue";
 import MarkdownText from "../../content/MarkdownText";
+import { useRequestTerms } from "../../repository/provider-presentation";
 import ReviewActionButton from "./ReviewActionButton.vue";
 import ReviewProgress from "./ReviewProgress.vue";
 import RiskBreakdown from "./RiskBreakdown.vue";
@@ -12,6 +13,7 @@ import RiskPill from "./RiskPill.vue";
 
 const props = defineProps<{ file?: boolean; commit?: boolean; historical?: boolean; report?: ReviewReport; outdatedHead?: string; readOnly?: boolean; canReview?: boolean; actionInRow?: boolean; busy?: boolean; waiting?: boolean; error?: string; reviewSubject?: string; progressLabel?: string }>();
 defineEmits<{ summarise: []; cancel: []; chat: [id: string] }>();
+const terms = useRequestTerms();
 const chatHint = computed(() => {
   if (props.busy && !props.report) return "You can ask a question when the review finishes.";
   if (!props.report) return "A review is needed before you can ask a question.";
@@ -48,7 +50,7 @@ const reviewFooter = computed(() => {
     if (unavailable > 0) sentences.push(`Diffs unavailable: ${unavailable}.`);
     if (partialDiffs) sentences.push(`Partial diffs: ${partialDiffs}.`);
     if (listTruncated) sentences.push("The provider’s file list is incomplete.");
-    if (metadataPartial) sentences.push(commit ? "The commit message was shortened." : "Some PR text was shortened.");
+    if (metadataPartial) sentences.push(commit ? "The commit message was shortened." : `Some ${terms.short} text was shortened.`);
   }
   const models = report?.usedModels ?? (report?.model ? [report.model] : []);
   if (models.length || report?.reviewedAt !== undefined) {
@@ -70,7 +72,7 @@ function panelNote(panel: PanelCoverage, subject: string) {
 </script>
 
 <template>
-  <section class="hodges-report" :class="{ 'file-report': file }" :aria-label="file ? 'Hodges file review' : commit ? 'Hodges commit review' : 'Hodges PR review'">
+  <section class="hodges-report" :class="{ 'file-report': file }" :aria-label="file ? 'Hodges file review' : commit ? 'Hodges commit review' : `Hodges ${terms.short} review`">
     <fieldset class="report-bar min-w-0" aria-label="Review actions">
       <strong class="warden-label"><img src="/favicon-32x32.png" width="22" height="22" alt=""> Hodges says…</strong>
       <CopyButton v-if="report" :text="report.summary" label="Copy review summary" />
@@ -87,7 +89,7 @@ function panelNote(panel: PanelCoverage, subject: string) {
             :label="progressLabel" :title="progressLabel" :queued="waiting" />
           <ReviewProgress v-else-if="busy && (file || commit) && !progressLabel" compact :queued="waiting" />
           <ReviewActionButton v-if="busy || (!readOnly && (!file || canReview))" :busy="busy"
-            :subject="reviewSubject ?? (commit ? 'latest commit' : 'whole pull request')"
+            :subject="reviewSubject ?? (commit ? 'latest commit' : `whole ${terms.noun}`)"
             @click="busy ? $emit('cancel') : $emit('summarise')" />
           <RiskPill v-if="report && !file" class="shrink-0" :level="report.level" :qualifier="outdatedHead ? 'Previous review' : undefined" />
         </template>

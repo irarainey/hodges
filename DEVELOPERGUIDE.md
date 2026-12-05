@@ -19,6 +19,8 @@ In VS Code, open the repository root and install dependencies as above. In **Run
 
 The model connection and read-only repository access are separate. See [Set up your account connection](docs/guide/setup.md) and [Connect a repository](docs/guide/repository-access.md). [GitHub App registration](docs/github-app.md) is only needed if your build uses a different GitHub App.
 
+For GitLab.com, both hosts accept project HTTPS addresses with any subgroup path and a repository token with `read_api` access to that project. The renderer must never offer to reuse model sign-in for these addresses. Self-managed GitLab hosts aren't accepted; use simulated GitLab.com responses in tests rather than a live account.
+
 ## Check a change
 
 From the repository root, run `bun run check`. It runs lint, type-checking, the tests, the [SDK smoke test](#copilot-runtime) and the build, in that order. It stops at the first failure. To repeat just one step, use its [package script](package.json), for example `bun run typecheck`.

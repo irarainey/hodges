@@ -11,6 +11,21 @@ import {
   unifiedLocation,
 } from "../../src/diff/line-comments";
 
+it("hands a multi-line selection to GitLab's Changes tab at its first selected line", async () => {
+  const mr = "https://gitlab.com/group/subgroup/project/-/merge_requests/7";
+  const file = {
+    path: "src/source.ts",
+    patch: "@@ -8 +24,2 @@\n-old\n+one\n+two",
+  };
+  const range = unifiedLocation(sourceDiffLines(file.patch), 2, 3);
+  expect.assert(range);
+  const linkFor = await preparePullDiffLink(mr, file);
+  const link = new URL(linkFor(range));
+  expect(link.origin + link.pathname).toBe(`${mr}/diffs`);
+  expect(link.hash).toMatch(/^#line_[a-f0-9]{9}_A24$/);
+  expect(link.search).toBe("");
+});
+
 it.each([false, true])(
   "keeps an inclusive row range until a separate icon click (drag from icon: %s)",
   async (fromIcon) => {

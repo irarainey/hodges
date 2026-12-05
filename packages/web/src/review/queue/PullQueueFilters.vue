@@ -5,10 +5,12 @@ import { type PullFilterTag, riskFilterOptions } from "@workspace/core/workspace
 import { computed, ref, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useRequestTerms } from "../../repository/provider-presentation";
 
 const props = defineProps<{ expanded: boolean; items: PullSummary[]; tags: PullFilterTag[]; matches: number; saving: boolean; error: string }>();
 const emit = defineEmits<{ change: [tags: PullFilterTag[]] }>();
-const fields = { author: "Author", number: "PR number", state: "State", title: "Title", approval: "My approval", risk: "Risk status" } as const;
+const terms = useRequestTerms();
+const fields = { author: "Author", number: `${terms.short} number`, state: "State", title: "Title", approval: "My approval", risk: "Risk status" } as const;
 const field = ref<PullFilterTag["field"]>("author");
 const text = ref("");
 const stateOptions = ["Draft", "Not draft"] as const;
@@ -26,8 +28,9 @@ const candidate = computed<PullFilterTag | undefined>(() => {
   const value = text.value.trim();
   if (!value) return;
   if (field.value === "number") {
-    const number = Number(value.replace(/^#/, ""));
-    if (/^#?\d+$/.test(value) && number > 0 && Number.isSafeInteger(number)) return { field: "number", value: number };
+    const digits = value.startsWith(terms.prefix) ? value.slice(1) : value;
+    const number = Number(digits);
+    if (/^\d+$/.test(digits) && number > 0 && Number.isSafeInteger(number)) return { field: "number", value: number };
     return;
   }
   return { field: field.value, value };
@@ -45,8 +48,8 @@ function addTag() {
 </script>
 
 <template>
-  <fieldset class="mx-3 min-w-0 text-xs" :disabled="saving" aria-label="Pull request filters">
-    <form v-show="expanded" id="pull-filter-options" class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2" aria-label="Add a pull request filter" @submit.prevent="addTag">
+  <fieldset class="mx-3 min-w-0 text-xs" :disabled="saving" :aria-label="`${terms.title} filters`">
+    <form v-show="expanded" id="pull-filter-options" class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2" :aria-label="`Add a ${terms.noun} filter`" @submit.prevent="addTag">
       <select v-model="field" class="select-control filter-field" aria-label="Filter by">
         <option v-for="(label, key) in fields" :key="key" :value="key">{{ label }}</option>
       </select>
@@ -58,7 +61,7 @@ function addTag() {
         <option v-for="option in riskFilterOptions" :key="option" :value="option" :disabled="isApplied({ field: 'risk', value: option })">{{ option }}</option>
       </select>
       <fieldset v-else-if="field === 'state'" class="flex flex-wrap gap-2">
-        <legend class="sr-only">PR state</legend>
+        <legend class="sr-only">{{ terms.short }} state</legend>
         <label v-for="option in stateOptions" :key="option" class="inline-flex items-center gap-1">
           <input v-model="state" type="radio" name="draft-state" :value="option" :disabled="isApplied({ field: 'state', value: option })">{{ option }}
         </label>
@@ -70,7 +73,7 @@ function addTag() {
         </label>
       </fieldset>
       <Input v-else v-model="text" type="text" :inputmode="field === 'number' ? 'numeric' : 'text'"
-        :aria-label="fields[field]" :placeholder="field === 'number' ? 'e.g. #42' : 'Title contains…'" class="filter-field flex-1 basis-24" />
+        :aria-label="fields[field]" :placeholder="field === 'number' ? `e.g. ${terms.prefix}42` : 'Title contains…'" class="filter-field flex-1 basis-24" />
       <Button type="submit" size="xs" class="ml-auto" :disabled="!canAdd">Filter</Button>
     </form>
     <fieldset v-if="tags.length" class="flex min-w-0 flex-wrap items-center gap-1">
@@ -82,7 +85,7 @@ function addTag() {
       </Button>
       <Button type="button" size="xs" variant="ghost" @click="emit('change', [])">Clear filters</Button>
     </fieldset>
-    <p v-if="tags.length" role="status" class="mt-1 mb-2 text-muted-foreground">{{ matches }} of {{ items.length }} open PRs</p>
+    <p v-if="tags.length" role="status" class="mt-1 mb-2 text-muted-foreground">{{ matches }} of {{ items.length }} open {{ terms.short }}s</p>
     <p v-if="error" role="alert" class="notice">{{ error }}</p>
   </fieldset>
 </template>

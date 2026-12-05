@@ -1,10 +1,12 @@
 import type { Credentials } from "../contracts/account";
 import { boundedBody, githubContentsUrl, itemUrl } from "../diff/file-contents";
 import {
+  parseRepository,
   type RepositoryGrant,
   validatePullNumber,
 } from "../repository/address";
 import { RepositoryError } from "../repository/errors";
+import { gitlabRawFileUrl } from "../repository/gitlab-urls";
 import { isGitObjectId } from "../repository/object-id";
 import { isRecord, type PullContext, pullContext } from "./context";
 import {
@@ -75,9 +77,51 @@ async function readSource(
   src: string,
   number: number,
   signal: AbortSignal,
+  repository: string,
 ) {
   if (src.length > 8192 || src.includes("\\") || src.startsWith("//"))
     throw unavailable();
+  if (ctx.gitlab) {
+    let path = src;
+    const absolute = URL.canParse(src);
+    if (absolute) {
+      const url = new URL(src);
+      if (url.origin !== ctx.root.origin || url.username || url.password)
+        throw unavailable();
+      path = url.pathname;
+    }
+    if (path.startsWith("/-/project/")) {
+      const prefix = `/-/project/${ctx.pr.project_id}/uploads/`;
+      if (!Number.isSafeInteger(ctx.pr.project_id) || !path.startsWith(prefix))
+        throw unavailable();
+      path = `/uploads/${path.slice(prefix.length)}`;
+    } else {
+      const project = new URL(parseRepository(repository).url).pathname;
+      const prefix = [`${project}/uploads/`, `${project}/-/uploads/`].find(
+        (prefix) => path.startsWith(prefix),
+      );
+      if (prefix) path = `/uploads/${path.slice(prefix.length)}`;
+      else if (absolute) throw unavailable();
+    }
+    const parts = pathParts(path.split(/[?#]/, 1)[0]);
+    if (path.startsWith("/uploads/")) {
+      const [, secret, filename] = parts;
+      if (parts.length !== 3 || !/^[a-f0-9]{32}$/i.test(secret))
+        throw unavailable();
+      return ctx.request(
+        new URL(`uploads/${secret}/${encodeURIComponent(filename)}`, ctx.root),
+        undefined,
+        "application/octet-stream",
+      );
+    }
+    const { after } = await fileSource(ctx);
+    if (!isGitObjectId(after)) throw unavailable();
+    return ctx.request(
+      gitlabRawFileUrl(ctx.root, parts.join("/"), after),
+      undefined,
+      "application/octet-stream",
+    );
+  }
   const attachmentBase = `${ctx.root.pathname}/${number}/attachments/`;
   let attachmentName: string | undefined;
   if (URL.canParse(src)) {
@@ -149,7 +193,7 @@ export async function readDescriptionImage(
       "This image is no longer in the PR description. Refresh the PR.",
     );
   const body = await boundedBody(
-    await readSource(ctx, src, number, signal),
+    await readSource(ctx, src, number, signal, grant.url),
     descriptionImageByteLimit,
   );
   signal.throwIfAborted();

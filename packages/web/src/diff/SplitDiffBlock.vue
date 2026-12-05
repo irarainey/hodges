@@ -11,6 +11,7 @@ import type { CommentMenuRequest } from "./line-comments";
 const props = defineProps<{
   hunk: DiffHunk;
   selection: ReturnType<typeof createDiffSelection>;
+  commentLabel: string;
   oldPath: string;
   newPath: string;
   notes: DiffAnnotation[];
@@ -38,7 +39,7 @@ watch([host, nearby, () => props.hunk], async ([element, active, hunk], _, onCle
   });
   try {
     const { showHunk } = await import("./editor/monaco");
-    if (current) editor.value = showHunk(element, hunk, props.oldPath, props.newPath, props.selection,
+    if (current) editor.value = showHunk(element, hunk, props.oldPath, props.newPath, props.selection, props.commentLabel,
       request => emit("commentMenu", request), location => emit("openLine", location));
   } catch (error) {
     if (current) emit("failed", error);

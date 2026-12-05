@@ -7,6 +7,7 @@ import {
 import { RepositoryError } from "../../repository/errors";
 import { isGitObjectId } from "../../repository/object-id";
 import { githubLastPage } from "../pagination";
+import { gitlabComparison } from "./gitlab-metadata";
 import type { PullSummary, QueueRating } from "./item";
 import { rated } from "./rated-row";
 import { isCount, type QueueRow } from "./row";
@@ -64,6 +65,7 @@ export async function compareRow(
   signal?.throwIfAborted();
   const { github, get } = reader;
   const item = await rated(row, root, reader, signal, rating, cache, true);
+  if (reader.gitlab) return gitlabComparison(item, root, reader, signal, cache);
   // Azure's lastMergeSourceCommit can lag the live branch. For a fork, a
   // same-named branch in the target repository is not the PR source.
   const { useSourceBranch } = row;

@@ -3,6 +3,7 @@ import type { Credentials } from "../../contracts/account";
 import { reviewPatchChars, seedGithubPreviews } from "../../diff/preview";
 import { recordReviewMetric } from "../../observability/review-metrics";
 import type { RepositoryGrant } from "../../repository/address";
+import { RepositoryError } from "../../repository/errors";
 import { isGitObjectId } from "../../repository/object-id";
 import { changedFiles, githubFile } from "../changed-files";
 import { commitTime } from "../commit-time";
@@ -76,19 +77,36 @@ export async function pullCommits(
         },
         match,
       )
-    : await collect(async (cursor) => {
-        const { data, headers } = await ctx.read("/commits", {
-          $top: "100",
-          ...(cursor && { continuationToken: cursor }),
-        });
-        const items = list(object(data, "commits").value, "commits").map(
-          (value) => {
-            const row = object(value, "commits");
-            return summary(row.commitId, row.comment, row);
+    : ctx.gitlab
+      ? await pages(
+          ctx,
+          "/commits",
+          (row) => {
+            const time =
+              typeof row.committed_date === "string"
+                ? Date.parse(row.committed_date)
+                : NaN;
+            return {
+              id: text(row.id, "commit.id"),
+              message: text(row.message, "commit.message"),
+              time: Number.isFinite(time) ? time : -Infinity,
+            };
           },
-        );
-        return { items, next: headers.get("x-ms-continuationtoken") || null };
-      }, match);
+          match,
+        )
+      : await collect(async (cursor) => {
+          const { data, headers } = await ctx.read("/commits", {
+            $top: "100",
+            ...(cursor && { continuationToken: cursor }),
+          });
+          const items = list(object(data, "commits").value, "commits").map(
+            (value) => {
+              const row = object(value, "commits");
+              return summary(row.commitId, row.comment, row);
+            },
+          );
+          return { items, next: headers.get("x-ms-continuationtoken") || null };
+        }, match);
   // GitHub lists PR commits oldest first. Break ties (including missing
   // dates) in newest-first provider order, after collecting every page.
   if (ctx.github) items.reverse();
@@ -126,6 +144,7 @@ export async function loadSnapshot(
   const source = await fileSource(ctx);
   readSignal.throwIfAborted();
   if (
+    !ctx.gitlab &&
     prepared &&
     stamp &&
     prepared.root === ctx.root.href &&
@@ -194,6 +213,12 @@ export async function loadSnapshot(
     revision: entries.revision,
     queueStamp: stamp,
   };
+  if (ctx.gitlab) {
+    // Both paginated listings are mutable MR views. Verify the pair even
+    // when no cache is configured, before exposing a revision-labelled list.
+    const witness = sourceStamp(ctx, source);
+    if (witness) await verifySource(ctx, witness, readSignal);
+  }
   if (
     binding &&
     metadataChars(details) <= maxSnapshotChars &&
@@ -221,7 +246,7 @@ export async function loadSnapshot(
 
 // Review callers may use a verified in-memory handoff, never a display-only
 // cache entry with no patch evidence.
-export function readPullSnapshot(
+export async function readPullSnapshot(
   grant: RepositoryGrant,
   credentials: Credentials,
   number: number,
@@ -230,7 +255,7 @@ export function readPullSnapshot(
   prepared?: PreparedSnapshot,
   onRead?: () => void,
 ) {
-  return loadSnapshot(
+  const result = await loadSnapshot(
     grant,
     credentials,
     number,
@@ -239,6 +264,15 @@ export function readPullSnapshot(
     prepared,
     onRead,
   );
+  if (
+    result.ctx.gitlab &&
+    patchChars !== undefined &&
+    (result.details.files.truncated || result.details.commits.truncated)
+  )
+    throw new RepositoryError(
+      "GitLab did not return the complete merge request listing. No whole-MR rating was assigned.",
+    );
+  return result;
 }
 
 export async function readPullDetails(

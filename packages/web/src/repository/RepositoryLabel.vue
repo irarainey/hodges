@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { parseRepository } from "@workspace/core/repositories";
 import { computed } from "vue";
+import { repositoryProviders } from "./provider-presentation";
 
 const props = defineProps<{ url: string; showProvider?: boolean }>();
 const repo = computed(() => parseRepository(props.url));
-const provider = computed(() => repo.value.provider === "github" ? "GitHub" : "Azure DevOps");
+const provider = computed(() => repositoryProviders[repo.value.provider].name);
 </script>
 
 <template>
@@ -32,6 +33,10 @@ const provider = computed(() => repo.value.provider === "github" ? "GitHub" : "A
 .provider-icon[data-provider="azure"] {
   background: light-dark(#0069ae, #65b9ef);
   mask-image: url("@vscode/codicons/src/icons/azure-devops.svg?no-inline");
+}
+.provider-icon[data-provider="gitlab"] {
+  background: url("./gitlab.svg?no-inline") center / contain no-repeat;
+  mask: none;
 }
 .provider-name {
   flex: none;

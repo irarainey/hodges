@@ -15,7 +15,7 @@ export function validatePullNumber(number: unknown) {
 export function parseRepository(input: unknown) {
   const invalid = () =>
     new RepositoryError(
-      "Enter an HTTPS GitHub or Azure DevOps repository URL without credentials, a query or a fragment.",
+      "Enter an HTTPS GitHub, GitLab.com or Azure DevOps repository URL without credentials, a query or a fragment.",
     );
   if (typeof input !== "string" || input.length > 1500) throw invalid();
   let url: URL;
@@ -66,6 +66,27 @@ export function parseRepository(input: unknown) {
       label: `${owner}/${name}`,
       url: `https://github.com/${owner}/${name}`,
       endpoint: `https://api.github.com/repos/${owner}/${name}`,
+    };
+  }
+  if (url.hostname === "gitlab.com" && !url.username && parts.length >= 2) {
+    const project = parts.map((part) => part.toLowerCase());
+    project[project.length - 1] = project[project.length - 1].replace(
+      /\.git$/,
+      "",
+    );
+    if (
+      !project.every((part) => /^[a-z0-9_][a-z0-9_.-]*$/.test(part)) ||
+      /^(?:admin|api|assets|dashboard|explore|groups|help|oauth|profile|projects|search|users)$/.test(
+        project[0],
+      )
+    )
+      throw invalid();
+    const label = project.join("/");
+    return {
+      provider: "gitlab" as const,
+      label,
+      url: `https://gitlab.com/${label}`,
+      endpoint: `https://gitlab.com/api/v4/projects/${encodeURIComponent(label)}`,
     };
   }
   if (

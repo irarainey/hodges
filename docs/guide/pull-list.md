@@ -2,6 +2,8 @@
 
 Choose a repository to see its open PRs. Select a title to read the PR, or use the card's **…** menu to refresh, review or cancel without opening it.
 
+For GitLab.com, the list is **Merge requests**. Use the project's MR number (for example `!42` or `42`) in the number filter. `#42` identifies a GitLab issue, not an MR.
+
 ## Filter or sort the list
 
 Open **Filter** below the repository selector, choose a field and value, then choose **Filter** to add a tag. For example, an author tag and a draft tag show only that author's drafts. Two author tags match either author. PR numbers match exactly; titles match part of the text and ignore case.

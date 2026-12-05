@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { ArrowRight, Check, ExternalLink, FolderGit2 } from "@lucide/vue";
-import { parseRepository, RepositoryError } from "@workspace/core/repositories";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { Button } from "@/components/ui/button";
@@ -11,8 +10,10 @@ import { useSession } from "../account/session";
 import { usePreferences } from "../preferences/preferences";
 import ReviewModelPicker from "../preferences/ReviewModelPicker.vue";
 import { useWorkspace } from "../workspace/workspace";
+import { repositoryProviders } from "./provider-presentation";
 import RemoveRepositoryButton from "./RemoveRepositoryButton.vue";
 import RepositoryLabel from "./RepositoryLabel.vue";
+import { useRepositoryAccess } from "./repository-access";
 
 const session = useSession();
 const workspace = useWorkspace();
@@ -59,33 +60,14 @@ onMounted(() => {
 const existing = workspace.repositories.find(
   (url) => url === route.query.repository,
 );
-const url = ref(existing ?? "");
-const address = computed(() => {
-  try {
-    return { repo: parseRepository(url.value) };
-  } catch (cause) {
-    if (!(cause instanceof RepositoryError)) throw cause;
-    return { error: cause.message };
-  }
-});
-const service = computed(() => address.value.repo?.provider);
-const separateToken = ref(false);
-const token = ref("");
+const { url, address, service, separateToken, token, canReuse, needsToken, usesGitHubSignIn, selectSaved, grant } =
+  useRepositoryAccess(existing ?? "", () => session.status?.mode === "github");
 const pending = ref(false);
 const repositoryError = ref("");
 const errorMessage = ref<HTMLElement>();
 const notice = ref("");
 const savedMessage = ref<HTMLElement>();
-const canReuse = computed(
-  () => service.value === "github" && session.status?.mode === "github",
-);
-const needsToken = computed(() => !!service.value && (!canReuse.value || separateToken.value));
-watch([service, needsToken], ([provider], [previous]) => {
-  token.value = "";
-  if (provider !== previous) separateToken.value = false;
-}, { flush: "sync" });
 watch(url, () => {
-  token.value = "";
   repositoryError.value = "";
   notice.value = "";
 }, { flush: "sync" });
@@ -95,13 +77,8 @@ const savedRepositories = computed(() => {
   const connected = new Set(workspace.connectedRepositories);
   return workspace.repositories.map(url => ({ url, connected: connected.has(url) }));
 });
-function usesGitHubSignIn(saved: string) {
-  return session.status?.mode === "github" && parseRepository(saved).provider === "github";
-}
 async function useSavedRepository(saved: string, method: "github" | "token") {
-  url.value = saved;
-  token.value = "";
-  separateToken.value = method === "token" && canReuse.value;
+  selectSaved(saved, method);
   repositoryError.value = "";
   notice.value = "";
   if (method === "github") await connect();
@@ -121,11 +98,7 @@ async function connect() {
   }
   pending.value = true;
   try {
-    await workspace.connectRepository(
-      needsToken.value
-        ? { url: repo.url, auth: "token", token: token.value }
-        : { url: repo.url, auth: "github" },
-    );
+    await workspace.connectRepository(grant());
     token.value = "";
     url.value = "";
     notice.value = `Read access confirmed for ${repo.label}.`;
@@ -169,10 +142,10 @@ async function connect() {
   <template v-else-if="step === 'model'">
     <h1>Choose review models</h1>
     <p class="page-intro">
-      Reviews send file changes and PR details to your model provider. A file review can include unchanged text from that file. To check a serious finding, Hodges may also send excerpts from related files.
+      Reviews send file changes and pull or merge request details to your model provider. A file review can include unchanged text from that file. To check a serious finding, Hodges may also send excerpts from related files.
     </p>
-    <p v-if="preferences.autoSummarise" class="page-intro">Automatic reviews are on. To browse without sending code, open Preferences (Ctrl + P) and turn off automatic reviews under Review runs before opening a PR.</p>
-    <p v-else class="page-intro">Automatic reviews are off. Opening a PR won’t start a review.</p>
+    <p v-if="preferences.autoSummarise" class="page-intro">Automatic reviews are on. To browse without sending code, open Preferences (Ctrl + P) and turn off automatic reviews under Review runs before opening a pull or merge request.</p>
+    <p v-else class="page-intro">Automatic reviews are off. Opening a pull or merge request won’t start a review.</p>
     <form class="form-card" @submit.prevent="chooseStep('repositories')">
       <ReviewModelPicker id="setup-review-model" v-model="draftModels" active>
         You can change these models later in Preferences → Models.
@@ -202,8 +175,8 @@ async function connect() {
       <Button v-if="workspace.connectedRepositories.length" type="button" size="sm" :disabled="pending || session.busy" @click="router.push('/')">Open workspace <ArrowRight /></Button>
     </template>
     <p class="page-intro">
-      Enter the HTTPS URL of a GitHub or Azure DevOps repository. Hodges checks
-      read access before saving it.
+      Enter the HTTPS URL of a GitHub or Azure DevOps repository, or a GitLab.com project
+      (for example, https://gitlab.com/group/subgroup/project). Hodges checks read access before saving it.
     </p>
     <form @submit.prevent="connect">
       <fieldset class="form-card" :disabled="pending || session.busy">
@@ -239,18 +212,18 @@ async function connect() {
             repository token</label
           >
         </template>
-        <label v-if="needsToken" for="repo-token"
-          >{{
-            service === "github"
-              ? "GitHub fine-grained token (Pull requests: Read-only)"
-              : "Azure DevOps personal access token (Code: Read)"
-          }}
+        <p v-if="service === 'gitlab'" id="gitlab-token-help" class="muted">
+          Use a token with read_api access to this project. Your model sign-in cannot be used for GitLab.
+        </p>
+        <label v-if="service && needsToken" for="repo-token"
+          >{{ repositoryProviders[service].token }}
           <Input
             id="repo-token"
             v-model.trim="token"
             type="password"
             required
             autocomplete="off"
+            :aria-describedby="service === 'gitlab' ? 'gitlab-token-help' : undefined"
           />
         </label>
         <p v-if="repositoryError" ref="errorMessage" tabindex="-1" role="alert" class="notice">

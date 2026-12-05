@@ -17,7 +17,6 @@ import { queueStamp } from "../../pulls/list/item";
 import { descriptionKey, verifyDescriptionSource } from "../../pulls/revision";
 import { readCommitSnapshot } from "../../pulls/snapshots/commit";
 import { readPullSnapshot } from "../../pulls/snapshots/pull";
-import { parseRepository } from "../../repository/address";
 import { RepositoryError } from "../../repository/errors";
 import { chatMetadata, type createFileAssessment } from "../files/assessment";
 import { assessListedFiles } from "../files/workers";
@@ -116,16 +115,13 @@ export async function assessPull(
         "The saved overview no longer matches this PR or the review settings. Refresh and review the PR again.",
       );
     if (
-      ctx.github &&
-      saved.coverage.contextualFiles &&
-      !(await canReadReviewedCommit(
-        ctx.get,
-        parseRepository(grant.url).endpoint,
-        details.headCommit,
-      ))
+      (ctx.gitlab || (ctx.github && saved.coverage.contextualFiles)) &&
+      !(await canReadReviewedCommit(ctx, ctx.root, details.headCommit))
     )
       throw new RepositoryError(
-        "Cannot resume the description check. Check Contents: Read-only access on GitHub.",
+        ctx.gitlab
+          ? "Cannot resume the description check. Check read access to this GitLab project."
+          : "Cannot resume the description check. Check Contents: Read-only access on GitHub.",
       );
     if (!engine.checkDescription)
       throw new ReviewError("The title and description check is unavailable.");
@@ -158,19 +154,18 @@ export async function assessPull(
     await assessListedFiles(job, read, entries, snapshot, tip, files, progress);
   if (
     execution.overviewOnly &&
-    ctx.github &&
-    (saved?.coverage?.contextualFiles ||
-      changes.some(
-        (change) => "review" in change && usedFileContents(change.review),
-      )) &&
-    !(await canReadReviewedCommit(
-      ctx.get,
-      parseRepository(grant.url).endpoint,
-      details.headCommit,
-    ))
+    (ctx.gitlab ||
+      (ctx.github &&
+        (saved?.coverage?.contextualFiles ||
+          changes.some(
+            (change) => "review" in change && usedFileContents(change.review),
+          )))) &&
+    !(await canReadReviewedCommit(ctx, ctx.root, details.headCommit))
   )
     throw new RepositoryError(
-      "Cannot reuse these file reviews. Check Contents: Read-only access on GitHub.",
+      ctx.gitlab
+        ? "Cannot reuse these file reviews. Check read access to this GitLab project."
+        : "Cannot reuse these file reviews. Check Contents: Read-only access on GitHub.",
     );
   const excludedFiles = listed.length - entries.length;
   const reviewedFiles = changes.filter((change) => "review" in change).length;
@@ -233,6 +228,10 @@ export async function assessPull(
     )
   )
     throw reviewFailure;
+  if (ctx.gitlab && changes.some((change) => "unavailable" in change))
+    throw new RepositoryError(
+      "GitLab could not supply a reviewable diff for every eligible file. You can still read the available file reviews. No overall rating was assigned.",
+    );
   const key = !sha && descriptionKey(details);
   let descriptionCheck: PullReport["descriptionCheck"];
   if (key && reviewedFiles) {

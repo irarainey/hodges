@@ -1,10 +1,11 @@
 import type { CacheScope } from "../cache/sqlite-store";
+import { hasNextPage } from "../pulls/pagination";
 import { RepositoryError } from "./errors";
 import { isEntityTag, type repositoryReader } from "./reader";
 
 export type Reader = Pick<
   ReturnType<typeof repositoryReader>,
-  "github" | "get" | "request"
+  "github" | "gitlab" | "get" | "request"
 >;
 
 export interface CacheEntry {
@@ -24,8 +25,7 @@ export async function validatedRead<T>(
   cache?: CacheEntry,
 ) {
   signal?.throwIfAborted();
-  const hasMore = (headers: Headers) =>
-    (headers.get("link") ?? "").includes('rel="next"');
+  const hasMore = (headers: Headers) => hasNextPage(headers, reader.gitlab);
   if (!cache) {
     const { data, headers } = await reader.get(url);
     return { value: await project(data), more: hasMore(headers) };
@@ -53,9 +53,11 @@ export async function validatedRead<T>(
       (tag === null ||
         tag.replace(/^W\//u, "") === hit.etag.replace(/^W\//u, ""))
     ) {
-      const more = response.headers.has("link")
-        ? hasMore(response.headers)
-        : hit.more;
+      const more =
+        response.headers.has("link") ||
+        (reader.gitlab && response.headers.has("x-next-page"))
+          ? hasMore(response.headers)
+          : hit.more;
       if (more !== hit.more) scope.set(repository, kind, key, { ...hit, more });
       return { value: hit.value, more };
     }

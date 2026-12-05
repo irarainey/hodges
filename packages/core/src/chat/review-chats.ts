@@ -13,9 +13,9 @@ import { recordHandledException } from "../observability/host-diagnostics";
 import { fileLookup } from "../pulls/changed-files";
 import { pullContext } from "../pulls/context";
 import { fileSource } from "../pulls/revision";
-import { parseRepository, type RepositoryGrant } from "../repository/address";
+import type { RepositoryGrant } from "../repository/address";
+import { confirmCommitRead } from "../repository/commit-access";
 import { RepositoryError } from "../repository/errors";
-import { isGitObjectId } from "../repository/object-id";
 import {
   isReviewInterruption,
   ModelRetryBudget,
@@ -217,7 +217,10 @@ export class ReviewChats {
       return rememberConversation(this.store, url, number, result);
     }
     const ctx = await pullContext(grant, credentials, number, signal);
-    if (op.action === "list") return listConversations(this.store, url, number);
+    if (op.action === "list") {
+      if (ctx.gitlab) await confirmCommitRead(ctx, ctx.root, ctx.pr.sha);
+      return listConversations(this.store, url, number);
+    }
     const chat = this.store.get<StoredChat>(url, kind, op.id);
     if (!chat)
       throw new RepositoryError(
@@ -225,28 +228,12 @@ export class ReviewChats {
       );
     if (!ctx.github || chat.needsContents) {
       const current = ctx.pr[ctx.github ? "head" : "lastMergeSourceCommit"];
-      const witness =
-        chat.head ??
-        (current && typeof current === "object"
+      const currentHead = ctx.gitlab
+        ? ctx.pr.sha
+        : current && typeof current === "object"
           ? Reflect.get(current, ctx.github ? "sha" : "commitId")
-          : undefined);
-      if (!isGitObjectId(witness))
-        throw new RepositoryError(
-          "Cannot verify read access to the reviewed commit.",
-        );
-      const commitUrl = ctx.github
-        ? new URL(`${parseRepository(url).endpoint}/git/commits/${witness}`)
-        : new URL(`commits/${witness}`, ctx.root);
-      if (!ctx.github) commitUrl.searchParams.set("api-version", "7.1");
-      const { data } = await ctx.get(commitUrl);
-      if (
-        !data ||
-        typeof data !== "object" ||
-        Reflect.get(data, ctx.github ? "sha" : "commitId") !== witness
-      )
-        throw new RepositoryError(
-          "Cannot verify read access to the reviewed commit.",
-        );
+          : undefined;
+      await confirmCommitRead(ctx, ctx.root, chat.head ?? currentHead);
     }
     signal.throwIfAborted();
     if (op.action === "read")

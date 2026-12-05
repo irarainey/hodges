@@ -1,4 +1,5 @@
 import type { FileChange } from "@workspace/core/file-change";
+import { StaleFileDiffError } from "@workspace/core/repositories";
 import { expect, it, vi } from "vitest";
 import { createFilePreviews } from "../../../src/review/files/file-previews";
 
@@ -69,7 +70,7 @@ it("does not cache a different revision or publish a late diff after leaving the
   const { lifetime, change, load, previews } = preloadFixture();
   load.mockResolvedValueOnce(change("a", "new-head"));
   previews.preload(["a", "b"]);
-  await expect(previews.preview("a")).rejects.toThrow("PR changed");
+  await expect(previews.preview("a")).rejects.toThrow(StaleFileDiffError);
   expect(await previews.preview("a")).toEqual(change("a"));
   let finish!: () => void;
   load.mockImplementationOnce(

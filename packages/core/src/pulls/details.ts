@@ -14,14 +14,22 @@ export async function readOpenPull(
   rating: QueueRating,
 ) {
   const ctx = await pullContext(grant, credentials, number, signal);
-  const { pr, github } = ctx;
+  const { pr, github, gitlab } = ctx;
   signal.throwIfAborted();
-  const state = github ? pr.state : pr.status;
-  if (
-    github ? state === "closed" : state === "completed" || state === "abandoned"
-  )
-    return null;
-  if (state !== (github ? "open" : "active")) return invalid("pull.state");
+  if (gitlab) {
+    if (pr.state === "closed" || pr.state === "merged" || pr.state === "locked")
+      return null;
+    if (pr.state !== "opened") return invalid("pull.state");
+  } else {
+    const state = github ? pr.state : pr.status;
+    if (
+      github
+        ? state === "closed"
+        : state === "completed" || state === "abandoned"
+    )
+      return null;
+    if (state !== (github ? "open" : "active")) return invalid("pull.state");
+  }
   return readQueueItem(pr, ctx.root, ctx, signal, rating);
 }
 

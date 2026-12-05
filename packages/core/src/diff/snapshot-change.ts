@@ -1,14 +1,15 @@
 import { createHash } from "node:crypto";
 import { createTwoFilesPatch, OMIT_HEADERS } from "diff";
 import { recordHandledException } from "../observability/host-diagnostics";
+import { gitlabChangedLines } from "../pulls/gitlab-diffs";
 import { fullPatchReader } from "../pulls/snapshots/full-patches";
 import { RepositoryError } from "../repository/errors";
 import { isGitObjectId } from "../repository/object-id";
+import { isPinnedFile } from "../repository/pinned-file";
 import {
   boundedBody,
   githubContentsUrl,
   githubReviewContext,
-  isPinnedFile,
   itemText,
   itemUrl,
   matchesBlob,
@@ -16,6 +17,7 @@ import {
   sides,
   withContext,
 } from "./file-contents";
+import { gitlabChange } from "./gitlab-change";
 import type { FileChange, Selection } from "./patch";
 import { boundedPatch, githubPreview, modified, removed } from "./preview";
 import { type StreamedText, streamedPatch } from "./streamed-patch";
@@ -154,6 +156,15 @@ export async function snapshotChange(
       }
       throw error;
     }
+  } else if (ctx.gitlab) {
+    const result = await gitlabChange(
+      { ctx, entry, revision },
+      signal,
+      !!forReview,
+      fullPatch,
+    );
+    if ("change" in result) return result.change;
+    ({ before, after } = result);
   } else {
     const flags = file.status
       .toLowerCase()
@@ -232,18 +243,27 @@ export async function snapshotChange(
     identity = streamed.identity;
     if (!patch) return unavailable("There are no changed lines of text.");
   }
+  if (entry.gitlabDiff?.commit)
+    entry.gitlabDiff.lines = gitlabChangedLines(patch);
   const change = boundedPatch(
     file,
     patch,
     false,
-    identity ??
-      (typeof after === "string" && (isModified || ctx.github)
-        ? createHash("sha256")
-            .update(patch)
-            .update("\0")
-            .update(after)
-            .digest("hex")
-        : undefined),
+    ctx.gitlab
+      ? createHash("sha256")
+          .update(JSON.stringify([entry.before, entry.after]))
+          .update(identity ?? patch)
+          .update("\0")
+          .update(!identity && typeof after === "string" ? after : "")
+          .digest("hex")
+      : (identity ??
+          (typeof after === "string" && (isModified || ctx.github)
+            ? createHash("sha256")
+                .update(patch)
+                .update("\0")
+                .update(after)
+                .digest("hex")
+            : undefined)),
     undefined,
     !forReview || forReview === "azure-handoff",
   );
@@ -252,7 +272,7 @@ export async function snapshotChange(
         ...(isModified && typeof after === "string"
           ? withContext(change, after)
           : change),
-        ...(ctx.github && { contentsDiff: true }),
+        ...((ctx.github || ctx.gitlab) && { contentsDiff: true }),
         ...(change.partial && { completePatch: patch }),
       }
     : change;

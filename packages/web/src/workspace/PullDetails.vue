@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import DescriptionImage from "../content/DescriptionImage.vue";
 import MarkdownText from "../content/MarkdownText";
+import { repositoryProviders, useRequestTerms } from "../repository/provider-presentation";
 import RepositoryLink from "../repository/RepositoryLink.vue";
 import CommitList from "../review/commits/CommitList.vue";
 import ChangedFiles from "../review/files/ChangedFiles.vue";
@@ -35,6 +36,8 @@ function openChat(id?: string, lines?: LineChatSelection) {
 const workspace = useWorkspace();
 const { repository, selected, selectedFile, details, detailError, pullQueue, pullReviews, fileReviews, commitReviews, cancelReview, refreshDetails, retryDetails, collapsedFileGroups } = props.controller;
 const repo = parseRepository(repository);
+const terms = useRequestTerms();
+const providerName = repositoryProviders[repo.provider].name;
 const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
 const checkingDescription = computed(() => selectedReview.value?.phase === "description");
 const overviewBusy = computed(() => !!selectedReview.value?.phase && !checkingDescription.value);
@@ -50,7 +53,7 @@ const descriptionMismatch = computed(() => {
 });
 const fileActivity = computed(() => fileReviews.value?.activity.value);
 const reviewActivity = computed(() => reviewActivityLabel(
-  selectedReview.value?.phase, fileActivity.value?.phase, commitReviews.value?.phase,
+  selectedReview.value?.phase, fileActivity.value?.phase, commitReviews.value?.phase, terms.short,
 ));
 const awaitingFileResults = computed(() => selectedReview.value?.phase === "files");
 const commitRisk = computed(() => commitReviews.value?.current.report?.level);
@@ -79,7 +82,7 @@ watch(details, () => {
 <template>
   <template v-if="selected">
     <Button v-if="workspace.narrow" size="sm" variant="ghost" @click="emit('back')"
-      ><ArrowLeft /> Pull requests</Button
+      ><ArrowLeft /> {{ terms.title }}s</Button
     >
     <header class="pr-heading">
       <h2 class="min-w-0 wrap-anywhere">{{ details?.title ?? selected.title }}</h2>
@@ -104,7 +107,7 @@ watch(details, () => {
         </span>
         <span class="ml-auto inline-flex min-w-0 flex-wrap justify-end gap-1 self-start empty:hidden">
           <PullStatusBadges :pr="selectedQueueItem ?? selected" :has-comments="comments?.hasComments === true" :comment-count="comments?.commentCount" :new-comments="controller.commentUpdates.recent.has(selected.number)">
-            <small v-if="comments?.hasComments === null" class="text-muted-foreground" title="Open the PR on the repository website to check.">Comments unavailable</small>
+            <small v-if="comments?.hasComments === null" class="text-muted-foreground" :title="`Open the ${terms.short} on the repository website to check.`">Comments unavailable</small>
             <ApprovalPill v-if="feedback" show-label :feedback="feedback" />
             <small v-if="details && feedback?.approvalCount !== 0 && feedback?.approvedByMe === undefined" class="text-muted-foreground" title="Hodges couldn't confirm your repository account's approval.">Your approval unavailable</small>
           </PullStatusBadges>
@@ -114,24 +117,24 @@ watch(details, () => {
     <p v-if="outdatedHead" role="status" class="mb-3 flex items-start gap-2 rounded-md border-l-2 border-red-500 bg-red-500/10 px-3 py-2 text-sm">
       <TriangleAlert aria-hidden="true" class="mt-0.5 size-4 shrink-0 text-red-700 dark:text-red-300" />
       <span><strong>Review out of date.</strong>
-        The PR head has changed since the review of <RepositoryLink :repository="repository" :reference="outdatedHead" :length="7" />.<template v-if="details?.headCommit"> Current head: <RepositoryLink :repository="repository" :reference="details.headCommit" :length="7" />.</template>
+        The {{ terms.short }} head has changed since the review of <RepositoryLink :repository="repository" :reference="outdatedHead" :length="7" />.<template v-if="details?.headCommit"> Current head: <RepositoryLink :repository="repository" :reference="details.headCommit" :length="7" />.</template>
       </span>
     </p>
     <div v-if="detailError" class="notice flex flex-col items-start gap-2">
       <p role="alert">{{ detailError }}</p>
       <Button size="sm" variant="outline" @click="retryDetails()"
-        >Retry loading PR details</Button
+        >Retry loading {{ terms.short }} details</Button
       >
     </div>
     <p v-else-if="!details" class="notice">
-      <ReviewProgress label="Loading pull request details…" />
+      <ReviewProgress :label="`Loading ${terms.noun} details…`" />
     </p>
     <Tabs v-else v-model="tab" class="review-tabs">
       <div class="flex w-full flex-wrap items-center gap-1 rounded-lg bg-muted p-0.75 pr-2">
-        <TabsList aria-label="Pull request sections" class="section-tabs h-auto min-w-0 items-stretch p-0">
+        <TabsList :aria-label="`${terms.title} sections`" class="section-tabs h-auto min-w-0 items-stretch p-0">
           <TabsTrigger value="overview">
-            <ReviewProgress v-if="selectedReview?.phase === 'running'" compact label="Generating PR overview…" /><Layers v-else /> Overview
-            <RiskPill v-if="selectedReview?.report" class="tab-risk" :level="selectedReview.report.level" title="Last completed PR review" />
+            <ReviewProgress v-if="selectedReview?.phase === 'running'" compact :label="`Generating ${terms.short} overview…`" /><Layers v-else /> Overview
+            <RiskPill v-if="selectedReview?.report" class="tab-risk" :level="selectedReview.report.level" :title="`Last completed ${terms.short} review`" />
           </TabsTrigger>
           <TabsTrigger value="files">
             <ReviewProgress v-if="fileActivity || awaitingFileResults" compact :preparing="awaitingFileResults" :queued="fileActivity?.phase === 'queued' && !awaitingFileResults" :label="!awaitingFileResults ? fileActivity?.label : undefined" :count="selectedReview?.fileCount" /><FileDiff v-else /> Files
@@ -139,10 +142,10 @@ watch(details, () => {
               <template v-if="selectedReview?.fileCount">{{ selectedReview.fileCount.checked }}/{{ selectedReview.fileCount.total }}</template>
               <template v-else>{{ details.files.items.length }}{{ details.files.truncated ? "+" : "" }}</template>
             </Badge>
-            <RiskPill v-if="reviewCounts.highest" class="tab-risk" :level="reviewCounts.highest" title="Highest file rating for this PR head" />
+            <RiskPill v-if="reviewCounts.highest" class="tab-risk" :level="reviewCounts.highest" :title="`Highest file rating for this ${terms.short} head`" />
           </TabsTrigger>
           <TabsTrigger value="description">
-            <ReviewProgress v-if="descriptionStatus === 'Checking'" compact label="Checking the PR title and description…" /><FileText v-else /> Description
+            <ReviewProgress v-if="descriptionStatus === 'Checking'" compact :label="`Checking the ${terms.short} title and description…`" /><FileText v-else /> Description
             <span v-if="descriptionStatus && descriptionStatus !== 'Checking'" class="tab-risk inline-flex"><DescriptionStatusPill :status="descriptionStatus" /></span>
           </TabsTrigger>
           <TabsTrigger value="commits">
@@ -154,7 +157,7 @@ watch(details, () => {
           </TabsTrigger>
         </TabsList>
         <div class="ml-auto flex items-center gap-1">
-          <ReviewActionButton subject="whole pull request" :busy="!!selectedReview?.files" :disabled="!!selectedReview?.phase && !selectedReview.files"
+          <ReviewActionButton :subject="`whole ${terms.noun}`" :busy="!!selectedReview?.files" :disabled="!!selectedReview?.phase && !selectedReview.files"
             @click="selectedReview?.files ? cancelReview(selected.number) : pullReviews?.review(selected.number)" />
           <Button type="button" size="xs" variant="quiet"
             aria-controls="review-chat-panel" aria-label="Conversations" :aria-expanded="chatOpen" :disabled="!chatOpen && !!reviewActivity"
@@ -166,7 +169,7 @@ watch(details, () => {
       <TabsContent value="overview" class="section-body">
         <ReportCard :key="selected.number"
           :outdated-head="overviewResult?.outdatedHead"
-          review-subject="PR overview" :busy="selectedReview?.overviewOnly" :read-only="!!selectedReview?.phase"
+          :review-subject="`${terms.short} overview`" :busy="selectedReview?.overviewOnly" :read-only="!!selectedReview?.phase"
           :report="overviewResult?.report" :error="overviewResult?.overviewError ?? overviewResult?.error"
           :progress-label="reviewActivity"
           @chat="openChat" @summarise="pullReviews?.review(selected.number, 'manual', 'overview')" @cancel="cancelReview(selected.number)"
@@ -179,14 +182,14 @@ watch(details, () => {
         </ReportCard>
       </TabsContent>
       <TabsContent value="description" class="section-body">
-        <section class="hodges-report" aria-label="Pull request description">
+        <section class="hodges-report" :aria-label="`${terms.title} description`">
           <header class="report-bar">
-            <h3 class="warden-label mb-0!"><FileText aria-hidden="true" class="size-4" /> Pull request description</h3>
+            <h3 class="warden-label mb-0!"><FileText aria-hidden="true" class="size-4" /> {{ terms.title }} description</h3>
             <div class="ml-auto flex min-w-0 items-center justify-end gap-1">
-              <ReviewActionButton v-if="checkingDescription || (hasDescription && checkKey)" :subject="checkingDescription && selectedReview?.files ? 'whole pull request' : 'title and description'" :busy="checkingDescription" :disabled="overviewBusy"
+              <ReviewActionButton v-if="checkingDescription || (hasDescription && checkKey)" :subject="checkingDescription && selectedReview?.files ? `whole ${terms.noun}` : 'title and description'" :busy="checkingDescription" :disabled="overviewBusy"
                 @click="checkingDescription ? cancelReview(selected.number) : checkKey && pullReviews?.review(selected.number, 'manual', { descriptionKey: checkKey })" />
               <span v-if="descriptionStatus" aria-live="polite">
-                <ReviewProgress v-if="descriptionStatus === 'Checking'" compact label="Checking the PR title and description…" />
+                <ReviewProgress v-if="descriptionStatus === 'Checking'" compact :label="`Checking the ${terms.short} title and description…`" />
                 <DescriptionStatusPill v-else :status="descriptionStatus" />
               </span>
             </div>
@@ -196,7 +199,7 @@ watch(details, () => {
             <small v-if="descriptionStatus === 'Timed out' || descriptionStatus === 'Unavailable'" class="muted">
               {{ descriptionStatus === "Timed out" ? "The title and description check timed out." : "The title and description check failed." }}
             </small>
-            <small v-else-if="descriptionStatus === 'Not checked'" class="muted">{{ missingDescriptionReason(selectedReview, details.descriptionKey) }}</small>
+            <small v-else-if="descriptionStatus === 'Not checked'" class="muted">{{ missingDescriptionReason(selectedReview, details.descriptionKey, terms.short) }}</small>
             <small v-else-if="hasDescription && !descriptionStatus" class="muted">Hodges checks the title and description against the reviewed files before writing the overview.</small>
             <MarkdownText v-if="hasDescription" :text="details.description" reflow class="wrap-anywhere">
               <template #descriptionImage="{ src, alt }">
@@ -212,7 +215,7 @@ watch(details, () => {
           :commits="details.commits.items" :reviews="commitReviews" :reviewing-pr="!!selectedReview?.phase && (!checkingDescription || !!selectedReview.files)" @chat="openChat" />
         <p v-else-if="!details.commits.truncated">No commits.</p>
         <p v-if="details.commits.truncated" class="notice">
-          Some commits are not shown here. Open the PR on {{ repo.provider === "github" ? "GitHub" : "Azure DevOps" }} for the full list.
+          Some commits are not shown here. Open the {{ terms.short }} on {{ providerName }} for the full list.
         </p>
       </TabsContent>
       <TabsContent value="files" class="section-body">
@@ -235,7 +238,7 @@ watch(details, () => {
         />
         <p v-else-if="!details.files.truncated">No changed files.</p>
         <p v-if="details.files.truncated" class="notice">
-          Some files are not shown here. Open the PR on {{ repo.provider === "github" ? "GitHub" : "Azure DevOps" }} for the full list.
+          Some files are not shown here. Open the {{ terms.short }} on {{ providerName }} for the full list.
         </p>
       </TabsContent>
     </Tabs>
@@ -243,9 +246,9 @@ watch(details, () => {
   <div v-else class="empty-pane">
     <span class="empty-mark"><GitPullRequest /></span>
     <p class="eyebrow">Review workspace</p>
-    <h2>Select a pull request</h2>
+    <h2>Select a {{ terms.noun }}</h2>
     <p>
-      Choose a pull request from the queue to explore its description, commits
+      Choose a {{ terms.noun }} from the queue to explore its description, commits
       and changed files.
     </p>
   </div>

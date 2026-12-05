@@ -6,8 +6,8 @@ import { recordPullPills } from "../../observability/host-diagnostics";
 import type { RepositoryGrant } from "../../repository/address";
 import { isRecord, type PullDetails } from "../context";
 import {
-  githubCountedComments,
   pullAuthorId,
+  pullCountedComments,
   pullFeedbackReader,
 } from "../feedback";
 import { mergeConflicts, type PullFeedback } from "../list/item";
@@ -70,11 +70,11 @@ export class PreparedPulls {
     signal.throwIfAborted();
     const feedback = await pullFeedbackReader(ctx, ctx.root, signal)(
       number,
-      githubCountedComments(ctx.pr),
-      pullAuthorId(ctx.pr, ctx.github),
+      pullCountedComments(ctx.pr, ctx),
+      pullAuthorId(ctx.pr, ctx.github, ctx.gitlab),
     );
     signal.throwIfAborted();
-    const draft = ctx.pr[ctx.github ? "draft" : "isDraft"];
+    const draft = ctx.pr[ctx.github || ctx.gitlab ? "draft" : "isDraft"];
     recordPullPills({
       ...feedback,
       changedFiles: {
@@ -82,10 +82,11 @@ export class PreparedPulls {
         truncated: details.files.truncated,
       },
       draft: typeof draft === "boolean" ? draft : undefined,
-      hasConflicts: mergeConflicts(ctx.pr, ctx.github),
+      hasConflicts: mergeConflicts(ctx.pr, ctx.github, ctx.gitlab),
     });
     const display = { details, feedback };
-    if (displayOnly || generation !== this.generation) return display;
+    if (displayOnly || ctx.gitlab || generation !== this.generation)
+      return display;
     const remaining = maxSnapshotChars - metadataChars(details);
     const base = ctx.github ? ctx.pr.base : ctx.pr.lastMergeTargetCommit;
     if (

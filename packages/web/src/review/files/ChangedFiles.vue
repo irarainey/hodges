@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { useUiZoom } from "../../app/ui-zoom";
 import CopyButton from "../../content/CopyButton.vue";
 import FileComparison from "../../diff/FileComparison.vue";
+import { useRequestTerms } from "../../repository/provider-presentation";
 import ReportCard from "../reports/ReportCard.vue";
 import ReviewActionButton from "../reports/ReviewActionButton.vue";
 import ReviewProgress from "../reports/ReviewProgress.vue";
@@ -31,6 +32,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ cancelPr: []; refresh: [path: string]; chat: [id: string]; explain: [selection: LineChatSelection] }>();
 const zoom = useUiZoom();
+const terms = useRequestTerms();
 const selected = defineModel<string>("selected");
 const collapsedGroups = defineModel<string[]>("collapsedGroups", { required: true });
 function toggleGroup(group: RankedGroup) {
@@ -242,11 +244,11 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
               <Badge v-else-if="state?.kind === 'error'" variant="secondary" class="whitespace-normal">Review failed: {{ state.message }}</Badge>
               <small v-else-if="state?.kind === 'stale'" class="muted">Diff changed</small>
               <Badge v-else-if="state?.kind === 'unavailable'" variant="secondary" class="whitespace-normal">Not reviewed: {{ state.reason ?? "No text diff available." }}</Badge>
-              <Badge v-if="outdatedHead" variant="outline" class="border-red-300 text-red-900 dark:border-red-800 dark:text-red-200" :title="`File reviewed at ${outdatedHead.slice(0, 7)}; the PR head has changed.`">Out of date</Badge>
+              <Badge v-if="outdatedHead" variant="outline" class="border-red-300 text-red-900 dark:border-red-800 dark:text-red-200" :title="`File reviewed at ${outdatedHead.slice(0, 7)}; the ${terms.short} head has changed.`">Out of date</Badge>
             </div>
             <ReviewProgress v-if="selected !== file.path && progressLabel" class="file-row-progress min-w-0 justify-self-end" :label="progressLabel" :queued="state?.kind === 'queued'" />
             <ReviewActionButton v-if="actionInRow && (progressLabel || canReview)" class="file-row-action relative col-start-3 justify-self-start" :busy="!!progressLabel"
-              :subject="reviewingPrFile ? `whole pull request (reviewing ${file.path})` : file.path"
+              :subject="reviewingPrFile ? `whole ${terms.noun} (reviewing ${file.path})` : file.path"
               @click="progressLabel ? cancelReview(file.path, reviewingPrFile) : reviews.review(file.path)" />
             <RiskPill v-if="report" class="col-start-4 justify-self-end" :level="report.level" :qualifier="outdatedHead ? 'Previous review' : undefined" />
           </div>
@@ -260,7 +262,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
               :error="state?.kind === 'error' ? state.message : undefined"
               :busy="!!progressLabel" :progress-label="progressLabel" :action-in-row="actionInRow"
               :waiting="state?.kind === 'queued'"
-              :review-subject="reviewingPrFile ? 'whole pull request' : file.path"
+              :review-subject="reviewingPrFile ? `whole ${terms.noun}` : file.path"
               @chat="id => openFileChat(file.path, id)"
               @summarise="reviews.review(file.path, change)" @cancel="cancelReview(file.path, reviewingPrFile)">
               <template #navigation>
@@ -281,7 +283,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
             </details>
             <template v-if="state?.kind === 'stale' || error instanceof StaleFileDiffError">
               <p role="alert" class="notice">{{ state?.kind === 'stale' ? state.message : error?.message }}</p>
-              <Button size="sm" variant="outline" @click="emit('refresh', file.path)">Refresh PR details</Button>
+              <Button size="sm" variant="outline" @click="emit('refresh', file.path)">Refresh {{ terms.short }} details</Button>
             </template>
             <template v-else-if="error">
               <p role="alert" class="notice">{{ error.message }}</p>
@@ -292,11 +294,11 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
             <ReviewProgress v-else-if="!change" label="Loading diff…" class="notice mx-3" />
             <template v-else>
               <p v-if="change.kind === 'patch' && change.partial" class="notice mx-3">
-                Only part of the diff is displayed here. <a :href="pullUrl" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">Open the PR</a> for the provider’s view.
+                Only part of the diff is displayed here. <a :href="pullUrl" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">Open the {{ terms.short }}</a> for the provider’s view.
               </p>
               <FileComparison v-if="change.kind === 'patch'" :key="`${pullUrl}:${change.fingerprint}`" :change="change" :pull-url="pullUrl"
                 :report="displayedReport" :revision="change.revision" @explain="emit('explain', $event)" />
-              <div v-else class="px-3 py-2"><p class="notice">{{ change.reason }} <a :href="pullUrl" target="_blank" rel="noopener noreferrer">Open the PR</a></p></div>
+              <div v-else class="px-3 py-2"><p class="notice">{{ change.reason }} <a :href="pullUrl" target="_blank" rel="noopener noreferrer">Open the {{ terms.short }}</a></p></div>
             </template>
           </section>
         </li>

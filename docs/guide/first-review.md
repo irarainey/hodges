@@ -20,6 +20,8 @@ Open **Description** to read what the author says the PR will do. If they link t
 
 Screenshots appear inline as you scroll through the description. If you turn off **Automatically load images in PR descriptions** in Preferences, choose **Show image** beside a screenshot's image icon to load just that one. Hodges can read repository-relative images, Azure DevOps PR attachments and publicly readable GitHub uploads. PNG, JPEG, GIF and WebP previews are limited to 5 MiB. For other image hosts or private uploads that require a browser sign-in, choose **Open PR**. The image bytes aren't sent to the model.
 
+For a GitLab.com MR, Hodges reads repository images at the MR's head commit and Markdown uploads belonging to the project (`/uploads/<secret>/<filename>`). It doesn't fetch external image URLs. Choose **Open MR** to view an unsupported image on GitLab.
+
 Once Hodges has reviewed the files, look at the badge on **Description**. **Clear** means the wording describes the main change; **Good** means it also explains something useful, such as who it affects. **Misleading** means you could come away with the wrong impression. **Incorrect** means the code contradicts a central claim. For example, retrying a save doesn't guarantee the editor will keep the draft if every retry fails. These labels describe the wording, not the risk. An empty description has no badge.
 
 ## Read the overview
@@ -29,6 +31,8 @@ Open **Overview** and look under **Hodges says…**. While the review runs, you 
 When the overview is ready, use it to trace how the storage code reports a failed save and what the editor does next. Below it, [**File risk count** and **Diff notes issues**](risk.md#find-the-reason-behind-a-rating) help you choose which file to open.
 
 If the overview doesn't name the editor file, that doesn't mean it was skipped. Hodges may [explain the editor and its tests together](review-order.md#3-overview-how-do-the-edits-work-together). Open **Files** for the editor's own review. The coverage note below the overview tells you if any diffs were unavailable or the provider's file list was incomplete.
+
+If GitLab caps the file list or Hodges can't get a reviewable diff for an eligible file, you can still read the available files and their reviews. Hodges won't give the whole MR a rating from incomplete evidence.
 
 ### When a file is reviewed in blocks
 

@@ -80,9 +80,11 @@ Each serious file score needs a finding with a consequence category, a signed li
 
 ## Source reads and cache permissions
 
-The [repository reader](packages/core/src/repository/reader.ts) sends repository credentials only to the HTTPS API origin selected by the grant: `api.github.com` for GitHub or `dev.azure.com` for Azure DevOps. It validates the initial destination before token renewal, reuses that destination on retry and refuses redirects. Provider identity reads can use paths outside the repository on that same origin.
+The [repository reader](packages/core/src/repository/reader.ts) sends repository credentials only to the HTTPS API origin selected by the grant: `api.github.com` for GitHub, `gitlab.com` for GitLab.com, or `dev.azure.com` for Azure DevOps. It validates the initial destination before token renewal, reuses that destination on retry and refuses redirects. GitLab project API paths encode the complete namespace (including subgroups) and project as a single ID. Self-managed origins aren't supported. Neither host uses model credentials to read GitLab. Provider identity reads can use paths outside the repository on that same origin.
 
 Description images are display data, not review evidence. By default the renderer requests images as they become visible; a saved preference makes those requests manual. Both paths use the same host checks: each image key must match the live PR description. Repository images use the PR head, Azure attachments use that PR's attachment endpoint, and GitHub upload redirects are checked at each hop and never receive credentials. Only bounded raster data returns to the renderer; URLs in PR text cannot trigger arbitrary network reads. Previews aren't saved to the review cache.
+
+On GitLab.com, an MR image can come from the repository at its head commit or from that project's Markdown uploads by secret and filename. The host doesn't fetch external image URLs from GitLab descriptions.
 
 The open PR list and branch comparisons use authenticated conditional requests when the provider supplies an ETag. Opening a PR still checks the provider's current metadata and revision before using saved commit lists, file lists or diff previews. On GitHub, restoring commit reports or reviews that used Contents access requires a separate permission check; a PR-read grant alone cannot restore them. Azure previews recheck access to the affected items. A provider denial never falls back to the denied content from cache.
 

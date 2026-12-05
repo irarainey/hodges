@@ -34,7 +34,8 @@ export async function assessListedFiles(
   progress: (event: ReviewProgress) => Promise<void>,
 ) {
   const { details, ctx, resolveEntry } = read;
-  const fullPatch = ctx.github ? fullPatchReader(ctx, entries) : undefined;
+  const fullPatch =
+    ctx.github || ctx.gitlab ? fullPatchReader(ctx, entries) : undefined;
   const relatedFiles =
     chats && !sha
       ? entries.slice(0, 20).map(({ file }) => ({

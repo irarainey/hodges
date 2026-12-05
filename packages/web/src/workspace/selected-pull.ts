@@ -299,7 +299,7 @@ export function useSelectedPull(
         detailError.value =
           cause instanceof Error
             ? cause.message
-            : "Could not load pull request details.";
+            : "Could not load details for the selected change.";
       }
     }
   }

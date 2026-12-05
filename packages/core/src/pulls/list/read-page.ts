@@ -37,23 +37,22 @@ export async function readQueueItem(
   signal?: AbortSignal,
   rating?: QueueRating,
 ): Promise<PullSummary> {
-  const described = await describeRow(row, reader.github);
-  const [item, feedback, changedFiles] = await Promise.all([
+  const described = await describeRow(row, reader.github, reader.gitlab);
+  const azure = !reader.github && !reader.gitlab;
+  const [item, feedback, azureFiles] = await Promise.all([
     compareRow(described, root, reader, signal, rating),
     pullFeedbackReader(reader, root, signal)(
       described.item.number,
       described.countedComments,
       described.authorId,
     ),
-    reader.github
-      ? described.item.changedFiles
-      : azureFileCount(described, root, reader, signal),
+    azure ? azureFileCount(described, root, reader, signal) : undefined,
   ]);
   const result = {
     ...item,
     ...feedback,
-    changedFiles,
-    ...(!reader.github && {
+    changedFiles: azure ? azureFiles : item.changedFiles,
+    ...(azure && {
       descriptionVersion: await azureDescriptionVersion(row.description),
     }),
   };
@@ -153,19 +152,26 @@ export async function readPullPage(
   validatePage(page);
   signal?.throwIfAborted();
   const reader = repositoryReader(grant, credentials, signal);
-  const { github, pullsUrl } = reader;
+  const { github, gitlab, pullsUrl } = reader;
   const size = pullPageSize;
   const root = await pullsUrl();
   const endpoint = new URL(root);
   endpoint.search = new URLSearchParams(
-    github
-      ? { state: "open", per_page: String(size), page: String(page) }
-      : {
-          "api-version": "7.1",
-          "searchCriteria.status": "active",
-          $skip: String((page - 1) * size),
-          $top: String(size + 1),
-        },
+    gitlab
+      ? {
+          scope: "all",
+          state: "opened",
+          per_page: String(size),
+          page: String(page),
+        }
+      : github
+        ? { state: "open", per_page: String(size), page: String(page) }
+        : {
+            "api-version": "7.1",
+            "searchCriteria.status": "active",
+            $skip: String((page - 1) * size),
+            $top: String(size + 1),
+          },
   ).toString();
   const entry = (kind: string, key: number) =>
     cache && { scope: cache, repository: grant.url, kind, key: String(key) };
@@ -176,18 +182,19 @@ export async function readPullPage(
     reader,
     endpoint,
     async (data) => {
-      const rows = github
-        ? data
-        : data && typeof data === "object" && "value" in data
-          ? data.value
-          : null;
+      const rows =
+        github || gitlab
+          ? data
+          : data && typeof data === "object" && "value" in data
+            ? data.value
+            : null;
       if (!Array.isArray(rows))
         throw new RepositoryError(
           "The provider did not return a pull request list.",
         );
       return {
         pageRows: await Promise.all(
-          rows.slice(0, size).map((row) => describeRow(row, github)),
+          rows.slice(0, size).map((row) => describeRow(row, github, gitlab)),
         ),
         extra: rows.length > size,
       };
@@ -225,14 +232,16 @@ export async function readPullPage(
           )
         : {
             hasConflicts: item.hasConflicts,
-            countedComments: undefined,
-            changedFiles: await azureFileCount(
-              row,
-              root,
-              reader,
-              signal,
-              entry("queue-azure-file-count-v1", item.number),
-            ),
+            countedComments: row.countedComments,
+            changedFiles: gitlab
+              ? item.changedFiles
+              : await azureFileCount(
+                  row,
+                  root,
+                  reader,
+                  signal,
+                  entry("queue-azure-file-count-v1", item.number),
+                ),
           };
       items[i] = {
         ...item,
@@ -253,7 +262,7 @@ export async function readPullPage(
   if (compare) recordPagePills(items);
   return {
     items,
-    more: github ? more : extra,
+    more: github || gitlab ? more : extra,
   };
 }
 
