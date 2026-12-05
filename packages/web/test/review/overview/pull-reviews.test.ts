@@ -8,6 +8,7 @@ import { fixtureScores } from "../../../../core/test/fixtures/risk-scores";
 import {
   createPullReviews,
   currentDescriptionStatus,
+  descriptionProgressLabel,
   missingDescriptionReason,
   reviewActivityLabel,
 } from "../../../src/review/overview/pull-reviews";
@@ -91,6 +92,9 @@ it("tracks host file progress and ignores events arriving after cancellation", a
   const reviews = createPullReviews(api, "repo", undefined, generated);
   const pending = reviews.review(7);
   expect(reviews.states.get(7)?.phase).toBe("files");
+  const descriptionProgress = (key = "original") =>
+    descriptionProgressLabel(reviews.states.get(7), key, "MR");
+  expect(descriptionProgress()).toBe("Waiting for file reviews…");
   const progress = api.summarisePull.mock.calls[0][7];
   if (!progress) throw new Error("Expected a progress listener");
   progress({ kind: "files-listed", total: 4 });
@@ -123,6 +127,8 @@ it("tracks host file progress and ignores events arriving after cancellation", a
   expect(count()).toEqual({ checked: 4, total: 4, reused: 1 });
   progress({ kind: "checking-description", key: "original" });
   expect(count()).toBeUndefined();
+  expect(descriptionProgress()).toBe("Checking the MR title and description…");
+  expect(descriptionProgress("edited")).toBeUndefined();
   expect(currentDescriptionStatus(reviews.states.get(7), "original")).toBe(
     "Checking",
   );
@@ -134,10 +140,12 @@ it("tracks host file progress and ignores events arriving after cancellation", a
     descriptionCheck: { key: "original", verdict: "Clear" },
   });
   expect(reviews.states.get(7)?.phase).toBe("running");
+  expect(descriptionProgress()).toBeUndefined();
   expect(currentDescriptionStatus(reviews.states.get(7), "original")).toBe(
     "Clear",
   );
   reviews.cancel(7);
+  expect(descriptionProgress()).toBeUndefined();
   expect(reviews.states.get(7)?.report).toBeUndefined();
   expect(
     currentDescriptionStatus(reviews.states.get(7), "original"),

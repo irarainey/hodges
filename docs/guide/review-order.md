@@ -12,7 +12,9 @@ Before showing a line note about a serious problem, Hodges checks the claim agai
 
 ## 2. Description: does the wording match the files?
 
-If the PR has a description and at least one reviewed file, Hodges compares the author's wording with the file summaries. On a large PR, only some summaries may fit in this check. Open **Description** to see the verdict. If there's no description or the check fails, Hodges can still write the overview from the files.
+Open **Description** during a whole-PR review. The **Hodges says…** panel shows when it's waiting for file reviews and when it's checking the title and description. You can read the author's text below while you wait.
+
+If the PR has a description and at least one reviewed file, Hodges compares the author's wording with the file summaries and shows the verdict in place of the spinner. On a large PR, only some summaries may fit in this check. If there's no description or the check fails, Hodges can still write the overview from the files.
 
 With a current overview, **Review again** on the **Description** tab checks just the wording. By default, opening or refreshing a PR after the author edits the title or description does this for you. The verdict and mismatch warning can change; the saved overview and rating don't. To use the new context, choose **Review again** on **Overview**. You can [turn automatic rechecks off](preferences.md#review-runs).
 

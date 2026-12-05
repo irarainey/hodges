@@ -1,5 +1,6 @@
 import {
   type DescriptionAssessment,
+  isDescriptionExplanation,
   isDescriptionNote,
   isDescriptionVerdict,
 } from "../../contracts/reports";
@@ -52,33 +53,46 @@ export function parseDescriptionAssessment(
   content: string,
   evidence: DescriptionEvidence,
 ): DescriptionAssessment {
-  const { verdict, note } = parseData(content);
+  const data = parseData(content);
+  const { verdict, explanation, note } = data;
   if (
+    Object.keys(data).some(
+      (key) => !["verdict", "explanation", "note"].includes(key),
+    ) ||
     !isDescriptionVerdict(verdict) ||
-    (note !== null && !isDescriptionNote(note)) ||
-    (!note && (verdict === "Misleading" || verdict === "Incorrect"))
+    !isDescriptionExplanation(explanation) ||
+    Object.keys(explanation).length !== 1 ||
+    (note != null &&
+      (verdict !== "Good description" || !isDescriptionNote(note)))
   )
     throw new ReviewFormatError(
-      "Return JSON with a verdict and a plain-language note of at most 240 characters. Use null for the note if there is no useful context. Explain a mismatch in your own words.",
+      "Return a verdict and an explanation object containing only a specific plain-text reason (one or two sentences, at most 80 words and 640 characters). Do not list reviewed files. Only Good description may add a separate context note of at most 240 characters.",
     );
-  if (!note || verdict === "Clear") return { verdict };
   const words = (text: string) =>
     text
       .toLowerCase()
       .match(/[\p{L}\p{N}]+/gu)
       ?.join(" ") ?? "";
-  const paraphrase = words(note);
+  const sources = [
+    words(evidence.title ?? ""),
+    words(evidence.description ?? ""),
+  ];
   if (
-    [evidence.title, evidence.description].some((text) => {
-      const source = words(text ?? "");
-      return (
-        source.includes(paraphrase) ||
-        (source.split(" ").length >= 4 && paraphrase.includes(source))
+    [explanation.reason, ...(note ? [note] : [])].some((text) => {
+      const paraphrase = words(text);
+      return sources.some(
+        (source) =>
+          source.includes(paraphrase) ||
+          (source.split(" ").length >= 4 && paraphrase.includes(source)),
       );
     })
   )
     throw new ReviewFormatError(
       "Paraphrase the file-backed context or mismatch; do not copy the title or description.",
     );
-  return { verdict, note };
+  return {
+    verdict,
+    explanation: { reason: explanation.reason },
+    ...(note && { note }),
+  };
 }

@@ -1,5 +1,12 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { fixture, gate, repo, report, signal } from "../fixtures/review-flow";
+import {
+  clearWording,
+  fixture,
+  gate,
+  repo,
+  report,
+  signal,
+} from "../fixtures/review-flow";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -13,7 +20,7 @@ it("reopens the rating pills from a completed review while live details are pend
     async (url) => {
       if (reopening && url.pathname.endsWith("/files")) await files.promise;
     },
-    async () => ({ verdict: "Clear" }),
+    async () => clearWording,
   );
   f.describe("Restart interrupted jobs.");
   await f.client.summarisePull(repo, 1, signal());

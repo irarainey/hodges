@@ -22,6 +22,14 @@ export const report = {
 
 export const fileReport = { ...report, findings: [] };
 
+export const clearWording = {
+  verdict: "Clear" as const,
+  explanation: {
+    reason:
+      "The wording identifies the change to how interrupted jobs restart.",
+  },
+};
+
 export const signal = () => new AbortController().signal;
 
 export function fixture(

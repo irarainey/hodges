@@ -203,7 +203,7 @@ export class CopilotService implements AnalysisEngine {
         action: "checkDescription",
         drafts,
         guidance,
-        maxOutputTokens: 192,
+        maxOutputTokens: 512,
         evidence,
       },
       (content) => parseDescriptionAssessment(content, evidence),

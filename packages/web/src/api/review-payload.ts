@@ -1,6 +1,7 @@
 import {
   type CachedFileReport,
   type FileReport,
+  isDescriptionExplanation,
   isDescriptionNote,
   isDescriptionVerdict,
   isFileBreakdown,
@@ -279,9 +280,12 @@ function validDescriptionCheck(value: unknown) {
       isDescriptionKey(value.key) &&
       (value.verdict === null
         ? value.note === undefined &&
+          value.explanation === undefined &&
           (value.timedOut === undefined || value.timedOut === true)
         : isDescriptionVerdict(value.verdict) &&
           value.timedOut === undefined &&
+          (value.explanation === undefined ||
+            isDescriptionExplanation(value.explanation)) &&
           (value.note === undefined || isDescriptionNote(value.note))))
   );
 }

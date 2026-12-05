@@ -81,7 +81,12 @@ function repository(count: number) {
     ),
     summarisePull: vi.fn(async () => aggregate),
     checkDescription: vi.fn<NonNullable<PullAssessments["checkDescription"]>>(
-      async () => ({ verdict: "Clear" }),
+      async () => ({
+        verdict: "Clear",
+        explanation: {
+          reason: "The wording matches the revised file contents.",
+        },
+      }),
     ),
   };
   const key = () =>
@@ -187,7 +192,10 @@ it("does not publish an interrupted wording check or reuse the overview for anot
   const controller = new AbortController();
   f.engine.checkDescription.mockImplementationOnce(async () => {
     controller.abort();
-    return { verdict: "Incorrect", note: "Must not be saved." };
+    return {
+      verdict: "Incorrect",
+      explanation: { reason: "Must not be saved." },
+    };
   });
   await expect(
     summariseSelection(f.engine, {

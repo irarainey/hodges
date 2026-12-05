@@ -4,7 +4,10 @@ import type {
 } from "@workspace/core/contracts";
 import { expect, it, vi } from "vitest";
 import { nextTick } from "vue";
-import { currentDescriptionStatus } from "../../src/review/overview/pull-reviews";
+import {
+  currentDescriptionCheck,
+  currentDescriptionStatus,
+} from "../../src/review/overview/pull-reviews";
 import { data, deferred, launch, pr, report } from "./fixture";
 
 it("shows the verdict for a PR description edited without a new commit", async () => {
@@ -49,7 +52,13 @@ it("resumes only a missing description check on open and keeps the saved overvie
   };
   const checked = {
     ...saved,
-    descriptionCheck: { key, verdict: "Clear" as const },
+    descriptionCheck: {
+      key,
+      verdict: "Clear" as const,
+      explanation: {
+        reason: "The new wording identifies the changed behaviour.",
+      },
+    },
   };
   const details = {
     ...data("a"),
@@ -72,14 +81,20 @@ it("resumes only a missing description check on open and keeps the saved overvie
   });
   const state = () => controller.pullReviews.value?.states.get(pr.number);
   expect(currentDescriptionStatus(state(), key)).toBe("Checking");
+  expect(currentDescriptionCheck(state(), key)).toBeUndefined();
   expect(state()?.report).toEqual(saved);
   expect(controller.commitReviews.value?.current.report).toEqual(report);
   finish.resolve({ ...checked, revision: "a", headCommit: head });
   await vi.waitFor(() =>
     expect(currentDescriptionStatus(state(), key)).toBe("Clear"),
   );
+  expect(currentDescriptionCheck(state(), key)?.explanation).toEqual(
+    checked.descriptionCheck.explanation,
+  );
+  expect(currentDescriptionCheck(state(), "different wording")).toBeUndefined();
   for (const pull of [
     checked,
+    { ...saved, descriptionCheck: { key, verdict: "Clear" as const } },
     { ...checked, descriptionCheck: { key, verdict: null } },
     { ...saved, previous: true as const },
     { ...saved, coverage: { ...saved.coverage, reviewed: 0 } },

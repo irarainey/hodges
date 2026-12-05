@@ -114,7 +114,12 @@ it("reviews a GitLab MR, reopens its saved results and rechecks access before se
   const engine = {
     summariseFile: vi.fn(async () => ({ ...report, findings: [] })),
     summarisePull: vi.fn(async () => report),
-    checkDescription: vi.fn(async () => ({ verdict: "Clear" as const })),
+    checkDescription: vi.fn(async () => ({
+      verdict: "Clear" as const,
+      explanation: {
+        reason: "The wording matches the shorter wait.",
+      },
+    })),
     answerReview: vi.fn(async () => "It stops waiting after three seconds."),
     testConnection: vi.fn(),
     listReviewModels: vi.fn(),

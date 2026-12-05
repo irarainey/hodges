@@ -39,6 +39,12 @@ const response = {
   },
 };
 const clients: FakeClient[] = [];
+const explanation = {
+  reason: "The wording matches the updated example labels.",
+};
+const clearResponse = {
+  data: { content: JSON.stringify({ verdict: "Clear", explanation }) },
+};
 const listModels = vi.fn(async () => []);
 const send = vi.fn(async (_client: FakeClient, _prompt: string) => response);
 class FakeSession {
@@ -99,7 +105,7 @@ beforeEach(() => {
   listModels.mockReset();
   send.mockReset().mockImplementation(async (_, prompt) => {
     if (prompt.startsWith("Check the PR title and description"))
-      return { data: { content: '{"verdict":"Clear","note":null}' } };
+      return clearResponse;
     return prompt.includes('"scope":"whole PR"')
       ? {
           data: {
@@ -656,6 +662,7 @@ it("corrects a copied description and sends only the checked paraphrase to synth
         data: {
           content: JSON.stringify({
             verdict: "Good description",
+            explanation,
             note: `The author says: "${raw}"`,
           }),
         },
@@ -663,7 +670,11 @@ it("corrects a copied description and sends only the checked paraphrase to synth
     if (prompt.startsWith("Paraphrase"))
       return {
         data: {
-          content: JSON.stringify({ verdict: "Good description", note }),
+          content: JSON.stringify({
+            verdict: "Good description",
+            explanation,
+            note,
+          }),
         },
       };
     return respond(client, prompt);
@@ -675,10 +686,11 @@ it("corrects a copied description and sends only the checked paraphrase to synth
     credentials,
   });
   expect(result).toMatchObject({
-    descriptionCheck: { verdict: "Good description", note },
+    descriptionCheck: { verdict: "Good description", explanation, note },
   });
   const overview = send.mock.lastCall?.[1];
   expect(overview).toContain(`"checkedContext":"${note}"`);
+  expect(overview).not.toContain(explanation.reason);
   expect(overview).not.toContain(raw);
 });
 
@@ -1130,7 +1142,7 @@ it("recovers a timed-out single-model description check on a new runtime without
         ?.abort(new DOMException("Deadline expired", "TimeoutError"));
       return response;
     }
-    return { data: { content: '{"verdict":"Clear","note":null}' } };
+    return clearResponse;
   });
   await expect(
     summariseSelection(service, {

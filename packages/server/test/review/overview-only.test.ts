@@ -2,7 +2,14 @@ import type { AnalysisEngine } from "@workspace/core/contracts";
 import { afterEach, expect, it, vi } from "vitest";
 import { captureActivity } from "../../../core/test/fixtures/capture-activity";
 import { serverActivity } from "../../src/observability/activity";
-import { fixture, gate, repo, report, signal } from "../fixtures/review-flow";
+import {
+  clearWording,
+  fixture,
+  gate,
+  repo,
+  report,
+  signal,
+} from "../fixtures/review-flow";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -10,7 +17,11 @@ it("regenerates only the overview, keeping files, commit and matching descriptio
   const logs = captureActivity(serverActivity);
   const note = "Pending jobs are recovered on restart.";
   const check = vi.fn<NonNullable<AnalysisEngine["checkDescription"]>>(
-    async () => ({ verdict: "Good description", note }),
+    async () => ({
+      verdict: "Good description",
+      explanation: clearWording.explanation,
+      note,
+    }),
   );
   const f = fixture(2, 80, undefined, undefined, check);
   f.describe("private-original-description");

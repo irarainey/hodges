@@ -88,18 +88,57 @@ export const descriptionVerdicts = [
 
 export type DescriptionVerdict = (typeof descriptionVerdicts)[number];
 
+interface DescriptionExplanation {
+  reason: string;
+}
+
 export interface DescriptionAssessment {
   verdict: DescriptionVerdict;
+  explanation: DescriptionExplanation;
   note?: string;
 }
 
-export function isDescriptionNote(value: unknown): value is string {
+function descriptionLine(value: unknown, maxChars: number): value is string {
   return (
     typeof value === "string" &&
-    value.length <= 240 &&
+    value.length <= maxChars &&
     plainLine(value) &&
     isReviewProse(value) &&
     !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value)
+  );
+}
+
+export function isDescriptionNote(value: unknown): value is string {
+  return descriptionLine(value, 240);
+}
+
+const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
+export function isDescriptionExplanation(
+  value: unknown,
+): value is DescriptionExplanation {
+  if (!value || typeof value !== "object" || !("reason" in value)) return false;
+  const { reason } = value;
+  return (
+    descriptionLine(reason, 640) &&
+    /\p{L}/u.test(reason) &&
+    reason.split(/\s+/u, 81).length <= 80 &&
+    [...sentences.segment(reason)].length <= 2 &&
+    !descriptionVerdicts.some(
+      (verdict) =>
+        verdict.toLowerCase() === reason.toLowerCase().replace(/[.!]$/u, ""),
+    ) &&
+    // Older saved explanations may still carry citations.
+    (!("paths" in value) ||
+      (Array.isArray(value.paths) &&
+        value.paths.length <= 3 &&
+        value.paths.every(
+          (path) =>
+            typeof path === "string" &&
+            path.length > 0 &&
+            path.length <= 4096 &&
+            !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(path),
+        ) &&
+        new Set(value.paths).size === value.paths.length))
   );
 }
 
@@ -114,6 +153,7 @@ export interface PullReport extends ReviewSummary {
   descriptionCheck?: {
     key: string;
     verdict: DescriptionVerdict | null;
+    explanation?: DescriptionExplanation;
     note?: string;
     timedOut?: true;
     panelCoverage?: PanelCoverage;

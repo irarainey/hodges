@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { captureActivity } from "../../../core/test/fixtures/capture-activity";
 import { serverActivity } from "../../src/observability/activity";
 import {
+  clearWording,
   fileReport,
   fixture,
   gate,
@@ -17,7 +18,7 @@ it.each([null, "", " \r\n\t"])(
   "skips the description check without losing the PR review when the body is %j",
   async (body) => {
     const check = vi.fn<NonNullable<AnalysisEngine["checkDescription"]>>(
-      async () => ({ verdict: "Good description" }),
+      async () => clearWording,
     );
     const f = fixture(1, 80, undefined, undefined, check);
     f.describe(body);
@@ -47,7 +48,7 @@ it.each([null, "", " \r\n\t"])(
 
 it("does not use a merely clear description to write or regenerate the overview, even if the check supplied a note", async () => {
   const f = fixture(1, 80, undefined, undefined, async () => ({
-    verdict: "Clear",
+    ...clearWording,
     note: "The restart logic changes.",
   }));
   f.describe("Change the restart logic.");
@@ -73,7 +74,7 @@ it("resumes an interrupted description-only check without repeating assessments 
     .mockRejectedValueOnce(
       new DOMException("private-interruption", "AbortError"),
     )
-    .mockResolvedValue({ verdict: "Clear" });
+    .mockResolvedValue(clearWording);
   const f = fixture(2, 80, undefined, undefined, check);
   await f.client.summarisePull(repo, 1, signal());
   f.describe("private-restart-policy");
@@ -94,7 +95,7 @@ it("resumes an interrupted description-only check without repeating assessments 
       resumeDescription: key,
     });
   await expect(resume()).rejects.toThrow();
-  const descriptionCheck = { key, verdict: "Clear" };
+  const descriptionCheck = { key, ...clearWording };
   await expect(resume()).resolves.toMatchObject({
     ...before?.pull,
     descriptionCheck,
@@ -176,13 +177,14 @@ it("keeps completed files but does not publish an overview when the whole review
   expect(cached?.pull).toBeUndefined();
 });
 
-it("checks wording between files and overview, and replaces only the note when the wording changes", async () => {
+it("checks wording between files and overview, and replaces its explanation when the wording changes", async () => {
   const note = "A restart can still leave some jobs unfinished.";
+  const explanation = { reason: note };
   const release = gate();
   const check = vi.fn<NonNullable<AnalysisEngine["checkDescription"]>>(
     async () => {
       await release.promise;
-      return { verdict: "Incorrect", note };
+      return { verdict: "Incorrect", explanation };
     },
   );
   const f = fixture(1, 80, undefined, undefined, check);
@@ -238,7 +240,7 @@ it("checks wording between files and overview, and replaces only the note when t
   const descriptionCheck = {
     key: details.descriptionKey,
     verdict: "Incorrect",
-    note,
+    explanation,
   };
   await expect(result).resolves.toMatchObject({ ...report, descriptionCheck });
   expect(events.map((e) => e.kind)).toEqual([
@@ -268,8 +270,11 @@ it("checks wording between files and overview, and replaces only the note when t
   expect(edited.cached?.pull?.previous).toBeUndefined();
   const editedKey = edited.descriptionKey;
   expect.assert(editedKey);
-  check.mockResolvedValueOnce({ verdict: "Clear" }).mockResolvedValueOnce({
+  check.mockResolvedValueOnce(clearWording).mockResolvedValueOnce({
     verdict: "Good description",
+    explanation: {
+      reason: "The wording also explains which jobs can remain unfinished.",
+    },
     note: "Restart handling changes for interrupted work.",
   });
   const recheck = (fresh: boolean) =>
@@ -281,7 +286,7 @@ it("checks wording between files and overview, and replaces only the note when t
   const overviewsBefore = f.summarisePull.mock.calls.length;
   await expect(recheck(false)).resolves.toMatchObject({
     ...report,
-    descriptionCheck: { key: editedKey, verdict: "Clear" },
+    descriptionCheck: { key: editedKey, ...clearWording },
   });
   await expect(recheck(true)).resolves.toMatchObject({
     ...report,
@@ -302,7 +307,7 @@ it.each(["description", "head"])(
     const f = fixture(1, 80, undefined, undefined, async () => {
       if (change === "description") f.describe("Edited during the check.");
       else f.push();
-      return { verdict: "Good description" };
+      return clearWording;
     });
     f.describe("Change how interrupted jobs restart.");
     await expect(f.client.summarisePull(repo, 1, signal())).rejects.toThrow(
