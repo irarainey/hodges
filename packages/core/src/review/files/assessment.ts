@@ -49,7 +49,7 @@ export function createFileAssessment({
   guidance,
   execution,
 }: ReviewJob) {
-  const checkedCommitSources = new Map<string, FindingCheck["related"]>();
+  const checkedSourcesByFile = new Map<string, FindingCheck["related"]>();
   function fileConversation(
     report: FileReport,
     change: ReviewPatch,
@@ -139,7 +139,9 @@ export function createFileAssessment({
       final = checked.value;
       signal.throwIfAborted();
       if (sha && final.findings.length && checkedSources.length)
-        checkedCommitSources.set(change.path, checkedSources);
+        checkedSourcesByFile.set(change.path, checkedSources);
+      else if (!sha && checkedSources.length && checkedSourcesByFile.size < 6)
+        checkedSourcesByFile.set(change.path, checkedSources);
     }
     const assessed = {
       ...final,
@@ -327,8 +329,8 @@ export function createFileAssessment({
       primary && reports.find((report) => report.findings.includes(primary));
     const sources = owner && findingSources.get(owner);
     if (sha) {
-      checkedCommitSources.delete(change.path);
-      if (sources?.length) checkedCommitSources.set(change.path, sources);
+      checkedSourcesByFile.delete(change.path);
+      if (sources?.length) checkedSourcesByFile.set(change.path, sources);
     }
     const captured = fileConversation(
       assessed,
@@ -342,5 +344,5 @@ export function createFileAssessment({
     checkpoint?.finish();
     return captured;
   }
-  return { assessFile, fileConversation, checkedCommitSources };
+  return { assessFile, fileConversation, checkedSourcesByFile };
 }

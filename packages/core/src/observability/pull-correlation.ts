@@ -25,6 +25,8 @@ const pullActions = new Set<Activity>([
   "queueAutomaticFile",
   "queueCommit",
   "toggleFileGroup",
+  "toggleWalkthrough",
+  "inspectWalkthroughStep",
   "renderExtendedDiff",
   "renderSplitDiff",
   "prepareFileLink",

@@ -36,6 +36,12 @@ The overview starts with what changes: for example, the editor now keeps the dra
 
 If the overview doesn't name the editor file, it may have explained the editor and its tests together. Open **Files** for the editor's own review. See [what the overview covers](review-order.md#3-overview-how-do-the-edits-work-together) if a diff is missing or GitLab can't supply the full list.
 
+### Walk through this change
+
+When the main behaviour can be traced across files, expand **Walk through this change** in the Overview. Choose any step to see its explanation beside the reviewed lines, then use **Next step** or **Previous step** without leaving the Overview. For the draft example you might follow the save handler into its failure branch, then open the assertion that checks whether the draft survived. A test assertion shows what the test checks, not that it passed.
+
+**Before** and **After** point to removed and added lines; **Unchanged context** points to a line present on both sides. For source outside the diff, the link opens the exact line at the reviewed commit on the repository website. An unchanged file can appear only if Hodges already inspected it during the review. **Not verified** identifies a missing part of the explanation. If there isn't enough evidence for a useful route, there's no walkthrough. Opening or stepping through one doesn't ask the model another question.
+
 ### When a file is reviewed in blocks
 
 If one file's diff is too large for a single request, Hodges reviews it in blocks. **Blocks reviewed: 3 of 8** means three parts of that file have finished. At **Combining file review…**, Hodges compares their explanations. If two blocks describe the same change to the save handler, it can explain that change once. The scores and line notes come from the block reviews, not from this final wording.

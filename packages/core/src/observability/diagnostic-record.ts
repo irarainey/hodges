@@ -55,6 +55,8 @@ const actions = {
   sortPullList: "sort open PRs",
   toggleFileGroup: "toggle file group",
   showMoreFiles: "show more files",
+  toggleWalkthrough: "toggle PR walkthrough",
+  inspectWalkthroughStep: "inspect walkthrough step",
   openDocumentation: "open documentation",
   openProviderPage: "open provider page",
   handOffLink: "hand off external link",

@@ -16,13 +16,13 @@ Open **Description** during a whole-PR review. The **Hodges says…** panel show
 
 If the PR has a description and at least one reviewed file, Hodges compares the author's wording with the file summaries and shows the verdict in place of the spinner. On a large PR, only some summaries may fit in this check. If there's no description or the check fails, Hodges can still write the overview from the files.
 
-With a current overview, **Review again** on the **Description** tab checks just the wording. By default, opening or refreshing a PR after the author edits the title or description does this for you. The verdict and mismatch warning can change; the saved overview and rating don't. To use the new context, choose **Review again** on **Overview**. You can [turn automatic rechecks off](preferences.md#review-runs).
+With a current overview, **Review again** on the **Description** tab checks just the wording. By default, opening or refreshing a PR after the author edits the title or description does this for you. The verdict and its explanation can change; the saved overview and rating don't. To use the new context, choose **Review again** on **Overview**. You can [turn automatic rechecks off](preferences.md#review-runs).
 
 ## 3. Overview: how do the edits work together?
 
 Hodges uses the file explanations and diffs to write the **Overview**. This isn't an average of the file ratings. One file might report a save timeout; a change in another determines whether the editor keeps the draft. The PR explanation connects those two effects.
 
-If a **Good** description helps explain the change, Hodges works the detail into the overview in its own words. It doesn't repeat the description or add a section about it. If the wording could give the wrong impression, a short note beneath the overview points out the difference. The risk rating comes from the files, not the wording.
+If a **Good** description helps explain the change, Hodges works the detail into the overview in its own words. If the wording could give the wrong impression, **Description** explains why. The risk rating comes from the files, not the wording.
 
 If the diffs don't fit in one request, Hodges uses file summaries and findings instead. Unlike the description check, the overview must account for **every completed file review**. When even the summaries won't fit, the primary model reads them in groups. Hodges checks that each review contributed before combining the results. If a group fails, you see an error rather than an overview that leaves it out.
 

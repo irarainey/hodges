@@ -55,7 +55,7 @@ export async function assessPull(
     guidance,
     execution,
   } = job;
-  const { checkedCommitSources } = files;
+  const { checkedSourcesByFile } = files;
   const prepared = !sha
     ? execution.prepared?.take(grant.url, number, execution.snapshot)
     : undefined;
@@ -302,7 +302,7 @@ export async function assessPull(
     excludedFiles,
     tip?.report,
     postChangeFiles,
-    checkedCommitSources,
+    checkedSourcesByFile,
     descriptionCheck?.verdict === "Good description"
       ? descriptionCheck.note
       : undefined,

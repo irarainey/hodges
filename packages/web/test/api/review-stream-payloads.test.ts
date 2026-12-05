@@ -212,6 +212,49 @@ describe("review stream payloads", () => {
     };
     await expect(read(event("done", four), true)).resolves.toEqual(four);
   });
+  it("accepts a pinned walkthrough in live and restored PRs but rejects malformed or misplaced steps", async () => {
+    const head = "b".repeat(40);
+    const revision = JSON.stringify([head, "a".repeat(40)]);
+    const step = {
+      title: "Keep the draft",
+      explanation: "The draft survives a failed save.",
+      side: "after",
+      path: "save.ts",
+      line: 12,
+    };
+    const walkthrough = {
+      head,
+      revision,
+      steps: [step, { ...step, path: "form.ts", side: "context" }],
+    };
+    const overview = { ...pull, walkthrough };
+    await expect(
+      read(event("done", { ...overview, headCommit: head, revision }), false),
+    ).resolves.toMatchObject(overview);
+    const cached = { pull: overview, files: [] };
+    const client = new HttpApiClient(async () =>
+      Response.json({ ...details, cached }),
+    );
+    expect((await client.getPullDetails("repo", 1)).cached).toEqual(cached);
+    for (const invalid of [
+      { ...overview, revision: "changed" },
+      {
+        ...overview,
+        walkthrough: { ...walkthrough, steps: [step, { ...step, line: 0 }] },
+      },
+    ]) {
+      await expect(read(event("done", invalid), false)).rejects.toThrow();
+    }
+    await expect(
+      read(event("done", { ...file, walkthrough }), true),
+    ).rejects.toThrow();
+    const commit = new HttpApiClient(async () => Response.json(overview));
+    await expect(
+      commit.summarisePull("repo", 1, new AbortController().signal, {
+        commit: head,
+      }),
+    ).rejects.toThrow("Invalid review result");
+  });
   it.each([
     {
       verdict: null,

@@ -19,6 +19,7 @@ import CommitList from "../review/commits/CommitList.vue";
 import ChangedFiles from "../review/files/ChangedFiles.vue";
 import { groupChangedFiles, nearbyPreviews, type RankedGroup, summariseFileReviews } from "../review/files/file-list";
 import DescriptionStatusPill from "../review/overview/DescriptionStatusPill.vue";
+import GuidedWalkthrough from "../review/overview/GuidedWalkthrough.vue";
 import PullReviewSummary from "../review/overview/PullReviewSummary.vue";
 import { currentDescriptionCheck, currentDescriptionStatus, descriptionProgressLabel, missingDescriptionReason, reviewActivityLabel, reviewableDescriptionKey } from "../review/overview/pull-reviews";
 import ApprovalPill from "../review/queue/ApprovalPill.vue";
@@ -49,6 +50,10 @@ const selectedQueueItem = computed(() => pullQueue.value?.items.value.find(pr =>
 const checkingDescription = computed(() => selectedReview.value?.phase === "description");
 const overviewBusy = computed(() => !!selectedReview.value?.phase && !checkingDescription.value);
 const overviewResult = computed(() => overviewBusy.value ? undefined : selectedReview.value);
+const walkthrough = computed(() => {
+  const trace = overviewResult.value?.report?.walkthrough;
+  if (trace && !overviewResult.value?.outdatedHead && details.value?.revision === trace.revision && details.value.headCommit === trace.head) return trace;
+});
 const savedOverview = computed(() => !details.value && !detailError.value && !overviewBusy.value ? description.value?.savedOverview : undefined);
 const overviewTabRating = computed(() => details.value ? selectedReview.value?.report?.level : savedOverview.value?.level);
 const checkKey = computed(() => reviewableDescriptionKey(selectedReview.value, details.value?.descriptionKey));
@@ -72,12 +77,12 @@ const fileTabCount = computed(() => {
   return files && `${files.count}${files.truncated ? "+" : ""}`;
 });
 const fileTabRating = computed(() => details.value ? reviewCounts.value.highest : !overviewBusy.value ? openingBadges.value?.fileReviewLevel : undefined);
-const descriptionCheck = computed(() => hasDescription.value ? currentDescriptionCheck(selectedReview.value, details.value?.descriptionKey) : undefined);
-const descriptionMismatch = computed(() => {
-  const check = descriptionCheck.value;
-  if (check?.verdict === "Misleading" || check?.verdict === "Incorrect") return check.explanation?.reason ?? check.note;
+const verdictReason = computed(() => {
+  if (!hasDescription.value) return;
+  const check = currentDescriptionCheck(selectedReview.value, details.value?.descriptionKey);
+  if (check?.explanation) return check.explanation.reason;
+  if (check?.verdict === "Misleading" || check?.verdict === "Incorrect") return check.note;
 });
-const verdictReason = computed(() => descriptionCheck.value?.explanation?.reason ?? descriptionMismatch.value);
 const descriptionCheckMessage = computed(() => {
   if (descriptionStatus.value === "Timed out") return "The title and description check timed out.";
   if (descriptionStatus.value === "Unavailable") return "The title and description check failed.";
@@ -227,10 +232,12 @@ watch(details, () => {
           :progress-label="reviewActivity ?? (!details && !savedOverview ? `Loading ${terms.noun} details…` : undefined)"
           @chat="openChat" @summarise="pullReviews?.review(selected.number, 'manual', 'overview')" @cancel="cancelReview(selected.number)"
         >
-          <template v-if="overviewCounts" #default>
-            <p v-if="descriptionMismatch" class="wrap-anywhere text-sm text-muted-foreground">Description mismatch: {{ descriptionMismatch }}</p>
-            <hr class="border-border">
-            <PullReviewSummary :counts="overviewCounts" :truncated="details?.files.truncated ?? !!savedOverview?.coverage?.listTruncated" />
+          <template v-if="overviewCounts || walkthrough" #default>
+            <GuidedWalkthrough v-if="walkthrough && fileReviews" :walkthrough="walkthrough" :repository="repository" :number="selected.number" :preview="fileReviews.preview" />
+            <template v-if="overviewCounts">
+              <hr class="border-border">
+              <PullReviewSummary :counts="overviewCounts" :truncated="details?.files.truncated ?? !!savedOverview?.coverage?.listTruncated" />
+            </template>
           </template>
         </ReportCard>
       </TabsContent>

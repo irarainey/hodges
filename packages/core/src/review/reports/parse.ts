@@ -7,6 +7,7 @@ import type { ReviewBudget } from "../../contracts/review-options";
 import { changedDiffLines, findingLines } from "../../diff/lines";
 import type { PullDetails } from "../../pulls/context";
 import type { PullEvidence } from "../overview/evidence";
+import { readWalkthrough } from "../overview/walkthrough";
 import { ReviewError, ReviewFormatError } from "./errors";
 import {
   type FileFinding,
@@ -221,6 +222,14 @@ export function parsePullReport(
   evidence?: PullEvidence,
 ): PullReport {
   const data = parseData(content);
+  const walkthrough = data.walkthrough;
+  if (evidence?.scope === "whole PR") delete data.walkthrough;
+  const withWalkthrough = (report: PullReport) => {
+    const trace =
+      evidence?.scope === "whole PR" &&
+      readWalkthrough(walkthrough, evidence, report.summary);
+    return trace ? { ...report, walkthrough: trace } : report;
+  };
   if (evidence?.groupOutcomes) {
     const { outcomeRefs, ...rest } = data;
     const fields = summaryFields(rest, budget, profile);
@@ -231,10 +240,10 @@ export function parsePullReport(
       throw new ReviewFormatError(
         "Include outcomeRefs: one array per nonblank summary line, in order. Cite the zero-based groupOutcomes indexes each line explains. Cover every outcome; combine related indexes rather than listing files.",
       );
-    return fields;
+    return withWalkthrough(fields);
   }
   const minimum = evidence?.commitMinimum;
-  if (!minimum) return summaryFields(data, budget, profile);
+  if (!minimum) return withWalkthrough(summaryFields(data, budget, profile));
   const { checkedPaths, escalation, ...rest } = data;
   const fields = summaryFields(rest, budget, profile);
   const reviewed = new Set(

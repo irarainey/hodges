@@ -53,3 +53,4 @@ export {
   pullRequestUrl,
 } from "./links";
 export { isGitObjectId, outdatedReviewHead } from "./object-id";
+export { sourceLineUrl } from "./source-line";

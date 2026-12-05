@@ -56,6 +56,8 @@ The [final overview request](packages/core/src/review/overview/evidence.ts) has 
 
 The final model links each group result to a paragraph or bullet. One paragraph can cover several results that explain the same feature. These checks establish which inputs contributed, not whether the prose is correct. If a group fails, the host doesn't publish a partial overview.
 
+A whole-PR overview may include one optional walkthrough. The host checks each step against the exact hunk or source lines the model saw. A digest can use spare space in its existing evidence budget for short hunk excerpts. A complete listing can also identify unchanged files among the pinned sources already read for finding checks; walkthroughs do not fetch further source. SQLite stores only explanations and locations with the reviewed head and comparison, not another copy of the code. The renderer uses the existing revision-checked diff preview on demand, or opens a source line at the immutable commit on the provider. An invalid walkthrough is omitted without losing the overview. Line checks establish that a location exists, not that the model's interpretation is correct.
+
 ### Commit reviews
 
 The reader can [review any listed commit](packages/web/src/review/commits/CommitList.vue) without generating a PR overview. For a non-head commit, the host first checks that the provider still lists it in the PR. It compares the commit with its first parent (or the empty tree for a root commit). The final assessment includes the strongest serious finding, its line and the context used to check it; the reviewer must verify the consequence for the commit as a whole.

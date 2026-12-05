@@ -3,6 +3,7 @@ import {
   type PullReport,
   usedFileContents,
 } from "../../contracts/reports";
+import { walkthroughComparison } from "../../contracts/walkthrough";
 import { changedDiffLines } from "../../diff/lines";
 import type { FindingCheck } from "../../diff/patch";
 import type { FileSummary, PullDetails } from "../../pulls/context";
@@ -79,6 +80,9 @@ export interface PullEvidence {
   coverage: Coverage;
   largestFolders?: { folder: string; files: number }[];
   postChangeFiles?: OverviewSource[];
+  comparison?: { head: string; revision: string };
+  walkthroughPatches?: { path: string; patch: string }[];
+  unchangedSources?: { path: string; text: string }[];
   groupOutcomes?: OverviewNote[];
   findingsByKind?: FindingCounts;
 }
@@ -120,8 +124,12 @@ export function pullEvidence(
   const firstProfile = changes.length
     ? fileReviewProfile(changes[0].path)
     : undefined;
+  const comparison =
+    scope === "whole PR" &&
+    walkthroughComparison(details.headCommit, details.revision);
   const evidence: PullEvidence = {
     ...metadata,
+    ...(comparison && { comparison }),
     highestFileScore,
     ...(commitMinimum && { commitMinimum }),
     ...(reviewedTip && { reviewedTip }),

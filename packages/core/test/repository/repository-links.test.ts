@@ -6,7 +6,27 @@ import {
   parsePullRequestUrl,
   preparePullDiffLink,
   pullRequestUrl,
+  sourceLineUrl,
 } from "../../src/repository/index";
+
+it.each([
+  "https://github.com/example/repo",
+  "https://gitlab.com/example/team/repo",
+  "https://dev.azure.com/example/project/_git/repo",
+])(
+  "opens reviewed source only at a canonical line pinned to a commit on %s",
+  (repo) => {
+    const head = "a".repeat(40);
+    const url = sourceLineUrl(repo, head, "src/save #1.ts", 12);
+    expect.assert(url);
+    expect(isRepositoryPageUrl(url)).toBe(true);
+    expect(url).toContain(head);
+    expect(isRepositoryPageUrl(url.replace(head, "main"))).toBe(false);
+    expect(isRepositoryPageUrl(`${url}?redirect=elsewhere`)).toBe(false);
+    expect(sourceLineUrl(repo, head, "../settings", 2)).toBeUndefined();
+    expect(sourceLineUrl(repo, "main", "src/editor.ts", 2)).toBeUndefined();
+  },
+);
 
 it("opens a nested GitLab project, MR, commit and selected diff line, never forwarding a comment", async () => {
   const project = "https://gitlab.com/example/team/project";

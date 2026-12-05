@@ -73,6 +73,38 @@ export function changedDiffLines(patch: string): ChangedDiffLine[] {
   return changed;
 }
 
+// Match the exact side as well as the coordinate: an unchanged caller must
+// never be presented as an addition just because it has an after coordinate.
+export function anchoredDiffExcerpt(
+  patch: string,
+  side: "before" | "after" | "context",
+  line: number,
+) {
+  const coordinates = sourceDiffLines(patch);
+  const rows = patch.split("\n");
+  for (const [index, { before, after, hunk }] of coordinates) {
+    const kind =
+      before === undefined
+        ? "after"
+        : after === undefined
+          ? "before"
+          : "context";
+    if (
+      side !== kind ||
+      (after ?? before) !== line ||
+      !rows[index].slice(1).trim()
+    )
+      continue;
+    const excerpt = [];
+    for (let i = Math.max(0, index - 4); i <= index + 4; i++) {
+      const location = coordinates.get(i);
+      if (location?.hunk === hunk)
+        excerpt.push({ ...location, text: rows[i], selected: i === index });
+    }
+    return excerpt;
+  }
+}
+
 export function findingLines(
   changed: ChangedDiffLine[],
   finding: Pick<FileFinding, "side" | "startLine" | "endLine">,

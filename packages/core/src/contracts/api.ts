@@ -22,7 +22,6 @@ import type {
 
 export { appName, displayName } from "../config/app";
 export type { PullDescription } from "../pulls/context";
-
 export {
   countFileRating,
   emptyFileBreakdown,
@@ -35,6 +34,11 @@ export {
   isFileFinding,
   withinFileFindingLimit,
 } from "../review/reports/file-findings";
+export {
+  isWalkthrough,
+  type Walkthrough,
+  type WalkthroughStep,
+} from "./walkthrough";
 
 export const userGuideUrl =
   "https://github.com/irarainey/hodges/blob/main/USERGUIDE.md";

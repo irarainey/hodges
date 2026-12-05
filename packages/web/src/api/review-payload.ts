@@ -8,6 +8,7 @@ import {
   isFileFinding,
   isReviewChatId,
   isReviewNarrative,
+  isWalkthrough,
   type PullReport,
   type ReviewBudget,
   type ReviewProgress,
@@ -188,6 +189,7 @@ function fileReport(value: unknown): value is FileReport {
     !(
       "coverage" in value ||
       "descriptionCheck" in value ||
+      "walkthrough" in value ||
       "revision" in value ||
       "headCommit" in value ||
       "fileReviews" in value
@@ -303,6 +305,13 @@ export function isReviewResult(
     report(value, scope) &&
     !("findings" in value) &&
     validDescriptionCheck(value.descriptionCheck) &&
+    (value.walkthrough === undefined ||
+      (scope === "whole PR" &&
+        isWalkthrough(value.walkthrough) &&
+        (value.revision === undefined ||
+          value.walkthrough.revision === value.revision) &&
+        (value.headCommit === undefined ||
+          value.walkthrough.head === value.headCommit))) &&
     (value.coverage === undefined ||
       validReviewCoverage(value.coverage, scope)) &&
     (value.revision === undefined || typeof value.revision === "string") &&

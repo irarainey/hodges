@@ -148,8 +148,11 @@ export class CopilotService implements AnalysisEngine {
         action: evidence.scope === "commit" ? "assessCommit" : "assessPull",
         drafts,
         guidance,
-        maxOutputTokens: budget.maxOutputTokens,
-        evidence,
+        maxOutputTokens:
+          budget.maxOutputTokens + (evidence.comparison ? 600 : 0),
+        evidence: evidence.comparison
+          ? { ...evidence, comparison: true }
+          : evidence,
       },
       (content, model) =>
         supportedAggregate(
