@@ -2,7 +2,7 @@
 
 This guide follows the current source. If a control isn't in your installed version, check the [release notes](CHANGELOG.md). Published downloads are on [GitHub Releases](https://github.com/irarainey/hodges/releases). **Help → Documentation** opens the guide without closing your workspace.
 
-Hodges helps you understand what changed in the code and what that means for someone using it. It doesn't change code, write comments or approve changes. This guide uses **PR** for a pull request. On GitLab.com, look for **MR** (merge request) in the same controls. Where the steps differ, the guide says so.
+Hodges helps you understand what changed in the code and what that means for someone using it. It doesn't change code, write comments or approve changes. This guide uses **PR** for a pull request. On GitLab, look for **MR** (merge request) in the same controls. Where the steps differ, the guide says so.
 
 ## Table of contents
 

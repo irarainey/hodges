@@ -14,8 +14,76 @@ import { SqliteStore } from "@workspace/core/sqlite-store";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { fixtureScores } from "../../../core/test/fixtures/risk-scores";
 import { channels } from "../../src/ipc/channels";
-import type { RegisterRepositoryHandler } from "../../src/ipc/requests";
+import type {
+  DesktopRequests,
+  RegisterRepositoryHandler,
+} from "../../src/ipc/requests";
 import { registerRepositoryHandlers } from "../../src/repository/handlers";
+
+it("sends the live description before a desktop listing and aborts only that display request", async () => {
+  const url = "https://github.com/private-org/private-project";
+  const credentials = { mode: "github", token: "fixture" } as const;
+  const grant = { url, auth: "github" } as const;
+  const background = new AbortController();
+  const requests: DesktopRequests = {
+    activeReviews: new Map([[randomUUID(), background]]),
+  };
+  const handlers = new Map<string, Parameters<RegisterRepositoryHandler>[2]>();
+  registerRepositoryHandlers(
+    (channel, _, handle) => handlers.set(channel, handle),
+    {
+      profile: async () => ({ credentials, repositories: [grant] }),
+      read: async () => credentials,
+      saveRepository: vi.fn(),
+      removeRepository: vi.fn(),
+    },
+    {
+      summarisePull: vi.fn(),
+      summariseFile: vi.fn(),
+      listReviewModels: vi.fn(),
+    },
+    requests,
+  );
+  const shown = vi.fn();
+  const id = randomUUID();
+  const wording = { title: "Live title", description: "Live description" };
+  let listing: AbortSignal | undefined;
+  const provider = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (input, init) => {
+      const path = new URL(String(input)).pathname;
+      if (path.endsWith("/pulls/7"))
+        return Response.json({
+          number: 7,
+          title: wording.title,
+          body: wording.description,
+        });
+      if (path.endsWith("/commits")) return Response.json([]);
+      if (path.endsWith("/files") && init?.signal) {
+        listing = init.signal;
+        return new Promise<Response>((_, reject) => {
+          init.signal?.addEventListener(
+            "abort",
+            () => reject(init.signal?.reason),
+            { once: true },
+          );
+        });
+      }
+      throw new Error("Unexpected provider read");
+    });
+  onTestFinished(() => provider.mockRestore());
+  const details = handlers.get(channels.getPullDetails);
+  expect.assert(details);
+  const read = details({ url, number: 7, stream: true, id }, shown);
+  const rejected = expect(read).rejects.toMatchObject({ name: "AbortError" });
+  await vi.waitFor(() => expect(listing).toBeDefined());
+  expect(shown).toHaveBeenCalledExactlyOnceWith(id, wording);
+  requests.displayReads?.get(id)?.abort();
+  await rejected;
+  expect(listing?.aborted).toBe(true);
+  expect(requests.displayReads?.size).toBe(0);
+  expect(background.signal.aborted).toBe(false);
+});
 
 it("restores desktop reviews across restarts and identifies previous results after the head changes", async () => {
   const directory = mkdtempSync(join(process.cwd(), ".hodges-desktop-test-"));
@@ -96,7 +164,7 @@ it("restores desktop reviews across restarts and identifies previous results aft
       return handler(input, vi.fn());
     };
   }
-  const pr = { url, number: 1 };
+  const pr = { url, number: 1, id: randomUUID() };
   const first = host();
   const guidance = "Explain changes for existing callers.";
   const preference = {

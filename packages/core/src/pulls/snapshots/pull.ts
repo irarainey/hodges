@@ -13,13 +13,20 @@ import {
   list,
   object,
   type PullContext,
+  type PullDescription,
   type PullDetails,
   pullContext,
   text,
 } from "../context";
+import { gitlabFiles } from "../gitlab-diffs";
 import { queueStamp } from "../list/item";
 import { collect, pages } from "../pagination";
-import { fileSource, sourceStamp, verifySource } from "../revision";
+import {
+  fileSource,
+  listingStamp,
+  sourceStamp,
+  verifySource,
+} from "../revision";
 import {
   deferredEntryReader,
   type ProviderFile,
@@ -121,6 +128,12 @@ export async function pullCommits(
   };
 }
 
+export type SnapshotPreview = (
+  wording: PullDescription,
+  ctx: PullContext,
+  signal: AbortSignal,
+) => void | Promise<void>;
+
 export async function loadSnapshot(
   grant: RepositoryGrant,
   credentials: Credentials,
@@ -130,16 +143,50 @@ export async function loadSnapshot(
   prepared?: PreparedSnapshot,
   onRead?: () => void,
   cache?: CacheScope,
+  onPreview?: SnapshotPreview,
 ) {
   const stopReads = new AbortController();
   const readSignal = lifetime
     ? AbortSignal.any([lifetime, stopReads.signal])
     : stopReads.signal;
   const ctx = await pullContext(grant, credentials, number, readSignal, onRead);
-  const { github, pr, read } = ctx;
-  const body = github ? pr.body : pr.description;
+  const { pr } = ctx;
+  const body = ctx.github ? pr.body : pr.description;
   const description = body == null ? "" : text(body, "pull.description");
   const title = text(pr.title, "pull.title");
+  const wording = { title, description };
+  try {
+    const [, result] = await Promise.all([
+      onPreview?.(wording, ctx, readSignal),
+      collectSnapshot(
+        ctx,
+        wording,
+        readSignal,
+        grant.url,
+        number,
+        patchChars,
+        prepared,
+        cache,
+      ),
+    ]);
+    return result;
+  } catch (error) {
+    stopReads.abort();
+    throw error;
+  }
+}
+
+async function collectSnapshot(
+  ctx: PullContext,
+  { title, description }: PullDescription,
+  readSignal: AbortSignal,
+  repository: string,
+  number: number,
+  patchChars?: number,
+  prepared?: PreparedSnapshot,
+  cache?: CacheScope,
+) {
+  const { github, pr, read } = ctx;
   const stamp = queueStamp(pr, github);
   const source = await fileSource(ctx);
   readSignal.throwIfAborted();
@@ -175,22 +222,35 @@ export async function loadSnapshot(
     cache && (github || source.iteration) && sourceStamp(ctx, source);
   const cacheKind = "pr-details-v4";
   const key = String(number);
+  const listing = binding ? listingStamp(ctx, source) : undefined;
   if (binding) {
-    const hit = cache?.get<{ binding: string; details: PullDetails }>(
-      grant.url,
-      cacheKind,
-      key,
-    );
-    if (hit?.binding === binding)
-      return { details: hit.details, ctx, entries: [], displayOnly: true };
+    const hit = cache?.get<{
+      binding: string;
+      listing?: string;
+      details: PullDetails;
+    }>(repository, cacheKind, key);
+    if (
+      hit &&
+      (hit.binding === binding ||
+        (hit.listing === listing &&
+          !hit.details.files.truncated &&
+          !hit.details.commits.truncated))
+    )
+      return {
+        details: { ...hit.details, title, description, queueStamp: stamp },
+        ctx,
+        entries: [],
+        displayOnly: true,
+      };
   }
   const [commits, entries] = await Promise.all([
     pullCommits(ctx),
-    changedFiles(ctx, undefined, patchChars, source),
-  ]).catch((error: unknown) => {
-    stopReads.abort();
-    throw error;
-  });
+    ctx.gitlab && cache
+      ? gitlabFiles(ctx, source.before, source.after, {
+          display: { scope: cache, repository, signal: readSignal },
+        }).then((files) => ({ ...files, revision: source.revision }))
+      : changedFiles(ctx, undefined, patchChars, source),
+  ]);
   const files = {
     items: entries.items.map(({ file }) => file),
     truncated: entries.truncated,
@@ -229,11 +289,11 @@ export async function loadSnapshot(
     await verifySource(ctx, binding, readSignal);
     readSignal.throwIfAborted();
     cache?.transaction(() => {
-      cache.set(grant.url, cacheKind, key, { binding, details });
+      cache.set(repository, cacheKind, key, { binding, listing, details });
       if (github && patchChars === reviewPatchChars)
         seedGithubPreviews(
           cache,
-          grant.url,
+          repository,
           number,
           binding,
           details.revision,

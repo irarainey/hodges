@@ -3,11 +3,12 @@ import {
   type FileReport,
   isDescriptionNote,
   isDescriptionVerdict,
+  isFileBreakdown,
   isFileFinding,
   isReviewChatId,
   isReviewNarrative,
+  type PullReport,
   type ReviewBudget,
-  type ReviewedPullDetails,
   type ReviewProgress,
   type ReviewResult,
   type ReviewSelection,
@@ -32,32 +33,16 @@ export function reviewScope(selection?: ReviewSelection): ReviewScope {
   return !selection ? "whole PR" : "commit" in selection ? "commit" : "file";
 }
 
-function record(value: unknown): value is Record<string, unknown> {
+export function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function validTime(value: unknown) {
+export function validTime(value: unknown) {
   return (
     typeof value === "number" &&
     Number.isSafeInteger(value) &&
     Number.isFinite(new Date(value).getTime())
   );
-}
-
-export function checkPullDetails(details: ReviewedPullDetails) {
-  if (
-    !Array.isArray(details.commits?.items) ||
-    !details.commits.items.every(
-      (commit) =>
-        record(commit) &&
-        typeof commit.id === "string" &&
-        typeof commit.message === "string" &&
-        (commit.committedAt === undefined || validTime(commit.committedAt)),
-    )
-  )
-    throw new Error("Invalid PR commit list or commit time.");
-  checkCachedReviews(details.cached);
-  return checkPullFeedback(details);
 }
 
 export function checkPullFeedback<T>(value: T): T {
@@ -119,7 +104,21 @@ export function checkPullFeedback<T>(value: T): T {
 }
 
 export function checkPullPage(page: PullPage) {
-  page.items.forEach(checkPullFeedback);
+  if (!page || typeof page.more !== "boolean" || !Array.isArray(page.items))
+    throw new Error("Invalid PR page.");
+  for (const pr of page.items) {
+    if (
+      !pr ||
+      !Number.isSafeInteger(pr.number) ||
+      pr.number < 1 ||
+      typeof pr.title !== "string" ||
+      typeof pr.author !== "string" ||
+      typeof pr.source !== "string" ||
+      typeof pr.target !== "string"
+    )
+      throw new Error("Invalid PR list item.");
+    checkPullFeedback(pr);
+  }
   return page;
 }
 
@@ -217,12 +216,19 @@ const severities = new Set<string>([
   "unavailable",
   "failed",
 ]);
-function coverage(value: unknown, scope: ReviewScope) {
+export function validReviewCoverage(
+  value: unknown,
+  scope: ReviewScope,
+): value is NonNullable<PullReport["coverage"]> {
   if (!record(value)) return false;
   const digest = value.digest;
   return (
     count(value.listed) &&
     count(value.reviewed) &&
+    (value.breakdown === undefined ||
+      (scope === "whole PR" &&
+        value.reviewed <= value.listed &&
+        isFileBreakdown(value.breakdown, value.reviewed))) &&
     (value.groupedFiles === undefined ||
       (scope === "whole PR" &&
         record(digest) &&
@@ -280,7 +286,8 @@ export function isReviewResult(
     report(value, scope) &&
     !("findings" in value) &&
     validDescriptionCheck(value.descriptionCheck) &&
-    (value.coverage === undefined || coverage(value.coverage, scope)) &&
+    (value.coverage === undefined ||
+      validReviewCoverage(value.coverage, scope)) &&
     (value.revision === undefined || typeof value.revision === "string") &&
     (value.headCommit === undefined ||
       (typeof value.headCommit === "string" &&

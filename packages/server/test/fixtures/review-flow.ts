@@ -28,7 +28,10 @@ export function fixture(
   count: number,
   chars: number,
   file: AnalysisEngine["summariseFile"] = async () => fileReport,
-  beforeRead?: (url: URL) => Promise<void>,
+  beforeRead?: (
+    url: URL,
+    signal?: AbortSignal | null,
+  ) => Promise<void> | Promise<Response | undefined>,
   checkDescription?: AnalysisEngine["checkDescription"],
 ) {
   const sessions = new Sessions();
@@ -41,10 +44,11 @@ export function fixture(
   let changedFile = 0;
   let description: string | null = "";
   const reads: string[] = [];
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (address, init) => {
     const url = new URL(String(address));
     reads.push(url.pathname);
-    await beforeRead?.(url);
+    const response = await beforeRead?.(url, init?.signal);
+    if (response) return response;
     if (url.pathname === "/user") return Response.json({ id: 21 });
     if (url.pathname.endsWith("/reviews")) return Response.json([]);
     if (url.pathname.endsWith("/pulls")) return Response.json([]);
@@ -127,6 +131,7 @@ export function fixture(
     app,
     cookie: `session=${cookie}`,
     client,
+    reviews: session.reviews,
     reads,
     describe: (body: string | null) => {
       description = body;

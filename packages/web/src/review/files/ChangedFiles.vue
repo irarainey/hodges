@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ArrowDown, ArrowUp, ChevronRight, MessageSquare, MessagesSquare } from "@lucide/vue";
+import { useIntersectionObserver } from "@vueuse/core";
 import type { ReviewProgress as HostProgress, LineChatSelection } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
 import type { FileSummary } from "@workspace/core/pull-details";
@@ -9,6 +10,7 @@ import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useApiClient } from "../../api/injection";
+import { webActivity } from "../../app/interface-errors";
 import { useUiZoom } from "../../app/ui-zoom";
 import CopyButton from "../../content/CopyButton.vue";
 import FileComparison from "../../diff/FileComparison.vue";
@@ -21,7 +23,7 @@ import ReviewActionButton from "../reports/ReviewActionButton.vue";
 import ReviewProgress from "../reports/ReviewProgress.vue";
 import RiskPill from "../reports/RiskPill.vue";
 import FileTypeIcon from "./FileTypeIcon";
-import { adjacentFileReviews, type RankedGroup } from "./file-list";
+import { adjacentFileReviews, fileListWindow, type RankedGroup } from "./file-list";
 import type { createFileReviews } from "./file-reviews";
 
 const props = defineProps<{
@@ -40,7 +42,7 @@ const zoom = useUiZoom();
 const terms = useRequestTerms();
 const selected = defineModel<string>("selected");
 const profile = useWorkspaceProfile();
-const { comments, error: commentError, reload: reloadComments } = useProviderComments(
+const { comments, loading: loadingComments, error: commentError, reload: reloadComments } = useProviderComments(
   useApiClient(),
   () => profile.ready && profile.settings.showInlineComments ? props.pullUrl : undefined,
   () => props.revision,
@@ -65,16 +67,24 @@ const matchingDiff = computed(() => change.value?.kind === "patch" && change.val
 const unplaced = computed(() => error.value || (change.value && !matchingDiff.value) ? fileComments.value : fileComments.value.filter(c => !c.side));
 const batchSize = 50;
 const visibleCount = ref(batchSize);
-watch(() => props.files, (files, _, onCleanup) => {
-  visibleCount.value = batchSize;
-  if (files.length <= batchSize) return;
-  let frame = requestAnimationFrame(renderMore);
-  function renderMore() {
-    visibleCount.value += batchSize;
-    if (visibleCount.value < files.length) frame = requestAnimationFrame(renderMore);
-  }
-  onCleanup(() => cancelAnimationFrame(frame));
-}, { immediate: true });
+watch(() => props.pullUrl, () => { visibleCount.value = batchSize; });
+const fileWindow = computed(() => fileListWindow(props.rankedGroups, collapsedGroups.value, visibleCount.value, selected.value));
+const moreFiles = useTemplateRef<HTMLElement>("moreFiles");
+function revealMore() {
+  visibleCount.value = Math.min(fileWindow.value.total, fileWindow.value.shown + batchSize);
+}
+useIntersectionObserver(moreFiles, ([entry]) => {
+  if (entry?.isIntersecting && !moreFiles.value?.contains(document.activeElement)) revealMore();
+}, { root: computed(() => moreFiles.value?.closest<HTMLElement>(".detail-pane")), rootMargin: "200px 0px" });
+async function showMoreFiles() {
+  const finish = webActivity("showMoreFiles");
+  const first = fileWindow.value.shown;
+  revealMore();
+  await nextTick();
+  fileGroups.value?.querySelectorAll<HTMLButtonElement>(".file-disclosure")[first]?.focus();
+  finish("completed");
+}
+const fileGroups = useTemplateRef<HTMLElement>("fileGroups");
 watch(() => props.rankedGroups, async () => {
   const focused = document.activeElement;
   if (!(focused instanceof HTMLElement) || !focused.closest(".file-list")) return;
@@ -92,10 +102,8 @@ const displayedReport = computed(() => {
     return cached.report;
 });
 const visibleGroups = computed(() => {
-  let remaining = visibleCount.value;
-  return props.rankedGroups.map(group => {
-    const collapsed = collapsedGroups.value.includes(group.label);
-    const rows = (collapsed ? [] : group.ranked.slice(0, remaining)).map(({ file, report: cached }) => {
+  return fileWindow.value.groups.map(group => {
+    const rows = group.rows.map(({ file, report: cached }) => {
       const excluded = excludedFileCategory(file.path);
       if (excluded) return { file, excluded };
       const report = cached;
@@ -111,8 +119,7 @@ const visibleGroups = computed(() => {
       const canReview = !props.preparing && state?.kind !== "stale" && state?.kind !== "unavailable";
       return { file, excluded, report, outdatedHead: outdatedReviewHead(report?.reviewedHead, props.headCommit), discussionId: props.reviews.discussionId(file.path), reviewingPrFile, canReview, state, progressLabel, actionInRow };
     });
-    remaining -= rows.length;
-    return { ...group, collapsed, rows };
+    return { ...group, rows };
   });
 });
 
@@ -146,16 +153,12 @@ watch([selected, alignment], ([path, target], _, onCleanup) => {
   }
   if (!path) return;
   // History can select a row before its group is expanded or its batch is rendered.
-  let preceding = 0;
   for (const { label, ranked } of props.rankedGroups) {
-    const index = ranked.findIndex(({ file }) => file.path === path);
-    const collapsed = collapsedGroups.value.includes(label);
-    if (index >= 0) {
-      if (collapsed) collapsedGroups.value = collapsedGroups.value.filter(group => group !== label);
-      visibleCount.value = Math.max(visibleCount.value, preceding + index + 1);
+    if (ranked.some(({ file }) => file.path === path)) {
+      if (collapsedGroups.value.includes(label)) collapsedGroups.value = collapsedGroups.value.filter(group => group !== label);
+      visibleCount.value = Math.max(visibleCount.value, fileWindow.value.shown);
       break;
     }
-    if (!collapsed) preceding += ranked.length;
   }
   // Measure after the expanded row and any newly docked chat have laid out.
   const frame = requestAnimationFrame(() => {
@@ -223,7 +226,8 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
 </script>
 
 <template>
-  <div class="file-groups">
+  <div ref="fileGroups" class="file-groups">
+    <small v-if="loadingComments && !comments.length" class="col-span-full muted" role="status">Loading file comments…</small>
     <p v-if="commentError" role="status" class="notice col-span-full">File comments unavailable: {{ commentError }}
       <Button type="button" size="xs" variant="quiet" @click="reloadComments">Retry loading comments</Button>
       <a class="text-primary underline" :href="pullUrl" target="_blank" rel="noopener noreferrer">Open {{ terms.short }}</a>
@@ -329,5 +333,9 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
         </li>
       </TransitionGroup>
     </template>
+    <div v-if="fileWindow.shown < fileWindow.total" ref="moreFiles" class="col-span-full flex items-center gap-2">
+      <Button type="button" size="xs" variant="quiet" @click="showMoreFiles">Show more files</Button>
+      <small class="muted">{{ fileWindow.shown }} of {{ fileWindow.total }} shown</small>
+    </div>
   </div>
 </template>

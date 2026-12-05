@@ -318,6 +318,7 @@ export function usePullWorkspace(repository: string) {
     selectedFile,
     collapsedFileGroups,
     details,
+    description: pane.description,
     detailError,
     pullQueue,
     listSort,

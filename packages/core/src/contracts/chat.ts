@@ -6,6 +6,9 @@ export interface ReviewChatTurn {
 }
 
 export const conversationTitleLimit = 64;
+// Keep a resume hint comfortably inside the hosted chat body limit. Larger
+// workspaces can still resolve the current thread from the history list.
+export const maxResumeIds = 192;
 
 export function isReviewChatId(value: unknown): value is string {
   return (
@@ -35,6 +38,7 @@ export interface LineChatSelection extends FileSelection {
 
 export type ReviewChatRequest =
   | { action: "list" }
+  | { action: "resume"; ids: string[]; revision?: string; file?: string }
   | { action: "lines"; selection: LineChatSelection; model?: string }
   | { action: "read"; id: string }
   | { action: "deleteArchive"; id: string }

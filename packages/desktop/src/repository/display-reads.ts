@@ -15,8 +15,8 @@ import {
 import { channels } from "../ipc/channels";
 import {
   type DesktopRequests,
-  isRequestId,
   type RegisterRepositoryHandler,
+  withDisplayRead,
 } from "../ipc/requests";
 import type { RepositorySession } from "./session";
 
@@ -25,8 +25,6 @@ export function registerDisplayReads(
   { savedRepository, descriptionImages }: RepositorySession,
   requests: DesktopRequests,
 ) {
-  requests.displayReads ??= new Map();
-  const reads = requests.displayReads;
   async function read<T>(
     input: object,
     load: (
@@ -34,23 +32,17 @@ export function registerDisplayReads(
       number: number,
     ) => Promise<T>,
   ) {
-    if (!("id" in input) || !isRequestId(input.id) || !("number" in input))
+    if (!("id" in input) || !("number" in input))
       throw new RepositoryError("Invalid repository display request.");
     const number = validatePullNumber(input.number);
-    if (reads.has(input.id))
-      throw new RepositoryError("Duplicate repository display request.");
-    const controller = new AbortController();
-    reads.set(input.id, controller);
-    try {
+    return withDisplayRead(requests, input.id, async (cancel) => {
       const repository = await savedRepository(input);
-      const signal = AbortSignal.any([repository.signal, controller.signal]);
+      const signal = AbortSignal.any([repository.signal, cancel]);
       signal.throwIfAborted();
       const result = await load({ ...repository, signal }, number);
       signal.throwIfAborted();
       return result;
-    } finally {
-      reads.delete(input.id);
-    }
+    });
   }
   handleRepository(
     channels.getDescriptionImage,

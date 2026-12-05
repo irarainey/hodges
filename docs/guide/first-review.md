@@ -16,7 +16,7 @@ Manual and automatic reviews share the same kinds of evidence. If the material s
 
 ## Start with the promise
 
-Open **Description** to read what the author says the PR will do. If they link to an issue or work item for context, open it separately; Hodges doesn't read the linked discussion.
+Open **Description** to read what the author says the PR will do. You can read it while Hodges is still loading files, commits and review information. If they link to an issue or work item for context, open it separately; Hodges doesn't read the linked discussion.
 
 Screenshots start loading as you scroll toward them. If you [turn off automatic image loading](preferences.md#workspace), choose **Show image** to load one. When you reopen a description, Hodges shows cached images while it checks for updates. You can see when a check is running in the status bar. If an image changed, the new version replaces it in place. If Hodges can't confirm access or load the image, it removes the preview and shows the error. These previews stay in memory, not on disk.
 
@@ -28,7 +28,7 @@ Once Hodges has reviewed the files, look at the badge on **Description**. **Clea
 
 ## Read the overview
 
-Open **Overview** and look under **Hodges says…**. While the review runs, you can read finished explanations in **Files**, or choose **Cancel review** in the PR toolbar to stop the whole review.
+Open **Overview** and look under **Hodges says…**. If there's a saved overview, you can read it as soon as Hodges confirms access, while the files and commits load. This doesn't start another review. While a review runs, you can read finished explanations in **Files**, or choose **Cancel review** in the PR toolbar to stop the whole review.
 
 When the overview is ready, use it to trace how the storage code reports a failed save and what the editor does next. Below it, [**Files by risk rating** and **Hodges review notes**](risk.md#find-the-reason-behind-a-rating) help you choose which file to open.
 
@@ -45,6 +45,8 @@ The diff you see can be shorter than the diff Hodges reviewed. Choose **Show ful
 ## Follow one behaviour into the diff
 
 In **Files**, select a heading such as **Code**, **Tests** or **Configuration** to show or hide that group. **Tests** groups files by name or location; tests inside production files stay with the code. Collapsing a group doesn't exclude it from review. Starting a whole-PR review reopens the groups.
+
+On a large PR, more rows appear as you scroll. You can also choose **Show more files**. This only changes how many rows are on screen, not which files Hodges reviews.
 
 1. In **Files**, expand the editor file. The diff appears below its review. Read the additions and deletions side by side or in one column. Switching layouts doesn't call the model.
 2. Find the line that clears the draft. Does it run after every save attempt, or only after a successful one? Select the lines and choose **Explain these lines** if you need help with the condition.

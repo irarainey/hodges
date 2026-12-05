@@ -1,9 +1,11 @@
 import { expect, it, onTestFinished, vi } from "vitest";
+import { SqliteStore } from "../../src/cache/sqlite-store";
 import { readFileChange } from "../../src/diff/file-change";
 import { reviewPatchChars } from "../../src/diff/preview";
 import { snapshotChange } from "../../src/diff/snapshot-change";
 import { readCommitSnapshot } from "../../src/pulls/snapshots/commit";
 import {
+  loadSnapshot,
   readPullDetails,
   readPullSnapshot,
 } from "../../src/pulls/snapshots/pull";
@@ -93,6 +95,48 @@ it("paginates MR files and commits, preserving rename/delete paths and newest co
     ],
     truncated: false,
   });
+});
+
+it("reuses GitLab file rows only after the same diff page confirms its validator", async () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const cache = db.scope("signed-in");
+  let denied = false;
+  const conditions: (string | null)[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const path = new URL(String(input)).pathname;
+    if (path.endsWith("/commits")) return Response.json([]);
+    if (path.endsWith("/7")) return Response.json(mr);
+    if (!path.endsWith("/diffs")) throw Error("Unexpected read");
+    const condition = new Headers(init?.headers).get("If-None-Match");
+    conditions.push(condition);
+    if (denied) return new Response(null, { status: 403 });
+    return condition
+      ? new Response(null, { status: 304 })
+      : Response.json([{ ...file, diff: "+shifted-private-patch" }], {
+          headers: { etag: '"diffs"' },
+        });
+  });
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+  const open = () =>
+    loadSnapshot(
+      ...args,
+      signal,
+      reviewPatchChars,
+      undefined,
+      undefined,
+      cache,
+    );
+  const first = await open();
+  expect((await open()).details).toEqual(first.details);
+  expect(conditions).toEqual([null, '"diffs"']);
+  expect(JSON.stringify(cache.values(grant.url, "mr-file-page"))).not.toContain(
+    "shifted-private-patch",
+  );
+  denied = true;
+  await expect(open()).rejects.toThrow("HTTP 403");
 });
 
 it("shows a capped file listing but does not permit a whole-MR review of it", async () => {

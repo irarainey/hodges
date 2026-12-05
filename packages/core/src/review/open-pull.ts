@@ -1,7 +1,11 @@
 import type { ReviewCache } from "../cache/review-cache";
-import { usedFileContents } from "../contracts/reports";
+import { type PullOpenPreview, usedFileContents } from "../contracts/reports";
 import { recordHandledException } from "../observability/host-diagnostics";
-import { azureDescriptionVersion, queueVersion } from "../pulls/list/item";
+import {
+  azureDescriptionVersion,
+  queueStamp,
+  queueVersion,
+} from "../pulls/list/item";
 import { descriptionKey } from "../pulls/revision";
 import type { PreparedPulls } from "../pulls/snapshots/prepared-pulls";
 import { parseRepository } from "../repository/address";
@@ -47,12 +51,60 @@ export async function openReviewedPull(
     guidance,
     chats,
   }: ReviewRequest,
+  onPreview?: (value: PullOpenPreview) => void | Promise<void>,
 ) {
+  let previewAccess: { witness: string; allowed: boolean } | undefined;
   const { details, snapshot, feedback } = await prepared.open(
     grant,
     credentials,
     number,
     signal,
+    onPreview &&
+      (async (wording, ctx, lifetime) => {
+        const saved = reviews.savedOverview(
+          grant.url,
+          number,
+          queueStamp(ctx.pr, ctx.github),
+          model,
+          length,
+          guidance,
+        );
+        if (!saved) return onPreview(wording);
+        if (!ctx.github || saved.report.coverage?.contextualFiles) {
+          await onPreview(wording);
+          lifetime.throwIfAborted();
+          if (!saved.reviewedHead) return;
+          try {
+            const allowed = await canReadReviewedCommit(
+              ctx,
+              ctx.root,
+              saved.reviewedHead,
+            );
+            previewAccess = { witness: saved.reviewedHead, allowed };
+            if (!allowed) return;
+          } catch (error) {
+            lifetime.throwIfAborted();
+            if (!(error instanceof RepositoryError)) throw error;
+            // A historical commit can be unavailable even when the current PR
+            // still opens. Leave the normal restore to check its own witness.
+            recordHandledException("restore-review", error);
+            return;
+          }
+        }
+        lifetime.throwIfAborted();
+        // Display only: no chat identity, wording verdict or claim that the
+        // current file list and review settings still match the saved evidence.
+        const { summary, scores, level, coverage } = saved.report;
+        await onPreview({
+          ...wording,
+          savedOverview: {
+            summary,
+            scores,
+            level,
+            ...(coverage && { coverage }),
+          },
+        });
+      }),
   );
   signal.throwIfAborted();
   const restored = reviews.restoreDisplayed(
@@ -88,14 +140,19 @@ export async function openReviewedPull(
   ) {
     // A live PR read establishes Pull requests permission, not Contents permission,
     // which was needed for commit diffs and whole-file context.
-    const reader = repositoryReader(grant, credentials, signal);
-    if (
-      !(await canReadReviewedCommit(
+    const commit = witness ?? details.headCommit;
+    let allowed: boolean;
+    if (previewAccess && previewAccess.witness === commit)
+      allowed = previewAccess.allowed;
+    else {
+      const reader = repositoryReader(grant, credentials, signal);
+      allowed = await canReadReviewedCommit(
         reader,
         await reader.pullsUrl(),
-        witness ?? details.headCommit,
-      ))
-    ) {
+        commit,
+      );
+    }
+    if (!allowed) {
       if (repo.provider === "gitlab") {
         delete restored.cached;
         return { ...restored, ...feedback, snapshot };

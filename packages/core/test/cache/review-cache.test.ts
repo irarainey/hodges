@@ -33,6 +33,46 @@ const details: PullDetails = {
   files: { items: [{ path: file.path, status: "modified" }], truncated: false },
 };
 
+it("reconstructs older overview pills only from a matching complete set of local reviews", () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const scope = db.scope("signed-in");
+  const cache = new ReviewCache(scope);
+  const current = {
+    ...details,
+    queueStamp: "current",
+    headCommit: "a".repeat(40),
+  };
+  const writer = cache.beginPull(url, 1, current);
+  const coverage = {
+    listed: 1,
+    reviewed: 1,
+    partialDiffs: 0,
+    listTruncated: false,
+  };
+  const pills = () =>
+    cache.savedOverview(url, 1, current.queueStamp)?.report.coverage?.breakdown;
+  scope.set(url, "pr-details-v4", "1", { details: current });
+  writer.savePull({ ...report, coverage });
+  expect(pills()).toBeUndefined();
+  writer.saveFile(file);
+  writer.savePull({ ...report, coverage });
+  expect(pills()).toMatchObject({ risk: { low: 1 }, byKind: {} });
+  expect(
+    cache.savedOverview(url, 1, "other")?.report.coverage?.breakdown,
+  ).toBeUndefined();
+  scope.set(url, "pr-details-v4", "1", {
+    details: {
+      ...current,
+      files: {
+        items: [{ path: "other.ts", status: "added" }],
+        truncated: false,
+      },
+    },
+  });
+  expect(pills()).toBeUndefined();
+});
+
 it("promotes previous revisions' reports only after matching the current patch, path and profile", () => {
   const cache = new ReviewCache();
   cache.fileWriter(url, 1, details.revision)(file);

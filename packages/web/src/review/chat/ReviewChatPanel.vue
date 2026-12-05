@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ArrowLeft, ArrowUp, MessageSquarePlus, X } from "@lucide/vue";
-import { isReviewChatId, type LineChatSelection, type ReviewChatRequest, type ReviewChatResult, type ReviewChatSummary } from "@workspace/core/contracts";
+import { isReviewChatId, type LineChatSelection, maxResumeIds, type ReviewChatRequest, type ReviewChatResult, type ReviewChatSummary } from "@workspace/core/contracts";
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -119,7 +119,13 @@ async function request(action: ReviewChatRequest): Promise<void> {
       }
       return;
     }
-    if (action.action === "list") {
+    if (action.action === "resume" && result.thread) {
+      if (!current()) return;
+      if (!isReviewChatId(result.thread.id)) throw new Error("This conversation wasn't available.");
+      if (!isCurrent(result.thread) || (action.file && result.thread.id !== action.ids[0] && result.thread.filePath !== action.file))
+        return request({ action: "list" });
+      id.value = result.thread.id;
+    } else if (action.action === "list" || action.action === "resume") {
       if (!current()) return;
       if (!result.threads) throw new Error("The conversation list wasn't available.");
       threads.value = [...result.threads].sort((a, b) => b.updatedAt - a.updatedAt);
@@ -129,7 +135,7 @@ async function request(action: ReviewChatRequest): Promise<void> {
     }
     if (!result.thread || (action.action === "lines"
       ? !isReviewChatId(result.thread.id) || result.thread.lineRevision !== action.selection.revision
-      : result.thread.id !== action.id))
+      : action.action !== "resume" && result.thread.id !== action.id))
       throw new Error("This conversation wasn't available.");
     if (action.action === "ask" && result.thread.turns[action.expectedTurns]?.question !== action.question)
       throw new Error("The new reply wasn't in the conversation.");
@@ -185,8 +191,13 @@ async function request(action: ReviewChatRequest): Promise<void> {
 }
 
 function load() {
-  return request(id.value ? { action: "read", id: id.value } : initialLines.value
-    ? { action: "lines", selection: initialLines.value, model: prefs.selectedModels[0] || undefined } : { action: "list" });
+  if (id.value) return request({ action: "read", id: id.value });
+  if (initialLines.value) return request({ action: "lines", selection: initialLines.value, model: prefs.selectedModels[0] || undefined });
+  const file = fileScope.value?.file, reviewId = fileScope.value?.reviewId;
+  const ids = props.currentIds;
+  if (!browseOnly && ids && (file || ids.size <= maxResumeIds))
+    return request({ action: "resume", file, revision: props.revision, ids: file ? (reviewId && ids.has(reviewId) ? [reviewId] : []) : [...ids] });
+  return request({ action: "list" });
 }
 function open(reviewId?: string, lines?: LineChatSelection, scope?: typeof fileScope.value, browse = false) {
   if (!scope || !version) void nextTick().then(() => heading.value?.focus({ preventScroll: true }));

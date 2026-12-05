@@ -1,4 +1,8 @@
-import { isReviewChatId, type ReviewChatRequest } from "../contracts/chat";
+import {
+  isReviewChatId,
+  maxResumeIds,
+  type ReviewChatRequest,
+} from "../contracts/chat";
 import { RepositoryError } from "../repository/errors";
 import { validateReviewModel } from "../review/models/policy";
 import { isLineSelection } from "./line-explanation";
@@ -6,6 +10,24 @@ import { isLineSelection } from "./line-explanation";
 export function request(input: unknown): ReviewChatRequest {
   if (input && typeof input === "object" && "action" in input) {
     if (input.action === "list") return { action: "list" };
+    if (input.action === "resume") {
+      const { ids, revision, file } = input as Record<string, unknown>;
+      if (
+        !Array.isArray(ids) ||
+        ids.length > maxResumeIds ||
+        !ids.every(isReviewChatId) ||
+        (revision !== undefined &&
+          (typeof revision !== "string" || revision.length > 512)) ||
+        (file !== undefined &&
+          (typeof file !== "string" ||
+            !file ||
+            file.length > 4096 ||
+            file.includes("\0") ||
+            ids.length > 1))
+      )
+        throw new RepositoryError("Invalid conversation selection.");
+      return { action: "resume", ids, revision, file };
+    }
     if (input.action === "lines") {
       if (!("selection" in input) || !isLineSelection(input.selection))
         throw new RepositoryError(

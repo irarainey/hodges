@@ -151,4 +151,12 @@ it("doesn't read disabled discussion and ignores late replies after a retarget o
   state.reload();
   await nextTick();
   expect(state.comments.value).toEqual([comment]);
+  const reads = getInlineComments.mock.calls.length;
+  count.value = 0;
+  await nextTick();
+  expect(getInlineComments).toHaveBeenCalledTimes(reads);
+  expect(state.comments.value).toEqual([]);
+  count.value = 1;
+  await nextTick();
+  expect(getInlineComments).toHaveBeenCalledTimes(reads + 1);
 });

@@ -24,6 +24,7 @@ import { type ReviewJob, warmReviewRuntime } from "../job";
 import { isReviewInterruption, reviewFailureKind } from "../models/retries";
 import { reviewWithModels } from "../models/rubberduck";
 import { canReadReviewedCommit } from "../open-pull";
+import { countFileRating, emptyFileBreakdown } from "../reports/file-breakdown";
 import { ReviewError } from "../reports/parse";
 import { excludedFileCategory, overallRisk } from "../reports/risk";
 import { descriptionEvidence } from "./description";
@@ -105,6 +106,7 @@ export async function assessPull(
         guidance,
       );
   const saved = snapshot?.currentPull;
+  let verifiedDescriptionHead: string | undefined;
   if (resume) {
     if (
       !saved?.coverage?.reviewed ||
@@ -114,15 +116,15 @@ export async function assessPull(
       throw new RepositoryError(
         "The saved overview no longer matches this PR or the review settings. Refresh and review the PR again.",
       );
-    if (
-      (ctx.gitlab || (ctx.github && saved.coverage.contextualFiles)) &&
-      !(await canReadReviewedCommit(ctx, ctx.root, details.headCommit))
-    )
-      throw new RepositoryError(
-        ctx.gitlab
-          ? "Cannot resume the description check. Check read access to this GitLab project."
-          : "Cannot resume the description check. Check Contents: Read-only access on GitHub.",
-      );
+    if (ctx.gitlab || (ctx.github && saved.coverage.contextualFiles)) {
+      if (!(await canReadReviewedCommit(ctx, ctx.root, details.headCommit)))
+        throw new RepositoryError(
+          ctx.gitlab
+            ? "Cannot resume the description check. Check read access to this GitLab project."
+            : "Cannot resume the description check. Check Contents: Read-only access on GitHub.",
+        );
+      if (ctx.github) verifiedDescriptionHead = details.headCommit;
+    }
     if (!engine.checkDescription)
       throw new ReviewError("The title and description check is unavailable.");
   }
@@ -151,7 +153,16 @@ export async function assessPull(
     await execution.progress?.({ ...event, revision: details.revision });
   };
   const { changes, postChangeFiles, fileResults, reusedFiles, reviewFailure } =
-    await assessListedFiles(job, read, entries, snapshot, tip, files, progress);
+    await assessListedFiles(
+      job,
+      read,
+      entries,
+      snapshot,
+      tip,
+      files,
+      progress,
+      verifiedDescriptionHead,
+    );
   if (
     execution.overviewOnly &&
     (ctx.gitlab ||
@@ -323,6 +334,17 @@ export async function assessPull(
   signal.throwIfAborted();
   assessment.reviewedAt = Date.now();
   if (descriptionCheck) assessment.descriptionCheck = descriptionCheck;
+  if (!sha && assessment.coverage) {
+    const breakdown = emptyFileBreakdown();
+    for (const change of changes)
+      if ("review" in change)
+        countFileRating(
+          breakdown,
+          overallRisk(change.review.scores),
+          change.review.findings,
+        );
+    assessment.coverage = { ...assessment.coverage, breakdown };
+  }
   const report = chats
     ? chats.capture(grant.url, number, assessment, {
         label: sha ? `Commit ${sha.slice(0, 8)}` : "PR review",

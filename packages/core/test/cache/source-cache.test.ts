@@ -24,6 +24,8 @@ it("reopens authorized details and previews from disk, without restoring a revie
     let head = sha("a"),
       base = sha("b"),
       comments = 1,
+      wording = "",
+      target = "main",
       denied = false;
     const reads: string[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
@@ -34,11 +36,12 @@ it("reopens authorized details and previews from disk, without restoring a revie
         return Response.json({
           number: 1,
           title: "Change",
-          body: "",
+          body: wording,
+          updated_at: wording ? "2026-03-01T01:00:00Z" : "2026-03-01T00:00:00Z",
           comments,
           review_comments: 0,
           head: { sha: head },
-          base: { sha: base },
+          base: { sha: base, ref: target },
         });
       if (route === "files")
         return Response.json([
@@ -77,6 +80,18 @@ it("reopens authorized details and previews from disk, without restoring a revie
     });
     expect(await preview()).toEqual(change);
     expect(reads).toEqual(["1", "user", "reviews", "1"]);
+    reads.length = 0;
+    wording = "The description has changed, not the commits.";
+    const edited = await open();
+    expect(edited.details.description).toBe(wording);
+    expect(edited.details.queueStamp).not.toBe(first.details.queueStamp);
+    expect(edited.details.files).toEqual(first.details.files);
+    expect(edited.snapshot).toBeUndefined();
+    expect(reads).toEqual(["1", "user", "reviews"]);
+    target = "release";
+    reads.length = 0;
+    await open();
+    expect(reads).toContain("files");
     expect(
       JSON.stringify([
         ...scope.values(grant.url, "pr-details-v4"),

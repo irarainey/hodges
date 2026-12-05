@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
+import type { CacheScope } from "../cache/sqlite-store";
 import { incompleteHunk } from "../diff/preview";
+import { validatedRead } from "../repository/conditional-read";
 import { RepositoryError } from "../repository/errors";
 import { gitlabCommitUrl } from "../repository/gitlab-urls";
 import {
@@ -139,23 +141,25 @@ export async function gitlabFiles(
   ctx: PullContext,
   before: unknown,
   after: unknown,
-  selected?: string,
-  patchChars?: number,
-  commit?: string,
+  {
+    selected,
+    patchChars,
+    commit,
+    display,
+  }: {
+    selected?: string;
+    patchChars?: number;
+    commit?: string;
+    display?: { scope: CacheScope; repository: string; signal: AbortSignal };
+  } = {},
 ) {
   let announced = 0;
   const files = await collect(
     async (cursor) => {
       const page = Number(cursor || "1");
-      const { data, headers } = await gitlabDiffPage(
-        ctx,
-        { per_page: "100", page: String(page) },
-        commit,
-      );
-      const total = headers.get("x-total");
-      if (total && /^\d+$/.test(total))
-        announced = Math.max(announced, Number(total));
-      return {
+      const params = { per_page: "100", page: String(page) };
+      const project = (data: unknown, headers: Headers) => ({
+        total: headers.get("x-total"),
         items: list(data).map((value) =>
           gitlabFile(
             object(value),
@@ -167,7 +171,38 @@ export async function gitlabFiles(
             selected,
           ),
         ),
-        next: hasNextPage(headers, true) ? String(page + 1) : null,
+      });
+      let value: ReturnType<typeof project>, more: boolean;
+      if (
+        display &&
+        !commit &&
+        selected === undefined &&
+        patchChars === undefined
+      ) {
+        const url = new URL(`${ctx.root.href}/${ctx.pr.iid}/diffs`);
+        url.search = new URLSearchParams(params).toString();
+        ({ value, more } = await validatedRead(
+          ctx,
+          url,
+          project,
+          display.signal,
+          {
+            scope: display.scope,
+            repository: display.repository,
+            kind: "mr-file-page",
+            key: JSON.stringify([ctx.pr.iid, before, after, page]),
+          },
+        ));
+      } else {
+        const { data, headers } = await gitlabDiffPage(ctx, params, commit);
+        value = project(data, headers);
+        more = hasNextPage(headers, true);
+      }
+      if (value.total && /^\d+$/.test(value.total))
+        announced = Math.max(announced, Number(value.total));
+      return {
+        items: value.items,
+        next: more ? String(page + 1) : null,
       };
     },
     selected === undefined
@@ -175,7 +210,7 @@ export async function gitlabFiles(
       : (entry) => entry.file.path === selected,
   );
   if (selected === undefined) {
-    // Both endpoints can stop at GitLab.com's diff limit without a next page.
+    // Both endpoints can stop at GitLab's diff limit without a next page.
     // MR changes_count is asynchronous and becomes "1000+" for large changes.
     const listed = files.items.length;
     if (

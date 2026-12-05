@@ -24,12 +24,92 @@ describe("review stream payloads", () => {
   };
   const file = { ...pull, findings: [finding] };
   const selection = { path: "jobs.ts", fingerprint: "f".repeat(64) };
+  const details = {
+    title: "PR title",
+    description: "",
+    files: { items: [], truncated: false },
+    commits: { items: [], truncated: false },
+  };
   const fileDone = (report: unknown) => ({
     kind: "file-done",
     file: { ...selection, report },
   });
   const event = (kind: string, payload: unknown) =>
     `event: ${kind}\ndata: ${JSON.stringify(payload)}\n\n`;
+  it.each([
+    ["", /ended before completion/],
+    [event("done", { ...details, files: undefined }), /Invalid PR file list/],
+  ] as const)(
+    "never accepts preview wording alone as a complete display read",
+    async (end, error) => {
+      const preview = { title: "Live title", description: "Live body" };
+      const client = new HttpApiClient(
+        async () =>
+          new Response(event("preview", preview) + end, {
+            headers: { "Content-Type": "text/event-stream" },
+          }),
+      );
+      const shown = vi.fn();
+      await expect(
+        client.getPullDetails(
+          "repo",
+          7,
+          undefined,
+          undefined,
+          undefined,
+          shown,
+        ),
+      ).rejects.toThrow(error);
+      expect(shown).toHaveBeenCalledExactlyOnceWith(preview);
+    },
+  );
+  it("rejects a saved overview whose rating contradicts its scores before showing it", async () => {
+    const preview = {
+      title: "PR",
+      description: "",
+      savedOverview: { ...pull, level: "ok" },
+    };
+    const client = new HttpApiClient(
+      async () =>
+        new Response(event("preview", preview) + event("done", details), {
+          headers: { "Content-Type": "text/event-stream" },
+        }),
+    );
+    const show = vi.fn();
+    await expect(
+      client.getPullDetails("repo", 7, undefined, undefined, undefined, show),
+    ).rejects.toThrow("Invalid saved PR overview rating.");
+    expect(show).not.toHaveBeenCalled();
+  });
+
+  it("rejects inconsistent saved rating counts instead of showing invented pills", async () => {
+    const coverage = {
+      listed: 2,
+      reviewed: 1,
+      listTruncated: false,
+      partialDiffs: 0,
+      breakdown: {
+        risk: { dangerous: 0, risky: 2, medium: 0, low: 0, ok: 0, unrated: 0 },
+        byKind: {},
+      },
+    };
+    const client = new HttpApiClient(
+      async () =>
+        new Response(
+          event("preview", {
+            ...details,
+            savedOverview: { ...pull, coverage },
+          }) + event("done", details),
+          { headers: { "Content-Type": "text/event-stream" } },
+        ),
+    );
+    const shown = vi.fn();
+    await expect(
+      client.getPullDetails("repo", 7, undefined, undefined, undefined, shown),
+    ).rejects.toThrow("Invalid saved PR overview coverage.");
+    expect(shown).not.toHaveBeenCalled();
+  });
+
   function read(body: string, standalone: boolean, progress = vi.fn()) {
     const client = new HttpApiClient(
       async () =>
@@ -85,7 +165,7 @@ describe("review stream payloads", () => {
     expect(progress).toHaveBeenCalledWith(checking);
     const cached = { pull: overview, files: [] };
     const client = new HttpApiClient(async () =>
-      Response.json({ cached, commits: { items: [], truncated: false } }),
+      Response.json({ ...details, cached }),
     );
     expect((await client.getPullDetails("repo", 1)).cached).toEqual(cached);
     const commit = new HttpApiClient(async () => Response.json(overview));
@@ -185,7 +265,7 @@ describe("review stream payloads", () => {
   it("rejects a cached PR substituted for a file when reopening details", async () => {
     const client = new HttpApiClient(async () =>
       Response.json({
-        commits: { items: [], truncated: false },
+        ...details,
         cached: { pull, files: [{ ...selection, report: pull }] },
       }),
     );
@@ -196,6 +276,7 @@ describe("review stream payloads", () => {
   it("rejects a commit timestamp outside the displayable date range", async () => {
     const client = new HttpApiClient(async () =>
       Response.json({
+        ...details,
         commits: {
           items: [
             {

@@ -86,14 +86,10 @@ export async function readCommitSnapshot(
     message = text(row.message, "commit.message");
     const [parent] = list(row.parent_ids);
     if (parent !== undefined && !isGitObjectId(parent)) return invalid();
-    entries = await gitlabFiles(
-      ctx,
-      parent,
-      sha,
-      undefined,
-      reviewPatchChars,
-      sha,
-    );
+    entries = await gitlabFiles(ctx, parent, sha, {
+      patchChars: reviewPatchChars,
+      commit: sha,
+    });
     stats = row.stats;
     verifyGitlabCommitListing(entries, stats, false);
   } else {

@@ -37,7 +37,7 @@ For example, yesterday's answer may describe a line that cleared the draft. Afte
 Click the comment icon beside a line, or select several lines, right-click and choose **Comment on PR** (**Comment on MR** on GitLab). Press **Escape** to clear a selection. The shortcut opens the provider's website:
 
 - **GitHub** highlights the selected range. For a mix of removed and surviving lines, it highlights the surviving lines. For a deletion alone, it highlights the old lines.
-- **GitLab.com** opens **Changes** at the first selected line. Select the rest of the range there if you need it.
+- **GitLab** opens **Changes** at the first selected line. Select the rest of the range there if you need it.
 - **Azure DevOps** opens the file and highlights the lines when it can match them. Otherwise, select the lines on the website.
 
 You write and post the comment under your own account. Hodges doesn't draft or send it.

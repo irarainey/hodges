@@ -4,12 +4,12 @@ import { parseRepository, type RepositoryGrant } from "../repository/address";
 import { RepositoryError } from "../repository/errors";
 import { gitlabRawFileUrl } from "../repository/gitlab-urls";
 import { isGitObjectId } from "../repository/object-id";
-import { isRecord, type PullContext, pullContext } from "./context";
+import { repositoryReader } from "../repository/reader";
+import { isRecord, type PullContext, pullResources } from "./context";
 import {
   type DescriptionImageCache,
   descriptionImageSelection,
 } from "./description-image-cache";
-import { descriptionImageSource } from "./description-markdown";
 import { fileSource } from "./revision";
 
 export {
@@ -184,16 +184,26 @@ export async function readDescriptionImage(
   const previous = cache.cached(selection);
   const signal = AbortSignal.any([lifetime, AbortSignal.timeout(20_000)]);
   try {
-    const ctx = await pullContext(grant, credentials, number, signal);
-    const text = ctx.pr[ctx.github ? "body" : "description"];
-    const src =
-      typeof text === "string" &&
-      typeof key === "string" &&
-      descriptionImageSource(text, key);
+    const { pr, root, sources } = await cache.descriptions.read(
+      grant,
+      credentials,
+      number,
+      signal,
+    );
+    signal.throwIfAborted();
+    const src = typeof key === "string" && sources.get(key);
     if (!src)
       throw new RepositoryError(
         "This image is no longer in the PR description. Refresh the PR.",
       );
+    const ctx = {
+      ...pullResources(
+        repositoryReader(grant, credentials, signal),
+        root,
+        number,
+      ),
+      pr,
+    };
     const source = await resolveSource(ctx, src, number, grant.url);
     const { accept } = source;
     let url = source.url;

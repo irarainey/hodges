@@ -1,0 +1,81 @@
+import {
+  isReviewNarrative,
+  type PullOpenPreview,
+  type ReviewedPullDetails,
+} from "@workspace/core/contracts";
+import { isRiskScores, overallRisk } from "@workspace/core/risk";
+import {
+  checkCachedReviews,
+  checkPullFeedback,
+  record,
+  validReviewCoverage,
+  validTime,
+} from "./review-payload";
+
+function checkPullDescription(value: unknown) {
+  if (
+    !record(value) ||
+    typeof value.title !== "string" ||
+    typeof value.description !== "string"
+  )
+    throw new Error("Invalid PR description.");
+  return { title: value.title, description: value.description };
+}
+
+export function checkPullOpenPreview(value: unknown): PullOpenPreview {
+  const wording = checkPullDescription(value);
+  if (!record(value) || value.savedOverview === undefined) return wording;
+  const overview = value.savedOverview;
+  if (
+    !record(overview) ||
+    !isReviewNarrative(overview.summary, "whole PR") ||
+    !isRiskScores(overview.scores)
+  )
+    throw new Error("Invalid saved PR overview.");
+  const level = overallRisk(overview.scores);
+  if (overview.level !== level)
+    throw new Error("Invalid saved PR overview rating.");
+  const coverage = overview.coverage;
+  if (coverage !== undefined && !validReviewCoverage(coverage, "whole PR"))
+    throw new Error("Invalid saved PR overview coverage.");
+  return {
+    ...wording,
+    savedOverview: {
+      summary: overview.summary,
+      scores: overview.scores,
+      level,
+      ...(coverage && { coverage }),
+    },
+  };
+}
+
+export function checkPullDetails(details: ReviewedPullDetails) {
+  checkPullDescription(details);
+  if (
+    typeof details.commits?.truncated !== "boolean" ||
+    !Array.isArray(details.commits.items) ||
+    !details.commits.items.every(
+      (commit) =>
+        record(commit) &&
+        typeof commit.id === "string" &&
+        typeof commit.message === "string" &&
+        (commit.committedAt === undefined || validTime(commit.committedAt)),
+    )
+  )
+    throw new Error("Invalid PR commit list or commit time.");
+  if (
+    typeof details.files?.truncated !== "boolean" ||
+    !Array.isArray(details.files.items) ||
+    !details.files.items.every(
+      (file) =>
+        record(file) &&
+        typeof file.path === "string" &&
+        typeof file.status === "string" &&
+        (file.previousPath === undefined ||
+          typeof file.previousPath === "string"),
+    )
+  )
+    throw new Error("Invalid PR file list.");
+  checkCachedReviews(details.cached);
+  return checkPullFeedback(details);
+}

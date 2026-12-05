@@ -105,6 +105,8 @@ export function createFilePreviews(
         return;
       window = next;
       remaining = [...window];
+      if (background && !window.includes(background.path))
+        background.controller.abort();
       warmNext();
     },
   };

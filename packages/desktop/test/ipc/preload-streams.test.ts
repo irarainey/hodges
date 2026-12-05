@@ -10,6 +10,92 @@ import { IpcApiClient } from "../../../web/src/api/ipc";
 import { channels } from "../../src/ipc/channels";
 import { bridge, events, mock } from "./bridge-fixture";
 
+it("only shows live wording and saved overviews for the active details request and cancels that IPC read by id", async () => {
+  const shown = vi.fn();
+  const wording = {
+    title: "private-title",
+    description: "private-description",
+    savedOverview: {
+      summary: "A private-overview.",
+      level: "low",
+      scores: fixtureScores(1),
+    },
+  };
+  const controller = new AbortController();
+  const api = loggedWebClient(new IpcApiClient(bridge));
+  const records = captureActivity(webActivity);
+  let finish!: () => void;
+  mock.invoke.mockImplementationOnce((_, { id }) => {
+    events.emit(channels.detailPreview, {}, "another-request", wording);
+    events.emit(channels.detailPreview, {}, id, wording);
+    return new Promise((resolve) => {
+      finish = () => resolve({ value: {} });
+    });
+  });
+  const pending = api.getPullDetails(
+    "private-repo",
+    874532,
+    undefined,
+    undefined,
+    controller.signal,
+    shown,
+  );
+  expect(shown).toHaveBeenCalledExactlyOnceWith(wording);
+  const id = mock.invoke.mock.calls[0][1].id;
+  controller.abort();
+  events.emit(channels.detailPreview, {}, id, wording);
+  finish();
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  expect(mock.send.mock.calls).toEqual([[channels.cancel, id]]);
+  expect(events.listenerCount(channels.detailPreview)).toBe(0);
+  expect(shown).toHaveBeenCalledOnce();
+  expect(records.map((r) => r.outcome)).toEqual(["started", "cancelled"]);
+  expect(JSON.stringify(records)).not.toMatch(/private-|874532/);
+});
+
+it("delivers only the current list preview and never completes an aborted page", async () => {
+  const api = new IpcApiClient(bridge);
+  const controller = new AbortController();
+  const preview = vi.fn();
+  const page = {
+    items: [
+      {
+        number: 7,
+        title: "private-title",
+        author: "A",
+        source: "work",
+        target: "main",
+      },
+    ],
+    more: false,
+  };
+  let release!: () => void;
+  mock.invoke.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = () => resolve({ value: page });
+      }),
+  );
+  const pending = api.listPullRequests(
+    "repo",
+    1,
+    undefined,
+    undefined,
+    controller.signal,
+    preview,
+  );
+  const id = mock.invoke.mock.calls[0][1].id;
+  events.emit(channels.listPreview, {}, "another", page);
+  events.emit(channels.listPreview, {}, id, page);
+  controller.abort();
+  events.emit(channels.listPreview, {}, id, page);
+  release();
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  expect(mock.send).toHaveBeenCalledWith(channels.cancel, id);
+  expect(preview.mock.calls).toEqual([[page]]);
+  expect(events.listenerCount(channels.listPreview)).toBe(0);
+});
+
 it("reports renderer rejection of malformed progress even when main returns a valid result", async () => {
   const records = captureActivity(webActivity);
   const api = loggedWebClient(new IpcApiClient(bridge));

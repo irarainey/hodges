@@ -2,13 +2,15 @@
 
 Choose a repository to see its open PRs. Select a title to read the PR, or use the card's **…** menu to refresh, review or cancel without opening it.
 
-For GitLab.com, the list is **Merge requests**. Use the project's MR number (for example `!42` or `42`) in the number filter. `#42` identifies a GitLab issue, not an MR.
+You can open a PR as soon as its title appears. Counts and ratings load afterwards. If you filter by approval or risk, the list waits for those checks before showing matching cards.
+
+For GitLab, the list is **Merge requests**. Use the project's MR number (for example `!42` or `42`) in the number filter. `#42` identifies a GitLab issue, not an MR.
 
 ## Filter or sort the list
 
 Open **Filter** below the repository selector, choose a field and value, then choose **Add filter**. For example, an author tag and a draft tag show only that author's drafts. Two author tags match either author. PR numbers match exactly; titles match part of the text and ignore case.
 
-**My approval → Approved** means the account behind the repository connection approved the PR. That may not be your personal account, especially with a [GitLab project token](repository-access.md#gitlabcom). **Unapproved** includes PRs where Hodges couldn't confirm your vote. **Risk status** uses the [overview rating](risk.md), not the verdict on the description. Add both **Risky** and **Dangerous** to see either.
+**My approval → Approved** means the account behind the repository connection approved the PR. That may not be your personal account, especially with a [GitLab project token](repository-access.md#gitlab). **Unapproved** includes PRs where Hodges couldn't confirm your vote. **Risk status** uses the [overview rating](risk.md), not the verdict on the description. Add both **Risky** and **Dangerous** to see either.
 
 The number on **Filter** shows how many tags are active, even when **Sort** is open. The tags stay visible. Remove one or choose **Clear filters** to widen the list without closing the PR you're reading.
 

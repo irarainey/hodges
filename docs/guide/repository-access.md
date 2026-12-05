@@ -1,6 +1,6 @@
 # Connect a repository
 
-In **Setup → Repositories**, paste the HTTPS address of the repository, not a link to a PR or MR. Hodges supports [GitHub.com](#github), [GitLab.com](#gitlabcom) and [Azure DevOps Services](#azure-devops-services), not self-hosted instances. It needs read access only.
+In **Setup → Repositories**, paste the HTTPS address of the repository, not a link to a PR or MR. Hodges supports [GitHub.com](#github), [GitLab](#gitlab) and [Azure DevOps Services](#azure-devops-services), not self-hosted instances. It needs read access only.
 
 ## GitHub
 
@@ -21,7 +21,7 @@ A 404 can mean GitHub is hiding a private repository. First open the URL on GitH
 
 Retry **Connect repository**. You don't need write access or a different model account.
 
-## GitLab.com
+## GitLab
 
 Use the project's address, for example `https://gitlab.com/group/subgroup/project`. Include all subgroups; a `.git` suffix is fine.
 
@@ -55,7 +55,7 @@ Signing out clears tokens, not addresses. After signing back in, choose **Contin
 
 Choose **Manage repositories** (the **+** beside the repository picker), then **Update token** beside the repository. Enter the new token. **Copy any reviews or chats you want to keep before choosing Update access.** If the new token passes the access check, Hodges replaces the old connection and clears that repository's saved work. A failed check leaves the old connection in place.
 
-If several repositories use the same token, update each one before revoking the old token at [GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens), [GitLab.com](https://docs.gitlab.com/user/project/settings/project_access_tokens/) or [Azure DevOps](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate?view=azure-devops).
+If several repositories use the same token, update each one before revoking the old token at [GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens), [GitLab](https://docs.gitlab.com/user/project/settings/project_access_tokens/) or [Azure DevOps](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate?view=azure-devops).
 
 Enter repository tokens only in the repository token field, not in a URL or the model API-key field. Keep tokens out of logs, issues and chat. **If a token leaks, revoke it at the provider immediately.** Removing a repository from Hodges doesn't revoke the token.
 

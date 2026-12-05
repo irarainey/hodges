@@ -14,14 +14,14 @@ import PullTimestamp from "./PullTimestamp";
 import { commentCountLabel } from "./pull-queue";
 import type { queueAssessment } from "./queue-assessments";
 
-const props = defineProps<{ repository: string; pr: PullSummary; assessment: ReturnType<typeof queueAssessment>; selected: boolean; state?: PullReviewState; itemActivity?: string; change?: string; newComments: boolean; refreshing: boolean; refreshDisabled: boolean }>();
+const props = defineProps<{ repository: string; pr: PullSummary; assessment: ReturnType<typeof queueAssessment>; selected: boolean; state?: PullReviewState; itemActivity?: string; change?: string; newComments: boolean; refreshing: boolean; refreshDisabled: boolean; preview?: boolean }>();
 const emit = defineEmits<{ open: []; refresh: []; review: []; cancel: [] }>();
 const busy = computed(() => !!props.state?.phase);
 const terms = useRequestTerms();
 const actions = computed(() => `Actions for ${terms.short} ${terms.prefix}${props.pr.number}`);
 const fileLabel = computed(() => {
   const files = props.pr.changedFiles;
-  if (!files) return "Changed file count unavailable";
+  if (!files) return props.preview ? "Loading changed file count" : "Changed file count unavailable";
   return `${files.truncated ? "At least " : ""}${files.count} changed ${files.count === 1 ? "file" : "files"}`;
 });
 const activity = computed(() => {
@@ -98,7 +98,7 @@ const branchLabel = computed(() => {
         {{ assessment.outdatedHead ? "Previous risk" : "Overview risk" }}
         <RiskPill :level="assessment.level" :qualifier="assessment.qualifier" />
       </span>
-      <span v-else-if="!assessment.outdatedHead && !busy && !state?.error">{{ pr.partiallyReviewed || state?.partial ? "Partially reviewed" : "Not reviewed" }}</span>
+      <span v-else-if="!preview && !assessment.outdatedHead && !busy && !state?.error">{{ pr.partiallyReviewed || state?.partial ? "Partially reviewed" : "Not reviewed" }}</span>
     </div>
     <p v-if="state?.error" role="alert" class="notice">{{ state.error }}</p>
   </li>

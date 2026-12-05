@@ -21,6 +21,7 @@ import type { ChangeEvidence } from "../overview/evidence";
 import { ReviewError } from "../reports/parse";
 import type { createFileAssessment } from "./assessment";
 import { fileChunks } from "./chunks";
+import { githubDescriptionFile } from "./description-file";
 
 export async function assessListedFiles(
   { signal, execution, slots, sha, resume, chats, grant, number }: ReviewJob,
@@ -32,12 +33,13 @@ export async function assessListedFiles(
   tip: ReturnType<ReviewCache["reviewedTip"]>,
   { assessFile, fileConversation }: ReturnType<typeof createFileAssessment>,
   progress: (event: ReviewProgress) => Promise<void>,
+  verifiedDescriptionHead?: string,
 ) {
   const { details, ctx, resolveEntry } = read;
   const fullPatch =
     ctx.github || ctx.gitlab ? fullPatchReader(ctx, entries) : undefined;
   const relatedFiles =
-    chats && !sha
+    chats && !sha && !resume
       ? entries.slice(0, 20).map(({ file }) => ({
           path: file.path.slice(0, 256),
           status: file.status.slice(0, 32),
@@ -55,6 +57,21 @@ export async function assessListedFiles(
     const entry = resolveEntry
       ? await resolveEntry(entries[index])
       : entries[index];
+    if (verifiedDescriptionHead) {
+      const verified = githubDescriptionFile(
+        entry,
+        snapshot?.currentFile(entry.file.path),
+        verifiedDescriptionHead,
+      );
+      if (verified) {
+        signal.throwIfAborted();
+        changes[index] = verified;
+        recordReviewMetric("fileCacheHits");
+        firstFileReady();
+        recordReviewedFile(verified.review);
+        return;
+      }
+    }
     const { completePatch, ...change } = await snapshotChange(
       { ctx, entry, revision: details.revision },
       signal,
@@ -161,8 +178,7 @@ export async function assessListedFiles(
       }
       if (!sha && chats) file = chats.withDiscussion(grant.url, number, file);
     }
-    if (!sha && !execution.overviewOnly && !execution.progress)
-      fileResults[index] = file;
+    if (!sha && !savedOnly && !execution.progress) fileResults[index] = file;
     firstFileReady();
     await progress({
       kind: "file-done",
@@ -191,7 +207,7 @@ export async function assessListedFiles(
       review: file.report,
     };
     recordReviewedFile(file.report);
-    if (change.fileContext !== undefined)
+    if (!resume && change.fileContext !== undefined)
       postChangeFiles.set(change.path, change.fileContext);
   }
   async function worker() {

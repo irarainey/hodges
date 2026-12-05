@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { findingKindLabels } from "@workspace/core/contracts";
+import { type FileBreakdown, findingKindLabels } from "@workspace/core/contracts";
+import { computed } from "vue";
 import { Badge } from "@/components/ui/badge";
-import type { summariseFileReviews } from "../files/file-list";
 import RiskPill from "../reports/RiskPill.vue";
 
-defineProps<{ counts: ReturnType<typeof summariseFileReviews>; truncated: boolean }>();
+const props = defineProps<{ counts: FileBreakdown & { eligible: number; reviewed: number }; truncated: boolean }>();
+const notes = computed(() => Object.values(props.counts.byKind).reduce((a, b) => a + b, 0));
 const issueColours = {
   failure: "[--pill-accent:var(--color-orange-500)]",
   incorrect: "[--pill-accent:var(--color-indigo-500)]",
@@ -30,18 +31,18 @@ const issueColours = {
       <ul class="flex flex-wrap gap-1 pt-1">
         <li v-for="(n, level) in counts.risk" :key="level"><RiskPill :level="level" :count="n" /></li>
       </ul>
-      <p v-if="!counts.reviewed" class="muted mt-1">No current file reviews.</p>
+      <p v-if="!counts.reviewed" class="muted mt-1">No files reviewed.</p>
     </div>
     <div>
       <div class="flex flex-wrap items-center gap-1 pb-2">
         <h3 class="mb-0! font-semibold">Hodges review notes</h3>
         <Badge v-if="counts.reviewed" as="span" variant="secondary" class="summary-pill tabular-nums"
-          :class="{ '[--pill-accent:var(--color-amber-500)]': counts.notes > 0 }">
-          {{ counts.notes }} {{ counts.notes === 1 ? "note" : "notes" }}
+          :class="{ '[--pill-accent:var(--color-amber-500)]': notes > 0 }">
+          {{ notes }} {{ notes === 1 ? "note" : "notes" }}
         </Badge>
       </div>
-      <ul v-if="counts.notes" class="flex flex-wrap gap-1 pt-1">
-        <Badge v-for="[kind, n] in counts.byKind" :key="kind" as="li" variant="secondary"
+      <ul v-if="notes" class="flex flex-wrap gap-1 pt-1">
+        <Badge v-for="(n, kind) in counts.byKind" :key="kind" as="li" variant="secondary"
           class="summary-pill max-w-full whitespace-normal" :class="issueColours[kind]">
           {{ findingKindLabels[kind] }} <span class="tabular-nums">{{ n }}</span>
         </Badge>

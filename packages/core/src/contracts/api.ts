@@ -10,7 +10,7 @@ import type { PullDetailError } from "../repository/errors";
 import type { AuthStatus, Credentials, GitHubChallenge } from "./account";
 import type { ChatDelta, ReviewChatRequest, ReviewChatResult } from "./chat";
 import type { FileComment, PullComment } from "./inline-comments";
-import type { ReviewedPullDetails } from "./reports";
+import type { PullOpenPreview, ReviewedPullDetails } from "./reports";
 import type {
   ReviewLength,
   ReviewModel,
@@ -21,7 +21,14 @@ import type {
 } from "./review-options";
 
 export { appName, displayName } from "../config/app";
+export type { PullDescription } from "../pulls/context";
 
+export {
+  countFileRating,
+  emptyFileBreakdown,
+  type FileBreakdown,
+  isFileBreakdown,
+} from "../review/reports/file-breakdown";
 export {
   type FileFinding,
   findingKindLabels,
@@ -50,6 +57,8 @@ export interface ApiClient {
     page: number,
     model?: string,
     length?: ReviewLength,
+    signal?: AbortSignal,
+    onPreview?: (page: PullPage) => void,
   ): Promise<PullPage>;
   getOpenPull(
     url: string,
@@ -62,6 +71,8 @@ export interface ApiClient {
     number: number,
     model?: string,
     length?: ReviewLength,
+    signal?: AbortSignal,
+    onPreview?: (preview: PullOpenPreview) => void,
   ): Promise<ReviewedPullDetails>;
   getFileChange(
     url: string,
@@ -148,10 +159,20 @@ export interface DesktopBridge
   ): Promise<DiagnosticSettings>;
   recordActivity(record: ActivityRecord): void;
   getPullDetails(
-    ...args: Parameters<ApiClient["getPullDetails"]>
+    url: string,
+    number: number,
+    model: string | undefined,
+    length: ReviewLength | undefined,
+    registerCancel: (cancel: () => void) => void,
+    onPreview?: (preview: PullOpenPreview) => void,
   ): Promise<RepositoryReply<ReviewedPullDetails>>;
   listPullRequests(
-    ...args: Parameters<ApiClient["listPullRequests"]>
+    url: string,
+    page: number,
+    model: string | undefined,
+    length: ReviewLength | undefined,
+    registerCancel: (cancel: () => void) => void,
+    onPreview?: (page: PullPage) => void,
   ): Promise<RepositoryReply<PullPage>>;
   getOpenPull(
     ...args: Parameters<ApiClient["getOpenPull"]>
@@ -219,12 +240,18 @@ export {
   type ChatDelta,
   isReviewChatId,
   type LineChatSelection,
+  maxResumeIds,
   type ReviewChatInput,
   type ReviewChatRequest,
   type ReviewChatResult,
   type ReviewChatSummary,
   type ReviewChatTurn,
 } from "./chat";
+export {
+  fileConversation,
+  isCurrentConversation,
+  resumeConversation,
+} from "./chat-resume";
 export {
   type FileComment,
   type InlineComment,
@@ -244,6 +271,7 @@ export {
   isDescriptionVerdict,
   isReviewNarrative,
   type PanelCoverage,
+  type PullOpenPreview,
   type PullReport,
   type ReviewedPullDetails,
   type ReviewReport,

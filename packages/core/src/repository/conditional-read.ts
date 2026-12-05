@@ -24,7 +24,7 @@ export interface CacheEntry {
 export async function validatedRead<T>(
   reader: Reader,
   url: URL,
-  project: (data: unknown) => T | Promise<T>,
+  project: (data: unknown, headers: Headers) => T | Promise<T>,
   signal?: AbortSignal,
   cache?: CacheEntry,
 ) {
@@ -32,7 +32,7 @@ export async function validatedRead<T>(
   const hasMore = (headers: Headers) => hasNextPage(headers, reader.gitlab);
   if (!cache) {
     const { data, headers } = await reader.get(url);
-    return { value: await project(data), more: hasMore(headers) };
+    return { value: await project(data, headers), more: hasMore(headers) };
   }
   const { scope, repository, kind, key } = cache;
   const saved = scope.get<{
@@ -72,7 +72,7 @@ export async function validatedRead<T>(
       { cause: error },
     );
   });
-  const value = await project(data);
+  const value = await project(data, response.headers);
   signal?.throwIfAborted();
   const more = hasMore(response.headers);
   const etag = response.headers.get("etag");

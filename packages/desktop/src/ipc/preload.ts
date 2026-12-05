@@ -38,7 +38,7 @@ async function repositoryRequest<T>(
 
 async function cancellable<T>(
   register: (cb: () => void) => void,
-  run: (id: string) => Promise<T>,
+  run: (id: string, cancelled: () => boolean) => Promise<T>,
 ) {
   const id = crypto.randomUUID();
   let started = false,
@@ -51,10 +51,33 @@ async function cancellable<T>(
   if (cancelled) throw new Error("Request cancelled");
   started = true;
   try {
-    return await run(id);
+    return await run(id, () => cancelled);
   } finally {
     started = false;
   }
+}
+
+function previewRead<P>(
+  channel: typeof channels.listPullRequests | typeof channels.getPullDetails,
+  input: object,
+  register: (cb: () => void) => void,
+  onPreview?: (preview: P) => void,
+) {
+  const events =
+    channel === channels.listPullRequests
+      ? channels.listPreview
+      : channels.detailPreview;
+  return cancellable(register, async (id, cancelled) => {
+    const receive = (_: unknown, request: unknown, value: P) => {
+      if (!cancelled() && request === id) onPreview?.(value);
+    };
+    if (onPreview) ipcRenderer.on(events, receive);
+    try {
+      return await invoke(channel, { ...input, id, stream: !!onPreview });
+    } finally {
+      if (onPreview) ipcRenderer.removeListener(events, receive);
+    }
+  });
 }
 
 const bridge: DesktopBridge = {
@@ -78,20 +101,20 @@ const bridge: DesktopBridge = {
     repositoryRequest<string>(channels.connectRepository, input),
   removeRepository: (url) =>
     repositoryRequest<void>(channels.removeRepository, url),
-  listPullRequests: (url, page, model, length) =>
-    invoke(channels.listPullRequests, {
-      url,
-      page,
-      model,
-      length,
-    }),
-  getPullDetails: (url, number, model, length) =>
-    invoke(channels.getPullDetails, {
-      url,
-      number,
-      model,
-      length,
-    }),
+  listPullRequests: (url, page, model, length, register, onPreview) =>
+    previewRead(
+      channels.listPullRequests,
+      { url, page, model, length },
+      register,
+      onPreview,
+    ),
+  getPullDetails: (url, number, model, length, register, onDescription) =>
+    previewRead(
+      channels.getPullDetails,
+      { url, number, model, length },
+      register,
+      onDescription,
+    ),
   getOpenPull: (url, number, model, length) =>
     invoke(channels.getOpenPull, {
       url,

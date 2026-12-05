@@ -1,6 +1,7 @@
-import type { PullDetails } from "../pulls/context";
+import type { PullDescription, PullDetails } from "../pulls/context";
 import type { PullFeedback, PullVersions } from "../pulls/list/item";
 import { isGitObjectId } from "../repository/object-id";
+import type { FileBreakdown } from "../review/reports/file-breakdown";
 import type { FileFinding } from "../review/reports/file-findings";
 import { isReviewProse } from "../review/reports/prose";
 import type { RiskLevel, RiskScores } from "../review/reports/risk";
@@ -116,6 +117,7 @@ export interface PullReport extends ReviewSummary {
   coverage?: {
     listed: number;
     reviewed: number;
+    breakdown?: FileBreakdown;
     reusedFiles?: number;
     contextualFiles?: number;
     overviewContextFiles?: number;
@@ -136,6 +138,10 @@ export interface PullReport extends ReviewSummary {
 }
 
 export type ReviewReport = FileReport | PullReport;
+
+export interface PullOpenPreview extends PullDescription {
+  savedOverview?: Pick<PullReport, "summary" | "level" | "scores" | "coverage">;
+}
 
 export function usedFileContents(
   report: Pick<FileReport, "context" | "findingCheck" | "contentsDiff">,

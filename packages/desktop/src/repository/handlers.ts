@@ -22,6 +22,7 @@ import {
   type DesktopRequests,
   isRequestId,
   type RegisterRepositoryHandler,
+  withDisplayRead,
 } from "../ipc/requests";
 import { type ReviewEngine, registerReviewHandlers } from "../review/handlers";
 import { registerDisplayReads } from "./display-reads";
@@ -121,9 +122,18 @@ export function registerRepositoryHandlers(
   handleRepository(
     channels.listPullRequests,
     "Unable to load pull requests",
-    async (input) => {
-      if (!input || typeof input !== "object" || !("page" in input))
+    async (input, send) => {
+      if (
+        !input ||
+        typeof input !== "object" ||
+        !("page" in input) ||
+        !("id" in input) ||
+        !isRequestId(input.id) ||
+        !("stream" in input) ||
+        typeof input.stream !== "boolean"
+      )
         throw new RepositoryError("Invalid repository request.");
+      const { id, stream } = input;
       const page = validatePage(input.page);
       const length = validateReviewLength(
         "length" in input ? input.length : undefined,
@@ -131,14 +141,22 @@ export function registerRepositoryHandlers(
       const model = validateReviewModelProfile(
         "model" in input ? input.model : undefined,
       );
-      const { grant, credentials, signal } = await savedRepository(input);
-      const result = await readPullPage(grant, credentials, page, {
-        signal,
-        cache: store,
-        rating: listRating(grant.url, model, length),
+      return withDisplayRead(requests, id, async (cancel) => {
+        const {
+          grant,
+          credentials,
+          signal: lifetime,
+        } = await savedRepository(input);
+        const signal = AbortSignal.any([lifetime, cancel]);
+        const result = await readPullPage(grant, credentials, page, {
+          signal,
+          cache: store,
+          rating: listRating(grant.url, model, length),
+          onPreview: stream ? (preview) => send(id, preview) : undefined,
+        });
+        signal.throwIfAborted();
+        return result;
       });
-      signal.throwIfAborted();
-      return result;
     },
   );
   handleRepository(
@@ -169,9 +187,16 @@ export function registerRepositoryHandlers(
   handleRepository(
     channels.getPullDetails,
     "Unable to load pull request details",
-    async (input) => {
-      if (!input || typeof input !== "object" || !("number" in input))
-        throw new RepositoryError("Invalid pull request number.");
+    async (input, sendProgress) => {
+      if (
+        !input ||
+        typeof input !== "object" ||
+        !("number" in input) ||
+        !("id" in input) ||
+        !isRequestId(input.id)
+      )
+        throw new RepositoryError("Invalid pull request details request.");
+      const id = input.id;
       const number = validatePullNumber(input.number);
       const length = validateReviewLength(
         "length" in input ? input.length : undefined,
@@ -179,16 +204,34 @@ export function registerRepositoryHandlers(
       const model = validateReviewModelProfile(
         "model" in input ? input.model : undefined,
       );
-      const { grant, credentials, signal } = await savedRepository(input);
-      return openReviewedPull(prepared, reviews, {
-        guidance: reviewGuidance(),
-        grant,
-        credentials,
-        number,
-        signal,
-        model,
-        length,
-        chats: engine.answerReview ? reviewChats() : undefined,
+      return withDisplayRead(requests, id, async (display) => {
+        const {
+          grant,
+          credentials,
+          signal: lifetime,
+        } = await savedRepository(input);
+        const signal = AbortSignal.any([lifetime, display]);
+        const result = await openReviewedPull(
+          prepared,
+          reviews,
+          {
+            guidance: reviewGuidance(),
+            grant,
+            credentials,
+            number,
+            signal,
+            model,
+            length,
+            chats: engine.answerReview ? reviewChats() : undefined,
+          },
+          "stream" in input && input.stream === true
+            ? (value) => {
+                if (!signal.aborted) sendProgress(id, value);
+              }
+            : undefined,
+        );
+        signal.throwIfAborted();
+        return result;
       });
     },
   );

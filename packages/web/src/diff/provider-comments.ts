@@ -16,9 +16,10 @@ export function useProviderComments(
   revision: () => string | undefined,
   commentCount: () => number | undefined,
 ) {
+  const noComments = computed(() => commentCount() === 0);
   return useCommentRead<FileComment>(() => {
     const url = visiblePull();
-    if (!url) return;
+    if (!url || noComments.value) return;
     const pull = parsePullRequestUrl(url);
     const comparison = revision();
     return (signal) => {

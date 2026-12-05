@@ -1,6 +1,6 @@
 # Development context for Hodges
 
-This is a contributor's guide to the product we are building, not a prompt loaded by Hodges. Hodges helps engineers understand GitHub and Azure DevOps pull requests and GitLab.com merge requests, especially in large codebases built with coding agents. Its explanations help an engineer follow behaviour across files and check it in the diff. Success is an engineer who can explain the change, not a bot that fills a PR with comments.
+This is a contributor's guide to the product we are building, not a prompt loaded by Hodges. Hodges helps engineers understand GitHub and Azure DevOps pull requests and GitLab merge requests, especially in large codebases built with coding agents. Its explanations help an engineer follow behaviour across files and check it in the diff. Success is an engineer who can explain the change, not a bot that fills a PR with comments.
 
 Hodges uses ratings and diff notes to guide the reader, not to decide whether a change is ready to merge. Its reviews assess what the change does, not who wrote it. An explanation can find no issues. Local diff notes are for concrete, serious problems in the change, not style preferences or speculative edge cases.
 

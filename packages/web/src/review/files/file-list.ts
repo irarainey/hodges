@@ -1,7 +1,8 @@
-import type {
-  CachedFileReport,
-  FileFinding,
-  FileReport,
+import {
+  type CachedFileReport,
+  countFileRating,
+  emptyFileBreakdown,
+  type FileReport,
 } from "@workspace/core/contracts";
 import type { FileSummary } from "@workspace/core/pull-details";
 import { isGitObjectId } from "@workspace/core/repositories";
@@ -17,17 +18,42 @@ import { isTestPath } from "./test-path";
 type ReviewRow = { file: FileSummary; report?: FileReport };
 export type RankedGroup = { label: string; ranked: ReviewRow[] };
 
+export function fileListWindow(
+  groups: RankedGroup[],
+  collapsed: readonly string[],
+  limit: number,
+  selected?: string,
+) {
+  let total = 0;
+  for (const { label, ranked } of groups) {
+    if (collapsed.includes(label)) continue;
+    if (selected) {
+      const index = ranked.findIndex(({ file }) => file.path === selected);
+      if (index >= 0) limit = Math.max(limit, total + index + 1);
+    }
+    total += ranked.length;
+  }
+  let remaining = limit;
+  const visible = [];
+  for (const group of groups) {
+    if (!remaining && total > limit) break;
+    const closed = collapsed.includes(group.label);
+    const rows = closed ? [] : group.ranked.slice(0, remaining);
+    visible.push({ ...group, collapsed: closed, rows });
+    remaining -= rows.length;
+  }
+  return { groups: visible, shown: Math.min(total, limit), total };
+}
+
 export function summariseFileReviews(
   files: readonly FileSummary[],
   completed?: ReadonlyMap<string, CachedFileReport>,
   head?: string,
 ) {
-  const risk = { dangerous: 0, risky: 0, medium: 0, low: 0, ok: 0, unrated: 0 };
-  const byKind = new Map<FileFinding["kind"], number>();
+  const breakdown = emptyFileBreakdown();
   const currentHead = isGitObjectId(head) ? head.toLowerCase() : undefined;
   let eligible = 0,
-    reviewed = 0,
-    notes = 0;
+    reviewed = 0;
   for (const { path } of files) {
     if (excludedFileCategory(path)) continue;
     eligible++;
@@ -39,18 +65,14 @@ export function summariseFileReviews(
     )
       continue;
     reviewed++;
-    risk[report.level]++;
-    for (const { kind } of report.findings) {
-      byKind.set(kind, (byKind.get(kind) ?? 0) + 1);
-      notes++;
-    }
+    countFileRating(breakdown, report.level, report.findings);
   }
   const highest = highestReviewLevel(
     [...riskLevelsAscending, "unrated" as const].filter(
-      (level) => risk[level] > 0,
+      (level) => breakdown.risk[level] > 0,
     ),
   );
-  return { eligible, reviewed, risk, highest, notes, byKind };
+  return { eligible, reviewed, highest, ...breakdown };
 }
 
 export function nearbyPreviews(rows: readonly ReviewRow[], selected?: string) {

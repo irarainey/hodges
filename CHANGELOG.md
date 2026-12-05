@@ -5,7 +5,7 @@
 ### Added
 
 - Read [posted comments](docs/guide/first-review.md#read-user-comments) with the author's name, posting time and threaded replies. Open **Comments** for general discussion or **Files** for comments on a particular change. Comments are shown by default, never sent to the model, and can be hidden in **Preferences → Workspace**.
-- Review [GitLab.com merge requests](docs/guide/repository-access.md#gitlabcom) in the browser or desktop app, including projects in subgroups. **Comment on MR** opens the first selected line on GitLab without posting anything.
+- Review [GitLab merge requests](docs/guide/repository-access.md#gitlab) in the browser or desktop app, including projects in subgroups. **Comment on MR** opens the first selected line on GitLab without posting anything.
 - **New conversation** opens a fresh chat immediately with the same review evidence. Hodges archives the previous messages and names the transcript in the background. Reopening **Conversations** resumes the last current chat, and streamed replies replace **Hodges is thinking** in the transcript.
 - Delete individual archived chats directly from **Conversation history**. The current PR conversation is labelled **Asking Hodges...**.
 - Sort PRs by **Last updated**. Independently choose **Opened** or **Last updated** as the timestamp shown in the list and PR header. If the provider doesn't report an update time, Hodges uses the head commit's time instead.
@@ -13,6 +13,7 @@
 
 ### Changed
 
+- You can open a PR while its list badges are still loading. Its saved overview, risk ratings and review-note counts can appear together while current details load. Editing the PR description no longer makes Hodges reload unchanged GitHub or iteration-backed Azure file and commit lists. Large file lists reveal more rows as you scroll or choose **Show more files**.
 - Images in PR descriptions start loading as you scroll toward them. When you reopen a description, cached images appear without waiting for an update check. The status bar shows when the check is running, and updated images replace the previews in place.
 - Large files now use review blocks of up to 48,000 UTF-8 bytes or 1,600 diff lines, whichever comes first. Hodges compares the block summaries so it can explain a shared change once. This step doesn't rescore the file or change its line notes.
 - Large PR overviews now use every completed file review, even when the summaries won't fit in one request. Hodges combines them in groups of up to 48 inputs or 48,000 UTF-8 bytes, then combines the results if needed. If a stage fails, it reports the error instead of publishing an overview that skips those files.

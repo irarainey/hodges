@@ -9,6 +9,7 @@ import type { PullDetails } from "../pulls/context";
 import { descriptionKey } from "../pulls/revision";
 import { outdatedReviewHead } from "../repository/object-id";
 import type { ReviewHistory, SavedPull } from "./history";
+import { legacyOverviewBreakdown } from "./overview-breakdown";
 import { digest, profileKey } from "./profile";
 import {
   currentDescription,
@@ -89,6 +90,7 @@ export class RevisionEntries {
     model?: string,
     length?: ReviewLength,
     guidance?: string,
+    preview = false,
   ) {
     const pull = this.load(url, number);
     if (!stamp || !pull || pull.stamp !== stamp) return;
@@ -96,9 +98,28 @@ export class RevisionEntries {
     const entry = pull.profiles.get(profile);
     const saved = entry?.pull ?? this.savedPull(pull, number, profile);
     if (!saved || saved.stamp !== stamp) return;
+    const coverage = saved.report.coverage;
+    const breakdown =
+      preview &&
+      coverage &&
+      !coverage.breakdown &&
+      legacyOverviewBreakdown(
+        this.sourceStore,
+        url,
+        number,
+        pull.revision.id,
+        pull.fileList,
+        pull.fileGeneration,
+        profile,
+        saved.reviewedHead,
+        coverage,
+      );
     return {
       revision: pull.revision.id,
-      report: saved.report,
+      reviewedHead: saved.reviewedHead,
+      report: breakdown
+        ? { ...saved.report, coverage: { ...coverage, breakdown } }
+        : saved.report,
       matchingFile: (
         path: string,
         fingerprint: string,

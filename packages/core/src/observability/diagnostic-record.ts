@@ -54,6 +54,7 @@ const actions = {
   filterPullQueue: "filter open PRs",
   sortPullList: "sort open PRs",
   toggleFileGroup: "toggle file group",
+  showMoreFiles: "show more files",
   openDocumentation: "open documentation",
   openProviderPage: "open provider page",
   handOffLink: "hand off external link",

@@ -142,10 +142,11 @@ export async function readReviewStream(
   return result;
 }
 
-async function readEvents(
+export async function readEvents(
   body: ReadableStream<Uint8Array>,
   receive: (event: string, data: string[]) => Outcome,
   label: string,
+  waitForEnd = false,
 ): Promise<void> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
@@ -174,7 +175,16 @@ async function readEvents(
         offset = i + 1;
         skipLF = char === "\r";
         if (!line) {
-          if (receive(event, data) === "done") return;
+          if (receive(event, data) === "done") {
+            // Finite repository reads close after the result. Cancelling here
+            // can tell the host we disconnected while it was writing "done".
+            if (waitForEnd) {
+              while (!(await reader.read()).done) {
+                // Drain the response to its natural end.
+              }
+            }
+            return;
+          }
           event = "";
           data = [];
           continue;

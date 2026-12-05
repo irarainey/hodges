@@ -44,6 +44,7 @@ export function createQueueFilters(
   items: Ref<PullSummary[]>,
   filters: QueueFilterSettings,
   reviewState?: (number: number) => PullReviewState | undefined,
+  isPreview?: (number: number) => boolean,
 ) {
   const tags = computed(filters.read);
   const savingFilters = ref(false);
@@ -56,7 +57,13 @@ export function createQueueFilters(
     );
     return items.value.filter((pr) =>
       groups.every((group) =>
-        group.some((tag) => matchesTag(pr, tag, reviewState)),
+        group.some(
+          (tag) =>
+            !(
+              isPreview?.(pr.number) &&
+              (tag.field === "risk" || tag.field === "approval")
+            ) && matchesTag(pr, tag, reviewState),
+        ),
       ),
     );
   });

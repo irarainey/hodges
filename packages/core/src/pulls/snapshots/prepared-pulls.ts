@@ -17,6 +17,7 @@ import {
   maxSnapshotChars,
   metadataChars,
   type PreparedSnapshot,
+  type SnapshotPreview,
 } from "./pull";
 
 // A one-use handoff between details and review, never a long-lived diff cache.
@@ -47,6 +48,7 @@ export class PreparedPulls {
     credentials: Credentials,
     number: number,
     signal: AbortSignal,
+    onPreview?: SnapshotPreview,
   ): Promise<{
     details: PullDetails;
     feedback: PullFeedback;
@@ -66,6 +68,7 @@ export class PreparedPulls {
         reads++;
       },
       this.cache,
+      onPreview,
     );
     signal.throwIfAborted();
     const feedback = await pullFeedbackReader(ctx, ctx.root, signal)(

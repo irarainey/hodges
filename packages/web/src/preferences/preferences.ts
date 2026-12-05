@@ -79,13 +79,6 @@ export const usePreferences = defineStore("preferences", () => {
       session.status?.model ??
       (githubConnection.value ? session.reviewModel : undefined),
   );
-  watch(
-    [githubConnection, activeModel],
-    ([github, id]) => {
-      if (github && id) void loadModels();
-    },
-    { immediate: true },
-  );
   const modelLabel = computed(() => {
     if (!activeModel.value)
       return githubConnection.value ? "Copilot default" : "None";

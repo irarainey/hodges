@@ -51,7 +51,7 @@ function goToPage(index: number) {
   <Teleport defer to="#pr-refresh-status">
     <span v-if="refreshing !== undefined" class="ms-3 inline-flex items-center gap-1">
       <RefreshCw aria-hidden="true" class="size-3 motion-safe:animate-spin" />
-      {{ typeof refreshing === "number" ? `Refreshing ${terms.short} ${terms.prefix}${refreshing}…` : `Refreshing ${terms.short}s…` }}
+      {{ pullQueue?.enriching.value ? `Loading ${terms.short} counts and ratings…` : typeof refreshing === "number" ? `Refreshing ${terms.short} ${terms.prefix}${refreshing}…` : `Refreshing ${terms.short}s…` }}
     </span>
     <span v-else-if="refreshResult" class="ms-3"><template v-if="refreshResult.number">{{ terms.short }} <RepositoryLink :repository="repository" :reference="refreshResult.number" />: </template>{{ refreshResult.text }}</span>
     <span v-if="unreadPull" class="ms-3">New comments on your {{ terms.short }}
@@ -124,6 +124,7 @@ function goToPage(index: number) {
       <ul v-if="pageItems.length" class="pull-list workspace-scroll">
         <PullQueueRow v-for="{ pr, assessment } in pageItems" :key="pr.number" :pr="pr" :assessment="assessment" :repository="repository"
           :new-comments="commentUpdates.recent.has(pr.number)"
+          :preview="pullQueue.isPreview(pr.number)"
           :selected="selected?.number === pr.number" :state="pullReviews?.states.get(pr.number)"
           :change="pullQueue.badges.value.get(pr.number)" :refreshing="refreshing === pr.number" :refresh-disabled="refreshing !== undefined"
           :item-activity="commitsByPull.get(pr.number)?.progressLabel ?? (fileReviews?.pullNumber === pr.number && fileActivity ? 'Reviewing files' : undefined)"

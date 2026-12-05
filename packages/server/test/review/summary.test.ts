@@ -207,6 +207,10 @@ it("does not publish a combined review after a file failure and reuses finished 
     listed: 2,
     excludedFiles: 1,
     reviewed: 2,
+    breakdown: {
+      risk: { dangerous: 0, risky: 2, medium: 0, low: 0, ok: 0, unrated: 0 },
+      byKind: {},
+    },
     reusedFiles: 1,
     partialDiffs: 0,
     listTruncated: true,

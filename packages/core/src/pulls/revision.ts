@@ -161,6 +161,27 @@ export function sourceStamp(ctx: PullContext, source: FileSource) {
     .digest("hex");
 }
 
+// Unlike a patch or description witness, this key only identifies the two
+// listings. Wording, votes and timestamps are read from the live PR on open.
+export function listingStamp(ctx: PullContext, source: FileSource) {
+  const { pr, github } = ctx;
+  return JSON.stringify([
+    ctx.root.href,
+    source.before,
+    source.after,
+    source.iteration,
+    github && isRecord(pr.base) && isRecord(pr.base.repo)
+      ? pr.base.repo.id
+      : undefined,
+    github && isRecord(pr.base) ? pr.base.ref : pr.targetRefName,
+    !github && isRecord(pr.lastMergeTargetCommit)
+      ? pr.lastMergeTargetCommit.commitId
+      : undefined,
+    pr.commits,
+    pr.changed_files,
+  ]);
+}
+
 export async function verifySource(
   ctx: PullContext,
   stamp: string,

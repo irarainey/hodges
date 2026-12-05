@@ -3,6 +3,7 @@ import { expect, it, vi } from "vitest";
 import { fixtureScores } from "../../../../core/test/fixtures/risk-scores";
 import {
   adjacentFileReviews,
+  fileListWindow,
   groupChangedFiles,
   nearbyPreviews,
   summariseFileReviews,
@@ -43,9 +44,8 @@ it("counts files and diff notes separately using only current reviews for the se
     eligible: 4,
     reviewed: 2,
     risk: { risky: 1, low: 1 },
-    notes: 2,
+    byKind: { incorrect: 2 },
   });
-  expect([...summary.byKind]).toEqual([["incorrect", 2]]);
   cached.delete("a.ts");
   expect(summariseFileReviews(files, cached).highest).toBe("low");
   cached.delete("b.ts");
@@ -57,7 +57,7 @@ it("counts files and diff notes separately using only current reviews for the se
   expect(summariseFileReviews(files)).toMatchObject({
     eligible: 4,
     reviewed: 0,
-    notes: 0,
+    byKind: {},
   });
 });
 
@@ -84,6 +84,30 @@ it("groups by review profile in reading order without losing files or showing em
   expect(groupChangedFiles([files[0]])).toEqual([
     { label: "Configuration", files: [files[0]] },
   ]);
+});
+
+it("reveals large file lists on demand, retaining selected rows and reachable collapsed groups", () => {
+  const group = (label: string, count: number) => ({
+    label,
+    ranked: Array.from({ length: count }, (_, i) => ({
+      file: { path: `${label}/${i}`, status: "added" },
+    })),
+  });
+  const groups = [group("Code", 490), group("Tests", 10)];
+  const first = fileListWindow(groups, [], 50);
+  expect(first).toMatchObject({ shown: 50, total: 500 });
+  expect(first.groups).toHaveLength(1);
+  expect(first.groups[0].rows).toHaveLength(50);
+  expect(fileListWindow(groups, [], 100).groups[0].rows).toHaveLength(100);
+  expect(fileListWindow(groups, [], 50, "Tests/3").groups[1].rows).toHaveLength(
+    4,
+  );
+  expect(
+    fileListWindow(groups, ["Code"], 50).groups.map(
+      (group) => group.rows.length,
+    ),
+  ).toEqual([0, 10]);
+  expect(fileListWindow(groups, ["Tests"], 490).groups[1].collapsed).toBe(true);
 });
 
 it("separates test sources by directory or runner convention, without moving fixtures, config or lookalike names", () => {

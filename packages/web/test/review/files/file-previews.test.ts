@@ -66,6 +66,27 @@ it("interrupts speculative reads for a click and replaces the old read-ahead win
   );
 });
 
+it("clears speculation on leaving Files but lets a read promoted by a click finish", async () => {
+  const { change, load, previews } = preloadFixture();
+  load.mockImplementationOnce(
+    (_, signal) =>
+      new Promise((_, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), {
+          once: true,
+        });
+      }),
+  );
+  previews.preload(["first", "unused"]);
+  await Promise.resolve();
+  previews.preload([]);
+  expect(load.mock.calls[0][1].aborted).toBe(true);
+  const clicked = previews.preview("first");
+  previews.preload(["first", "unused"]);
+  previews.preload([]);
+  expect(await clicked).toEqual(change("first"));
+  expect(load.mock.calls.map(([path]) => path)).toEqual(["first", "first"]);
+});
+
 it("does not cache a different revision or publish a late diff after leaving the PR", async () => {
   const { lifetime, change, load, previews } = preloadFixture();
   load.mockResolvedValueOnce(change("a", "new-head"));
