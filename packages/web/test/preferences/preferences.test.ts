@@ -247,20 +247,31 @@ it("shares discovery between model pickers and ignores a list from a disconnecte
   expect(prefs.modelsError).toBe("");
 });
 
-it("shows saved model IDs without starting discovery until a picker needs names", async () => {
+it("uses the picker names for the status bar and review credits without opening preferences", async () => {
   const api = new HttpApiClient();
   const catalog = [
     { id: "gpt-5.2", name: "GPT-5.2" },
     { id: "claude-sonnet-4.5", name: "Claude Sonnet 4.5" },
   ];
-  const list = vi.spyOn(api, "listReviewModels").mockResolvedValue(catalog);
+  let finish!: (models: typeof catalog) => void;
+  const list = vi.spyOn(api, "listReviewModels").mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
   const { profile, prefs, session } = launch(api);
-  profile.settings.models.github = catalog[1].id;
   session.status = { mode: "github" };
-  await nextTick();
-  expect(prefs.modelLabel).toBe(catalog[1].id);
+  expect(prefs.modelLabel).toBe("Copilot default");
   expect(list).not.toHaveBeenCalled();
-  await prefs.loadModels();
+  profile.settings.models.github = catalog[1].id;
+  const credits = prefs.useModelNames(() => [catalog[1].id, catalog[0].id]);
+  expect(prefs.modelLabel).toBe("Loading…");
+  expect(credits.value).toBeUndefined();
+  expect(list).toHaveBeenCalledOnce();
+  finish(catalog);
+  await vi.waitFor(() =>
+    expect(credits.value).toEqual([catalog[1].name, catalog[0].name]),
+  );
   expect(prefs.modelLabel).toBe(catalog[1].name);
   expect(prefs.reviewModel).toBe(catalog[1].id);
   delete profile.settings.models.github;
@@ -271,7 +282,25 @@ it("shows saved model IDs without starting discovery until a picker needs names"
   expect(prefs.modelLabel).toBe("no-longer-listed");
   session.status = { mode: "byok", provider: "azure", model: catalog[0].id };
   expect(prefs.modelLabel).toBe(catalog[0].id);
+  expect(credits.value).toEqual([catalog[1].id, catalog[0].id]);
   expect(list).toHaveBeenCalledOnce();
+});
+
+it("resolves a saved report's contributors independently of the current selection and recovers from discovery failure", async () => {
+  const api = new HttpApiClient();
+  const list = vi
+    .spyOn(api, "listReviewModels")
+    .mockRejectedValueOnce(new Error("Catalog unavailable"))
+    .mockResolvedValue([{ id: "saved-model", name: "Saved Model" }]);
+  const { prefs, session } = launch(api);
+  session.status = { mode: "github" };
+  const names = prefs.useModelNames(() => ["saved-model", "retired-model"]);
+  await vi.waitFor(() => expect(prefs.modelsError).toBe("Catalog unavailable"));
+  expect(names.value).toEqual(["saved-model", "retired-model"]);
+  await prefs.loadModels(true);
+  expect(names.value).toEqual(["Saved Model", "retired-model"]);
+  expect(prefs.modelLabel).toBe("Copilot default");
+  expect(list).toHaveBeenCalledTimes(2);
 });
 
 it("does not enable the workspace when a legacy opt-out cannot be read", async () => {

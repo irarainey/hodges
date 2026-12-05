@@ -7,7 +7,6 @@ import {
 import {
   chatRequestTimeoutMs,
   RepositoryError,
-  reviewRequestTimeout,
   validatePullNumber,
   validateReviewLength,
   validateReviewModelProfile,
@@ -169,11 +168,7 @@ export function registerReviewHandlers(
         const model = validateReviewModelProfile(
           "model" in input ? input.model : undefined,
         );
-        const signal = AbortSignal.any([
-          lifetime,
-          controller.signal,
-          AbortSignal.timeout(reviewRequestTimeout(model, "file" in input)),
-        ]);
+        const signal = AbortSignal.any([lifetime, controller.signal]);
         const report = await summariseSelection(engine, {
           guidance: reviewGuidance(),
           grant,

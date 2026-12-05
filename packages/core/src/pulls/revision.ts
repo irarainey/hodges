@@ -120,17 +120,42 @@ export async function verifyDescriptionSource(
   details: PullDetails,
   signal: AbortSignal,
 ) {
-  const pr = object((await ctx.read("")).data);
+  const wording = await currentReviewWording(ctx, details, signal);
   if (
-    pr.title !== details.title ||
-    (pr[ctx.github ? "body" : "description"] ?? "") !== details.description ||
-    queueStamp(pr, ctx.github) !== details.queueStamp ||
+    wording.title !== details.title ||
+    wording.description !== details.description
+  )
+    throw changedReviewSource();
+}
+
+function changedReviewSource() {
+  return new RepositoryError(
+    "The PR changed while it was being reviewed. Refresh and review the new revision.",
+  );
+}
+
+export async function currentReviewWording(
+  ctx: PullContext,
+  details: PullDetails,
+  signal: AbortSignal,
+) {
+  const pr = object((await ctx.read("")).data);
+  const body = ctx.github ? "body" : "description";
+  // Only the wording may change; a retarget can leave the source head untouched.
+  if (
+    queueStamp(
+      { ...pr, title: details.title, [body]: details.description },
+      ctx.github,
+    ) !== details.queueStamp ||
     (await fileSource({ ...ctx, pr })).revision !== details.revision
   )
-    throw new RepositoryError(
-      "The PR changed while it was being reviewed. Refresh and review the new revision.",
-    );
+    throw changedReviewSource();
   signal.throwIfAborted();
+  return {
+    title: text(pr.title, "pull.title"),
+    description: text(pr[body] ?? "", "pull.description"),
+    queueStamp: queueStamp(pr, ctx.github),
+  };
 }
 
 // Do not bind durable data to a branch name, an incomplete revision, or an

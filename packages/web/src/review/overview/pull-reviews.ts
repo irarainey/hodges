@@ -152,6 +152,10 @@ export function createPullReviews(
     trigger: "manual" | "automatic",
   ) => void,
   matchesRevision: (number: number, revision?: string) => boolean = () => true,
+  refreshDetails?: (
+    number: number,
+    signal: AbortSignal,
+  ) => Promise<void> | undefined,
 ) {
   const states = shallowReactive(new Map<number, PullReviewState>());
   const jobs = new Map<
@@ -229,6 +233,8 @@ export function createPullReviews(
     });
     if (scope === "whole") started?.(number, fresh, trigger);
     let completed: PullReviewResult | undefined;
+    let reconciling: Promise<void> | undefined;
+    let listed: Extract<ReviewProgress, { kind: "files-listed" }> | undefined;
     try {
       const action =
         trigger === "automatic" ? "queueAutomaticPull" : "queueManualPull";
@@ -252,11 +258,13 @@ export function createPullReviews(
           scope !== "whole"
             ? undefined
             : (event) => {
-                if (
-                  request.signal.aborted ||
-                  !matchesRevision(number, event.revision)
-                )
-                  return;
+                if (request.signal.aborted) return;
+                if (listed && event.revision !== listed.revision) return;
+                if (event.kind === "files-listed") listed = event;
+                if (!matchesRevision(number, event.revision)) {
+                  if (!listed) return;
+                  reconciling ??= refreshDetails?.(number, request.signal);
+                }
                 if (event.kind === "file-done")
                   event = { ...event, file: displayFile(event.file) };
                 if (event.kind === "files-listed") {
@@ -302,6 +310,7 @@ export function createPullReviews(
               },
         );
       });
+      if (reconciling) await reconciling;
       request.signal.throwIfAborted();
       if (result.findings)
         throw new Error("Expected an overview, not a file review.");

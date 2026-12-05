@@ -48,6 +48,7 @@ export function createFileAssessment({
   length,
   guidance,
   execution,
+  blockCompleted,
 }: ReviewJob) {
   const checkedSourcesByFile = new Map<string, FindingCheck["related"]>();
   function fileConversation(
@@ -252,6 +253,7 @@ export function createFileAssessment({
         if (!result.checkedSources?.length)
           checkpoint?.reports.set(index, report);
         completed++;
+        blockCompleted?.();
         await notify();
       });
     } catch (error) {
@@ -296,6 +298,7 @@ export function createFileAssessment({
             ),
           { retryFileFormat: true },
         );
+        blockCompleted?.();
         return value;
       },
     ).catch((error: unknown) => {

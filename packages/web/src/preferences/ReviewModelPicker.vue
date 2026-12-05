@@ -44,7 +44,7 @@ watch([() => props.active, () => preferences.githubConnection], ([active, github
         <select v-if="session.status?.mode === 'github'" :id="fieldId(index)" :value="model" :disabled="preferences.modelsLoading || !!preferences.modelsError" class="select-control min-w-0 flex-1 disabled:opacity-50"
           :aria-describedby="section.helpId" @change="select(index, ($event.target as HTMLSelectElement).value)">
           <option value="" :disabled="models.length > 1">{{ models.length === 1 ? "Copilot default" : "Choose a model" }}</option>
-          <option v-if="model && !preferences.models.some(option => option.id === model)" :value="model">{{ model }} ({{ preferences.modelsLoading || preferences.modelsError ? "saved" : "not in the current model list" }})</option>
+          <option v-if="model && !preferences.models.some(option => option.id === model)" :value="model">{{ preferences.modelsLoading ? "Loading model name…" : `${model} (${preferences.modelsError ? "saved" : "not in the current model list"})` }}</option>
           <optgroup v-for="group in groups" :key="group.label" :label="group.label">
             <option v-for="option in group.options" :key="option.id" :value="option.id" :disabled="model !== option.id && models.includes(option.id)">{{ option.name }}</option>
           </optgroup>

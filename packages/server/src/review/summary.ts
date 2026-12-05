@@ -5,7 +5,6 @@ import { ReviewError } from "@workspace/core/pull-report";
 import {
   parseRepository,
   RepositoryError,
-  reviewRequestTimeout,
   StaleFileDiffError,
   validatePullNumber,
   validateReviewLength,
@@ -81,7 +80,6 @@ export function registerSummaryRoute(
         session.sources.signal(url, session.lifetime.signal),
         c.req.raw.signal,
         disconnect.signal,
-        AbortSignal.timeout(reviewRequestTimeout(model, path !== undefined)),
       ]);
       const run = (progress?: (event: ReviewProgress) => Promise<void>) =>
         reviewJob(session, async () => {

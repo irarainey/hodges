@@ -1,7 +1,6 @@
 import type {
   PullOpenPreview,
   ReviewedPullDetails,
-  ReviewProgress,
 } from "@workspace/core/contracts";
 import {
   outdatedReviewHead,
@@ -29,11 +28,12 @@ import {
 import type { createPullQueue } from "../review/queue/pull-queue";
 import { rememberTabBadges } from "./tab-badges";
 import {
+  invalidatedReview,
   useVisibleDetailRead,
   wordingAfterFailure,
 } from "./visible-detail-read";
 
-type DetailIntent = "open" | "refresh" | "new-head";
+type DetailIntent = "open" | "refresh" | "new-head" | "sync";
 
 export function useSelectedPull(
   repository: string,
@@ -154,16 +154,25 @@ export function useSelectedPull(
     pr: PullSummary,
     intent: DetailIntent,
     manualFile?: string,
+    reviewSignal?: AbortSignal,
   ) {
     const previousDetails =
       selected.value?.number === pr.number ? details.value : undefined;
-    clearDetails(
-      intent === "open" ||
-        pullReviews.value?.states.get(pr.number)?.phase === "description",
-    );
+    if (intent !== "sync" || !previousDetails)
+      clearDetails(
+        intent === "open" ||
+          intent === "sync" ||
+          pullReviews.value?.states.get(pr.number)?.phase === "description",
+      );
     selected.value = pr;
     await displayRead.start((signal) =>
-      readDetails(pr, intent, manualFile, previousDetails, signal),
+      readDetails(
+        pr,
+        intent,
+        manualFile,
+        previousDetails,
+        reviewSignal ? AbortSignal.any([signal, reviewSignal]) : signal,
+      ),
     );
   }
 
@@ -186,7 +195,8 @@ export function useSelectedPull(
       let restoreCurrent: boolean;
       let restoreCommit: boolean;
       for (let attempt = 1; ; attempt++) {
-        description.value = undefined;
+        const keepDisplayed = intent === "sync" && !!previousDetails;
+        if (!keepDisplayed) description.value = undefined;
         const initial = reviews.states.get(number);
         const commit = commitsByPull.get(number)?.states;
         data = await api.getPullDetails(
@@ -196,23 +206,19 @@ export function useSelectedPull(
           length,
           signal,
           (value) => {
-            if (!signal.aborted) description.value = value;
+            if (!signal.aborted && !keepDisplayed) description.value = value;
           },
         );
         if (signal.aborted) return;
         const state = reviews.states.get(number);
         const commits = commitsByPull.get(number);
         const current = commits?.states;
-        const obsoleteRun =
-          state?.phase &&
-          data.cached?.outdatedHead &&
-          state.revision &&
-          data.revision &&
-          state.revision !== data.revision;
         if (
-          obsoleteRun ||
-          (state?.phase === "description" &&
-            state.checkingDescriptionKey !== data.descriptionKey)
+          invalidatedReview(
+            state,
+            data,
+            intent === "sync" ? previousDetails?.revision : undefined,
+          )
         ) {
           if (
             attempt === 1 &&
@@ -238,6 +244,20 @@ export function useSelectedPull(
         )
           break;
       }
+      const keepFileWork =
+        intent === "sync" &&
+        !!data.revision &&
+        previousDetails?.revision === data.revision &&
+        !!fileReviews.value?.activity.value;
+      if (intent === "sync" && !keepFileWork) {
+        fileReviews.value?.dispose();
+        fileReviews.value = undefined;
+      }
+      if (
+        intent === "sync" &&
+        (keepFileWork || previousDetails?.revision !== data.revision)
+      )
+        selectedFile.value = undefined;
       details.value = data;
       description.value = { title: data.title, description: data.description };
       if (listed) pullQueue.value?.applyFeedback(listed, data);
@@ -268,13 +288,14 @@ export function useSelectedPull(
         (live?.phase === "description" &&
           live.revision === data.revision &&
           !live.report?.previous);
+      if (keepFileWork) fileReviews.value?.restore(data.cached?.files ?? []);
       if (cachedModel && model === reviewModel.value)
         session.reviewModel = cachedModel;
       if (data.commits.items.length || data.headCommit) {
         commitReviews.value = commitsFor(number, data.headCommit);
         commitReviews.value.restore(data.cached, restoreFiles && restoreCommit);
       }
-      if (data.files.items.length) {
+      if (data.files.items.length && !keepFileWork) {
         const files = createFileReviews(
           api,
           repository,
@@ -311,9 +332,9 @@ export function useSelectedPull(
           },
         );
         fileReviews.value = files;
-        for (const event of reviews.states.get(number)?.files?.values() ?? [])
-          progressed(number, event);
       }
+      for (const event of reviews.states.get(number)?.files?.values() ?? [])
+        fileReviews.value?.progressed(event);
       if (
         manualFile &&
         data.files.items.some((file) => file.path === manualFile)
@@ -327,7 +348,7 @@ export function useSelectedPull(
       )
         maybeAutoReview();
       else if (
-        intent === "refresh" &&
+        (intent === "refresh" || intent === "sync") &&
         previousDetails?.descriptionKey !== data.descriptionKey
       )
         maybeCheckDescription();
@@ -335,6 +356,7 @@ export function useSelectedPull(
         maybeAutoReview(reviews.states.get(number)?.report?.previous);
     } catch (cause) {
       if (!signal.aborted) {
+        if (intent === "sync") clearDetails(true);
         reviews.update(number, { tabBadges: undefined });
         description.value = wordingAfterFailure(description.value, cause);
         retryLoad = () => load(pr, intent, manualFile);
@@ -342,29 +364,6 @@ export function useSelectedPull(
           cause instanceof Error
             ? cause.message
             : "Could not load details for the selected change.";
-      }
-    }
-  }
-  function progressed(number: number, event: ReviewProgress) {
-    const files = fileReviews.value;
-    if (
-      !files ||
-      selected.value?.number !== number ||
-      details.value?.revision !== event.revision
-    )
-      return;
-    if (event.kind === "file-done") {
-      files.completed.set(event.file.path, event.file);
-      files.states.delete(event.file.path);
-    } else if ("path" in event) {
-      if (event.kind === "file-error") {
-        files.states.set(event.path, { kind: "error", message: event.message });
-      } else if (event.kind === "file-unavailable") {
-        files.markPrevious(event.path);
-        files.states.set(event.path, {
-          kind: "unavailable",
-          reason: event.reason,
-        });
       }
     }
   }
@@ -389,7 +388,6 @@ export function useSelectedPull(
     commitReviews,
     commitsByPull,
     load,
-    progressed,
     close,
     closeFileFor,
     setAutomatic,

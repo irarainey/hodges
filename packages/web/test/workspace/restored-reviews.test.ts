@@ -23,6 +23,7 @@ it("withholds progress and results for a newer revision until matching details a
   };
   const progress = summarise.mock.calls[0][7];
   assert.isDefined(progress);
+  progress({ kind: "files-listed", revision: "b", total: 1 });
   progress({ kind: "file-done", file, revision: "b" });
   progress({
     kind: "checking-description",
@@ -32,6 +33,10 @@ it("withholds progress and results for a newer revision until matching details a
   expect(controller.details.value?.revision).toBe("a");
   expect(state()?.report).toBeUndefined();
   expect(controller.fileReviews.value?.completed.size).toBe(0);
+  expect(getDetails).toHaveBeenCalledTimes(2);
+  progress({ kind: "synthesis", revision: "b" });
+  expect(state()?.phase).toBe("running");
+  expect(summarise.mock.calls[0][2].aborted).toBe(false);
   finished.resolve({
     ...report,
     revision: "b",
@@ -49,6 +54,41 @@ it("withholds progress and results for a newer revision until matching details a
   expect(state()?.report).toEqual(report);
   expect(controller.fileReviews.value?.completed.get("a.ts")).toEqual(file);
   expect(summarise).toHaveBeenCalledTimes(1);
+});
+
+it("replays streamed file results onto matching details before the overview finishes", async () => {
+  const { controller, getDetails, summarise } = launch();
+  const finished = deferred<PullReviewResult>();
+  const refreshing = deferred<ReviewedPullDetails>();
+  getDetails
+    .mockResolvedValueOnce(data("old"))
+    .mockReturnValueOnce(refreshing.promise);
+  summarise.mockReturnValueOnce(finished.promise);
+  await controller.open(pr);
+  const progress = summarise.mock.calls[0][7];
+  assert.isDefined(progress);
+  const file = {
+    path: "a.ts",
+    fingerprint: "new",
+    report: { ...report, findings: [] },
+  };
+  progress({ kind: "files-listed", total: 2, revision: "new" });
+  progress({ kind: "file-done", file, revision: "new" });
+  expect(controller.fileReviews.value?.completed.size).toBe(0);
+  refreshing.resolve(data("new"));
+  await vi.waitFor(() =>
+    expect(controller.fileReviews.value?.completed.get("a.ts")).toEqual(file),
+  );
+  expect(
+    controller.pullReviews.value?.states.get(pr.number)?.fileCount,
+  ).toEqual({ checked: 1, total: 2 });
+  finished.resolve({ ...report, revision: "new" });
+  await vi.waitFor(() =>
+    expect(controller.pullReviews.value?.states.get(pr.number)?.report).toEqual(
+      report,
+    ),
+  );
+  expect(getDetails).toHaveBeenCalledTimes(2);
 });
 
 it("does not let late open details replace or review the superseded revision", async () => {

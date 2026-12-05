@@ -1,8 +1,11 @@
 import { setImmediate } from "node:timers/promises";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import type { FileReport, PullAssessments } from "../../../src/contracts/api";
 import { readFileChange } from "../../../src/diff/file-change";
 import { changedDiffLines } from "../../../src/diff/lines";
+import { RepositoryError } from "../../../src/repository/errors";
+import { reviewRequestTimeout } from "../../../src/review/models/policy";
+import { ReviewError } from "../../../src/review/reports/parse";
 import { summariseSelection } from "../../../src/review/selection";
 import { fixtureScores } from "../../fixtures/risk-scores";
 
@@ -32,6 +35,149 @@ const pr = {
   base: { sha: "2".repeat(40) },
 };
 afterEach(() => vi.restoreAllMocks());
+
+it.each([true, false])(
+  "stops a peer only for a fatal file failure (fatal: %s)",
+  async (fatal) => {
+    const rows = ["failure.ts", "active.ts", "next.ts"].map((filename) =>
+      largeFile(filename, 1),
+    );
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
+      const path = new URL(String(address)).pathname;
+      if (path.endsWith("/1")) return Response.json(pr);
+      if (path.endsWith("/commits")) return Response.json([]);
+      if (path.endsWith("/files")) return Response.json(rows);
+      throw Error("Unexpected provider read");
+    });
+    const error = fatal
+      ? new RepositoryError("Fixture provider failure")
+      : new ReviewError("Fixture assessment failure");
+    const progress = vi.fn();
+    let started!: () => void;
+    const active = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const parent = new AbortController();
+    onTestFinished(() => parent.abort());
+    const assess = vi.fn<PullAssessments["summariseFile"]>(
+      async (_, change, signal) => {
+        if (change.path === "failure.ts") {
+          await active;
+          throw error;
+        }
+        if (change.path === "active.ts") {
+          started();
+          if (fatal) {
+            await new Promise<void>((resolve) =>
+              signal.addEventListener("abort", () => resolve(), { once: true }),
+            );
+            throw new DOMException("Peer stopped", "AbortError");
+          }
+        }
+        return report;
+      },
+    );
+    const summarisePull = vi.fn(async () => ({
+      level: report.level,
+      scores: report.scores,
+      summary: report.summary,
+    }));
+    const review = summariseSelection(
+      { summariseFile: assess, summarisePull },
+      {
+        ...request,
+        signal: parent.signal,
+        execution: { concurrency: 2, progress },
+      },
+    );
+    if (fatal) {
+      await expect(review).rejects.toBe(error);
+      expect(summarisePull).not.toHaveBeenCalled();
+      expect(assess).toHaveBeenCalledTimes(2);
+      expect(progress).not.toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "file-done" }),
+      );
+    } else {
+      await expect(review).resolves.toMatchObject({
+        coverage: { reviewed: 2 },
+      });
+      expect(assess).toHaveBeenCalledTimes(3);
+    }
+    expect(parent.signal.aborted).toBe(false);
+    expect(progress).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "file-error",
+        path: "failure.ts",
+        message: error.message,
+      }),
+    );
+  },
+);
+
+it.each([true, false])(
+  "renews a standalone deadline on real block and merge completions, not a stalled call (stall: %s)",
+  async (stall) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const target = {
+      filename: "long.ts",
+      status: "added",
+      additions: 63_000,
+      deletions: 0,
+      patch: `@@ -0,0 +1,63000 @@\n${"+row\n".repeat(63_000)}`,
+    };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
+      const path = new URL(String(address)).pathname;
+      if (path.endsWith("/1")) return Response.json(pr);
+      if (path.endsWith("/files")) return Response.json([target]);
+      throw Error("Unexpected provider read");
+    });
+    const change = await readFileChange(
+      request.grant,
+      request.credentials,
+      1,
+      target.filename,
+      request.signal,
+    );
+    expect.assert(change.kind === "patch");
+    const budget = reviewRequestTimeout(undefined, true);
+    const combine = vi.fn<NonNullable<PullAssessments["combineFileSummaries"]>>(
+      async (_, _path, _group, signal) => {
+        vi.advanceTimersByTime(stall ? budget + 1 : 8 * 60_000);
+        signal.throwIfAborted();
+        return { summary: "Combined." };
+      },
+    );
+    const review = summariseSelection(
+      {
+        async summariseFile(_, _change, signal) {
+          vi.advanceTimersByTime(35_000);
+          signal.throwIfAborted();
+          return report;
+        },
+        summarisePull: vi.fn(),
+        combineFileSummaries: combine,
+      },
+      {
+        ...request,
+        selection: { path: target.filename, fingerprint: change.fingerprint },
+        execution: { concurrency: 1 },
+      },
+    );
+    if (stall) {
+      await expect(review).rejects.toMatchObject({ name: "TimeoutError" });
+      expect(combine).toHaveBeenCalledOnce();
+    } else {
+      await expect(review).resolves.toMatchObject({
+        reviewedChunks: 40,
+        summary: "Combined.",
+      });
+      expect(combine).toHaveBeenCalledTimes(3);
+    }
+  },
+);
 
 it("drains active chunks after cancellation without publishing a partial rating or starting another block", async () => {
   const controller = new AbortController();
