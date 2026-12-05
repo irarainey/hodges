@@ -3,6 +3,7 @@ import type { FilePatch } from "../diff/patch";
 import { parseRepository, validatePullNumber } from "./address";
 import { RepositoryError } from "./errors";
 import { isGitObjectId } from "./object-id";
+import { isPinnedBlobLineUrl } from "./source-line";
 
 export function pullRequestUrl(repository: string, number: number) {
   validatePullNumber(number);
@@ -151,7 +152,7 @@ export async function preparePullDiffLink(
 
 // Only open canonical repository, PR, diff and commit pages outside the desktop app.
 export function isRepositoryPageUrl(url: string) {
-  if (parsePullRequestUrl(url)) return true;
+  if (parsePullRequestUrl(url) || isPinnedBlobLineUrl(url)) return true;
   const githubDiff =
     /^(https:\/\/github\.com\/[^?#]+)\/files#diff-[a-f0-9]{64}([LR])[1-9]\d*(?:-\2[1-9]\d*)?$/.exec(
       url,

@@ -79,17 +79,35 @@ export const usePreferences = defineStore("preferences", () => {
       session.status?.model ??
       (githubConnection.value ? session.reviewModel : undefined),
   );
+  const catalogNames = computed(
+    () => new Map(models.value.map(({ id, name }) => [id, name])),
+  );
+  function useModelNames(ids: () => readonly string[]) {
+    watch(
+      () => (ids().length ? githubConnection.value : undefined),
+      (connection) => {
+        if (connection) void loadModels();
+      },
+      { immediate: true, flush: "sync" },
+    );
+    return computed(() => {
+      const requested = ids();
+      if (!requested.length || !githubConnection.value) return requested;
+      if (modelsLoading.value || !catalog) return undefined;
+      return requested.map((id) => catalogNames.value.get(id) ?? id);
+    });
+  }
+  const activeNames = useModelNames(() =>
+    reviewModel.value
+      ? selectedModels.value
+      : activeModel.value
+        ? [activeModel.value]
+        : [],
+  );
   const modelLabel = computed(() => {
     if (!activeModel.value)
       return githubConnection.value ? "Copilot default" : "None";
-    return (reviewModel.value ? selectedModels.value : [activeModel.value])
-      .map(
-        (id) =>
-          (githubConnection.value &&
-            models.value.find((model) => model.id === id)?.name) ||
-          id,
-      )
-      .join(" / ");
+    return activeNames.value?.join(" / ") ?? "Loading…";
   });
   const modelError = ref("");
   const error = ref("");
@@ -150,6 +168,7 @@ export const usePreferences = defineStore("preferences", () => {
     modelsLoading,
     modelsError,
     loadModels,
+    useModelNames,
     autoRefreshPulls,
     pullTimestamp,
     pullOpenedFormat,

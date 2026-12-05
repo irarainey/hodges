@@ -5,6 +5,7 @@ import { computed } from "vue";
 import { Button } from "@/components/ui/button";
 import CopyButton from "../../content/CopyButton.vue";
 import MarkdownText from "../../content/MarkdownText";
+import { usePreferences } from "../../preferences/preferences";
 import { useRequestTerms } from "../../repository/provider-presentation";
 import ReviewActionButton from "./ReviewActionButton.vue";
 import ReviewProgress from "./ReviewProgress.vue";
@@ -14,6 +15,7 @@ import RiskPill from "./RiskPill.vue";
 const props = defineProps<{ file?: boolean; commit?: boolean; historical?: boolean; report?: ReviewReport; outdatedHead?: string; readOnly?: boolean; canReview?: boolean; actionInRow?: boolean; busy?: boolean; waiting?: boolean; error?: string; reviewSubject?: string; progressLabel?: string }>();
 defineEmits<{ summarise: []; cancel: []; chat: [id: string] }>();
 const terms = useRequestTerms();
+const modelNames = usePreferences().useModelNames(() => props.report?.usedModels ?? (props.report?.model ? [props.report.model] : []));
 const chatHint = computed(() => {
   if (props.busy && !props.report) return "You can ask a question when the review finishes.";
   if (!props.report) return "A review is needed before you can ask a question.";
@@ -52,7 +54,7 @@ const reviewFooter = computed(() => {
     if (listTruncated) sentences.push("The provider’s file list is incomplete.");
     if (metadataPartial) sentences.push(commit ? "The commit message was shortened." : `Some ${terms.short} text was shortened.`);
   }
-  const models = report?.usedModels ?? (report?.model ? [report.model] : []);
+  const models = modelNames.value ?? [];
   if (models.length || report?.reviewedAt !== undefined) {
     const by = models.length ? ` by ${new Intl.ListFormat().format(models)}` : "";
     const at = report?.reviewedAt !== undefined ? ` at ${new Date(report.reviewedAt).toLocaleString()}` : "";

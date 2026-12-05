@@ -4,6 +4,7 @@ import type {
   FileReport,
   ReviewLength,
   ReviewOptions,
+  ReviewProgress,
 } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
 import type { FileSummary } from "@workspace/core/pull-details";
@@ -108,7 +109,7 @@ export function createFileReviews(
     return ranked;
   }
   const lifetime = new AbortController();
-  const { preview, preload, forget } = createFilePreviews(
+  const { preview, preload, forget, clear } = createFilePreviews(
     (path, signal) => api.getFileChange(repository, number, path, signal),
     lifetime.signal,
     revision,
@@ -216,6 +217,23 @@ export function createFileReviews(
     states,
     activity,
     completed,
+    restore(reports: readonly CachedFileReport[]) {
+      clear();
+      completed.clear();
+      for (const file of reports) completed.set(file.path, file);
+    },
+    progressed(event: ReviewProgress) {
+      if (event.revision !== revision) return;
+      if (event.kind === "file-done") {
+        completed.set(event.file.path, event.file);
+        states.delete(event.file.path);
+      } else if (event.kind === "file-error") {
+        states.set(event.path, { kind: "error", message: event.message });
+      } else if (event.kind === "file-unavailable") {
+        markPrevious(event.path);
+        states.set(event.path, { kind: "unavailable", reason: event.reason });
+      }
+    },
     visibleFile,
     discussionId,
     noteDiscussion: (id: string) => {

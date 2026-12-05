@@ -1,33 +1,32 @@
 import type { AnalysisEngine } from "../../contracts/analysis-engine";
-import type {
-  CachedFileReport,
-  DescriptionAssessment,
-  PullReport,
-} from "../../contracts/reports";
+import type { CachedFileReport, PullReport } from "../../contracts/reports";
 import { usedFileContents } from "../../contracts/reports";
 import type { ReviewProgress } from "../../contracts/review-options";
 import { reviewPatchChars } from "../../diff/preview";
 import { trackWork } from "../../observability/activity-log";
-import { recordHandledException } from "../../observability/host-diagnostics";
 import {
   recordReviewFileList,
   recordReviewMetric,
 } from "../../observability/review-metrics";
 import { queueStamp } from "../../pulls/list/item";
-import { descriptionKey, verifyDescriptionSource } from "../../pulls/revision";
+import {
+  currentReviewWording,
+  descriptionKey,
+  verifyDescriptionSource,
+} from "../../pulls/revision";
 import { readCommitSnapshot } from "../../pulls/snapshots/commit";
 import { readPullSnapshot } from "../../pulls/snapshots/pull";
 import { RepositoryError } from "../../repository/errors";
 import { chatMetadata, type createFileAssessment } from "../files/assessment";
 import { assessListedFiles } from "../files/workers";
 import { type ReviewJob, warmReviewRuntime } from "../job";
-import { isReviewInterruption, reviewFailureKind } from "../models/retries";
 import { reviewWithModels } from "../models/rubberduck";
 import { canReadReviewedCommit } from "../open-pull";
 import { countFileRating, emptyFileBreakdown } from "../reports/file-breakdown";
-import { ReviewError } from "../reports/parse";
+import { ReviewError, reviewMetadata } from "../reports/parse";
 import { excludedFileCategory, overallRisk } from "../reports/risk";
 import { descriptionEvidence } from "./description";
+import { assessWording } from "./description-check";
 import { maxPullEvidenceBytes, type PullEvidence } from "./evidence";
 import type { OverviewNote } from "./groups";
 import { overviewContext } from "./source-context";
@@ -55,7 +54,7 @@ export async function assessPull(
     guidance,
     execution,
   } = job;
-  const { checkedCommitSources } = files;
+  const { checkedSourcesByFile } = files;
   const prepared = !sha
     ? execution.prepared?.take(grant.url, number, execution.snapshot)
     : undefined;
@@ -80,7 +79,8 @@ export async function assessPull(
       : undefined,
   ]);
   signal.throwIfAborted();
-  const { details, ctx, entries: listed } = read;
+  const { ctx, entries: listed } = read;
+  let { details } = read;
   if (execution.overviewOnly && !details.revision)
     throw new RepositoryError(
       "Cannot verify saved file reviews for this PR. Use Review again in the PR toolbar to run a whole review.",
@@ -94,17 +94,17 @@ export async function assessPull(
     details.files.truncated,
   );
   // Commit patches are parent-relative and must never seed PR or file ratings.
-  const snapshot = sha
-    ? undefined
-    : cache?.beginPull(
-        grant.url,
-        number,
-        details,
-        model,
-        length,
-        fresh,
-        guidance,
-      );
+  const begin = (fresh: boolean) =>
+    cache?.beginPull(
+      grant.url,
+      number,
+      details,
+      model,
+      length,
+      fresh,
+      guidance,
+    );
+  let snapshot = sha ? undefined : begin(fresh);
   const saved = snapshot?.currentPull;
   let verifiedDescriptionHead: string | undefined;
   if (resume) {
@@ -186,27 +186,9 @@ export async function assessPull(
   ) {
     const evidence = descriptionEvidence(details, changes, excludedFiles);
     await progress({ kind: "checking-description", key });
-    const { value, ...checkStatus } =
-      await reviewWithModels<DescriptionAssessment>(
-        models,
-        slots,
-        signal,
-        (id, ...drafts) =>
-          check(credentials, evidence, signal, id, guidance, ...drafts),
-      ).catch((error: unknown) => {
-        signal.throwIfAborted();
-        if (isReviewInterruption(error)) throw error;
-        recordHandledException("description-check", error);
-        return {
-          value: { verdict: null },
-          ...(reviewFailureKind(error) === "timeout" && {
-            timedOut: true as const,
-          }),
-        };
-      });
-    signal.throwIfAborted();
+    const checked = await assessWording(job, check, evidence);
     await verifyDescriptionSource(ctx, details, signal);
-    return { key, ...value, ...checkStatus };
+    return { key, ...checked };
   }
   if (resume && saved && engine.checkDescription) {
     if (reviewedFiles !== saved.coverage?.reviewed)
@@ -243,6 +225,12 @@ export async function assessPull(
     throw new RepositoryError(
       "GitLab could not supply a reviewable diff for every eligible file. You can still read the available file reviews. No overall rating was assigned.",
     );
+  if (!execution.overviewOnly && snapshot?.wordingChanged()) {
+    const wording = await currentReviewWording(ctx, details, signal);
+    snapshot.assertCurrent();
+    details = { ...details, ...wording };
+    snapshot = begin(false);
+  }
   const key = !sha && descriptionKey(details);
   let descriptionCheck: PullReport["descriptionCheck"];
   if (key && reviewedFiles) {
@@ -302,7 +290,7 @@ export async function assessPull(
     excludedFiles,
     tip?.report,
     postChangeFiles,
-    checkedCommitSources,
+    checkedSourcesByFile,
     descriptionCheck?.verdict === "Good description"
       ? descriptionCheck.note
       : undefined,
@@ -351,7 +339,7 @@ export async function assessPull(
         head: sha ?? details.headCommit,
         needsContents: !!sha || !!assessment.coverage?.contextualFiles,
         evidence: {
-          pr: chatMetadata(ctx),
+          pr: sha ? chatMetadata(ctx) : reviewMetadata(details),
           reviewedChange: chatEvidence ?? {
             scope: sha ? "commit" : "whole PR",
             coverage: assessment.coverage,

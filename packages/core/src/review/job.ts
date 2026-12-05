@@ -11,6 +11,7 @@ import type { activityLog } from "../observability/activity-log";
 import { recordHandledException } from "../observability/host-diagnostics";
 import type { PreparedPulls } from "../pulls/snapshots/prepared-pulls";
 import type { RepositoryGrant } from "../repository/address";
+import type { ReviewLifetime } from "./lifetime";
 import { isReviewInterruption, reviewFailureKind } from "./models/retries";
 import type { SessionReviewSlots } from "./scheduler";
 
@@ -37,7 +38,9 @@ export interface ReviewRequest {
   execution?: ReviewExecution;
 }
 
-export interface ReviewJob extends Omit<ReviewRequest, "commit" | "selection"> {
+export interface ReviewJob
+  extends Omit<ReviewRequest, "commit" | "selection">,
+    ReviewLifetime {
   engine: PullAssessments;
   sha?: string;
   resume?: string;

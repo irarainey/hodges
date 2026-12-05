@@ -116,6 +116,36 @@ it("replaces an in-flight review once when Refresh PR detects a different head",
   });
 });
 
+it.each([false, true])(
+  "preserves a file pass on a wording edit but cancels it for a different comparison (retargeted: %s)",
+  async (retargeted) => {
+    const { controller, getDetails, api, summarise } = launch();
+    const pending = deferred<PullReviewResult>();
+    const original = { ...data("first"), headCommit: pr.headCommit };
+    getDetails.mockResolvedValue(original);
+    summarise.mockReturnValueOnce(pending.promise);
+    await controller.open(pr);
+    const call = summarise.mock.calls[0];
+    call[7]?.({ kind: "files-listed", total: 2, revision: "first" });
+    const title = "Reworded title";
+    getDetails.mockResolvedValue({
+      ...original,
+      title,
+      revision: retargeted ? "second" : "first",
+    });
+    vi.mocked(api.getOpenPull).mockResolvedValue({ ...pr, title });
+    await controller.pullQueue.value?.refresh(pr.number);
+    await vi.waitFor(() => expect(controller.details.value?.title).toBe(title));
+    expect(call[2].aborted).toBe(retargeted);
+    expect(controller.pullReviews.value?.states.get(pr.number)?.phase).toBe(
+      retargeted ? undefined : "files",
+    );
+    pending.resolve({ ...report, revision: "first" });
+    await nextTick();
+    expect(summarise).toHaveBeenCalledOnce();
+  },
+);
+
 it.each(["pane", "queue"])(
   "keeps the active %s review and file pane when the queue catches up to the displayed revision",
   async (origin) => {

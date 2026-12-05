@@ -10,6 +10,7 @@ import type { FileFinding } from "../review/reports/file-findings";
 import { isReviewProse } from "../review/reports/prose";
 import type { RiskLevel, RiskScores } from "../review/reports/risk";
 import type { ReviewBudget } from "./review-options";
+import type { Walkthrough } from "./walkthrough";
 
 function plainLine(text: string) {
   return (
@@ -150,6 +151,7 @@ export function isDescriptionVerdict(
 
 export interface PullReport extends ReviewSummary {
   findings?: never;
+  walkthrough?: Walkthrough;
   descriptionCheck?: {
     key: string;
     verdict: DescriptionVerdict | null;

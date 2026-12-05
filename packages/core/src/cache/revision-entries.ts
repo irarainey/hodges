@@ -7,6 +7,7 @@ import type {
 import type { ReviewLength } from "../contracts/review-options";
 import type { PullDetails } from "../pulls/context";
 import { descriptionKey } from "../pulls/revision";
+import { RepositoryError } from "../repository/errors";
 import { outdatedReviewHead } from "../repository/object-id";
 import { highestReviewLevel } from "../review/reports/risk";
 import type { ReviewHistory, SavedPull } from "./history";
@@ -28,6 +29,7 @@ interface Entry {
   files: Map<string, { file: CachedFileReport; order: number }>;
   history: Map<string, CachedFileReport>;
   epoch: number;
+  wordingEpoch: number;
   evictedOrder: number;
 }
 
@@ -216,7 +218,7 @@ export class RevisionEntries {
       if (sameComparison(pull.stamp, stamp)) {
         // A list read can't certify the full Azure wording. Leave the last
         // verified details stamp intact, but reject writers using old text.
-        for (const entry of pull.profiles.values()) entry.epoch++;
+        for (const entry of pull.profiles.values()) entry.wordingEpoch++;
       } else {
         if (pull.stamp !== undefined) invalidate(pull, pull.revision.id);
         pull.evidence = undefined;
@@ -292,8 +294,8 @@ export class RevisionEntries {
             (!pull.fileList &&
               matchesLegacyFiles(details, pull.stamp, pull.evidence)))
         ) {
-          // Keep completed code assessments, but reject writers started with old wording.
-          for (const entry of pull.profiles.values()) entry.epoch++;
+          // File writers use the same code; only synthesis depends on the wording.
+          for (const entry of pull.profiles.values()) entry.wordingEpoch++;
         } else invalidate(pull);
         changed = true;
       }
@@ -310,6 +312,7 @@ export class RevisionEntries {
       files: new Map(),
       history: new Map(),
       epoch: 0,
+      wordingEpoch: 0,
       evictedOrder: 0,
     };
     retain(pull.profiles, profile, entry, 4);
@@ -341,8 +344,11 @@ export class RevisionEntries {
     const memory = store ? undefined : this.history.memoryDisplay(url, number);
     const storedFile = (path: string) =>
       store?.get<CachedFileReport>(url, current, path);
+    const wordingEpoch = entry.wordingEpoch;
+    const wordingChanged = () => entry.wordingEpoch !== wordingEpoch;
     return {
       entry,
+      wordingChanged,
       storedFiles: () => store?.values<CachedFileReport>(url, current),
       storedFile,
       historicalFile: (fingerprint: string) =>
@@ -371,6 +377,10 @@ export class RevisionEntries {
         });
       },
       savePull(report: PullReport) {
+        if (wordingChanged())
+          throw new RepositoryError(
+            "The PR wording changed during synthesis. Regenerate the PR review.",
+          );
         const saved = {
           stamp: details?.queueStamp,
           reviewedHead: details?.headCommit,

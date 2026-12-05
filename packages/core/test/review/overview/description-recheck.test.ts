@@ -4,6 +4,7 @@ import { ReviewCache } from "../../../src/cache/review-cache";
 import { SqliteStore } from "../../../src/cache/sqlite-store";
 import type { PullAssessments } from "../../../src/contracts/analysis-engine";
 import type { ReviewProgress } from "../../../src/contracts/review-options";
+import { queueStamp } from "../../../src/pulls/list/item";
 import { descriptionKey } from "../../../src/pulls/revision";
 import { summariseSelection } from "../../../src/review/selection";
 import { fixtureScores } from "../../fixtures/risk-scores";
@@ -110,6 +111,34 @@ function repository(count: number) {
   };
 }
 afterEach(() => vi.restoreAllMocks());
+
+it("finishes the same file pass when polling sees edited wording and uses the new wording for synthesis", async () => {
+  const f = repository(2);
+  const cache = new ReviewCache();
+  f.engine.summariseFile.mockImplementationOnce(async () => {
+    f.pull.title = "Updated title";
+    f.pull.body = "Updated body";
+    cache.rating(request.grant.url, 1, queueStamp(f.pull, true));
+    return { ...aggregate, findings: [] };
+  });
+  const result = await summariseSelection(f.engine, {
+    ...request,
+    cache,
+    execution: { concurrency: 1 },
+  });
+  expect(result).toMatchObject({
+    coverage: { reviewed: 2 },
+    descriptionCheck: { key: f.key() },
+  });
+  expect(f.engine.checkDescription.mock.calls[0][1]).toMatchObject({
+    title: f.pull.title,
+    description: f.pull.body,
+  });
+  expect(f.engine.summariseFile).toHaveBeenCalledTimes(2);
+  expect(
+    cache.rating(request.grant.url, 1, queueStamp(f.pull, true)),
+  ).toMatchObject({ descriptionCheck: { key: f.key() } });
+});
 
 it("rechecks a paginated, cold-cache PR with identical file evidence but no individual blob reads", async () => {
   const count = 150;

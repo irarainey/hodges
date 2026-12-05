@@ -14,7 +14,7 @@ For reviews and follow-up questions, use GitHub Copilot, connect to OpenAI, Anth
 
 ## Features
 
-- **Understand the change.** Start with the PR overview, then follow a change into a file and read the diff side by side or in one column. Hodges also checks whether the title and description match the code.
+- **Understand the change.** Start with the PR overview. When the main change spans files, a [guided walkthrough](docs/guide/first-review.md#walk-through-this-change) can take you from a caller to the code or test that explains its behaviour. The **Description** tab explains whether the author's wording matches the change.
 - **Ask a follow-up question.** Ask about a PR, a file, a commit or just a few selected lines. For example, what happens to a draft if a save fails? You can [reopen a saved conversation](docs/guide/questions.md#return-to-a-conversation) without asking the model again.
 - **See what needs a closer look.** The PR overview counts files by risk and diff notes by issue type. Follow a note to the affected lines to see what could go wrong. An explanation doesn't have to find a problem.
 - **Catch up after a push.** See which commit a review describes. With automatic re-review enabled, Hodges updates the open PR's overview when it finds a new commit. You can also [review just that commit](docs/guide/updates.md#find-whats-new).

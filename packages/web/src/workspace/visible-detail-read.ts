@@ -1,8 +1,31 @@
-import type { PullOpenPreview } from "@workspace/core/contracts";
+import type {
+  PullOpenPreview,
+  ReviewedPullDetails,
+} from "@workspace/core/contracts";
 import { RepositoryAccessError } from "@workspace/core/repositories";
 import { type ComputedRef, watch } from "vue";
+import type { PullReviewState } from "../review/overview/pull-reviews";
 
 type DisplayRead = (signal: AbortSignal) => Promise<void>;
+
+export function invalidatedReview(
+  state: PullReviewState | undefined,
+  data: ReviewedPullDetails,
+  previousRevision?: string,
+) {
+  if (!state?.phase) return false;
+  const runRevision = state.revision ?? previousRevision;
+  return (
+    (!!data.revision &&
+      !!runRevision &&
+      data.revision !== runRevision &&
+      (!!data.cached?.outdatedHead ||
+        (!!previousRevision && previousRevision !== data.revision))) ||
+    (state.phase === "description" &&
+      !state.files &&
+      state.checkingDescriptionKey !== data.descriptionKey)
+  );
+}
 
 export function wordingAfterFailure(
   preview: PullOpenPreview | undefined,

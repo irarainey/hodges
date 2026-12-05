@@ -16,25 +16,23 @@ Manual and automatic reviews share the same kinds of evidence. If the material s
 
 ## Start with the promise
 
-Open **Description** to read what the author says the PR will do. You can read it while Hodges is still loading files, commits and review information. If they link to an issue or work item for context, open it separately; Hodges doesn't read the linked discussion.
+Open **Description**. The lower panel shows what the author says the PR will do. You can read it while the files and commits load. If the author links to an issue or work item, open it separately; Hodges doesn't read the linked discussion.
 
-Screenshots start loading as you scroll toward them. If you [turn off automatic image loading](preferences.md#workspace), choose **Show image** to load one. When you reopen a description, Hodges shows cached images while it checks for updates. You can see when a check is running in the status bar. If an image changed, the new version replaces it in place. If Hodges can't confirm access or load the image, it removes the preview and shows the error. These previews stay in memory, not on disk.
+Screenshots load as you scroll toward them, unless you've chosen to [load images by hand](preferences.md#description-images). The description check reads the text, including image links, but doesn't send the images to the model.
 
-Hodges can preview PNG, JPEG, GIF and WebP images up to 5 MiB from the repository at the PR's head commit, public GitHub uploads, GitLab project uploads or Azure DevOps PR attachments. If a preview can't be displayed, choose **Retry image** to download a fresh copy. You can also choose **Open PR** (or **Open MR**) to view it on the provider's website.
-
-The description check reads text, including any image links in that text. It doesn't send the images themselves to the model.
-
-Once Hodges has reviewed the files, look at the badge on **Description**. **Clear** means the wording describes the main change; **Good** means it also explains something useful, such as who it affects. **Misleading** means you could come away with the wrong impression. **Incorrect** means the code contradicts a central claim. For example, retrying a save doesn't guarantee the editor will keep the draft if every retry fails. These labels describe the wording, not the risk. An empty description has no badge.
-
-The **Hodges says…** panel explains what matches or differs. Use the copy icon beside its heading to copy the explanation. The **Description** panel below it shows the author's original text. The explanation is based on the file summaries available to the check, not a second inspection of the diff. Older saved verdicts may have no explanation; opening one doesn't run another check just to add it.
+Above the author's text, **Hodges says…** explains the [description verdict](review-order.md#2-description-does-the-wording-match-the-files). Look for the distinction that matters in this example: retrying a save isn't the same as keeping the draft if every retry fails. The copy icon copies the explanation, not the author's text.
 
 ## Read the overview
 
-Open **Overview** and look under **Hodges says…**. If there's a saved overview, you can read it as soon as Hodges confirms access, while the files and commits load. This doesn't start another review. While a review runs, you can read finished explanations in **Files**, or choose **Cancel review** in the PR toolbar to stop the whole review.
+Open **Overview** and look under **Hodges says…**. You can often read a saved overview while the files and commits load. It describes the commit Hodges reviewed. If a refresh finds new commits, your [automatic review settings](preferences.md#review-runs) decide whether Hodges starts another review. While it runs, you can read finished explanations in **Files** or choose **Cancel review** in the PR toolbar.
 
-The overview starts with what changes: for example, the editor now keeps the draft after a failed save. It connects supporting edits, such as a test that exercises the failure, to that behaviour. A separate change, such as a new default retry limit, gets its own explanation rather than being folded into “updated tests and configuration.” This doesn't change which files are reviewed or their order in **Files**. Below the overview, [**Files by risk rating** and **Hodges review notes**](risk.md#find-the-reason-behind-a-rating) help you choose which file to open.
+The overview starts with the main change. If the editor now keeps the draft, a new test for a failed save helps explain that behaviour. An independent change, such as a new default retry limit, gets its own explanation. To inspect a file the overview doesn't name, open **Files**. [Files by risk rating and Hodges review notes](risk.md#find-the-reason-behind-a-rating) can help you choose where to look first.
 
-If the overview doesn't name the editor file, it may have explained the editor and its tests together. Open **Files** for the editor's own review. See [what the overview covers](review-order.md#3-overview-how-do-the-edits-work-together) if a diff is missing or GitLab can't supply the full list.
+### Walk through this change
+
+When the main behaviour can be traced across files, expand **Walk through this change** in the Overview. Choose any step to see its explanation beside the reviewed lines, then use **Next step** or **Previous step** without leaving the Overview. For the draft example you might follow the save handler into its failure branch, then open the assertion that checks whether the draft survived. A test assertion shows what the test checks, not that it passed.
+
+**Before** and **After** point to removed and added lines; **Unchanged context** points to a line present on both sides. For source outside the diff, the link opens the line at the reviewed commit. **Not verified** tells you what the review couldn't establish. Hodges hides the walkthrough if the commits being compared have changed or it can't point to enough reviewed lines. Stepping through it doesn't call the model again.
 
 ### When a file is reviewed in blocks
 

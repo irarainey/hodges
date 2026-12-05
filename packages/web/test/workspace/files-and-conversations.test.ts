@@ -4,6 +4,37 @@ import { assert, expect, it, vi } from "vitest";
 import { fixtureScores } from "../../../core/test/fixtures/risk-scores";
 import { data, deferred, launch, pr, report } from "./fixture";
 
+it("keeps a standalone file review on a same-comparison title refresh", async () => {
+  const { controller, api, prefs, getDetails, summarise } = launch();
+  prefs.autoSummarise = false;
+  await controller.open(pr);
+  const files = controller.fileReviews.value;
+  assert.isDefined(files);
+  const result = { ...report, findings: [] };
+  const pending = deferred<typeof result>();
+  summarise.mockReturnValueOnce(pending.promise);
+  const reviewing = files.review("a.ts", {
+    path: "a.ts",
+    status: "added",
+    kind: "patch",
+    fingerprint: "same",
+    patch: "+fixture",
+    partial: false,
+  });
+  const title = "Updated title";
+  getDetails.mockResolvedValue({ ...data("a"), title });
+  vi.mocked(api.getOpenPull).mockResolvedValue({ ...pr, title });
+  await controller.pullQueue.value?.refresh(pr.number);
+  expect(controller.details.value?.title).toBe(title);
+  expect(summarise.mock.calls[0][2].aborted).toBe(false);
+  pending.resolve(result);
+  await reviewing;
+  expect(controller.fileReviews.value?.completed.get("a.ts")?.report).toEqual(
+    result,
+  );
+  expect(summarise).toHaveBeenCalledOnce();
+});
+
 it("does not reassess a changed file on opening it when new-head reviews are disabled", async () => {
   const { controller, prefs, getDetails, summarise } = launch();
   prefs.autoReviewNewHead = false;

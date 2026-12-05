@@ -24,7 +24,17 @@ import { fileChunks } from "./chunks";
 import { githubDescriptionFile } from "./description-file";
 
 export async function assessListedFiles(
-  { signal, execution, slots, sha, resume, chats, grant, number }: ReviewJob,
+  {
+    signal,
+    stop,
+    execution,
+    slots,
+    sha,
+    resume,
+    chats,
+    grant,
+    number,
+  }: ReviewJob,
   read: Awaited<
     ReturnType<typeof readPullSnapshot | typeof readCommitSnapshot>
   >,
@@ -50,7 +60,6 @@ export async function assessListedFiles(
   const fileResults: (CachedFileReport | undefined)[] = [];
   let reusedFiles = 0;
   let next = 0;
-  let stopped = false;
   let reviewFailure: ReviewError | undefined;
   const savedOnly = !!resume || execution.overviewOnly;
   async function processEntry(index: number) {
@@ -78,6 +87,7 @@ export async function assessListedFiles(
       true,
       fullPatch,
     );
+    signal.throwIfAborted();
     if (change.kind === "unavailable") {
       if (execution.overviewOnly && snapshot?.currentFile(change.path))
         throw new RepositoryError(
@@ -211,24 +221,24 @@ export async function assessListedFiles(
       postChangeFiles.set(change.path, change.fileContext);
   }
   async function worker() {
-    while (!stopped && next < entries.length) {
+    while (next < entries.length) {
       signal.throwIfAborted();
       const index = next++;
       try {
         await processEntry(index);
       } catch (error) {
-        stopped = true;
-        if (!signal.aborted) {
-          if (!changes[index]) recordReviewMetric("filesFailed");
-          await progress({
-            kind: "file-error",
-            path: entries[index].file.path,
-            message:
-              error instanceof RepositoryError || error instanceof ReviewError
-                ? error.message
-                : "Could not review this file.",
-          });
-        }
+        signal.throwIfAborted();
+        if (!changes[index]) recordReviewMetric("filesFailed");
+        const notifying = progress({
+          kind: "file-error",
+          path: entries[index].file.path,
+          message:
+            error instanceof RepositoryError || error instanceof ReviewError
+              ? error.message
+              : "Could not review this file.",
+        });
+        stop(error);
+        await notifying;
         throw error;
       }
     }

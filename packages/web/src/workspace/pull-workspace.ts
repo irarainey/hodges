@@ -44,7 +44,6 @@ export function usePullWorkspace(repository: string) {
     commitReviews,
     commitsByPull,
     load,
-    progressed,
     close,
     closeFileFor,
   } = pane;
@@ -163,7 +162,10 @@ export function usePullWorkspace(repository: string) {
               ? details.value?.snapshot
               : undefined,
         }),
-        progressed,
+        (number, event) => {
+          if (selected.value?.number === number)
+            fileReviews.value?.progressed(event);
+        },
         (number, fresh, trigger) => {
           collapsedByPull.delete(number);
           if (trigger === "manual") closeFileFor(number);
@@ -175,6 +177,10 @@ export function usePullWorkspace(repository: string) {
           selected.value?.number !== number ||
           !details.value ||
           details.value.revision === revision,
+        (number, signal) =>
+          selected.value?.number === number
+            ? load(selected.value, "sync", undefined, signal)
+            : undefined,
       );
       pullReviews.value = reviews;
       onCleanup(() => {
@@ -223,12 +229,14 @@ export function usePullWorkspace(repository: string) {
           }
           if (
             current &&
-            selected.value?.number === number &&
             change === "Updated" &&
-            running?.phase === "description"
+            (running?.phase ||
+              (data &&
+                (fileReviews.value?.activity.value ||
+                  commitReviews.value?.phase)))
           ) {
-            // Only full details can tell whether this update invalidates the check.
-            void load(current, "refresh");
+            // Wording and comparison changes look alike in the list.
+            if (selected.value?.number === number) void load(current, "sync");
             return;
           }
           reviews.cancel(number);

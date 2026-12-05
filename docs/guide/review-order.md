@@ -12,19 +12,24 @@ Before showing a line note about a serious problem, Hodges checks the claim agai
 
 ## 2. Description: does the wording match the files?
 
-Open **Description** during a whole-PR review. The **Hodges says…** panel shows when it's waiting for file reviews and when it's checking the title and description. You can read the author's text below while you wait.
+During a whole-PR review, **Hodges says…** on the **Description** tab shows when it's waiting for file reviews and when it's checking the wording. The check compares the title and description with the available file summaries, not the raw diffs. On a large PR, only some summaries may fit.
 
-If the PR has a description and at least one reviewed file, Hodges compares the author's wording with the file summaries and shows the verdict in place of the spinner. On a large PR, only some summaries may fit in this check. If there's no description or the check fails, Hodges can still write the overview from the files.
+| Verdict        | What it means                                                                                |
+| -------------- | -------------------------------------------------------------------------------------------- |
+| **Clear**      | The title and description together describe the main change accurately.                      |
+| **Good**       | The description is accurate and adds useful detail, such as who is affected.                 |
+| **Misleading** | The wording or a missing detail could give the reader the wrong impression.                  |
+| **Incorrect**  | The reviewed files contradict a central claim. Missing evidence alone isn't a contradiction. |
 
-With a current overview, **Review again** on the **Description** tab checks just the wording. By default, opening or refreshing a PR after the author edits the title or description does this for you. The verdict and mismatch warning can change; the saved overview and rating don't. To use the new context, choose **Review again** on **Overview**. You can [turn automatic rechecks off](preferences.md#review-runs).
+Hodges skips the check if the description is empty or no file was reviewed. A failed check doesn't prevent an overview. Older saved verdicts may have no explanation; reopening them doesn't run the check just to add one. To check edited wording without rerunning the files, see [Ask for a fresh explanation](updates.md#ask-for-a-fresh-explanation).
 
 ## 3. Overview: how do the edits work together?
 
-Hodges uses the file explanations and diffs to write the **Overview**. This isn't an average of the file ratings. One file might report a save timeout; a change in another determines whether the editor keeps the draft. The PR explanation connects those two effects.
+Hodges uses the file explanations and diffs to write the **Overview**. It explains how the changes work together rather than averaging the file ratings.
 
-If a **Good** description helps explain the change, Hodges works the detail into the overview in its own words. It doesn't repeat the description or add a section about it. If the wording could give the wrong impression, a short note beneath the overview points out the difference. The risk rating comes from the files, not the wording.
+If a **Good** description helps explain the change, Hodges works the detail into the overview in its own words. If the wording could give the wrong impression, **Description** explains why. The risk rating comes from the files, not the wording.
 
-If the diffs don't fit in one request, Hodges uses file summaries and findings instead. Unlike the description check, the overview must account for **every completed file review**. When even the summaries won't fit, the primary model reads them in groups. Hodges checks that each review contributed before combining the results. If a group fails, you see an error rather than an overview that leaves it out.
+If the full diffs don't fit in one request, Hodges uses summaries and findings. It can still include short excerpts for [walkthrough steps](first-review.md#walk-through-this-change). Unlike the description check, the overview must account for **every completed file review**. When even the summaries won't fit, the primary model reads them in groups. If a group fails, you see an error rather than an overview that silently leaves out files.
 
 A new API, its callers and its tests can share one paragraph, even if they were reviewed in different groups. The [overview word limit](preferences.md#review-style) grows with the change, not with the number of groups.
 

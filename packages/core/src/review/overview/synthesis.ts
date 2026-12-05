@@ -26,6 +26,7 @@ import {
 import { displayPath, excerpt } from "./evidence-digest";
 import { coverOverview, type OverviewGrouping } from "./groups";
 import { overviewContext } from "./source-context";
+import { addUnchangedSources, addWalkthroughPatches } from "./walkthrough";
 
 type RatedFile = {
   path: string;
@@ -214,6 +215,14 @@ export async function synthesisePull(
   );
   signal.throwIfAborted();
   context?.attach(evidence, maxPullEvidenceBytes);
+  addUnchangedSources(
+    evidence,
+    details,
+    changes,
+    checkedSources,
+    maxPullEvidenceBytes,
+  );
+  addWalkthroughPatches(evidence, changes, maxPullEvidenceBytes);
   try {
     const report = await assess(evidence);
     signal.throwIfAborted();

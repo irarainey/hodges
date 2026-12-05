@@ -9,6 +9,7 @@ export function createFilePreviews(
   revision?: string,
 ) {
   const cached = new Map<string, FileChange>();
+  let generation = 0;
   const pending = new Map<
     string,
     { controller: AbortController; result: Promise<FileChange> }
@@ -53,6 +54,7 @@ export function createFilePreviews(
 
     const controller = new AbortController();
     const signal = AbortSignal.any([lifetime, controller.signal]);
+    const reading = generation;
     if (speculative) background = { path, controller };
     const result = tail
       .then(async () => {
@@ -73,6 +75,7 @@ export function createFilePreviews(
           throw new StaleFileDiffError(
             "The revision changed. Refresh the details to see this diff.",
           );
+        if (reading !== generation) return change;
         cached.set(path, change);
         const oldest = cached.keys().next().value;
         if (cached.size > 8 && oldest !== undefined) cached.delete(oldest);
@@ -95,6 +98,14 @@ export function createFilePreviews(
   return {
     preview: (path: string) => read(path),
     forget: (path: string) => cached.delete(path),
+    clear() {
+      generation++;
+      cached.clear();
+      pending.clear();
+      window = [];
+      remaining = [];
+      background?.controller.abort();
+    },
     preload(paths: string[]) {
       if (!revision || lifetime.aborted) return;
       const next = paths.slice(0, 3);

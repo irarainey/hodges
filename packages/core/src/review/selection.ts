@@ -19,6 +19,7 @@ import { RepositoryError, StaleFileDiffError } from "../repository/errors";
 import { isGitObjectId } from "../repository/object-id";
 import { createFileAssessment } from "./files/assessment";
 import { type ReviewJob, type ReviewRequest, warmReviewRuntime } from "./job";
+import { type ReviewLifetime, withReviewLifetime } from "./lifetime";
 import { validateReviewModelProfile } from "./models/policy";
 import { assessPull } from "./overview/assessment";
 import { ReviewError, ReviewTimeoutError } from "./reports/parse";
@@ -75,7 +76,8 @@ export function summariseSelection(
   )
     throw new RepositoryError("Invalid title and description check request.");
   const models = validateReviewModelProfile(model)?.split(",") ?? [];
-  async function run(engine: PullAssessments, signal: AbortSignal) {
+  async function run(engine: PullAssessments, lifetime: ReviewLifetime) {
+    const { signal } = lifetime;
     const slots = execution.slots ?? new SessionReviewSlots();
     if (execution.concurrency !== undefined)
       slots.setLimit(execution.concurrency);
@@ -84,7 +86,7 @@ export function summariseSelection(
     const job = {
       ...request,
       execution,
-      signal,
+      ...lifetime,
       engine,
       sha,
       resume,
@@ -162,14 +164,20 @@ export function summariseSelection(
     return measureReview(
       () => {
         recordSelectedModels(models, credentials);
-        return service.withPullReview
-          ? service.withPullReview(
-              credentials,
-              signal,
-              (engine) => run(engine, signal),
-              models.length > 1,
-            )
-          : run(service, signal);
+        return withReviewLifetime(
+          signal,
+          model,
+          selection !== undefined,
+          (lifetime) =>
+            service.withPullReview
+              ? service.withPullReview(
+                  credentials,
+                  lifetime.signal,
+                  (engine) => run(engine, lifetime),
+                  models.length > 1,
+                )
+              : run(service, lifetime),
+        );
       },
       execution.metrics,
       execution.activity,
