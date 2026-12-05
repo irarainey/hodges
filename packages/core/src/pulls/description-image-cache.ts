@@ -5,6 +5,7 @@ import { RepositoryError } from "../repository/errors";
 import { confirmsEntityTag, isEntityTag } from "../repository/reader";
 import { descriptionImageByteLimit } from "./description-markdown";
 import { DescriptionPreviewStore } from "./description-preview-store";
+import { LiveImageDescriptions } from "./live-image-descriptions";
 
 async function rasterPreview(response: Response, signal: AbortSignal) {
   const body = await boundedBody(response, descriptionImageByteLimit);
@@ -42,6 +43,7 @@ export function descriptionImageSelection(
 }
 
 export class DescriptionImageCache {
+  readonly descriptions = new LiveImageDescriptions();
   private readonly entries = new DescriptionPreviewStore<{
     repository: string;
     etag: string;
@@ -51,6 +53,7 @@ export class DescriptionImageCache {
   }>();
 
   clear(repository?: string) {
+    this.descriptions.clear(repository);
     this.entries.clear(repository);
   }
 

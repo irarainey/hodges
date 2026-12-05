@@ -9,6 +9,7 @@ import type {
 } from "@workspace/core/contracts";
 import { type MaybeRefOrGetter, shallowReactive, toValue } from "vue";
 import { queueSummary } from "../../api/summary-queue";
+import type { SavedTabBadges } from "../../workspace/tab-badges";
 
 export interface ReviewCount {
   checked: number;
@@ -17,6 +18,7 @@ export interface ReviewCount {
 }
 
 export interface PullReviewState {
+  tabBadges?: SavedTabBadges;
   run?: symbol;
   model?: string;
   partial?: boolean;
@@ -191,6 +193,7 @@ export function createPullReviews(
       run: Symbol(),
       model: requestedModel,
       ...(scope === "whole" && {
+        tabBadges: undefined,
         report: undefined,
         revision: undefined,
         level: undefined,

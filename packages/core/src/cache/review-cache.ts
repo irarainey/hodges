@@ -99,10 +99,30 @@ export class ReviewCache {
       model,
       length,
       guidance,
+      true,
     );
-    if (current)
-      return { ...current.report, reviewedHead: current.reviewedHead };
-    return this.history.previousRating(url, number);
+    return current ?? this.history.previousRating(url, number);
+  }
+
+  savedOverview(
+    url: string,
+    number: number,
+    stamp: string | undefined,
+    model?: string,
+    length?: ReviewLength,
+    guidance?: string,
+  ) {
+    return (
+      this.revisions.reviewedTip(
+        url,
+        number,
+        stamp,
+        model,
+        length,
+        guidance,
+        true,
+      ) ?? this.history.lastPull(url, number)
+    );
   }
   clear() {
     this.chunks.clear();
@@ -133,7 +153,7 @@ export class ReviewCache {
       model,
       length,
       guidance,
-    )?.report;
+    );
   }
   restore(
     url: string,

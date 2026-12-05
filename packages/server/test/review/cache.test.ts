@@ -36,6 +36,10 @@ it("restores reviews for this session and head and reuses only verified files on
   const coverage = {
     reviewed: 1,
     listed: 1,
+    breakdown: {
+      risk: { dangerous: 0, risky: 0, medium: 0, low: 0, ok: 1, unrated: 0 },
+      byKind: {},
+    },
     partialDiffs: 0,
     listTruncated: false,
   };

@@ -1,4 +1,5 @@
 import type {
+  PullOpenPreview,
   ReviewedPullDetails,
   ReviewProgress,
 } from "@workspace/core/contracts";
@@ -26,6 +27,13 @@ import {
   reviewableDescriptionKey,
 } from "../review/overview/pull-reviews";
 import type { createPullQueue } from "../review/queue/pull-queue";
+import { rememberTabBadges } from "./tab-badges";
+import {
+  useVisibleDetailRead,
+  wordingAfterFailure,
+} from "./visible-detail-read";
+
+type DetailIntent = "open" | "refresh" | "new-head";
 
 export function useSelectedPull(
   repository: string,
@@ -39,6 +47,8 @@ export function useSelectedPull(
   const reviewModel = toRef(preferences, "reviewModel");
   const selected = ref<PullSummary>();
   const selectedFile = ref<string>();
+  const displayRead = useVisibleDetailRead(active);
+  const description = shallowRef<PullOpenPreview>();
   const details = shallowRef<ReviewedPullDetails>();
   const detailError = ref("");
   const fileReviews = shallowRef<ReturnType<typeof createFileReviews>>();
@@ -74,7 +84,15 @@ export function useSelectedPull(
     return commits;
   }
   function clearDetails(keepPullWork = false) {
+    rememberTabBadges(
+      pullReviews.value,
+      selected.value,
+      details.value,
+      fileReviews.value?.completed,
+    );
     ++detailVersion;
+    displayRead.clear();
+    description.value = undefined;
     retryLoad = undefined;
     selectedFile.value = undefined;
     if (!keepPullWork && selected.value) {
@@ -134,7 +152,7 @@ export function useSelectedPull(
 
   async function load(
     pr: PullSummary,
-    intent: "open" | "refresh" | "new-head",
+    intent: DetailIntent,
     manualFile?: string,
   ) {
     const previousDetails =
@@ -144,7 +162,18 @@ export function useSelectedPull(
         pullReviews.value?.states.get(pr.number)?.phase === "description",
     );
     selected.value = pr;
-    const version = detailVersion;
+    await displayRead.start((signal) =>
+      readDetails(pr, intent, manualFile, previousDetails, signal),
+    );
+  }
+
+  async function readDetails(
+    pr: PullSummary,
+    intent: DetailIntent,
+    manualFile: string | undefined,
+    previousDetails: ReviewedPullDetails | undefined,
+    signal: AbortSignal,
+  ) {
     const reviews = pullReviews.value;
     if (!reviews) return;
     const { number } = pr;
@@ -157,10 +186,20 @@ export function useSelectedPull(
       let restoreCurrent: boolean;
       let restoreCommit: boolean;
       for (let attempt = 1; ; attempt++) {
+        description.value = undefined;
         const initial = reviews.states.get(number);
         const commit = commitsByPull.get(number)?.states;
-        data = await api.getPullDetails(repository, number, model, length);
-        if (version !== detailVersion) return;
+        data = await api.getPullDetails(
+          repository,
+          number,
+          model,
+          length,
+          signal,
+          (value) => {
+            if (!signal.aborted) description.value = value;
+          },
+        );
+        if (signal.aborted) return;
         const state = reviews.states.get(number);
         const commits = commitsByPull.get(number);
         const current = commits?.states;
@@ -200,6 +239,7 @@ export function useSelectedPull(
           break;
       }
       details.value = data;
+      description.value = { title: data.title, description: data.description };
       if (listed) pullQueue.value?.applyFeedback(listed, data);
       if (restoreCurrent) {
         const report = data.cached?.pull;
@@ -294,7 +334,9 @@ export function useSelectedPull(
       if (intent === "new-head" && preferences.autoReviewNewHead)
         maybeAutoReview(reviews.states.get(number)?.report?.previous);
     } catch (cause) {
-      if (version === detailVersion) {
+      if (!signal.aborted) {
+        reviews.update(number, { tabBadges: undefined });
+        description.value = wordingAfterFailure(description.value, cause);
         retryLoad = () => load(pr, intent, manualFile);
         detailError.value =
           cause instanceof Error
@@ -340,6 +382,7 @@ export function useSelectedPull(
   return {
     selected,
     selectedFile,
+    description,
     details,
     detailError,
     fileReviews,

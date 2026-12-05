@@ -30,6 +30,7 @@ export function timeAgo(timestamp: number, now: number) {
 export default defineComponent({
   name: "PullTimestamp",
   props: {
+    placeholder: Boolean,
     pull: {
       type: Object as PropType<
         Pick<PullSummary, "openedAt" | "updatedAt" | "headCommittedAt">
@@ -44,7 +45,10 @@ export default defineComponent({
       const updated = profile.settings.pullTimestamp === "updated";
       const { openedAt, updatedAt, headCommittedAt } = props.pull;
       const timestamp = updated ? (updatedAt ?? headCommittedAt) : openedAt;
-      if (timestamp === undefined) return null;
+      if (timestamp === undefined)
+        return props.placeholder
+          ? h("span", { "aria-hidden": "true" }, "—")
+          : null;
       const label =
         profile.settings.pullOpenedFormat === "relative"
           ? timeAgo(timestamp, now.value)

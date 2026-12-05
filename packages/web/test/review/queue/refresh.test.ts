@@ -227,6 +227,7 @@ it("offers reconnection only for access errors and retains the failed refresh ta
     number: 7,
     reconnect: false,
   });
+
   await queue.refresh(queue.error.value?.number);
   expect(queue.error.value).toBeUndefined();
   expect(api.listPullRequests).not.toHaveBeenCalled();
@@ -238,4 +239,22 @@ it("offers reconnection only for access errors and retains the failed refresh ta
     message: "Grant expired",
     reconnect: true,
   });
+});
+
+it("does not match provisional approval filters or keep a failed preview as a complete list", async () => {
+  const { api, queue } = setup();
+  onTestFinished(queue.dispose);
+  await queue.setTags([{ field: "approval", value: "Unapproved" }]);
+  api.listPullRequests.mockImplementationOnce(async (...args) => {
+    args[5]?.({ items: [pr(3)], more: false });
+    expect(queue.items.value).toEqual([pr(3)]);
+    expect(queue.filteredItems.value).toEqual([]);
+    throw new RepositoryAccessError("Grant expired");
+  });
+  await queue.refresh();
+  expect(queue.items.value).toEqual([]);
+  expect(queue.error.value).toMatchObject({ reconnect: true });
+  api.listPullRequests.mockResolvedValueOnce({ items: [pr(3)], more: false });
+  await queue.refresh();
+  expect(queue.filteredItems.value).toEqual([pr(3)]);
 });

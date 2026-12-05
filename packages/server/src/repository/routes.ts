@@ -12,11 +12,8 @@ import {
 import { readOpenPull } from "@workspace/core/pull-details";
 import { readPullPage } from "@workspace/core/pull-queue";
 import {
-  PullDetailError,
   parseRepository,
-  RepositoryAccessError,
   RepositoryError,
-  StaleFileDiffError,
   validateGrant,
   validatePage,
   validatePullNumber,
@@ -28,6 +25,7 @@ import type { ServerApp, ServerEngine } from "../app/app";
 import { compressibleJson, isJsonRequest } from "../http/json";
 import type { ReviewGuidance } from "../preferences/routes";
 import type { CurrentSession } from "../sessions/cookies";
+import { readRepositoryResponse, repositoryFailure } from "./read-response";
 
 export function registerRepositoryRoutes(
   app: ServerApp,
@@ -183,50 +181,46 @@ export function registerRepositoryRoutes(
         return compressibleJson(c, result);
       }
       if (number !== undefined) {
-        const pull = Number(number);
-        const details = await openReviewedPull(
-          session.prepared,
-          session.reviews,
-          {
-            grant,
-            credentials,
-            number: pull,
-            signal,
-            model,
-            length,
-            guidance,
-            chats: engine.answerReview ? session.chats : undefined,
-          },
+        const pull = validatePullNumber(Number(number));
+        return await readRepositoryResponse(
+          c,
+          signal,
+          session.lifetime.signal,
+          (signal, onDescription) =>
+            openReviewedPull(
+              session.prepared,
+              session.reviews,
+              {
+                grant,
+                credentials,
+                number: pull,
+                signal,
+                model,
+                length,
+                guidance,
+                chats: engine.answerReview ? session.chats : undefined,
+              },
+              onDescription,
+            ),
         );
-        signal.throwIfAborted();
-        return compressibleJson(c, details);
       }
-      const result = await readPullPage(
-        grant,
-        credentials,
-        validatePage(Number(c.req.query("page"))),
-        { signal, rating, cache: session.scope },
+      const page = validatePage(Number(c.req.query("page")));
+      return await readRepositoryResponse(
+        c,
+        signal,
+        session.lifetime.signal,
+        (signal, onPreview) =>
+          readPullPage(grant, credentials, page, {
+            signal,
+            rating,
+            cache: session.scope,
+            onPreview,
+          }),
       );
-      signal.throwIfAborted();
-      return compressibleJson(c, result);
     } catch (error) {
       noteHostFailure(error);
-      if (session.lifetime.signal.aborted)
-        return c.json(
-          { error: "Your session ended. Sign in again.", reconnect: true },
-          401,
-        );
-      if (error instanceof RepositoryAccessError)
-        return c.json({ error: error.message, reconnect: true }, 400);
-      if (error instanceof StaleFileDiffError)
-        return c.json({ error: error.message }, 412);
-      if (error instanceof PullDetailError)
-        return c.json(
-          { error: error.message, code: PullDetailError.code },
-          400,
-        );
-      if (error instanceof RepositoryError)
-        return c.json({ error: error.message }, 400);
+      const failure = repositoryFailure(error, session.lifetime.signal);
+      if (failure) return c.json(failure.body, failure.status);
       throw error;
     }
   });

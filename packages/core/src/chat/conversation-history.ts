@@ -4,10 +4,12 @@ import type { Credentials } from "../contracts/account";
 import type { AnalysisEngine } from "../contracts/analysis-engine";
 import {
   conversationTitleLimit,
+  type ReviewChatRequest,
   type ReviewChatResult,
   type ReviewChatSummary,
   type ReviewChatTurn,
 } from "../contracts/chat";
+import { fileConversation, resumeConversation } from "../contracts/chat-resume";
 import {
   type activityLog,
   failureOutcome,
@@ -55,6 +57,41 @@ export function listConversations(
         ),
       ),
   };
+}
+
+export function chooseResume(
+  store: CacheScope,
+  url: string,
+  number: number,
+  focus: Extract<ReviewChatRequest, { action: "resume" }>,
+): { id: string } | { list: ReviewChatResult } {
+  const ids = new Set(focus.ids);
+  const lastId = store.get<string>(url, lastKind, String(number));
+  const choose = (threads: ReviewChatSummary[], last?: string) =>
+    focus.file
+      ? fileConversation(
+          threads,
+          focus.file,
+          focus.ids[0],
+          focus.revision,
+          last,
+        )
+      : resumeConversation(threads, last, ids, focus.revision);
+  if (lastId && store.has(url, chatKind(number), lastId)) {
+    const recent = store.get<ReviewChatSummary>(url, indexKind(number), lastId);
+    // A review opened for its first question may not have a history row yet.
+    const item =
+      recent &&
+      restoreSummary(recent, () =>
+        store.get<StoredChat>(url, chatKind(number), lastId),
+      );
+    if (choose(item ? [item] : [], lastId) === lastId) return { id: lastId };
+  }
+  const list = listConversations(store, url, number);
+  const threads = list.threads ?? [];
+  threads.sort((a, b) => b.updatedAt - a.updatedAt);
+  const id = choose(threads, list.lastId);
+  return id ? { id } : { list };
 }
 
 export function deleteArchive(

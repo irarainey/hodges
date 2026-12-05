@@ -13,13 +13,16 @@ import {
   list,
   object,
   type PullContext,
+  type PullDescription,
   type PullDetails,
   pullContext,
   text,
 } from "../context";
+import { gitlabFiles } from "../gitlab-diffs";
 import { queueStamp } from "../list/item";
 import { collect, pages } from "../pagination";
 import { fileSource, sourceStamp, verifySource } from "../revision";
+import { displayListing } from "./display-listing";
 import {
   deferredEntryReader,
   type ProviderFile,
@@ -52,6 +55,7 @@ export function metadataChars(details: PullDetails) {
 export async function pullCommits(
   ctx: PullContext,
   findId?: string,
+  display?: Parameters<typeof pages>[4],
 ): Promise<DetailList<CommitSummary>> {
   function summary(
     id: unknown,
@@ -61,7 +65,7 @@ export async function pullCommits(
     return {
       id: text(id, "commit.id"),
       message: text(message, "commit.message"),
-      time: commitTime(commit) ?? -Infinity,
+      time: commitTime(commit),
     };
   }
   const match = findId
@@ -89,10 +93,11 @@ export async function pullCommits(
             return {
               id: text(row.id, "commit.id"),
               message: text(row.message, "commit.message"),
-              time: Number.isFinite(time) ? time : -Infinity,
+              time: Number.isFinite(time) ? time : undefined,
             };
           },
           match,
+          display,
         )
       : await collect(async (cursor) => {
           const { data, headers } = await ctx.read("/commits", {
@@ -110,7 +115,9 @@ export async function pullCommits(
   // GitHub lists PR commits oldest first. Break ties (including missing
   // dates) in newest-first provider order, after collecting every page.
   if (ctx.github) items.reverse();
-  items.sort((a, b) => (a.time === b.time ? 0 : b.time - a.time));
+  items.sort((a, b) =>
+    a.time === b.time ? 0 : (b.time ?? -Infinity) - (a.time ?? -Infinity),
+  );
   return {
     items: items.map(({ id, message, time }) => ({
       id,
@@ -121,6 +128,16 @@ export async function pullCommits(
   };
 }
 
+export type SnapshotPreview = (
+  wording: PullDescription,
+  ctx: PullContext,
+  signal: AbortSignal,
+  source: Promise<{
+    source: Awaited<ReturnType<typeof fileSource>>;
+    listing: ReturnType<typeof displayListing>;
+  }>,
+) => void | Promise<void>;
+
 export async function loadSnapshot(
   grant: RepositoryGrant,
   credentials: Credentials,
@@ -130,18 +147,65 @@ export async function loadSnapshot(
   prepared?: PreparedSnapshot,
   onRead?: () => void,
   cache?: CacheScope,
+  onPreview?: SnapshotPreview,
 ) {
   const stopReads = new AbortController();
   const readSignal = lifetime
     ? AbortSignal.any([lifetime, stopReads.signal])
     : stopReads.signal;
-  const ctx = await pullContext(grant, credentials, number, readSignal, onRead);
-  const { github, pr, read } = ctx;
-  const body = github ? pr.body : pr.description;
+  const ctx = await pullContext(
+    grant,
+    credentials,
+    number,
+    readSignal,
+    onRead,
+    cache,
+  );
+  const { pr } = ctx;
+  const body = ctx.github ? pr.body : pr.description;
   const description = body == null ? "" : text(body, "pull.description");
   const title = text(pr.title, "pull.title");
+  const wording = { title, description };
+  try {
+    const source = fileSource(ctx).then((source) => ({
+      source,
+      listing: displayListing(ctx, source, cache, grant.url, number),
+    }));
+    const [, result] = await Promise.all([
+      onPreview?.(wording, ctx, readSignal, source),
+      collectSnapshot(
+        ctx,
+        source,
+        wording,
+        readSignal,
+        grant.url,
+        number,
+        patchChars,
+        prepared,
+        cache,
+      ),
+    ]);
+    return result;
+  } catch (error) {
+    stopReads.abort();
+    throw error;
+  }
+}
+
+async function collectSnapshot(
+  ctx: PullContext,
+  sourceRead: Parameters<SnapshotPreview>[3],
+  { title, description }: PullDescription,
+  readSignal: AbortSignal,
+  repository: string,
+  number: number,
+  patchChars?: number,
+  prepared?: PreparedSnapshot,
+  cache?: CacheScope,
+) {
+  const { github, pr, read } = ctx;
   const stamp = queueStamp(pr, github);
-  const source = await fileSource(ctx);
+  const { source, listing } = await sourceRead;
   readSignal.throwIfAborted();
   if (
     !ctx.gitlab &&
@@ -169,28 +233,36 @@ export async function loadSnapshot(
       }),
     };
   }
-  // Legacy Azure PRs expose last-merge tips but no independent iteration
-  // witness for their mutable PR commits endpoint.
-  const binding =
-    cache && (github || source.iteration) && sourceStamp(ctx, source);
-  const cacheKind = "pr-details-v4";
-  const key = String(number);
-  if (binding) {
-    const hit = cache?.get<{ binding: string; details: PullDetails }>(
-      grant.url,
-      cacheKind,
-      key,
-    );
-    if (hit?.binding === binding)
-      return { details: hit.details, ctx, entries: [], displayOnly: true };
-  }
+  if (listing?.details)
+    return {
+      details: { ...listing.details, title, description, queueStamp: stamp },
+      ctx,
+      entries: [],
+      displayOnly: true,
+    };
   const [commits, entries] = await Promise.all([
-    pullCommits(ctx),
-    changedFiles(ctx, undefined, patchChars, source),
-  ]).catch((error: unknown) => {
-    stopReads.abort();
-    throw error;
-  });
+    pullCommits(
+      ctx,
+      undefined,
+      ctx.gitlab && cache
+        ? {
+            cache: {
+              scope: cache,
+              repository,
+              kind: "mr-commit-page",
+              key: JSON.stringify([number, source.revision]),
+            },
+            endpoint: new URL(`${ctx.root.href}/${number}/commits`),
+            signal: readSignal,
+          }
+        : undefined,
+    ),
+    ctx.gitlab && cache
+      ? gitlabFiles(ctx, source.before, source.after, {
+          display: { scope: cache, repository, signal: readSignal },
+        }).then((files) => ({ ...files, revision: source.revision }))
+      : changedFiles(ctx, undefined, patchChars, source),
+  ]);
   const files = {
     items: entries.items.map(({ file }) => file),
     truncated: entries.truncated,
@@ -220,22 +292,23 @@ export async function loadSnapshot(
     if (witness) await verifySource(ctx, witness, readSignal);
   }
   if (
-    binding &&
+    cache &&
+    listing &&
     metadataChars(details) <= maxSnapshotChars &&
     Buffer.byteLength(JSON.stringify(details)) <= maxSnapshotChars
   ) {
     // GitHub's paginated files/commits endpoints are mutable PR views. Never
     // label their output with a tip that moved while pages were in flight.
-    await verifySource(ctx, binding, readSignal);
+    await verifySource(ctx, listing.binding, readSignal);
     readSignal.throwIfAborted();
-    cache?.transaction(() => {
-      cache.set(grant.url, cacheKind, key, { binding, details });
+    cache.transaction(() => {
+      listing.save(details);
       if (github && patchChars === reviewPatchChars)
         seedGithubPreviews(
           cache,
-          grant.url,
+          repository,
           number,
-          binding,
+          listing.binding,
           details.revision,
           entries.items,
         );

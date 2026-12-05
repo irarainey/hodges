@@ -1,10 +1,108 @@
-import { expect, it, vi } from "vitest";
-import { DescriptionImageCache } from "../../src/pulls/description-image";
+import { expect, it, onTestFinished, vi } from "vitest";
+import {
+  DescriptionImageCache,
+  readDescriptionImage,
+} from "../../src/pulls/description-image";
+import { descriptionImageKey } from "../../src/pulls/description-markdown";
 
 const repository = "https://github.com/example/project";
 const url = new URL("https://user-images.githubusercontent.com/1/chart.png");
 const signal = new AbortController().signal;
 const png = Buffer.from("89504e470d0a1a0a", "hex");
+
+it("shares only overlapping live description reads and checks each remaining image independently", async () => {
+  const cache = new DescriptionImageCache();
+  const grant = { url: repository, auth: "token", token: "fixture" } as const;
+  const credentials = { mode: "github", token: "fixture" } as const;
+  const controller = new AbortController();
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let description = "![A](a.png) ![B](b.png) ![C](c.png)";
+  let metadata = 0;
+  const images: string[] = [];
+  const provider = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (input) => {
+      const path = new URL(String(input)).pathname;
+      if (path.endsWith("/pulls/7")) {
+        metadata++;
+        await wait;
+        return Response.json({
+          number: 7,
+          head: { sha: "a".repeat(40) },
+          body: description,
+        });
+      }
+      images.push(path.split("/").at(-1) ?? "");
+      return new Response(png);
+    });
+  onTestFinished(() => provider.mockRestore());
+  const read = (file: string, lifetime = signal) =>
+    readDescriptionImage(
+      grant,
+      credentials,
+      7,
+      descriptionImageKey(file),
+      lifetime,
+      cache,
+    );
+  const first = read("a.png", controller.signal);
+  const others = Promise.all([read("b.png"), read("c.png")]);
+  controller.abort();
+  await expect(first).rejects.toMatchObject({ name: "AbortError" });
+  release();
+  expect(await others).toHaveLength(2);
+  expect(metadata).toBe(1);
+  expect(images.sort()).toEqual(["b.png", "c.png"]);
+  description = "Removed";
+  await expect(read("b.png")).rejects.toThrow("no longer");
+  expect(metadata).toBe(2);
+  expect(images).toHaveLength(2);
+});
+
+it("discards pending image membership on grant replacement without disturbing the new read", async () => {
+  const cache = new DescriptionImageCache();
+  const grant = {
+    url: repository,
+    auth: "token",
+    token: "old-fixture",
+  } as const;
+  const credentials = { mode: "github", token: "fixture" } as const;
+  const pending: Array<(response: Response) => void> = [];
+  const metadata = vi.fn(
+    () => new Promise<Response>((resolve) => pending.push(resolve)),
+  );
+  const provider = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (input) =>
+      String(input).includes("/pulls/7") ? metadata() : new Response(png),
+    );
+  onTestFinished(() => provider.mockRestore());
+  const read = (token: string, name: string) =>
+    readDescriptionImage(
+      { ...grant, token },
+      credentials,
+      7,
+      descriptionImageKey(name),
+      signal,
+      cache,
+    );
+  const previous = read("old-fixture", "old.png");
+  await vi.waitFor(() => expect(metadata).toHaveBeenCalledOnce());
+  cache.clear(repository);
+  const next = read("new-fixture", "new.png");
+  await vi.waitFor(() => expect(metadata).toHaveBeenCalledTimes(2));
+  const description = (body: string) =>
+    Response.json({ number: 7, head: { sha: "a".repeat(40) }, body });
+  pending[0](description("![Old](old.png)"));
+  await expect(previous).rejects.toMatchObject({ name: "AbortError" });
+  const overlap = read("new-fixture", "extra.png");
+  pending[1](description("![New](new.png) ![Extra](extra.png)"));
+  expect(await Promise.all([next, overlap])).toHaveLength(2);
+  expect(metadata).toHaveBeenCalledTimes(2);
+});
 
 it("re-fetches on a contradictory 304 and doesn't retain a replacement marked no-store", async () => {
   const cache = new DescriptionImageCache();

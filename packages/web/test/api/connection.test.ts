@@ -122,3 +122,24 @@ describe("HTTP connection stream", () => {
     ).rejects.toThrow(error);
   });
 });
+
+it("never treats a list preview as a completed page if the hosted stream is cut short", async () => {
+  const client = new HttpApiClient(
+    async () =>
+      new Response('event: preview\ndata: {"items":[],"more":false}\n\n', {
+        headers: { "Content-Type": "text/event-stream" },
+      }),
+  );
+  const preview = vi.fn();
+  await expect(
+    client.listPullRequests(
+      "repo",
+      1,
+      undefined,
+      undefined,
+      undefined,
+      preview,
+    ),
+  ).rejects.toThrow("before completion");
+  expect(preview).toHaveBeenCalledOnce();
+});

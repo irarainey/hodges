@@ -47,12 +47,14 @@ export function descriptionImageKey(src: string) {
   return bytesToHex(sha256(new TextEncoder().encode(src)));
 }
 
-export function descriptionImageSource(text: string, key: string) {
+export function descriptionImageSources(text: string) {
+  const sources = new Map<string, string>();
   for (const block of descriptionMarkdown.parse(text, {}))
     for (const token of block.children ?? []) {
       const src = imageSource(token);
-      if (src && descriptionImageKey(src) === key) return src;
+      if (src) sources.set(descriptionImageKey(src), src);
     }
+  return sources;
 }
 
 export function imageSource(token: Token) {

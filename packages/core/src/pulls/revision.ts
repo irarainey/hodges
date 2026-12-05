@@ -104,7 +104,11 @@ export function latestIteration(data: unknown): FileSource {
   };
 }
 
-export function descriptionKey({ revision, title, description }: PullDetails) {
+export function descriptionKey({
+  revision,
+  title,
+  description,
+}: Pick<PullDetails, "revision" | "title" | "description">) {
   if (!revision || !description.trim()) return;
   return createHash("sha256")
     .update(JSON.stringify([revision, title, description]))
@@ -161,12 +165,38 @@ export function sourceStamp(ctx: PullContext, source: FileSource) {
     .digest("hex");
 }
 
+// Unlike a patch or description witness, this key only identifies the two
+// listings. Wording, votes and timestamps are read from the live PR on open.
+export function listingStamp(ctx: PullContext, source: FileSource) {
+  const { pr, github } = ctx;
+  return JSON.stringify([
+    ctx.root.href,
+    source.before,
+    source.after,
+    source.iteration,
+    github && isRecord(pr.base) && isRecord(pr.base.repo)
+      ? pr.base.repo.id
+      : undefined,
+    github && isRecord(pr.base) ? pr.base.ref : pr.targetRefName,
+    !github && isRecord(pr.lastMergeTargetCommit)
+      ? pr.lastMergeTargetCommit.commitId
+      : undefined,
+    pr.commits,
+    pr.changed_files,
+  ]);
+}
+
 export async function verifySource(
   ctx: PullContext,
   stamp: string,
   signal: AbortSignal,
 ) {
-  const current = { ...ctx, pr: object((await ctx.read("")).data) };
+  const current = {
+    ...ctx,
+    pr: ctx.readMetadata
+      ? await ctx.readMetadata()
+      : object((await ctx.read("")).data),
+  };
   if (sourceStamp(current, await fileSource(current)) !== stamp)
     throw new RepositoryError(
       "The PR changed during this read. Refresh and try again.",

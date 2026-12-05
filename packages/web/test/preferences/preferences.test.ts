@@ -247,7 +247,7 @@ it("shares discovery between model pickers and ignores a list from a disconnecte
   expect(prefs.modelsError).toBe("");
 });
 
-it("resolves saved and automatically selected GitHub IDs to picker names before opening preferences", async () => {
+it("shows saved model IDs without starting discovery until a picker needs names", async () => {
   const api = new HttpApiClient();
   const catalog = [
     { id: "gpt-5.2", name: "GPT-5.2" },
@@ -258,6 +258,9 @@ it("resolves saved and automatically selected GitHub IDs to picker names before 
   profile.settings.models.github = catalog[1].id;
   session.status = { mode: "github" };
   await nextTick();
+  expect(prefs.modelLabel).toBe(catalog[1].id);
+  expect(list).not.toHaveBeenCalled();
+  await prefs.loadModels();
   expect(prefs.modelLabel).toBe(catalog[1].name);
   expect(prefs.reviewModel).toBe(catalog[1].id);
   delete profile.settings.models.github;
@@ -306,6 +309,7 @@ it("persists one to three distinct models per connection and displays their cata
   await profile.load();
   session.status = { mode: "github" };
   expect(prefs.selectedModels).toEqual([""]);
+  await prefs.loadModels();
   expect(await prefs.savePreferences({}, ["b", "a", "c"])).toBe(true);
   await nextTick();
   expect(prefs.modelLabel).toBe("Beta / Alpha / Gamma");

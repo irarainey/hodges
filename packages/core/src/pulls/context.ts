@@ -1,11 +1,14 @@
+import type { CacheScope } from "../cache/sqlite-store";
 import type { Credentials } from "../contracts/account";
 import { recordReviewMetric } from "../observability/review-metrics";
 import {
   type RepositoryGrant,
   validatePullNumber,
 } from "../repository/address";
+import { validatedRead } from "../repository/conditional-read";
 import { PullDetailError, type PullDetailField } from "../repository/errors";
 import { repositoryReader } from "../repository/reader";
+import { displayMetadata } from "./snapshots/display-metadata";
 
 export interface CommitSummary {
   id: string;
@@ -24,12 +27,15 @@ export interface DetailList<T> {
   truncated: boolean;
 }
 
-export interface PullDetails {
+export interface PullDescription {
+  title: string;
+  description: string;
+}
+
+export interface PullDetails extends PullDescription {
   headCommit?: string;
   queueStamp?: string;
   revision?: string;
-  title: string;
-  description: string;
   commits: DetailList<CommitSummary>;
   files: DetailList<FileSummary>;
 }
@@ -88,38 +94,73 @@ export async function pullContext(
   number: number,
   lifetime?: AbortSignal,
   onRead = () => recordReviewMetric("sourceReads"),
+  displayCache?: CacheScope,
 ) {
   validatePullNumber(number);
   lifetime?.throwIfAborted();
-  const { github, gitlab, get, request, pullsUrl } = repositoryReader(
-    grant,
-    credentials,
-    lifetime,
-    onRead,
-  );
-  const root = await pullsUrl();
-  const base = `${root.href}/${number}`;
-  function read(path: string, params: Record<string, string> = {}) {
-    const url = new URL(base + path);
+  const reader = repositoryReader(grant, credentials, lifetime, onRead);
+  const root = await reader.pullsUrl();
+  const { endpoint, ...resources } = pullResources(reader, root, number);
+  const { github, gitlab } = resources;
+  function checked(data: unknown) {
+    const pr = object(data, "pull");
+    if ((github ? pr.number : gitlab ? pr.iid : pr.pullRequestId) !== number)
+      return invalid("pull.number");
+    if (
+      !github &&
+      !gitlab &&
+      text(
+        object(pr.repository, "pull.repository").id,
+        "pull.repository",
+      ).toLowerCase() !== root.pathname.split("/").at(-2)?.toLowerCase()
+    )
+      return invalid("pull.repository");
+    return pr;
+  }
+  async function readMetadata() {
+    if (!displayCache) return checked((await resources.read("")).data);
+    const { value } = await validatedRead(
+      reader,
+      endpoint(""),
+      (data) => displayMetadata(checked(data), github, gitlab),
+      lifetime,
+      {
+        scope: displayCache,
+        repository: grant.url,
+        kind: "pr-display-metadata",
+        key: String(number),
+      },
+    );
+    return checked(value);
+  }
+  const pr = await readMetadata();
+  lifetime?.throwIfAborted();
+  return { ...resources, pr, ...(displayCache && { readMetadata }) };
+}
+
+export function pullResources(
+  { github, gitlab, get, request }: ReturnType<typeof repositoryReader>,
+  root: URL,
+  number: number,
+) {
+  function endpoint(path: string, params: Record<string, string> = {}) {
+    const url = new URL(`${root.href}/${number}${path}`);
     if (!github && !gitlab) url.searchParams.set("api-version", "7.1");
     for (const [key, value] of Object.entries(params))
       url.searchParams.set(key, value);
-    return get(url);
+    return url;
   }
-  const pr = object((await read("")).data, "pull");
-  lifetime?.throwIfAborted();
-  if ((github ? pr.number : gitlab ? pr.iid : pr.pullRequestId) !== number)
-    return invalid("pull.number");
-  if (
-    !github &&
-    !gitlab &&
-    text(
-      object(pr.repository, "pull.repository").id,
-      "pull.repository",
-    ).toLowerCase() !== root.pathname.split("/").at(-2)?.toLowerCase()
-  )
-    return invalid("pull.repository");
-  return { github, ...(gitlab && { gitlab }), pr, root, read, get, request };
+  const read = (path: string, params?: Record<string, string>) =>
+    get(endpoint(path, params));
+  return {
+    github,
+    ...(gitlab && { gitlab }),
+    root,
+    read,
+    endpoint,
+    get,
+    request,
+  };
 }
 
 export type PullContext = Awaited<ReturnType<typeof pullContext>>;

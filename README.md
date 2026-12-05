@@ -6,7 +6,7 @@
 
 **Hodges helps engineers understand pull requests, especially large changes written with coding agents.** A PR description might explain why a change is needed. Finding out what happens to a caller or a user often means following the code across several files.
 
-Hodges reads GitHub and Azure DevOps pull requests and GitLab.com merge requests. It explains how the code worked before, how it works now and how the edits fit together. You can follow an explanation into the diff or ask about a part of the code that's new to you.
+Hodges reads GitHub and Azure DevOps pull requests and GitLab merge requests. It explains how the code worked before, how it works now and how the edits fit together. You can follow an explanation into the diff or ask about a part of the code that's new to you.
 
 For reviews and follow-up questions, use GitHub Copilot, connect to OpenAI, Anthropic or Azure, or [run a local model with Ollama](docs/guide/setup.md#use-a-local-model). Your model choice is independent of where the pull request is hosted.
 

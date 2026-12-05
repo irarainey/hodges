@@ -253,6 +253,8 @@ it("reloads idle details for a model change but still drops pending work on sign
     pr.number,
     "another-model",
     "medium",
+    expect.any(AbortSignal),
+    expect.any(Function),
   );
   expect(controller.selected.value?.number).toBe(pr.number);
   const active = deferred<PullReport>();

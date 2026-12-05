@@ -50,13 +50,16 @@ export function deferred<T>() {
   return { promise, resolve };
 }
 
-export function launch() {
+export function launch(list?: HttpApiClient["listPullRequests"]) {
   vi.stubGlobal("localStorage", { getItem: () => null, removeItem: () => {} });
   const api = new HttpApiClient(vi.fn());
-  vi.spyOn(api, "listPullRequests").mockResolvedValue({
-    items: [pr],
-    more: false,
-  });
+  vi.spyOn(api, "listPullRequests").mockImplementation(
+    list ??
+      (async () => ({
+        items: [pr],
+        more: false,
+      })),
+  );
   vi.spyOn(api, "getOpenPull").mockResolvedValue({ ...pr, headCommit: "b" });
   const getDetails = vi
     .spyOn(api, "getPullDetails")

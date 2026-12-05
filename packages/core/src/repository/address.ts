@@ -15,7 +15,7 @@ export function validatePullNumber(number: unknown) {
 export function parseRepository(input: unknown) {
   const invalid = () =>
     new RepositoryError(
-      "Enter an HTTPS GitHub, GitLab.com or Azure DevOps repository URL without credentials, a query or a fragment.",
+      "Enter an HTTPS GitHub, GitLab or Azure DevOps repository URL without credentials, a query or a fragment.",
     );
   if (typeof input !== "string" || input.length > 1500) throw invalid();
   let url: URL;

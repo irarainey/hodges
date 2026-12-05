@@ -60,9 +60,22 @@ it("overlaps bounded GitHub page reads without changing display order", async ()
       if (page === 2) await slowPage.promise;
     }
   });
-  const opening = f.client.getPullDetails(repo, 1);
+  f.describe("The live description");
+  const shown = vi.fn();
+  const opening = f.client.getPullDetails(
+    repo,
+    1,
+    undefined,
+    undefined,
+    signal(),
+    shown,
+  );
   try {
     await vi.waitFor(() => expect(pages).toEqual([1, 2, 3, 4]));
+    expect(shown).toHaveBeenCalledExactlyOnceWith({
+      title: "Fixture",
+      description: "The live description",
+    });
     expect(f.reads.some((path) => path.endsWith("/commits"))).toBe(true);
     expect(f.summariseFile).not.toHaveBeenCalled();
   } finally {
@@ -73,6 +86,38 @@ it("overlaps bounded GitHub page reads without changing display order", async ()
   expect(detail.files.items.map((f) => f.path)).toEqual(
     Array.from({ length: 401 }, (_, i) => `f${i}.ts`),
   );
+});
+
+it("cancels the provider listing when a streamed display read is superseded", async () => {
+  const entered = gate();
+  const release = gate();
+  let providerSignal: AbortSignal | null | undefined;
+  const f = fixture(1, 80, undefined, async (url, signal) => {
+    if (url.pathname.endsWith("/files")) {
+      providerSignal = signal;
+      entered.resolve();
+      await release.promise;
+    }
+  });
+  const controller = new AbortController();
+  const read = f.client.getPullDetails(
+    repo,
+    1,
+    undefined,
+    undefined,
+    controller.signal,
+    vi.fn(),
+  );
+  const cancelled = expect(read).rejects.toMatchObject({ name: "AbortError" });
+  try {
+    await entered.promise;
+    controller.abort();
+    expect(providerSignal?.aborted).toBe(true);
+  } finally {
+    release.resolve();
+  }
+  await cancelled;
+  expect(f.reads.some((path) => path.endsWith("/reviews"))).toBe(false);
 });
 
 it.each([false, true])(

@@ -6,7 +6,7 @@ import {
   RepositoryAccessError,
   validatePage,
 } from "@workspace/core/repositories";
-import { ref, shallowRef } from "vue";
+import { computed, ref, shallowRef } from "vue";
 import { requestTerms } from "../../repository/provider-presentation";
 import type { PullReviewState } from "../overview/pull-reviews";
 import type { createCommentUpdates } from "./comment-updates";
@@ -60,14 +60,25 @@ export function createPullQueue(
   comments?: ReturnType<typeof createCommentUpdates>,
 ) {
   const terms = requestTerms(url);
-  const items = shallowRef<PullSummary[]>([]);
+  const confirmed = shallowRef<PullSummary[]>([]);
+  const preview = shallowRef<PullSummary[]>([]);
+  const items = computed(() =>
+    preview.value.length
+      ? [...confirmed.value, ...preview.value]
+      : confirmed.value,
+  );
+  const previewIds = computed(
+    () => new Set(preview.value.map((pr) => pr.number)),
+  );
+  const isPreview = (number: number) => previewIds.value.has(number);
   function applyFeedback(
     original: PullSummary,
     feedback: PullFeedback & PullVersions,
   ) {
-    if (!items.value.includes(original)) return;
+    const rows = isPreview(original.number) ? preview : confirmed;
+    if (!rows.value.includes(original)) return;
     comments?.observe(original.number, feedback);
-    items.value = items.value.map((pr) =>
+    rows.value = rows.value.map((pr) =>
       pr === original
         ? {
             ...pr,
@@ -85,13 +96,14 @@ export function createPullQueue(
         : pr,
     );
   }
-  const filtering = createQueueFilters(items, filters, reviewState);
+  const filtering = createQueueFilters(items, filters, reviewState, isPreview);
   const badges = shallowRef(new Map<number, Change>());
   const busy = ref<"all" | "poll" | number>();
   const notice = ref<{ text: string; number?: number }>();
   const error = ref<{ message: string; reconnect: boolean; number?: number }>();
   let disposed = false;
   let initialized = false;
+  const lifetime = new AbortController();
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
   function dismissNotice() {
@@ -105,9 +117,14 @@ export function createPullQueue(
     busy.value = poll ? "poll" : (number ?? "all");
     dismissNotice();
     error.value = undefined;
+    const signal = poll
+      ? AbortSignal.any([lifetime.signal, poll])
+      : lifetime.signal;
     try {
       const before = new Map(items.value.map((pr) => [pr.number, pr]));
       const next = new Map<number, PullSummary>();
+      const initialLoad = !initialized && !before.size && !poll;
+      const previouslyOpen = selected?.()?.number;
       if (number === undefined) {
         for (let page = 1; ; page++) {
           const data = await api.listPullRequests(
@@ -115,12 +132,25 @@ export function createPullQueue(
             validatePage(page),
             model,
             length,
+            signal,
+            initialLoad
+              ? (page) => {
+                  if (signal.aborted) return;
+                  // Keep a moving PR's already enriched row until this page is complete.
+                  const rows = new Map<number, PullSummary>();
+                  for (const pr of page.items)
+                    if (!next.has(pr.number)) rows.set(pr.number, pr);
+                  preview.value = [...rows.values()];
+                }
+              : undefined,
           );
           if (disposed || poll?.aborted) return;
           const size = next.size;
           for (const pr of data.items) next.set(pr.number, pr);
-          if (!initialized && !before.size && page === 1 && data.more)
-            items.value = [...next.values()];
+          if (initialLoad && data.more) {
+            preview.value = [];
+            confirmed.value = [...next.values()];
+          }
           if (!data.more) break;
           if (size === next.size)
             throw new Error(
@@ -154,7 +184,14 @@ export function createPullQueue(
         }
       }
       // The pane can outlive the queue when review settings change.
-      if (open && !before.has(open.number)) before.set(open.number, open);
+      if (
+        open &&
+        !before.has(open.number) &&
+        (!initialLoad ||
+          previouslyOpen === open.number ||
+          !next.has(open.number))
+      )
+        before.set(open.number, open);
       if (initialized || before.size || number !== undefined) {
         const labels =
           number === undefined
@@ -236,7 +273,7 @@ export function createPullQueue(
         if (notice.value)
           noticeTimer = setTimeout(dismissNotice, queueStatusDurationMs);
       }
-      items.value = [...next.values()];
+      confirmed.value = [...next.values()];
       comments?.refresh(next);
       if (number === undefined) initialized = true;
     } catch (cause) {
@@ -250,6 +287,7 @@ export function createPullQueue(
           number,
         };
     } finally {
+      preview.value = [];
       if (!disposed) busy.value = undefined;
     }
   }
@@ -259,12 +297,16 @@ export function createPullQueue(
     applyFeedback,
     badges,
     busy,
+    enriching: computed(() => !!preview.value.length),
+    isPreview,
     notice,
     error,
     refresh,
     dismissNotice,
     dispose: () => {
       disposed = true;
+      lifetime.abort();
+      preview.value = [];
       dismissNotice();
     },
   };

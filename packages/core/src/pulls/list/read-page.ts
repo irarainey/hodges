@@ -142,11 +142,13 @@ export async function readPullPage(
     rating,
     compare = true,
     cache,
+    onPreview,
   }: {
     signal?: AbortSignal;
     rating?: QueueRating;
     compare?: boolean;
     cache?: CacheScope;
+    onPreview?: (page: PullPage) => void | Promise<void>;
   } = {},
 ): Promise<PullPage> {
   validatePage(page);
@@ -202,6 +204,12 @@ export async function readPullPage(
     signal,
     compare ? entry("queue-page-v11", page) : undefined,
   );
+  const hasMore = github || gitlab ? more : extra;
+  if (onPreview && pageRows.length) {
+    signal?.throwIfAborted();
+    await onPreview({ items: pageRows.map(({ item }) => item), more: hasMore });
+    signal?.throwIfAborted();
+  }
   const items: PullSummary[] = [];
   const feedback = pullFeedbackReader(reader, root, signal);
   let next = 0;
@@ -262,7 +270,7 @@ export async function readPullPage(
   if (compare) recordPagePills(items);
   return {
     items,
-    more: github || gitlab ? more : extra,
+    more: hasMore,
   };
 }
 

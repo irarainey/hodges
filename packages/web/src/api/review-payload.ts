@@ -3,11 +3,12 @@ import {
   type FileReport,
   isDescriptionNote,
   isDescriptionVerdict,
+  isFileBreakdown,
   isFileFinding,
   isReviewChatId,
   isReviewNarrative,
+  type PullReport,
   type ReviewBudget,
-  type ReviewedPullDetails,
   type ReviewProgress,
   type ReviewResult,
   type ReviewSelection,
@@ -17,11 +18,13 @@ import {
   isGitObjectId,
   isQueueDescriptionStatus,
   type PullPage,
+  type PullSummary,
 } from "@workspace/core/repositories";
 import {
   isRiskScores,
   overallRisk,
   type RiskScores,
+  riskLevelLabels,
   riskLevelsAscending,
   scorecardProfile,
 } from "@workspace/core/risk";
@@ -32,11 +35,11 @@ export function reviewScope(selection?: ReviewSelection): ReviewScope {
   return !selection ? "whole PR" : "commit" in selection ? "commit" : "file";
 }
 
-function record(value: unknown): value is Record<string, unknown> {
+export function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function validTime(value: unknown) {
+export function validTime(value: unknown) {
   return (
     typeof value === "number" &&
     Number.isSafeInteger(value) &&
@@ -44,23 +47,32 @@ function validTime(value: unknown) {
   );
 }
 
-export function checkPullDetails(details: ReviewedPullDetails) {
+export function checkTabBadges(
+  value: Record<string, unknown>,
+): asserts value is Record<string, unknown> &
+  Pick<PullSummary, "changedFiles" | "descriptionStatus" | "fileReviewLevel"> {
   if (
-    !Array.isArray(details.commits?.items) ||
-    !details.commits.items.every(
-      (commit) =>
-        record(commit) &&
-        typeof commit.id === "string" &&
-        typeof commit.message === "string" &&
-        (commit.committedAt === undefined || validTime(commit.committedAt)),
-    )
+    value.fileReviewLevel !== undefined &&
+    (typeof value.fileReviewLevel !== "string" ||
+      !Object.hasOwn(riskLevelLabels, value.fileReviewLevel))
   )
-    throw new Error("Invalid PR commit list or commit time.");
-  checkCachedReviews(details.cached);
-  return checkPullFeedback(details);
+    throw new Error("Invalid file review rating.");
+  if (
+    value.changedFiles !== undefined &&
+    (!record(value.changedFiles) ||
+      !count(value.changedFiles.count) ||
+      typeof value.changedFiles.truncated !== "boolean")
+  )
+    throw new Error("Invalid PR file count.");
+  if (
+    value.descriptionStatus !== undefined &&
+    !isQueueDescriptionStatus(value.descriptionStatus)
+  )
+    throw new Error("Invalid PR description check status.");
 }
 
 export function checkPullFeedback<T>(value: T): T {
+  if (record(value)) checkTabBadges(value);
   if (
     record(value) &&
     value.openedAt !== undefined &&
@@ -74,20 +86,6 @@ export function checkPullFeedback<T>(value: T): T {
         !validTime(value.headCommittedAt)))
   )
     throw new Error("Invalid PR update time.");
-  if (
-    record(value) &&
-    value.changedFiles !== undefined &&
-    (!record(value.changedFiles) ||
-      !count(value.changedFiles.count) ||
-      typeof value.changedFiles.truncated !== "boolean")
-  )
-    throw new Error("Invalid PR file count.");
-  if (
-    record(value) &&
-    value.descriptionStatus !== undefined &&
-    !isQueueDescriptionStatus(value.descriptionStatus)
-  )
-    throw new Error("Invalid PR description check status.");
   if (
     value !== null &&
     (!record(value) ||
@@ -119,7 +117,21 @@ export function checkPullFeedback<T>(value: T): T {
 }
 
 export function checkPullPage(page: PullPage) {
-  page.items.forEach(checkPullFeedback);
+  if (!page || typeof page.more !== "boolean" || !Array.isArray(page.items))
+    throw new Error("Invalid PR page.");
+  for (const pr of page.items) {
+    if (
+      !pr ||
+      !Number.isSafeInteger(pr.number) ||
+      pr.number < 1 ||
+      typeof pr.title !== "string" ||
+      typeof pr.author !== "string" ||
+      typeof pr.source !== "string" ||
+      typeof pr.target !== "string"
+    )
+      throw new Error("Invalid PR list item.");
+    checkPullFeedback(pr);
+  }
   return page;
 }
 
@@ -217,12 +229,19 @@ const severities = new Set<string>([
   "unavailable",
   "failed",
 ]);
-function coverage(value: unknown, scope: ReviewScope) {
+export function validReviewCoverage(
+  value: unknown,
+  scope: ReviewScope,
+): value is NonNullable<PullReport["coverage"]> {
   if (!record(value)) return false;
   const digest = value.digest;
   return (
     count(value.listed) &&
     count(value.reviewed) &&
+    (value.breakdown === undefined ||
+      (scope === "whole PR" &&
+        value.reviewed <= value.listed &&
+        isFileBreakdown(value.breakdown, value.reviewed))) &&
     (value.groupedFiles === undefined ||
       (scope === "whole PR" &&
         record(digest) &&
@@ -280,7 +299,8 @@ export function isReviewResult(
     report(value, scope) &&
     !("findings" in value) &&
     validDescriptionCheck(value.descriptionCheck) &&
-    (value.coverage === undefined || coverage(value.coverage, scope)) &&
+    (value.coverage === undefined ||
+      validReviewCoverage(value.coverage, scope)) &&
     (value.revision === undefined || typeof value.revision === "string") &&
     (value.headCommit === undefined ||
       (typeof value.headCommit === "string" &&

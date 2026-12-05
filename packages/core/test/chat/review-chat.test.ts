@@ -8,6 +8,7 @@ import { SqliteStore } from "../../src/cache/sqlite-store";
 import { ReviewChats } from "../../src/chat/review-chats";
 import type {
   AnalysisEngine,
+  PullReport,
   ReviewedPullDetails,
 } from "../../src/contracts/api";
 import { PreparedPulls } from "../../src/pulls/details";
@@ -49,6 +50,59 @@ const engine = {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
+});
+
+it("resumes the last current transcript in one live PR read without listing history, and still checks Contents access", async () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const scope = db.scope("session");
+  const chats = new ReviewChats(scope);
+  const head = "b".repeat(40);
+  const provider = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (input) =>
+      String(input).includes("/git/commits/")
+        ? new Response(null, { status: 403 })
+        : Response.json({ number: 1, title: "Fixture", head: { sha: head } }),
+    );
+  const current = chats.capture<PullReport>(grant.url, 1, report, {
+    label: "PR review",
+    needsContents: false,
+    evidence: {},
+  });
+  const restricted = chats.capture<PullReport>(grant.url, 1, report, {
+    label: "File: private.ts",
+    needsContents: true,
+    head,
+    evidence: {},
+  });
+  const read = await chats.request(engine, opts, {
+    action: "read",
+    id: current.chatId,
+  });
+  provider.mockClear();
+  const history = vi.spyOn(scope, "history");
+  expect(
+    await chats.request(engine, opts, {
+      action: "resume",
+      ids: [current.chatId],
+    }),
+  ).toEqual(read);
+  expect(provider).toHaveBeenCalledOnce();
+  expect(history).not.toHaveBeenCalled();
+  expect(
+    await chats.request(engine, opts, { action: "resume", ids: [] }),
+  ).toMatchObject({ threads: [] });
+  await expect(
+    chats.request(engine, opts, {
+      action: "resume",
+      file: "private.ts",
+      ids: [restricted.chatId],
+    }),
+  ).rejects.toThrow(/403/);
+  await expect(
+    chats.request(engine, opts, { action: "resume", ids: ["not-an-id"] }),
+  ).rejects.toThrow(/Invalid conversation selection/);
 });
 
 it("keeps the original PR, file and parent-relative commit evidence and reopens conversations after a fresh review and restart", async () => {

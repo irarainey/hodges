@@ -3,6 +3,7 @@ import type {
   ChatDelta,
   Credentials,
   DesktopBridge,
+  PullOpenPreview,
   RepositoryReply,
   ReviewChatRequest,
   ReviewLength,
@@ -16,14 +17,15 @@ import {
 } from "@workspace/core/description-markdown";
 import {
   PullDetailError,
+  type PullPage,
   RepositoryAccessError,
   type RepositoryInput,
   StaleFileDiffError,
 } from "@workspace/core/repositories";
 import type { PreferenceUpdate } from "@workspace/core/workspace-preferences";
 import { checkInlineComments, checkPullComments } from "./inline-comments";
+import { checkPullDetails, checkPullOpenPreview } from "./pull-details-payload";
 import {
-  checkPullDetails,
   checkPullFeedback,
   checkPullPage,
   isReviewProgress,
@@ -63,15 +65,59 @@ export class IpcApiClient implements ApiClient {
     if (reply.code === PullDetailError.code) throw new PullDetailError();
     throw new Error(reply.error);
   }
+  private async previewRead<T, P>(
+    signal: AbortSignal,
+    run: (
+      register: (cancel: () => void) => void,
+      receive?: (value: P) => void,
+    ) => Promise<RepositoryReply<T>>,
+    checkResult: (result: T) => T,
+    checkPreview: (value: P) => P,
+    onPreview?: (preview: P) => void,
+  ) {
+    let previewError: Error | undefined;
+    const receive =
+      onPreview &&
+      ((value: P) => {
+        if (signal.aborted || previewError) return;
+        try {
+          onPreview(checkPreview(value));
+        } catch (error) {
+          previewError =
+            error instanceof Error
+              ? error
+              : new Error("Invalid repository preview.");
+        }
+      });
+    const result = await this.cancellable(signal, (register) =>
+      this.repositoryResult(run(register, receive)),
+    );
+    if (previewError) throw previewError;
+    return checkResult(result);
+  }
   listPullRequests(
     url: string,
     page: number,
     model?: string,
     length?: ReviewLength,
+    signal = new AbortController().signal,
+    onPreview?: (page: PullPage) => void,
   ) {
-    return this.repositoryResult(
-      this.bridge.listPullRequests(url, page, model, length),
-    ).then(checkPullPage);
+    return this.previewRead(
+      signal,
+      (register, receive) =>
+        this.bridge.listPullRequests(
+          url,
+          page,
+          model,
+          length,
+          register,
+          receive,
+        ),
+      checkPullPage,
+      checkPullPage,
+      onPreview,
+    );
   }
   listReviewModels() {
     return this.bridge.listReviewModels();
@@ -102,16 +148,29 @@ export class IpcApiClient implements ApiClient {
         : request;
     return this.bridge.reviewChat(url, number, payload, onText);
   }
-  async getPullDetails(
+  getPullDetails(
     url: string,
     number: number,
     model?: string,
     length?: ReviewLength,
+    signal: AbortSignal = new AbortController().signal,
+    onPreview?: (preview: PullOpenPreview) => void,
   ) {
-    const details = await this.repositoryResult(
-      this.bridge.getPullDetails(url, number, model, length),
+    return this.previewRead(
+      signal,
+      (register, receive) =>
+        this.bridge.getPullDetails(
+          url,
+          number,
+          model,
+          length,
+          register,
+          receive,
+        ),
+      checkPullDetails,
+      checkPullOpenPreview,
+      onPreview,
     );
-    return checkPullDetails(details);
   }
   getFileChange(
     url: string,

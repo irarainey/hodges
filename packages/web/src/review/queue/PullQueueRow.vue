@@ -14,14 +14,14 @@ import PullTimestamp from "./PullTimestamp";
 import { commentCountLabel } from "./pull-queue";
 import type { queueAssessment } from "./queue-assessments";
 
-const props = defineProps<{ repository: string; pr: PullSummary; assessment: ReturnType<typeof queueAssessment>; selected: boolean; state?: PullReviewState; itemActivity?: string; change?: string; newComments: boolean; refreshing: boolean; refreshDisabled: boolean }>();
+const props = defineProps<{ repository: string; pr: PullSummary; assessment: ReturnType<typeof queueAssessment>; selected: boolean; state?: PullReviewState; itemActivity?: string; change?: string; newComments: boolean; refreshing: boolean; refreshDisabled: boolean; preview?: boolean }>();
 const emit = defineEmits<{ open: []; refresh: []; review: []; cancel: [] }>();
 const busy = computed(() => !!props.state?.phase);
 const terms = useRequestTerms();
 const actions = computed(() => `Actions for ${terms.short} ${terms.prefix}${props.pr.number}`);
 const fileLabel = computed(() => {
   const files = props.pr.changedFiles;
-  if (!files) return "Changed file count unavailable";
+  if (!files) return props.preview ? "Loading changed file count" : "Changed file count unavailable";
   return `${files.truncated ? "At least " : ""}${files.count} changed ${files.count === 1 ? "file" : "files"}`;
 });
 const activity = computed(() => {
@@ -40,7 +40,7 @@ const branchLabel = computed(() => {
 </script>
 
 <template>
-  <li class="queue-item" :class="{ 'is-selected': selected }" :title="change ? `${change}. ${branchLabel}` : branchLabel">
+  <li class="queue-item" :class="{ 'is-selected': selected }" :title="[pr.title, change, branchLabel].filter(Boolean).join('\n')">
     <div class="pull-row">
       <button :id="`open-pr-${pr.number}`" type="button" class="pull-select min-w-0 flex-1 text-left" :aria-pressed="selected"
         :aria-label="pr.title" :aria-describedby="`pr-flags-${pr.number} queue-status-${pr.number}`" @click="emit('open')"><strong>{{ pr.title }}</strong></button>
@@ -78,7 +78,7 @@ const branchLabel = computed(() => {
         <span v-if="pr.hasConflicts" class="queue-flag summary-pill [--pill-accent:var(--color-amber-500)]" :title="`Merge conflicts with ${pr.target}`"><TriangleAlert aria-hidden="true" /><span class="sr-only">Merge conflicts</span></span>
       </label>
     </div>
-    <PullTimestamp :pull="pr" class="queue-timestamp" />
+    <PullTimestamp :pull="pr" placeholder class="queue-timestamp" />
     <div class="queue-branches">
       <span class="sr-only">{{ branchLabel }}</span>
       <span class="queue-branch-pair" aria-hidden="true"><GitBranch /><code class="truncate">{{ pr.source }}</code><ArrowRight /><code class="truncate">{{ pr.target }}</code></span>
@@ -91,14 +91,14 @@ const branchLabel = computed(() => {
         <TriangleAlert aria-hidden="true" /><span class="sr-only">Review </span>Out of date
       </Badge>
       <span v-if="change" class="sr-only">{{ change }}</span>
-      <span v-if="activity" role="status" class="inline-flex items-center gap-1">
-        <LoaderCircle aria-hidden="true" class="size-3 motion-safe:animate-spin" />{{ activity }}…
+      <span v-if="activity" role="status" class="inline-flex min-w-0 items-center gap-1" :title="activity">
+        <LoaderCircle aria-hidden="true" class="size-3 shrink-0 motion-safe:animate-spin" /><span class="truncate">{{ activity }}…</span>
       </span>
-      <span v-if="assessment.level" class="ml-auto inline-flex items-center gap-1">
-        {{ assessment.outdatedHead ? "Previous risk" : "Overview risk" }}
+      <span v-if="assessment.level" class="ml-auto inline-flex shrink-0 items-center gap-1">
+        <span class="queue-risk-caption">{{ assessment.outdatedHead ? "Previous risk" : "Overview risk" }}</span>
         <RiskPill :level="assessment.level" :qualifier="assessment.qualifier" />
       </span>
-      <span v-else-if="!assessment.outdatedHead && !busy && !state?.error">{{ pr.partiallyReviewed || state?.partial ? "Partially reviewed" : "Not reviewed" }}</span>
+      <span v-else-if="!preview && !assessment.outdatedHead && !busy && !state?.error">{{ pr.partiallyReviewed || state?.partial ? "Partially reviewed" : "Not reviewed" }}</span>
     </div>
     <p v-if="state?.error" role="alert" class="notice">{{ state.error }}</p>
   </li>

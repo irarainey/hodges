@@ -54,9 +54,13 @@ export function trustedHandlers(
             value: await fn(input, (id, progress) => {
               if (trusted(event))
                 event.senderFrame?.send(
-                  progress === null || typeof progress === "string"
-                    ? channels.chatText
-                    : channels.progress,
+                  channel === channels.listPullRequests
+                    ? channels.listPreview
+                    : channel === channels.getPullDetails
+                      ? channels.detailPreview
+                      : progress === null || typeof progress === "string"
+                        ? channels.chatText
+                        : channels.progress,
                   id,
                   progress,
                 );

@@ -201,7 +201,10 @@ export async function changedFiles(
       ? undefined
       : (entry: ProviderFile) => entry.file.path === selected;
   if (ctx.gitlab) {
-    const files = await gitlabFiles(ctx, before, after, selected, patchChars);
+    const files = await gitlabFiles(ctx, before, after, {
+      selected,
+      patchChars,
+    });
     return { ...files, revision };
   }
   if (github) {

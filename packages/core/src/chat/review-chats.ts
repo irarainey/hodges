@@ -36,6 +36,7 @@ import {
 } from "./conversation";
 import {
   type ChatModelHost,
+  chooseResume,
   deleteArchive,
   listConversations,
   rememberConversation,
@@ -201,7 +202,7 @@ export class ReviewChats {
     onText?: (delta: ChatDelta) => void,
   ): Promise<ReviewChatResult> {
     const { grant, credentials, number, signal, slots, guidance } = host;
-    const op = request(input);
+    let op = request(input);
     const url = grant.url;
     const kind = chatKind(number);
     if (op.action === "lines") {
@@ -217,9 +218,18 @@ export class ReviewChats {
       return rememberConversation(this.store, url, number, result);
     }
     const ctx = await pullContext(grant, credentials, number, signal);
-    if (op.action === "list") {
-      if (ctx.gitlab) await confirmCommitRead(ctx, ctx.root, ctx.pr.sha);
-      return listConversations(this.store, url, number);
+    let checkedCurrentCommit = false;
+    if (op.action === "list" || op.action === "resume") {
+      if (ctx.gitlab) {
+        await confirmCommitRead(ctx, ctx.root, ctx.pr.sha);
+        checkedCurrentCommit = true;
+      }
+      signal.throwIfAborted();
+      if (op.action === "list")
+        return listConversations(this.store, url, number);
+      const target = chooseResume(this.store, url, number, op);
+      if ("list" in target) return target.list;
+      op = { action: "read", id: target.id };
     }
     const chat = this.store.get<StoredChat>(url, kind, op.id);
     if (!chat)
@@ -233,7 +243,9 @@ export class ReviewChats {
         : current && typeof current === "object"
           ? Reflect.get(current, ctx.github ? "sha" : "commitId")
           : undefined;
-      await confirmCommitRead(ctx, ctx.root, chat.head ?? currentHead);
+      const witness = chat.head ?? currentHead;
+      if (!checkedCurrentCommit || witness !== ctx.pr.sha)
+        await confirmCommitRead(ctx, ctx.root, witness);
     }
     signal.throwIfAborted();
     if (op.action === "read")

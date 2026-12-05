@@ -18,11 +18,13 @@ it("renders only the chosen PR timestamp in the saved format without substitutin
     source: "opened" | "updated",
     update?: number,
     headCommittedAt?: number,
+    placeholder = false,
   ) => {
     const pinia = createPinia();
     const app = createSSRApp(() =>
       h(PullTimestamp, {
         pull: { openedAt, updatedAt: update, headCommittedAt },
+        placeholder,
       }),
     )
       .provide(apiKey, new HttpApiClient())
@@ -50,6 +52,9 @@ it("renders only the chosen PR timestamp in the saved format without substitutin
       `<time datetime="2026-03-01T10:32:00.000Z">Updated ${local.format(updatedAt)}</time>`,
     );
     expect(await render("relative", "updated")).not.toContain("<time");
+    expect(
+      await render("relative", "updated", undefined, undefined, true),
+    ).toBe('<span aria-hidden="true">—</span>');
     expect(await render("relative", "updated", undefined, updatedAt)).toBe(
       '<time datetime="2026-03-01T10:32:00.000Z">Latest commit less than 10 minutes ago</time>',
     );

@@ -4,6 +4,7 @@ import type {
   ChatDelta,
   Credentials,
   GitHubChallenge,
+  PullOpenPreview,
   ReviewChatRequest,
   ReviewChatResult,
   ReviewedPullDetails,
@@ -15,22 +16,21 @@ import type {
   ReviewSelection,
 } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
-import {
-  PullDetailError,
-  type PullPage,
-  type PullSummary,
-  RepositoryAccessError,
-  type RepositoryInput,
-  StaleFileDiffError,
+import type {
+  PullPage,
+  PullSummary,
+  RepositoryInput,
 } from "@workspace/core/repositories";
 import type {
   PreferenceUpdate,
   WorkspacePreferences,
 } from "@workspace/core/workspace-preferences";
 import { HttpDescriptionImages } from "./http-description-images";
+import { HttpError, httpFailure } from "./http-error";
 import { checkInlineComments, checkPullComments } from "./inline-comments";
+import { checkPullDetails, checkPullOpenPreview } from "./pull-details-payload";
+import { readRepositoryStream } from "./repository-stream";
 import {
-  checkPullDetails,
   checkPullFeedback,
   checkPullPage,
   isReviewResult,
@@ -42,20 +42,16 @@ import {
   readReviewStream,
 } from "./stream";
 
-export class HttpError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-    options?: ErrorOptions,
-  ) {
-    super(message, options);
-  }
-}
+export { HttpError } from "./http-error";
 
 export class HttpApiClient implements ApiClient {
   private readonly descriptionImages = new HttpDescriptionImages((path, init) =>
     this.request(path, init, true),
   );
+  private readonly failure = (status: number, detail: unknown) => {
+    if (status === 401) this.descriptionImages.clear();
+    return httpFailure(status, detail);
+  };
   constructor(private readonly transport: typeof fetch = fetch) {}
 
   private async request(
@@ -75,21 +71,7 @@ export class HttpApiClient implements ApiClient {
         ?.includes("application/json")
         ? await response.json()
         : undefined;
-      if (response.status === 401) this.descriptionImages.clear();
-      if (typeof detail?.error === "string") {
-        if (response.status === 412) throw new StaleFileDiffError(detail.error);
-        if (detail.reconnect === true)
-          throw new RepositoryAccessError(detail.error, response.status);
-        if (detail.code === PullDetailError.code) {
-          const cause = new PullDetailError();
-          throw new HttpError(response.status, cause.message, { cause });
-        }
-        throw new HttpError(response.status, detail.error);
-      }
-      throw new HttpError(
-        response.status,
-        `Request failed (HTTP ${response.status}).`,
-      );
+      throw this.failure(response.status, detail);
     }
     return response;
   }
@@ -134,35 +116,74 @@ export class HttpApiClient implements ApiClient {
     });
     this.descriptionImages.clear(url);
   }
-  async listPullRequests(
+  private async previewRead<T, P>(
+    query: URLSearchParams,
+    signal: AbortSignal | undefined,
+    checkResult: (result: T) => T,
+    checkPreview: (value: P) => P,
+    onPreview?: (preview: P) => void,
+  ) {
+    const response = await this.request(`repositories?${query}`, {
+      cache: "no-store",
+      signal,
+      ...(onPreview && { headers: { Accept: "text/event-stream" } }),
+    });
+    if (onPreview)
+      return readRepositoryStream(
+        response,
+        checkResult,
+        checkPreview,
+        onPreview,
+        this.failure,
+        signal,
+      );
+    const result: T = await response.json();
+    signal?.throwIfAborted();
+    return checkResult(result);
+  }
+
+  listPullRequests(
     url: string,
     page: number,
     model?: string,
     length?: ReviewLength,
+    signal?: AbortSignal,
+    onPreview?: (page: PullPage) => void,
   ): Promise<PullPage> {
-    return (
-      await this.request(
-        `repositories?${new URLSearchParams({ url, page: String(page), ...(model && { model }), ...(length && { length }) })}`,
-        { cache: "no-store" },
-      )
-    )
-      .json()
-      .then(checkPullPage);
+    return this.previewRead(
+      new URLSearchParams({
+        url,
+        page: String(page),
+        ...(model && { model }),
+        ...(length && { length }),
+      }),
+      signal,
+      checkPullPage,
+      checkPullPage,
+      onPreview,
+    );
   }
 
-  async getPullDetails(
+  getPullDetails(
     url: string,
     number: number,
     model?: string,
     length?: ReviewLength,
+    signal?: AbortSignal,
+    onPreview?: (preview: PullOpenPreview) => void,
   ): Promise<ReviewedPullDetails> {
-    const details: ReviewedPullDetails = await (
-      await this.request(
-        `repositories?${new URLSearchParams({ url, pull: String(number), ...(model && { model }), ...(length && { length }) })}`,
-        { cache: "no-store" },
-      )
-    ).json();
-    return checkPullDetails(details);
+    return this.previewRead(
+      new URLSearchParams({
+        url,
+        pull: String(number),
+        ...(model && { model }),
+        ...(length && { length }),
+      }),
+      signal,
+      checkPullDetails,
+      checkPullOpenPreview,
+      onPreview,
+    );
   }
 
   async getOpenPull(

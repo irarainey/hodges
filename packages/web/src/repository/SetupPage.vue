@@ -175,7 +175,7 @@ async function connect() {
       <Button v-if="workspace.connectedRepositories.length" type="button" size="sm" :disabled="pending || session.busy" @click="router.push('/')">Open workspace <ArrowRight /></Button>
     </template>
     <p class="page-intro">
-      Enter the HTTPS URL of a GitHub or Azure DevOps repository, or a GitLab.com project
+      Enter the HTTPS URL of a GitHub or Azure DevOps repository, or a GitLab project
       (for example, https://gitlab.com/group/subgroup/project). Hodges checks read access before saving it.
     </p>
     <form @submit.prevent="connect">

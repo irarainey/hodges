@@ -9,8 +9,10 @@ export const channels = {
   connectRepository: "desktop:connect-repository",
   removeRepository: "desktop:remove-repository",
   listPullRequests: "desktop:list-pull-requests",
+  listPreview: "desktop:list-preview",
   getOpenPull: "desktop:get-open-pull",
   getPullDetails: "desktop:get-pull-details",
+  detailPreview: "desktop:pull-description",
   getFileChange: "desktop:get-file-change",
   getDescriptionImage: "desktop:get-description-image",
   getInlineComments: "desktop:get-inline-comments",
@@ -37,8 +39,10 @@ type Channel = (typeof channels)[keyof typeof channels];
 export type InvokeChannel = Exclude<
   Channel,
   | typeof channels.cancel
+  | typeof channels.listPreview
   | typeof channels.recordActivity
   | typeof channels.text
+  | typeof channels.detailPreview
   | typeof channels.chatText
   | typeof channels.progress
 >;
