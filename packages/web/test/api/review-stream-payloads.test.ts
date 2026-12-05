@@ -82,6 +82,29 @@ describe("review stream payloads", () => {
     expect(show).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { fileReviewLevel: "unknown" },
+    { changedFiles: { count: -1, truncated: false } },
+    { descriptionStatus: "ok" },
+  ])(
+    "rejects malformed tab badges before displaying a preview",
+    async (badges) => {
+      const client = new HttpApiClient(
+        async () =>
+          new Response(
+            event("preview", { ...details, ...badges }) +
+              event("done", details),
+            { headers: { "Content-Type": "text/event-stream" } },
+          ),
+      );
+      const show = vi.fn();
+      await expect(
+        client.getPullDetails("repo", 7, undefined, undefined, undefined, show),
+      ).rejects.toThrow(/Invalid/);
+      expect(show).not.toHaveBeenCalled();
+    },
+  );
+
   it("rejects inconsistent saved rating counts instead of showing invented pills", async () => {
     const coverage = {
       listed: 2,

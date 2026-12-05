@@ -99,10 +99,9 @@ export class ReviewCache {
       model,
       length,
       guidance,
+      true,
     );
-    if (current)
-      return { ...current.report, reviewedHead: current.reviewedHead };
-    return this.history.previousRating(url, number);
+    return current ?? this.history.previousRating(url, number);
   }
 
   savedOverview(
@@ -154,7 +153,7 @@ export class ReviewCache {
       model,
       length,
       guidance,
-    )?.report;
+    );
   }
   restore(
     url: string,

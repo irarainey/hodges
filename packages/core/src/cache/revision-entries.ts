@@ -8,6 +8,7 @@ import type { ReviewLength } from "../contracts/review-options";
 import type { PullDetails } from "../pulls/context";
 import { descriptionKey } from "../pulls/revision";
 import { outdatedReviewHead } from "../repository/object-id";
+import { highestReviewLevel } from "../review/reports/risk";
 import type { ReviewHistory, SavedPull } from "./history";
 import { legacyOverviewBreakdown } from "./overview-breakdown";
 import { digest, profileKey } from "./profile";
@@ -83,6 +84,27 @@ export class RevisionEntries {
   resetPull(url: string, number: number) {
     this.entries.delete(JSON.stringify([url, number]));
   }
+  private fileLevel(
+    pull: Pull,
+    number: number,
+    profile: string,
+    head?: string,
+  ) {
+    if (!head) return;
+    if (this.sourceStore)
+      return this.sourceStore.fileLevel(
+        pull.url,
+        JSON.stringify(["review-files", number, profile, pull.fileGeneration]),
+        head,
+      );
+    return highestReviewLevel(
+      Array.from(
+        pull.profiles.get(profile)?.files.values() ?? [],
+        ({ file }) =>
+          file.report.reviewedHead === head ? file.report.level : undefined,
+      ),
+    );
+  }
   reviewedTip(
     url: string,
     number: number,
@@ -93,11 +115,13 @@ export class RevisionEntries {
     preview = false,
   ) {
     const pull = this.load(url, number);
-    if (!stamp || !pull || pull.stamp !== stamp) return;
+    const matches = (saved?: string) =>
+      preview ? sameComparison(saved, stamp) : saved === stamp;
+    if (!stamp || !pull || !matches(pull.stamp)) return;
     const profile = profileKey(model, length, guidance);
     const entry = pull.profiles.get(profile);
     const saved = entry?.pull ?? this.savedPull(pull, number, profile);
-    if (!saved || saved.stamp !== stamp) return;
+    if (!saved || !matches(saved.stamp)) return;
     const coverage = saved.report.coverage;
     const breakdown =
       preview &&
@@ -117,6 +141,9 @@ export class RevisionEntries {
     return {
       revision: pull.revision.id,
       reviewedHead: saved.reviewedHead,
+      fileReviewLevel: preview
+        ? this.fileLevel(pull, number, profile, saved.reviewedHead)
+        : undefined,
       report: breakdown
         ? { ...saved.report, coverage: { ...coverage, breakdown } }
         : saved.report,
@@ -180,6 +207,7 @@ export class RevisionEntries {
     model?: string,
     length?: ReviewLength,
     guidance?: string,
+    display = false,
   ) {
     if (!stamp) return;
     const pull = this.load(url, number);
@@ -201,14 +229,25 @@ export class RevisionEntries {
     const result =
       pull.profiles.get(profile)?.pull ?? this.savedPull(pull, number, profile);
     if (!result || !sameComparison(result.stamp, stamp)) return;
-    if (!pull.fileList && result.stamp === stamp) return result;
-    return {
-      ...result,
-      report: currentDescription(
-        result.report,
-        pull.stamp === stamp ? pull.descriptionKey : undefined,
-      ),
-    };
+    const report =
+      !pull.fileList && result.stamp === stamp
+        ? result.report
+        : currentDescription(
+            result.report,
+            pull.stamp === stamp ? pull.descriptionKey : undefined,
+          );
+    return display
+      ? {
+          ...report,
+          reviewedHead: result.reviewedHead,
+          fileReviewLevel: this.fileLevel(
+            pull,
+            number,
+            profile,
+            result.reviewedHead,
+          ),
+        }
+      : report;
   }
 
   entry(

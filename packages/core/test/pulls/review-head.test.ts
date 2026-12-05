@@ -2,6 +2,65 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { readPullPage } from "../../src/pulls/list/read-page";
 import { fixtureScores } from "../fixtures/risk-scores";
 
+it("offers the file rating on selection only for the current readable reviewed head", async () => {
+  const reviewedHead = "a".repeat(40);
+  let head = reviewedHead,
+    allowed = true;
+  const grant = {
+    url: "https://github.com/example/demo",
+    auth: "github",
+  } as const;
+  const spy = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (address) => {
+      const path = new URL(String(address)).pathname;
+      if (path.endsWith("/pulls"))
+        return Response.json([
+          {
+            number: 7,
+            title: "PR",
+            head: { sha: head, ref: "topic" },
+            base: { sha: "b".repeat(40), ref: "main" },
+          },
+        ]);
+      if (path.endsWith(`/git/commits/${reviewedHead}`))
+        return allowed
+          ? Response.json({ sha: reviewedHead })
+          : new Response(null, { status: 403 });
+      throw new Error("Unexpected read");
+    });
+  onTestFinished(() => spy.mockRestore());
+  const page = async () =>
+    (
+      await readPullPage(grant, { mode: "github", token: "fixture" }, 1, {
+        compare: false,
+        rating: () => ({
+          reviewedHead,
+          scores: fixtureScores(0),
+          level: "ok",
+          summary: "Overview.",
+          coverage: {
+            listed: 1,
+            reviewed: 1,
+            contextualFiles: 1,
+            partialDiffs: 0,
+            listTruncated: false,
+          },
+          fileReviewLevel: "risky",
+        }),
+      })
+    ).items[0];
+  expect(await page()).toMatchObject({
+    reviewLevel: "ok",
+    fileReviewLevel: "risky",
+  });
+  allowed = false;
+  expect((await page()).fileReviewLevel).toBeUndefined();
+  allowed = true;
+  head = "c".repeat(40);
+  expect((await page()).fileReviewLevel).toBeUndefined();
+});
+
 it("compares Azure reviews to the latest source iteration, never to lagging merge metadata or a missing commit review", async () => {
   const reviewedHead = "a".repeat(40);
   const mergeHead = "b".repeat(40);

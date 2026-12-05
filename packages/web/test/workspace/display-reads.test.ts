@@ -4,6 +4,54 @@ import { expect, it, vi } from "vitest";
 import { useWorkspaceProfile } from "../../src/preferences/workspace-profile";
 import { data, deferred, launch, pr, repo, report } from "./fixture";
 
+it("reopens with the last displayed tab badges before the provider responds and drops them on a changed comparison", async () => {
+  const row = { ...pr, version: "listed", headCommit: "a".repeat(40) };
+  const { controller, prefs, getDetails } = launch(async () => ({
+    items: [row],
+    more: false,
+  }));
+  prefs.autoSummarise = false;
+  const saved = {
+    ...data("comparison"),
+    version: row.version,
+    headCommit: row.headCommit,
+    description: "Current wording",
+    descriptionKey: "key",
+    cached: {
+      files: [
+        { path: "a.ts", fingerprint: "f", report: { ...report, findings: [] } },
+      ],
+      pull: {
+        ...report,
+        descriptionCheck: { key: "key", verdict: "Clear" as const },
+      },
+    },
+  };
+  getDetails.mockResolvedValueOnce(saved);
+  await controller.open(row);
+  controller.close();
+  const next = deferred<ReviewedPullDetails>();
+  getDetails.mockReturnValueOnce(next.promise);
+  const opening = controller.open(row);
+  expect(controller.openingBadges.value).toMatchObject({
+    changedFiles: { count: 1, truncated: false },
+    fileReviewLevel: "low",
+    descriptionStatus: "Clear",
+  });
+  expect(controller.details.value).toBeUndefined();
+  getDetails.mock.lastCall?.[5]?.({
+    title: row.title,
+    description: "New head",
+    changedFiles: { count: 2, truncated: false },
+  });
+  expect(controller.openingBadges.value?.changedFiles?.count).toBe(2);
+  expect(controller.openingBadges.value?.fileReviewLevel).toBeUndefined();
+  expect(controller.openingBadges.value?.descriptionStatus).toBeUndefined();
+  next.resolve(data("new comparison"));
+  await opening;
+  expect(controller.openingBadges.value).toBeUndefined();
+});
+
 it("shows live wording before review data and ignores both stages of a superseded read", async () => {
   const { controller, getDetails, summarise } = launch();
   const first = deferred<ReviewedPullDetails>();
@@ -53,6 +101,7 @@ it("clears preview text when the remaining read reports lost access and retries 
   await controller.open(pr);
   expect(controller.description.value).toBeUndefined();
   expect(controller.detailError.value).toBe("Reconnect this repository.");
+  expect(controller.openingBadges.value).toBeUndefined();
   await controller.retryDetails();
   expect(controller.description.value?.title).toBe(pr.title);
   expect(controller.detailError.value).toBe("");

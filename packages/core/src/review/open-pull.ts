@@ -1,11 +1,14 @@
 import type { ReviewCache } from "../cache/review-cache";
 import { type PullOpenPreview, usedFileContents } from "../contracts/reports";
 import { recordHandledException } from "../observability/host-diagnostics";
+import { gitlabChangedFiles } from "../pulls/list/gitlab-metadata";
 import {
   azureDescriptionVersion,
+  queueReview,
   queueStamp,
   queueVersion,
 } from "../pulls/list/item";
+import { isCount } from "../pulls/list/row";
 import { descriptionKey } from "../pulls/revision";
 import type { PreparedPulls } from "../pulls/snapshots/prepared-pulls";
 import { parseRepository } from "../repository/address";
@@ -60,18 +63,47 @@ export async function openReviewedPull(
     number,
     signal,
     onPreview &&
-      (async (wording, ctx, lifetime) => {
+      (async (wording, ctx, lifetime, pending) => {
+        const stamp = queueStamp(ctx.pr, ctx.github);
+        if (!ctx.github && !ctx.gitlab) await onPreview(wording);
+        const {
+          source: { revision, after },
+          listing,
+        } = await pending;
+        lifetime.throwIfAborted();
+        const files = listing?.details?.files;
+        const changedFiles = files
+          ? { count: files.items.length, truncated: files.truncated }
+          : ctx.github && isCount(ctx.pr.changed_files)
+            ? { count: ctx.pr.changed_files, truncated: false }
+            : ctx.gitlab
+              ? gitlabChangedFiles(ctx.pr.changes_count)
+              : undefined;
+        const preview = { ...wording, ...(changedFiles && { changedFiles }) };
         const saved = reviews.savedOverview(
           grant.url,
           number,
-          queueStamp(ctx.pr, ctx.github),
+          stamp,
           model,
           length,
           guidance,
         );
-        if (!saved) return onPreview(wording);
-        if (!ctx.github || saved.report.coverage?.contextualFiles) {
-          await onPreview(wording);
+        lifetime.throwIfAborted();
+        if (!saved) return onPreview(preview);
+        const { summary, scores, level, coverage } = saved.report;
+        const current =
+          "revision" in saved &&
+          !!revision &&
+          saved.revision === revision &&
+          !!after &&
+          saved.reviewedHead === after;
+        const fileReviewLevel = current && saved.fileReviewLevel;
+        if (
+          !ctx.github ||
+          coverage?.contextualFiles ||
+          (!coverage && fileReviewLevel)
+        ) {
+          await onPreview(preview);
           lifetime.throwIfAborted();
           if (!saved.reviewedHead) return;
           try {
@@ -92,11 +124,25 @@ export async function openReviewedPull(
           }
         }
         lifetime.throwIfAborted();
-        // Display only: no chat identity, wording verdict or claim that the
-        // current file list and review settings still match the saved evidence.
-        const { summary, scores, level, coverage } = saved.report;
+        const check = saved.report.descriptionCheck;
+        const descriptionStatus =
+          current && wording.description.trim()
+            ? check && check.key === descriptionKey({ ...wording, revision })
+              ? queueReview(saved.report).descriptionStatus
+              : "Not checked"
+            : undefined;
         await onPreview({
-          ...wording,
+          ...preview,
+          ...(!changedFiles &&
+            current &&
+            coverage && {
+              changedFiles: {
+                count: coverage.listed + (coverage.excludedFiles ?? 0),
+                truncated: coverage.listTruncated,
+              },
+            }),
+          ...(fileReviewLevel && { fileReviewLevel }),
+          ...(descriptionStatus && { descriptionStatus }),
           savedOverview: {
             summary,
             scores,

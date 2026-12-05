@@ -40,8 +40,13 @@ export interface PullVersions {
   descriptionVersion?: string;
 }
 
-export interface PullSummary extends PullFeedback, PullVersions {
+export interface PullTabBadges {
   changedFiles?: { count: number; truncated: boolean };
+  fileReviewLevel?: PullReport["level"];
+  descriptionStatus?: QueueDescriptionStatus;
+}
+
+export interface PullSummary extends PullFeedback, PullVersions, PullTabBadges {
   number: number;
   title: string;
   openedAt?: number;
@@ -59,7 +64,6 @@ export interface PullSummary extends PullFeedback, PullVersions {
   reviewLevel?: PullReport["level"];
   reviewQualifier?: string;
   outdatedHead?: string;
-  descriptionStatus?: QueueDescriptionStatus;
   partiallyReviewed?: true;
 }
 
@@ -146,7 +150,13 @@ export function azureDescriptionVersion(description: unknown) {
 export type QueueRating = (
   number: number,
   stamp?: string,
-) => (PullReport & { reviewedHead?: string }) | "partial" | undefined;
+) =>
+  | (PullReport & {
+      reviewedHead?: string;
+      fileReviewLevel?: PullReport["level"];
+    })
+  | "partial"
+  | undefined;
 
 export function queueReview(
   report: ReturnType<QueueRating>,

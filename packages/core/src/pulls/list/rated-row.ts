@@ -5,6 +5,7 @@ import {
   validatedRead,
 } from "../../repository/conditional-read";
 import { RepositoryError } from "../../repository/errors";
+import { gitlabCommitUrl } from "../../repository/gitlab-urls";
 import { isGitObjectId } from "../../repository/object-id";
 import { commitTime } from "../commit-time";
 import { isRecord } from "../context";
@@ -28,6 +29,17 @@ export async function rated(
     includeCommitTime && !reader.gitlab && row.item.updatedAt === undefined;
   let head = row.item.headCommit;
   let headCommittedAt: number | undefined;
+  const coverage =
+    report && report !== "partial" && !report.previous
+      ? report.coverage
+      : undefined;
+  const fileLevel =
+    report &&
+    report !== "partial" &&
+    !report.previous &&
+    report.fileReviewLevel;
+  let canShowFileLevel =
+    reader.github && !!coverage && !coverage.contextualFiles;
   try {
     if (
       !reader.github &&
@@ -51,32 +63,44 @@ export async function rated(
       head = isGitObjectId(value.after) ? value.after : undefined;
       if (needTime && head) headCommittedAt = value.committedAt;
     }
-    if (needTime && isGitObjectId(head)) {
-      if (head === row.item.headCommit)
+    if (isGitObjectId(head)) {
+      if (needTime && head === row.item.headCommit)
         headCommittedAt ??= row.sourceCommittedAt;
-      if (headCommittedAt === undefined) {
-        const url = new URL(
-          reader.github ? `git/commits/${head}` : `commits/${head}`,
-          root,
-        );
-        if (!reader.github) url.searchParams.set("api-version", "7.1");
+      if (
+        (needTime && headCommittedAt === undefined) ||
+        (!canShowFileLevel &&
+          fileLevel &&
+          checkReview &&
+          head.toLowerCase() === report.reviewedHead?.toLowerCase())
+      ) {
+        const url = reader.gitlab
+          ? gitlabCommitUrl(root, head)
+          : new URL(
+              reader.github ? `git/commits/${head}` : `commits/${head}`,
+              root,
+            );
+        if (!reader.github && !reader.gitlab)
+          url.searchParams.set("api-version", "7.1");
         const { value } = await validatedRead(
           reader,
           url,
           (data) => {
             if (
               !isRecord(data) ||
-              data[reader.github ? "sha" : "commitId"] !== head
+              data[
+                reader.github ? "sha" : reader.gitlab ? "id" : "commitId"
+              ] !== head
             )
               throw new RepositoryError(
                 "The provider did not return the requested head commit.",
               );
-            return commitTime(data);
+            return { committedAt: commitTime(data) };
           },
           signal,
-          cache && { ...cache, kind: "queue-head-time-v1" },
+          cache && { ...cache, kind: "queue-head-metadata-v2" },
         );
-        headCommittedAt = value;
+        canShowFileLevel = true;
+        if (needTime) headCommittedAt = value.committedAt;
       }
     }
   } catch (error) {
@@ -90,5 +114,11 @@ export async function rated(
     headCommit: head,
     ...(headCommittedAt !== undefined && { headCommittedAt }),
     ...queueReview(report, head),
+    ...(canShowFileLevel &&
+      fileLevel &&
+      checkReview &&
+      report.reviewedHead?.toLowerCase() === head?.toLowerCase() && {
+        fileReviewLevel: fileLevel,
+      }),
   };
 }

@@ -19,6 +19,7 @@ import { usePullListSort } from "../review/queue/list-sort";
 import { createPullQueue } from "../review/queue/pull-queue";
 import { queueAssessment } from "../review/queue/queue-assessments";
 import { useSelectedPull } from "./selected-pull";
+import { openingTabBadges } from "./tab-badges";
 import { useWorkspace } from "./workspace";
 
 export type PullWorkspaceController = ReturnType<typeof usePullWorkspace>;
@@ -319,6 +320,19 @@ export function usePullWorkspace(repository: string) {
     collapsedFileGroups,
     details,
     description: pane.description,
+    openingBadges: computed(() => {
+      const pr = selected.value;
+      if (!pr || details.value || detailError.value) return;
+      return (
+        pane.description.value ??
+        openingTabBadges(
+          pullQueue.value?.items.value.find(
+            (item) => item.number === pr.number,
+          ) ?? pr,
+          pullReviews.value?.states.get(pr.number)?.tabBadges,
+        )
+      );
+    }),
     detailError,
     pullQueue,
     listSort,

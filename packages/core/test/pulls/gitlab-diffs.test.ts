@@ -97,20 +97,31 @@ it("paginates MR files and commits, preserving rename/delete paths and newest co
   });
 });
 
-it("reuses GitLab file rows only after the same diff page confirms its validator", async () => {
+it("reuses GitLab files and commits only after each page confirms its own validator", async () => {
   const db = new SqliteStore(":memory:");
   onTestFinished(() => db.close());
   const cache = db.scope("signed-in");
-  let denied = false;
+  let denied: "diffs" | "commits" | undefined;
   const conditions: (string | null)[] = [];
+  const commits: (string | null)[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const path = new URL(String(input)).pathname;
-    if (path.endsWith("/commits")) return Response.json([]);
+    if (path.endsWith("/commits")) {
+      const condition = new Headers(init?.headers).get("If-None-Match");
+      commits.push(condition);
+      if (denied === "commits") return new Response(null, { status: 403 });
+      return condition === '"commits"'
+        ? new Response(null, { status: 304 })
+        : Response.json(
+            [{ id: head, message: "Change", author_email: "not-retained" }],
+            { headers: { etag: '"commits"' } },
+          );
+    }
     if (path.endsWith("/7")) return Response.json(mr);
     if (!path.endsWith("/diffs")) throw Error("Unexpected read");
     const condition = new Headers(init?.headers).get("If-None-Match");
     conditions.push(condition);
-    if (denied) return new Response(null, { status: 403 });
+    if (denied === "diffs") return new Response(null, { status: 403 });
     return condition
       ? new Response(null, { status: 304 })
       : Response.json([{ ...file, diff: "+shifted-private-patch" }], {
@@ -132,10 +143,19 @@ it("reuses GitLab file rows only after the same diff page confirms its validator
   const first = await open();
   expect((await open()).details).toEqual(first.details);
   expect(conditions).toEqual([null, '"diffs"']);
+  expect(commits).toEqual([null, '"commits"']);
+  expect(first.details.commits.items).toEqual([
+    { id: head, message: "Change" },
+  ]);
+  expect(
+    JSON.stringify(cache.values(grant.url, "mr-commit-page")),
+  ).not.toContain("not-retained");
   expect(JSON.stringify(cache.values(grant.url, "mr-file-page"))).not.toContain(
     "shifted-private-patch",
   );
-  denied = true;
+  denied = "diffs";
+  await expect(open()).rejects.toThrow("HTTP 403");
+  denied = "commits";
   await expect(open()).rejects.toThrow("HTTP 403");
 });
 

@@ -89,8 +89,6 @@ function repository(count: number) {
       revision: JSON.stringify([pull.head.sha, pull.base.sha]),
       title: pull.title,
       description: pull.body,
-      files: { items: [], truncated: false },
-      commits: { items: [], truncated: false },
     });
   return {
     engine,

@@ -18,11 +18,13 @@ import {
   isGitObjectId,
   isQueueDescriptionStatus,
   type PullPage,
+  type PullSummary,
 } from "@workspace/core/repositories";
 import {
   isRiskScores,
   overallRisk,
   type RiskScores,
+  riskLevelLabels,
   riskLevelsAscending,
   scorecardProfile,
 } from "@workspace/core/risk";
@@ -45,7 +47,32 @@ export function validTime(value: unknown) {
   );
 }
 
+export function checkTabBadges(
+  value: Record<string, unknown>,
+): asserts value is Record<string, unknown> &
+  Pick<PullSummary, "changedFiles" | "descriptionStatus" | "fileReviewLevel"> {
+  if (
+    value.fileReviewLevel !== undefined &&
+    (typeof value.fileReviewLevel !== "string" ||
+      !Object.hasOwn(riskLevelLabels, value.fileReviewLevel))
+  )
+    throw new Error("Invalid file review rating.");
+  if (
+    value.changedFiles !== undefined &&
+    (!record(value.changedFiles) ||
+      !count(value.changedFiles.count) ||
+      typeof value.changedFiles.truncated !== "boolean")
+  )
+    throw new Error("Invalid PR file count.");
+  if (
+    value.descriptionStatus !== undefined &&
+    !isQueueDescriptionStatus(value.descriptionStatus)
+  )
+    throw new Error("Invalid PR description check status.");
+}
+
 export function checkPullFeedback<T>(value: T): T {
+  if (record(value)) checkTabBadges(value);
   if (
     record(value) &&
     value.openedAt !== undefined &&
@@ -59,20 +86,6 @@ export function checkPullFeedback<T>(value: T): T {
         !validTime(value.headCommittedAt)))
   )
     throw new Error("Invalid PR update time.");
-  if (
-    record(value) &&
-    value.changedFiles !== undefined &&
-    (!record(value.changedFiles) ||
-      !count(value.changedFiles.count) ||
-      typeof value.changedFiles.truncated !== "boolean")
-  )
-    throw new Error("Invalid PR file count.");
-  if (
-    record(value) &&
-    value.descriptionStatus !== undefined &&
-    !isQueueDescriptionStatus(value.descriptionStatus)
-  )
-    throw new Error("Invalid PR description check status.");
   if (
     value !== null &&
     (!record(value) ||

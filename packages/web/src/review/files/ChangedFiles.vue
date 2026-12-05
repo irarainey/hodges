@@ -42,7 +42,7 @@ const zoom = useUiZoom();
 const terms = useRequestTerms();
 const selected = defineModel<string>("selected");
 const profile = useWorkspaceProfile();
-const { comments, loading: loadingComments, error: commentError, reload: reloadComments } = useProviderComments(
+const { comments, error: commentError, reload: reloadComments } = useProviderComments(
   useApiClient(),
   () => profile.ready && profile.settings.showInlineComments ? props.pullUrl : undefined,
   () => props.revision,
@@ -227,11 +227,6 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
 
 <template>
   <div ref="fileGroups" class="file-groups">
-    <small v-if="loadingComments && !comments.length" class="col-span-full muted" role="status">Loading file comments…</small>
-    <p v-if="commentError" role="status" class="notice col-span-full">File comments unavailable: {{ commentError }}
-      <Button type="button" size="xs" variant="quiet" @click="reloadComments">Retry loading comments</Button>
-      <a class="text-primary underline" :href="pullUrl" target="_blank" rel="noopener noreferrer">Open {{ terms.short }}</a>
-    </p>
     <template v-for="group in visibleGroups" :key="group.label">
       <h3 class="col-span-full not-first:mt-4">
         <button type="button" class="flex w-full items-center gap-2 text-left" :aria-expanded="!group.collapsed" @click="toggleGroup(group)">
@@ -337,5 +332,9 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
       <Button type="button" size="xs" variant="quiet" @click="showMoreFiles">Show more files</Button>
       <small class="muted">{{ fileWindow.shown }} of {{ fileWindow.total }} shown</small>
     </div>
+    <p v-if="commentError" role="status" class="notice col-span-full">File comments unavailable: {{ commentError }}
+      <Button type="button" size="xs" variant="quiet" @click="reloadComments">Retry loading comments</Button>
+      <a class="text-primary underline" :href="pullUrl" target="_blank" rel="noopener noreferrer">Open {{ terms.short }}</a>
+    </p>
   </div>
 </template>

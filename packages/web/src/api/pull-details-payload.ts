@@ -7,6 +7,7 @@ import { isRiskScores, overallRisk } from "@workspace/core/risk";
 import {
   checkCachedReviews,
   checkPullFeedback,
+  checkTabBadges,
   record,
   validReviewCoverage,
   validTime,
@@ -24,7 +25,17 @@ function checkPullDescription(value: unknown) {
 
 export function checkPullOpenPreview(value: unknown): PullOpenPreview {
   const wording = checkPullDescription(value);
-  if (!record(value) || value.savedOverview === undefined) return wording;
+  if (!record(value)) return wording;
+  checkTabBadges(value);
+  const preview = {
+    ...wording,
+    ...(value.changedFiles && { changedFiles: value.changedFiles }),
+    ...(value.fileReviewLevel && { fileReviewLevel: value.fileReviewLevel }),
+    ...(value.descriptionStatus && {
+      descriptionStatus: value.descriptionStatus,
+    }),
+  };
+  if (value.savedOverview === undefined) return preview;
   const overview = value.savedOverview;
   if (
     !record(overview) ||
@@ -39,7 +50,7 @@ export function checkPullOpenPreview(value: unknown): PullOpenPreview {
   if (coverage !== undefined && !validReviewCoverage(coverage, "whole PR"))
     throw new Error("Invalid saved PR overview coverage.");
   return {
-    ...wording,
+    ...preview,
     savedOverview: {
       summary: overview.summary,
       scores: overview.scores,

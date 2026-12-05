@@ -1,6 +1,10 @@
 import { closeSync, mkdirSync, openSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
+import {
+  highestReviewLevel,
+  riskLevelsAscending,
+} from "../review/reports/risk";
 import { backfillFileReviewHeads } from "./file-head-upgrade";
 
 // Host-only. Neither credentials nor a caller-supplied URL are authority to
@@ -10,6 +14,11 @@ export interface CacheScope {
   get<T>(repo: string, kind: string, key: string): T | undefined;
   history<T>(repo: string, kindPrefix: string): { value: T; written: number }[];
   values<T>(repo: string, kind: string): T[];
+  fileLevel(
+    repo: string,
+    kind: string,
+    head: string,
+  ): ReturnType<typeof highestReviewLevel>;
   latest<T>(
     repo: string,
     prefix: [kindPrefix: string] | [kind: string, keyPrefix: string],
@@ -161,6 +170,23 @@ export class SqliteStore {
         )
           .all(id, repo, kind, Date.now())
           .map((row) => read(row.value)),
+      fileLevel: (repo, kind, head) => {
+        const rows =
+          this.sql(`SELECT DISTINCT value ->> '$.report.level' AS level FROM cache
+          WHERE scope=? AND repo=? AND kind=? AND expires>? AND (value ->> '$.report.reviewedHead') = ? COLLATE NOCASE`).all(
+            id,
+            repo,
+            kind,
+            Date.now(),
+            head,
+          );
+        const levels = new Set(rows.map((row) => row.level));
+        return highestReviewLevel(
+          [...riskLevelsAscending, "unrated" as const].filter((level) =>
+            levels.has(level),
+          ),
+        );
+      },
       latest: (repo, [kind, key], groupBy) => {
         // Fixed JSON prefixes delimit the PR number. Use index ranges, not a
         // scan of other repositories or a wildcard match on their identifiers.

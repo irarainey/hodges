@@ -302,12 +302,20 @@ it("preserves a matching overview across file reruns, concurrent synthesis and a
     report: {
       ...original.report,
       summary: "Another explanation.",
+      level: "dangerous" as const,
+      scores: fixtureScores(4),
       reviewedAt: 20,
       chatId: "new",
     },
   };
   expect(cache.fileWriter(url, 1, pr.revision)(refreshed)).toBe(true);
   expect(inFlight.currentFile(file.path)).toEqual(refreshed);
+  expect(
+    new ReviewCache(scope).displayRating(url, 1, pr.queueStamp),
+  ).toMatchObject({
+    fileReviewLevel: "dangerous",
+    level: overview.level,
+  });
   expect(inFlight.saveFile(original)).toEqual(refreshed);
   const reopen = () => new ReviewCache(scope).restore(url, 1, pr).cached;
   expect(reopen()).toEqual({ pull: overview, files: [refreshed] });

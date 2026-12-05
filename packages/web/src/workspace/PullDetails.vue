@@ -39,11 +39,12 @@ function openChat(id?: string, lines?: LineChatSelection) {
 }
 const workspace = useWorkspace();
 const profile = useWorkspaceProfile();
-const { repository, selected, selectedFile, details, description, detailError, pullQueue, pullReviews, fileReviews, commitReviews, cancelReview, refreshDetails, retryDetails, collapsedFileGroups } = props.controller;
+const { repository, selected, selectedFile, details, description, detailError, openingBadges, pullQueue, pullReviews, fileReviews, commitReviews, cancelReview, refreshDetails, retryDetails, collapsedFileGroups } = props.controller;
 const repo = parseRepository(repository);
 const terms = useRequestTerms();
 const providerName = repositoryProviders[repo.provider].name;
 const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
+const selectedQueueItem = computed(() => pullQueue.value?.items.value.find(pr => pr.number === selected.value?.number));
 const checkingDescription = computed(() => selectedReview.value?.phase === "description");
 const overviewBusy = computed(() => !!selectedReview.value?.phase && !checkingDescription.value);
 const overviewResult = computed(() => overviewBusy.value ? undefined : selectedReview.value);
@@ -58,7 +59,17 @@ const overviewCounts = computed(() => {
 });
 const hasDescription = computed(() => !!description.value?.description.trim());
 const cachedImageChecks = ref(0);
-const descriptionStatus = computed(() => hasDescription.value && details.value ? currentDescriptionStatus(selectedReview.value, details.value.descriptionKey) : undefined);
+const descriptionStatus = computed(() => details.value
+  ? hasDescription.value ? currentDescriptionStatus(selectedReview.value, details.value.descriptionKey) : undefined
+  : !selectedReview.value?.phase ? openingBadges.value?.descriptionStatus : undefined);
+const changedFileCount = computed(() => details.value ? { count: details.value.files.items.length, truncated: details.value.files.truncated } : openingBadges.value?.changedFiles);
+const fileTabCount = computed(() => {
+  const progress = selectedReview.value?.fileCount;
+  if (progress) return `${progress.checked}/${progress.total}`;
+  const files = changedFileCount.value;
+  return files && `${files.count}${files.truncated ? "+" : ""}`;
+});
+const fileTabRating = computed(() => details.value ? reviewCounts.value.highest : !overviewBusy.value ? openingBadges.value?.fileReviewLevel : undefined);
 const descriptionMismatch = computed(() => {
   const check = overviewResult.value?.report?.descriptionCheck;
   if (!check || overviewResult.value?.outdatedHead || check.key !== details.value?.descriptionKey) return;
@@ -70,8 +81,6 @@ const reviewActivity = computed(() => reviewActivityLabel(
 ));
 const awaitingFileResults = computed(() => selectedReview.value?.phase === "files");
 const commitRisk = computed(() => commitReviews.value?.current.report?.level);
-const items = computed(() => pullQueue.value?.items.value ?? []);
-const selectedQueueItem = computed(() => items.value.find(pr => pr.number === selected.value?.number));
 const outdatedHead = computed(() => selected.value && queueAssessment(selectedQueueItem.value ?? selected.value, selectedReview.value, !!details.value).outdatedHead);
 const feedback = computed(() => selectedQueueItem.value ?? details.value ?? selected.value);
 const comments = computed(() => selectedQueueItem.value?.hasComments === undefined
@@ -106,7 +115,7 @@ watch(details, () => {
 
 <template>
   <Teleport defer to="#pr-refresh-status">
-    <span v-if="selected && !details && !detailError && tab === 'overview'" class="ms-3">Updating {{ terms.short }} details…</span>
+    <span v-if="savedOverview && tab === 'overview'" class="ms-3">Updating {{ terms.short }} details…</span>
     <span v-if="cachedImageChecks" class="ms-3">Checking cached images for updates…</span>
   </Teleport>
   <template v-if="selected">
@@ -121,11 +130,11 @@ watch(details, () => {
         <span aria-hidden="true">/</span>
         <RepositoryLink class="shrink-0" :repository="repository" :reference="selected.number" />
       </div>
-      <p class="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
+      <p class="flex min-h-6 min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
         <UserRound class="size-4 shrink-0" aria-hidden="true" />
         <span class="sr-only">Author:</span>
-        <span class="font-medium text-foreground wrap-anywhere">{{ selected.author }}</span>
-        <PullTimestamp :pull="selectedQueueItem ?? selected" class="pr-timestamp ml-auto max-w-[60%] shrink-0 text-right" />
+        <span class="truncate font-medium text-foreground" :title="selected.author">{{ selected.author }}</span>
+        <PullTimestamp :pull="selectedQueueItem ?? selected" class="pr-timestamp ml-auto max-w-[60%] shrink-0 truncate text-right" />
       </p>
       <p class="branches">
         <span class="inline-flex min-w-0 flex-wrap items-center gap-1">
@@ -134,7 +143,7 @@ watch(details, () => {
           <ArrowRight aria-hidden="true" /><span class="sr-only">to branch</span>
           <code>{{ selected.target }}</code>
         </span>
-        <span class="ml-auto inline-flex min-w-0 flex-wrap justify-end gap-1 self-start empty:hidden">
+        <span class="branch-flags inline-flex min-w-0 flex-wrap justify-end gap-1 self-start">
           <PullStatusBadges :pr="selectedQueueItem ?? selected" :has-comments="comments?.hasComments === true" :comment-count="comments?.commentCount" :new-comments="controller.commentUpdates.recent.has(selected.number)">
             <small v-if="comments?.hasComments === null" class="text-muted-foreground" :title="`Open the ${terms.short} on the repository website to check for comments.`">Comment activity unknown</small>
             <ApprovalPill v-if="feedback" show-label :feedback="feedback" />
@@ -168,11 +177,8 @@ watch(details, () => {
           </TabsTrigger>
           <TabsTrigger value="files">
             <ReviewProgress v-if="fileActivity || awaitingFileResults" compact :preparing="awaitingFileResults" :queued="fileActivity?.phase === 'queued' && !awaitingFileResults" :label="!awaitingFileResults ? fileActivity?.label : undefined" :count="selectedReview?.fileCount" /><FileDiff v-else /> Files
-            <Badge v-if="details || selectedReview?.fileCount" as="span" variant="outline" class="min-w-7 border-muted-foreground/60 bg-background tabular-nums">
-              <template v-if="selectedReview?.fileCount">{{ selectedReview.fileCount.checked }}/{{ selectedReview.fileCount.total }}</template>
-              <template v-else-if="details">{{ details.files.items.length }}{{ details.files.truncated ? "+" : "" }}</template>
-            </Badge>
-            <RiskPill v-if="reviewCounts.highest" class="tab-risk" :level="reviewCounts.highest" :title="`Highest file rating for this ${terms.short} head`" />
+            <Badge v-if="fileTabCount !== undefined" as="span" variant="outline" class="min-w-7 border-muted-foreground/60 bg-background tabular-nums">{{ fileTabCount }}</Badge>
+            <RiskPill v-if="fileTabRating" class="tab-risk" :level="fileTabRating" :title="`Highest file rating for this ${terms.short} head`" />
           </TabsTrigger>
           <TabsTrigger value="description">
             <ReviewProgress v-if="descriptionStatus === 'Checking'" compact :label="`Checking the ${terms.short} title and description…`" /><FileText v-else /> Description
@@ -209,7 +215,7 @@ watch(details, () => {
           :review-subject="`${terms.short} overview`" :busy="selectedReview?.overviewOnly" :read-only="!details || !!selectedReview?.phase"
           :report="details ? overviewResult?.report : savedOverview"
           :error="details ? overviewResult?.overviewError ?? overviewResult?.error : undefined"
-          :progress-label="reviewActivity"
+          :progress-label="reviewActivity ?? (!details && !savedOverview ? `Loading ${terms.noun} details…` : undefined)"
           @chat="openChat" @summarise="pullReviews?.review(selected.number, 'manual', 'overview')" @cancel="cancelReview(selected.number)"
         >
           <template v-if="overviewCounts" #default>

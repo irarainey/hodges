@@ -104,7 +104,11 @@ export function latestIteration(data: unknown): FileSource {
   };
 }
 
-export function descriptionKey({ revision, title, description }: PullDetails) {
+export function descriptionKey({
+  revision,
+  title,
+  description,
+}: Pick<PullDetails, "revision" | "title" | "description">) {
   if (!revision || !description.trim()) return;
   return createHash("sha256")
     .update(JSON.stringify([revision, title, description]))
@@ -187,7 +191,12 @@ export async function verifySource(
   stamp: string,
   signal: AbortSignal,
 ) {
-  const current = { ...ctx, pr: object((await ctx.read("")).data) };
+  const current = {
+    ...ctx,
+    pr: ctx.readMetadata
+      ? await ctx.readMetadata()
+      : object((await ctx.read("")).data),
+  };
   if (sourceStamp(current, await fileSource(current)) !== stamp)
     throw new RepositoryError(
       "The PR changed during this read. Refresh and try again.",

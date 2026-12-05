@@ -1,3 +1,4 @@
+import { type CacheEntry, validatedRead } from "../repository/conditional-read";
 import {
   type DetailList,
   invalid,
@@ -28,20 +29,34 @@ export async function collect<T>(
 }
 
 export async function pages<T>(
-  { read, gitlab }: PullContext,
+  ctx: PullContext,
   path: string,
   project: (row: Record<string, unknown>, page: number) => T,
   match?: (item: T) => boolean,
+  display?: { cache: CacheEntry; endpoint: URL; signal: AbortSignal },
 ) {
   async function load(page: number) {
-    const { data, headers } = await read(path, {
-      per_page: "100",
-      page: String(page),
-    });
-    return {
+    const params = { per_page: "100", page: String(page) };
+    const projectPage = (data: unknown, headers: Headers) => ({
       items: list(data).map((row) => project(object(row), page)),
-      links: headers.get("link") ?? "",
-      more: hasNextPage(headers, gitlab),
+      last: githubLastPage(headers.get("link") ?? ""),
+    });
+    if (display) {
+      const url = new URL(display.endpoint);
+      url.search = new URLSearchParams(params).toString();
+      const { value, more } = await validatedRead(
+        ctx,
+        url,
+        projectPage,
+        display.signal,
+        { ...display.cache, key: JSON.stringify([display.cache.key, page]) },
+      );
+      return { ...value, more };
+    }
+    const { data, headers } = await ctx.read(path, params);
+    return {
+      ...projectPage(data, headers),
+      more: hasNextPage(headers, ctx.gitlab),
     };
   }
   const items: T[] = [];
@@ -59,7 +74,7 @@ export async function pages<T>(
     }
     // GitHub's last-page hint lets us overlap a small window of reads.
     // Only use the number, never a URL from the header. Keep lookups lazy.
-    const last = githubLastPage(batch.at(-1)?.links ?? "");
+    const last = batch.at(-1)?.last ?? NaN;
     const count =
       !match && Number.isSafeInteger(last) && last > page
         ? Math.min(last - page, 30 - page, 3)

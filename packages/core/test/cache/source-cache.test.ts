@@ -28,21 +28,38 @@ it("reopens authorized details and previews from disk, without restoring a revie
       target = "main",
       denied = false;
     const reads: string[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
+    let unchanged = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (address, init) => {
       const route = new URL(String(address)).pathname.split("/").at(-1) ?? "";
       reads.push(route);
       if (denied) return new Response(null, { status: 403 });
-      if (route === "1")
-        return Response.json({
-          number: 1,
-          title: "Change",
-          body: wording,
-          updated_at: wording ? "2026-03-01T01:00:00Z" : "2026-03-01T00:00:00Z",
-          comments,
-          review_comments: 0,
-          head: { sha: head },
-          base: { sha: base, ref: target },
-        });
+      if (route === "1") {
+        const etag = `"${[head, base, comments, wording.length, target].join("-")}"`;
+        if (new Headers(init?.headers).get("If-None-Match") === etag) {
+          unchanged++;
+          return new Response(null, { status: 304, headers: { etag } });
+        }
+        return Response.json(
+          {
+            number: 1,
+            title: "Change",
+            body: wording,
+            updated_at: wording
+              ? "2026-03-01T01:00:00Z"
+              : "2026-03-01T00:00:00Z",
+            comments,
+            review_comments: 0,
+            head: { sha: head },
+            base: {
+              sha: base,
+              ref: target,
+              repo: { id: 42, private_link: "not-retained" },
+            },
+            user: { id: 21, private_profile: "not-retained" },
+          },
+          { headers: { etag } },
+        );
+      }
       if (route === "files")
         return Response.json([
           { filename: "one", status: "added", patch: `+${base}` },
@@ -67,11 +84,17 @@ it("reopens authorized details and previews from disk, without restoring a revie
     db.close();
     db = new SqliteStore(path);
     scope = db.scope("signed-in");
+    unchanged = 0;
+    const reopened = await open();
+    expect(unchanged).toBe(1);
+    expect(reopened.details).toEqual(first.details);
+    expect(reopened.feedback.authoredByMe).toBe(true);
     reads.length = 0;
     comments = 0;
     expect(await open()).toEqual({
       details: first.details,
       feedback: {
+        authoredByMe: true,
         hasComments: false,
         commentCount: 0,
         approvedByMe: false,
@@ -96,8 +119,9 @@ it("reopens authorized details and previews from disk, without restoring a revie
       JSON.stringify([
         ...scope.values(grant.url, "pr-details-v4"),
         ...scope.values(grant.url, "file-preview-v3"),
+        ...scope.values(grant.url, "pr-display-metadata"),
       ]),
-    ).not.toMatch(/not-persisted|snapshot|Authorization/);
+    ).not.toMatch(/not-persisted|not-retained|snapshot|Authorization/);
     denied = true;
     await expect(open()).rejects.toThrow(/denied/i);
     await expect(preview()).rejects.toThrow(/denied/i);

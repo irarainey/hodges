@@ -1,5 +1,9 @@
 import type { PullDescription, PullDetails } from "../pulls/context";
-import type { PullFeedback, PullVersions } from "../pulls/list/item";
+import type {
+  PullFeedback,
+  PullTabBadges,
+  PullVersions,
+} from "../pulls/list/item";
 import { isGitObjectId } from "../repository/object-id";
 import type { FileBreakdown } from "../review/reports/file-breakdown";
 import type { FileFinding } from "../review/reports/file-findings";
@@ -139,7 +143,7 @@ export interface PullReport extends ReviewSummary {
 
 export type ReviewReport = FileReport | PullReport;
 
-export interface PullOpenPreview extends PullDescription {
+export interface PullOpenPreview extends PullDescription, PullTabBadges {
   savedOverview?: Pick<PullReport, "summary" | "level" | "scores" | "coverage">;
 }
 

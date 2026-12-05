@@ -6,7 +6,6 @@ import type {
 import {
   outdatedReviewHead,
   type PullSummary,
-  RepositoryAccessError,
 } from "@workspace/core/repositories";
 import {
   type ComputedRef,
@@ -28,7 +27,11 @@ import {
   reviewableDescriptionKey,
 } from "../review/overview/pull-reviews";
 import type { createPullQueue } from "../review/queue/pull-queue";
-import { useVisibleDetailRead } from "./visible-detail-read";
+import { rememberTabBadges } from "./tab-badges";
+import {
+  useVisibleDetailRead,
+  wordingAfterFailure,
+} from "./visible-detail-read";
 
 type DetailIntent = "open" | "refresh" | "new-head";
 
@@ -81,6 +84,12 @@ export function useSelectedPull(
     return commits;
   }
   function clearDetails(keepPullWork = false) {
+    rememberTabBadges(
+      pullReviews.value,
+      selected.value,
+      details.value,
+      fileReviews.value?.completed,
+    );
     ++detailVersion;
     displayRead.clear();
     description.value = undefined;
@@ -326,12 +335,8 @@ export function useSelectedPull(
         maybeAutoReview(reviews.states.get(number)?.report?.previous);
     } catch (cause) {
       if (!signal.aborted) {
-        if (cause instanceof RepositoryAccessError)
-          description.value = undefined;
-        else if (description.value?.savedOverview) {
-          const { title, description: text } = description.value;
-          description.value = { title, description: text };
-        }
+        reviews.update(number, { tabBadges: undefined });
+        description.value = wordingAfterFailure(description.value, cause);
         retryLoad = () => load(pr, intent, manualFile);
         detailError.value =
           cause instanceof Error

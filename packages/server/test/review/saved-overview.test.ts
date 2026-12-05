@@ -6,9 +6,16 @@ afterEach(() => vi.restoreAllMocks());
 it("reopens the rating pills from a completed review while live details are pending", async () => {
   const files = gate();
   let reopening = false;
-  const f = fixture(2, 80, undefined, async (url) => {
-    if (reopening && url.pathname.endsWith("/files")) await files.promise;
-  });
+  const f = fixture(
+    2,
+    80,
+    undefined,
+    async (url) => {
+      if (reopening && url.pathname.endsWith("/files")) await files.promise;
+    },
+    async () => ({ verdict: "Clear" }),
+  );
+  f.describe("Restart interrupted jobs.");
   await f.client.summarisePull(repo, 1, signal());
   reopening = true;
   const show = vi.fn();
@@ -28,11 +35,26 @@ it("reopens the rating pills from a completed review while live details are pend
         breakdown: { risk: { risky: 2 }, byKind: {} },
       }),
     );
+    expect(show.mock.lastCall?.[0]).toMatchObject({
+      fileReviewLevel: "risky",
+      changedFiles: { count: 2, truncated: false },
+      descriptionStatus: "Clear",
+    });
   } finally {
     files.resolve();
   }
   const live = await opening;
   expect(live.cached?.files).toHaveLength(2);
+  f.describe("Different wording without a push.");
+  await f.client.getPullDetails(repo, 1, undefined, undefined, signal(), show);
+  expect(show.mock.lastCall?.[0]).toMatchObject({
+    fileReviewLevel: "risky",
+    descriptionStatus: "Not checked",
+  });
+  f.push();
+  await f.client.getPullDetails(repo, 1, undefined, undefined, signal(), show);
+  expect(show.mock.lastCall?.[0].fileReviewLevel).toBeUndefined();
+  expect(show.mock.lastCall?.[0].descriptionStatus).toBeUndefined();
   expect(f.summarisePull).toHaveBeenCalledTimes(1);
 });
 

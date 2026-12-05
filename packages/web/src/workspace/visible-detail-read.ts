@@ -1,6 +1,16 @@
+import type { PullOpenPreview } from "@workspace/core/contracts";
+import { RepositoryAccessError } from "@workspace/core/repositories";
 import { type ComputedRef, watch } from "vue";
 
 type DisplayRead = (signal: AbortSignal) => Promise<void>;
+
+export function wordingAfterFailure(
+  preview: PullOpenPreview | undefined,
+  cause: unknown,
+) {
+  if (preview && !(cause instanceof RepositoryAccessError))
+    return { title: preview.title, description: preview.description };
+}
 
 // Keep the selected PR across repository switches, not its unfinished provider read.
 export function useVisibleDetailRead(active: ComputedRef<boolean>) {
