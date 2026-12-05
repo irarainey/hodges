@@ -17,8 +17,11 @@ const terms = useRequestTerms();
 const preview = ref<HTMLElement>();
 const { image, error, loading, load, unreadable } = useDescriptionImagePreview(
   computed(() => profile.ready && profile.settings.autoLoadDescriptionImages),
-  useElementVisibility(preview),
-  signal => api.getDescriptionImage(props.repository, props.number, descriptionImageKey(props.source), signal),
+  useElementVisibility(preview, {
+    scrollTarget: computed(() => preview.value?.closest<HTMLElement>(".detail-pane")),
+    rootMargin: "300px 0px",
+  }),
+  (signal, fresh) => api.getDescriptionImage(props.repository, props.number, descriptionImageKey(props.source), signal, fresh),
 );
 </script>
 

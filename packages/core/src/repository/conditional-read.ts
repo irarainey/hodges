@@ -1,7 +1,11 @@
 import type { CacheScope } from "../cache/sqlite-store";
 import { hasNextPage } from "../pulls/pagination";
 import { RepositoryError } from "./errors";
-import { isEntityTag, type repositoryReader } from "./reader";
+import {
+  confirmsEntityTag,
+  isEntityTag,
+  type repositoryReader,
+} from "./reader";
 
 export type Reader = Pick<
   ReturnType<typeof repositoryReader>,
@@ -47,12 +51,7 @@ export async function validatedRead<T>(
   let response = await reader.request(url, hit?.etag);
   signal?.throwIfAborted();
   if (response.status === 304) {
-    const tag = response.headers.get("etag");
-    if (
-      hit &&
-      (tag === null ||
-        tag.replace(/^W\//u, "") === hit.etag.replace(/^W\//u, ""))
-    ) {
+    if (hit && confirmsEntityTag(response, hit.etag)) {
       const more =
         response.headers.has("link") ||
         (reader.gitlab && response.headers.has("x-next-page"))

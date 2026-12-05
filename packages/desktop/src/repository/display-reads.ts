@@ -18,7 +18,7 @@ import type { RepositorySession } from "./session";
 
 export function registerDisplayReads(
   handleRepository: RegisterRepositoryHandler,
-  savedRepository: RepositorySession["savedRepository"],
+  { savedRepository, descriptionImages }: RepositorySession,
   requests: DesktopRequests,
 ) {
   requests.displayReads ??= new Map();
@@ -54,9 +54,21 @@ export function registerDisplayReads(
     async (input) => {
       if (!input || typeof input !== "object" || !("key" in input))
         throw new RepositoryError("Invalid description image request.");
-      return read(input, ({ grant, credentials, signal }, number) =>
-        readDescriptionImage(grant, credentials, number, input.key, signal),
-      );
+      const fresh = "fresh" in input ? input.fresh : undefined;
+      if (fresh !== undefined && typeof fresh !== "boolean")
+        throw new RepositoryError("Invalid description image request.");
+      return read(input, async ({ grant, credentials, signal }, number) => {
+        const image = await readDescriptionImage(
+          grant,
+          credentials,
+          number,
+          input.key,
+          signal,
+          descriptionImages,
+          fresh,
+        );
+        return image.preview;
+      });
     },
   );
   handleRepository(

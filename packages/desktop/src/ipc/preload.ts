@@ -99,9 +99,9 @@ const bridge: DesktopBridge = {
       model,
       length,
     }),
-  getDescriptionImage: (url, number, key, register) =>
+  getDescriptionImage: (url, number, key, register, fresh) =>
     cancellable(register, (id) =>
-      invoke(channels.getDescriptionImage, { url, number, key, id }),
+      invoke(channels.getDescriptionImage, { url, number, key, id, fresh }),
     ),
   getInlineComments: (url, number, revision, register) =>
     cancellable(register, (id) =>

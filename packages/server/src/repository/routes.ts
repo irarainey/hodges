@@ -107,15 +107,28 @@ export function registerRepositoryRoutes(
       const path = c.req.query("file");
       const image = c.req.query("image");
       if (image !== undefined) {
+        const fresh = c.req.query("fresh");
+        if (fresh !== undefined && fresh !== "true")
+          throw new RepositoryError("Invalid description image request.");
         const result = await readDescriptionImage(
           grant,
           credentials,
           Number(number),
           image,
           signal,
+          session.descriptionImages,
+          fresh === "true",
         );
+        signal.throwIfAborted();
         c.header("Cache-Control", "no-store");
-        return c.json(result);
+        if (result.tag) {
+          c.header("ETag", result.tag);
+          if (!fresh && c.req.header("If-None-Match") === result.tag) {
+            c.header("Vary", "Accept-Encoding");
+            return c.body(null, 304);
+          }
+        }
+        return compressibleJson(c, result.preview);
       }
       if (path !== undefined) {
         const change = await readFileChange(

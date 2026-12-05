@@ -1,5 +1,5 @@
 import type { Credentials } from "../contracts/account";
-import { boundedBody, githubContentsUrl, itemUrl } from "../diff/file-contents";
+import { githubContentsUrl, itemUrl } from "../diff/file-contents";
 import {
   parseRepository,
   type RepositoryGrant,
@@ -9,11 +9,11 @@ import { RepositoryError } from "../repository/errors";
 import { gitlabRawFileUrl } from "../repository/gitlab-urls";
 import { isGitObjectId } from "../repository/object-id";
 import { isRecord, type PullContext, pullContext } from "./context";
-import {
-  descriptionImageByteLimit,
-  descriptionImageSource,
-} from "./description-markdown";
+import type { DescriptionImageCache } from "./description-image-cache";
+import { descriptionImageSource } from "./description-markdown";
 import { fileSource } from "./revision";
+
+export { DescriptionImageCache } from "./description-image-cache";
 
 const unavailable = () =>
   new RepositoryError(
@@ -27,34 +27,26 @@ const githubMedia = new Set([
   "camo.githubusercontent.com",
 ]);
 
-async function publicImage(url: URL, signal: AbortSignal) {
-  for (let hop = 0; hop < 4; hop++) {
-    if (
-      url.protocol !== "https:" ||
-      url.port ||
-      url.username ||
-      url.password ||
-      !(
-        githubMedia.has(url.hostname) ||
-        (url.hostname === "github.com" &&
-          /^\/user-attachments\/assets\/[\da-f-]{36}$/i.test(url.pathname))
-      )
+function publicImage(url: URL, signal: AbortSignal, etag?: string) {
+  if (
+    url.protocol !== "https:" ||
+    url.port ||
+    url.username ||
+    url.password ||
+    !(
+      githubMedia.has(url.hostname) ||
+      (url.hostname === "github.com" &&
+        /^\/user-attachments\/assets\/[\da-f-]{36}$/i.test(url.pathname))
     )
-      throw unavailable();
-    // Signed media redirects can change origins. This path never has credentials.
-    const response = await fetch(url, {
-      signal,
-      redirect: "manual",
-      credentials: "omit",
-    });
-    if (response.ok) return response;
-    await response.body?.cancel();
-    const next = response.headers.get("location");
-    if (response.status < 300 || response.status >= 400 || !next)
-      throw unavailable();
-    url = new URL(next, url);
-  }
-  throw unavailable();
+  )
+    throw unavailable();
+  // Signed media redirects can change origins. This path never has credentials.
+  return fetch(url, {
+    signal,
+    redirect: "manual",
+    credentials: "omit",
+    headers: etag ? { "If-None-Match": etag } : undefined,
+  });
 }
 
 function pathParts(path: string) {
@@ -72,13 +64,15 @@ function pathParts(path: string) {
   }
 }
 
-async function readSource(
+async function resolveSource(
   ctx: PullContext,
   src: string,
   number: number,
-  signal: AbortSignal,
   repository: string,
-) {
+): Promise<{
+  url: URL;
+  accept?: "application/octet-stream" | "application/vnd.github.raw+json";
+}> {
   if (src.length > 8192 || src.includes("\\") || src.startsWith("//"))
     throw unavailable();
   if (ctx.gitlab) {
@@ -108,25 +102,26 @@ async function readSource(
       const [, secret, filename] = parts;
       if (parts.length !== 3 || !/^[a-f0-9]{32}$/i.test(secret))
         throw unavailable();
-      return ctx.request(
-        new URL(`uploads/${secret}/${encodeURIComponent(filename)}`, ctx.root),
-        undefined,
-        "application/octet-stream",
-      );
+      return {
+        url: new URL(
+          `uploads/${secret}/${encodeURIComponent(filename)}`,
+          ctx.root,
+        ),
+        accept: "application/octet-stream",
+      };
     }
     const { after } = await fileSource(ctx);
     if (!isGitObjectId(after)) throw unavailable();
-    return ctx.request(
-      gitlabRawFileUrl(ctx.root, parts.join("/"), after),
-      undefined,
-      "application/octet-stream",
-    );
+    return {
+      url: gitlabRawFileUrl(ctx.root, parts.join("/"), after),
+      accept: "application/octet-stream",
+    };
   }
   const attachmentBase = `${ctx.root.pathname}/${number}/attachments/`;
   let attachmentName: string | undefined;
   if (URL.canParse(src)) {
     const url = new URL(src);
-    if (ctx.github) return publicImage(url, signal);
+    if (ctx.github) return { url };
     if (url.origin !== ctx.root.origin || url.username || url.password)
       throw unavailable();
     const project = isRecord(ctx.pr.repository) && ctx.pr.repository.project;
@@ -157,7 +152,7 @@ async function readSource(
       ctx.root,
     );
     url.searchParams.set("api-version", "7.1");
-    return ctx.request(url, undefined, "application/octet-stream");
+    return { url, accept: "application/octet-stream" };
   }
   // Resolve repository-relative images against the PR head, never a moving default branch.
   const parts = pathParts(src.split(/[?#]/, 1)[0]);
@@ -165,13 +160,13 @@ async function readSource(
   if (!isGitObjectId(after)) throw unavailable();
   if (ctx.github) {
     const url = githubContentsUrl(ctx.root, parts.join("/"), after);
-    return ctx.request(url, undefined, "application/vnd.github.raw+json");
+    return { url, accept: "application/vnd.github.raw+json" };
   }
   const url = itemUrl(ctx.root, `/${parts.join("/")}`, after, false);
   url.searchParams.delete("$format");
   url.searchParams.delete("includeContentMetadata");
   url.searchParams.delete("includeContent");
-  return ctx.request(url, undefined, "application/octet-stream");
+  return { url, accept: "application/octet-stream" };
 }
 
 export async function readDescriptionImage(
@@ -180,6 +175,8 @@ export async function readDescriptionImage(
   number: number,
   key: unknown,
   lifetime: AbortSignal,
+  cache: DescriptionImageCache,
+  fresh = false,
 ) {
   validatePullNumber(number);
   if (typeof key !== "string" || !/^[0-9a-f]{64}$/.test(key))
@@ -192,28 +189,28 @@ export async function readDescriptionImage(
     throw new RepositoryError(
       "This image is no longer in the PR description. Refresh the PR.",
     );
-  const body = await boundedBody(
-    await readSource(ctx, src, number, signal, grant.url),
-    descriptionImageByteLimit,
-  );
-  signal.throwIfAborted();
-  if (!body)
-    throw new RepositoryError("This image exceeds the 5 MiB preview limit.");
-  const prefix = body.subarray(0, 12);
-  const type =
-    prefix.subarray(0, 8).toString("hex") === "89504e470d0a1a0a"
-      ? "png"
-      : prefix.subarray(0, 3).toString("hex") === "ffd8ff"
-        ? "jpeg"
-        : ["GIF87a", "GIF89a"].includes(prefix.toString("latin1", 0, 6))
-          ? "gif"
-          : prefix.toString("latin1", 0, 4) === "RIFF" &&
-              prefix.toString("latin1", 8, 12) === "WEBP"
-            ? "webp"
-            : undefined;
-  if (!type)
-    throw new RepositoryError(
-      "Only PNG, JPEG, GIF and WebP images can be previewed.",
+  const source = await resolveSource(ctx, src, number, grant.url);
+  const { accept } = source;
+  let url = source.url;
+  for (let hop = 0; hop < 4; hop++) {
+    const result = await cache.read(
+      grant.url,
+      number,
+      url,
+      (etag) =>
+        accept
+          ? ctx.request(url, etag, accept)
+          : publicImage(url, signal, etag),
+      signal,
+      fresh,
     );
-  return `data:image/${type};base64,${body.toString("base64")}`;
+    signal.throwIfAborted();
+    if ("preview" in result) return result;
+    await result.body?.cancel();
+    const next = result.headers.get("location");
+    if (accept || ![301, 302, 303, 307, 308].includes(result.status) || !next)
+      throw unavailable();
+    url = new URL(next, url);
+  }
+  throw unavailable();
 }

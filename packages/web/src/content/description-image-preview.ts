@@ -10,11 +10,12 @@ import {
 export function useDescriptionImagePreview(
   automatic: Readonly<Ref<boolean>>,
   visible: Readonly<Ref<boolean>>,
-  read: (signal: AbortSignal) => Promise<string>,
+  read: (signal: AbortSignal, fresh: boolean) => Promise<string>,
 ) {
   const image = ref("");
   const error = ref("");
   const request = shallowRef<AbortController>();
+  let decodeFailed = false;
 
   function reset() {
     request.value?.abort();
@@ -28,8 +29,11 @@ export function useDescriptionImagePreview(
     request.value = controller;
     error.value = "";
     try {
-      const data = await read(controller.signal);
-      if (!controller.signal.aborted) image.value = data;
+      const data = await read(controller.signal, decodeFailed);
+      if (!controller.signal.aborted) {
+        image.value = data;
+        decodeFailed = false;
+      }
     } catch (cause) {
       if (!controller.signal.aborted)
         error.value =
@@ -48,6 +52,7 @@ export function useDescriptionImagePreview(
   );
   onScopeDispose(reset);
   function unreadable() {
+    decodeFailed = true;
     image.value = "";
     error.value = "This image could not be displayed.";
   }

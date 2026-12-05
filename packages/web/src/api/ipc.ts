@@ -127,10 +127,11 @@ export class IpcApiClient implements ApiClient {
     number: number,
     key: string,
     signal: AbortSignal,
+    fresh?: boolean,
   ) {
     return this.cancellable(signal, (register) =>
       this.repositoryResult(
-        this.bridge.getDescriptionImage(url, number, key, register),
+        this.bridge.getDescriptionImage(url, number, key, register, fresh),
       ),
     ).then(checkDescriptionImage);
   }

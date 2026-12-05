@@ -1,5 +1,7 @@
+import { gunzipSync } from "node:zlib";
 import { descriptionImageKey } from "@workspace/core/description-markdown";
 import { afterEach, expect, it, vi } from "vitest";
+import { HttpApiClient } from "../../../web/src/api/http";
 import { app, azure, connect, github, login } from "../fixtures/repository";
 
 afterEach(() => vi.restoreAllMocks());
@@ -11,10 +13,11 @@ function preview(
   cookie: string,
   url: string,
   src: string,
+  headers?: Record<string, string>,
 ) {
   return api.request(
     `/api/repositories?${new URLSearchParams({ url, pull: "7", image: descriptionImageKey(src) })}`,
-    { headers: { Cookie: cookie } },
+    { headers: { Cookie: cookie, ...headers } },
   );
 }
 
@@ -121,6 +124,128 @@ it("resolves only the selected grant's current description and reads repository 
   expect(await response.json()).toBe(`data:image/png;base64,${png}`);
 });
 
+it("reuses image bytes only after a live description and conditional Contents read for the same head and grant", async () => {
+  const api = app();
+  const cookie = await login(api);
+  const src = "chart.png";
+  let head = "b".repeat(40);
+  let description = `![Chart](${src})`;
+  let denied = false;
+  const body = Buffer.concat([Buffer.from(png, "base64"), Buffer.alloc(2048)]);
+  const expected = `data:image/png;base64,${body.toString("base64")}`;
+  const conditions: (string | null)[] = [];
+  let downloads = 0;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (address, init) => {
+    const url = new URL(String(address));
+    if (url.pathname.endsWith("/pulls")) return Response.json([]);
+    if (url.pathname.endsWith("/pulls/7"))
+      return Response.json({
+        number: 7,
+        head: { sha: head },
+        body: description,
+      });
+    expect(url.pathname).toBe("/repos/acme/reviews/contents/chart.png");
+    expect(url.searchParams.get("ref")).toBe(head);
+    const condition = new Headers(init?.headers).get("If-None-Match");
+    conditions.push(condition);
+    if (denied) return new Response(null, { status: 403 });
+    if (condition === '"chart"') return new Response(null, { status: 304 });
+    downloads++;
+    return new Response(body, { headers: { ETag: '"chart"' } });
+  });
+  const grant = { url: github, auth: "github" };
+  await connect(api, cookie, grant);
+  const read = () => preview(api, cookie, github, src);
+  const first = await preview(api, cookie, github, src, {
+    "Accept-Encoding": "gzip",
+  });
+  expect(first.headers.get("cache-control")).toContain("no-store");
+  expect(first.headers.get("content-encoding")).toBe("gzip");
+  const tag = first.headers.get("ETag");
+  expect.assert(tag);
+  expect(tag).not.toContain("chart");
+  expect(JSON.parse(gunzipSync(await first.arrayBuffer()).toString())).toBe(
+    expected,
+  );
+  const confirm = () =>
+    preview(api, cookie, github, src, { "If-None-Match": tag });
+  const unchanged = await confirm();
+  expect(unchanged.status).toBe(304);
+  expect(unchanged.headers.get("ETag")).toBe(tag);
+  expect(unchanged.headers.get("cache-control")).toContain("no-store");
+  expect(await unchanged.text()).toBe("");
+  expect(downloads).toBe(1);
+  denied = true;
+  expect((await confirm()).status).toBe(400);
+  denied = false;
+  description = "Screenshot removed.";
+  expect(await (await confirm()).json()).toMatchObject({
+    error: expect.stringContaining("no longer"),
+  });
+  expect(conditions).toEqual([null, '"chart"', '"chart"']);
+  description = `![Chart](${src})`;
+  head = "c".repeat(40);
+  expect(await (await confirm()).json()).toBe(expected);
+  const other = await login(api);
+  await connect(api, other, grant);
+  expect(await (await preview(api, other, github, src)).json()).toBe(expected);
+  await connect(api, cookie, grant);
+  expect(await (await read()).json()).toBe(expected);
+  expect(conditions.slice(3)).toEqual([null, null, null]);
+});
+
+it("repairs an unreadable browser preview with an unconditional read, then reopens it without transferring bytes", async () => {
+  const api = app(),
+    cookie = await login(api);
+  const src = "chart.png";
+  const bytes = Buffer.from(png, "base64");
+  const providerTags: (string | null)[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (address, init) => {
+    const url = new URL(String(address));
+    if (url.pathname.endsWith("/pulls")) return Response.json([]);
+    if (url.pathname.endsWith("/pulls/7"))
+      return Response.json({
+        number: 7,
+        head: { sha: "b".repeat(40) },
+        body: `![Chart](${src})`,
+      });
+    const tag = new Headers(init?.headers).get("If-None-Match");
+    providerTags.push(tag);
+    if (tag) return new Response(null, { status: 304 });
+    return new Response(
+      providerTags.length === 1 ? bytes.subarray(0, 8) : bytes,
+      {
+        headers: { ETag: '"unchanged"' },
+      },
+    );
+  });
+  await connect(api, cookie, { url: github, auth: "github" });
+  const statuses: number[] = [];
+  const browser = new HttpApiClient(async (path, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set("Cookie", cookie);
+    const response = await api.request(String(path), { ...init, headers });
+    statuses.push(response.status);
+    if (response.status === 304) expect(response.body).toBeNull();
+    return response;
+  });
+  const read = (fresh?: boolean) =>
+    browser.getDescriptionImage(
+      github,
+      7,
+      descriptionImageKey(src),
+      new AbortController().signal,
+      fresh,
+    );
+  expect(await read()).toBe(
+    `data:image/png;base64,${bytes.subarray(0, 8).toString("base64")}`,
+  );
+  expect(await read(true)).toBe(`data:image/png;base64,${png}`);
+  expect(await read()).toBe(`data:image/png;base64,${png}`);
+  expect(statuses).toEqual([200, 200, 304]);
+  expect(providerTags).toEqual([null, null, '"unchanged"']);
+});
+
 it("checks each GitHub upload redirect without credentials and rejects disallowed destinations or oversized/non-image bodies", async () => {
   const api = app(),
     cookie = await login(api);
@@ -128,7 +253,13 @@ it("checks each GitHub upload redirect without credentials and rejects disallowe
     "https://github.com/user-attachments/assets/00000000-0000-4000-8000-000000000001";
   const media = "https://private-user-images.githubusercontent.com/1/chart.png";
   let destination = media;
-  let body = image;
+  let body = (etag: string | null) =>
+    etag === '"chart"'
+      ? new Response(null, { status: 304 })
+      : new Response(Buffer.from(png, "base64"), {
+          headers: { ETag: '"chart"' },
+        });
+  const mediaConditions: (string | null)[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (address, init) => {
     const url = new URL(String(address));
     if (url.origin === "https://api.github.com") {
@@ -139,14 +270,24 @@ it("checks each GitHub upload redirect without credentials and rejects disallowe
       });
     }
     expect(init).toMatchObject({ redirect: "manual", credentials: "omit" });
-    expect(new Headers(init?.headers).has("authorization")).toBe(false);
-    if (url.href === src) return Response.redirect(destination);
-    expect(url.href).toBe(media);
-    return body();
+    const headers = new Headers(init?.headers);
+    expect(headers.has("authorization")).toBe(false);
+    const condition = headers.get("If-None-Match");
+    if (url.href === src) {
+      expect(condition).toBeNull();
+      return Response.redirect(destination);
+    }
+    expect(url.origin + url.pathname).toBe(media);
+    mediaConditions.push(condition);
+    return body(condition);
   });
   await connect(api, cookie, { url: github, auth: "github" });
   const read = async () => (await preview(api, cookie, github, src)).json();
   expect(await read()).toBe(`data:image/png;base64,${png}`);
+  expect(await read()).toBe(`data:image/png;base64,${png}`);
+  destination = `${media}?new-signature`;
+  expect(await read()).toBe(`data:image/png;base64,${png}`);
+  expect(mediaConditions).toEqual([null, '"chart"', null]);
   destination = "https://unrelated.example/image.png";
   expect(await read()).toMatchObject({
     error: expect.stringContaining("cannot be previewed"),

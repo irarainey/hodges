@@ -5,7 +5,7 @@ import { deferred } from "../workspace/fixture";
 
 function preview(
   automatic: boolean,
-  read: (signal: AbortSignal) => Promise<string>,
+  read: (signal: AbortSignal, fresh: boolean) => Promise<string>,
 ) {
   const enabled = ref(automatic);
   const visible = ref(false);
@@ -55,6 +55,28 @@ it("does not fetch an opted-out image until requested, even when another image i
   second.enabled.value = false;
   await nextTick();
   expect(second.image.value).toBe("");
+});
+
+it("requests fresh bytes on explicit retry after a decode error, even if the first retry fails", async () => {
+  const read = vi
+    .fn<(signal: AbortSignal, fresh: boolean) => Promise<string>>()
+    .mockResolvedValueOnce("unreadable")
+    .mockRejectedValueOnce(new Error("Disconnected"))
+    .mockResolvedValueOnce("recovered");
+  const state = preview(false, read);
+  await state.load();
+  state.unreadable();
+  expect(state.image.value).toBe("");
+  expect(read).toHaveBeenCalledTimes(1);
+  await state.load();
+  expect(state.error.value).toBe("Disconnected");
+  await state.load();
+  expect(state.image.value).toBe("recovered");
+  expect(read.mock.calls.map(([, fresh]) => fresh)).toEqual([
+    false,
+    true,
+    true,
+  ]);
 });
 
 it("aborts an automatic fetch on opt-out and ignores its late reply during a manual load", async () => {

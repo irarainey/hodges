@@ -51,12 +51,13 @@ it("handles a pre-aborted renderer signal without sending IPC", async () => {
 it("validates description image replies and logs only the preview outcome", async () => {
   const records = captureActivity(webActivity);
   const api = loggedWebClient(new IpcApiClient(bridge));
-  const read = () =>
+  const read = (fresh?: boolean) =>
     api.getDescriptionImage(
       "https://github.com/private-org/private-repo",
       88572,
       "private-key",
       new AbortController().signal,
+      fresh,
     );
   mock.invoke.mockResolvedValueOnce({
     value: "data:image/gif;base64,R0lGODdh",
@@ -67,7 +68,11 @@ it("validates description image replies and logs only the preview outcome", asyn
     expect.objectContaining({ number: 88572, key: "private-key" }),
   );
   mock.invoke.mockResolvedValueOnce({ value: "https://private-media.example" });
-  await expect(read()).rejects.toThrow("Invalid description image");
+  await expect(read(true)).rejects.toThrow("Invalid description image");
+  expect(mock.invoke).toHaveBeenLastCalledWith(
+    channels.getDescriptionImage,
+    expect.objectContaining({ fresh: true }),
+  );
   expect(records.map(({ action, outcome }) => [action, outcome])).toEqual(
     ["started", "completed", "started", "failed"].map((outcome) => [
       "getDescriptionImage",

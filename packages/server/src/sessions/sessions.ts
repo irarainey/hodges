@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { AuthProvider, Credentials } from "@workspace/core/contracts";
+import { DescriptionImageCache } from "@workspace/core/description-image";
 import {
   GitHubConnection,
   type GitHubLogin,
@@ -32,6 +33,7 @@ class Session implements AuthProvider {
   githubLogin?: Promise<GitHubLogin>;
   readonly reviews: ReviewCache;
   readonly prepared: PreparedPulls;
+  readonly descriptionImages = new DescriptionImageCache();
   readonly sources = new RepositoryLifetimes();
   readonly slots = new SessionReviewSlots();
   readonly scope?: CacheScope;
@@ -103,6 +105,7 @@ class Session implements AuthProvider {
   }
   private clearRepository(url: string) {
     this.sources.revoke(url);
+    this.descriptionImages.clear(url);
     this.reviews.forget(url);
     this.transientChats?.scope(this.id).forget(url);
     this.prepared.clear();
@@ -140,6 +143,7 @@ class Session implements AuthProvider {
   stop() {
     clearTimeout(this.timer);
     this.lifetime.abort();
+    this.descriptionImages.clear();
     this.sources.clear();
     this.prepared.clear();
     this.transientChats?.close();

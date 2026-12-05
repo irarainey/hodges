@@ -90,6 +90,10 @@ The [repository reader](packages/core/src/repository/reader.ts) sends credential
 
 Description images are for the reader, not the model. Whether an image loads on scroll or on request, its key must match the live description. The host reads repository images at the PR head, GitLab uploads from the connected project and Azure attachments from the selected PR. For public GitHub media it checks each redirect and sends no credentials. Only size-limited raster images reach the renderer; these previews aren't saved to the review cache.
 
+To avoid downloading the same screenshot again, each host session keeps up to 32 encoded previews (16 MiB total) in memory. Reuse requires a `304 Not Modified` from the exact image resource for that repository and PR, not just access to the description. Without a usable ETag, or when the provider forbids storage, the next open downloads the image again. Replacing or removing a grant clears its previews; ending the session clears the rest.
+
+The browser tab keeps a copy under the same memory limits. The host gives each retained preview a random validator, never the provider ETag or signed URL. Only after the live checks above can it confirm that exact copy with a bodyless `304`; otherwise it sends the full preview or an error. HTTP caching stays disabled. On either host, retrying after an image fails to decode requests fresh provider bytes without a validator.
+
 The open PR list and branch comparisons use authenticated conditional requests when the provider supplies an ETag. Opening a PR still checks its current metadata and revision. GitHub commit reports and reviews that used Contents access need a separate permission check. Azure previews recheck access to the affected items. GitLab fetches fresh file and commit lists and diff previews; it also checks commit access before serving saved reviews. A provider denial never falls back to the denied content from cache.
 
 Only the selected repository polls for updates. Automatic refresh uses the same reads as manual refresh and skips a poll if the list is busy. Switching repositories or turning polling off discards any pending page result and stops pagination.
