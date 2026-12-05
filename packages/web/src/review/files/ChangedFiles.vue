@@ -40,7 +40,7 @@ const zoom = useUiZoom();
 const terms = useRequestTerms();
 const selected = defineModel<string>("selected");
 const profile = useWorkspaceProfile();
-const { comments, error: commentError, loading: loadingComments, reload: reloadComments } = useProviderComments(
+const { comments, error: commentError, reload: reloadComments } = useProviderComments(
   useApiClient(),
   () => profile.ready && profile.settings.showInlineComments ? props.pullUrl : undefined,
   () => props.revision,
@@ -228,7 +228,6 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
       <Button type="button" size="xs" variant="quiet" @click="reloadComments">Retry loading comments</Button>
       <a class="text-primary underline" :href="pullUrl" target="_blank" rel="noopener noreferrer">Open {{ terms.short }}</a>
     </p>
-    <p v-else-if="loadingComments" role="status" class="muted col-span-full text-xs">Loading file comments…</p>
     <template v-for="group in visibleGroups" :key="group.label">
       <h3 class="col-span-full not-first:mt-4">
         <button type="button" class="flex w-full items-center gap-2 text-left" :aria-expanded="!group.collapsed" @click="toggleGroup(group)">
