@@ -14,7 +14,7 @@ export const repositoryProviders = {
   },
   gitlab: {
     name: "GitLab",
-    token: "GitLab project access token (read_api)",
+    token: "GitLab access token (read_api)",
   },
 } as const satisfies Record<Provider, { name: string; token: string }>;
 

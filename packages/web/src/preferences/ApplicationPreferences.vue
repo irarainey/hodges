@@ -35,6 +35,7 @@ const draftMinutes = ref(preferences.pullRefreshMinutes);
 const draftTimestamp = ref(preferences.pullTimestamp);
 const draftTimeFormat = ref(preferences.pullOpenedFormat);
 const draftLoadImages = ref(preferences.autoLoadDescriptionImages);
+const draftComments = ref(preferences.showInlineComments);
 const draftAuto = ref(false);
 const draftNewHead = ref(preferences.autoReviewNewHead);
 const draftDescription = ref(preferences.autoReviewDescription);
@@ -53,13 +54,14 @@ const minutesChanged = computed(() => draftMinutes.value !== preferences.pullRef
 const timestampChanged = computed(() => draftTimestamp.value !== preferences.pullTimestamp);
 const timeFormatChanged = computed(() => draftTimeFormat.value !== preferences.pullOpenedFormat);
 const loadImagesChanged = computed(() => draftLoadImages.value !== preferences.autoLoadDescriptionImages);
+const commentsChanged = computed(() => draftComments.value !== preferences.showInlineComments);
 const autoChanged = computed(() => draftAuto.value !== preferences.autoSummarise);
 const newHeadChanged = computed(() => draftNewHead.value !== preferences.autoReviewNewHead);
 const descriptionChanged = computed(() => draftDescription.value !== preferences.autoReviewDescription);
 const limitChanged = computed(() => draftLimit.value !== preferences.concurrentReviews);
 const lengthChanged = computed(() => draftLength.value !== preferences.reviewLength);
 const guidanceChanged = computed(() => draftGuidance.value.trim() !== preferences.reviewGuidance);
-const hasChanges = computed(() => diagnostics.changed.value || refreshChanged.value || minutesChanged.value || timestampChanged.value || timeFormatChanged.value || loadImagesChanged.value || modelChanged.value || autoChanged.value || newHeadChanged.value || descriptionChanged.value || limitChanged.value || lengthChanged.value || guidanceChanged.value || draftTheme.value !== props.theme);
+const hasChanges = computed(() => diagnostics.changed.value || refreshChanged.value || minutesChanged.value || timestampChanged.value || timeFormatChanged.value || loadImagesChanged.value || commentsChanged.value || modelChanged.value || autoChanged.value || newHeadChanged.value || descriptionChanged.value || limitChanged.value || lengthChanged.value || guidanceChanged.value || draftTheme.value !== props.theme);
 watch([() => preferences.githubConnection, () => session.status?.provider, () => session.status?.mode], () => {
   draftModels.value = [...preferences.selectedModels];
 });
@@ -72,6 +74,7 @@ async function open(section: "workspace" | "model" | "accounts" = "workspace") {
   draftTimestamp.value = preferences.pullTimestamp;
   draftTimeFormat.value = preferences.pullOpenedFormat;
   draftLoadImages.value = preferences.autoLoadDescriptionImages;
+  draftComments.value = preferences.showInlineComments;
   draftAuto.value = preferences.autoSummarise;
   draftNewHead.value = preferences.autoReviewNewHead;
   draftDescription.value = preferences.autoReviewDescription;
@@ -96,6 +99,7 @@ async function save() {
     ...(timestampChanged.value && { pullTimestamp: draftTimestamp.value }),
     ...(timeFormatChanged.value && { pullOpenedFormat: draftTimeFormat.value }),
     ...(loadImagesChanged.value && { autoLoadDescriptionImages: draftLoadImages.value }),
+    ...(commentsChanged.value && { showInlineComments: draftComments.value }),
     ...(autoChanged.value && { autoSummarise: draftAuto.value }),
     ...(newHeadChanged.value && { autoReviewNewHead: draftNewHead.value }),
     ...(descriptionChanged.value && { autoReviewDescription: draftDescription.value }),
@@ -176,6 +180,11 @@ defineExpose({ open });
             <input v-model="draftLoadImages" type="checkbox">
             Automatically load images in {{ short }} descriptions
           </label>
+          <label class="choice">
+            <input v-model="draftComments" type="checkbox" aria-describedby="inline-comments-help">
+            Show user comments
+          </label>
+          <p id="inline-comments-help" class="muted">Show the {{ short }} discussion, file comment counts and comments in diffs. Hodges doesn't send them to the model.</p>
           <h3 class="eyebrow">List refresh</h3>
           <label class="choice">
             <input v-model="draftRefresh" type="checkbox" aria-describedby="pull-refresh-help">
@@ -196,12 +205,12 @@ defineExpose({ open });
           <p id="summary-preference-help" class="muted">Opening a {{ workspace.terms.noun }} starts a review when needed. Your model provider receives the {{ short }} details and changes. File reviews can include unchanged text from the file and, to check a serious finding, excerpts from related files. Turn this off to start reviews manually.</p>
           <label class="choice">
             <input v-model="draftNewHead" type="checkbox" :disabled="!draftAuto" aria-describedby="new-head-preference-help">
-            Re-review when the {{ short }} head changes
+            Review again when the latest commit changes
           </label>
           <p id="new-head-preference-help" class="muted">Review changed files and update the overview when you open a {{ workspace.terms.noun }} after a push, or when a refresh finds a new commit on the {{ short }} you're reading. Turn this off to keep refreshing without starting a review.</p>
           <label class="choice">
             <input v-model="draftDescription" type="checkbox" :disabled="!draftAuto" aria-describedby="description-preference-help">
-            Recheck edited {{ short }} descriptions
+            Recheck edited titles and descriptions
           </label>
           <p id="description-preference-help" class="muted">When you open or refresh a reviewed {{ short }}, check its edited title or description without reviewing the files again. Turn this off to recheck the wording manually.</p>
           <h3 class="eyebrow">Run limit</h3>
@@ -209,14 +218,14 @@ defineExpose({ open });
           <select id="review-limit" v-model="draftLimit" class="select-control" aria-describedby="review-limit-help">
             <option v-for="n in reviewConcurrency" :key="n" :value="n">{{ n }}</option>
           </select>
-          <p id="review-limit-help" class="muted">This limit applies to both manual and automatic reviews. Lower it if memory is low or your model provider limits requests. Reviews already running will finish.</p>
+          <p id="review-limit-help" class="muted">This limits how many model calls can run at once across manual and automatic reviews. Lower it if memory is low or your provider limits requests. Calls already running will finish.</p>
         </TabsContent>
         <TabsContent value="review-style" class="preferences-panel">
           <label for="review-length">Review length</label>
           <select id="review-length" v-model="draftLength" class="select-control" aria-describedby="review-length-help">
             <option v-for="length in reviewLengths" :key="length" :value="length">{{ length[0].toUpperCase() + length.slice(1) }}</option>
           </select>
-          <p id="review-length-help" class="muted">Up to {{ totalWords("whole PR") }} words for a small {{ short }} overview, {{ totalWords("commit") }} for a small commit, and {{ totalWords("file") }} for a file. {{ short }} overviews get more room as the number of reviewed files and changed lines grows. For larger commits, the limit can double. Scorecards and line notes are separate.</p>
+          <p id="review-length-help" class="muted">Up to {{ totalWords("whole PR") }} words for a small {{ short }} overview, {{ totalWords("commit") }} for a small commit, and {{ totalWords("file") }} for a file. Larger {{ short }}s and commits get more room. Scorecards and review notes don't count towards these limits.</p>
           <label for="review-guidance">Review guidance</label>
           <Textarea id="review-guidance" v-model="draftGuidance" :maxlength="maxReviewGuidanceChars" rows="3" aria-describedby="review-guidance-help"
             placeholder="For example: explain how changes affect someone upgrading from the previous release." />

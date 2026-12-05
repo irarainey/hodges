@@ -18,9 +18,9 @@ Manual and automatic reviews share the same kinds of evidence. If the material s
 
 Open **Description** to read what the author says the PR will do. If they link to an issue or work item for context, open it separately; Hodges doesn't read the linked discussion.
 
-Screenshots load as you scroll, unless you [turn off automatic image loading](preferences.md#workspace). Then choose **Show image** to load one. Hodges can show images from the repository at the PR's current head commit, public GitHub uploads, GitLab project uploads and Azure DevOps PR attachments. It doesn't send image bytes to the model.
+Screenshots load as you scroll. If you [turn off automatic image loading](preferences.md#workspace), choose **Show image** to load one. Hodges can preview PNG, JPEG, GIF and WebP images up to 5 MiB from the repository at the PR's head commit, public GitHub uploads, GitLab project uploads or Azure DevOps PR attachments. If a preview doesn't load, choose **Open PR** (or **Open MR**) to see it on the provider's website.
 
-Previews support PNG, JPEG, GIF and WebP up to 5 MiB. If a preview doesn't load, choose **Open PR** (or **Open MR**) to view the description on the provider's website.
+The description check reads text, including any image links in that text. It doesn't send the images themselves to the model.
 
 Once Hodges has reviewed the files, look at the badge on **Description**. **Clear** means the wording describes the main change; **Good** means it also explains something useful, such as who it affects. **Misleading** means you could come away with the wrong impression. **Incorrect** means the code contradicts a central claim. For example, retrying a save doesn't guarantee the editor will keep the draft if every retry fails. These labels describe the wording, not the risk. An empty description has no badge.
 
@@ -28,7 +28,7 @@ Once Hodges has reviewed the files, look at the badge on **Description**. **Clea
 
 Open **Overview** and look under **Hodges says…**. While the review runs, you can read finished explanations in **Files**, or choose **Cancel review** in the PR toolbar to stop the whole review.
 
-When the overview is ready, use it to trace how the storage code reports a failed save and what the editor does next. Below it, [**File risk count** and **Diff notes issues**](risk.md#find-the-reason-behind-a-rating) help you choose which file to open.
+When the overview is ready, use it to trace how the storage code reports a failed save and what the editor does next. Below it, [**Files by risk rating** and **Hodges review notes**](risk.md#find-the-reason-behind-a-rating) help you choose which file to open.
 
 If the overview doesn't name the editor file, it may have explained the editor and its tests together. Open **Files** for the editor's own review. See [what the overview covers](review-order.md#3-overview-how-do-the-edits-work-together) if a diff is missing or GitLab can't supply the full list.
 
@@ -38,7 +38,7 @@ If one file's diff is too large for a single request, Hodges reviews it in block
 
 If a block or the final explanation fails, the file gets no new rating. Choose **Review again** in the same session so Hodges can reuse completed work that still matches. If you were [repeating a saved file review](updates.md#ask-for-a-fresh-explanation), the old result is still available.
 
-The diff you see can be shorter than the diff Hodges reviewed. When available, choose **Show full unified diff** or **Show larger unified excerpt** to inspect more text. This view is read-only: choose **Back to review excerpt** for line actions and review notes. Notes outside the excerpt link to the lines on the provider's website. If Hodges cannot obtain a complete text diff, the file list explains why it was not reviewed.
+The diff you see can be shorter than the diff Hodges reviewed. Choose **Show full unified diff** or **Show larger unified excerpt** when available to read more lines. Choose **Back to review excerpt** to select lines or read Hodges' notes beside them. A review note outside the excerpt links to the lines on the provider's website. If Hodges can't get a complete text diff, the file list explains why it wasn't reviewed.
 
 ## Follow one behaviour into the diff
 
@@ -50,6 +50,19 @@ In **Files**, select a heading such as **Code**, **Tests** or **Configuration** 
 4. Look for or run a test that lets the save time out, then checks that the draft is still there.
 
 You may finish with an explanation you can give someone else, or with a precise question the diff doesn't answer. Either is more useful than treating a rating as approval.
+
+### Read user comments
+
+You don't need a review to read what other people wrote. Where to look depends on what they commented on:
+
+- **The PR or MR as a whole:** Open **Comments**, just after **Commits**. The tab appears only when Hodges finds general comments. If everyone commented on files, look in **Files** instead.
+- **A file or line:** In **Files**, a speech bubble after the change type counts the comments and replies Hodges can show for that file. Expand the row. Whole-file comments appear above the diff; line comments sit beside the **Before** or **After** line. For a line beyond the preview, open **User comments outside this excerpt**.
+
+Each **User comment** has a speech bubble, the author's name and the posting time in your time zone. **Reply to** names the person being answered. If the original comment isn't visible, a known reply is labelled **Reply** and stands on its own. On GitHub, general PR comments appear as separate posts; replies to file comments can be nested.
+
+A warning triangle labelled **Hodges review note** is a finding from the model, not a posted comment. Hodges doesn't send posted comments to the model for reviews or [chat](questions.md), and they don't affect ratings.
+
+To reply or read an older thread that no longer matches the diff, open the PR or MR on the provider's website. To hide posted comments in Hodges, turn off [**Show user comments**](preferences.md#workspace).
 
 ### Choose the view that helps you compare
 

@@ -107,7 +107,10 @@ export function bindPaneComments(
         event.clientX,
         event.clientY,
       );
-      if (!paneHost.contains(hitElement) || hitElement?.closest(".diff-note"))
+      if (
+        !paneHost.contains(hitElement) ||
+        hitElement?.closest(".diff-note, .user-comment")
+      )
         return;
       const hit = pane.getTargetAtClientPoint(event.clientX, event.clientY);
       const row = hit && lineAt(hit);

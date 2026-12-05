@@ -103,6 +103,14 @@ const bridge: DesktopBridge = {
     cancellable(register, (id) =>
       invoke(channels.getDescriptionImage, { url, number, key, id }),
     ),
+  getInlineComments: (url, number, revision, register) =>
+    cancellable(register, (id) =>
+      invoke(channels.getInlineComments, { url, number, revision, id }),
+    ),
+  getPullComments: (url, number, register) =>
+    cancellable(register, (id) =>
+      invoke(channels.getPullComments, { url, number, id }),
+    ),
   getFileChange: (url, number, path, register) =>
     cancellable(register, (id) =>
       invoke(channels.getFileChange, {

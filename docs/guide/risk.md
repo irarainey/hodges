@@ -16,11 +16,11 @@ Use the rating to decide what to read next, not whether to merge. A large rename
 
 ## Find the reason behind a rating
 
-In a completed PR **Overview**, look below the explanation. The pill beside **File risk count** tells you how many eligible files were reviewed. The rating pills below it show how many files have each rating, including zero. Only current file reviews for this PR count: an unreviewed file isn't **OK** or **Not rated**.
+In a completed PR **Overview**, **Files by risk rating** shows how many eligible files were reviewed and how many received each rating. Only current file reviews for this PR count: an unreviewed file isn't **OK** or **Not rated**.
 
-The pill beside **Diff notes issues** gives the total number of notes; the labels below it group them by issue type. For example, **Risky 1** and **Data loss 2** can mean one risky file has two notes about data loss. Issue colours distinguish categories, not severity. Expand **Risk by area** for the reasoning behind the PR's overall rating.
+**Hodges review notes** counts findings by issue type, not comments people posted on the PR. For example, **Risky 1** and **Data loss 2** can mean one risky file has two notes about data loss. Colour distinguishes issue types, not severity. Expand **Risk by area** to see why the PR got its rating.
 
-In **Files**, the highest-rated files come first within each reviewable group: **Code**, **Tests**, **Configuration** and **Documentation**. Open a reviewed file and expand **Risk by area** above the diff to check each score against the changed lines. Images (including SVGs), PDFs and excluded data formats such as CSV appear separately. Hodges doesn't review those files or assign a rating to a PR made up only of them.
+In **Files**, Hodges lists the highest-risk files first within **Code**, **Tests**, **Configuration** and **Documentation**. A file you're reading stays in place as results arrive. Expand **Risk by area** above its diff to check a score against the changed lines. Images (including SVGs), PDFs and excluded data formats such as CSV appear separately. Hodges doesn't review those files or rate a PR made up only of them.
 
 For a **Risky** or **Dangerous** file finding, read the note beside the affected lines in the open diff. It explains what could break and when. A note on a deletion is about the effect of _losing_ those lines. Use the arrows on a note to move between findings, or the file toolbar arrows to visit another reviewed file. You can copy a note or summary; neither is posted to the PR.
 

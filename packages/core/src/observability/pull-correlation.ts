@@ -9,6 +9,8 @@ const pullActions = new Set<Activity>([
   "getPullDetails",
   "getFileChange",
   "getDescriptionImage",
+  "getInlineComments",
+  "getPullComments",
   "summarisePull",
   "reviewFile",
   "reviewCommit",

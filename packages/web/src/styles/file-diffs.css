@@ -216,6 +216,27 @@
   outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
+.user-comments {
+  display: grid;
+  min-width: 0;
+  gap: 0.35rem;
+}
+.user-comment {
+  display: grid;
+  margin-inline-start: calc(var(--reply-depth) * min(1rem, 4%));
+  gap: 0.25rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--input);
+  border-radius: 0.75rem;
+  border-start-start-radius: 0.125rem;
+  background: var(--accent);
+  color: var(--foreground);
+  font:
+    0.8rem / 1.4 system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
 .file-diff {
   display: grid;
   grid-template-columns: 1.5rem max-content max-content minmax(0, 1fr);

@@ -1,5 +1,9 @@
 import { expect, it, vi } from "vitest";
 import { captureActivity } from "../../../core/test/fixtures/capture-activity";
+import {
+  inlineComment,
+  inlineCommentRevision,
+} from "../../../core/test/fixtures/inline-comment";
 import { fixtureScores } from "../../../core/test/fixtures/risk-scores";
 import { loggedWebClient, webActivity } from "../../../web/src/api/activity";
 import { IpcApiClient } from "../../../web/src/api/ipc";
@@ -71,6 +75,84 @@ it("validates description image replies and logs only the preview outcome", asyn
     ]),
   );
   expect(JSON.stringify(records)).not.toMatch(/private-|88572|R0lGODdh/);
+});
+
+it("validates inline comments, cancels by request ID and logs no comment data", async () => {
+  const records = captureActivity(webActivity);
+  const api = loggedWebClient(new IpcApiClient(bridge));
+  const url = "https://github.com/private-org/private-repo";
+  const number = 874532;
+  const controller = new AbortController();
+  const read = () =>
+    api.getInlineComments(
+      url,
+      number,
+      inlineCommentRevision,
+      controller.signal,
+    );
+  let release!: () => void;
+  mock.invoke
+    .mockResolvedValueOnce({ value: [inlineComment] })
+    .mockResolvedValueOnce({ value: [{ ...inlineComment, line: 0 }] })
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({ value: [inlineComment] });
+        }),
+    );
+  await expect(read()).resolves.toEqual([inlineComment]);
+  await expect(read()).rejects.toThrow("couldn't read the file comments");
+  const pending = read();
+  const id = mock.invoke.mock.lastCall?.[1].id;
+  expect(mock.invoke).toHaveBeenLastCalledWith(channels.getInlineComments, {
+    url,
+    number,
+    revision: inlineCommentRevision,
+    id: expect.any(String),
+  });
+  controller.abort();
+  release();
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  expect(mock.send.mock.calls).toEqual([[channels.cancel, id]]);
+  expect(
+    records
+      .filter(
+        (r) => r.action === "getInlineComments" && r.outcome !== "started",
+      )
+      .map((r) => r.outcome),
+  ).toEqual(["completed", "failed", "cancelled"]);
+  const logs = JSON.stringify(records);
+  expect(logs).not.toMatch(/private-|874532|987632|a{40}|b{40}/);
+  expect(logs).not.toContain(id);
+});
+
+it("reads the PR discussion over its own channel and rejects an inline-comment payload", async () => {
+  const records = captureActivity(webActivity);
+  const api = loggedWebClient(new IpcApiClient(bridge));
+  const url = "https://github.com/private-org/private-repo";
+  const read = () =>
+    api.getPullComments(url, 874532, new AbortController().signal);
+  const comment = {
+    id: inlineComment.id,
+    author: inlineComment.author,
+    createdAt: inlineComment.createdAt,
+    body: inlineComment.body,
+  };
+  mock.invoke
+    .mockResolvedValueOnce({ value: [comment] })
+    .mockResolvedValueOnce({ value: [inlineComment] });
+  await expect(read()).resolves.toEqual([comment]);
+  expect(mock.invoke).toHaveBeenLastCalledWith(channels.getPullComments, {
+    url,
+    number: 874532,
+    id: expect.any(String),
+  });
+  await expect(read()).rejects.toThrow("couldn't read the discussion");
+  expect(records.at(-1)).toMatchObject({
+    action: "getPullComments",
+    outcome: "failed",
+  });
+  expect(JSON.stringify(records)).not.toMatch(/private-|874532|987632/);
 });
 
 it("forwards the overview-only scope and cancels that request by ID", async () => {

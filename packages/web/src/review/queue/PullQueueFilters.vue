@@ -74,7 +74,7 @@ function addTag() {
       </fieldset>
       <Input v-else v-model="text" type="text" :inputmode="field === 'number' ? 'numeric' : 'text'"
         :aria-label="fields[field]" :placeholder="field === 'number' ? `e.g. ${terms.prefix}42` : 'Title contains…'" class="filter-field flex-1 basis-24" />
-      <Button type="submit" size="xs" class="ml-auto" :disabled="!canAdd">Filter</Button>
+      <Button type="submit" size="xs" class="ml-auto" :disabled="!canAdd">Add filter</Button>
     </form>
     <fieldset v-if="tags.length" class="flex min-w-0 flex-wrap items-center gap-1">
       <legend class="sr-only">Active filters</legend>

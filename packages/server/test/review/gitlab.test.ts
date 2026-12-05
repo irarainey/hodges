@@ -34,6 +34,29 @@ it("reviews a GitLab MR, reopens its saved results and rechecks access before se
     diff_refs: { base_sha: base, start_sha: base, head_sha: head },
   };
   let canReadCommit = true;
+  const discussion = {
+    id: 8,
+    type: "DiffNote",
+    system: false,
+    position: {
+      ...mr.diff_refs,
+      position_type: "text",
+      new_path: "timeout.ts",
+      new_line: 1,
+    },
+    author: { name: "Private discussion author" },
+    created_at: "2026-03-16T08:18:00Z",
+    body: "Private discussion about the timeout.",
+  };
+  let discussionReads = 0;
+  const general = {
+    ...discussion,
+    id: 9,
+    type: null,
+    position: null,
+    author: { name: "Private general author" },
+    body: "Private general feedback.",
+  };
   const fetcher = vi
     .spyOn(globalThis, "fetch")
     .mockImplementation(async (input, init) => {
@@ -48,6 +71,10 @@ it("reviews a GitLab MR, reopens its saved results and rechecks access before se
       const path = url.pathname.slice(root.length);
       if (path === "/merge_requests") return Response.json([]);
       if (path === "/merge_requests/7") return Response.json(mr);
+      if (path === "/merge_requests/7/discussions") {
+        discussionReads++;
+        return Response.json([{ notes: [discussion] }, { notes: [general] }]);
+      }
       if (path === "/merge_requests/7/approvals")
         return Response.json({ approved_by: [{ user: { id: 2 } }] });
       if (path === "/merge_requests/7/commits") return Response.json([commit]);
@@ -115,10 +142,25 @@ it("reviews a GitLab MR, reopens its saved results and rechecks access before se
   });
   const file = await client.getFileChange(project, 7, "timeout.ts", signal);
   expect.assert(file.kind === "patch");
+  expect(discussionReads).toBe(0);
+  expect.assert(opened.revision);
+  expect(
+    await client.getInlineComments(project, 7, opened.revision, signal),
+  ).toMatchObject([
+    { author: discussion.author.name, body: discussion.body, line: 1 },
+  ]);
   const selection = {
     path: file.path,
     fingerprint: file.fingerprint,
   };
+  expect(await client.getPullComments(project, 7, signal)).toEqual([
+    {
+      id: "9",
+      author: general.author.name,
+      body: general.body,
+      createdAt: general.created_at,
+    },
+  ]);
   engine.summariseFile.mockImplementationOnce(async () => {
     mr.diff_refs.base_sha = "c".repeat(40);
     return { ...report, findings: [] };
@@ -152,6 +194,17 @@ it("reviews a GitLab MR, reopens its saved results and rechecks access before se
   expect((await client.getPullDetails(project, 7)).cached?.pull?.summary).toBe(
     report.summary,
   );
+  expect(discussionReads).toBe(2);
+  const modelInput = JSON.stringify([
+    ...engine.summariseFile.mock.calls,
+    ...engine.summarisePull.mock.calls,
+    ...engine.checkDescription.mock.calls,
+    ...engine.answerReview.mock.calls,
+  ]);
+  expect(modelInput).not.toContain(discussion.body);
+  expect(modelInput).not.toContain(discussion.author.name);
+  expect(modelInput).not.toContain(general.body);
+  expect(modelInput).not.toContain(general.author.name);
   canReadCommit = false;
   await expect(
     client.reviewChat(project, 7, { action: "read", id: review.chatId }),

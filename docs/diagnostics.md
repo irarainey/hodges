@@ -20,6 +20,8 @@ The `#` number pairs the start and end of **one operation from one source**. It'
 
 `code=HODGES-PR-INVALID-DETAILS` means Hodges couldn't read part of the provider's response. It's not a provider status code. `field=commit.message` identifies the field, not its contents. For an Azure change, `changeInPage=2 changesInPage=3` identifies the second entry on that page; `originalPath=present` says the old path was supplied without printing it.
 
+For **PR discussion unavailable** (**MR discussion unavailable** on GitLab), look for `read PR discussion`. The **Comments** tab won't appear if the discussion couldn't load. For **File comments unavailable**, look for `read PR inline comments` instead. Choose **Retry loading comments** for a temporary failure. If the diff changed, refresh the PR details first. Neither log entry includes comments or authors.
+
 ## A review is slow
 
 For a PR review, start with `queue manual PR review` or `queue automatic PR review`. A `completed` queue entry means the request got a turn, not that the review finished. `read review snapshot` measures the time spent fetching or checking the changes.

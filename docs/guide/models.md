@@ -1,6 +1,6 @@
 # Choose review models
 
-The provider you connected supplies the models; the **primary model** is the one you want to explain changes. One is enough for a complete review. Choose in **Setup → Review model** now, or change your choice later under **Preferences → Models**.
+The provider you connected supplies the models; the **primary model** is the one you want to explain changes. One is enough for a complete review. Choose it under **Models** during setup, or change it later under **Preferences → Models**.
 
 ## Start with one model
 
@@ -22,14 +22,14 @@ With one model selected, choose **Continue to repositories** to finish this step
 Imagine the first model thinks a retry keeps the draft, while the second says that a timeout still clears it. For a diff that fits in one change block, here's what happens with three models selected:
 
 1. **Three independent reads.** Each model gets the same file evidence and writes its own assessment without seeing the others' answers. The reads can overlap if your [concurrency limit](preferences.md#how-many-calls-run-at-once) allows it.
-2. **One more pass to resolve differences.** The lead model, normally your primary, receives the usable drafts and the original evidence. Its job is to check the timeout path, not to take a vote or average three scores. You see one assessment. With all three responding, that's **three draft assessments plus one combining pass** for that file, before any retries or serious-finding check.
+2. **One pass to combine the drafts.** The lead model, normally your primary, checks the drafts against the original evidence. It follows the timeout path rather than averaging three scores. With all three models responding, that's four calls before any retries or the check below.
 3. **A check on a serious claim.** If the combined assessment still identifies a Risky or Dangerous finding, one model checks it again with related code when available. Three models repeating a claim isn't evidence that the draft is lost.
 
 For a larger diff, Hodges reviews the change in blocks, then combines their summaries into one file explanation. The panel also reviews the PR description and writes PR and commit overviews. On a large PR, the primary model [combines the file summaries](review-order.md#3-overview-how-do-the-edits-work-together) first, so each panel member gets the same evidence for the overview.
 
 ### If a model doesn't answer
 
-Hodges can retry a temporary failure without asking the successful reviewers to start over. If the primary is unavailable, the first usable reviewer in your chosen order leads. With only one usable draft, or if combining the drafts fails, the result uses the lead's draft and reports the reduced coverage. If none returns a usable draft, that assessment fails; Hodges doesn't present it as agreement.
+Hodges can retry a temporary failure without asking models that answered to start over. If the primary model is unavailable, the first model in your list that returned a usable draft takes the lead. If only one draft is usable, or the lead can't combine the drafts, you see the lead's draft and a note explaining why. If no model returns a usable draft, the assessment fails.
 
 Changing models doesn't rewrite a saved overview or mark its risk out of date. To get a fresh assessment with your new selection, choose **Review again** in the PR toolbar. For a question about an existing review, choose **Ask Hodges** on that review instead.
 

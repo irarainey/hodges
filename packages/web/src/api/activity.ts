@@ -77,6 +77,8 @@ export function loggedWebClient(api: ApiClient): ApiClient {
     getPullDetails: wrap("getPullDetails", api.getPullDetails),
     getFileChange: wrap("getFileChange", api.getFileChange),
     getDescriptionImage: wrap("getDescriptionImage", api.getDescriptionImage),
+    getInlineComments: wrap("getInlineComments", api.getInlineComments),
+    getPullComments: wrap("getPullComments", api.getPullComments),
     summarisePull: (...args) => {
       const selection = args[3];
       return wrap(
