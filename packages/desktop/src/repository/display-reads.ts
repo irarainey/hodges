@@ -1,5 +1,9 @@
 import { isInlineCommentRevision } from "@workspace/core/contracts";
-import { readDescriptionImage } from "@workspace/core/description-image";
+import {
+  descriptionImageSelection,
+  readDescriptionImage,
+} from "@workspace/core/description-image";
+import { isDescriptionPreviewTag } from "@workspace/core/description-markdown";
 import {
   readInlineComments,
   readPullComments,
@@ -18,7 +22,7 @@ import type { RepositorySession } from "./session";
 
 export function registerDisplayReads(
   handleRepository: RegisterRepositoryHandler,
-  savedRepository: RepositorySession["savedRepository"],
+  { savedRepository, descriptionImages }: RepositorySession,
   requests: DesktopRequests,
 ) {
   requests.displayReads ??= new Map();
@@ -54,9 +58,42 @@ export function registerDisplayReads(
     async (input) => {
       if (!input || typeof input !== "object" || !("key" in input))
         throw new RepositoryError("Invalid description image request.");
-      return read(input, ({ grant, credentials, signal }, number) =>
-        readDescriptionImage(grant, credentials, number, input.key, signal),
-      );
+      const fresh = "fresh" in input ? input.fresh : undefined;
+      if (fresh !== undefined && typeof fresh !== "boolean")
+        throw new RepositoryError("Invalid description image request.");
+      const cache = "cache" in input ? input.cache : undefined;
+      if (
+        cache !== undefined &&
+        cache !== "cached-first" &&
+        (!cache ||
+          typeof cache !== "object" ||
+          !("tag" in cache) ||
+          !isDescriptionPreviewTag(cache.tag))
+      )
+        throw new RepositoryError("Invalid description image request.");
+      return read(input, async ({ grant, credentials, signal }, number) => {
+        if (!fresh && cache === "cached-first") {
+          const hit = descriptionImages.cached(
+            descriptionImageSelection(grant.url, number, input.key),
+          );
+          if (hit) return { cached: hit.preview, tag: hit.tag };
+        }
+        const image = await readDescriptionImage(
+          grant,
+          credentials,
+          number,
+          input.key,
+          signal,
+          descriptionImages,
+          fresh,
+        );
+        return !fresh &&
+          cache &&
+          typeof cache === "object" &&
+          image.tag === cache.tag
+          ? null
+          : image.preview;
+      });
     },
   );
   handleRepository(

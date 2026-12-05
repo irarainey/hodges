@@ -192,7 +192,7 @@ export function registerRepositoryHandlers(
       });
     },
   );
-  registerDisplayReads(handleRepository, savedRepository, requests);
+  registerDisplayReads(handleRepository, session, requests);
   handleRepository(
     channels.getFileChange,
     "Could not load this file diff.",

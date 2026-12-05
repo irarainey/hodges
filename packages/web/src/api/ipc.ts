@@ -10,7 +10,10 @@ import type {
   ReviewProgress,
   ReviewSelection,
 } from "@workspace/core/contracts";
-import { checkDescriptionImage } from "@workspace/core/description-markdown";
+import {
+  checkDescriptionImage,
+  isDescriptionPreviewTag,
+} from "@workspace/core/description-markdown";
 import {
   PullDetailError,
   RepositoryAccessError,
@@ -122,17 +125,42 @@ export class IpcApiClient implements ApiClient {
       ),
     );
   }
-  getDescriptionImage(
+  async getDescriptionImage(
     url: string,
     number: number,
     key: string,
     signal: AbortSignal,
+    fresh?: boolean,
+    onCached?: (preview: string) => void,
   ) {
-    return this.cancellable(signal, (register) =>
-      this.repositoryResult(
-        this.bridge.getDescriptionImage(url, number, key, register),
-      ),
-    ).then(checkDescriptionImage);
+    const read = (cache?: "cached-first" | { tag: string }) =>
+      this.cancellable(signal, (register) =>
+        this.repositoryResult(
+          this.bridge.getDescriptionImage(
+            url,
+            number,
+            key,
+            register,
+            fresh,
+            cache,
+          ),
+        ),
+      );
+    const result = await read(!fresh && onCached ? "cached-first" : undefined);
+    if (
+      !fresh &&
+      onCached &&
+      result &&
+      typeof result === "object" &&
+      isDescriptionPreviewTag(result.tag)
+    ) {
+      const cached = checkDescriptionImage(result.cached);
+      signal.throwIfAborted();
+      onCached(cached);
+      const updated = await read({ tag: result.tag });
+      return updated === null ? cached : checkDescriptionImage(updated);
+    }
+    return checkDescriptionImage(result);
   }
   getInlineComments(
     url: string,

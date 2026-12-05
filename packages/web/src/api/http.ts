@@ -14,7 +14,6 @@ import type {
   ReviewResult,
   ReviewSelection,
 } from "@workspace/core/contracts";
-import { checkDescriptionImage } from "@workspace/core/description-markdown";
 import type { FileChange } from "@workspace/core/file-change";
 import {
   PullDetailError,
@@ -28,6 +27,7 @@ import type {
   PreferenceUpdate,
   WorkspacePreferences,
 } from "@workspace/core/workspace-preferences";
+import { HttpDescriptionImages } from "./http-description-images";
 import { checkInlineComments, checkPullComments } from "./inline-comments";
 import {
   checkPullDetails,
@@ -53,28 +53,38 @@ export class HttpError extends Error {
 }
 
 export class HttpApiClient implements ApiClient {
+  private readonly descriptionImages = new HttpDescriptionImages((path, init) =>
+    this.request(path, init, true),
+  );
   constructor(private readonly transport: typeof fetch = fetch) {}
 
-  private async request(path: string, init?: RequestInit): Promise<Response> {
+  private async request(
+    path: string,
+    init?: RequestInit,
+    allowNotModified = false,
+  ): Promise<Response> {
     const response = await this.transport.call(
       globalThis,
       `/api/${path}`,
       init,
     );
+    if (allowNotModified && response.status === 304) return response;
     if (!response.ok) {
-      if (response.headers.get("Content-Type")?.includes("application/json")) {
-        const detail = await response.json();
-        if (typeof detail?.error === "string") {
-          if (response.status === 412)
-            throw new StaleFileDiffError(detail.error);
-          if (detail.reconnect === true)
-            throw new RepositoryAccessError(detail.error, response.status);
-          if (detail.code === PullDetailError.code) {
-            const cause = new PullDetailError();
-            throw new HttpError(response.status, cause.message, { cause });
-          }
-          throw new HttpError(response.status, detail.error);
+      const detail = response.headers
+        .get("Content-Type")
+        ?.includes("application/json")
+        ? await response.json()
+        : undefined;
+      if (response.status === 401) this.descriptionImages.clear();
+      if (typeof detail?.error === "string") {
+        if (response.status === 412) throw new StaleFileDiffError(detail.error);
+        if (detail.reconnect === true)
+          throw new RepositoryAccessError(detail.error, response.status);
+        if (detail.code === PullDetailError.code) {
+          const cause = new PullDetailError();
+          throw new HttpError(response.status, cause.message, { cause });
         }
+        throw new HttpError(response.status, detail.error);
       }
       throw new HttpError(
         response.status,
@@ -85,7 +95,12 @@ export class HttpApiClient implements ApiClient {
   }
 
   async status(): Promise<AuthStatus> {
-    return (await this.request("auth", { cache: "no-store" })).json();
+    const status: AuthStatus = await (
+      await this.request("auth", { cache: "no-store" })
+    ).json();
+    if (status.mode === "signed-out" || status.needsReconnect)
+      this.descriptionImages.clear();
+    return status;
   }
   async getPreferences(): Promise<WorkspacePreferences | null> {
     return (await this.request("preferences", { cache: "no-store" })).json();
@@ -103,18 +118,21 @@ export class HttpApiClient implements ApiClient {
     ).json();
   }
   async connectRepository(input: RepositoryInput): Promise<string> {
-    return (
+    const repository: string = await (
       await this.request("repositories", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),
       })
     ).json();
+    this.descriptionImages.clear(repository);
+    return repository;
   }
   async removeRepository(url: string): Promise<void> {
     await this.request(`repositories?${new URLSearchParams({ url })}`, {
       method: "DELETE",
     });
+    this.descriptionImages.clear(url);
   }
   async listPullRequests(
     url: string,
@@ -215,17 +233,22 @@ export class HttpApiClient implements ApiClient {
       )
     ).json();
   }
-  async getDescriptionImage(
+  getDescriptionImage(
     url: string,
     number: number,
     key: string,
     signal: AbortSignal,
+    fresh?: boolean,
+    onCached?: (preview: string) => void,
   ) {
-    const response = await this.request(
-      `repositories?${new URLSearchParams({ url, pull: String(number), image: key })}`,
-      { cache: "no-store", signal },
+    return this.descriptionImages.read(
+      url,
+      number,
+      key,
+      signal,
+      fresh,
+      onCached,
     );
-    return checkDescriptionImage(await response.json());
   }
   async getInlineComments(
     url: string,
@@ -301,7 +324,11 @@ export class HttpApiClient implements ApiClient {
     }
   }
   async checkGitHubSignIn(): Promise<boolean> {
-    return (await this.request("auth/github/check", { method: "POST" })).json();
+    const approved: boolean = await (
+      await this.request("auth/github/check", { method: "POST" })
+    ).json();
+    if (approved) this.descriptionImages.clear();
+    return approved;
   }
 
   async signIn(credentials: Credentials): Promise<void> {
@@ -310,10 +337,12 @@ export class HttpApiClient implements ApiClient {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(credentials),
     });
+    this.descriptionImages.clear();
   }
 
   async signOut(): Promise<void> {
     await this.request("auth", { method: "DELETE" });
+    this.descriptionImages.clear();
   }
 
   async testConnection(

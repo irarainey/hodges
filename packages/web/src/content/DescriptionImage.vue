@@ -11,14 +11,19 @@ import { useRequestTerms } from "../repository/provider-presentation";
 import { useDescriptionImagePreview } from "./description-image-preview";
 
 const props = defineProps<{ repository: string; number: number; source: string; alt: string }>();
+const emit = defineEmits<{ checkingCached: [active: boolean] }>();
 const api = useApiClient();
 const profile = useWorkspaceProfile();
 const terms = useRequestTerms();
 const preview = ref<HTMLElement>();
 const { image, error, loading, load, unreadable } = useDescriptionImagePreview(
   computed(() => profile.ready && profile.settings.autoLoadDescriptionImages),
-  useElementVisibility(preview),
-  signal => api.getDescriptionImage(props.repository, props.number, descriptionImageKey(props.source), signal),
+  useElementVisibility(preview, {
+    scrollTarget: computed(() => preview.value?.closest<HTMLElement>(".detail-pane")),
+    rootMargin: "300px 0px",
+  }),
+  (signal, fresh, onCached) => api.getDescriptionImage(props.repository, props.number, descriptionImageKey(props.source), signal, fresh, onCached),
+  checking => emit("checkingCached", checking),
 );
 </script>
 

@@ -14,6 +14,7 @@
     "./pull-details": "./src/pulls/details.ts",
     "./description-markdown": "./src/pulls/description-markdown.ts",
     "./description-image": "./src/pulls/description-image.ts",
+    "./description-preview-store": "./src/pulls/description-preview-store.ts",
     "./inline-comments": "./src/pulls/inline-comments/read.ts",
     "./pull-queue": "./src/pulls/list/read-page.ts",
     "./file-change": "./src/diff/file-change.ts",

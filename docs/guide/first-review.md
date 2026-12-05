@@ -18,7 +18,9 @@ Manual and automatic reviews share the same kinds of evidence. If the material s
 
 Open **Description** to read what the author says the PR will do. If they link to an issue or work item for context, open it separately; Hodges doesn't read the linked discussion.
 
-Screenshots load as you scroll. If you [turn off automatic image loading](preferences.md#workspace), choose **Show image** to load one. Hodges can preview PNG, JPEG, GIF and WebP images up to 5 MiB from the repository at the PR's head commit, public GitHub uploads, GitLab project uploads or Azure DevOps PR attachments. If a preview doesn't load, choose **Open PR** (or **Open MR**) to see it on the provider's website.
+Screenshots start loading as you scroll toward them. If you [turn off automatic image loading](preferences.md#workspace), choose **Show image** to load one. When you reopen a description, Hodges shows cached images while it checks for updates. You can see when a check is running in the status bar. If an image changed, the new version replaces it in place. If Hodges can't confirm access or load the image, it removes the preview and shows the error. These previews stay in memory, not on disk.
+
+Hodges can preview PNG, JPEG, GIF and WebP images up to 5 MiB from the repository at the PR's head commit, public GitHub uploads, GitLab project uploads or Azure DevOps PR attachments. If a preview can't be displayed, choose **Retry image** to download a fresh copy. You can also choose **Open PR** (or **Open MR**) to view it on the provider's website.
 
 The description check reads text, including any image links in that text. It doesn't send the images themselves to the model.
 

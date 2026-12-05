@@ -1,3 +1,4 @@
+import { DescriptionImageCache } from "@workspace/core/description-image";
 import {
   PendingRepositoryConnections,
   PreparedPulls,
@@ -32,6 +33,7 @@ export function createRepositorySession(
   const reviews = new ReviewCache(store);
   const slots = new SessionReviewSlots();
   const prepared = new PreparedPulls(store);
+  const descriptionImages = new DescriptionImageCache();
   const sources = new RepositoryLifetimes();
   const connecting = new PendingRepositoryConnections();
   let chats: ReviewChats | undefined;
@@ -49,6 +51,7 @@ export function createRepositorySession(
   }
   function forgetRepository(url: string) {
     sources.revoke(url);
+    descriptionImages.clear(url);
     reviews.forget(url);
     transientChats?.scope("desktop").forget(url);
     prepared.clear();
@@ -99,6 +102,7 @@ export function createRepositorySession(
 
   function reset() {
     sourceLifetime.abort();
+    descriptionImages.clear();
     sources.clear();
     reviews.clear();
     prepared.clear();
@@ -120,6 +124,7 @@ export function createRepositorySession(
     preferences,
     reviewGuidance,
     prepared,
+    descriptionImages,
     reviews,
     reviewChats,
   };

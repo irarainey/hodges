@@ -42,6 +42,7 @@ export {
   RepositoryError,
   StaleFileDiffError,
 } from "./errors";
+export { RepositoryLifetimes } from "./lifetimes";
 export {
   azureFileSelectionUrl,
   commitUrl,

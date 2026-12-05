@@ -51,12 +51,13 @@ it("handles a pre-aborted renderer signal without sending IPC", async () => {
 it("validates description image replies and logs only the preview outcome", async () => {
   const records = captureActivity(webActivity);
   const api = loggedWebClient(new IpcApiClient(bridge));
-  const read = () =>
+  const read = (fresh?: boolean) =>
     api.getDescriptionImage(
       "https://github.com/private-org/private-repo",
       88572,
       "private-key",
       new AbortController().signal,
+      fresh,
     );
   mock.invoke.mockResolvedValueOnce({
     value: "data:image/gif;base64,R0lGODdh",
@@ -67,7 +68,11 @@ it("validates description image replies and logs only the preview outcome", asyn
     expect.objectContaining({ number: 88572, key: "private-key" }),
   );
   mock.invoke.mockResolvedValueOnce({ value: "https://private-media.example" });
-  await expect(read()).rejects.toThrow("Invalid description image");
+  await expect(read(true)).rejects.toThrow("Invalid description image");
+  expect(mock.invoke).toHaveBeenLastCalledWith(
+    channels.getDescriptionImage,
+    expect.objectContaining({ fresh: true }),
+  );
   expect(records.map(({ action, outcome }) => [action, outcome])).toEqual(
     ["started", "completed", "started", "failed"].map((outcome) => [
       "getDescriptionImage",
@@ -75,6 +80,37 @@ it("validates description image replies and logs only the preview outcome", asyn
     ]),
   );
   expect(JSON.stringify(records)).not.toMatch(/private-|88572|R0lGODdh/);
+});
+
+it("shows a cached IPC preview before the live reply, without asking for the same bytes twice", async () => {
+  const api = new IpcApiClient(bridge);
+  const cached = "data:image/gif;base64,R0lGODdh";
+  const tag = 'W/"ea443026-3db7-42e5-bb88-6c8ef5ef6b02"';
+  const shown = vi.fn();
+  let release!: () => void;
+  mock.invoke
+    .mockResolvedValueOnce({ value: { cached, tag } })
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({ value: null });
+        }),
+    );
+  const checking = api.getDescriptionImage(
+    "repo",
+    7,
+    "key",
+    new AbortController().signal,
+    false,
+    shown,
+  );
+  await vi.waitFor(() => expect(shown).toHaveBeenCalledWith(cached));
+  expect(mock.invoke.mock.calls.map(([, input]) => input.cache)).toEqual([
+    "cached-first",
+    { tag },
+  ]);
+  release();
+  expect(await checking).toBe(cached);
 });
 
 it("validates inline comments, cancels by request ID and logs no comment data", async () => {

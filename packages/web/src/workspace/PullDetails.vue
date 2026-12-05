@@ -50,6 +50,7 @@ const overviewResult = computed(() => overviewBusy.value ? undefined : selectedR
 const checkKey = computed(() => reviewableDescriptionKey(selectedReview.value, details.value?.descriptionKey));
 const reviewCounts = computed(() => summariseFileReviews(details.value?.files.items ?? [], fileReviews.value?.completed, details.value?.headCommit));
 const hasDescription = computed(() => !!details.value?.description.trim());
+const cachedImageChecks = ref(0);
 const descriptionStatus = computed(() => hasDescription.value ? currentDescriptionStatus(selectedReview.value, details.value?.descriptionKey) : undefined);
 const descriptionMismatch = computed(() => {
   const check = overviewResult.value?.report?.descriptionCheck;
@@ -95,6 +96,9 @@ watch(details, () => {
 </script>
 
 <template>
+  <Teleport defer to="#pr-refresh-status">
+    <span v-if="cachedImageChecks" class="ms-3">Checking cached images for updates…</span>
+  </Teleport>
   <template v-if="selected">
     <Button v-if="workspace.narrow" size="sm" variant="ghost" @click="emit('back')"
       ><ArrowLeft /> {{ terms.title }}s</Button
@@ -226,7 +230,7 @@ watch(details, () => {
             <small v-else-if="hasDescription && !descriptionStatus" class="muted">Hodges checks the title and description against the reviewed files before writing the overview.</small>
             <MarkdownText v-if="hasDescription" :text="details.description" reflow class="wrap-anywhere">
               <template #descriptionImage="{ src, alt }">
-                <DescriptionImage :key="`${repository}:${selected.number}:${details.headCommit}:${src}`" :source="src" :alt="alt" :repository="repository" :number="selected.number" />
+                <DescriptionImage :key="`${repository}:${selected.number}:${details.headCommit}:${src}`" :source="src" :alt="alt" :repository="repository" :number="selected.number" @checking-cached="active => cachedImageChecks += active ? 1 : -1" />
               </template>
             </MarkdownText>
             <p v-else class="muted">No description provided.</p>

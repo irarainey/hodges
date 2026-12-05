@@ -53,6 +53,14 @@ export function isEntityTag(tag: unknown): tag is string {
   );
 }
 
+export function confirmsEntityTag(response: Response, expected: string) {
+  const tag = response.headers.get("etag");
+  return (
+    response.status === 304 &&
+    (tag === null || tag.replace(/^W\//u, "") === expected.replace(/^W\//u, ""))
+  );
+}
+
 export function repositoryReader(
   grant: RepositoryGrant,
   credentials: Credentials,

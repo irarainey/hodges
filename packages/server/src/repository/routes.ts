@@ -1,5 +1,8 @@
 import { isInlineCommentRevision } from "@workspace/core/contracts";
-import { readDescriptionImage } from "@workspace/core/description-image";
+import {
+  descriptionImageSelection,
+  readDescriptionImage,
+} from "@workspace/core/description-image";
 import { readFileChange } from "@workspace/core/file-change";
 import { noteHostFailure } from "@workspace/core/host-diagnostics";
 import {
@@ -107,15 +110,41 @@ export function registerRepositoryRoutes(
       const path = c.req.query("file");
       const image = c.req.query("image");
       if (image !== undefined) {
+        const fresh = c.req.query("fresh");
+        if (fresh !== undefined && fresh !== "true")
+          throw new RepositoryError("Invalid description image request.");
+        const clientTag = c.req.header("If-None-Match");
+        if (!fresh && clientTag && c.req.query("preview") === "cached-first") {
+          const selection = descriptionImageSelection(
+            url,
+            Number(number),
+            image,
+          );
+          if (session.descriptionImages.cached(selection)?.tag === clientTag) {
+            signal.throwIfAborted();
+            c.header("ETag", clientTag);
+            return c.body(null, 204);
+          }
+        }
         const result = await readDescriptionImage(
           grant,
           credentials,
           Number(number),
           image,
           signal,
+          session.descriptionImages,
+          fresh === "true",
         );
+        signal.throwIfAborted();
         c.header("Cache-Control", "no-store");
-        return c.json(result);
+        if (result.tag) {
+          c.header("ETag", result.tag);
+          if (!fresh && clientTag === result.tag) {
+            c.header("Vary", "Accept-Encoding");
+            return c.body(null, 304);
+          }
+        }
+        return compressibleJson(c, result.preview);
       }
       if (path !== undefined) {
         const change = await readFileChange(
