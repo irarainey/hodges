@@ -7,7 +7,7 @@ The provider you connected supplies the models; the **primary model** is the one
 - **GitHub Copilot:** Keep **Copilot default** if you don't need a particular model. To choose one, open **Copilot model**. The list comes from your account, so it may differ from a teammate's. If loading fails, use **Retry loading models**.
 - **Your own provider:** Leave **Model or deployment ID** blank to use the default from your connection. To override it, enter an ID your provider makes available to that account. For Azure, use your deployment ID.
 
-With one model selected, choose **Continue to repositories** to finish this step. If you'd rather inspect the diff before sharing changes with a model, turn off [automatic reviews](preferences.md#choose-when-to-spend-a-model-call) before opening your first PR.
+In setup, choose **Continue to repositories** when you're happy with the selection. To inspect a diff before sharing changes with a model, turn off [automatic reviews](preferences.md#review-runs) before opening your first PR.
 
 ## Get a second opinion with Rubberduck
 
@@ -25,7 +25,7 @@ Imagine the first model thinks a retry keeps the draft, while the second says th
 2. **One pass to combine the drafts.** The lead model, normally your primary, checks the drafts against the original evidence. It follows the timeout path rather than averaging three scores. With all three models responding, that's four calls before any retries or the check below.
 3. **A check on a serious claim.** If the combined assessment still identifies a Risky or Dangerous finding, one model checks it again with related code when available. Three models repeating a claim isn't evidence that the draft is lost.
 
-For a larger diff, Hodges reviews the change in blocks, then combines their summaries into one file explanation. The panel also reviews the PR description and writes PR and commit overviews. On a large PR, the primary model [combines the file summaries](review-order.md#3-overview-how-do-the-edits-work-together) first, so each panel member gets the same evidence for the overview.
+For a larger diff, Hodges [reviews the file in blocks](first-review.md#when-a-file-is-reviewed-in-blocks). The PR title and description aren't part of those file assessments. In a whole-PR review, the same panel [checks the wording separately](review-order.md#2-description-does-the-wording-match-the-files), then writes the overview. If the file summaries need combining first, only the primary model does that work. A commit review also uses the selected panel, but doesn't check the PR description.
 
 ### If a model doesn't answer
 

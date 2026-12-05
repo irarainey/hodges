@@ -1,6 +1,6 @@
 # Connect a repository
 
-In **Setup → Repositories**, paste the HTTPS address of the repository, not a link to a PR or MR. Hodges supports [GitHub.com](#github), [GitLab](#gitlab) and [Azure DevOps Services](#azure-devops-services), not self-hosted instances. It needs read access only.
+In **Setup → Repositories**, paste the repository's HTTPS address, not a PR or MR link. Hodges needs read access only. It supports [GitHub.com](#github), [GitLab.com](#gitlab) and [Azure DevOps Services](#azure-devops-services), not self-hosted instances.
 
 ## GitHub
 

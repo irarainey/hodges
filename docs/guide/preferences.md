@@ -7,17 +7,21 @@ Once you've connected a model account, press `Ctrl` + `P` to open **Preferences*
 
 ## Workspace
 
-Under **Display**, choose a light or dark theme (dark is the default). **Show PR timestamp** sets the time shown in both the PR list and the open PR. Choose **Opened** (the default) or **Last updated**. If the provider doesn't give an update time, **Latest commit** shows the time of the source branch's head commit instead. If that time is missing too, no timestamp appears. This doesn't change the [sort order](pull-list.md#filter-or-sort-the-list).
+Under **Display**, choose a light or dark theme (dark is the default). **Show PR timestamp** sets the time shown in both the PR list and the open PR. Choose **Opened** (the default) or **Last updated**. If the provider doesn't give an update time, Hodges shows the latest source commit's time instead. If neither time is available, the card shows a dash and the open PR leaves the time blank. This setting doesn't change the [sort order](pull-list.md#filter-or-sort-the-list).
 
 **Timestamp format** lets you choose a local date and time or a relative time. For example, a PR opened 14 minutes ago reads **Opened less than 20 minutes ago**. Relative times use ten-minute intervals for the first hour, then whole hours and days.
-
-Images in PR descriptions load as you scroll. Turn off **Automatically load images in PR descriptions** to load only the ones you choose with **Show image**.
 
 **Show user comments** is on by default. Turn it off to hide the **Comments** tab, file comment counts and [posted comments](first-review.md#read-user-comments). Hodges stops fetching comments for display. The overall PR comment count and Hodges' review notes are unaffected.
 
 Under **List refresh**, choose how often Hodges checks the selected repository: 1, 5, 10, 20 or 30 minutes (default 5). Turn off **Automatically refresh open PRs** to refresh by hand. You can keep the list up to date without starting model reviews.
 
 To give the diff more room, drag the divider beside the list or conversation, or use **View → Hide PR list** (**Hide MR list** on GitLab). The same menu lets you show the list again. **View → Zoom in** and **Zoom out** resize the workspace; `Ctrl` + `0` resets zoom.
+
+### Description images
+
+Turn off **Automatically load images in PR descriptions** to load only the images you choose with **Show image**. Hodges can preview PNG, JPEG, GIF and WebP images up to 5 MiB each. A relative file path opens the image at the PR's head commit. Supported GitHub image links, GitLab project uploads and Azure DevOps PR attachments can also appear inline.
+
+When you reopen a description, a preview from this session can appear while the status bar says **Checking cached images for updates…**. Hodges replaces it if the image changed, or removes it if it can't confirm access or load the image. Previews stay in memory, not on disk. Choose **Retry image** to try again, or **Open PR** (**Open MR** on GitLab) to view it on the provider's website.
 
 <a name="choose-when-to-spend-a-model-call"></a>
 
