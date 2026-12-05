@@ -173,6 +173,11 @@ it.each([github, azure])(
         if (path.endsWith("/Changes")) return Response.json({ id });
         if (path.endsWith("/pullrequests/7/commits"))
           return Response.json({ value: [] });
+        if (path.endsWith(`/commits/${head}`))
+          return Response.json({
+            ...(url === github ? { sha: head } : { commitId: head }),
+            committer: { date: "2026-03-16T10:00:00Z" },
+          });
         if (path.includes("/compare/")) {
           expect(path).toBe(
             `/repos/acme/reviews/compare/${encodeURIComponent(target)}...${head}`,
@@ -233,6 +238,7 @@ it.each([github, azure])(
             ? {
                 number: 7,
                 title: "Fixture",
+                updated_at: fork ? undefined : "2026-03-15T12:00:00Z",
                 head: { ref: "topic", sha: head },
                 base: { ref: target, sha: "base" },
                 state: closed ? "closed" : "open",
@@ -249,7 +255,12 @@ it.each([github, azure])(
                 sourceRefName: "refs/heads/topic",
                 targetRefName: `refs/heads/${target}`,
                 ...(fork && { forkSource: { name: "refs/heads/topic" } }),
-                lastMergeSourceCommit: { commitId: head },
+                lastMergeSourceCommit: {
+                  commitId: head,
+                  committer: fork
+                    ? undefined
+                    : { date: "2026-03-12T10:00:00Z" },
+                },
                 repository: { id },
                 status: closed ? "completed" : "active",
                 isDraft: draft,
@@ -294,6 +305,9 @@ it.each([github, azure])(
       hasConflicts: true,
       hasComments: url === github ? true : null,
       changedFiles: { count: 3, truncated: false },
+      ...(url === github
+        ? { updatedAt: Date.parse("2026-03-15T12:00:00Z") }
+        : { headCommittedAt: Date.parse("2026-03-12T10:00:00Z") }),
     });
     provider.mockClear();
     expect(await (await check()).json()).toEqual(listed);
@@ -330,10 +344,12 @@ it.each([github, azure])(
     const fresh = await (await check()).json();
     expect(fresh).toMatchObject({
       headCommit: head,
+      headCommittedAt: Date.parse("2026-03-16T10:00:00Z"),
       target,
       comparison: { ahead: 0, behind: 0 },
       changedFiles: { count: 0, truncated: false },
     });
+    expect(fresh.updatedAt).toBeUndefined();
     expect(fresh.version).not.toBe(listed.version);
     provider.mockClear();
     closed = true;

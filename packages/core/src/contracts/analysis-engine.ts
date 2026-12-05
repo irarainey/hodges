@@ -4,10 +4,12 @@ import type {
   RiskAssessment,
 } from "../comment-prototype/pull-request";
 import type { ReviewPatch } from "../diff/patch";
+import type { DescriptionEvidence } from "../review/overview/description";
 import type { PullEvidence } from "../review/overview/evidence";
+import type { OverviewInput, OverviewNote } from "../review/overview/groups";
 import type { Credentials } from "./account";
-import type { ReviewChatInput } from "./chat";
-import type { DescriptionVerdict, FileReport, PullReport } from "./reports";
+import type { ReviewChatInput, ReviewChatTurn } from "./chat";
+import type { DescriptionAssessment, FileReport, PullReport } from "./reports";
 import type { ReviewLength, ReviewModel } from "./review-options";
 
 export type PullAssessments = Pick<
@@ -16,9 +18,17 @@ export type PullAssessments = Pick<
   | "summarisePull"
   | "checkDescription"
   | "combineFileSummaries"
+  | "combineOverviewGroup"
 > & { prepareRuntime?(): Promise<void> };
 
 export interface AnalysisEngine {
+  combineOverviewGroup?(
+    credentials: Credentials,
+    inputs: OverviewInput[],
+    signal: AbortSignal,
+    model?: string,
+    guidance?: string,
+  ): Promise<OverviewNote[]>;
   combineFileSummaries?(
     credentials: Credentials,
     path: string,
@@ -30,13 +40,12 @@ export interface AnalysisEngine {
   ): Promise<{ summary: string; model?: string }>;
   checkDescription?(
     credentials: Credentials,
-    evidence: PullEvidence,
-    overview: string,
+    evidence: DescriptionEvidence,
     signal: AbortSignal,
     model?: string,
     guidance?: string,
-    drafts?: readonly DescriptionVerdict[],
-  ): Promise<DescriptionVerdict>;
+    drafts?: readonly DescriptionAssessment[],
+  ): Promise<DescriptionAssessment>;
   answerReview(
     credentials: Credentials,
     input: ReviewChatInput,
@@ -44,6 +53,12 @@ export interface AnalysisEngine {
     model?: string,
     onText?: (delta: string) => void,
     guidance?: string,
+  ): Promise<string>;
+  titleConversation(
+    credentials: Credentials,
+    opening: ReviewChatTurn,
+    signal: AbortSignal,
+    model?: string,
   ): Promise<string>;
   withPullReview?<T>(
     credentials: Credentials,

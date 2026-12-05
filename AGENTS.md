@@ -14,7 +14,7 @@ When adding a user or host action, use the [activity logger](packages/core/src/o
 
 ## Formatting and lint
 
-Use UTF-8, two-space indentation and Windows (CRLF) line endings for text files. Shell scripts (`*.sh`) and `Dockerfile` use LF so they also run on Linux. Git normalises text to LF in commits; [.gitattributes](.gitattributes) controls checkouts and [.editorconfig](.editorconfig) supplies matching defaults to editors and Biome. No global Git setting is needed.
+Use UTF-8, two-space indentation and Windows (CRLF) line endings for text files. Shell scripts (`*.sh`), `Dockerfile` and patch files (`*.patch`) use LF. Git normalises text to LF in commits; [.gitattributes](.gitattributes) controls checkouts and [.editorconfig](.editorconfig) supplies matching defaults to editors and Biome. No global Git setting is needed.
 
 Run `bun lint` from the repository root before handing off changes, including documentation edits. To fix formatting, run `bun x biome format --write <changed-files>`, inspect the diff and rerun `bun lint`.
 

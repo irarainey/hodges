@@ -5,8 +5,9 @@ import { computed, ref, useId } from "vue";
 import { Button } from "@/components/ui/button";
 import { useApiClient } from "../api/injection";
 import { useWorkspace } from "../workspace/workspace";
+import { repositoryProviders } from "./provider-presentation";
 
-const props = defineProps<{ url: string; disabled?: boolean }>();
+const props = defineProps<{ url: string; disabled?: boolean; compact?: boolean }>();
 const emit = defineEmits<{ removed: [label: string] }>();
 const api = useApiClient();
 const workspace = useWorkspace();
@@ -39,13 +40,13 @@ async function remove() {
 </script>
 
 <template>
-  <Button type="button" size="icon-sm" variant="ghost" :disabled="disabled" :aria-label="`Remove ${repo.label} from workspace`" title="Remove repository from workspace" @click="open">
+  <Button type="button" :size="compact ? 'icon-xs' : 'icon-sm'" variant="ghost" :disabled="disabled" :aria-label="`Remove ${repo.label} from workspace`" title="Remove repository from workspace" @click="open">
     <Trash2 />
   </Button>
   <dialog ref="dialog" class="compact-dialog" :aria-labelledby="titleId" @cancel="pending && $event.preventDefault()">
     <header class="preferences-header"><h2 :id="titleId">Remove repository?</h2></header>
     <div class="px-6 py-4">
-      <p>This clears saved access, reviews and conversations for <strong class="wrap-anywhere">{{ repo.label }}</strong> from this workspace. The repository on {{ repo.provider === "github" ? "GitHub" : "Azure DevOps" }} will not change.</p>
+      <p>This clears saved access, reviews and conversations for <strong class="wrap-anywhere">{{ repo.label }}</strong> from this workspace. The repository on {{ repositoryProviders[repo.provider].name }} will not change.</p>
       <p v-if="error" class="notice" role="alert">{{ error }}</p>
     </div>
     <footer class="preferences-footer">

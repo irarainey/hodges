@@ -12,6 +12,55 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("reports only repository addresses granted to the current sign-in, including after signing out and back in", async () => {
+  const api = app();
+  const first = await login(api);
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const { hostname, pathname } = new URL(String(input));
+    if (hostname === "api.github.com")
+      return Response.json(pathname === "/user" ? { login: "reviewer" } : []);
+    const auth = new Headers(init?.headers).get("Authorization");
+    if (auth !== `Basic ${btoa(":private-fixture-pat")}`)
+      return new Response(null, { status: 401 });
+    return Response.json(
+      pathname.endsWith("/pullrequests")
+        ? { value: [] }
+        : { id: "00000000-0000-0000-0000-000000000001" },
+    );
+  });
+  const status = async (Cookie: string) =>
+    (await api.request("/api/auth", { headers: { Cookie } })).json();
+  const githubGrant = { url: github, auth: "github" };
+  const azureGrant = {
+    url: azure,
+    auth: "token",
+    token: "private-fixture-pat",
+  };
+  for (const grant of [githubGrant, azureGrant])
+    expect((await connect(api, first, grant)).ok).toBe(true);
+  const before = await status(first);
+  expect(before.connectedRepositories).toEqual([github, azure]);
+  expect(JSON.stringify(before)).not.toMatch(
+    /private-fixture-pat|device-test-token/,
+  );
+  await api.request("/api/auth", {
+    method: "DELETE",
+    headers: { Cookie: first },
+  });
+  const next = await login(api);
+  expect(await status(first)).toEqual({ mode: "signed-out" });
+  expect(await status(next)).not.toHaveProperty("connectedRepositories");
+  expect((await connect(api, next, { ...azureGrant, token: "wrong" })).ok).toBe(
+    false,
+  );
+  expect((await queue(api, next, azure)).status).toBe(403);
+  for (const grant of [githubGrant, azureGrant]) {
+    expect((await connect(api, next, grant)).ok).toBe(true);
+    expect((await queue(api, next, grant.url)).ok).toBe(true);
+  }
+  expect((await status(next)).connectedRepositories).toEqual([github, azure]);
+});
+
 it("forgets only the selected grant in the current session, without contacting the provider", async () => {
   const api = app();
   const a = await login(api);

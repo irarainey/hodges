@@ -19,6 +19,7 @@ import {
   displayPath,
   jsonBytes,
 } from "./evidence-digest";
+import type { FindingCounts, OverviewNote } from "./groups";
 import type { OverviewSource } from "./source-context";
 
 export type Assessment = Pick<
@@ -32,7 +33,12 @@ export type Severity = RiskLevel | "unrated" | "unavailable" | "failed";
 
 export type ChangeEvidence = FileSummary &
   (
-    | { patch: string; partial: boolean; review: Assessment }
+    | {
+        patch: string;
+        partial: boolean;
+        review: Assessment;
+        fullChangedLines?: number;
+      }
     | { unavailable: string }
     | { reviewFailed: true; partial: boolean }
   );
@@ -53,8 +59,9 @@ export type DigestFinding = FileSummary & {
 };
 
 export interface PullEvidence {
-  title: string;
-  description: string;
+  title?: string;
+  description?: string;
+  checkedContext?: string;
   partial: boolean;
   scope: "whole PR" | "commit";
   reviewedChangedLines: number;
@@ -72,6 +79,8 @@ export interface PullEvidence {
   coverage: Coverage;
   largestFolders?: { folder: string; files: number }[];
   postChangeFiles?: OverviewSource[];
+  groupOutcomes?: OverviewNote[];
+  findingsByKind?: FindingCounts;
 }
 
 // Bound the entire JSON payload (including escaping and multibyte paths), not
@@ -87,8 +96,11 @@ export function pullEvidence(
   contextReserve: number,
   reviewedTip?: PullEvidence["reviewedTip"],
   commitMinimum?: PullEvidence["commitMinimum"],
+  metadata: Pick<
+    PullEvidence,
+    "title" | "description" | "checkedContext" | "partial"
+  > = scope === "commit" ? reviewMetadata(details) : { partial: false },
 ) {
-  const metadata = reviewMetadata(details);
   const failed = changes.filter((change) => "reviewFailed" in change).length;
   const contextualFiles = changes.filter(
     (change) => "review" in change && usedFileContents(change.review),
@@ -115,7 +127,10 @@ export function pullEvidence(
     ...(reviewedTip && { reviewedTip }),
     reviewedChangedLines: changes.reduce(
       (total, change) =>
-        total + ("patch" in change ? changedDiffLines(change.patch).length : 0),
+        total +
+        ("patch" in change
+          ? (change.fullChangedLines ?? changedDiffLines(change.patch).length)
+          : 0),
       0,
     ),
     partial:

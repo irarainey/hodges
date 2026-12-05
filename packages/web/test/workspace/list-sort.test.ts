@@ -43,6 +43,8 @@ it("orders open PRs across loaded pages in both directions, keeping ties stable 
       number: 42,
       author: "private-amy",
       openedAt: 100,
+      updatedAt: 720,
+      headCommittedAt: 300,
       reviewLevel: "dangerous",
       minimumApprovals: 3,
     },
@@ -51,10 +53,17 @@ it("orders open PRs across loaded pages in both directions, keeping ties stable 
       number: 43,
       author: "private-Ben",
       openedAt: 200,
+      headCommittedAt: 560,
       reviewLevel: "medium",
       approvedByMe: true,
     },
-    { ...pr, number: 44, author: "private-ben", reviewLevel: "unrated" },
+    {
+      ...pr,
+      number: 44,
+      author: "private-ben",
+      updatedAt: 720,
+      reviewLevel: "unrated",
+    },
   ];
   vi.mocked(api.listPullRequests)
     .mockResolvedValueOnce({ items: items.slice(0, 2), more: true })
@@ -69,6 +78,7 @@ it("orders open PRs across loaded pages in both directions, keeping ties stable 
   expect(ids()).toEqual([41, 43, 42, 44]);
   for (const [field, ascending, descending] of [
     ["age", [41, 43, 42, 44], [42, 41, 43, 44]],
+    ["updated", [42, 44, 43, 41], [43, 42, 44, 41]],
     ["risk", [41, 43, 42, 44], [42, 43, 41, 44]],
     ["author", [42, 43, 44, 41], [41, 43, 44, 42]],
     ["approvals", [41, 43, 42, 44], [42, 43, 41, 44]],

@@ -41,7 +41,9 @@ async function readSelectedChange(
   if (change.kind !== "patch") throw new ReviewError(change.reason);
   if (change.fingerprint !== fingerprint) throw new StaleFileDiffError();
   const verify =
-    change.partial || prepared ? selected.verifyRevision : undefined;
+    selected.ctx.gitlab || change.partial || prepared
+      ? selected.verifyRevision
+      : undefined;
   return { selected, completePatch, change, verify };
 }
 

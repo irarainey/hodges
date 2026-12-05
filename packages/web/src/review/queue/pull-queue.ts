@@ -7,6 +7,7 @@ import {
   validatePage,
 } from "@workspace/core/repositories";
 import { ref, shallowRef } from "vue";
+import { requestTerms } from "../../repository/provider-presentation";
 import type { PullReviewState } from "../overview/pull-reviews";
 import type { createCommentUpdates } from "./comment-updates";
 import { createQueueFilters, type QueueFilterSettings } from "./filters";
@@ -19,7 +20,7 @@ export function commentCountLabel(count?: number) {
 
 const queueStatusDurationMs = 3_500;
 
-type Change = "New PR" | "New commits" | "Updated";
+type Change = "New PR" | "New MR" | "New commits" | "Updated";
 
 function difference(
   before: PullSummary,
@@ -58,6 +59,7 @@ export function createPullQueue(
   reviewState?: (number: number) => PullReviewState | undefined,
   comments?: ReturnType<typeof createCommentUpdates>,
 ) {
+  const terms = requestTerms(url);
   const items = shallowRef<PullSummary[]>([]);
   function applyFeedback(
     original: PullSummary,
@@ -122,7 +124,7 @@ export function createPullQueue(
           if (!data.more) break;
           if (size === next.size)
             throw new Error(
-              "The repository service returned the same page twice. The pull request list couldn’t be refreshed.",
+              `The repository service returned the same page twice. The ${terms.noun} list couldn’t be refreshed.`,
             );
         }
       } else {
@@ -173,7 +175,7 @@ export function createPullQueue(
           } else if (!old) {
             if (initialized) {
               added++;
-              labels.set(id, "New PR");
+              labels.set(id, `New ${terms.short}`);
             }
           } else {
             const previousDescription =
@@ -243,7 +245,7 @@ export function createPullQueue(
           message:
             cause instanceof Error
               ? cause.message
-              : "Could not refresh pull requests.",
+              : `Could not refresh ${terms.noun}s.`,
           reconnect: cause instanceof RepositoryAccessError,
           number,
         };

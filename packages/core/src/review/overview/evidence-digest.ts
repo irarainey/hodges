@@ -42,7 +42,7 @@ export function displayPath(path: string) {
 
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-function digestRow(change: ChangeEvidence): DigestFinding {
+export function digestRow(change: ChangeEvidence): DigestFinding {
   const file = {
     path: displayPath(change.path),
     status: excerpt(change.status, 32),
@@ -107,7 +107,11 @@ export function digest(
   const { title, description } = evidence;
   // Leave room for findings even if nearly every metadata character expands
   // to a six-byte JSON escape.
-  if (jsonBytes([title, description]) > 8_000) {
+  if (
+    title !== undefined &&
+    description !== undefined &&
+    jsonBytes([title, description]) > 8_000
+  ) {
     evidence.title = excerpt(title, 128);
     evidence.description = excerpt(description, 720);
     if (title !== evidence.title || description !== evidence.description)

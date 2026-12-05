@@ -17,6 +17,7 @@ export function bindPaneComments(
   onMenu: (request: CommentMenuRequest) => void,
   openLine: (location: DiffLineRange) => void,
   zoom: ReturnType<typeof useUiZoom>,
+  commentLabel: string,
 ) {
   const source = hunk[side];
   const marker = pane.createDecorationsCollection();
@@ -37,7 +38,7 @@ export function bindPaneComments(
               options: {
                 glyphMarginClassName: "codicon codicon-comment",
                 glyphMarginHoverMessage: {
-                  value: "Comment on PR (opens in browser)",
+                  value: commentLabel,
                 },
               },
             },

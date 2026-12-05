@@ -6,6 +6,7 @@ import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { Button } from "@/components/ui/button";
 import { useSession } from "../account/session";
+import { useRequestTerms } from "../repository/provider-presentation";
 import RemoveRepositoryButton from "../repository/RemoveRepositoryButton.vue";
 import RepositoryLink from "../repository/RepositoryLink.vue";
 import RepositoryPicker from "../repository/RepositoryPicker.vue";
@@ -20,10 +21,12 @@ const props = defineProps<{ controller: PullWorkspaceController }>();
 const emit = defineEmits<{ open: [pr: PullSummary, focusDetails?: boolean] }>();
 const workspace = useWorkspace();
 const session = useSession();
+const terms = useRequestTerms();
 const { repository, selected, pullQueue, listSort, commentUpdates, pullReviews, fileReviews, commitsByPull, cancelReview, close } = props.controller;
 const { selection, setSort, saving: savingSort, error: sortError, rows } = listSort;
 const tools = [{ key: "filter", label: "Filter" }, { key: "sort", label: "Sort" }] as const;
 const openTool = ref<(typeof tools)[number]["key"]>();
+const activeFilterCount = computed(() => pullQueue.value?.tags.value.length ?? 0);
 const fileActivity = computed(() => fileReviews.value?.activity.value);
 const page = ref(1);
 const items = computed(() => pullQueue.value?.items.value ?? []);
@@ -48,22 +51,22 @@ function goToPage(index: number) {
   <Teleport defer to="#pr-refresh-status">
     <span v-if="refreshing !== undefined" class="ms-3 inline-flex items-center gap-1">
       <RefreshCw aria-hidden="true" class="size-3 motion-safe:animate-spin" />
-      {{ typeof refreshing === "number" ? `Refreshing PR #${refreshing}…` : "Refreshing PRs…" }}
+      {{ typeof refreshing === "number" ? `Refreshing ${terms.short} ${terms.prefix}${refreshing}…` : `Refreshing ${terms.short}s…` }}
     </span>
-    <span v-else-if="refreshResult" class="ms-3"><template v-if="refreshResult.number">PR <RepositoryLink :repository="repository" :reference="refreshResult.number" />: </template>{{ refreshResult.text }}</span>
-    <span v-if="unreadPull" class="ms-3">New comments on your PR
-      <button type="button" class="status-model" :aria-label="`Open PR #${unreadPull.number} with new comments`" @click="emit('open', unreadPull, true)">#{{ unreadPull.number }}</button><template v-if="commentUpdates.unread.size > 1"> and {{ commentUpdates.unread.size - 1 }} more</template>.
+    <span v-else-if="refreshResult" class="ms-3"><template v-if="refreshResult.number">{{ terms.short }} <RepositoryLink :repository="repository" :reference="refreshResult.number" />: </template>{{ refreshResult.text }}</span>
+    <span v-if="unreadPull" class="ms-3">New comments on your {{ terms.short }}
+      <button type="button" class="status-model" :aria-label="`Open ${terms.short} ${terms.prefix}${unreadPull.number} with new comments`" @click="emit('open', unreadPull, true)">{{ terms.prefix }}{{ unreadPull.number }}</button><template v-if="commentUpdates.unread.size > 1"> and {{ commentUpdates.unread.size - 1 }} more</template>.
     </span>
   </Teleport>
   <header class="queue-head">
-    <h1>Pull requests</h1>
+    <h1>{{ terms.title }}s</h1>
     <div class="repo-tools">
-      <RepositoryPicker :model-value="repository" :repositories="workspace.repositories" @update:model-value="workspace.selectRepository" />
+      <RepositoryPicker :model-value="repository" :repositories="workspace.connectedRepositories" @update:model-value="workspace.selectRepository" />
       <Button as-child size="icon-sm" variant="ghost"
         ><RouterLink
           to="/setup"
-          aria-label="Connect repository"
-          title="Connect repository"
+          aria-label="Manage repositories"
+          title="Manage repositories"
           ><Plus /></RouterLink
         ></Button
       >
@@ -71,8 +74,8 @@ function goToPage(index: number) {
       <Button
         size="icon-sm"
         variant="ghost"
-        aria-label="Refresh all pull requests"
-        title="Refresh all pull requests"
+        :aria-label="`Refresh all ${terms.noun}s`"
+        :title="`Refresh all ${terms.noun}s`"
         :disabled="!pullQueue || refreshing !== undefined"
         @click="pullQueue?.refresh()"
         ><RefreshCw :class="{ 'motion-safe:animate-spin': refreshing === 'all' }" /></Button
@@ -80,12 +83,16 @@ function goToPage(index: number) {
     </div>
   </header>
   <div v-if="pullQueue" class="shrink-0 border-b border-border">
-    <ToolbarRoot aria-label="Pull request list tools" class="grid grid-cols-2 gap-1 p-1">
+    <ToolbarRoot :aria-label="`${terms.title} list tools`" class="grid grid-cols-2 gap-1 p-1">
       <ToolbarButton v-for="tool in tools" :key="tool.key" as-child>
         <Button type="button" size="xs" :variant="openTool === tool.key ? 'secondary' : 'ghost'"
           :aria-controls="`pull-${tool.key}-options`" :aria-expanded="openTool === tool.key"
           @click="openTool = openTool === tool.key ? undefined : tool.key">
-          {{ tool.label }} <ChevronDown aria-hidden="true" :class="{ 'rotate-180': openTool === tool.key }" />
+          {{ tool.label }}
+          <span v-if="tool.key === 'filter' && activeFilterCount" class="rounded-full bg-sky-100 px-1.5 text-sky-800 tabular-nums dark:bg-sky-950 dark:text-sky-200">
+            {{ activeFilterCount }}<span class="sr-only"> active {{ activeFilterCount === 1 ? "filter" : "filters" }}</span>
+          </span>
+          <ChevronDown aria-hidden="true" :class="{ 'rotate-180': openTool === tool.key }" />
         </Button>
       </ToolbarButton>
     </ToolbarRoot>
@@ -104,18 +111,15 @@ function goToPage(index: number) {
   </p>
   <template v-else>
     <ReviewProgress v-if="refreshing === 'all' && !items.length" aria-hidden="true"
-      class="flex-1 justify-center" label="Loading pull requests…" />
-    <div v-if="queueError" class="notice" role="alert">
-      {{ queueError.message }}
-      <RouterLink v-if="queueError.reconnect && session.status?.mode === 'github'" :to="{ query: { preferences: 'accounts' } }">Open account preferences</RouterLink>
-      <RouterLink v-if="queueError.reconnect" :to="{ path: '/setup', query: { repository } }"
-        >Reconnect repository</RouterLink
-      >
+      class="flex-1 justify-center" :label="`Loading ${terms.noun}s…`" />
+    <div v-if="queueError" class="notice flex flex-col items-start gap-2" role="alert">
+      <p>{{ queueError.message }}</p>
+      <Button v-if="queueError.reconnect" as-child size="sm" variant="outline"><RouterLink :to="{ path: '/setup', query: { step: 'repositories', repository } }">Reconnect repository</RouterLink></Button>
       <Button v-else size="sm" variant="outline" @click="pullQueue?.refresh(queueError.number)">Retry refresh</Button>
     </div>
     <template v-if="pullQueue">
       <p v-if="!pageItems.length && !queueError && (refreshing === undefined || refreshing === 'poll')" class="notice">
-        {{ items.length ? "No pull requests match these filters." : "No open pull requests." }}
+        {{ items.length ? `No ${terms.noun}s match these filters.` : `No open ${terms.noun}s.` }}
       </p>
       <ul v-if="pageItems.length" class="pull-list workspace-scroll">
         <PullQueueRow v-for="{ pr, assessment } in pageItems" :key="pr.number" :pr="pr" :assessment="assessment" :repository="repository"

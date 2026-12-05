@@ -230,7 +230,7 @@ it.each([true, false])(
     const chats = new ReviewChats(store);
     const original = "a".repeat(40);
     let head = original;
-    const largePatch = `@@ -0,0 +1 @@\n+${"x".repeat(25_000)}`;
+    const largePatch = `@@ -0,0 +1 @@\n+${"x".repeat(49_000)}`;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
       const { pathname } = new URL(String(address));
       if (pathname.endsWith("/pulls/1"))

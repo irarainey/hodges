@@ -4,6 +4,7 @@ import type {
   FileReport,
 } from "@workspace/core/contracts";
 import type { FileSummary } from "@workspace/core/pull-details";
+import { isGitObjectId } from "@workspace/core/repositories";
 import {
   excludedFileCategory,
   type FileReviewProfile,
@@ -19,9 +20,11 @@ export type RankedGroup = { label: string; ranked: ReviewRow[] };
 export function summariseFileReviews(
   files: readonly FileSummary[],
   completed?: ReadonlyMap<string, CachedFileReport>,
+  head?: string,
 ) {
   const risk = { dangerous: 0, risky: 0, medium: 0, low: 0, ok: 0, unrated: 0 };
   const byKind = new Map<FileFinding["kind"], number>();
+  const currentHead = isGitObjectId(head) ? head.toLowerCase() : undefined;
   let eligible = 0,
     reviewed = 0,
     notes = 0;
@@ -29,7 +32,12 @@ export function summariseFileReviews(
     if (excludedFileCategory(path)) continue;
     eligible++;
     const report = completed?.get(path)?.report;
-    if (!report || report.previous) continue;
+    if (!report) continue;
+    if (
+      report.previous &&
+      (!currentHead || report.reviewedHead?.toLowerCase() !== currentHead)
+    )
+      continue;
     reviewed++;
     risk[report.level]++;
     for (const { kind } of report.findings) {

@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import LinkedAccounts from "../account/LinkedAccounts.vue";
 import { useSession } from "../account/session";
 import { diagnosticDeliveryFailed } from "../api/hosted-diagnostics";
+import { useWorkspace } from "../workspace/workspace";
 import { useDiagnosticSettings } from "./diagnostic-settings";
 import { usePreferences } from "./preferences";
 import ReviewModelPicker from "./ReviewModelPicker.vue";
@@ -21,15 +22,18 @@ const props = defineProps<{
 }>();
 const dialog = ref<HTMLDialogElement>();
 const preferences = usePreferences();
+const workspace = useWorkspace();
+const short = computed(() => workspace.terms.short);
 const session = useSession();
 const diagnostics = useDiagnosticSettings();
 const desktop = !!window.desktopApi;
 const { enabled: writeLogs, directory: logDirectory, error: logError, saved: logSettings } = diagnostics;
 const showing = ref(false);
-const tab = ref("general");
+const tab = ref("workspace");
 const draftRefresh = ref(preferences.autoRefreshPulls);
 const draftMinutes = ref(preferences.pullRefreshMinutes);
-const draftOpenedFormat = ref(preferences.pullOpenedFormat);
+const draftTimestamp = ref(preferences.pullTimestamp);
+const draftTimeFormat = ref(preferences.pullOpenedFormat);
 const draftLoadImages = ref(preferences.autoLoadDescriptionImages);
 const draftAuto = ref(false);
 const draftNewHead = ref(preferences.autoReviewNewHead);
@@ -46,7 +50,8 @@ const signedIn = computed(() => !!session.status && session.status.mode !== "sig
 const modelChanged = computed(() => signedIn.value && preferences.modelsChanged(draftModels.value));
 const refreshChanged = computed(() => draftRefresh.value !== preferences.autoRefreshPulls);
 const minutesChanged = computed(() => draftMinutes.value !== preferences.pullRefreshMinutes);
-const openedFormatChanged = computed(() => draftOpenedFormat.value !== preferences.pullOpenedFormat);
+const timestampChanged = computed(() => draftTimestamp.value !== preferences.pullTimestamp);
+const timeFormatChanged = computed(() => draftTimeFormat.value !== preferences.pullOpenedFormat);
 const loadImagesChanged = computed(() => draftLoadImages.value !== preferences.autoLoadDescriptionImages);
 const autoChanged = computed(() => draftAuto.value !== preferences.autoSummarise);
 const newHeadChanged = computed(() => draftNewHead.value !== preferences.autoReviewNewHead);
@@ -54,15 +59,18 @@ const descriptionChanged = computed(() => draftDescription.value !== preferences
 const limitChanged = computed(() => draftLimit.value !== preferences.concurrentReviews);
 const lengthChanged = computed(() => draftLength.value !== preferences.reviewLength);
 const guidanceChanged = computed(() => draftGuidance.value.trim() !== preferences.reviewGuidance);
-const hasChanges = computed(() => diagnostics.changed.value || refreshChanged.value || minutesChanged.value || openedFormatChanged.value || loadImagesChanged.value || modelChanged.value || autoChanged.value || newHeadChanged.value || descriptionChanged.value || limitChanged.value || lengthChanged.value || guidanceChanged.value || draftTheme.value !== props.theme);
+const hasChanges = computed(() => diagnostics.changed.value || refreshChanged.value || minutesChanged.value || timestampChanged.value || timeFormatChanged.value || loadImagesChanged.value || modelChanged.value || autoChanged.value || newHeadChanged.value || descriptionChanged.value || limitChanged.value || lengthChanged.value || guidanceChanged.value || draftTheme.value !== props.theme);
 watch([() => preferences.githubConnection, () => session.status?.provider, () => session.status?.mode], () => {
   draftModels.value = [...preferences.selectedModels];
 });
-async function open(section: "general" | "model" | "accounts" = "general") {
+async function open(section: "workspace" | "model" | "accounts" = "workspace") {
   void diagnostics.reset();
+  session.error = "";
+  preferences.error = "";
   draftRefresh.value = preferences.autoRefreshPulls;
   draftMinutes.value = preferences.pullRefreshMinutes;
-  draftOpenedFormat.value = preferences.pullOpenedFormat;
+  draftTimestamp.value = preferences.pullTimestamp;
+  draftTimeFormat.value = preferences.pullOpenedFormat;
   draftLoadImages.value = preferences.autoLoadDescriptionImages;
   draftAuto.value = preferences.autoSummarise;
   draftNewHead.value = preferences.autoReviewNewHead;
@@ -85,7 +93,8 @@ async function save() {
   const changes = {
     ...(refreshChanged.value && { autoRefreshPulls: draftRefresh.value }),
     ...(minutesChanged.value && { pullRefreshMinutes: draftMinutes.value }),
-    ...(openedFormatChanged.value && { pullOpenedFormat: draftOpenedFormat.value }),
+    ...(timestampChanged.value && { pullTimestamp: draftTimestamp.value }),
+    ...(timeFormatChanged.value && { pullOpenedFormat: draftTimeFormat.value }),
     ...(loadImagesChanged.value && { autoLoadDescriptionImages: draftLoadImages.value }),
     ...(autoChanged.value && { autoSummarise: draftAuto.value }),
     ...(newHeadChanged.value && { autoReviewNewHead: draftNewHead.value }),
@@ -99,12 +108,12 @@ async function save() {
     const saved = await preferences.savePreferences(changes, modelChanged.value ? draftModels.value : undefined);
     saving.value = false;
     if (!saved) {
-      tab.value = preferences.modelError ? "model" : "general";
+      if (preferences.modelError) tab.value = "model";
       return;
     }
   }
   if (draftTheme.value !== props.theme && !props.setTheme(draftTheme.value)) {
-    tab.value = "general";
+    tab.value = "workspace";
     return;
   }
   if (diagnostics.changed.value) {
@@ -112,7 +121,7 @@ async function save() {
     const saved = await diagnostics.save();
     saving.value = false;
     if (!saved) {
-      tab.value = "developer";
+      tab.value = "diagnostics";
       return;
     }
   }
@@ -122,7 +131,7 @@ async function save() {
 useEventListener(window, "pagehide", () => {
   if (dialog.value?.open && modelChanged.value && !saving.value) void preferences.savePreferences({}, draftModels.value);
 });
-defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.value?.open });
+defineExpose({ open });
 </script>
 
 <template>
@@ -131,72 +140,87 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
       <header class="preferences-header"><h2 id="preferences-title">Preferences</h2></header>
       <Tabs v-model="tab" orientation="vertical" class="preferences-body">
         <TabsList class="preferences-tabs" aria-label="Preferences sections">
-          <TabsTrigger value="general">General</TabsTrigger>
+          <TabsTrigger value="workspace">Workspace</TabsTrigger>
+          <TabsTrigger value="review-runs">Review runs</TabsTrigger>
+          <TabsTrigger value="review-style">Review style</TabsTrigger>
           <TabsTrigger value="model">Models</TabsTrigger>
           <TabsTrigger value="accounts">Account</TabsTrigger>
-          <TabsTrigger value="developer">Developer</TabsTrigger>
+          <TabsTrigger value="diagnostics">Diagnostics</TabsTrigger>
         </TabsList>
-        <TabsContent value="general" class="preferences-panel">
+        <TabsContent value="workspace" class="preferences-panel">
+          <h3 class="eyebrow">Display</h3>
           <fieldset>
-            <legend class="eyebrow">Theme</legend>
+            <legend>Theme</legend>
             <div class="choice-group">
               <label class="choice"><input type="radio" v-model="draftTheme" name="theme" value="light">Light</label>
               <label class="choice"><input type="radio" v-model="draftTheme" name="theme" value="dark">Dark</label>
             </div>
           </fieldset>
           <p v-if="themeNotice" role="alert" class="notice">{{ themeNotice }}</p>
-          <h3 class="eyebrow">Pull requests</h3>
           <fieldset class="pb-1">
-            <legend>Show when a PR was opened</legend>
+            <legend>Show {{ short }} timestamp</legend>
             <div class="choice-group">
-              <label class="choice"><input v-model="draftOpenedFormat" type="radio" name="pr-opened-format" value="relative">Days or hours ago</label>
-              <label class="choice"><input v-model="draftOpenedFormat" type="radio" name="pr-opened-format" value="date-time">Date and time</label>
+              <label class="choice"><input v-model="draftTimestamp" type="radio" name="pr-timestamp" value="opened">Opened</label>
+              <label class="choice"><input v-model="draftTimestamp" type="radio" name="pr-timestamp" value="updated" aria-describedby="updated-time-help">Last updated</label>
+            </div>
+            <p id="updated-time-help" class="muted">If the provider doesn't supply an update time, Hodges shows the latest commit time instead.</p>
+          </fieldset>
+          <fieldset class="pb-1">
+            <legend>Timestamp format</legend>
+            <div class="choice-group">
+              <label class="choice"><input v-model="draftTimeFormat" type="radio" name="pr-time-format" value="relative">Minutes, hours or days ago</label>
+              <label class="choice"><input v-model="draftTimeFormat" type="radio" name="pr-time-format" value="date-time">Date and time</label>
             </div>
           </fieldset>
           <label class="choice">
             <input v-model="draftLoadImages" type="checkbox">
-            Automatically load images in PR descriptions
+            Automatically load images in {{ short }} descriptions
           </label>
+          <h3 class="eyebrow">List refresh</h3>
           <label class="choice">
             <input v-model="draftRefresh" type="checkbox" aria-describedby="pull-refresh-help">
-            Automatically refresh open PRs
+            Automatically refresh open {{ short }}s
           </label>
-          <p id="pull-refresh-help" class="muted">Check only the selected repository, even in the background. If the PR you're reading has closed, its pane closes. If it has new commits, your automatic review settings apply.</p>
+          <p id="pull-refresh-help" class="muted">Check only the selected repository, even in the background. If the {{ short }} you're reading has closed, its pane closes. If it has new commits, your automatic review settings apply.</p>
           <label for="pull-refresh-minutes">Refresh interval</label>
           <select id="pull-refresh-minutes" v-model="draftMinutes" class="select-control" :disabled="!draftRefresh">
             <option v-for="minutes in pullRefreshIntervals" :key="minutes" :value="minutes">{{ minutes }} {{ minutes === 1 ? "minute" : "minutes" }}</option>
           </select>
+        </TabsContent>
+        <TabsContent value="review-runs" class="preferences-panel">
           <h3 class="eyebrow">Automatic reviews</h3>
           <label class="choice">
             <input v-model="draftAuto" type="checkbox" aria-describedby="summary-preference-help">
-            Automatically review PRs and files
+            Automatically review {{ short }}s and files
           </label>
-          <p id="summary-preference-help" class="muted">Opening a PR starts a review when needed. Your model provider receives the PR details and changes. File reviews can include unchanged text from the file and, to check a serious finding, excerpts from related files. Turn this off to start reviews manually.</p>
-          <p v-if="preferences.error" class="notice" role="alert">{{ preferences.error }}</p>
+          <p id="summary-preference-help" class="muted">Opening a {{ workspace.terms.noun }} starts a review when needed. Your model provider receives the {{ short }} details and changes. File reviews can include unchanged text from the file and, to check a serious finding, excerpts from related files. Turn this off to start reviews manually.</p>
           <label class="choice">
             <input v-model="draftNewHead" type="checkbox" :disabled="!draftAuto" aria-describedby="new-head-preference-help">
-            Re-review when the PR head changes
+            Re-review when the {{ short }} head changes
           </label>
-          <p id="new-head-preference-help" class="muted">Review changed files and update the overview when you open a PR after a push, or when a refresh finds a new commit on the PR you're reading. Turn this off to keep refreshing without starting a review.</p>
+          <p id="new-head-preference-help" class="muted">Review changed files and update the overview when you open a {{ workspace.terms.noun }} after a push, or when a refresh finds a new commit on the {{ short }} you're reading. Turn this off to keep refreshing without starting a review.</p>
           <label class="choice">
             <input v-model="draftDescription" type="checkbox" :disabled="!draftAuto" aria-describedby="description-preference-help">
-            Recheck edited PR descriptions
+            Recheck edited {{ short }} descriptions
           </label>
-          <p id="description-preference-help" class="muted">When you open or refresh a reviewed PR, check its edited title or description without reviewing the files again. Turn this off to recheck the wording manually.</p>
-          <label for="review-length">Review length</label>
-          <select id="review-length" v-model="draftLength" class="select-control" aria-describedby="review-length-help">
-            <option v-for="length in reviewLengths" :key="length" :value="length">{{ length[0].toUpperCase() + length.slice(1) }}</option>
-          </select>
-          <p id="review-length-help" class="muted">Up to {{ totalWords("whole PR") }} words for a small PR overview, {{ totalWords("commit") }} for a small commit, and {{ totalWords("file") }} for a file. PR and commit limits can double with the number of reviewed files or changed lines. Scorecards and line notes are separate.</p>
-          <label for="review-guidance">Review guidance</label>
-          <Textarea id="review-guidance" v-model="draftGuidance" :maxlength="maxReviewGuidanceChars" rows="3" aria-describedby="review-guidance-help"
-            placeholder="For example: explain how changes affect someone upgrading from the previous release." />
-          <p id="review-guidance-help" class="muted">Tell Hodges what to focus on or how to explain it. This is optional and goes to your model with each review and chat. It cannot change the review rules or enable tools. Do not include secrets.</p>
+          <p id="description-preference-help" class="muted">When you open or refresh a reviewed {{ short }}, check its edited title or description without reviewing the files again. Turn this off to recheck the wording manually.</p>
+          <h3 class="eyebrow">Run limit</h3>
           <label for="review-limit">Concurrent reviews</label>
           <select id="review-limit" v-model="draftLimit" class="select-control" aria-describedby="review-limit-help">
             <option v-for="n in reviewConcurrency" :key="n" :value="n">{{ n }}</option>
           </select>
-          <p id="review-limit-help" class="muted">How many PR, file and commit reviews can run at once. Lower this if memory is low or your model provider limits requests. Reviews already running will finish.</p>
+          <p id="review-limit-help" class="muted">This limit applies to both manual and automatic reviews. Lower it if memory is low or your model provider limits requests. Reviews already running will finish.</p>
+        </TabsContent>
+        <TabsContent value="review-style" class="preferences-panel">
+          <label for="review-length">Review length</label>
+          <select id="review-length" v-model="draftLength" class="select-control" aria-describedby="review-length-help">
+            <option v-for="length in reviewLengths" :key="length" :value="length">{{ length[0].toUpperCase() + length.slice(1) }}</option>
+          </select>
+          <p id="review-length-help" class="muted">Up to {{ totalWords("whole PR") }} words for a small {{ short }} overview, {{ totalWords("commit") }} for a small commit, and {{ totalWords("file") }} for a file. {{ short }} overviews get more room as the number of reviewed files and changed lines grows. For larger commits, the limit can double. Scorecards and line notes are separate.</p>
+          <label for="review-guidance">Review guidance</label>
+          <Textarea id="review-guidance" v-model="draftGuidance" :maxlength="maxReviewGuidanceChars" rows="3" aria-describedby="review-guidance-help"
+            placeholder="For example: explain how changes affect someone upgrading from the previous release." />
+          <p id="review-guidance-help" class="muted">Your model receives this optional guidance only with new reviews and chat requests. Saving changes won't start a review or change existing reviews and ratings. Guidance cannot change the review rules or enable tools. Do not include secrets.</p>
         </TabsContent>
         <TabsContent as="form" value="model" class="preferences-panel" @submit.prevent="save">
           <ReviewModelPicker v-if="signedIn" id="review-model" v-model="draftModels" :active="showing && tab === 'model'">
@@ -207,8 +231,8 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
         <TabsContent value="accounts" class="preferences-panel">
           <LinkedAccounts v-if="showing" />
         </TabsContent>
-        <TabsContent value="developer" class="preferences-panel">
-          <h3 class="eyebrow">Diagnostics</h3>
+        <TabsContent value="diagnostics" class="preferences-panel">
+          <h3 class="eyebrow">Logging</h3>
           <label class="choice"><input v-model="writeLogs" type="checkbox" :disabled="!logSettings || saving" aria-describedby="logging-help">Write diagnostic logs</label>
           <p id="logging-help" class="muted">Save to start or stop recording. Logs include actions, timing and outcomes, not repository content or credentials.</p>
           <template v-if="desktop">
@@ -225,6 +249,7 @@ defineExpose({ open, close: () => dialog.value?.close(), isOpen: () => !!dialog.
         </TabsContent>
       </Tabs>
       <footer class="preferences-footer">
+        <p v-if="preferences.error && !preferences.modelError" class="notice mr-auto" role="alert">{{ preferences.error }}</p>
         <Button type="button" size="sm" variant="outline" :disabled="saving" @click="dialog?.close()">Cancel</Button>
         <Button type="button" size="sm" :disabled="!hasChanges || saving" @click="save">{{ saving ? "Saving…" : "Save" }}</Button>
       </footer>

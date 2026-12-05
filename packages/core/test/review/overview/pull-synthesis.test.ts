@@ -16,6 +16,7 @@ import {
   ReviewFormatError,
 } from "../../../src/review/reports/parse";
 import { isRiskScores, overallRisk } from "../../../src/review/reports/risk";
+import { SessionReviewSlots } from "../../../src/review/scheduler";
 import { fixtureScores } from "../../fixtures/risk-scores";
 
 const review = {
@@ -55,7 +56,10 @@ async function synthesise(
   sources?: ReadonlyMap<string, string>,
   scope: PullEvidence["scope"] = "whole PR",
 ) {
-  const assess = vi.fn(async (_: PullEvidence) => review);
+  const assess = vi.fn(async (e: PullEvidence) => ({
+    ...review,
+    scores: fixtureScores(e.highestFileScore),
+  }));
   const report = await synthesisePull(
     pr,
     changes,
@@ -65,6 +69,14 @@ async function synthesise(
     0,
     undefined,
     sources,
+    undefined,
+    undefined,
+    {
+      slots: new SessionReviewSlots(),
+      combine: async ([first]) => [
+        { path: first.path, summary: "Combined fixture." },
+      ],
+    },
   );
   expect(assess).toHaveBeenCalledOnce();
   const evidence = assess.mock.calls[0][0];
@@ -93,7 +105,6 @@ it("provides available raw patches and original assessments when the entire payl
     scope: "whole PR",
     profile: "mixed",
     partial: true,
-    description: details.description,
     changes: [
       {
         path: "writer.ts",
@@ -118,6 +129,8 @@ it("provides available raw patches and original assessments when the entire payl
   });
   expect(evidence.changes[0]).not.toHaveProperty("review.level");
   expect(evidence).not.toHaveProperty("commits");
+  expect(evidence).not.toHaveProperty("description");
+  expect(evidence).not.toHaveProperty("title");
   expect(evidence.coverage).not.toHaveProperty("digest");
 });
 
@@ -159,7 +172,7 @@ it("keeps every full file summary when the patches alone are too large for the P
     );
 });
 
-it("connects PR intent and file findings with the resulting source, without widening the commit or diff-only scope", async () => {
+it("connects file findings with the resulting source, without widening the commit or diff-only scope", async () => {
   const caller = {
     ...writer,
     path: "reader.ts",
@@ -176,8 +189,6 @@ it("connects PR intent and file findings with the resulting source, without wide
   const changes = [writer, caller, missing];
   const evidence = await synthesise(changes, details, sources);
   expect(evidence).toMatchObject({
-    title: details.title,
-    description: details.description,
     changes: [
       { path: writer.path, patch: writer.patch, review: writer.review },
       { path: caller.path },
@@ -334,6 +345,7 @@ it("ranks findings across all files, interleaves directories and areas on ties, 
   const evidence = await synthesise(changes);
   expect(await synthesise(changes.reverse())).toEqual(evidence);
   expect(evidence.largestFolders?.[0]).toEqual({ folder: "src", files: 1501 });
+  expect(evidence.findingsByKind).toEqual({ loss: 1 });
   expect(
     evidence.changes.find((row) => row.path === "cli/start.ts"),
   ).not.toHaveProperty("findings");
@@ -372,6 +384,7 @@ it("ranks findings across all files, interleaves directories and areas on ties, 
   expect(evidence.coverage).toEqual({
     listed: 1505,
     reviewed: 1504,
+    groupedFiles: 1504,
     partialDiffs: 1,
     listTruncated: false,
     digest: {
@@ -474,7 +487,7 @@ it("bounds escaped JSON even for oversized metadata, fields and paths with ident
       })),
     },
   };
-  const evidence = await synthesise(changes, pr);
+  const evidence = await synthesise(changes, pr, undefined, "commit");
   expect(evidence.changes).toHaveLength(2);
   expect(new Set(evidence.changes.map((row) => row.path)).size).toBe(2);
   for (const row of evidence.changes) {

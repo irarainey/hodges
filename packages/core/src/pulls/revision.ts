@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { RepositoryError } from "../repository/errors";
 import { isGitObjectId } from "../repository/object-id";
+import { commitTime } from "./commit-time";
 import {
   invalid,
   isRecord,
@@ -21,6 +22,7 @@ function revision(head: unknown, base: unknown) {
 }
 
 export interface FileSource {
+  committedAt?: number;
   before?: unknown;
   after?: unknown;
   iteration?: number;
@@ -29,9 +31,27 @@ export interface FileSource {
 
 export async function fileSource({
   github,
+  gitlab,
   pr,
   read,
 }: PullContext): Promise<FileSource> {
+  if (gitlab) {
+    const refs = pr.diff_refs;
+    if (
+      !isRecord(refs) ||
+      !isGitObjectId(refs.base_sha) ||
+      !isGitObjectId(refs.head_sha) ||
+      refs.head_sha !== pr.sha
+    )
+      throw new RepositoryError(
+        "GitLab has not supplied the diff for the current merge request revision. Refresh and try again.",
+      );
+    return {
+      before: refs.base_sha,
+      after: refs.head_sha,
+      revision: revision(refs.head_sha, refs.base_sha),
+    };
+  }
   if (github || pr.supportsIterations === false) {
     const before = github
       ? isRecord(pr.base) && pr.base.sha
@@ -53,6 +73,7 @@ export async function fileSource({
 export function latestIteration(data: unknown): FileSource {
   const iterations = list(object(data, "iterations").value, "iterations");
   let latest = 0;
+  let committedAt: number | undefined;
   let before: unknown, after: unknown;
   for (const row of iterations) {
     const iteration = object(row, "iterations");
@@ -61,6 +82,7 @@ export function latestIteration(data: unknown): FileSource {
       return invalid("iteration.id");
     if (id > latest) {
       latest = id;
+      committedAt = commitTime(iteration.sourceRefCommit);
       before = isRecord(iteration.commonRefCommit)
         ? iteration.commonRefCommit.commitId
         : undefined;
@@ -77,6 +99,7 @@ export function latestIteration(data: unknown): FileSource {
     before,
     after,
     iteration: latest,
+    ...(committedAt !== undefined && { committedAt }),
     revision: revision(after, before) ?? JSON.stringify(["iteration", latest]),
   };
 }
@@ -109,7 +132,7 @@ export async function verifyDescriptionSource(
 // Do not bind durable data to a branch name, an incomplete revision, or an
 // Azure PR's possibly lagging lastMergeSourceCommit alone.
 export function sourceStamp(ctx: PullContext, source: FileSource) {
-  const { pr, github } = ctx;
+  const { pr, github, gitlab } = ctx;
   if (![source.before, source.after].every(isGitObjectId)) return;
   if (
     !github &&
@@ -122,7 +145,7 @@ export function sourceStamp(ctx: PullContext, source: FileSource) {
     .update(
       JSON.stringify([
         ctx.root.href,
-        github ? pr.number : pr.pullRequestId,
+        github ? pr.number : gitlab ? pr.iid : pr.pullRequestId,
         github && isRecord(pr.base) && isRecord(pr.base.repo)
           ? pr.base.repo.id
           : undefined,
@@ -130,9 +153,9 @@ export function sourceStamp(ctx: PullContext, source: FileSource) {
         source.iteration,
         queueStamp(pr, github),
         github ? pr.body : pr.description,
-        github ? pr.updated_at : pr.status,
+        github ? pr.updated_at : gitlab ? pr.state : pr.status,
         pr.commits,
-        pr.changed_files,
+        gitlab ? pr.changes_count : pr.changed_files,
       ]),
     )
     .digest("hex");

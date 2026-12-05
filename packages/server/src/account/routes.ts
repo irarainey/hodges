@@ -32,8 +32,11 @@ export function registerAccountRoutes(
     );
   }
   app.get("/api/auth", async (c) => {
-    const credentials = await currentSession(c)?.read();
-    return c.json(await authStatus(credentials));
+    const session = currentSession(c);
+    c.header("Cache-Control", "no-store");
+    return c.json(
+      await authStatus(await session?.read(), session?.repositories),
+    );
   });
   app.post("/api/auth/github/start", async (c) => {
     const session = currentSession(c);

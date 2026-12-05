@@ -16,7 +16,10 @@ it("compares Azure reviews to the latest source iteration, never to lagging merg
     title: "PR",
     sourceRefName: "topic",
     targetRefName: "main",
-    lastMergeSourceCommit: { commitId: mergeHead },
+    lastMergeSourceCommit: {
+      commitId: mergeHead,
+      committer: { date: "2026-03-01T10:00:00Z" },
+    },
     supportsIterations: true,
   };
   let latest: string | undefined = reviewedHead;
@@ -31,12 +34,18 @@ it("compares Azure reviews to the latest source iteration, never to lagging merg
         return latest
           ? Response.json({
               value: [
-                { id: 2, sourceRefCommit: { commitId: latest } },
+                {
+                  id: 2,
+                  sourceRefCommit: {
+                    commitId: latest,
+                    committer: { date: "2026-03-03T10:00:00Z" },
+                  },
+                },
                 { id: 1, sourceRefCommit: { commitId: mergeHead } },
               ],
             })
           : new Response(null, { status: 403 });
-      throw new Error("Unexpected provider read");
+      return new Response(null, { status: 403 });
     });
   onTestFinished(() => provider.mockRestore());
   const rating = () => ({
@@ -46,14 +55,17 @@ it("compares Azure reviews to the latest source iteration, never to lagging merg
     scores: fixtureScores(0),
     summary: "Saved review.",
   });
-  const open = async () =>
+  const open = async (compare = false) =>
     (
       await readPullPage(grant, { mode: "github", token: "model-token" }, 1, {
         rating,
-        compare: false,
+        compare,
       })
     ).items[0];
   expect((await open()).outdatedHead).toBeUndefined();
+  expect((await open(true)).headCommittedAt).toBe(
+    Date.parse("2026-03-03T10:00:00Z"),
+  );
   latest = "c".repeat(40);
   expect(await open()).toMatchObject({
     headCommit: latest,
@@ -61,6 +73,7 @@ it("compares Azure reviews to the latest source iteration, never to lagging merg
   });
   latest = undefined;
   expect((await open()).outdatedHead).toBeUndefined();
+  expect((await open(true)).headCommittedAt).toBeUndefined();
   row.supportsIterations = false;
   expect(await open()).toMatchObject({
     headCommit: mergeHead,

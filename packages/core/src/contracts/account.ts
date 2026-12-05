@@ -4,7 +4,7 @@ export type Credentials =
       mode: "byok";
       provider: "openai" | "anthropic" | "azure";
       baseUrl: string;
-      apiKey: string;
+      apiKey?: string;
       model: string;
     };
 
@@ -12,6 +12,7 @@ export type AuthStatus = {
   mode: "signed-out" | Credentials["mode"];
   githubInstallationUrl?: string;
   login?: string;
+  connectedRepositories?: string[];
   needsReconnect?: true;
   provider?: Extract<Credentials, { mode: "byok" }>["provider"];
   model?: string;
@@ -28,6 +29,19 @@ export type GitHubChallenge = {
 export interface AuthProvider {
   read(): Promise<Credentials | null>;
   write(credentials: Credentials | null): Promise<void>;
+}
+
+export function requiresProviderKey(
+  provider: Extract<Credentials, { mode: "byok" }>["provider"],
+  baseUrl: string,
+) {
+  const host = URL.parse(baseUrl)?.hostname;
+  return (
+    provider === "azure" ||
+    host === "api.openai.com" ||
+    host === "api.anthropic.com" ||
+    host?.endsWith(".openai.azure.com") === true
+  );
 }
 
 export function validateCredentials(input: unknown): Credentials {
@@ -65,7 +79,9 @@ export function validateCredentials(input: unknown): Credentials {
     mode: "byok",
     provider,
     baseUrl: url.href.replace(/\/$/, ""),
-    apiKey: field("apiKey"),
+    ...(requiresProviderKey(provider, url.href) || value.apiKey !== undefined
+      ? { apiKey: field("apiKey") }
+      : {}),
     model: field("model"),
   };
 }

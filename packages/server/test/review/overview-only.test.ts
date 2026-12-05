@@ -8,8 +8,9 @@ afterEach(() => vi.restoreAllMocks());
 
 it("regenerates only the overview, keeping files, commit and matching description verdict", async () => {
   const logs = captureActivity(serverActivity);
+  const note = "Pending jobs are recovered on restart.";
   const check = vi.fn<NonNullable<AnalysisEngine["checkDescription"]>>(
-    async () => "Clear",
+    async () => ({ verdict: "Good description", note }),
   );
   const f = fixture(2, 80, undefined, undefined, check);
   f.describe("private-original-description");
@@ -31,8 +32,9 @@ it("regenerates only the overview, keeping files, commit and matching descriptio
   expect(result).toMatchObject({
     summary,
     coverage: { reviewed: 2, reusedFiles: 2 },
-    descriptionCheck: { verdict: "Clear" },
+    descriptionCheck: { verdict: "Good description", note },
   });
+  expect(f.summarisePull.mock.lastCall?.[1].checkedContext).toBe(note);
   expect(result).not.toHaveProperty("fileReviews");
   const after = await f.client.getPullDetails(repo, 1);
   expect(after.cached).toEqual({
@@ -46,6 +48,9 @@ it("regenerates only the overview, keeping files, commit and matching descriptio
   });
   f.describe("private-edited-description");
   expect(await overview()).not.toHaveProperty("descriptionCheck");
+  expect(f.summarisePull.mock.lastCall?.[1]).not.toHaveProperty(
+    "checkedContext",
+  );
   expect(
     (await f.client.getPullDetails(repo, 1)).cached?.pull,
   ).not.toHaveProperty("descriptionCheck");

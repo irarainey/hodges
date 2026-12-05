@@ -133,6 +133,7 @@ export function usePullWorkspace(repository: string) {
   const account = computed(() =>
     JSON.stringify([
       session.status?.mode,
+      session.connected,
       session.status?.login,
       session.status?.provider,
       session.status?.model,
@@ -147,7 +148,7 @@ export function usePullWorkspace(repository: string) {
         collapsedByPull.clear();
         close();
       }
-      if (!session.status || session.status.mode === "signed-out") return;
+      if (!session.connected) return;
       const reviews = createPullReviews(
         api,
         repository,
@@ -270,7 +271,7 @@ export function usePullWorkspace(repository: string) {
         pr &&
         (state?.phase ||
           fileReviews.value?.activity.value ||
-          commitsByPull.get(pr.number)?.current.phase);
+          commitsByPull.get(pr.number)?.phase);
       reviews.loadPage(keep ? pr.number : undefined);
       if (keep) {
         if (state?.report)
@@ -280,11 +281,7 @@ export function usePullWorkspace(repository: string) {
         for (const path of fileReviews.value?.completed.keys() ?? [])
           fileReviews.value?.markPrevious(path);
         commitReviews.value?.markPrevious();
-      } else if (pr)
-        void load(
-          pr,
-          reviews === oldReviews && details.value ? "refresh" : "open",
-        );
+      } else if (pr) void load(pr, details.value ? "refresh" : "open");
     },
     { immediate: true, flush: "sync" },
   );

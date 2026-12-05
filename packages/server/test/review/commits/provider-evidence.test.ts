@@ -5,7 +5,7 @@ import { fixture, parent, sha, signal } from "./fixture";
 
 afterEach(() => vi.restoreAllMocks());
 
-it("reviews only the GitHub head and reconciles its parent-relative changes without replacing PR evidence", async () => {
+it("reviews listed GitHub commits against their parents without replacing PR or head evidence", async () => {
   const { client, summariseFile, summarisePull } = fixture(github);
   const tip = {
     level: "medium",
@@ -61,13 +61,22 @@ it("reviews only the GitHub head and reconciles its parent-relative changes with
         base: { sha: "base" },
       });
     if (pathname.endsWith("/pulls/7/commits"))
-      return Response.json([
-        { sha, commit: { message: "Only this commit" } },
-        { sha: parent, commit: { message: "Obsolete dangerous change" } },
-      ]);
+      return searchParams.get("page") === "2"
+        ? Response.json([
+            { sha: parent, commit: { message: "Obsolete dangerous change" } },
+          ])
+        : Response.json([{ sha, commit: { message: "Only this commit" } }], {
+            headers: { link: '<ignored>; rel="next"' },
+          });
     const row = { filename: "one.ts", status: "modified", patch: "+PR tip" };
     if (pathname.endsWith("/pulls/7/files")) return Response.json([row]);
     if (pathname.endsWith(`/git/commits/${sha}`)) return Response.json({ sha });
+    if (pathname.endsWith(`/commits/${parent}`))
+      return Response.json({
+        sha: parent,
+        commit: { message: "Obsolete dangerous change" },
+        files: [{ ...row, patch: "+earlier change" }],
+      });
     if (pathname.endsWith(`/commits/${sha}`)) {
       const page = searchParams.get("page");
       commitReads(page);
@@ -96,10 +105,13 @@ it("reviews only the GitHub head and reconciles its parent-relative changes with
   expect(cached?.pull?.level).toBe("medium");
   expect(commitReads).not.toHaveBeenCalled();
 
-  for (const commit of ["", "main", parent, "c".repeat(40)])
+  for (const commit of ["", "main"])
     await expect(
       client.summarisePull(github, 7, signal(), { commit }),
     ).rejects.toThrow(/commit/);
+  await expect(
+    client.summarisePull(github, 7, signal(), { commit: "c".repeat(40) }),
+  ).rejects.toThrow("not listed on the pull request");
   expect(summarisePull).toHaveBeenCalledTimes(1);
   expect(commitReads).not.toHaveBeenCalled();
   const result = await client.summarisePull(github, 7, signal(), {
@@ -151,6 +163,25 @@ it("reviews only the GitHub head and reconciles its parent-relative changes with
   expect(
     JSON.stringify(summarisePull.mock.calls.map((call) => call[1])),
   ).not.toContain("Obsolete dangerous change");
+  summariseFile.mockResolvedValue({ ...tip, findings: [] });
+  summarisePull.mockResolvedValue(tip);
+  const earlier = await client.summarisePull(github, 7, signal(), {
+    commit: parent,
+  });
+  expect(earlier).toMatchObject({ revision: parent, level: "medium" });
+  expect(summariseFile.mock.lastCall?.[1].patch).toBe("+earlier change");
+  expect(summarisePull.mock.lastCall?.[1].description).toBe(
+    "Obsolete dangerous change",
+  );
+  expect(summarisePull.mock.lastCall?.[1]).not.toHaveProperty("reviewedTip");
+  expect((await client.getPullDetails(github, 7)).cached).toMatchObject({
+    pull: cached?.pull,
+    commits: [{ id: sha, report: { level: "dangerous" } }],
+    commitHistory: [
+      { id: parent, report: { level: "medium" } },
+      { id: sha, report: { level: "dangerous" } },
+    ],
+  });
 });
 
 it.each([false, true])(
@@ -166,20 +197,25 @@ it.each([false, true])(
         return Response.json({
           pullRequestId: 7,
           repository: { id },
-          lastMergeSourceCommit: { commitId: sha },
+          lastMergeSourceCommit: { commitId: "d".repeat(40) },
         });
       if (pathname.endsWith("/iterations"))
         return Response.json({
           value: [
             {
               id: 1,
-              sourceRefCommit: { commitId: sha },
+              sourceRefCommit: { commitId: "d".repeat(40) },
               commonRefCommit: { commitId: parent },
             },
           ],
         });
       if (pathname.endsWith("/pullrequests/7/commits"))
-        return Response.json({ value: [{ commitId: sha, comment: "Commit" }] });
+        return searchParams.get("continuationToken") === "next"
+          ? Response.json({ value: [{ commitId: sha, comment: "Commit" }] })
+          : Response.json(
+              { value: [] },
+              { headers: { "x-ms-continuationtoken": "next" } },
+            );
       if (pathname.endsWith(`/commits/${sha}`))
         return Response.json({
           commitId: sha,

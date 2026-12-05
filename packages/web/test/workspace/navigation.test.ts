@@ -63,6 +63,9 @@ it("restores each repository's filters and sort after switching and reopening, a
     saved().update({ changes: { repository: { action: "add", url } } });
   async function reopen() {
     const app = launch();
+    vi.spyOn(app.api, "connectRepository").mockImplementation(
+      async ({ url }) => url,
+    );
     vi.spyOn(app.api, "getPreferences").mockImplementation(async () =>
       saved().read(),
     );
@@ -115,7 +118,7 @@ it("restores each repository's filters and sort after switching and reopening, a
   ]);
   await restored.first.setTags([]);
   await restored.workspace.forget(other);
-  await restored.workspace.remember(other);
+  await restored.workspace.connectRepository({ auth: "github", url: other });
   expect(saved().read()?.pullFilters).toEqual({});
   expect(saved().read()?.pullSorts).toEqual({
     [repo]: { field: "risk", direction: "descending" },
@@ -220,9 +223,7 @@ it("keeps background PR progress in its repository without launching a head revi
   expect(signal.aborted).toBe(false);
   progress?.({
     kind: "checking-description",
-    report,
     key: "key",
-    headCommit: head,
     revision: "a",
   });
   expect(

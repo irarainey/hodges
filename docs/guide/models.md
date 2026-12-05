@@ -11,7 +11,7 @@ With one model selected, choose **Continue to repositories** to finish this step
 
 ## Get a second opinion with Rubberduck
 
-Suppose two changes touch the same failure path: one releases a resource and another retries the operation. A second reader may notice how those edits interact. **Rubberduck** asks the models to review the same evidence independently; the lead model normally brings their explanations together. It's another way to look at the change, not a vote on whether to merge.
+**Rubberduck** gives a second or third model the same change to read independently. The lead model brings their answers together. This takes more model calls: allow for the extra time on a local machine or the extra usage on a paid plan. It's another perspective, not a vote on whether to merge.
 
 1. Choose a **specific** primary model rather than the default. Under **Rubberduck**, select **Add model** and choose a different model (or enter its ID).
 2. Add one more if useful: the maximum is **three models in total**. Choose **Continue to repositories** in setup or **Save** in Preferences. To return to a single model, use **Remove** beside each additional one.
@@ -25,7 +25,7 @@ Imagine the first model thinks a retry keeps the draft, while the second says th
 2. **One more pass to resolve differences.** The lead model, normally your primary, receives the usable drafts and the original evidence. Its job is to check the timeout path, not to take a vote or average three scores. You see one assessment. With all three responding, that's **three draft assessments plus one combining pass** for that file, before any retries or serious-finding check.
 3. **A check on a serious claim.** If the combined assessment still identifies a Risky or Dangerous finding, one model checks it again with related code when available. Three models repeating a claim isn't evidence that the draft is lost.
 
-For a larger diff, Hodges repeats those steps for each change block. The lead model then combines the block summaries into one file explanation. New [PR and commit overviews and the description check](review-order.md) also use independent drafts and a combining pass. Each selected model receives review evidence, and extra passes take time and use more of your allowance or API budget.
+For a larger diff, Hodges reviews the change in blocks, then combines their summaries into one file explanation. The panel also reviews the PR description and writes PR and commit overviews. On a large PR, the primary model [combines the file summaries](review-order.md#3-overview-how-do-the-edits-work-together) first, so each panel member gets the same evidence for the overview.
 
 ### If a model doesn't answer
 

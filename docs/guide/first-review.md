@@ -4,59 +4,45 @@ Suppose a PR says “Keep the draft if a save fails.” The editor, storage code
 
 ## Before you open the PR
 
-**To browse without sending code to a model**, turn off **Preferences → General → Automatically review PRs and files** before opening the PR. Automatic reviews are on by default. With them off, you can still read the diff and choose **Review again** in the PR toolbar beside **Conversations** when you want a whole review.
+**To browse without sending code to a model**, turn off **Preferences → Review runs → Automatically review PRs and files** before opening the PR. Automatic reviews are on by default. With them off, you can still read the diff and choose **Review again** in the PR toolbar beside **Conversations** when you want a whole review.
 
-Choose a repository to see its open PRs. Each card shows the source and target branches and how many commits the source is ahead (**↑**) or behind (**↓**). A dash means “unknown”, not zero. A warning triangle beside the author means the provider reported a merge conflict; being behind isn't enough to tell.
-
-Use **Filter** or **Sort** below the repository selector. Only one panel opens at a time; select its button again to close it. Both work across the whole list. If more than 30 PRs match, use the arrows at the bottom to change pages.
-
-In **Sort**, choose a field and direction, then select **Sort** to apply. Each repository starts with **Time open → Newest first** and remembers the applied order between launches. Choose **Oldest first** to find the longest-waiting PR, or **Risk → Highest first** to see the highest overview ratings first. You can also sort by **Author** or **Approvals**. Missing dates, ratings and approval counts come last in either direction.
-
-In **Filter**, select a field and value, then choose **Filter** to add a tag. An author tag and a draft tag show only that author's drafts; two author tags match either author. PR numbers match exactly; titles match part of the text regardless of case. **My approval → Approved** uses your connected repository account's vote. **Unapproved** includes PRs where your vote couldn't be confirmed.
-
-Choose **Risk status** to filter by the overview rating on each card. Add both **Risky** and **Dangerous** to see either rating. **Not reviewed** finds cards with no review yet; **Partially reviewed** and **Not rated** are separate choices.
-
-Filter tags stay visible when the panel is closed and are saved per repository. Remove a tag or choose **Clear filters** to widen this list without closing the PR you're reading.
-
-Beside the author, the file icon shows how many files the PR changes, including deletions and files excluded from model review. `0` means no changed files, a dash means the count is unavailable, and a `+` marks a lower bound when the file list is truncated.
-
-In the list and the open PR, a tick and a number show how many people approved. A `+` means at least that many. If Hodges can't confirm any approvals, it doesn't show the pill. A person-with-check icon beside the count means your approval is included; the open PR also labels it **You**. The list's speech bubble shows the comment count when known; the bubble alone means there are comments but the total is unknown. A pencil on a shaded background marks a draft.
-
-If a refresh finds more comments on a PR authored by your connected repository account, its comments indicator pulses for ten seconds (a steady outline with reduced motion). If you're already reading the PR, its comments badge also says **New**. Otherwise, the status bar shows the PR number until you open it. Select the number to go straight to the PR, even if a filter hides its card.
-
-**Overview risk** rates the change, not the wording of its description. **Previous risk** means the overview reviewed a different source commit. The **Out of date** banner links to the reviewed commit and the current one when known. Each file review tracks its own commit. See [what gets reviewed again after a push](updates.md#know-what-gets-reviewed-again).
-
-**Partially reviewed** means some files have results but there's no completed overview for the current review. Use the card's **…** menu to refresh, review or cancel without opening it.
+Choose your repository, then select a PR title to open it. If the list is long, use **Filter** to find a PR by number or part of its title. See [Find a pull request](pull-list.md) for the other filters, sort options and badges.
 
 ### What a review shares
 
-A review sends your model provider the PR title, description, file paths and changes, including documents. A file review can also include unchanged lines and excerpts from related files, such as a test that might disprove a concern. The overview can include text from reviewed files. A commit review includes the commit message and its changes. This is true whether you start a review or it starts automatically. If the material shouldn't go to your provider, keep automatic reviews off and don't send it through a manual review, line explanation or chat.
+File reviews send paths and changes to your model provider, including changes to documents. They can also send unchanged lines or excerpts from related files, such as a test that might disprove a concern. In a whole-PR review, a separate check sends the PR title and description to compare them with the reviewed files. The overview uses file evidence and may use context from that check; it doesn't receive the author's wording. A commit review sends the commit message and its changes.
+
+Manual and automatic reviews share the same kinds of evidence. If the material shouldn't go to your provider, keep automatic reviews off and don't request a review, line explanation or chat about it.
 
 ## Start with the promise
 
-Open **Description** for the author's reason for the change. If that context is in a linked issue or work item, open it separately; Hodges doesn't read the linked discussion.
+Open **Description** to read what the author says the PR will do. If they link to an issue or work item for context, open it separately; Hodges doesn't read the linked discussion.
 
-Screenshots appear inline as you scroll through the description. If you turn off **Automatically load images in PR descriptions** in Preferences, choose **Show image** beside a screenshot's image icon to load just that one. Hodges can read repository-relative images, Azure DevOps PR attachments and publicly readable GitHub uploads. PNG, JPEG, GIF and WebP previews are limited to 5 MiB. For other image hosts or private uploads that require a browser sign-in, choose **Open PR**. The image bytes aren't sent to the model.
+Screenshots load as you scroll, unless you [turn off automatic image loading](preferences.md#workspace). Then choose **Show image** to load one. Hodges can show images from the repository at the PR's current head commit, public GitHub uploads, GitLab project uploads and Azure DevOps PR attachments. It doesn't send image bytes to the model.
 
-While the PR review runs, **Hodges says…** shows its progress. Choose **Cancel review** in the PR toolbar to stop it, or open **Files** to read explanations as they finish. [How a PR review runs](review-order.md) shows what finishes first and why.
+Previews support PNG, JPEG, GIF and WebP up to 5 MiB. If a preview doesn't load, choose **Open PR** (or **Open MR**) to view the description on the provider's website.
 
-When the review finishes, read **Hodges says…** to follow how the storage code reports a failed save and what the editor does next. Below the explanation, [**File risk count** and **Diff notes issues**](risk.md#find-the-reason-behind-a-rating) summarise this PR, regardless of filters on the PR list.
+Once Hodges has reviewed the files, look at the badge on **Description**. **Clear** means the wording describes the main change; **Good** means it also explains something useful, such as who it affects. **Misleading** means you could come away with the wrong impression. **Incorrect** means the code contradicts a central claim. For example, retrying a save doesn't guarantee the editor will keep the draft if every retry fails. These labels describe the wording, not the risk. An empty description has no badge.
 
-The **Description** badge compares the PR's title and description with the changes. **Clear** means the wording describes the main change; **Good** means it also gives useful specifics about the purpose, scope or effect. **Misleading** means a reader could come away with the wrong impression. **Incorrect** means the evidence contradicts a central claim. For example, “retry saves” is not the same promise as “keep the draft if every retry fails”. The badge is about the wording, not the safety of the code. **No description provided** means there was no description to assess.
+## Read the overview
 
-Check the coverage note beneath the summary for missing or partial diffs. On a large PR, the overview may use selected file summaries instead of full diffs. If the editor file was left out of the overview, go to **Files** for its own review. If the diff itself is incomplete, check the missing part in the repository.
+Open **Overview** and look under **Hodges says…**. While the review runs, you can read finished explanations in **Files**, or choose **Cancel review** in the PR toolbar to stop the whole review.
+
+When the overview is ready, use it to trace how the storage code reports a failed save and what the editor does next. Below it, [**File risk count** and **Diff notes issues**](risk.md#find-the-reason-behind-a-rating) help you choose which file to open.
+
+If the overview doesn't name the editor file, it may have explained the editor and its tests together. Open **Files** for the editor's own review. See [what the overview covers](review-order.md#3-overview-how-do-the-edits-work-together) if a diff is missing or GitLab can't supply the full list.
 
 ### When a file is reviewed in blocks
 
-A large file with a small change can still get a single review. For a large diff, **Blocks reviewed: 3 of 8** means three blocks have finished, not that Hodges is reading the fourth block. Two blocks can run at once when slots are free. Each produces a short explanation, scores and any line findings. **Combining file review…** means Hodges is combining all the explanations in source order, in one call when they fit. The final explanation uses your chosen review length. The file gets a new rating only when that step succeeds.
+If one file's diff is too large for a single request, Hodges reviews it in blocks. **Blocks reviewed: 3 of 8** means three parts of that file have finished. At **Combining file review…**, Hodges compares their explanations. If two blocks describe the same change to the save handler, it can explain that change once. The scores and line notes come from the block reviews, not from this final wording.
 
-If a block or the final explanation fails, the message identifies the stage and how many blocks can be reused. Choose **Review again** in the same session. With the same diff and settings, progress starts at the saved count, and matching partial merges can also be reused. Hodges checks blocks that used related-file evidence again rather than assuming it still has access.
+If a block or the final explanation fails, the file gets no new rating. Choose **Review again** in the same session so Hodges can reuse completed work that still matches. If you were [repeating a saved file review](updates.md#ask-for-a-fresh-explanation), the old result is still available.
 
 The diff you see can be shorter than the diff Hodges reviewed. When available, choose **Show full unified diff** or **Show larger unified excerpt** to inspect more text. This view is read-only: choose **Back to review excerpt** for line actions and review notes. Notes outside the excerpt link to the lines on the provider's website. If Hodges cannot obtain a complete text diff, the file list explains why it was not reviewed.
 
 ## Follow one behaviour into the diff
 
-Select a section heading such as **Code**, **Tests** or **Configuration** to hide or show its files. **Tests** groups files by path conventions such as `tests/`, `__tests__/`, `*.spec.ts`, `test_*.py`, `*_test.go` and `*Tests.cs`. Tests embedded in production files stay with the code. Grouping doesn't change what gets reviewed. The count stays visible when a section is collapsed. Hodges remembers collapsed sections when you leave and return to the PR in this workspace. Starting a new PR review opens them all again.
+In **Files**, select a heading such as **Code**, **Tests** or **Configuration** to show or hide that group. **Tests** groups files by name or location; tests inside production files stay with the code. Collapsing a group doesn't exclude it from review. Starting a whole-PR review reopens the groups.
 
 1. In **Files**, expand the editor file. The diff appears below its review. Read the additions and deletions side by side or in one column. Switching layouts doesn't call the model.
 2. Find the line that clears the draft. Does it run after every save attempt, or only after a successful one? Select the lines and choose **Explain these lines** if you need help with the condition.

@@ -89,12 +89,16 @@ export function fixture(
     async () => report,
   );
   const summariseFile = vi.fn(file);
+  const combineOverviewGroup = vi.fn<
+    NonNullable<AnalysisEngine["combineOverviewGroup"]>
+  >(async (_, inputs) => [{ path: inputs[0].path, summary: report.summary }]);
   const app = createApp(
     {
       listReviewModels: vi.fn(),
       testConnection: vi.fn(),
       summariseFile,
       summarisePull,
+      combineOverviewGroup,
       checkDescription,
     },
     { byokUrls: [] },
@@ -129,6 +133,7 @@ export function fixture(
     },
     summarisePull,
     summariseFile,
+    combineOverviewGroup,
     push: (index = 0, added = 0) => {
       changedFile = index;
       fileCount += added;

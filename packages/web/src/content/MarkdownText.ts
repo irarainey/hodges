@@ -10,12 +10,14 @@ import {
 import MarkdownIt, { type Token } from "markdown-it";
 import {
   type ComputedRef,
+  computed,
   defineComponent,
   h,
   type InjectionKey,
   inject,
   type VNodeChild,
 } from "vue";
+import { requestTerms } from "../repository/provider-presentation";
 
 interface References {
   repository: string;
@@ -25,13 +27,15 @@ interface References {
 export const reviewReferences: InjectionKey<ComputedRef<References>> =
   Symbol("review references");
 
-function linkedText(text: string, refs?: References): VNodeChild {
+interface LinkContext extends References {
+  pattern: RegExp;
+}
+
+function linkedText(text: string, refs?: LinkContext): VNodeChild {
   if (!refs) return text;
   const parts: VNodeChild[] = [];
   let end = 0;
-  for (const match of text.matchAll(
-    /(?<![\w/#-])(?:(?:(PR|pull request)\s+)?#([1-9]\d*)\b|([a-f0-9]{7,40})\b)/gi,
-  )) {
+  for (const match of text.matchAll(refs.pattern)) {
     const [label, explicitPull, digits, hash] = match;
     let href: string | undefined;
     if (digits) {
@@ -104,7 +108,7 @@ function nodes(
   tokens: Token[],
   desktop: boolean,
   reflow: boolean,
-  refs?: References,
+  refs?: LinkContext,
   image?: (src: string, alt: string) => VNodeChild,
 ): VNodeChild[] {
   const root: VNodeChild[] = [];
@@ -170,7 +174,7 @@ function nodes(
     } else if (token.type === "code_inline") {
       parent.push(
         h("code", [
-          !inLink && /^(?:#[1-9]\d*|[a-f0-9]{7,40})$/i.test(token.content)
+          !inLink && /^(?:[#!][1-9]\d*|[a-f0-9]{7,40})$/i.test(token.content)
             ? linkedText(token.content, refs)
             : token.content,
         ]),
@@ -200,7 +204,16 @@ export default defineComponent({
     plain: Boolean,
   },
   setup(props, { slots }) {
-    const refs = inject(reviewReferences, undefined);
+    const references = inject(reviewReferences, undefined);
+    const refs = computed(() => {
+      if (!references?.value) return;
+      const { repository } = references.value;
+      const pattern =
+        requestTerms(repository).prefix === "!"
+          ? /(?<![\w/#!-])(?:(?:(MR|merge request)\s+)?!([1-9]\d*)\b|([a-f0-9]{7,40})\b)/gi
+          : /(?<![\w/#-])(?:(?:(PR|pull request)\s+)?#([1-9]\d*)\b|([a-f0-9]{7,40})\b)/gi;
+      return { ...references.value, pattern };
+    });
     return () => {
       if (props.plain) return h("p", [linkedText(props.text, refs?.value)]);
       const preview = slots.descriptionImage;

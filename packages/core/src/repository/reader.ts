@@ -63,6 +63,7 @@ export function repositoryReader(
   recordRepositoryContext(repo.provider, grant.auth, credentials);
   const api = new URL(repo.endpoint);
   const github = repo.provider === "github";
+  const gitlab = repo.provider === "gitlab";
   const token =
     grant.auth === "token"
       ? grant.token
@@ -73,9 +74,15 @@ export function repositoryReader(
     throw new RepositoryAccessError(
       "Reconnect this repository using a read-only token.",
     );
-  const headers = {
+  const headers: Record<string, string> = {
     Accept: "application/json",
-    Authorization: github ? `Bearer ${token}` : `Basic ${btoa(`:${token}`)}`,
+    ...(gitlab
+      ? { "PRIVATE-TOKEN": token }
+      : {
+          Authorization: github
+            ? `Bearer ${token}`
+            : `Basic ${btoa(`:${token}`)}`,
+        }),
     "User-Agent": "Hodges",
   };
   async function request(
@@ -89,7 +96,11 @@ export function repositoryReader(
       destination.protocol !== "https:" ||
       destination.origin !== api.origin ||
       destination.username ||
-      destination.password
+      destination.password ||
+      (gitlab &&
+        destination.pathname !== "/api/v4/user" &&
+        destination.pathname !== api.pathname &&
+        !destination.pathname.startsWith(`${api.pathname}/`))
     )
       throw new RepositoryError("Invalid repository API destination.");
     if (ifNoneMatch !== undefined && !isEntityTag(ifNoneMatch))
@@ -114,7 +125,9 @@ export function repositoryReader(
       response =
         github && grant.auth === "github" && credentials.mode === "github"
           ? await githubRequest(credentials, (current) => {
-              init.headers.Authorization = `Bearer ${current}`;
+              Object.assign(init.headers, {
+                Authorization: `Bearer ${current}`,
+              });
               return send();
             })
           : await send();
@@ -151,6 +164,11 @@ export function repositoryReader(
       throw new RepositoryError(diagnostic.message);
     }
     if (github) checkGitHubAccess(response, grant.auth);
+    else if (gitlab && [401, 403, 404].includes(response.status))
+      throw new RepositoryAccessError(
+        `GitLab could not read this resource (HTTP ${response.status}). Check the project address and the token's expiry, project access and read_api scope.`,
+        response.status,
+      );
     else if ([401, 403, 404, 203].includes(response.status))
       throw new RepositoryAccessError(
         "Cannot read this repository. Check its URL and read permission, or reconnect with a read-only token.",
@@ -180,6 +198,7 @@ export function repositoryReader(
   }
   async function pullsUrl() {
     if (github) return new URL(`${repo.endpoint}/pulls`);
+    if (gitlab) return new URL(`${repo.endpoint}/merge_requests`);
     // The web URL names the repository; the PR API identifies it by GUID.
     const metadata = new URL(repo.endpoint);
     metadata.searchParams.set("api-version", "7.1");
@@ -196,5 +215,11 @@ export function repositoryReader(
       );
     return new URL(`${data.id}/pullrequests`, metadata);
   }
-  return { github, get, request, pullsUrl };
+  return {
+    github,
+    ...(gitlab && { gitlab: true as const }),
+    get,
+    request,
+    pullsUrl,
+  };
 }

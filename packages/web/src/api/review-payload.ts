@@ -1,11 +1,13 @@
 import {
   type CachedFileReport,
   type FileReport,
+  isDescriptionNote,
   isDescriptionVerdict,
   isFileFinding,
   isReviewChatId,
   isReviewNarrative,
   type ReviewBudget,
+  type ReviewedPullDetails,
   type ReviewProgress,
   type ReviewResult,
   type ReviewSelection,
@@ -34,15 +36,44 @@ function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+function validTime(value: unknown) {
+  return (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    Number.isFinite(new Date(value).getTime())
+  );
+}
+
+export function checkPullDetails(details: ReviewedPullDetails) {
+  if (
+    !Array.isArray(details.commits?.items) ||
+    !details.commits.items.every(
+      (commit) =>
+        record(commit) &&
+        typeof commit.id === "string" &&
+        typeof commit.message === "string" &&
+        (commit.committedAt === undefined || validTime(commit.committedAt)),
+    )
+  )
+    throw new Error("Invalid PR commit list or commit time.");
+  checkCachedReviews(details.cached);
+  return checkPullFeedback(details);
+}
+
 export function checkPullFeedback<T>(value: T): T {
   if (
     record(value) &&
     value.openedAt !== undefined &&
-    (typeof value.openedAt !== "number" ||
-      !Number.isSafeInteger(value.openedAt) ||
-      !Number.isFinite(new Date(value.openedAt).getTime()))
+    !validTime(value.openedAt)
   )
     throw new Error("Invalid PR opening time.");
+  if (
+    record(value) &&
+    ((value.updatedAt !== undefined && !validTime(value.updatedAt)) ||
+      (value.headCommittedAt !== undefined &&
+        !validTime(value.headCommittedAt)))
+  )
+    throw new Error("Invalid PR update time.");
   if (
     record(value) &&
     value.changedFiles !== undefined &&
@@ -186,12 +217,18 @@ const severities = new Set<string>([
   "unavailable",
   "failed",
 ]);
-function coverage(value: unknown) {
+function coverage(value: unknown, scope: ReviewScope) {
   if (!record(value)) return false;
   const digest = value.digest;
   return (
     count(value.listed) &&
     count(value.reviewed) &&
+    (value.groupedFiles === undefined ||
+      (scope === "whole PR" &&
+        record(digest) &&
+        value.reviewed > 0 &&
+        value.reviewed <= value.listed &&
+        value.groupedFiles === value.reviewed)) &&
     (value.reusedFiles === undefined ||
       (count(value.reusedFiles) && value.reusedFiles <= value.reviewed)) &&
     (value.contextualFiles === undefined || count(value.contextualFiles)) &&
@@ -215,6 +252,21 @@ function coverage(value: unknown) {
   );
 }
 
+function validDescriptionCheck(value: unknown) {
+  return (
+    value === undefined ||
+    (record(value) &&
+      validPanelCoverage(value.panelCoverage) &&
+      isDescriptionKey(value.key) &&
+      (value.verdict === null
+        ? value.note === undefined &&
+          (value.timedOut === undefined || value.timedOut === true)
+        : isDescriptionVerdict(value.verdict) &&
+          value.timedOut === undefined &&
+          (value.note === undefined || isDescriptionNote(value.note))))
+  );
+}
+
 export function isReviewResult(
   value: unknown,
   scope: ReviewScope,
@@ -227,16 +279,8 @@ export function isReviewResult(
   return (
     report(value, scope) &&
     !("findings" in value) &&
-    (value.descriptionCheck === undefined ||
-      (record(value.descriptionCheck) &&
-        validPanelCoverage(value.descriptionCheck.panelCoverage) &&
-        isDescriptionKey(value.descriptionCheck.key) &&
-        (value.descriptionCheck.timedOut === undefined ||
-          (value.descriptionCheck.timedOut === true &&
-            value.descriptionCheck.verdict === null)) &&
-        (value.descriptionCheck.verdict === null ||
-          isDescriptionVerdict(value.descriptionCheck.verdict)))) &&
-    (value.coverage === undefined || coverage(value.coverage)) &&
+    validDescriptionCheck(value.descriptionCheck) &&
+    (value.coverage === undefined || coverage(value.coverage, scope)) &&
     (value.revision === undefined || typeof value.revision === "string") &&
     (value.headCommit === undefined ||
       (typeof value.headCommit === "string" &&
@@ -291,13 +335,9 @@ export function isReviewProgress(value: unknown): value is ReviewProgress {
   return (
     record(value) &&
     (value.revision === undefined || typeof value.revision === "string") &&
-    (value.kind === "synthesis" ||
-      (value.kind === "checking-description" &&
-        isDescriptionKey(value.key) &&
-        (value.headCommit === undefined ||
-          (typeof value.headCommit === "string" &&
-            /^[a-f0-9]{40}$/i.test(value.headCommit))) &&
-        isReviewResult(value.report, "whole PR")) ||
+    ((value.kind === "synthesis" &&
+      validDescriptionCheck(value.descriptionCheck)) ||
+      (value.kind === "checking-description" && isDescriptionKey(value.key)) ||
       (value.kind === "files-listed" &&
         typeof value.total === "number" &&
         Number.isSafeInteger(value.total) &&

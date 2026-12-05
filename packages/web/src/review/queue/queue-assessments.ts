@@ -32,7 +32,7 @@ export function queueAssessment(
   return {
     level: replacingOutdated ? undefined : source.reviewLevel,
     qualifier: outdatedHead
-      ? "Review out of date: the PR head changed"
+      ? "Review out of date: the head commit changed"
       : source.reviewQualifier,
     outdatedHead,
     replacingOutdated,

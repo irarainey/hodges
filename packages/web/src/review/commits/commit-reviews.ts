@@ -28,37 +28,48 @@ export function createCommitReviews(
   onManualRestart?: () => void,
 ) {
   const head = shallowRef<string>();
-  const current = shallowRef<CommitReviewState>({});
+  const states = shallowRef(new Map<string, CommitReviewState>());
+  const active = shallowRef<string>();
   const history = shallowRef<CommitAuditEntry[]>([]);
-  const errors = shallowRef(new Map<string, string>());
   let request: AbortController | undefined;
 
+  function setState(id: string, state: CommitReviewState) {
+    states.value = new Map(states.value).set(id, state);
+  }
+  const empty: CommitReviewState = {};
   function cancel() {
     request?.abort();
     request = undefined;
-    if (current.value.phase) current.value = {};
+    if (active.value) setState(active.value, {});
+    active.value = undefined;
   }
   function reset() {
     cancel();
-    current.value = {};
+    states.value = new Map();
   }
   function setHead(id?: string) {
     if (head.value !== id) reset();
     head.value = id;
   }
-  async function review() {
-    const commit = head.value;
+  async function review(commit = head.value) {
     if (!commit || request) return;
     const requestedModel = toValue(model);
-    if (current.value.report || current.value.error) onManualRestart?.();
+    const previous = states.value.get(commit);
+    if (
+      previous?.report ||
+      previous?.error ||
+      history.value.some((entry) => entry.id === commit)
+    )
+      onManualRestart?.();
     const job = new AbortController();
     request = job;
     const { signal } = job;
-    current.value = { phase: "queued" };
+    active.value = commit;
+    setState(commit, { phase: "queued" });
     try {
       const queued = { repository, number, signal };
       const result = await queueSummary("queueCommit", queued, () => {
-        current.value = { phase: "running" };
+        setState(commit, { phase: "running" });
         return api.summarisePull(
           repository,
           number,
@@ -70,29 +81,30 @@ export function createCommitReviews(
           (event) => {
             if (signal.aborted || (event.revision && event.revision !== commit))
               return;
+            const state = states.value.get(commit);
             if (event.kind === "files-listed")
-              current.value = {
+              setState(commit, {
                 phase: "running",
                 fileCount: { checked: 0, total: event.total },
-              };
+              });
             else if (event.kind === "synthesis")
-              current.value = { phase: "running", synthesising: true };
+              setState(commit, { phase: "running", synthesising: true });
             else if (event.kind === "file-start" && event.chunk)
-              current.value = {
-                ...current.value,
+              setState(commit, {
+                ...state,
                 chunk: { path: event.path, ...event.chunk },
-              };
+              });
             else if (
-              current.value.fileCount &&
+              state?.fileCount &&
               (event.kind === "file-done" ||
                 event.kind === "file-error" ||
                 event.kind === "file-unavailable")
             ) {
-              const { checked, total } = current.value.fileCount;
-              current.value = {
+              const { checked, total } = state.fileCount;
+              setState(commit, {
                 phase: "running",
                 fileCount: { checked: checked + 1, total },
-              };
+              });
             }
           },
         );
@@ -105,7 +117,7 @@ export function createCommitReviews(
         requestedModel === toValue(model)
           ? report
           : { ...report, previous: true as const };
-      current.value = { report: displayed };
+      setState(commit, { report: displayed });
       history.value = [
         { id: commit, report, reviewedAt: report.reviewedAt },
         ...history.value,
@@ -113,14 +125,17 @@ export function createCommitReviews(
       generated(displayed);
     } catch (error) {
       if (!signal.aborted)
-        current.value = {
+        setState(commit, {
           error:
             error instanceof Error
               ? error.message
               : "Could not review this commit.",
-        };
+        });
     } finally {
-      if (request === job) request = undefined;
+      if (request === job) {
+        request = undefined;
+        active.value = undefined;
+      }
     }
   }
   return {
@@ -132,20 +147,26 @@ export function createCommitReviews(
       return head.value;
     },
     get current() {
-      return current.value;
+      return (head.value ? states.value.get(head.value) : undefined) ?? empty;
+    },
+    get states() {
+      return states.value;
+    },
+    get active() {
+      return active.value;
+    },
+    get phase() {
+      return active.value ? states.value.get(active.value)?.phase : undefined;
     },
     get history() {
       return history.value;
     },
-    get errors() {
-      return errors.value;
-    },
     get progressLabel() {
-      const { phase, synthesising, fileCount } = current.value;
+      const { phase, synthesising, fileCount, chunk } =
+        states.value.get(active.value ?? "") ?? empty;
       if (!phase) return undefined;
-      if (phase === "queued") return "Waiting to review the latest commit";
+      if (phase === "queued") return "Waiting to review the commit";
       if (synthesising) return "Writing the commit summary";
-      const chunk = current.value.chunk;
       if (chunk)
         return chunk.completed === chunk.total
           ? `Combining review of ${chunk.path}`
@@ -155,21 +176,21 @@ export function createCommitReviews(
       return "Loading commit changes";
     },
     markPrevious() {
-      if (current.value.report)
-        current.value = { report: { ...current.value.report, previous: true } };
+      for (const [id, state] of states.value)
+        if (state.report)
+          setState(id, { report: { ...state.report, previous: true } });
     },
     restore(cached: ReviewedPullDetails["cached"], restoreCurrent: boolean) {
       history.value = cached?.commitHistory ?? [];
-      errors.value = new Map(
-        cached?.commits?.flatMap(({ id, error }) =>
-          error ? [[id, error] as const] : [],
-        ),
-      );
-      const saved = cached?.commits?.find(({ id }) => id === head.value);
-      if (restoreCurrent && !request)
-        current.value = saved?.error
-          ? { error: saved.error }
-          : { report: saved?.report };
+      const restored = restoreCurrent
+        ? new Map<string, CommitReviewState>()
+        : new Map(states.value);
+      for (const { id, error, report } of cached?.commits ?? [])
+        if (error || restoreCurrent)
+          restored.set(id, error ? { error } : { report });
+      const running = active.value && states.value.get(active.value);
+      if (active.value && running) restored.set(active.value, running);
+      states.value = restored;
     },
   };
 }

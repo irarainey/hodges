@@ -55,7 +55,7 @@ export interface HostDiagnosticContext
     Partial<ReturnType<typeof pullPillDetails>>,
     Partial<ReturnType<typeof pagePillCounts>>,
     Partial<NonNullable<PullDetailError["azureChange"]>> {
-  provider?: "github" | "azure-devops";
+  provider?: "github" | "gitlab" | "azure-devops";
   repositoryAuth?: RepositoryGrant["auth"];
   account?:
     | "signed-out"
@@ -117,13 +117,13 @@ export function diagnosticPullLabels() {
 }
 
 export function recordRepositoryContext(
-  provider: "github" | "azure",
+  provider: "github" | "gitlab" | "azure",
   auth: RepositoryGrant["auth"],
   credentials: Credentials,
 ) {
   const context = active.getStore()?.context;
   if (!context) return;
-  context.provider = provider === "github" ? "github" : "azure-devops";
+  context.provider = provider === "azure" ? "azure-devops" : provider;
   context.repositoryAuth = auth === "github" ? "github" : "token";
   recordAccountContext(credentials);
 }

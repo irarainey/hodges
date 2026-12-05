@@ -7,7 +7,9 @@ import {
 } from "../contracts/review-options";
 import {
   descriptionPrompt,
+  fileSummaryPrompt,
   findingCheckInstruction,
+  overviewGroupPrompt,
   reviewCorrection,
   reviewPrompt,
   rubberduckInstruction,
@@ -22,7 +24,8 @@ const promptVersions = new Map(
   reviewLengths.map((length) => [
     length,
     digest([
-      "complete-file-chunks-v1",
+      "complete-file-chunks-v2",
+      fileSummaryPrompt(reviewBudget("file", length)),
       ...(Object.keys(scorecards) as ReviewProfile[]).flatMap((profile) =>
         (["file", "whole PR", "commit"] as const)
           .filter((scope) => scope !== "file" || profile !== "mixed")
@@ -32,6 +35,7 @@ const promptVersions = new Map(
       ),
       reviewCorrection("{{problem}}"),
       descriptionPrompt,
+      overviewGroupPrompt,
       findingCheckInstruction,
     ]),
   ]),

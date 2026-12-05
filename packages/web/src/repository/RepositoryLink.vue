@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { commitUrl, pullRequestUrl } from "@workspace/core/repositories";
 import { computed } from "vue";
+import { requestTerms } from "./provider-presentation";
 
 const props = defineProps<{ repository: string; reference: string | number; length?: number }>();
 const href = computed(() => typeof props.reference === "number"
   ? pullRequestUrl(props.repository, props.reference)
   : commitUrl(props.repository, props.reference));
-const label = computed(() => typeof props.reference === "number" ? `#${props.reference}` : props.reference.slice(0, props.length ?? 8));
-const title = computed(() => typeof props.reference === "number" ? `View pull request ${label.value}` : `View commit ${props.reference}`);
+const terms = computed(() => requestTerms(props.repository));
+const label = computed(() => typeof props.reference === "number" ? `${terms.value.prefix}${props.reference}` : props.reference.slice(0, props.length ?? 8));
+const title = computed(() => typeof props.reference === "number" ? `View ${terms.value.noun} ${label.value}` : `View commit ${props.reference}`);
 </script>
 
 <template>

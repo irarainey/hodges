@@ -205,19 +205,21 @@ export class ReviewHistory {
     number: number,
     id: string,
     report: PullReport,
-    revision: string | undefined,
-    stamp: string | undefined,
-    model?: string,
-    length?: ReviewLength,
-    guidance?: string,
+    head?: {
+      revision?: string;
+      stamp?: string;
+      model?: string;
+      length?: ReviewLength;
+      guidance?: string;
+    },
   ) {
     const item = { id, report, reviewedAt: report.reviewedAt ?? Date.now() };
     const key = randomUUID();
-    const current = {
+    const current = head && {
       ...item,
-      revision,
-      stamp,
-      profile: profileKey(model, length, guidance),
+      revision: head.revision,
+      stamp: head.stamp,
+      profile: profileKey(head.model, head.length, head.guidance),
     };
     const store = this.sourceStore;
     if (store)
@@ -228,12 +230,13 @@ export class ReviewHistory {
           key,
           item,
         );
-        store.set(url, "review-current-commit", String(number), current);
+        if (current)
+          store.set(url, "review-current-commit", String(number), current);
       });
     else {
       const memory = this.memoryDisplay(url, number);
       retain(memory.audit, key, item, 256);
-      memory.currentCommit = current;
+      if (current) memory.currentCommit = current;
     }
     return item.reviewedAt;
   }

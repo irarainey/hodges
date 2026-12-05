@@ -99,9 +99,21 @@ it("reads only the selected GitHub PR through its saved grant, follows pages and
     description: "First line\n\nSecond line",
     commits: {
       items: [
-        { id: "abcd1234", message: "Retire old name" },
-        { id: "docs", message: "Update docs" },
-        { id: "initial", message: "Start rename" },
+        {
+          id: "abcd1234",
+          message: "Retire old name",
+          committedAt: Date.parse("2026-01-01T11:00:00Z"),
+        },
+        {
+          id: "docs",
+          message: "Update docs",
+          committedAt: Date.parse("2026-01-01T09:00:00Z"),
+        },
+        {
+          id: "initial",
+          message: "Start rename",
+          committedAt: Date.parse("2026-01-01T08:00:00Z"),
+        },
       ],
       truncated: false,
     },

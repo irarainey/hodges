@@ -24,6 +24,7 @@ import {
   pullEvidence,
 } from "./evidence";
 import { displayPath, excerpt } from "./evidence-digest";
+import { coverOverview, type OverviewGrouping } from "./groups";
 import { overviewContext } from "./source-context";
 
 type RatedFile = {
@@ -148,6 +149,8 @@ export async function synthesisePull(
   tipReport?: PullReport,
   postChangeFiles?: ReadonlyMap<string, string>,
   checkedSources?: ReadonlyMap<string, FindingCheck["related"]>,
+  checkedContext?: string,
+  grouping?: OverviewGrouping,
 ): Promise<PullReport> {
   signal.throwIfAborted();
   if (excludedFiles && !changes.length) {
@@ -200,7 +203,16 @@ export async function synthesisePull(
     context?.reserve ?? 0,
     reviewedTip,
     minimum,
+    checkedContext ? { checkedContext, partial: false } : undefined,
   );
+  await coverOverview(
+    evidence,
+    changes,
+    maxPullEvidenceBytes - (context?.reserve ?? 0),
+    signal,
+    grouping,
+  );
+  signal.throwIfAborted();
   context?.attach(evidence, maxPullEvidenceBytes);
   try {
     const report = await assess(evidence);
@@ -212,7 +224,7 @@ export async function synthesisePull(
   } catch (error) {
     signal.throwIfAborted();
     if (!(error instanceof UnsupportedAggregateRating)) throw error;
-    if (minimum) throw error;
+    if (minimum || evidence.groupOutcomes) throw error;
     recordHandledException("overview-rating", error);
     if (reviewedTip && best && best.score > reviewedTip.score) {
       return {

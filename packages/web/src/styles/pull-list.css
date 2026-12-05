@@ -140,7 +140,7 @@
   font-size: 0.72rem;
 }
 .queue-meta,
-.queue-opened,
+.queue-timestamp,
 .queue-branches {
   display: flex;
   align-items: center;
@@ -178,7 +178,7 @@
     }
   }
 }
-.queue-opened,
+.queue-timestamp,
 .queue-branches {
   margin-top: 0.2rem;
 }

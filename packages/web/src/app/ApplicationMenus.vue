@@ -3,6 +3,7 @@ import { ExternalLink } from "@lucide/vue";
 import { useEventListener } from "@vueuse/core";
 import { displayName, userGuideUrl } from "@workspace/core/contracts";
 import { ref } from "vue";
+import { useSession } from "../account/session";
 import { useWorkspaceProfile } from "../preferences/workspace-profile";
 import { useWorkspace } from "../workspace/workspace";
 import { useUiZoom } from "./ui-zoom";
@@ -10,6 +11,7 @@ import { useUiZoom } from "./ui-zoom";
 const props = defineProps<{ desktop?: boolean; inWorkspace: boolean }>();
 const emit = defineEmits<{ preferences: []; about: []; quit: [] }>();
 const workspace = useWorkspace();
+const session = useSession();
 const profile = useWorkspaceProfile();
 const zoom = useUiZoom();
 const helpMenu = ref<HTMLElement>();
@@ -21,7 +23,7 @@ function openDocumentation() {
 useEventListener(window, "keydown", (event) => {
   if (!event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || event.isComposing) return;
   const key = event.key.toLowerCase();
-  if (!(key === "p" && profile.ready) && !(key === "e" && props.desktop)) return;
+  if (!(key === "p" && profile.ready && session.connected) && !(key === "e" && props.desktop)) return;
   event.preventDefault();
   event.stopPropagation();
   if (event.repeat) return;
@@ -53,7 +55,7 @@ function switchOpenMenu(event: PointerEvent) {
     <button type="button" popovertarget="application-view" @pointerenter="switchOpenMenu">View</button>
     <div id="application-view" popover>
       <button v-if="inWorkspace" type="button" popovertarget="application-view" popovertargetaction="hide" aria-controls="review-queue"
-        @click="workspace.queueVisible = !workspace.queueVisible">{{ workspace.queueVisible ? "Hide" : "Show" }} PR queue</button>
+        @click="workspace.queueVisible = !workspace.queueVisible">{{ workspace.queueVisible ? "Hide" : "Show" }} {{ workspace.terms.short }} queue</button>
       <hr v-if="inWorkspace">
       <button type="button" popovertarget="application-view" popovertargetaction="hide" :disabled="!zoom.canZoomIn" @click="zoom.zoomIn">Zoom in <span class="shortcut"><kbd>Ctrl</kbd> + <kbd>+</kbd></span></button>
       <button type="button" popovertarget="application-view" popovertargetaction="hide" :disabled="!zoom.canZoomOut" @click="zoom.zoomOut">Zoom out <span class="shortcut"><kbd>Ctrl</kbd> + <kbd>-</kbd></span></button>

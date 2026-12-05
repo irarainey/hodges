@@ -18,6 +18,67 @@ function preview(
   );
 }
 
+it("reads GitLab uploads and pinned project images without following Markdown to another project", async () => {
+  const api = app(),
+    cookie = await login(api);
+  const project = "https://gitlab.com/team/sub/project";
+  const apiPath = "/api/v4/projects/team%2Fsub%2Fproject";
+  const head = "b".repeat(40),
+    base = "a".repeat(40),
+    secret = "1".repeat(32);
+  let src = `/uploads/${secret}/screen.png`;
+  let imageReads = 0;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = new URL(String(input));
+    expect(url.origin).toBe("https://gitlab.com");
+    expect(new Headers(init?.headers).get("PRIVATE-TOKEN")).toBe("fixture");
+    if (url.pathname === `${apiPath}/merge_requests`) return Response.json([]);
+    if (url.pathname === `${apiPath}/merge_requests/7`)
+      return Response.json({
+        iid: 7,
+        project_id: 5,
+        sha: head,
+        diff_refs: { head_sha: head, start_sha: base, base_sha: base },
+        description: `![Changed screen](${src})`,
+      });
+    if (url.pathname === `${apiPath}/repository/files/docs%2Fscreen.png/raw`)
+      expect(url.searchParams.get("ref")).toBe(head);
+    else expect(url.pathname).toBe(`${apiPath}/uploads/${secret}/screen.png`);
+    imageReads++;
+    return image();
+  });
+  expect(
+    (
+      await connect(api, cookie, {
+        url: project,
+        auth: "token",
+        token: "fixture",
+      })
+    ).ok,
+  ).toBe(true);
+  for (const path of [
+    src,
+    `https://gitlab.com/-/project/5${src}`,
+    `${project}${src}`,
+    `${project}/-${src}`,
+    "docs/screen.png",
+  ]) {
+    src = path;
+    expect(await (await preview(api, cookie, project, src)).json()).toBe(
+      `data:image/png;base64,${png}`,
+    );
+  }
+  for (const path of [
+    `https://gitlab.com/-/project/6/uploads/${secret}/screen.png`,
+    `https://gitlab.com/team/other/uploads/${secret}/screen.png`,
+    "https://outside.invalid/screen.png",
+  ]) {
+    src = path;
+    expect((await preview(api, cookie, project, src)).ok).toBe(false);
+  }
+  expect(imageReads).toBe(5);
+});
+
 it("resolves only the selected grant's current description and reads repository images at its PR head", async () => {
   const api = app(),
     cookie = await login(api);

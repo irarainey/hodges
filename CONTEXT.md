@@ -1,6 +1,6 @@
 # Development context for Hodges
 
-This is a contributor's guide to the product we are building, not a prompt loaded by Hodges. Hodges helps engineers understand GitHub and Azure DevOps pull requests, especially in large codebases built with coding agents. Its explanations help an engineer follow behaviour across files and check it in the diff. Success is an engineer who can explain the change, not a bot that fills a PR with comments.
+This is a contributor's guide to the product we are building, not a prompt loaded by Hodges. Hodges helps engineers understand GitHub and Azure DevOps pull requests and GitLab.com merge requests, especially in large codebases built with coding agents. Its explanations help an engineer follow behaviour across files and check it in the diff. Success is an engineer who can explain the change, not a bot that fills a PR with comments.
 
 Hodges uses ratings and diff notes to guide the reader, not to decide whether a change is ready to merge. Its reviews assess what the change does, not who wrote it. An explanation can find no issues. Local diff notes are for concrete, serious problems in the change, not style preferences or speculative edge cases.
 
@@ -8,7 +8,7 @@ Apply [Human-First Engineering](https://humanfirstengineering.dev/framework) whe
 
 ## Product constraints contributors must preserve
 
-- `CRITICAL` — Both Hodges hosts have read-only access to the repositories users connect for review. Neither may request write permission, edit repository files, push commits, draft or post PR comments, reply to threads, approve, merge or vote. **Comment on PR** opens the provider website; the user writes and posts there under their own sign-in. [Decision](docs/adr/0007-read-only-comment-handoff.md)
+- `CRITICAL` — Both Hodges hosts have read-only access to the repositories users connect for review. Neither may request write permission, edit repository files, push commits, draft or post PR or MR comments, reply to threads, approve, merge or vote. **Comment on PR** (**Comment on MR** for GitLab) opens the provider website; the user writes and posts there under their own sign-in. [Decision](docs/adr/0007-read-only-comment-handoff.md)
 - `CRITICAL` — Keep one browser-safe UI contract for web and desktop. Preserve completion, failure and cancellation across HTTP and IPC; an interrupted stream is not success. [Reason](docs/adr/0002-one-ui-contract.md)
 - `CRITICAL` — Credentials belong to the host. Do not persist them in the renderer, log them, or return exchanged tokens to it. Desktop persistence requires OS-backed encryption; there is no plaintext fallback. [Reason](docs/adr/0003-host-trust.md)
 - `CRITICAL` — Isolate hosted credentials and work by session. Preserve cookie, origin, input and expiry checks; allow hosted bring-your-own-key requests only to operator-approved endpoints. [Reason](docs/adr/0003-host-trust.md)

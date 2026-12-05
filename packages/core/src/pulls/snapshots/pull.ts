@@ -3,12 +3,13 @@ import type { Credentials } from "../../contracts/account";
 import { reviewPatchChars, seedGithubPreviews } from "../../diff/preview";
 import { recordReviewMetric } from "../../observability/review-metrics";
 import type { RepositoryGrant } from "../../repository/address";
+import { RepositoryError } from "../../repository/errors";
 import { isGitObjectId } from "../../repository/object-id";
 import { changedFiles, githubFile } from "../changed-files";
+import { commitTime } from "../commit-time";
 import {
   type CommitSummary,
   type DetailList,
-  isRecord,
   list,
   object,
   type PullContext,
@@ -48,53 +49,74 @@ export function metadataChars(details: PullDetails) {
   );
 }
 
-async function pullCommits(
+export async function pullCommits(
   ctx: PullContext,
+  findId?: string,
 ): Promise<DetailList<CommitSummary>> {
   function summary(
     id: unknown,
     message: unknown,
     commit: Record<string, unknown>,
   ) {
-    let time = -Infinity;
-    for (const actor of [commit.committer, commit.author]) {
-      if (!isRecord(actor) || typeof actor.date !== "string") continue;
-      const parsed = Date.parse(actor.date);
-      if (Number.isFinite(parsed)) {
-        time = parsed;
-        break;
-      }
-    }
     return {
       id: text(id, "commit.id"),
       message: text(message, "commit.message"),
-      time,
+      time: commitTime(commit) ?? -Infinity,
     };
   }
+  const match = findId
+    ? (commit: ReturnType<typeof summary>) => commit.id === findId
+    : undefined;
   const { items, truncated } = ctx.github
-    ? await pages(ctx, "/commits", (row) => {
-        const commit = object(row.commit, "commits");
-        return summary(row.sha, commit.message, commit);
-      })
-    : await collect(async (cursor) => {
-        const { data, headers } = await ctx.read("/commits", {
-          $top: "100",
-          ...(cursor && { continuationToken: cursor }),
-        });
-        const items = list(object(data, "commits").value, "commits").map(
-          (value) => {
-            const row = object(value, "commits");
-            return summary(row.commitId, row.comment, row);
+    ? await pages(
+        ctx,
+        "/commits",
+        (row) => {
+          const commit = object(row.commit, "commits");
+          return summary(row.sha, commit.message, commit);
+        },
+        match,
+      )
+    : ctx.gitlab
+      ? await pages(
+          ctx,
+          "/commits",
+          (row) => {
+            const time =
+              typeof row.committed_date === "string"
+                ? Date.parse(row.committed_date)
+                : NaN;
+            return {
+              id: text(row.id, "commit.id"),
+              message: text(row.message, "commit.message"),
+              time: Number.isFinite(time) ? time : -Infinity,
+            };
           },
-        );
-        return { items, next: headers.get("x-ms-continuationtoken") || null };
-      });
+          match,
+        )
+      : await collect(async (cursor) => {
+          const { data, headers } = await ctx.read("/commits", {
+            $top: "100",
+            ...(cursor && { continuationToken: cursor }),
+          });
+          const items = list(object(data, "commits").value, "commits").map(
+            (value) => {
+              const row = object(value, "commits");
+              return summary(row.commitId, row.comment, row);
+            },
+          );
+          return { items, next: headers.get("x-ms-continuationtoken") || null };
+        }, match);
   // GitHub lists PR commits oldest first. Break ties (including missing
   // dates) in newest-first provider order, after collecting every page.
   if (ctx.github) items.reverse();
   items.sort((a, b) => (a.time === b.time ? 0 : b.time - a.time));
   return {
-    items: items.map(({ id, message }) => ({ id, message })),
+    items: items.map(({ id, message, time }) => ({
+      id,
+      message,
+      ...(Number.isFinite(time) && { committedAt: time }),
+    })),
     truncated,
   };
 }
@@ -122,6 +144,7 @@ export async function loadSnapshot(
   const source = await fileSource(ctx);
   readSignal.throwIfAborted();
   if (
+    !ctx.gitlab &&
     prepared &&
     stamp &&
     prepared.root === ctx.root.href &&
@@ -150,7 +173,7 @@ export async function loadSnapshot(
   // witness for their mutable PR commits endpoint.
   const binding =
     cache && (github || source.iteration) && sourceStamp(ctx, source);
-  const cacheKind = "pr-details-v3";
+  const cacheKind = "pr-details-v4";
   const key = String(number);
   if (binding) {
     const hit = cache?.get<{ binding: string; details: PullDetails }>(
@@ -190,6 +213,12 @@ export async function loadSnapshot(
     revision: entries.revision,
     queueStamp: stamp,
   };
+  if (ctx.gitlab) {
+    // Both paginated listings are mutable MR views. Verify the pair even
+    // when no cache is configured, before exposing a revision-labelled list.
+    const witness = sourceStamp(ctx, source);
+    if (witness) await verifySource(ctx, witness, readSignal);
+  }
   if (
     binding &&
     metadataChars(details) <= maxSnapshotChars &&
@@ -217,7 +246,7 @@ export async function loadSnapshot(
 
 // Review callers may use a verified in-memory handoff, never a display-only
 // cache entry with no patch evidence.
-export function readPullSnapshot(
+export async function readPullSnapshot(
   grant: RepositoryGrant,
   credentials: Credentials,
   number: number,
@@ -226,7 +255,7 @@ export function readPullSnapshot(
   prepared?: PreparedSnapshot,
   onRead?: () => void,
 ) {
-  return loadSnapshot(
+  const result = await loadSnapshot(
     grant,
     credentials,
     number,
@@ -235,6 +264,15 @@ export function readPullSnapshot(
     prepared,
     onRead,
   );
+  if (
+    result.ctx.gitlab &&
+    patchChars !== undefined &&
+    (result.details.files.truncated || result.details.commits.truncated)
+  )
+    throw new RepositoryError(
+      "GitLab did not return the complete merge request listing. No whole-MR rating was assigned.",
+    );
+  return result;
 }
 
 export async function readPullDetails(

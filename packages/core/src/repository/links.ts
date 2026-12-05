@@ -7,16 +7,25 @@ import { isGitObjectId } from "./object-id";
 export function pullRequestUrl(repository: string, number: number) {
   validatePullNumber(number);
   const repo = parseRepository(repository);
-  return `${repo.url}/${repo.provider === "github" ? "pull" : "pullrequest"}/${number}`;
+  const route = {
+    github: "pull",
+    gitlab: "-/merge_requests",
+    azure: "pullrequest",
+  };
+  return `${repo.url}/${route[repo.provider]}/${number}`;
 }
 
 export function commitUrl(repository: string, hash: string) {
   if (!isGitObjectId(hash)) return;
-  return `${parseRepository(repository).url}/commit/${hash}`;
+  const repo = parseRepository(repository);
+  return `${repo.url}/${repo.provider === "gitlab" ? "-/" : ""}commit/${hash}`;
 }
 
 export function parsePullRequestUrl(url: string) {
-  const match = /^(https:\/\/.+)\/(?:pull|pullrequest)\/([1-9]\d*)$/.exec(url);
+  const match =
+    /^(https:\/\/.+)\/(?:pull|pullrequest|-\/merge_requests)\/([1-9]\d*)$/.exec(
+      url,
+    );
   if (!match) return;
   try {
     const number = Number(match[2]);
@@ -99,23 +108,38 @@ export async function preparePullDiffLink(
   const parsed = parsePullRequestUrl(pull);
   if (!parsed || !path)
     throw new RepositoryError("Invalid PR comment location.");
-  let githubAnchor: string | undefined;
-  if (parseRepository(parsed.repository).provider === "github") {
+  const { provider } = parseRepository(parsed.repository);
+  if (provider !== "azure") {
     const digest = await crypto.subtle.digest(
-      "SHA-256",
+      provider === "gitlab" ? "SHA-1" : "SHA-256",
       new TextEncoder().encode(path),
     );
     const hash = Array.from(new Uint8Array(digest), (byte) =>
       byte.toString(16).padStart(2, "0"),
     ).join("");
-    githubAnchor = `${pull}/files#diff-${hash}`;
+    if (provider === "gitlab") {
+      // GitLab's diff view identifies context lines by their old line number.
+      const before = new Map<number, number>();
+      for (const line of sourceDiffLines(patch).values())
+        if (line.before !== undefined && line.after !== undefined)
+          before.set(line.after, line.before);
+      return (range: DiffLineRange) => {
+        validateDiffRange(range);
+        const line =
+          range.side === "before"
+            ? range.start
+            : (before.get(range.start) ?? `A${range.start}`);
+        return `${pull}/diffs#line_${hash.slice(0, 9)}_${line}`;
+      };
+    }
+    return (range: DiffLineRange) => {
+      validateDiffRange(range);
+      const side = range.side === "before" ? "L" : "R";
+      return `${pull}/files#diff-${hash}${side}${range.start}${range.start === range.end ? "" : `-${side}${range.end}`}`;
+    };
   }
   return (range: DiffLineRange) => {
     validateDiffRange(range);
-    if (githubAnchor) {
-      const side = range.side === "before" ? "L" : "R";
-      return `${githubAnchor}${side}${range.start}${range.start === range.end ? "" : `-${side}${range.end}`}`;
-    }
     const params = new URLSearchParams({
       _a: "files",
       path: path.startsWith("/") ? path : `/${path}`,
@@ -133,6 +157,11 @@ export function isRepositoryPageUrl(url: string) {
       url,
     );
   if (githubDiff) return !!parsePullRequestUrl(githubDiff[1]);
+  const gitlabDiff =
+    /^(https:\/\/gitlab\.com\/[^?#]+)\/diffs#line_[a-f0-9]{9}_A?[1-9]\d*$/.exec(
+      url,
+    );
+  if (gitlabDiff) return !!parsePullRequestUrl(gitlabDiff[1]);
   const azureDiff =
     /^(https:\/\/dev\.azure\.com\/[^?#]+)\?_a=files&path=%2F(?:%[0-9A-F]{2}|[\w.*+-])+(?:&line=[1-9]\d*&lineEnd=[1-9]\d*&lineStartColumn=1&lineEndColumn=[1-9]\d*&lineStyle=plain)?$/.exec(
       url,
@@ -142,7 +171,8 @@ export function isRepositoryPageUrl(url: string) {
     /^(https:\/\/dev\.azure\.com\/[^?#]+)\?_a=contents&path=%2F(?:%[0-9A-F]{2}|[\w.*+-])+&version=GC[\da-fA-F]{40}&line=[1-9]\d*&lineEnd=[1-9]\d*&lineStartColumn=1&lineEndColumn=[1-9]\d*&lineStyle=plain$/.exec(
       url,
     );
-  const match = /^(https:\/\/[^/]+\/.+)\/commit\/([a-fA-F0-9]{40})$/.exec(url);
+  const match =
+    /^(https:\/\/[^/]+\/.+?)\/(?:-\/)?commit\/([a-fA-F0-9]{40})$/.exec(url);
   try {
     if (azureContents)
       return parseRepository(azureContents[1]).url === azureContents[1];

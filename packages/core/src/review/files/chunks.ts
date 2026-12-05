@@ -1,7 +1,6 @@
 import type { FileReport } from "../../contracts/reports";
 import { diffLinePrefix } from "../../diff/lines";
 import type { ReviewPatch } from "../../diff/patch";
-import { reviewPatchChars } from "../../diff/preview";
 import { ReviewError } from "../reports/parse";
 import {
   isRiskScores,
@@ -11,6 +10,42 @@ import {
 } from "../reports/risk";
 
 type Part = Pick<ReviewPatch, "patch" | "segment">;
+
+const maxBytes = 48_000;
+const maxLines = 1_600;
+
+function fitsBlock(patch: string) {
+  return (
+    Buffer.byteLength(patch) <= maxBytes &&
+    patch.split("\n").length - Number(patch.endsWith("\n")) <= maxLines
+  );
+}
+
+function fragmentEnd(line: string, start: number, budget: number) {
+  let end = Math.min(line.length, start + budget);
+  if (Buffer.byteLength(line.slice(start, end)) > budget) {
+    let low = start;
+    while (low < end) {
+      const mid = Math.ceil((low + end) / 2);
+      if (Buffer.byteLength(line.slice(start, mid)) <= budget) low = mid;
+      else end = mid - 1;
+    }
+  }
+  return end < line.length && /[\uD800-\uDBFF]/u.test(line[end - 1])
+    ? end - 1
+    : end;
+}
+
+export function fileReviewParts(change: ReviewPatch, completePatch?: string) {
+  if (!change.partial && fitsBlock(change.patch))
+    return [{ patch: change.patch }];
+  const source = change.partial ? completePatch : change.patch;
+  if (!source)
+    throw new ReviewError(
+      "The complete diff is unavailable. No file rating was assigned.",
+    );
+  return fileChunks(source);
+}
 
 // Hunk coordinates refer to the original file versions, never to the chunk.
 export function fileChunks(source: string): Part[] {
@@ -41,7 +76,6 @@ export function fileChunks(source: string): Part[] {
       bytes = oldCount = newCount = 0;
     }
   }
-  const budget = reviewPatchChars - 120;
   for (let cursor = 0; cursor < source.length; ) {
     const nl = source.indexOf("\n", cursor);
     const text = source.slice(cursor, nl < 0 ? source.length : nl);
@@ -69,27 +103,44 @@ export function fileChunks(source: string): Part[] {
         throw invalid();
       continue;
     }
-    if (text.trimEnd() === "\\ No newline at end of file") {
-      if (rows.length) rows.push(text);
-      else if (parts.length) parts[parts.length - 1].patch += `\n${text}`;
-      continue;
-    }
     const prefix = diffLinePrefix(text);
     if (![" ", "-", "+"].includes(prefix)) throw invalid();
     const a = Number(prefix !== "+"),
       b = Number(prefix !== "-");
     if (oldLeft < a || nextLeft < b) throw invalid();
-    const size = Buffer.byteLength(text) + 1;
-    if (bytes + size > budget || rows.length >= 797) flush();
-    if (size > budget) {
+    // Keep an end-of-file marker with its line, including on the last fragment.
+    let marker = "";
+    if (source[cursor] === "\\") {
+      const end = source.indexOf("\n", cursor);
+      marker = source.slice(cursor, end < 0 ? source.length : end);
+      if (!/^\\ No newline at end of file\r?$/.test(marker)) throw invalid();
+      cursor = end < 0 ? source.length : end + 1;
+    }
+    const rowCount = marker ? 2 : 1;
+    const markerBytes = marker ? 1 + marker.length : 0;
+    const size = Buffer.byteLength(text) + markerBytes;
+    if (
+      rows.length &&
+      (1 + rows.length + rowCount > maxLines ||
+        header(startOld, startNew, oldCount + a, newCount + b).length +
+          bytes +
+          1 +
+          size >
+          maxBytes)
+    )
+      flush();
+    const lineHeader = header(old, next, a, b);
+    if (lineHeader.length + size > maxBytes) {
       const line = text.slice(1);
+      const budget = maxBytes - lineHeader.length - 1 - markerBytes;
       for (let offset = 0; offset < line.length; ) {
-        let end = Math.min(line.length, offset + budget - 1);
-        while (Buffer.byteLength(line.slice(offset, end)) > budget - 1)
-          end = offset + Math.floor((end - offset) / 2);
-        if (end < line.length && /[\uD800-\uDBFF]/u.test(line[end - 1])) end--;
+        const end = fragmentEnd(line, offset, budget);
         parts.push({
-          patch: header(old, next, a, b) + prefix + line.slice(offset, end),
+          patch:
+            lineHeader +
+            prefix +
+            line.slice(offset, end) +
+            (marker && end === line.length ? `\n${marker}` : ""),
           segment: { offset, length: line.length },
         });
         offset = end;
@@ -99,8 +150,9 @@ export function fileChunks(source: string): Part[] {
         startOld = old;
         startNew = next;
       }
+      bytes += size + Number(rows.length > 0);
       rows.push(text);
-      bytes += size;
+      if (marker) rows.push(marker);
       oldCount += a;
       newCount += b;
     }
@@ -111,31 +163,32 @@ export function fileChunks(source: string): Part[] {
   }
   if (!inHunk || oldLeft || nextLeft) throw invalid();
   flush();
+  if (!parts.length) throw invalid();
+  if (fitsBlock(source)) return [{ patch: source }];
   // Pack adjacent complete hunks into a single bounded assessment.
   const packed: Part[] = [];
   let lines = 0,
     size = 0;
   for (const part of parts) {
     const n = part.patch.split("\n").length,
-      chars = Buffer.byteLength(part.patch);
+      partBytes = Buffer.byteLength(part.patch);
     const last = packed.at(-1);
     if (
       last &&
       !last.segment &&
       !part.segment &&
-      lines + n <= 800 &&
-      size + 1 + chars <= reviewPatchChars
+      lines + n <= maxLines &&
+      size + 1 + partBytes <= maxBytes
     ) {
       last.patch += `\n${part.patch}`;
       lines += n;
-      size += 1 + chars;
+      size += 1 + partBytes;
     } else {
       packed.push(part);
       lines = n;
-      size = chars;
+      size = partBytes;
     }
   }
-  if (!packed.length) throw invalid();
   return packed;
 }
 

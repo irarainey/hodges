@@ -9,6 +9,7 @@ import { excludedFileCategory } from "@workspace/core/risk";
 import { computed, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { webPullActivity } from "../api/activity";
+import { useRequestTerms } from "../repository/provider-presentation";
 import { useWorkspace } from "../workspace/workspace";
 import { type DiffAnnotation, patchAnnotations } from "./annotations";
 import { bindCommentDrag, createDiffSelection, type SelectedRows } from "./comment-drag";
@@ -25,6 +26,8 @@ const props = defineProps<{
   revision?: string;
 }>();
 defineEmits<{ explain: [selection: LineChatSelection] }>();
+const terms = useRequestTerms();
+const commentLabel = `Comment on ${terms.short} (opens in browser)`;
 function diffActivity(action: "renderExtendedDiff" | "renderSplitDiff" | "prepareFileLink" | "handOffLink") {
   const pull = parsePullRequestUrl(props.pullUrl);
   return webPullActivity(action, pull?.repository, pull?.number);
@@ -67,7 +70,7 @@ watch(() => [props.pullUrl, props.change] as const, async ([pull, file], _, onCl
   } catch (error) {
     if (current) {
       diffActivity("prepareFileLink")("failed", undefined, error);
-      linkError.value = "No direct link to these lines. Open the PR and find the file there.";
+      linkError.value = `No direct link to these lines. Open the ${terms.short} and find the file there.`;
     }
   }
 }, { immediate: true, flush: "sync" });
@@ -219,7 +222,7 @@ function goTo(id: number) {
     <template v-if="extended">
       <p class="muted px-3 py-2 text-xs">Read-only unified diff. Return to the review excerpt for line actions and review notes.</p>
       <div v-if="!extendedError" ref="extendedHost" class="h-96 min-w-0"></div>
-      <p v-else role="alert" class="notice mx-3">The extended diff viewer could not load. Return to the review excerpt or open the PR.</p>
+      <p v-else role="alert" class="notice mx-3">The extended diff viewer could not load. Return to the review excerpt or open the {{ terms.short }}.</p>
     </template>
     <template v-else>
     <div v-if="hasSplit" class="comparison-tools">
@@ -241,7 +244,7 @@ function goTo(id: number) {
         </button>
       </fieldset>
     </div>
-    <p class="muted pb-2 pl-3 text-xs">Drag to select lines. Use the comment icon to open the PR in your browser.<span v-if="canExplain"> To ask Hodges instead, right-click and choose <strong>Explain these lines</strong>.</span></p>
+    <p class="muted pb-2 pl-3 text-xs">Drag to select lines. Use the comment icon to open the {{ terms.short }} in your browser.<span v-if="terms.short === 'MR'"> GitLab jumps to the first selected line.</span><span v-if="canExplain"> To ask Hodges instead, right-click and choose <strong>Explain these lines</strong>.</span></p>
     <nav v-if="notes.length" class="note-nav" aria-label="Local review notes">
       <strong>{{ notes.length }} local review {{ notes.length === 1 ? "note" : "notes" }}</strong>
       <button type="button" @click="goTo(0)">
@@ -267,6 +270,7 @@ function goTo(id: number) {
         ref="editors"
         :hunk="block.hunk"
         :selection="selection"
+        :comment-label="commentLabel"
         :old-path="change.previousPath ?? change.path"
         :new-path="change.path"
         :notes="notes.filter(note => note.hunk === block.hunk?.id)"
@@ -279,7 +283,7 @@ function goTo(id: number) {
         <p v-if="split" class="muted">Inline excerpt</p>
         <template v-for="({ text, line, marked, notes: attached }, i) in rows.slice(block.offset, block.offset + block.length)" :key="i">
           <div class="unified-row" :data-patch-row="block.offset + i" :class="{ added: line && !line.before, removed: line && !line.after, 'comment-range': selectedRows && block.offset + i >= selectedRows.first && block.offset + i <= selectedRows.last, 'comment-end': selectedRows?.last === block.offset + i }">
-            <button v-if="line" type="button" :disabled="!linkFor" aria-label="Comment on PR (opens in browser)" title="Comment on PR (opens in browser)" @click="$event.detail === 0 && openUnifiedLine(block.offset + i)"><MessageSquare aria-hidden="true" /></button>
+            <button v-if="line" type="button" :disabled="!linkFor" :aria-label="commentLabel" :title="commentLabel" @click="$event.detail === 0 && openUnifiedLine(block.offset + i)"><MessageSquare aria-hidden="true" /></button>
             <span class="line-number" title="Before"><span v-if="line?.before" class="sr-only">Before line </span>{{ line?.before }}</span>
             <span class="line-number" title="After"><span v-if="line?.after" class="sr-only">After line </span>{{ line?.after }}</span>
             <pre :class="{ hunk: text.startsWith('@@'), 'annotated-line': marked }"><code>{{ text || " " }}</code></pre>

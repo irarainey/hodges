@@ -8,6 +8,7 @@ import {
   recordAccountContext,
   recordHandledException,
 } from "../observability/host-diagnostics";
+import type { RepositoryGrant } from "../repository/address";
 
 export class GitHubLoginError extends Error {}
 
@@ -154,18 +155,24 @@ export function githubInstallationUrl() {
 
 export async function authStatus(
   credentials?: Credentials | null,
+  grants: readonly RepositoryGrant[] = [],
 ): Promise<AuthStatus> {
   recordAccountContext(credentials);
   if (!credentials) return { mode: "signed-out" };
+  const repositories = grants.length
+    ? { connectedRepositories: grants.map(({ url }) => url) }
+    : {};
   if (credentials.mode === "byok")
     return {
       mode: "byok",
       model: credentials.model,
       provider: credentials.provider,
+      ...repositories,
     };
   const status: AuthStatus = {
     mode: "github",
     githubInstallationUrl: githubInstallationUrl(),
+    ...repositories,
   };
   // Resolve the display name with the model credential, not a repository grant.
   try {

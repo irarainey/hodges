@@ -2,6 +2,7 @@ import type { PullDetails } from "../pulls/context";
 import type { PullFeedback, PullVersions } from "../pulls/list/item";
 import { isGitObjectId } from "../repository/object-id";
 import type { FileFinding } from "../review/reports/file-findings";
+import { isReviewProse } from "../review/reports/prose";
 import type { RiskLevel, RiskScores } from "../review/reports/risk";
 import type { ReviewBudget } from "./review-options";
 
@@ -82,6 +83,21 @@ export const descriptionVerdicts = [
 
 export type DescriptionVerdict = (typeof descriptionVerdicts)[number];
 
+export interface DescriptionAssessment {
+  verdict: DescriptionVerdict;
+  note?: string;
+}
+
+export function isDescriptionNote(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length <= 240 &&
+    plainLine(value) &&
+    isReviewProse(value) &&
+    !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value)
+  );
+}
+
 export function isDescriptionVerdict(
   value: unknown,
 ): value is DescriptionVerdict {
@@ -93,6 +109,7 @@ export interface PullReport extends ReviewSummary {
   descriptionCheck?: {
     key: string;
     verdict: DescriptionVerdict | null;
+    note?: string;
     timedOut?: true;
     panelCoverage?: PanelCoverage;
   };
@@ -102,6 +119,7 @@ export interface PullReport extends ReviewSummary {
     reusedFiles?: number;
     contextualFiles?: number;
     overviewContextFiles?: number;
+    groupedFiles?: number;
     excludedFiles?: number;
     failedReviews?: number;
     partialDiffs: number;

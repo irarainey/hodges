@@ -73,7 +73,7 @@ export class AzureReviewPreviews {
     fingerprint: string,
     signal: AbortSignal,
   ) {
-    if (ctx.github || !stamp) return;
+    if (ctx.github || ctx.gitlab || !stamp) return;
     const key = JSON.stringify([stamp, entry.file.path]);
     const hit = this.recent.get(key);
     if (!hit) return;

@@ -1,11 +1,17 @@
 import { useMediaQuery } from "@vueuse/core";
 import { appName } from "@workspace/core/contracts";
-import type { PullSummary } from "@workspace/core/repositories";
+import type {
+  PullSummary,
+  RepositoryInput,
+} from "@workspace/core/repositories";
 import { defineStore } from "pinia";
 import { computed, ref, toRef } from "vue";
+import { useSession } from "../account/session";
 import { webActivity } from "../api/activity";
+import { useApiClient } from "../api/injection";
 import { useUiZoom } from "../app/ui-zoom";
 import { useWorkspaceProfile } from "../preferences/workspace-profile";
+import { requestTerms } from "../repository/provider-presentation";
 
 export const queueWidth = { min: 21, max: 43, initial: 25 } as const;
 
@@ -20,6 +26,8 @@ function validQueueWidth(value: unknown): value is number {
 // Repository grants never go in renderer preferences.
 export const useWorkspace = defineStore("workspace", () => {
   const profile = useWorkspaceProfile();
+  const session = useSession();
+  const api = useApiClient();
   const widthKey = `${appName}.queueWidthPercent`;
   const layoutNotice = ref("");
   function readQueueWidth() {
@@ -58,9 +66,18 @@ export const useWorkspace = defineStore("workspace", () => {
     }
   }
   const repositories = toRef(profile.settings, "repositories");
-  const selectedRepository = computed(
-    () => profile.settings.selectedRepository ?? repositories.value[0],
-  );
+  const connectedRepositories = computed(() => {
+    const granted = new Set(
+      session.connected ? session.status?.connectedRepositories : [],
+    );
+    return repositories.value.filter((url) => granted.has(url));
+  });
+  const selectedRepository = computed(() => {
+    const saved = profile.settings.selectedRepository;
+    return saved && connectedRepositories.value.includes(saved)
+      ? saved
+      : connectedRepositories.value[0];
+  });
   const repositoryNotice = ref("");
   async function selectRepository(url: string) {
     repositoryNotice.value = "";
@@ -87,15 +104,29 @@ export const useWorkspace = defineStore("workspace", () => {
       else queueCollapsed.value = !visible;
     },
   });
-  function remember(url: string) {
-    return profile.update({ repository: { action: "add", url } });
+  async function connectRepository(input: RepositoryInput) {
+    const status = session.status;
+    if (!status || !session.connected)
+      throw new Error("Connect a model account first.");
+    const url = await api.connectRepository(input);
+    if (session.status !== status)
+      throw new Error("The account changed. Check repository access again.");
+    status.connectedRepositories = [
+      ...new Set([...(status.connectedRepositories ?? []), url]),
+    ];
+    await profile.update({ repository: { action: "add", url } });
   }
   function forget(url: string) {
+    if (session.status?.connectedRepositories)
+      session.status.connectedRepositories =
+        session.status.connectedRepositories.filter((saved) => saved !== url);
     return profile.update({ repository: { action: "remove", url } });
   }
   return {
     repositories,
+    connectedRepositories,
     selectedRepository,
+    terms: computed(() => requestTerms(selectedRepository.value)),
     selectRepository,
     repositoryNotice,
     selectedPull,
@@ -104,7 +135,7 @@ export const useWorkspace = defineStore("workspace", () => {
     queueCollapsed,
     queueVisible,
     mobileQueueVisible,
-    remember,
+    connectRepository,
     forget,
     layoutNotice,
     readQueueWidth,

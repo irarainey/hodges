@@ -28,7 +28,7 @@ export async function collect<T>(
 }
 
 export async function pages<T>(
-  { read }: PullContext,
+  { read, gitlab }: PullContext,
   path: string,
   project: (row: Record<string, unknown>, page: number) => T,
   match?: (item: T) => boolean,
@@ -41,6 +41,7 @@ export async function pages<T>(
     return {
       items: list(data).map((row) => project(object(row), page)),
       links: headers.get("link") ?? "",
+      more: hasNextPage(headers, gitlab),
     };
   }
   const items: T[] = [];
@@ -53,8 +54,7 @@ export async function pages<T>(
         const found = result.items.find(match);
         if (found !== undefined) return { items: [found], truncated: false };
       } else items.push(...result.items);
-      if (!result.links.includes('rel="next"'))
-        return { items, truncated: false };
+      if (!result.more) return { items, truncated: false };
       if (page === 30) return { items, truncated: true };
     }
     // GitHub's last-page hint lets us overlap a small window of reads.
@@ -68,6 +68,15 @@ export async function pages<T>(
       Array.from({ length: count }, (_, i) => load(page + i + 1)),
     );
   }
+}
+
+// Offset-based GitLab endpoints can signal the next page without a Link.
+// Only use the hint to advance our own page number on the granted endpoint.
+export function hasNextPage(headers: Headers, gitlab = false) {
+  return (
+    (headers.get("link") ?? "").includes('rel="next"') ||
+    (gitlab && /^[1-9]\d*$/u.test(headers.get("x-next-page") ?? ""))
+  );
 }
 
 // Read page numbers only. Never make requests to URLs supplied in Link headers.

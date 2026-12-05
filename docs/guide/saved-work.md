@@ -2,18 +2,22 @@
 
 You can reopen a saved review or conversation without asking the model again. How long you can return to it depends on where you use Hodges.
 
-| Where you work | What to expect                                                                                                                                                                                                                                                                                                                                       |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Windows app    | Reviews and chats are cached on this device for up to 90 days after they're saved. Older entries can be removed sooner to keep the cache within its size limit. Credentials are kept separately in an OS-protected vault.                                                                                                                            |
-| Browser        | Reviews and chats belong to a session that expires one hour after it's created, even while you're using it. For GitHub sign-in that clock starts when Hodges issues the sign-in code, not when you approve it. The same browser can resume an unexpired session after a restart if the [server data](../local-data.md#sessions-and-storage) is kept. |
+**Windows app:** Reviews and chats stay on this device for up to 90 days after they're saved. Hodges may remove older entries sooner to keep the cache within its size limit. Credentials stay in a separate, OS-protected vault.
 
-The credential vault does not protect review text, conversations or cached source: Hodges stores those separately without encrypting them. Protect the device, the server's data directory and any backups as you would the repository. Browser preferences belong to that browser, not to your GitHub account.
+**Browser:** Reviews and chats belong to a session that expires one hour after it starts, even if you're still working. On a fresh GitHub sign-in, that clock starts when Hodges issues the code, not when you approve it. The same browser can resume an unexpired session after a restart if the host keeps the [server data](../local-data.md#sessions-and-storage).
+
+Neither version encrypts saved reviews, conversations or cached source on disk. Protect the device, the server's data directory and any backups as you would the repository. Browser preferences belong to that browser, not to your GitHub account.
 
 ## Reconnect, remove a repository or sign out
 
-- **If GitHub asks you to sign in again**, use **Preferences → Account → Reconnect GitHub** and approve the new code. Reconnecting an existing GitHub session keeps its repository connections but clears its saved reviews and chats. Copy anything you need first. If your browser session has already expired, sign in and reconnect the repositories instead.
-- **If you're done with one repository**, use the trash button beside the repository picker or in **Setup → Saved repositories**. This clears its address, access and saved work from Hodges. It doesn't delete the repository or revoke a token at GitHub or Azure DevOps. Removing the last repository takes you back to Setup.
-- **If you're done with the account**, choose **Preferences → Account → Sign out**. This clears credentials, reviews and chats. Preferences and saved repository addresses stay, but an address alone can't grant access. Sign in and reconnect the repositories when you return.
+| Action                                                                                             | What changes                                                                                                                                                                                                  |
+| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Reconnect GitHub** in **Preferences → Account** or **Setup → Account connection**                | Approving the new code keeps your repository connections but clears this session's reviews and chats. If the browser session has expired, sign in again instead.                                              |
+| [**Update token** in **Manage repositories**](repository-access.md#replace-a-repository-token)     | A successful update clears that repository's reviews and chats. If the new token fails the access check, the old connection and its saved work stay in place.                                                 |
+| **Remove repository** (trash button beside the workspace picker or under **Setup → Repositories**) | Removes that repository's address, access, reviews and chats from Hodges. It doesn't delete the repository or revoke a token at the provider. Removing the last connected repository takes you back to Setup. |
+| **Sign out** in **Preferences → Account** or **Setup → Account connection**                        | Clears credentials, reviews and chats and returns you to account setup. Your preferences and repository addresses stay. You can choose a different model provider when you sign back in.                      |
+
+After signing back in, [reconnect the saved repositories you need](repository-access.md#open-a-saved-repository). You don't need to enter their URLs again.
 
 ## If something fails
 

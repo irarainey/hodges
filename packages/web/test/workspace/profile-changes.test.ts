@@ -3,10 +3,109 @@ import type {
   PullReviewResult,
   ReviewedPullDetails,
 } from "@workspace/core/contracts";
+import { descriptionKey } from "@workspace/core/pull-details";
+import { ReviewCache } from "@workspace/core/review-cache";
 import { assert, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import { useWorkspaceProfile } from "../../src/preferences/workspace-profile";
+import { summariseFileReviews } from "../../src/review/files/file-list";
+import {
+  currentDescriptionStatus,
+  reviewableDescriptionKey,
+} from "../../src/review/overview/pull-reviews";
 import { data, deferred, launch, pr, repo, report } from "./fixture";
+
+it("stops workspace reads and reviews when GitHub rejects the model account", async () => {
+  const { controller, session, summarise, api } = launch();
+  const pending = deferred<PullReviewResult>();
+  summarise.mockReturnValueOnce(pending.promise);
+  await controller.open(pr);
+  const signal = summarise.mock.calls[0][2];
+  const requests = vi.mocked(api.listPullRequests).mock.calls.length;
+  session.status = { mode: "github", needsReconnect: true };
+  expect(signal.aborted).toBe(true);
+  expect(controller.pullReviews.value).toBeUndefined();
+  expect(controller.selected.value).toBeUndefined();
+  expect(api.listPullRequests).toHaveBeenCalledTimes(requests);
+  pending.resolve(report);
+});
+
+it("keeps the saved pane ratings after a guidance edit and on reopen, without starting a review", async () => {
+  const { controller, prefs, getDetails, summarise } = launch();
+  const cache = new ReviewCache();
+  const head = "a".repeat(40);
+  const pull = { ...data(head), headCommit: head, description: "New API" };
+  const key = descriptionKey(pull);
+  assert.isDefined(key);
+  const saved = cache.beginPull(repo, pr.number, pull);
+  saved.saveFile({
+    path: "a.ts",
+    fingerprint: "patch",
+    report: { ...report, findings: [] },
+  });
+  saved.savePull({
+    ...report,
+    coverage: { listed: 1, reviewed: 1, partialDiffs: 0, listTruncated: false },
+    descriptionCheck: { key, verdict: "Clear" },
+  });
+  cache.saveCommit(repo, pr.number, head, report, { revision: head });
+  getDetails.mockImplementation(async () => ({
+    ...cache.restoreDisplayed(
+      repo,
+      pr.number,
+      pull,
+      undefined,
+      "medium",
+      prefs.reviewGuidance,
+    ),
+    descriptionKey: key,
+  }));
+  prefs.autoReviewDescription = true;
+  await controller.open(pr);
+  prefs.reviewGuidance = "Explain the migration.";
+  await vi.waitFor(() =>
+    expect(controller.details.value?.cached?.pull?.previous).toBe(true),
+  );
+  function expectSavedRatings() {
+    const state = controller.pullReviews.value?.states.get(pr.number);
+    expect(state?.level).toBe(report.level);
+    expect(state?.outdatedHead).toBeUndefined();
+    expect(currentDescriptionStatus(state, key)).toBe("Clear");
+    expect(reviewableDescriptionKey(state, key)).toBeUndefined();
+    expect(
+      summariseFileReviews(
+        pull.files.items,
+        controller.fileReviews.value?.completed,
+        head,
+      ),
+    ).toMatchObject({
+      reviewed: 1,
+      highest: report.level,
+    });
+    expect(controller.commitReviews.value?.current.report?.level).toBe(
+      report.level,
+    );
+    expect(summarise).not.toHaveBeenCalled();
+  }
+  expectSavedRatings();
+  controller.close();
+  await controller.open(pr);
+  expectSavedRatings();
+});
+
+it("does not retry a failed automatic review just because guidance changed", async () => {
+  const { controller, prefs, summarise } = launch();
+  summarise.mockRejectedValue(new Error("Review unavailable"));
+  await controller.open(pr);
+  await vi.waitFor(() =>
+    expect(controller.pullReviews.value?.states.get(pr.number)?.error).toBe(
+      "Review unavailable",
+    ),
+  );
+  prefs.reviewGuidance = "Explain the migration.";
+  await vi.waitFor(() => expect(controller.details.value).toBeDefined());
+  expect(summarise).toHaveBeenCalledOnce();
+});
 
 it("closes an open pane missing from the first complete list after changing review settings", async () => {
   const { controller, api, prefs } = launch();
@@ -64,9 +163,7 @@ it("keeps a running PR and a manually queued commit on their original models whe
   expect(first[2].aborted).toBe(false);
   first[7]?.({
     kind: "checking-description",
-    report,
     key: "key",
-    headCommit: head,
     revision: "tip",
   });
   expect(controller.commitReviews.value?.current.phase).toBe("queued");

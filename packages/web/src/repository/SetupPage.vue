@@ -1,23 +1,22 @@
 <script setup lang="ts">
 import { ArrowRight, Check, ExternalLink, FolderGit2 } from "@lucide/vue";
-import { parseRepository, RepositoryError } from "@workspace/core/repositories";
-import { computed, onMounted, ref, watch } from "vue";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import LinkedAccounts from "../account/LinkedAccounts.vue";
 import SignInPage from "../account/SignInPage.vue";
 import { useSession } from "../account/session";
-import { useApiClient } from "../api/injection";
 import { usePreferences } from "../preferences/preferences";
 import ReviewModelPicker from "../preferences/ReviewModelPicker.vue";
 import { useWorkspace } from "../workspace/workspace";
+import { repositoryProviders } from "./provider-presentation";
 import RemoveRepositoryButton from "./RemoveRepositoryButton.vue";
 import RepositoryLabel from "./RepositoryLabel.vue";
+import { useRepositoryAccess } from "./repository-access";
 
 const session = useSession();
 const workspace = useWorkspace();
-const api = useApiClient();
 const route = useRoute();
 const router = useRouter();
 const preferences = usePreferences();
@@ -27,9 +26,8 @@ const steps = [
   { key: "repositories", label: "Repositories" },
 ] as const;
 type Step = (typeof steps)[number]["key"];
-const signedIn = computed(() => !!session.status && session.status.mode !== "signed-out");
 const initialStep = workspace.repositories.length ? "repositories" : "model";
-const step = computed<Step>(() => signedIn.value
+const step = computed<Step>(() => session.connected
   ? steps.find(({ key }) => key === route.query.step)?.key ?? initialStep
   : "connection");
 const stepNumber = computed(() => steps.findIndex(({ key }) => key === step.value) + 1);
@@ -40,11 +38,11 @@ watch([step, () => preferences.reviewModel], () => {
 function showStep(next: Step) {
   return router.replace({ path: "/setup", query: { ...route.query, step: next } });
 }
-watch(signedIn, (connected) => {
+watch(() => session.connected, (connected) => {
   if (connected) void showStep("model");
 });
 async function chooseStep(next: Step) {
-  if (!signedIn.value || pending.value || session.busy || next === step.value) return;
+  if (!session.connected || pending.value || session.busy || next === step.value) return;
   if (next === "repositories") {
     if (step.value !== "model") return;
     pending.value = true;
@@ -57,38 +55,38 @@ async function chooseStep(next: Step) {
   void showStep(next);
 }
 onMounted(() => {
-  void session.refresh();
+  if (session.status?.mode !== "signed-out") void session.refresh();
 });
 const existing = workspace.repositories.find(
   (url) => url === route.query.repository,
 );
-const url = ref(existing ?? "");
-const address = computed(() => {
-  try {
-    return { repo: parseRepository(url.value) };
-  } catch (cause) {
-    if (!(cause instanceof RepositoryError)) throw cause;
-    return { error: cause.message };
-  }
-});
-const service = computed(() => address.value.repo?.provider);
-const separateToken = ref(false);
-const token = ref("");
+const { url, address, service, separateToken, token, canReuse, needsToken, usesGitHubSignIn, selectSaved, grant } =
+  useRepositoryAccess(existing ?? "", () => session.status?.mode === "github");
 const pending = ref(false);
 const repositoryError = ref("");
+const errorMessage = ref<HTMLElement>();
 const notice = ref("");
-const canReuse = computed(
-  () => service.value === "github" && session.status?.mode === "github",
-);
-const needsToken = computed(() => !!service.value && (!canReuse.value || separateToken.value));
-watch([service, needsToken], ([provider], [previous]) => {
-  token.value = "";
-  if (provider !== previous) separateToken.value = false;
-}, { flush: "sync" });
+const savedMessage = ref<HTMLElement>();
 watch(url, () => {
   repositoryError.value = "";
   notice.value = "";
 }, { flush: "sync" });
+const updatingAccess = computed(() => !!address.value.repo &&
+  workspace.connectedRepositories.includes(address.value.repo.url));
+const savedRepositories = computed(() => {
+  const connected = new Set(workspace.connectedRepositories);
+  return workspace.repositories.map(url => ({ url, connected: connected.has(url) }));
+});
+async function useSavedRepository(saved: string, method: "github" | "token") {
+  selectSaved(saved, method);
+  repositoryError.value = "";
+  notice.value = "";
+  if (method === "github") await connect();
+  else {
+    await nextTick();
+    document.getElementById("repo-token")?.focus();
+  }
+}
 async function connect() {
   if (pending.value) return;
   repositoryError.value = "";
@@ -100,20 +98,19 @@ async function connect() {
   }
   pending.value = true;
   try {
-    const saved = await api.connectRepository(
-      needsToken.value
-        ? { url: repo.url, auth: "token", token: token.value }
-        : { url: repo.url, auth: "github" },
-    );
-    await workspace.remember(saved);
+    await workspace.connectRepository(grant());
     token.value = "";
     url.value = "";
-    notice.value = `Connected ${repo.label}. Add another repository or open your workspace.`;
+    notice.value = `Read access confirmed for ${repo.label}.`;
+    await nextTick();
+    savedMessage.value?.focus();
   } catch (cause) {
     repositoryError.value =
       cause instanceof Error
         ? cause.message
         : "Could not connect the repository.";
+    await nextTick();
+    errorMessage.value?.focus();
   } finally {
     pending.value = false;
   }
@@ -125,30 +122,30 @@ async function connect() {
   <ol class="steps" aria-label="Setup progress">
     <li v-for="(item, index) in steps" :key="item.key">
       <button type="button" :aria-current="item.key === step ? 'step' : undefined"
-        :disabled="item.key === step || !signedIn || pending || session.busy || (item.key === 'repositories' && step === 'connection')"
+        :disabled="item.key === step || !session.connected || pending || session.busy || (item.key === 'repositories' && step === 'connection')"
         @click="chooseStep(item.key)">
         <span aria-hidden="true"><Check v-if="index + 1 < stepNumber" /><template v-else>{{ index + 1 }}</template></span>{{ item.label }}
       </button>
     </li>
   </ol>
   <template v-if="step === 'connection'">
-    <SignInPage v-if="!signedIn" />
+    <SignInPage v-if="session.status?.mode === 'signed-out'" />
     <template v-else>
       <h1>Manage account connection</h1>
       <p class="page-intro">Test your connection here. To switch accounts or model providers, sign out first.</p>
       <div class="form-card">
         <LinkedAccounts />
-        <Button type="button" :disabled="session.busy" @click="chooseStep('model')">Continue to review model <ArrowRight /></Button>
+        <Button v-if="session.connected" type="button" :disabled="session.busy" @click="chooseStep('model')">Continue to review model <ArrowRight /></Button>
       </div>
     </template>
   </template>
   <template v-else-if="step === 'model'">
     <h1>Choose review models</h1>
     <p class="page-intro">
-      Reviews send file changes and PR details to your model provider. A file review can include unchanged text from that file. To check a serious finding, Hodges may also send excerpts from related files.
+      Reviews send file changes and pull or merge request details to your model provider. A file review can include unchanged text from that file. To check a serious finding, Hodges may also send excerpts from related files.
     </p>
-    <p v-if="preferences.autoSummarise" class="page-intro">Automatic reviews are on. To browse without sending code, open Preferences (Ctrl + P) and turn off automatic reviews under General before opening a PR.</p>
-    <p v-else class="page-intro">Automatic reviews are off. Opening a PR won’t start a review.</p>
+    <p v-if="preferences.autoSummarise" class="page-intro">Automatic reviews are on. To browse without sending code, open Preferences (Ctrl + P) and turn off automatic reviews under Review runs before opening a pull or merge request.</p>
+    <p v-else class="page-intro">Automatic reviews are off. Opening a pull or merge request won’t start a review.</p>
     <form class="form-card" @submit.prevent="chooseStep('repositories')">
       <ReviewModelPicker id="setup-review-model" v-model="draftModels" active>
         You can change these models later in Preferences → Models.
@@ -157,10 +154,29 @@ async function connect() {
     </form>
   </template>
   <template v-else>
-    <h1>Connect a repository</h1>
+    <h1>{{ workspace.repositories.length ? "Manage repositories" : "Connect a repository" }}</h1>
+    <p v-if="notice" ref="savedMessage" tabindex="-1" role="status" class="notice success">{{ notice }}</p>
+    <template v-if="workspace.repositories.length">
+      <h2 class="subheading">Saved repositories</h2>
+      <p class="text-sm text-muted-foreground">
+        Connect or update as many repositories as you need, then choose Open workspace.
+      </p>
+      <ul class="saved-list">
+        <li v-for="{ url: repo, connected } in savedRepositories" :key="repo">
+          <RepositoryLabel :url="repo" />
+          <span class="whitespace-nowrap text-xs" :class="connected ? 'positive' : 'text-muted-foreground'">{{ connected ? "Connected" : "Not connected" }}</span>
+          <div class="saved-repo-actions">
+            <Button v-if="!connected && usesGitHubSignIn(repo)" type="button" size="xs" variant="outline" :disabled="pending || session.busy" @click="useSavedRepository(repo, 'github')">Connect with GitHub</Button>
+            <Button type="button" size="xs" variant="outline" :disabled="pending || session.busy" @click="useSavedRepository(repo, 'token')">{{ connected ? "Update token" : "Enter token" }}</Button>
+          </div>
+          <RemoveRepositoryButton :url="repo" compact :disabled="pending" @removed="notice = `Removed ${$event} from the workspace.`" />
+        </li>
+      </ul>
+      <Button v-if="workspace.connectedRepositories.length" type="button" size="sm" :disabled="pending || session.busy" @click="router.push('/')">Open workspace <ArrowRight /></Button>
+    </template>
     <p class="page-intro">
-      Enter the HTTPS URL of a GitHub or Azure DevOps repository. Hodges checks
-      read access before saving it.
+      Enter the HTTPS URL of a GitHub or Azure DevOps repository, or a GitLab.com project
+      (for example, https://gitlab.com/group/subgroup/project). Hodges checks read access before saving it.
     </p>
     <form @submit.prevent="connect">
       <fieldset class="form-card" :disabled="pending || session.busy">
@@ -196,44 +212,32 @@ async function connect() {
             repository token</label
           >
         </template>
-        <label v-if="needsToken" for="repo-token"
-          >{{
-            service === "github"
-              ? "GitHub fine-grained token (Pull requests: Read-only)"
-              : "Azure DevOps personal access token (Code: Read)"
-          }}
+        <p v-if="service === 'gitlab'" id="gitlab-token-help" class="muted">
+          Use a token with read_api access to this project. Your model sign-in cannot be used for GitLab.
+        </p>
+        <label v-if="service && needsToken" for="repo-token"
+          >{{ repositoryProviders[service].token }}
           <Input
             id="repo-token"
             v-model.trim="token"
             type="password"
             required
             autocomplete="off"
+            :aria-describedby="service === 'gitlab' ? 'gitlab-token-help' : undefined"
           />
         </label>
-        <p v-if="repositoryError" role="alert" class="notice">
+        <p v-if="repositoryError" ref="errorMessage" tabindex="-1" role="alert" class="notice">
           {{ repositoryError }}
         </p>
+        <p v-if="updatingAccess" class="muted">Updating access clears this repository’s saved reviews and chats. Other repositories are not affected.</p>
         <Button
           type="submit"
-          :variant="workspace.repositories.length ? 'outline' : 'default'"
+          :variant="workspace.connectedRepositories.length ? 'outline' : 'default'"
           ><FolderGit2 />{{
-            pending ? "Checking access…" : "Connect repository"
+            pending ? "Checking access…" : updatingAccess ? "Update access" : "Connect repository"
           }}</Button
         >
       </fieldset>
     </form>
-    <p v-if="notice" role="status" class="notice success">{{ notice }}</p>
-    <template v-if="workspace.repositories.length">
-      <h2 class="subheading">Saved repositories</h2>
-      <ul class="saved-list">
-        <li v-for="repo in workspace.repositories" :key="repo">
-          <RepositoryLabel :url="repo" show-provider />
-          <RemoveRepositoryButton :url="repo" :disabled="pending" @removed="notice = `Removed ${$event} from the workspace.`" />
-        </li>
-      </ul>
-      <Button as-child
-        ><RouterLink to="/">Open workspace <ArrowRight /></RouterLink></Button
-      >
-    </template>
   </template>
 </template>

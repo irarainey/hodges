@@ -11,7 +11,7 @@ import {
 } from "@workspace/core/repositories";
 import type { ServerApp, ServerEngine } from "../app/app";
 import { compressibleJson, isJsonRequest } from "../http/json";
-import { activityStream } from "../observability/activity";
+import { activityStream, serverActivity } from "../observability/activity";
 import type { ReviewGuidance } from "../preferences/routes";
 import type { CurrentSession } from "../sessions/cookies";
 import type { ReviewJobs } from "./jobs";
@@ -70,13 +70,12 @@ export function registerChatRoute(
           403,
         );
       const disconnect = new AbortController();
-      const ask =
-        input &&
-        typeof input === "object" &&
-        "action" in input &&
-        input.action === "ask";
+      const action =
+        input && typeof input === "object" && "action" in input && input.action;
+      const ask = action === "ask";
+      const lifetime = session.sources.signal(url, session.lifetime.signal);
       const signal = AbortSignal.any([
-        session.sources.signal(url, session.lifetime.signal),
+        lifetime,
         c.req.raw.signal,
         disconnect.signal,
         AbortSignal.timeout(ask ? chatRequestTimeoutMs : 90_000),
@@ -97,6 +96,14 @@ export function registerChatRoute(
             signal,
             slots: session.slots,
             guidance,
+            activity: serverActivity,
+            runTitleJob: async (work) => {
+              if (reviewBusy(session))
+                throw new ReviewError("No slot for a conversation title.");
+              await reviewJob(session, () =>
+                work(AbortSignal.any([lifetime, AbortSignal.timeout(90_000)])),
+              );
+            },
           },
           input,
           onText,

@@ -34,7 +34,7 @@ export type PullFilterTag =
   | { field: "approval"; value: "Approved" | "Unapproved" }
   | { field: "state"; value: "Draft" | "Not draft" };
 export interface PullSort {
-  field: "age" | "risk" | "author" | "approvals";
+  field: "age" | "updated" | "risk" | "author" | "approvals";
   direction: "ascending" | "descending";
 }
 export const defaultPullSort = {
@@ -52,6 +52,7 @@ export interface WorkspacePreferences {
   reviewGuidance: string;
   concurrentReviews: number;
   autoRefreshPulls: boolean;
+  pullTimestamp: "opened" | "updated";
   pullOpenedFormat: "relative" | "date-time";
   autoLoadDescriptionImages: boolean;
   pullRefreshMinutes: (typeof pullRefreshIntervals)[number];
@@ -86,6 +87,7 @@ export function defaultPreferences(): WorkspacePreferences {
     reviewGuidance: "",
     concurrentReviews: defaultReviewConcurrency,
     autoRefreshPulls: true,
+    pullTimestamp: "opened",
     pullOpenedFormat: "relative",
     autoLoadDescriptionImages: true,
     pullRefreshMinutes: 5,
@@ -122,6 +124,7 @@ function apply(
       "reviewGuidance",
       "concurrentReviews",
       "autoRefreshPulls",
+      "pullTimestamp",
       "pullOpenedFormat",
       "autoLoadDescriptionImages",
       "pullRefreshMinutes",
@@ -144,6 +147,7 @@ function apply(
         key === "autoReviewNewHead" ||
         key === "autoReviewDescription" ||
         key === "autoRefreshPulls" ||
+        key === "pullTimestamp" ||
         key === "pullOpenedFormat" ||
         key === "autoLoadDescriptionImages" ||
         key === "pullRefreshMinutes" ||
@@ -246,6 +250,7 @@ function apply(
     const { field, direction } = sort;
     if (
       (field !== "age" &&
+        field !== "updated" &&
         field !== "risk" &&
         field !== "author" &&
         field !== "approvals") ||
@@ -312,6 +317,11 @@ function apply(
     );
     if (minutes === undefined) return invalid();
     next.pullRefreshMinutes = minutes;
+  }
+  if ("pullTimestamp" in input) {
+    if (input.pullTimestamp !== "opened" && input.pullTimestamp !== "updated")
+      return invalid();
+    next.pullTimestamp = input.pullTimestamp;
   }
   if ("pullOpenedFormat" in input) {
     if (

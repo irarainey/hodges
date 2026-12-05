@@ -8,6 +8,7 @@ import { computed, nextTick, provide, ref, useTemplateRef, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { reviewReferences } from "../content/MarkdownText";
+import { requestTerms, requestTermsKey } from "../repository/provider-presentation";
 import type { ChatTarget } from "../review/chat/chat-target";
 import ReviewChatPanel from "../review/chat/ReviewChatPanel.vue";
 import PullDetails from "./PullDetails.vue";
@@ -19,6 +20,8 @@ const workspace = useWorkspace();
 const initialQueueWidth = workspace.readQueueWidth();
 const props = defineProps<{ controller: PullWorkspaceController }>();
 const { repository, selected, selectedFile, details, pullQueue, pullReviews, fileReviews, currentChatIds, open, close } = props.controller;
+const terms = requestTerms(repository);
+provide(requestTermsKey, terms);
 const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
 const items = computed(() => pullQueue.value?.items.value ?? []);
 provide(reviewReferences, computed(() => ({
@@ -141,14 +144,14 @@ function openPull(pr: PullSummary, focusDetails = false) {
       @expand="workspace.queueCollapsed = false"
       @resize="(width, previous) => previous !== undefined && width > 0 && workspace.saveQueueWidth(width)"
     >
-      <aside ref="queue" tabindex="-1" class="queue workspace-scroll" aria-label="Pull request queue" :inert="!workspace.queueVisible">
+      <aside ref="queue" tabindex="-1" class="queue workspace-scroll" :aria-label="`${terms.title} queue`" :inert="!workspace.queueVisible">
         <PullList :controller="controller" @open="openPull" />
       </aside>
     </ResizablePanel>
     <div v-if="!workspace.narrow" class="queue-edge" :class="{ 'is-collapsed': workspace.queueCollapsed }">
       <Button type="button" size="icon-sm" variant="ghost" aria-controls="review-queue"
-        :aria-expanded="workspace.queueVisible" :aria-label="workspace.queueVisible ? 'Hide PR queue' : 'Show PR queue'"
-        :title="workspace.queueVisible ? 'Hide PR queue' : 'Show PR queue'"
+        :aria-expanded="workspace.queueVisible" :aria-label="`${workspace.queueVisible ? 'Hide' : 'Show'} ${terms.short} queue`"
+        :title="`${workspace.queueVisible ? 'Hide' : 'Show'} ${terms.short} queue`"
         @click="workspace.queueVisible = !workspace.queueVisible">
         <PanelLeftClose v-if="workspace.queueVisible" /><PanelLeftOpen v-else />
       </Button>
@@ -158,8 +161,8 @@ function openPull(pr: PullSummary, focusDetails = false) {
       :disabled="workspace.narrow"
       with-handle
       class="workspace-grip"
-      title="Resize PR queue"
-      aria-label="Resize PR queue"
+      :title="`Resize ${terms.short} queue`"
+      :aria-label="`Resize ${terms.short} queue`"
       @pointerdown="startResize"
       @pointermove="moveResize"
       @lostpointercapture="drag = undefined"
@@ -171,7 +174,7 @@ function openPull(pr: PullSummary, focusDetails = false) {
             ref="detailPane"
             tabindex="-1"
             class="detail-pane workspace-scroll"
-            aria-label="Pull request details"
+            :aria-label="`${terms.title} details`"
           >
             <PullDetails v-model:tab="tab" :controller="controller" :chat-open="!!chatTarget" @toggle-chat="toggleChat" @chat="openChat" @back="returnToQueue" />
           </section>

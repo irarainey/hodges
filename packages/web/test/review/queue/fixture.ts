@@ -14,7 +14,11 @@ export const pr = (number: number, headCommit = "a"): PullSummary => ({
   headCommit,
 });
 
-export function setup(selected?: () => PullSummary | undefined) {
+export const repository = "https://github.com/example/project";
+export function setup(
+  selected?: () => PullSummary | undefined,
+  url = repository,
+) {
   const api = {
     listPullRequests: vi.fn<ApiClient["listPullRequests"]>(),
     getOpenPull: vi.fn<ApiClient["getOpenPull"]>(),
@@ -23,7 +27,7 @@ export function setup(selected?: () => PullSummary | undefined) {
   const tags = shallowRef<PullFilterTag[]>([]);
   const queue = createPullQueue(
     api,
-    "repo",
+    url,
     "model",
     "medium",
     changed,

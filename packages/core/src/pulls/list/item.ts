@@ -4,7 +4,7 @@ import {
   type PullReport,
 } from "../../contracts/reports";
 import { RepositoryError } from "../../repository/errors";
-import { outdatedReviewHead } from "../../repository/object-id";
+import { isGitObjectId, outdatedReviewHead } from "../../repository/object-id";
 import { queueRiskQualifier } from "../../review/reports/risk";
 
 export interface PullFeedback {
@@ -45,6 +45,8 @@ export interface PullSummary extends PullFeedback, PullVersions {
   number: number;
   title: string;
   openedAt?: number;
+  updatedAt?: number;
+  headCommittedAt?: number;
   author: string;
   source: string;
   target: string;
@@ -88,6 +90,20 @@ const azureListDescriptionLimit = 400;
 // Use metadata available on both list and detail responses. Azure truncates
 // descriptions in the list; opening the PR still checks the full review evidence.
 export function queueStamp(row: unknown, github: boolean): string | undefined {
+  // Keep the five-field cache stamp. diff_refs is detail-only, so only
+  // fileSource can certify the GitLab merge base, not the queue.
+  if (!github && typeof field(row, "iid") === "number") {
+    const head = field(row, "sha");
+    if (!isGitObjectId(head)) return;
+    const body = field(row, "description");
+    return JSON.stringify([
+      head,
+      null,
+      field(row, "target_branch"),
+      field(row, "title"),
+      typeof body === "string" ? body : "",
+    ]);
+  }
   const commit = (key: string) =>
     field(field(row, key), github ? "sha" : "commitId");
   const head = commit(github ? "head" : "lastMergeSourceCommit");
@@ -164,7 +180,22 @@ export function queueReview(
 export function mergeConflicts(
   row: unknown,
   github: boolean,
+  gitlab = false,
 ): boolean | undefined {
+  if (gitlab) {
+    const status = field(row, "detailed_merge_status");
+    if (status === "conflict" || field(row, "has_conflicts") === true)
+      return true;
+    // GitLab also reports has_conflicts=false while its merge check is pending.
+    if (
+      status === "mergeable" ||
+      field(row, "merge_status") === "can_be_merged" ||
+      (field(row, "merge_status") === "cannot_be_merged" &&
+        field(row, "has_conflicts") === false)
+    )
+      return false;
+    return;
+  }
   if (github) {
     const mergeable = field(row, "mergeable");
     if (typeof mergeable === "boolean") return !mergeable;
@@ -180,26 +211,41 @@ export async function queueItem(
   row: unknown,
   github: boolean,
   rating?: QueueRating,
+  gitlab = false,
 ): Promise<PullSummary> {
   const malformed = () =>
     new RepositoryError(
       "The provider returned an unexpected pull request response.",
     );
   if (!row || typeof row !== "object") throw malformed();
-  const number = field(row, github ? "number" : "pullRequestId");
+  const number = field(
+    row,
+    github ? "number" : gitlab ? "iid" : "pullRequestId",
+  );
   const title = field(row, "title");
-  const created = field(row, github ? "created_at" : "creationDate");
-  const openedAt = typeof created === "string" ? Date.parse(created) : NaN;
-  if (created != null && !Number.isFinite(openedAt)) throw malformed();
+  function timestamp(key: string) {
+    const raw = field(row, key);
+    if (raw == null) return;
+    const time = typeof raw === "string" ? Date.parse(raw) : NaN;
+    if (!Number.isFinite(time)) {
+      if (gitlab) return;
+      throw malformed();
+    }
+    return time;
+  }
+  const openedAt = timestamp(github || gitlab ? "created_at" : "creationDate");
+  const updatedAt = github || gitlab ? timestamp("updated_at") : undefined;
   const author = github
     ? field(field(row, "user"), "login")
-    : field(field(row, "createdBy"), "displayName");
+    : gitlab
+      ? field(field(row, "author"), "username")
+      : field(field(row, "createdBy"), "displayName");
   const source = github
     ? field(field(row, "head"), "ref")
-    : field(row, "sourceRefName");
+    : field(row, gitlab ? "source_branch" : "sourceRefName");
   const target = github
     ? field(field(row, "base"), "ref")
-    : field(row, "targetRefName");
+    : field(row, gitlab ? "target_branch" : "targetRefName");
   if (
     typeof number !== "number" ||
     !Number.isSafeInteger(number) ||
@@ -209,27 +255,34 @@ export async function queueItem(
     typeof target !== "string"
   )
     throw malformed();
-  const head = field(
-    field(row, github ? "head" : "lastMergeSourceCommit"),
-    github ? "sha" : "commitId",
-  );
+  const head = gitlab
+    ? field(row, "sha")
+    : field(
+        field(row, github ? "head" : "lastMergeSourceCommit"),
+        github ? "sha" : "commitId",
+      );
   const stamp = queueStamp(row, github);
   const report = rating?.(number, stamp);
-  const hasConflicts = mergeConflicts(row, github);
+  const hasConflicts = mergeConflicts(row, github, gitlab);
   return {
     number,
     title,
-    ...(Number.isFinite(openedAt) && { openedAt }),
+    ...(openedAt !== undefined && { openedAt }),
+    ...(updatedAt !== undefined && { updatedAt }),
     author: typeof author === "string" ? author : "Unknown author",
-    source: source.replace(/^refs\/heads\//, ""),
-    target: target.replace(/^refs\/heads\//, ""),
-    ...(field(row, github ? "draft" : "isDraft") === true && { draft: true }),
+    source: gitlab ? source : source.replace(/^refs\/heads\//, ""),
+    target: gitlab ? target : target.replace(/^refs\/heads\//, ""),
+    ...(field(row, github || gitlab ? "draft" : "isDraft") === true && {
+      draft: true,
+    }),
     ...(hasConflicts !== undefined && { hasConflicts }),
-    ...(typeof head === "string" && head && { headCommit: head }),
+    ...(typeof head === "string" &&
+      head &&
+      (!gitlab || isGitObjectId(head)) && { headCommit: head }),
     ...(stamp && { version: await queueVersion(stamp) }),
     ...queueReview(
       report,
-      github && typeof head === "string" ? head : undefined,
+      (github || gitlab) && typeof head === "string" ? head : undefined,
     ),
   };
 }

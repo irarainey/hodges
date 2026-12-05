@@ -7,8 +7,9 @@ import {
 import { RepositoryError } from "../../repository/errors";
 import { isGitObjectId } from "../../repository/object-id";
 import { githubLastPage } from "../pagination";
-import { latestIteration } from "../revision";
-import { type PullSummary, type QueueRating, queueReview } from "./item";
+import { gitlabComparison } from "./gitlab-metadata";
+import type { PullSummary, QueueRating } from "./item";
+import { rated } from "./rated-row";
 import { isCount, type QueueRow } from "./row";
 
 async function compareUsingPullCommits(
@@ -53,47 +54,6 @@ async function compareUsingPullCommits(
     : { ahead, behind, unavailable };
 }
 
-export async function rated(
-  row: QueueRow,
-  root: URL,
-  reader: Reader,
-  signal?: AbortSignal,
-  rating?: QueueRating,
-  cache?: CacheEntry,
-) {
-  const report = rating?.(row.item.number, row.stamp);
-  let head = row.item.headCommit;
-  if (
-    !reader.github &&
-    !row.iterationsDisabled &&
-    report &&
-    report !== "partial" &&
-    isGitObjectId(report.reviewedHead)
-  ) {
-    // Match the source used by the review. lastMergeSourceCommit can still
-    // describe an earlier iteration even after the new head was reviewed.
-    const url = new URL(
-      `${root.href}/${row.item.number}/iterations?api-version=7.1`,
-    );
-    try {
-      const { value } = await validatedRead(
-        reader,
-        url,
-        (data) => latestIteration(data).after,
-        signal,
-        cache && { ...cache, kind: "queue-review-iteration-v1" },
-      );
-      head = isGitObjectId(value) ? value : undefined;
-    } catch (error) {
-      signal?.throwIfAborted();
-      if (!(error instanceof RepositoryError)) throw error;
-      recordHandledException("pull-metadata", error);
-      head = undefined;
-    }
-  }
-  return { ...row.item, headCommit: head, ...queueReview(report, head) };
-}
-
 export async function compareRow(
   row: QueueRow,
   root: URL,
@@ -104,7 +64,8 @@ export async function compareRow(
 ): Promise<PullSummary> {
   signal?.throwIfAborted();
   const { github, get } = reader;
-  const item = await rated(row, root, reader, signal, rating, cache);
+  const item = await rated(row, root, reader, signal, rating, cache, true);
+  if (reader.gitlab) return gitlabComparison(item, root, reader, signal, cache);
   // Azure's lastMergeSourceCommit can lag the live branch. For a fork, a
   // same-named branch in the target repository is not the PR source.
   const { useSourceBranch } = row;

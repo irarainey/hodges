@@ -4,17 +4,7 @@ This page is for people hosting the browser app, whether [with Docker](../DEVELO
 
 ## Diagnostic logging
 
-Hodges writes no application logs by default, including at startup. Enable **Preferences → Developer → Write diagnostic logs** and save in the browser workspace you want to troubleshoot. In Docker, `docker logs --tail 100 -f <container-name-or-id>` streams new entries. Without Docker, use the server terminal. The hosted app does not open a log file. Turning logging off stops output for that workspace, including further events from running jobs; it does not erase earlier console output.
-
-Each line has a UTC timestamp, level, source, operation number and outcome. For example, `list review models: failed` with `(tls)` points to a certificate or trust-store problem rather than an empty catalogue. Server and renderer events both reach the server console. HTTP failures include the status when available. Reviews, chat and connection tests report stream failure or cancellation even after HTTP headers were sent. No individual tokens or progress chunks are logged.
-
-These are operational logs, not an audit trail of who did what. They omit account identities, credentials, device codes, cookies, URLs, repository and file identifiers, custom deployment names, prompts, diffs, answers and raw exception text. Repository operations identify the provider and account configuration. The [diagnostics guide](guide/preferences.md#record-diagnostics) explains validation fields and handled exceptions. Container log retention is managed by your Docker logging driver.
-
-For slow reviews, find `review execution` in the host output. `firstFileMs` measures time to the first file result; `totalMs` includes cleanup. Counts such as `fileCacheHits`, `sdkSends` and `formatRetries` distinguish reuse from additional model work. UI records also distinguish a rejected result, a diff editor fallback, and failures copying a sign-in code or saving device settings. They never include the value involved.
-
-The renderer's `queue` entry distinguishes a manual review from an automatic one and times the wait for a slot. The host times the PR or commit snapshot separately. The `review execution` line gives the initial concurrency limit, selected models and recognised public model names used. For a PR or commit it includes file and commit counts once the snapshot is available. `filesListed` includes excluded files; `filesReviewed` includes cache hits. `fileListTruncated=1` means the listing was incomplete, even if every eligible file in it was reviewed.
-
-For one slow file, `fileAssessments` counts blocks that needed a new assessment, not individual model calls. `check review finding` is a separate pass. Calls can overlap, so adding their durations does not give the elapsed review time; use `totalMs` for that. The logs do not identify which file a call belongs to.
+Hodges writes no application logs by default, including at startup. A browser workspace can opt in to server-console logging; it can't turn logging on for other visitors. See [Read a diagnostic log](diagnostics.md) for the Docker command, retention and examples of failure and timing entries.
 
 ## Serving behind a reverse proxy
 
@@ -24,9 +14,9 @@ If the browser UI is slow to download, enable compression for static JavaScript 
 
 ## Sessions and storage
 
-An opaque HttpOnly, SameSite cookie identifies the session and is marked Secure for HTTPS. The server stores only a hash of that bearer in SQLite. The same cookie resumes its credentials, repository grants and completed reviews after a restart; no other session shares its cache. Sign-out deletes the session and its cached data. Removing a repository deletes its grant and cached data. Each session expires **one hour after creation**: requests, token renewal and restarts do not extend it. Expired records are pruned on startup and while the server runs.
+A session cookie lets the same browser resume an unexpired session after a server restart. The cookie is HttpOnly and SameSite, and Secure over HTTPS. SQLite stores only a hash of its value. Each session has its own credentials, repository access and review cache. Signing out deletes the session and its cached data. Removing one repository deletes its access and cached data, not the rest of the session. Sessions expire **one hour after creation**, even if you're still using them. The server removes expired records on startup and while running.
 
-Running reviews, unfinished block checkpoints, pending device codes and snapshot tickets do not survive a restart. If you review an Azure DevOps file within a minute of opening its diff, the host can reuse the evidence once from session memory. It still checks the revision and access to the relevant file versions. That temporary copy is separate from cached display previews in SQLite.
+Restarting the server stops active reviews and discards unfinished work, pending sign-in codes and temporary copies of diffs. Completed reviews and saved previews remain available to an unexpired session.
 
 `HODGES_DATA_DIR` selects a **private, persistent directory**, defaulting to `~/.hodges/server` for a local install or `/var/lib/hodges` in the image. Keep the named volume in the Docker examples when recreating the container. Use a single server process with a local filesystem; sharing this directory between replicas is unsupported.
 
@@ -38,10 +28,12 @@ The server creates `hodges.sqlite` and a random `session.key`. It encrypts model
 
 On POSIX the directory and key must be owned by the server account, with no group or other access (normally `0700` and `0600`). On Windows, startup uses Windows PowerShell to verify that the directory and key are owned by the server account, `SYSTEM` or the local `Administrators` group, and grant access only to those identities. This includes inherited permissions and permissions the directory grants to new files. If Hodges cannot verify the ACLs, it refuses to start. Use a private parent directory and correct the permissions in **Properties → Security → Advanced**; for an existing installation, keep the original key. Tightening permissions does not revoke any credentials that were already exposed.
 
-To back up, stop the server and copy the whole directory, including its key and any SQLite journal files. Losing the key makes saved grants unrecoverable. To reset the instance, stop it and remove the whole directory or volume; users must sign in and reconnect repositories. Restoring an old backup can also restore grants or sessions revoked since that backup until their original expiry. Discard session data rather than rolling revocation back.
+To back up, stop the server and copy the whole directory, including its key and any SQLite journal files. Without the key, Hodges can't recover saved credentials. Restoring a backup can undo a sign-out or repository removal in Hodges if the saved session hasn't expired. It can't make a token revoked at GitHub, GitLab.com or Azure DevOps valid again.
+
+To start over without restoring old access, stop the server and remove its data directory or volume. This deletes saved reviews, chats, preferences and connections for everyone on that instance. Users will need to sign in and connect their repositories again.
 
 ## Model provider endpoints
 
-The browser version allows API-key connections to `https://api.openai.com/v1` and `https://api.anthropic.com` by default. To use another trusted endpoint, such as an Azure deployment, set `BYOK_BASE_URLS` to its exact base URL (comma-separated for multiple endpoints). Use only providers approved for your repository's contents. See [What a review shares](guide/first-review.md#what-a-review-shares) before reviewing private code.
+The server allows `https://api.openai.com/v1` and `https://api.anthropic.com` by default. To allow another model provider, set `BYOK_BASE_URLS` to its exact base URL (comma-separated for multiple endpoints). This applies to Azure deployments and [local models](guide/setup.md#use-a-local-model), even when the endpoint doesn't need a key. Allow only providers you trust with [the data a review sends](guide/first-review.md#what-a-review-shares).
 
-With Docker, set `BYOK_BASE_URLS` in your shell and insert `--env BYOK_BASE_URLS` **before the image name** in the [run command](../DEVELOPERGUIDE.md#run-with-docker). Recreate the container for changes to take effect. Without Docker, restart the local server with the new environment. The variable contains endpoint URLs, not credentials; enter the provider API key in Hodges.
+With Docker, set `BYOK_BASE_URLS` in your shell and insert `--env BYOK_BASE_URLS` **before the image name** in the [run command](../DEVELOPERGUIDE.md#run-with-docker). Recreate the container for changes to take effect. Without Docker, restart the local server with the new environment. The variable contains endpoint URLs, not credentials; if the endpoint needs an API key, enter it in Hodges.

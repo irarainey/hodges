@@ -7,6 +7,11 @@ export interface ProviderFile {
   file: FileSummary;
   row: Record<string, unknown>;
   githubPage?: number;
+  gitlabDiff?: {
+    page: number;
+    commit?: string;
+    lines?: { additions: number; deletions: number };
+  };
   before?: unknown;
   after?: unknown;
 }

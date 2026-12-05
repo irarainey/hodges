@@ -18,7 +18,17 @@ export function request(input: unknown): ReviewChatRequest {
       };
     }
     if ("id" in input && isReviewChatId(input.id)) {
-      if (input.action === "read") return { action: "read", id: input.id };
+      if (input.action === "read" || input.action === "deleteArchive")
+        return { action: input.action, id: input.id };
+      const stamp =
+        "expectedUpdatedAt" in input ? input.expectedUpdatedAt : undefined;
+      if (
+        stamp !== undefined &&
+        (typeof stamp !== "number" || !Number.isSafeInteger(stamp) || stamp < 0)
+      )
+        throw new RepositoryError("Invalid conversation timestamp.");
+      if (input.action === "restart" && stamp !== undefined)
+        return { action: "restart", id: input.id, expectedUpdatedAt: stamp };
       if (
         input.action === "ask" &&
         "question" in input &&
@@ -35,6 +45,7 @@ export function request(input: unknown): ReviewChatRequest {
           id: input.id,
           question: input.question.trim(),
           expectedTurns: input.expectedTurns,
+          ...(stamp !== undefined && { expectedUpdatedAt: stamp }),
         };
     }
   }

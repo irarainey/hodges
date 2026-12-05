@@ -2,10 +2,11 @@ import {
   recordAzureApproval,
   recordHandledException,
 } from "../observability/host-diagnostics";
+import type { Reader as RepositoryReader } from "../repository/conditional-read";
 import { RepositoryError } from "../repository/errors";
-import type { repositoryReader } from "../repository/reader";
+import { hasNextPage } from "./pagination";
 
-type Reader = Pick<ReturnType<typeof repositoryReader>, "github" | "get">;
+type Reader = Pick<RepositoryReader, "github" | "gitlab" | "get">;
 
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -24,8 +25,20 @@ export function githubCountedComments(row: unknown) {
   if (sum > 0) return { hasComments: true };
 }
 
+export function pullCountedComments(
+  row: unknown,
+  provider: { github: boolean; gitlab?: boolean },
+) {
+  if (provider.github) return githubCountedComments(row);
+  if (!provider.gitlab || !record(row)) return;
+  const total = row.user_notes_count;
+  if (typeof total === "number" && Number.isSafeInteger(total) && total >= 0)
+    return { hasComments: total > 0, total };
+}
+
 async function optional<T>(read: () => Promise<T>, signal?: AbortSignal) {
   try {
+    signal?.throwIfAborted();
     const result = await read();
     signal?.throwIfAborted();
     return result;
@@ -39,16 +52,20 @@ async function optional<T>(read: () => Promise<T>, signal?: AbortSignal) {
 
 const azureId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-export function pullAuthorId(row: unknown, github: boolean) {
-  const author = record(row) && row[github ? "user" : "createdBy"];
+export function pullAuthorId(row: unknown, github: boolean, gitlab = false) {
+  const author =
+    record(row) && row[github ? "user" : gitlab ? "author" : "createdBy"];
   if (!record(author)) return;
   const id = author.id;
-  if (github)
-    return typeof id === "number" && Number.isSafeInteger(id) && id > 0
-      ? String(id)
-      : undefined;
+  if (github || gitlab) return numericId(id);
   return typeof id === "string" && azureId.test(id)
     ? id.toLowerCase()
+    : undefined;
+}
+
+function numericId(id: unknown) {
+  return typeof id === "number" && Number.isSafeInteger(id) && id > 0
+    ? String(id)
     : undefined;
 }
 
@@ -103,15 +120,11 @@ export function pullFeedbackReader(
   let identity: Promise<string | undefined> | undefined;
   const viewer = () =>
     (identity ??= optional(async () => {
-      if (reader.github) {
-        const { data } = await reader.get(new URL("/user", root));
-        if (
-          record(data) &&
-          typeof data.id === "number" &&
-          Number.isSafeInteger(data.id) &&
-          data.id > 0
-        )
-          return String(data.id);
+      if (reader.github || reader.gitlab) {
+        const { data } = await reader.get(
+          new URL(reader.gitlab ? "/api/v4/user" : "/user", root),
+        );
+        if (record(data)) return numericId(data.id);
       } else {
         const org = root.pathname.split("/")[1];
         const { data } = await reader.get(
@@ -133,6 +146,49 @@ export function pullFeedbackReader(
     countedComments?: ReturnType<typeof githubCountedComments>,
     author?: string,
   ) => {
+    if (reader.gitlab) {
+      const [id, approvals] = await Promise.all([
+        viewer(),
+        optional(async () => {
+          const { data, headers } = await reader.get(
+            new URL(`${root.href}/${number}/approvals`),
+          );
+          if (
+            !record(data) ||
+            (data.iid !== undefined && data.iid !== number) ||
+            !Array.isArray(data.approved_by)
+          )
+            return;
+          const voters = new Set<string>();
+          let complete = !hasNextPage(headers, true);
+          for (const approval of data.approved_by) {
+            const voter =
+              record(approval) &&
+              record(approval.user) &&
+              numericId(approval.user.id);
+            if (voter) voters.add(voter);
+            else complete = false;
+          }
+          return { voters, complete };
+        }, signal),
+      ]);
+      signal?.throwIfAborted();
+      return {
+        authoredByMe: authoredByMe(author, id),
+        approvedByMe:
+          id && approvals
+            ? approvals.voters.has(id) ||
+              (approvals.complete ? false : undefined)
+            : undefined,
+        approvalCount: approvals?.complete ? approvals.voters.size : undefined,
+        ...(!approvals?.complete &&
+          approvals?.voters.size && {
+            minimumApprovals: approvals.voters.size,
+          }),
+        commentCount: countedComments?.total,
+        hasComments: countedComments?.hasComments ?? null,
+      };
+    }
     if (reader.github) {
       const id = await viewer();
       const reviews = await githubReviews(reader, root, number, signal, id);

@@ -4,7 +4,21 @@ import {
   RepositoryAccessError,
 } from "@workspace/core/repositories";
 import { expect, it, onTestFinished } from "vitest";
-import { pr, setup } from "./fixture";
+import { pr, repository, setup } from "./fixture";
+
+it("reports a newly opened GitLab merge request in its project's queue", async () => {
+  const { api, queue } = setup(
+    undefined,
+    "https://gitlab.com/group/subgroup/repo",
+  );
+  onTestFinished(queue.dispose);
+  api.listPullRequests.mockResolvedValueOnce({ items: [], more: false });
+  api.getOpenPull.mockResolvedValueOnce(pr(12));
+  await queue.refresh();
+  await queue.refresh(12);
+  expect(queue.badges.value.get(12)).toBe("New MR");
+  expect(queue.notice.value?.text).toBe("New MR.");
+});
 
 it("flags a GitHub description edit past character 3200 even when the head is unchanged", async () => {
   const { api, queue, changed } = setup();
@@ -121,7 +135,12 @@ it("checks just one PR and distinguishes a rename, unchanged head and closure", 
     .mockResolvedValueOnce(null);
   await queue.refresh();
   await queue.refresh(2);
-  expect(api.getOpenPull).toHaveBeenCalledWith("repo", 2, "model", "medium");
+  expect(api.getOpenPull).toHaveBeenCalledWith(
+    repository,
+    2,
+    "model",
+    "medium",
+  );
   expect(queue.badges.value.get(2)).toBe("Updated");
   await queue.refresh(2);
   expect(queue.notice.value).toEqual({ number: 2, text: "No changes." });

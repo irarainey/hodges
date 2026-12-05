@@ -3,17 +3,19 @@ import { Check, UserRoundCheck } from "@lucide/vue";
 import type { PullFeedback } from "@workspace/core/repositories";
 import { computed } from "vue";
 import { Badge } from "@/components/ui/badge";
+import { useRequestTerms } from "../../repository/provider-presentation";
 
 const props = defineProps<{ feedback: PullFeedback; showLabel?: boolean }>();
 const minimum = computed(() => props.feedback.minimumApprovals ?? (props.feedback.approvedByMe ? 1 : 0));
 const count = computed(() => props.feedback.approvalCount ?? (minimum.value ? `${minimum.value}+` : undefined));
 const noun = computed(() => props.feedback.approvalCount === 1 ? "Approval" : "Approvals");
+const terms = useRequestTerms();
 const label = computed(() => {
   const { approvalCount, approvedByMe } = props.feedback;
   const total = approvalCount !== undefined ? `${approvalCount} ${noun.value}`
     : `At least ${minimum.value} ${minimum.value === 1 ? "approval" : "approvals"}`;
-  const personal = approvedByMe === true ? "You have approved this PR."
-    : approvedByMe === false ? "You have not approved this PR." : "Your approval could not be confirmed.";
+  const personal = approvedByMe === true ? `You have approved this ${terms.short}.`
+    : approvedByMe === false ? `You have not approved this ${terms.short}.` : "Your approval could not be confirmed.";
   return `${total} · ${personal}`;
 });
 </script>

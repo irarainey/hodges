@@ -17,7 +17,7 @@ it.each([null, "", " \r\n\t"])(
   "skips the description check without losing the PR review when the body is %j",
   async (body) => {
     const check = vi.fn<NonNullable<AnalysisEngine["checkDescription"]>>(
-      async () => "Good description",
+      async () => ({ verdict: "Good description" }),
     );
     const f = fixture(1, 80, undefined, undefined, check);
     f.describe(body);
@@ -45,17 +45,38 @@ it.each([null, "", " \r\n\t"])(
   },
 );
 
-it("resumes an interrupted description check without repeating assessments or replacing the head review", async () => {
+it("does not use a merely clear description to write or regenerate the overview, even if the check supplied a note", async () => {
+  const f = fixture(1, 80, undefined, undefined, async () => ({
+    verdict: "Clear",
+    note: "The restart logic changes.",
+  }));
+  f.describe("Change the restart logic.");
+  await f.client.summarisePull(repo, 1, signal());
+  await f.client.summarisePull(
+    repo,
+    1,
+    signal(),
+    undefined,
+    undefined,
+    undefined,
+    { overviewOnly: true },
+  );
+  expect(f.summarisePull).toHaveBeenCalledTimes(2);
+  for (const [, evidence] of f.summarisePull.mock.calls)
+    expect(evidence).not.toHaveProperty("checkedContext");
+});
+
+it("resumes an interrupted description-only check without repeating assessments or replacing the head review", async () => {
   const logs = captureActivity(serverActivity);
   const check = vi
     .fn<NonNullable<AnalysisEngine["checkDescription"]>>()
     .mockRejectedValueOnce(
       new DOMException("private-interruption", "AbortError"),
     )
-    .mockResolvedValue("Clear");
+    .mockResolvedValue({ verdict: "Clear" });
   const f = fixture(2, 80, undefined, undefined, check);
+  await f.client.summarisePull(repo, 1, signal());
   f.describe("private-restart-policy");
-  await expect(f.client.summarisePull(repo, 1, signal())).rejects.toThrow();
   const {
     descriptionKey: key,
     headCommit: head,
@@ -72,14 +93,15 @@ it("resumes an interrupted description check without repeating assessments or re
     f.client.summarisePull(repo, 1, signal(), undefined, undefined, undefined, {
       resumeDescription: key,
     });
+  await expect(resume()).rejects.toThrow();
   const descriptionCheck = { key, verdict: "Clear" };
   await expect(resume()).resolves.toMatchObject({
     ...before?.pull,
     descriptionCheck,
   });
-  expect(check.mock.calls[1][1].changes).toMatchObject([
-    { path: "f0.ts", review: { summary: fileReport.summary } },
-    { path: "f1.ts", review: { summary: fileReport.summary } },
+  expect(check.mock.calls[1][1].files).toMatchObject([
+    { path: "f0.ts", summary: fileReport.summary },
+    { path: "f1.ts", summary: fileReport.summary },
   ]);
   expect((await f.client.getPullDetails(repo, 1)).cached).toEqual({
     ...before,
@@ -93,6 +115,8 @@ it("resumes an interrupted description check without repeating assessments or re
   expect(check).toHaveBeenCalledTimes(2);
   const actions = logs.filter((row) => row.action === "checkDescription");
   expect(actions.map((row) => row.outcome)).toEqual([
+    "started",
+    "failed",
     "started",
     "completed",
     "started",
@@ -135,14 +159,30 @@ it("keeps the completed overview and reports an exhausted description timeout on
   expect(check).toHaveBeenCalledTimes(4);
   expect(f.summariseFile).toHaveBeenCalledOnce();
   expect(f.summarisePull).toHaveBeenCalledOnce();
+  expect(f.summarisePull.mock.lastCall?.[1]).not.toHaveProperty(
+    "checkedContext",
+  );
 });
 
-it("reviews the head while the description check is pending and retains both results", async () => {
+it("keeps completed files but does not publish an overview when the whole review is cancelled during the description check", async () => {
+  const f = fixture(1, 80, undefined, undefined, async () => {
+    throw new DOMException("Interrupted", "AbortError");
+  });
+  f.describe("Check the restart behaviour.");
+  await expect(f.client.summarisePull(repo, 1, signal())).rejects.toThrow();
+  expect(f.summarisePull).not.toHaveBeenCalled();
+  const { cached } = await f.client.getPullDetails(repo, 1);
+  expect(cached?.files).toHaveLength(1);
+  expect(cached?.pull).toBeUndefined();
+});
+
+it("checks wording between files and overview, and replaces only the note when the wording changes", async () => {
+  const note = "A restart can still leave some jobs unfinished.";
   const release = gate();
   const check = vi.fn<NonNullable<AnalysisEngine["checkDescription"]>>(
     async () => {
       await release.promise;
-      return "Incorrect";
+      return { verdict: "Incorrect", note };
     },
   );
   const f = fixture(1, 80, undefined, undefined, check);
@@ -168,8 +208,6 @@ it("reviews the head while the description check is pending and retains both res
       expect(events.at(-1)).toMatchObject({
         kind: "checking-description",
         key: details.descriptionKey,
-        headCommit: details.headCommit,
-        report,
       }),
     );
     expect(check).toHaveBeenCalledExactlyOnceWith(
@@ -179,14 +217,13 @@ it("reviews the head while the description check is pending and retains both res
         description: expect.stringContaining(
           "Interrupted jobs now always finish.",
         ),
-        changes: [expect.objectContaining({ path: "f0.ts" })],
+        files: [expect.objectContaining({ path: "f0.ts" })],
       }),
-      report.summary,
       expect.any(AbortSignal),
       undefined,
       guidance,
     );
-    expect(f.summarisePull.mock.lastCall?.at(-1)).toBe(guidance);
+    expect(f.summarisePull).not.toHaveBeenCalled();
     expect(f.summariseFile.mock.lastCall?.at(-1)).toBe(guidance);
     if (!details.headCommit) throw Error("Expected a head commit");
     await expect(
@@ -201,8 +238,21 @@ it("reviews the head while the description check is pending and retains both res
   const descriptionCheck = {
     key: details.descriptionKey,
     verdict: "Incorrect",
+    note,
   };
   await expect(result).resolves.toMatchObject({ ...report, descriptionCheck });
+  expect(events.map((e) => e.kind)).toEqual([
+    "files-listed",
+    "file-start",
+    "file-done",
+    "checking-description",
+    "synthesis",
+  ]);
+  const overview = f.summarisePull.mock.lastCall;
+  expect(overview?.at(-1)).toBe(guidance);
+  expect(overview?.[1]).not.toHaveProperty("description");
+  expect(overview?.[1]).not.toHaveProperty("checkedContext");
+  expect(JSON.stringify(overview?.[1])).not.toContain(note);
   expect((await f.client.getPullDetails(repo, 1)).cached).toMatchObject({
     pull: { descriptionCheck },
     commits: [{ id: details.headCommit, report }],
@@ -218,9 +268,10 @@ it("reviews the head while the description check is pending and retains both res
   expect(edited.cached?.pull?.previous).toBeUndefined();
   const editedKey = edited.descriptionKey;
   expect.assert(editedKey);
-  check
-    .mockResolvedValueOnce("Clear")
-    .mockResolvedValueOnce("Good description");
+  check.mockResolvedValueOnce({ verdict: "Clear" }).mockResolvedValueOnce({
+    verdict: "Good description",
+    note: "Restart handling changes for interrupted work.",
+  });
   const recheck = (fresh: boolean) =>
     f.client.summarisePull(repo, 1, signal(), undefined, undefined, undefined, {
       resumeDescription: editedKey,
@@ -251,7 +302,7 @@ it.each(["description", "head"])(
     const f = fixture(1, 80, undefined, undefined, async () => {
       if (change === "description") f.describe("Edited during the check.");
       else f.push();
-      return "Good description";
+      return { verdict: "Good description" };
     });
     f.describe("Change how interrupted jobs restart.");
     await expect(f.client.summarisePull(repo, 1, signal())).rejects.toThrow(

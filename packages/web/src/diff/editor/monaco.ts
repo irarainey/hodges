@@ -70,6 +70,7 @@ export function showHunk(
   oldPath: string,
   newPath: string,
   selection: ReturnType<typeof createDiffSelection>,
+  commentLabel: string,
   onMenu: (request: CommentMenuRequest) => void,
   openLine: (location: DiffLineRange) => void,
 ) {
@@ -161,6 +162,7 @@ export function showHunk(
           onMenu,
           openLine,
           zoom,
+          commentLabel,
         ),
       );
     }

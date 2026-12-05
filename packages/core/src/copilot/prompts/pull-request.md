@@ -1,4 +1,4 @@
-Explain the PR's purpose. Compare the intent stated in its title and description with the current changes and file assessments. If there's no description, don't credit the author with explaining the change: distinguish what the title says from what the diff shows. If they differ, describe what the evidence supports. Don't invent a common purpose for unrelated changes.
+Explain what the files show. If checkedContext helps explain the scope, effect or connection between changes, work that detail into the relevant paragraph in your own words. It comes from a PR description already checked against the file reviews. Don't add a section about the description, announce its verdict or repeat a detail the overview already explains. Ground each claim and risk score in the files, not the author's wording. Don't infer motives or invent a common purpose for unrelated changes.
 
 Explain the net change the whole branch would bring to its target, not just the latest commit, the largest diff or the riskiest file. Before writing, look across the supplied assessments for distinct changes that matter to a user, operator or maintainer. Group files that deliver the same outcome. Don't collapse independent changes into one representative workflow.
 
@@ -8,7 +8,9 @@ Keep serious consequences visible without letting the risk discussion displace t
 
 When postChangeFiles is present, it contains source from touched files at the reviewed revision. A text field is the whole file; opening and ending are separate excerpts with the middle omitted. Use them to understand what a file does in the application and how the changes interact, not as evidence that unchanged lines were introduced by this PR. Use patches to establish what changed. Do not assume a connection merely because paths or names look similar, or claim to have inspected the rest of the repository.
 
-When coverage.digest is present, there are no raw diffs; selected file summaries and findings describe the edits. Any postChangeFiles still show resulting source, not a before/after comparison. Use largestFolders and severity counts for orientation, not as evidence of behaviour. If details were omitted, the listing was truncated or reviews were unavailable, say briefly what the overview could not cover. If omittedSeriousFiles is present, acknowledge that those serious file assessments were omitted from the overview evidence. Do not infer what missing evidence would show or present a sample as an exhaustive branch review.
+When groupOutcomes is present, every completed file review contributed to those explanations. Read them all. Bring together outcomes from different groups when they support the same feature; a change to an API, its callers and their tests usually needs one explanation, not three. Spend the extra word allowance only on distinct effects or a connection the reader needs. A repetitive change across hundreds of files can still deserve one paragraph.
+
+When coverage.digest is present, there are no raw diffs. The changes array supplies direct examples and anchored findings; findingsByKind and severity counts come from the file reviews, not the group summaries. omittedFileDetails and omittedSeriousFiles count details not shown directly, not files missing from groupOutcomes. Any postChangeFiles show resulting source, not a before/after comparison. Use largestFolders and counts for orientation, not as evidence of behaviour. Say briefly when the provider listing was truncated or file reviews were unavailable. Do not infer what missing evidence would show.
 
 For deleted files, distinguish removed behaviour from surviving dependencies. Report a broken reference or a replacement only if the supplied PR evidence actually shows it. A reference on a removed line is not a surviving caller; absence of visible callers does not prove a file was unused.
 
@@ -16,3 +18,5 @@ Rate only the combined consequences of the final change. highestFileScore is a c
 
 Return only JSON:
 {"summary":"Overall effect.\n\n- One distinct change, its effect and supporting detail.\n- Another independent change and why it matters.","scores":{{scores}}}
+
+Only when groupOutcomes is present, also return "outcomeRefs": one array per nonblank line of your summary, in order. Cite the zero-based positions of the outcomes explained by each line, for example [[],[0,2],[1,3]]. Every outcome must be accounted for. Several references on one line are right for one feature; don't add a line just to name a file. Keep these indexes out of the prose.

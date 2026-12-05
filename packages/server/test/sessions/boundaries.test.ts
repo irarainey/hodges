@@ -55,7 +55,6 @@ describe("session boundaries", () => {
         provider: "openai",
         baseUrl: "http://localhost:1234",
         model: "test",
-        apiKey: "fake",
       }),
     ).rejects.toMatchObject({
       status: 400,

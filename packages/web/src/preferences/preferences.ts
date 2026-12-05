@@ -12,6 +12,7 @@ export const usePreferences = defineStore("preferences", () => {
   const profile = useWorkspaceProfile();
   const {
     autoRefreshPulls,
+    pullTimestamp,
     pullOpenedFormat,
     autoLoadDescriptionImages,
     pullRefreshMinutes,
@@ -26,7 +27,7 @@ export const usePreferences = defineStore("preferences", () => {
   const session = useSession();
   const api = useApiClient();
   const githubConnection = computed(() =>
-    session.status?.mode === "github"
+    session.connected && session.status?.mode === "github"
       ? `github:${session.status.login ?? ""}:${session.githubReconnects}`
       : undefined,
   );
@@ -98,6 +99,13 @@ export const usePreferences = defineStore("preferences", () => {
   });
   const modelError = ref("");
   const error = ref("");
+  watch(
+    () => session.connected,
+    () => {
+      modelError.value = "";
+      error.value = "";
+    },
+  );
   function modelsChanged(selection: readonly string[]) {
     return (
       selection.length !== selectedModels.value.length ||
@@ -149,6 +157,7 @@ export const usePreferences = defineStore("preferences", () => {
     modelsError,
     loadModels,
     autoRefreshPulls,
+    pullTimestamp,
     pullOpenedFormat,
     autoLoadDescriptionImages,
     pullRefreshMinutes,

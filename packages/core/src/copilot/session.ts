@@ -50,11 +50,8 @@ export function sessionTask<T>(task: AgentTask<T>): ClientTask<T> {
           provider: {
             type: credentials.provider,
             baseUrl: credentials.baseUrl,
-            apiKey: credentials.apiKey,
+            ...(credentials.apiKey && { apiKey: credentials.apiKey }),
             maxOutputTokens: task.maxOutputTokens,
-            ...(credentials.provider === "openai" && {
-              wireApi: "completions" as const,
-            }),
           },
         }),
         availableTools: task.tool ? [`custom:${task.tool.name}`] : [],
@@ -125,7 +122,8 @@ export function sessionTask<T>(task: AgentTask<T>): ClientTask<T> {
           recordHandledException("model-format", error);
           prompt =
             task.correctionPrompt ??
-            (task.action === "checkDescription"
+            (task.action === "checkDescription" ||
+            task.action === "combineOverviewGroup"
               ? error.correction
               : reviewCorrection(error.correction));
         }

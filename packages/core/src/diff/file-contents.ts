@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import { recordHandledException } from "../observability/host-diagnostics";
 import type { FileSummary } from "../pulls/context";
 import { RepositoryAccessError, RepositoryError } from "../repository/errors";
+import { gitlabRawFileUrl } from "../repository/gitlab-urls";
 import { isGitObjectId } from "../repository/object-id";
+import { isPinnedFile } from "../repository/pinned-file";
 import type { FilePatch, ReviewPatch, Selection } from "./patch";
 
 const maxItemBytes = 256 * 1024;
@@ -177,18 +179,6 @@ export function matchesBlob(body: Buffer, sha: string) {
   );
 }
 
-// Only construct URLs from relative paths and immutable object IDs.
-export function isPinnedFile(
-  path: string,
-  version: unknown,
-): version is string {
-  return (
-    isGitObjectId(version) &&
-    !/[\\\p{Cc}]/u.test(path) &&
-    path.split("/").every((part) => part && part !== "." && part !== "..")
-  );
-}
-
 export function githubContentsUrl(root: URL, path: string, version: string) {
   const url = new URL(
     `contents/${path.split("/").map(encodeURIComponent).join("/")}`,
@@ -206,15 +196,23 @@ export async function relatedFileText(
 ) {
   if (!isPinnedFile(path, head)) return;
   try {
-    if (!ctx.github) {
+    if (!ctx.github && !ctx.gitlab) {
       const item = await itemText(
         await ctx.request(itemUrl(ctx.root, `/${path}`, head, true)),
       );
       return typeof item === "string" ? item : undefined;
     }
-    const url = githubContentsUrl(ctx.root, path, head);
+    const url = ctx.gitlab
+      ? gitlabRawFileUrl(ctx.root, path, head)
+      : githubContentsUrl(ctx.root, path, head);
     const body = await boundedBody(
-      await ctx.request(url, undefined, "application/vnd.github.raw+json"),
+      await ctx.request(
+        url,
+        undefined,
+        ctx.gitlab
+          ? "application/octet-stream"
+          : "application/vnd.github.raw+json",
+      ),
     );
     if (!body || body.includes(0)) return;
     try {

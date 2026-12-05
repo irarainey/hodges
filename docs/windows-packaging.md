@@ -31,7 +31,7 @@ Build the release packages from the repository root on Windows x64 with x64 Bun 
 
 Both formats ship the native Copilot runtime outside the app archive. They keep US and UK English for Electron's built-in UI and omit dependency type declarations, source maps and Zod's development sources. The local debug build can still include source maps. The build does not install the app, trust a certificate or publish a release.
 
-Hodges releases only Windows x64 packages. They omit the SDK's unused search tools and automation plugins. On an Arm PC, the same x64 Electron and SDK binaries rely on [Windows 11 x64 emulation](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation); Windows 10 on Arm does not support x64 emulation.
+Both packages are x64 only and omit the SDK's unused search tools and automation plugins. See the [installation guide](guide/install.md) for options on Arm PCs.
 
 The Windows executable and its windows use the same multi-size `icon.ico`. The APPX ships opaque, DPI-scaled installer and Start tiles, plus transparent taskbar and app-list icons for light and dark surfaces. If you change [`images/logo-1000.png`](../images/logo-1000.png), regenerate the Windows artwork with Python and Pillow from the repository root:
 

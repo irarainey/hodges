@@ -114,7 +114,7 @@ it("does not start a commit review after PR synthesis or when reopening a saved 
   expect(summarise.mock.calls.map((call) => call[3])).toEqual([undefined]);
 });
 
-it("reviews only the provider head even when it is not the last listed commit", async () => {
+it("reviews the requested row and keeps the tab rating tied to the provider head", async () => {
   const { controller, getDetails, summarise } = launch();
   const first = "a".repeat(40);
   const second = "b".repeat(40);
@@ -130,7 +130,9 @@ it("reviews only the provider head even when it is not the last listed commit", 
   summarise.mockResolvedValueOnce({ ...report, revision: second });
   await controller.open(pr);
   expect(summarise).not.toHaveBeenCalled();
-  await controller.commitReviews.value?.review();
+  const reviews = controller.commitReviews.value;
+  assert.isDefined(reviews);
+  await reviews.review(second);
   expect(
     controller.commitReviews.value?.history.find(({ id }) => id === first)
       ?.report,
@@ -141,6 +143,25 @@ it("reviews only the provider head even when it is not the last listed commit", 
   expect(summarise.mock.calls.map((call) => call[3])).toEqual([
     { commit: second },
   ]);
+  const pending = deferred<PullReviewResult>();
+  summarise.mockReturnValueOnce(pending.promise);
+  const earlier = reviews.review(first);
+  expect(summarise.mock.lastCall?.[3]).toEqual({ commit: first });
+  expect(reviews.states.get(first)?.phase).toBe("running");
+  expect(reviews.current).toEqual({ report });
+  const olderReport = {
+    ...report,
+    level: "dangerous" as const,
+    scores: fixtureScores(4),
+  };
+  pending.resolve({ ...olderReport, revision: first });
+  await earlier;
+  expect(reviews.states.get(first)?.report).toEqual(olderReport);
+  expect(reviews.current.report).toEqual(report);
+  reviews.reset();
+  reviews.restore({ files: [], commitHistory: reviews.history }, true);
+  expect(reviews.current.report).toBeUndefined();
+  expect(reviews.history[0]).toMatchObject({ id: first, report: olderReport });
 });
 
 it("clears the commit tab rating immediately, never using audit ratings during or after a failed run", async () => {

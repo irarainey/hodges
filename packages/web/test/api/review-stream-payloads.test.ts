@@ -64,7 +64,7 @@ describe("review stream payloads", () => {
     ).resolves.toEqual(pull);
     expect(progress).toHaveBeenCalledExactlyOnceWith(fileDone(file));
   });
-  it("preserves overview bullets through description progress, stream completion and reopening, but not as a commit report", async () => {
+  it("streams a description check before the overview and preserves overview bullets on reopening, but not as a commit report", async () => {
     const overview = {
       ...pull,
       summary:
@@ -73,7 +73,6 @@ describe("review stream payloads", () => {
     const checking = {
       kind: "checking-description",
       key: "a".repeat(64),
-      report: overview,
     };
     const progress = vi.fn();
     await expect(
@@ -85,7 +84,9 @@ describe("review stream payloads", () => {
     ).resolves.toEqual(overview);
     expect(progress).toHaveBeenCalledWith(checking);
     const cached = { pull: overview, files: [] };
-    const client = new HttpApiClient(async () => Response.json({ cached }));
+    const client = new HttpApiClient(async () =>
+      Response.json({ cached, commits: { items: [], truncated: false } }),
+    );
     expect((await client.getPullDetails("repo", 1)).cached).toEqual(cached);
     const commit = new HttpApiClient(async () => Response.json(overview));
     await expect(
@@ -107,6 +108,31 @@ describe("review stream payloads", () => {
       })),
     };
     await expect(read(event("done", four), true)).resolves.toEqual(four);
+  });
+  it("reports all completed file reviews in groups without counting unavailable files", async () => {
+    const coverage = {
+      listed: 501,
+      reviewed: 500,
+      groupedFiles: 500,
+      partialDiffs: 0,
+      listTruncated: false,
+      digest: {
+        omittedFileDetails: 400,
+        bySeverity: { ok: 500, unavailable: 1 },
+      },
+    };
+    await expect(
+      read(event("done", { ...pull, coverage }), false),
+    ).resolves.toMatchObject({ coverage });
+    await expect(
+      read(
+        event("done", {
+          ...pull,
+          coverage: { ...coverage, groupedFiles: 501 },
+        }),
+        false,
+      ),
+    ).rejects.toThrow("Invalid review event");
   });
   it("accepts a settings review inside a mixed PR but not a mixed scorecard as a file review", async () => {
     const ok = { score: 0, reason: "No change to this behaviour." };
@@ -159,11 +185,31 @@ describe("review stream payloads", () => {
   it("rejects a cached PR substituted for a file when reopening details", async () => {
     const client = new HttpApiClient(async () =>
       Response.json({
+        commits: { items: [], truncated: false },
         cached: { pull, files: [{ ...selection, report: pull }] },
       }),
     );
     await expect(client.getPullDetails("repo", 1)).rejects.toThrow(
       "Invalid cached review",
+    );
+  });
+  it("rejects a commit timestamp outside the displayable date range", async () => {
+    const client = new HttpApiClient(async () =>
+      Response.json({
+        commits: {
+          items: [
+            {
+              id: "a".repeat(40),
+              message: "Change",
+              committedAt: Number.MAX_SAFE_INTEGER,
+            },
+          ],
+          truncated: false,
+        },
+      }),
+    );
+    await expect(client.getPullDetails("repo", 1)).rejects.toThrow(
+      "commit time",
     );
   });
   it.each([
@@ -189,6 +235,32 @@ describe("review stream payloads", () => {
     ],
     ["incorrect PR label", "done", { ...pull, level: "dangerous" }, false],
     ["malformed PR coverage", "done", { ...pull, coverage: {} }, false],
+    [
+      "note on an unavailable check",
+      "progress",
+      {
+        kind: "synthesis",
+        descriptionCheck: {
+          key: "a".repeat(64),
+          verdict: null,
+          note: "Unchecked text.",
+        },
+      },
+      false,
+    ],
+    [
+      "oversized description note",
+      "done",
+      {
+        ...pull,
+        descriptionCheck: {
+          key: "a".repeat(64),
+          verdict: "Clear",
+          note: "x".repeat(241),
+        },
+      },
+      false,
+    ],
     [
       "incorrect file label",
       "progress",

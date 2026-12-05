@@ -68,6 +68,7 @@
 }
 .file-row-progress {
   grid-column: 2;
+  margin-inline-end: 0.5rem;
 }
 @container (max-width: 32rem) {
   .file-header:has(.file-row-action) .file-row-details {

@@ -178,6 +178,7 @@ export {
   type Credentials,
   type GitHubChallenge,
   githubDeviceUrl,
+  requiresProviderKey,
   validateCredentials,
 } from "./account";
 export type {
@@ -201,6 +202,7 @@ export {
   type DescriptionVerdict,
   descriptionVerdicts,
   type FileReport,
+  isDescriptionNote,
   isDescriptionVerdict,
   isReviewNarrative,
   type PanelCoverage,

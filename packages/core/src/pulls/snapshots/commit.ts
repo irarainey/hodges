@@ -2,6 +2,7 @@ import type { Credentials } from "../../contracts/account";
 import { reviewPatchChars } from "../../diff/preview";
 import type { RepositoryGrant } from "../../repository/address";
 import { RepositoryError } from "../../repository/errors";
+import { gitlabCommitUrl } from "../../repository/gitlab-urls";
 import { isGitObjectId } from "../../repository/object-id";
 import {
   azureComparison,
@@ -17,10 +18,12 @@ import {
   pullContext,
   text,
 } from "../context";
+import { gitlabFiles, verifyGitlabCommitListing } from "../gitlab-diffs";
 import { queueStamp } from "../list/item";
 import { collect } from "../pagination";
 import { fileSource } from "../revision";
 import type { ProviderFile } from "./patches";
+import { pullCommits } from "./pull";
 
 export async function readCommitSnapshot(
   grant: RepositoryGrant,
@@ -31,13 +34,15 @@ export async function readCommitSnapshot(
 ) {
   const ctx = await pullContext(grant, credentials, number, signal);
   const source = await fileSource(ctx);
-  if (source.after !== sha)
+  const isHead = source.after === sha;
+  if (!isHead && !(await pullCommits(ctx, sha)).items.length)
     throw new RepositoryError(
-      "Only the current head commit can be reviewed. Refresh the pull request details.",
+      "This commit is not listed on the pull request. Refresh the pull request details.",
     );
   const url = new URL(`commits/${sha}`, ctx.root);
   let message = "";
   let entries: DetailList<ProviderFile>;
+  let stats: unknown;
   if (ctx.github) {
     entries = await collect(async (cursor) => {
       const page = Number(cursor || "1");
@@ -75,6 +80,22 @@ export async function readCommitSnapshot(
     });
     // GitHub stops returning files after 3,000, even without a next-page link.
     if (entries.items.length >= 3000) entries.truncated = true;
+  } else if (ctx.gitlab) {
+    const row = object((await ctx.get(gitlabCommitUrl(ctx.root, sha))).data);
+    if (row.id !== sha) return invalid("commit.id");
+    message = text(row.message, "commit.message");
+    const [parent] = list(row.parent_ids);
+    if (parent !== undefined && !isGitObjectId(parent)) return invalid();
+    entries = await gitlabFiles(
+      ctx,
+      parent,
+      sha,
+      undefined,
+      reviewPatchChars,
+      sha,
+    );
+    stats = row.stats;
+    verifyGitlabCommitListing(entries, stats, false);
   } else {
     url.searchParams.set("api-version", "7.1");
     const row = object((await ctx.get(url)).data);
@@ -115,15 +136,19 @@ export async function readCommitSnapshot(
     revision: sha,
   };
   async function verifyHead() {
+    if (ctx.gitlab) verifyGitlabCommitListing(entries, stats, true);
     const current = { ...ctx, pr: object((await ctx.read("")).data) };
     const now = await fileSource(current);
     if (
-      now.after !== sha ||
+      now.after !== source.after ||
       now.revision !== source.revision ||
-      queueStamp(current.pr, ctx.github) !== queueStamp(ctx.pr, ctx.github)
+      now.iteration !== source.iteration ||
+      queueStamp(current.pr, ctx.github) !== queueStamp(ctx.pr, ctx.github) ||
+      (!isGitObjectId(source.after) &&
+        !(await pullCommits(current, sha)).items.length)
     )
       throw new RepositoryError(
-        "The PR changed during the commit review. Refresh and review the new head.",
+        "The PR changed during the commit review. Refresh and try again.",
       );
   }
   return {
@@ -132,6 +157,7 @@ export async function readCommitSnapshot(
     ctx,
     resolveEntry: undefined,
     prRevision: source.revision,
+    isHead,
     verifyHead,
   };
 }

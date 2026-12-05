@@ -23,16 +23,16 @@ it("describes overlapping reviews in one sentence without counting files twice",
     "Hodges is reviewing files…",
   );
   expect(reviewActivityLabel("description", "running", "running")).toBe(
-    "Hodges is reviewing files, reviewing the latest commit, and checking the PR title and description…",
+    "Hodges is reviewing files, reviewing a commit, and checking the PR title and description…",
   );
 });
 
 it("distinguishes queued work from running reviews and clears the label when idle", () => {
   expect(reviewActivityLabel("running", undefined, "queued")).toBe(
-    "Hodges is generating an overview and waiting to review the latest commit…",
+    "Hodges is generating an overview and waiting to review a commit…",
   );
   expect(reviewActivityLabel(undefined, undefined, "running")).toBe(
-    "Hodges is reviewing the latest commit…",
+    "Hodges is reviewing a commit…",
   );
   expect(reviewActivityLabel(undefined)).toBeUndefined();
 });
@@ -121,21 +121,27 @@ it("tracks host file progress and ignores events arriving after cancellation", a
     file: { path: "a.ts", fingerprint: "new", report: file },
   });
   expect(count()).toEqual({ checked: 4, total: 4, reused: 1 });
-  progress({ kind: "synthesis" });
-  expect(reviews.states.get(7)?.phase).toBe("running");
+  progress({ kind: "checking-description", key: "original" });
   expect(count()).toBeUndefined();
-  progress({ kind: "checking-description", key: "original", report });
   expect(currentDescriptionStatus(reviews.states.get(7), "original")).toBe(
     "Checking",
   );
-  expect(currentDescriptionStatus(reviews.states.get(7), "edited")).toBe(
-    "Not checked",
+  expect(
+    currentDescriptionStatus(reviews.states.get(7), "edited"),
+  ).toBeUndefined();
+  progress({
+    kind: "synthesis",
+    descriptionCheck: { key: "original", verdict: "Clear" },
+  });
+  expect(reviews.states.get(7)?.phase).toBe("running");
+  expect(currentDescriptionStatus(reviews.states.get(7), "original")).toBe(
+    "Clear",
   );
   reviews.cancel(7);
-  expect(reviews.states.get(7)?.report).toEqual(report);
-  expect(currentDescriptionStatus(reviews.states.get(7), "original")).toBe(
-    "Not checked",
-  );
+  expect(reviews.states.get(7)?.report).toBeUndefined();
+  expect(
+    currentDescriptionStatus(reviews.states.get(7), "original"),
+  ).toBeUndefined();
   progress({ kind: "file-start", path: "late.ts" });
   expect(reviews.states.get(7)?.files).toBeUndefined();
   finish(report);
@@ -149,7 +155,7 @@ it("tracks host file progress and ignores events arriving after cancellation", a
   expect(generated).toHaveBeenCalledWith(report, 7, "whole");
 });
 
-it("shows only the verdict for the displayed PR text and current review", () => {
+it("shows a saved verdict only for the reviewed revision and wording", () => {
   const checked = {
     ...report,
     descriptionCheck: { key: "original", verdict: "Misleading" as const },
@@ -165,7 +171,7 @@ it("shows only the verdict for the displayed PR text and current review", () => 
       { report: { ...checked, previous: true } },
       "original",
     ),
-  ).toBe("Not checked");
+  ).toBe("Misleading");
   expect(
     currentDescriptionStatus(
       { report: checked, outdatedHead: "old" },

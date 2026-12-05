@@ -25,6 +25,8 @@ const reviewBudgets = {
   "whole PR": { short: [390, 2340], medium: [585, 2990], long: [975, 4940] },
 } as const;
 
+const maxOverviewWords = { short: 650, medium: 1000, long: 1500 };
+
 export function reviewBudget(
   scope: "file" | PullEvidence["scope"],
   length: ReviewLength = defaultReviewLength,
@@ -38,7 +40,15 @@ export function reviewBudget(
       coverage: { reviewed },
       reviewedChangedLines,
     } = evidence;
-    if (reviewed >= 25 || reviewedChangedLines >= 600) scale = 2;
+    if (scope === "whole PR") {
+      // Diminishing returns: a broad migration deserves room for context,
+      // not a paragraph for every file. Count evidence before grouping it.
+      const size =
+        Math.max(0, reviewed - 1) / 8 +
+        Math.max(0, reviewedChangedLines - 50) / 300;
+      const grace = Math.min(1, Math.log2(1 + size) / 6);
+      scale += grace * (maxOverviewWords[length] / baseWords - 1);
+    } else if (reviewed >= 25 || reviewedChangedLines >= 600) scale = 2;
     else if (reviewed >= 8 || reviewedChangedLines >= 150) scale = 1.5;
   }
   const words = Math.round(baseWords * scale);
@@ -47,7 +57,7 @@ export function reviewBudget(
     length,
     summary: { max: words, chars: words * 12 },
     reasonChars: overall ? 160 : maxFindingChars,
-    maxOutputTokens: baseTokens * scale,
+    maxOutputTokens: Math.round(baseTokens * scale),
   };
 }
 
@@ -63,12 +73,10 @@ export type ReviewProgress = { revision?: string } & (
   | { kind: "file-unavailable"; path: string; reason?: string }
   | { kind: "file-error"; path: string; message: string }
   | { kind: "file-done"; file: CachedFileReport; reused?: true }
-  | { kind: "synthesis" }
+  | { kind: "synthesis"; descriptionCheck?: PullReport["descriptionCheck"] }
   | {
       kind: "checking-description";
-      report: PullReport;
       key: string;
-      headCommit?: string;
     }
 );
 

@@ -93,7 +93,7 @@ it.each([
 );
 
 it.each(["short", "medium", "long"] as const)(
-  "scales %s PR and commit reviews with the same evidence and leaves file reviews unchanged",
+  "preserves %s commit thresholds and leaves file reviews unchanged",
   (length) => {
     for (const [reviewed, reviewedChangedLines, scale] of [
       [7, 149, 1],
@@ -112,15 +112,44 @@ it.each(["short", "medium", "long"] as const)(
         },
         reviewedChangedLines,
       };
-      for (const scope of ["whole PR", "commit"] as const) {
-        const base = reviewBudget(scope, length);
-        const budget = reviewBudget(scope, length, evidence);
-        expect(budget.summary.max).toBe(Math.round(base.summary.max * scale));
-        expect(budget.maxOutputTokens).toBe(base.maxOutputTokens * scale);
-      }
+      const base = reviewBudget("commit", length);
+      const budget = reviewBudget("commit", length, evidence);
+      expect(budget.summary.max).toBe(Math.round(base.summary.max * scale));
+      expect(budget.maxOutputTokens).toBe(base.maxOutputTokens * scale);
       expect(reviewBudget("file", length, evidence)).toEqual(
         reviewBudget("file", length),
       );
     }
+  },
+);
+
+it.each([
+  ["short", 650],
+  ["medium", 1000],
+  ["long", 1500],
+] as const)(
+  "gives %s overviews gradually more room for breadth and volume, up to a ceiling",
+  (length, ceiling) => {
+    function budget(reviewed: number, reviewedChangedLines: number) {
+      return reviewBudget("whole PR", length, {
+        coverage: {
+          listed: 3000,
+          reviewed,
+          partialDiffs: 0,
+          listTruncated: false,
+        },
+        reviewedChangedLines,
+      });
+    }
+    expect(budget(1, 10)).toEqual(reviewBudget("whole PR", length));
+    for (const [smaller, larger] of [
+      [budget(24, 200), budget(25, 200)],
+      [budget(60, 200), budget(60, 800)],
+      [budget(100, 800), budget(400, 800)],
+    ]) {
+      expect(larger.summary.max).toBeGreaterThan(smaller.summary.max);
+      expect(larger.maxOutputTokens).toBeGreaterThan(smaller.maxOutputTokens);
+    }
+    expect(budget(3000, 100000).summary.max).toBe(ceiling);
   },
 );

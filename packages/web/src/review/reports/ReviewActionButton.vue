@@ -3,8 +3,8 @@ import { RefreshCw } from "@lucide/vue";
 import { computed } from "vue";
 import { Button } from "@/components/ui/button";
 
-const props = defineProps<{ busy?: boolean; subject: string }>();
-const label = computed(() => props.busy ? "Cancel review" : "Review again");
+const props = defineProps<{ busy?: boolean; firstReview?: boolean; subject: string }>();
+const label = computed(() => props.busy ? "Cancel review" : props.firstReview ? "Review" : "Review again");
 const name = computed(() => `${label.value}: ${props.subject}`);
 </script>
 
