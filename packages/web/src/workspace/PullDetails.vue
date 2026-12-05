@@ -195,7 +195,7 @@ watch(details, () => {
             <RiskPill v-if="fileTabRating" class="tab-risk" :level="fileTabRating" :title="`Highest file rating for this ${terms.short} head`" />
           </TabsTrigger>
           <TabsTrigger value="description">
-            <ReviewProgress v-if="descriptionStatus === 'Checking'" compact :label="descriptionProgress" /><FileText v-else /> Description
+            <ReviewProgress v-if="descriptionProgress" compact :queued="!checkingDescription" :label="descriptionProgress" /><FileText v-else /> Description
             <span v-if="descriptionStatus && descriptionStatus !== 'Checking'" class="tab-risk inline-flex"><DescriptionStatusPill :status="descriptionStatus" /></span>
           </TabsTrigger>
           <TabsTrigger value="commits">

@@ -66,11 +66,12 @@ export function currentDescriptionCheck(
   if (
     !key ||
     !state ||
-    state.outdatedHead ||
     (state.phase === "description" && state.checkingDescriptionKey === key)
   )
     return;
-  const check = state.pendingDescriptionCheck ?? state.report?.descriptionCheck;
+  const check =
+    state.pendingDescriptionCheck ??
+    (state.outdatedHead ? undefined : state.report?.descriptionCheck);
   return check?.key === key ? check : undefined;
 }
 

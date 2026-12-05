@@ -7,8 +7,80 @@ import { nextTick } from "vue";
 import {
   currentDescriptionCheck,
   currentDescriptionStatus,
+  descriptionProgressLabel,
 } from "../../src/review/overview/pull-reviews";
 import { data, deferred, launch, pr, report } from "./fixture";
+
+it("shows the new description verdict while the overview for a pushed commit is still running", async () => {
+  const { controller, getDetails, summarise } = launch();
+  const old = {
+    ...report,
+    descriptionCheck: { key: "before", verdict: "Clear" as const },
+  };
+  const description = "Retries failed uploads.";
+  getDetails
+    .mockResolvedValueOnce({
+      ...data("a"),
+      headCommit: "a",
+      description,
+      descriptionKey: "before",
+      cached: { files: [], pull: old },
+    })
+    .mockResolvedValue({
+      ...data("b"),
+      headCommit: "b",
+      description,
+      descriptionKey: "after",
+      cached: {
+        files: [],
+        pull: { ...old, previous: true },
+        outdatedHead: "a",
+      },
+    });
+  const state = () => controller.pullReviews.value?.states.get(pr.number);
+  const status = () =>
+    currentDescriptionStatus(state(), controller.details.value?.descriptionKey);
+  await controller.open(pr);
+  expect(status()).toBe("Clear");
+
+  const overview = deferred<PullReviewResult>();
+  summarise.mockReturnValueOnce(overview.promise);
+  await controller.pullQueue.value?.refresh(pr.number);
+  await vi.waitFor(() => expect(summarise).toHaveBeenCalledOnce());
+  const progress = summarise.mock.calls[0][7];
+  expect.assert(progress);
+  progress({ kind: "files-listed", revision: "b", total: 1 });
+  expect(
+    descriptionProgressLabel(
+      state(),
+      controller.details.value?.descriptionKey,
+      "PR",
+    ),
+  ).toBe("Waiting for file reviews…");
+  expect(status()).toBeUndefined();
+  progress({ kind: "checking-description", revision: "b", key: "after" });
+  expect(status()).toBe("Checking");
+  const check = {
+    key: "after",
+    verdict: "Misleading" as const,
+    explanation: { reason: "The new commit removes retries." },
+  };
+  progress({ kind: "synthesis", revision: "b", descriptionCheck: check });
+  expect(state()?.phase).toBe("running");
+  expect(status()).toBe("Misleading");
+  expect(currentDescriptionCheck(state(), "after")?.explanation).toEqual(
+    check.explanation,
+  );
+  expect(currentDescriptionCheck(state(), "before")).toBeUndefined();
+  overview.resolve({
+    ...report,
+    revision: "b",
+    headCommit: "b",
+    descriptionCheck: check,
+  });
+  await vi.waitFor(() => expect(state()?.phase).toBeUndefined());
+  expect(status()).toBe("Misleading");
+});
 
 it("shows the verdict for a PR description edited without a new commit", async () => {
   const { controller, getDetails, summarise } = launch();
