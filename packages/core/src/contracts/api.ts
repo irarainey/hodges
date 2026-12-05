@@ -267,6 +267,7 @@ export {
   type DescriptionVerdict,
   descriptionVerdicts,
   type FileReport,
+  isDescriptionExplanation,
   isDescriptionNote,
   isDescriptionVerdict,
   isReviewNarrative,

@@ -3,7 +3,13 @@ import { ReviewFormatError } from "@workspace/core/pull-report";
 import { RepositoryAccessError } from "@workspace/core/repositories";
 import { afterEach, expect, it, vi } from "vitest";
 import { fixtureScores } from "../../../core/test/fixtures/risk-scores";
-import { fileReport, fixture, repo, signal } from "../fixtures/review-flow";
+import {
+  clearWording,
+  fileReport,
+  fixture,
+  repo,
+  signal,
+} from "../fixtures/review-flow";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -17,9 +23,25 @@ it("streams a finished file, not a failure, and restores the timeout notice with
       return { ...fileReport, model };
     },
     undefined,
-    async (_, __, ___, model) => {
+    async (_, __, ___, model, _guidance, drafts) => {
       if (model === "lead") throw timeout;
-      return { verdict: "Clear" };
+      if (!drafts)
+        return model === "second"
+          ? clearWording
+          : {
+              verdict: "Misleading",
+              explanation: {
+                reason: "The text omits the effect on pending jobs.",
+              },
+            };
+      expect(drafts).toMatchObject([
+        clearWording,
+        {
+          verdict: "Misleading",
+          explanation: { reason: "The text omits the effect on pending jobs." },
+        },
+      ]);
+      return clearWording;
     },
   );
   f.describe("Change how interrupted jobs restart.");
@@ -43,7 +65,7 @@ it("streams a finished file, not a failure, and restores the timeout notice with
   );
   expect(result).toMatchObject({
     reviewedAt: expect.any(Number),
-    descriptionCheck: { verdict: "Clear", panelCoverage },
+    descriptionCheck: { ...clearWording, panelCoverage },
   });
   expect(events.filter(({ kind }) => kind === "file-error")).toHaveLength(0);
   expect(events.filter(({ kind }) => kind === "file-done")).toMatchObject([
@@ -55,7 +77,7 @@ it("streams a finished file, not a failure, and restores the timeout notice with
     files: [{ report: fileMetadata }],
     pull: {
       reviewedAt: result.reviewedAt,
-      descriptionCheck: { verdict: "Clear", panelCoverage },
+      descriptionCheck: { ...clearWording, panelCoverage },
     },
   });
 });

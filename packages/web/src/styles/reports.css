@@ -83,7 +83,7 @@
 .hodges-report > :last-child:not(.report-bar, .report-progress) {
   margin-bottom: 0.55rem;
 }
-.warden-label {
+.report-bar .warden-label {
   font-size: 0.86rem;
   font-weight: 600;
 }
@@ -96,7 +96,8 @@
   gap: 0.45rem;
   padding-top: 0.65rem;
 }
-.report-body .markdown-text {
+.report-body .markdown-text,
+.report-body .description-verdict {
   max-width: none;
   font-size: 0.8125rem;
   overflow-wrap: anywhere;

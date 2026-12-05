@@ -212,6 +212,39 @@ describe("review stream payloads", () => {
     };
     await expect(read(event("done", four), true)).resolves.toEqual(four);
   });
+  it.each([
+    {
+      verdict: null,
+      explanation: { reason: "No check succeeded.", paths: [] },
+    },
+    {
+      verdict: "Clear",
+      explanation: { reason: "Matches the new timeout.", paths: "job.ts" },
+    },
+    { verdict: "Incorrect", explanation: { paths: ["job.ts"] } },
+  ])(
+    "rejects malformed verdict explanations in progress and saved reviews",
+    async (fields) => {
+      const descriptionCheck = { key: "a".repeat(64), ...fields };
+      const progress = vi.fn();
+      await expect(
+        read(
+          event("progress", { kind: "synthesis", descriptionCheck }) +
+            event("done", pull),
+          false,
+          progress,
+        ),
+      ).rejects.toThrow();
+      expect(progress).not.toHaveBeenCalled();
+      const client = new HttpApiClient(async () =>
+        Response.json({
+          ...details,
+          cached: { files: [], pull: { ...pull, descriptionCheck } },
+        }),
+      );
+      await expect(client.getPullDetails("repo", 1)).rejects.toThrow();
+    },
+  );
   it("reports all completed file reviews in groups without counting unavailable files", async () => {
     const coverage = {
       listed: 501,

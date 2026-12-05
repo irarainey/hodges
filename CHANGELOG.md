@@ -4,6 +4,7 @@
 
 ### Added
 
+- On the **Description** tab, **Hodges says…** explains why the title and description match the changes or where they differ. You can copy the explanation. While the review runs, a spinner shows whether Hodges is waiting for file reviews or checking the wording. The author's description stays readable in its own panel below.
 - Read [posted comments](docs/guide/first-review.md#read-user-comments) with the author's name, posting time and threaded replies. Open **Comments** for general discussion or **Files** for comments on a particular change. Comments are shown by default, never sent to the model, and can be hidden in **Preferences → Workspace**.
 - Review [GitLab merge requests](docs/guide/repository-access.md#gitlab) in the browser or desktop app, including projects in subgroups. **Comment on MR** opens the first selected line on GitLab without posting anything.
 - **New conversation** opens a fresh chat immediately with the same review evidence. Hodges archives the previous messages and names the transcript in the background. Reopening **Conversations** resumes the last current chat, and streamed replies replace **Hodges is thinking** in the transcript.
@@ -18,7 +19,7 @@
 - Images in PR descriptions start loading as you scroll toward them. When you reopen a description, cached images appear without waiting for an update check. The status bar shows when the check is running, and updated images replace the previews in place.
 - Large files now use review blocks of up to 48,000 UTF-8 bytes or 1,600 diff lines, whichever comes first. Hodges compares the block summaries so it can explain a shared change once. This step doesn't rescore the file or change its line notes.
 - Large PR overviews now use every completed file review, even when the summaries won't fit in one request. Hodges combines them in groups of up to 48 inputs or 48,000 UTF-8 bytes, then combines the results if needed. If a stage fails, it reports the error instead of publishing an overview that skips those files.
-- The overview explains related changes together rather than listing files one by one. Its word limit grows with the number of reviewed files and changed lines, up to 650 words on **Short**, 1,000 on **Medium** and 1,500 on **Long**. A change repeated across hundreds of files can still take just one paragraph.
+- The overview leads with the main change, explains how supporting edits fit in, and calls out independent changes separately. Its word limit grows with the number of reviewed files and changed lines, up to 650 words on **Short**, 1,000 on **Medium** and 1,500 on **Long**. A change repeated across hundreds of files can still take just one paragraph.
 - Whole-PR reviews now check the description against the reviewed files before writing the overview. Useful details from a good description go into the explanation itself. A misleading claim gets a brief note, not a higher risk rating. Empty descriptions are skipped.
 - Preferences now opens on **Workspace**. **Review runs** controls when reviews start and how many can run at once; **Review style** controls their length and focus. Logging is under **Diagnostics**.
 - The **Filter** button shows a count when filters are applied, even when the filter panel is closed.

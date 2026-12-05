@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useApiClient } from "../api/injection";
+import CopyButton from "../content/CopyButton.vue";
 import DescriptionImage from "../content/DescriptionImage.vue";
 import MarkdownText from "../content/MarkdownText";
 import { useCommentRead } from "../diff/provider-comments";
@@ -19,7 +20,7 @@ import ChangedFiles from "../review/files/ChangedFiles.vue";
 import { groupChangedFiles, nearbyPreviews, type RankedGroup, summariseFileReviews } from "../review/files/file-list";
 import DescriptionStatusPill from "../review/overview/DescriptionStatusPill.vue";
 import PullReviewSummary from "../review/overview/PullReviewSummary.vue";
-import { currentDescriptionStatus, missingDescriptionReason, reviewActivityLabel, reviewableDescriptionKey } from "../review/overview/pull-reviews";
+import { currentDescriptionCheck, currentDescriptionStatus, descriptionProgressLabel, missingDescriptionReason, reviewActivityLabel, reviewableDescriptionKey } from "../review/overview/pull-reviews";
 import ApprovalPill from "../review/queue/ApprovalPill.vue";
 import PullStatusBadges from "../review/queue/PullStatusBadges.vue";
 import PullTimestamp from "../review/queue/PullTimestamp";
@@ -62,6 +63,7 @@ const cachedImageChecks = ref(0);
 const descriptionStatus = computed(() => details.value
   ? hasDescription.value ? currentDescriptionStatus(selectedReview.value, details.value.descriptionKey) : undefined
   : !selectedReview.value?.phase ? openingBadges.value?.descriptionStatus : undefined);
+const descriptionProgress = computed(() => hasDescription.value ? descriptionProgressLabel(selectedReview.value, details.value?.descriptionKey, terms.short) : undefined);
 const changedFileCount = computed(() => details.value ? { count: details.value.files.items.length, truncated: details.value.files.truncated } : openingBadges.value?.changedFiles);
 const fileTabCount = computed(() => {
   const progress = selectedReview.value?.fileCount;
@@ -70,10 +72,17 @@ const fileTabCount = computed(() => {
   return files && `${files.count}${files.truncated ? "+" : ""}`;
 });
 const fileTabRating = computed(() => details.value ? reviewCounts.value.highest : !overviewBusy.value ? openingBadges.value?.fileReviewLevel : undefined);
+const descriptionCheck = computed(() => hasDescription.value ? currentDescriptionCheck(selectedReview.value, details.value?.descriptionKey) : undefined);
 const descriptionMismatch = computed(() => {
-  const check = overviewResult.value?.report?.descriptionCheck;
-  if (!check || overviewResult.value?.outdatedHead || check.key !== details.value?.descriptionKey) return;
-  if (check.verdict === "Misleading" || check.verdict === "Incorrect") return check.note;
+  const check = descriptionCheck.value;
+  if (check?.verdict === "Misleading" || check?.verdict === "Incorrect") return check.explanation?.reason ?? check.note;
+});
+const verdictReason = computed(() => descriptionCheck.value?.explanation?.reason ?? descriptionMismatch.value);
+const descriptionCheckMessage = computed(() => {
+  if (descriptionStatus.value === "Timed out") return "The title and description check timed out.";
+  if (descriptionStatus.value === "Unavailable") return "The title and description check failed.";
+  if (details.value && descriptionStatus.value === "Not checked") return missingDescriptionReason(selectedReview.value, details.value.descriptionKey, terms.short);
+  if (details.value && hasDescription.value && !descriptionStatus.value) return "Hodges checks the title and description against the reviewed files before writing the overview.";
 });
 const fileActivity = computed(() => fileReviews.value?.activity.value);
 const reviewActivity = computed(() => reviewActivityLabel(
@@ -181,7 +190,7 @@ watch(details, () => {
             <RiskPill v-if="fileTabRating" class="tab-risk" :level="fileTabRating" :title="`Highest file rating for this ${terms.short} head`" />
           </TabsTrigger>
           <TabsTrigger value="description">
-            <ReviewProgress v-if="descriptionStatus === 'Checking'" compact :label="`Checking the ${terms.short} title and description…`" /><FileText v-else /> Description
+            <ReviewProgress v-if="descriptionStatus === 'Checking'" compact :label="descriptionProgress" /><FileText v-else /> Description
             <span v-if="descriptionStatus && descriptionStatus !== 'Checking'" class="tab-risk inline-flex"><DescriptionStatusPill :status="descriptionStatus" /></span>
           </TabsTrigger>
           <TabsTrigger value="commits">
@@ -225,26 +234,33 @@ watch(details, () => {
           </template>
         </ReportCard>
       </TabsContent>
-      <TabsContent v-if="description" value="description" class="section-body">
-        <section class="hodges-report" :aria-label="`${terms.title} description`">
+      <TabsContent v-if="description" value="description" class="section-body space-y-3">
+        <section class="hodges-report" aria-labelledby="description-review-heading">
           <header class="report-bar">
-            <h3 class="warden-label mb-0!"><FileText aria-hidden="true" class="size-4" /> {{ terms.title }} description</h3>
+            <h3 id="description-review-heading" class="warden-label mb-0!"><img src="/favicon-32x32.png" width="22" height="22" alt=""> Hodges says…</h3>
+            <CopyButton v-if="!descriptionProgress && verdictReason" :text="verdictReason" label="Copy description review" />
             <div class="ml-auto flex min-w-0 items-center justify-end gap-1">
               <ReviewActionButton v-if="details && (checkingDescription || (hasDescription && checkKey))" :subject="checkingDescription && selectedReview?.files ? `whole ${terms.noun}` : 'title and description'" :busy="checkingDescription" :disabled="overviewBusy"
                 @click="checkingDescription ? cancelReview(selected.number) : checkKey && pullReviews?.review(selected.number, 'manual', { descriptionKey: checkKey })" />
-              <span v-if="descriptionStatus" aria-live="polite">
-                <ReviewProgress v-if="descriptionStatus === 'Checking'" compact :label="`Checking the ${terms.short} title and description…`" />
-                <DescriptionStatusPill v-else :status="descriptionStatus" />
+              <span v-if="!descriptionProgress && descriptionStatus && descriptionStatus !== 'Checking'" aria-live="polite">
+                <DescriptionStatusPill :status="descriptionStatus" />
               </span>
             </div>
           </header>
-          <div class="report-body">
+          <p v-if="descriptionProgress" class="report-progress flex justify-center py-4">
+            <ReviewProgress :label="descriptionProgress" />
+          </p>
+          <div v-else-if="(details && selectedReview?.descriptionError) || descriptionCheckMessage || verdictReason" class="report-body">
             <p v-if="details && selectedReview?.descriptionError" role="alert" class="notice">{{ selectedReview.descriptionError }}</p>
-            <small v-if="descriptionStatus === 'Timed out' || descriptionStatus === 'Unavailable'" class="muted">
-              {{ descriptionStatus === "Timed out" ? "The title and description check timed out." : "The title and description check failed." }}
-            </small>
-            <small v-else-if="details && descriptionStatus === 'Not checked'" class="muted">{{ missingDescriptionReason(selectedReview, details.descriptionKey, terms.short) }}</small>
-            <small v-else-if="details && hasDescription && !descriptionStatus" class="muted">Hodges checks the title and description against the reviewed files before writing the overview.</small>
+            <small v-if="descriptionCheckMessage" class="muted">{{ descriptionCheckMessage }}</small>
+            <p v-if="verdictReason" class="description-verdict">{{ verdictReason }}</p>
+          </div>
+        </section>
+        <section class="hodges-report" aria-labelledby="author-description-heading">
+          <header class="report-bar">
+            <h3 id="author-description-heading" class="warden-label mb-0!"><FileText aria-hidden="true" class="size-4" /> Description</h3>
+          </header>
+          <div class="report-body">
             <MarkdownText v-if="hasDescription" :text="description.description" reflow class="wrap-anywhere">
               <template #descriptionImage="{ src, alt }">
                 <DescriptionImage :key="`${repository}:${selected.number}:${src}`" :source="src" :alt="alt" :repository="repository" :number="selected.number" @checking-cached="active => cachedImageChecks += active ? 1 : -1" />

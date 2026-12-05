@@ -59,6 +59,21 @@ export function reviewActivityLabel(
   if (actions.length) return `Hodges is ${activityList.format(actions)}…`;
 }
 
+export function currentDescriptionCheck(
+  state: PullReviewState | undefined,
+  key: string | undefined,
+) {
+  if (
+    !key ||
+    !state ||
+    state.outdatedHead ||
+    (state.phase === "description" && state.checkingDescriptionKey === key)
+  )
+    return;
+  const check = state.pendingDescriptionCheck ?? state.report?.descriptionCheck;
+  return check?.key === key ? check : undefined;
+}
+
 export function currentDescriptionStatus(
   state: PullReviewState | undefined,
   key: string | undefined,
@@ -70,11 +85,22 @@ export function currentDescriptionStatus(
   )
     return "Checking";
   if (!state?.report && !state?.pendingDescriptionCheck) return;
-  if (!key || state.outdatedHead) return "Not checked";
-  const check = state.pendingDescriptionCheck ?? state.report?.descriptionCheck;
-  if (check?.key === key)
+  const check = currentDescriptionCheck(state, key);
+  if (check)
     return check.verdict ?? (check.timedOut ? "Timed out" : "Unavailable");
   return "Not checked";
+}
+
+export function descriptionProgressLabel(
+  state: PullReviewState | undefined,
+  key: string | undefined,
+  short: string,
+) {
+  if (!state || !key) return;
+  if (state.phase === "description" && state.checkingDescriptionKey === key)
+    return `Checking the ${short} title and description…`;
+  if (state.files && (state.phase === "queued" || state.phase === "files"))
+    return "Waiting for file reviews…";
 }
 
 export function reviewableDescriptionKey(
