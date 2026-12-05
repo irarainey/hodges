@@ -10,8 +10,10 @@ export type ChatTarget =
 export function conversationName(thread: ReviewChatSummary, current: boolean) {
   return (
     thread.title ??
-    (current && thread.label === "PR review"
-      ? "Asking Hodges..."
+    (thread.label === "PR review"
+      ? current
+        ? "Asking Hodges..."
+        : "Overview conversation"
       : thread.label)
   );
 }

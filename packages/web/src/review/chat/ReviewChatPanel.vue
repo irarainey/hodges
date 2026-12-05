@@ -261,7 +261,7 @@ function composerKey(event: KeyboardEvent) {
           </h2>
         </div>
         <Button v-if="currentThread" type="button" size="xs" variant="quiet" :disabled="!!busy || !!error || !thread?.turns.length"
-          title="Start a new conversation and have Hodges title the archived chat" @click="startNew"><MessageSquarePlus aria-hidden="true" /> New conversation</Button>
+          title="Archive this conversation and start a new one" @click="startNew"><MessageSquarePlus aria-hidden="true" /> New conversation</Button>
         <Button type="button" size="icon-sm" variant="ghost" aria-label="Close conversations" title="Close conversations" @click="emit('close')">
           <X aria-hidden="true" />
         </Button>

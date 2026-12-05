@@ -44,7 +44,7 @@ export const useWorkspace = defineStore("workspace", () => {
       if (width === undefined) return queueWidth.initial;
       if (validQueueWidth(width)) return width;
       layoutNotice.value =
-        "The saved divider position is invalid. Resize the queue to replace it.";
+        "The saved divider position is invalid. Drag the divider to set a new position.";
     } catch (error) {
       layoutNotice.value = "Could not read the saved divider position.";
       webActivity("restoreDivider")("failed", undefined, error);
@@ -59,7 +59,7 @@ export const useWorkspace = defineStore("workspace", () => {
       layoutNotice.value = "";
     } catch (error) {
       const notice =
-        "Could not save the divider position. Check storage settings and resize the queue again.";
+        "Could not save the divider position. Check your storage settings and drag the divider again.";
       if (layoutNotice.value !== notice)
         webActivity("saveDivider")("failed", undefined, error);
       layoutNotice.value = notice;

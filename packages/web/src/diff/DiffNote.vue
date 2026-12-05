@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowDown, ArrowUp } from "@lucide/vue";
+import { ArrowDown, ArrowUp, TriangleAlert } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import CopyButton from "../content/CopyButton.vue";
 import type { DiffAnnotation } from "./annotations";
@@ -9,9 +9,12 @@ defineEmits<{ navigate: [id: number] }>();
 </script>
 
 <template>
-  <article class="diff-note" :aria-label="`Local review note ${note.id + 1} of ${note.total}: ${note.location}. ${note.title}`" :data-note="note.id" tabindex="-1">
+  <article class="diff-note" :aria-label="`Hodges review note ${note.id + 1} of ${note.total}: ${note.location}. ${note.title}`" :data-note="note.id" tabindex="-1">
     <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-      <strong>{{ note.location }} · {{ note.title }}</strong>
+      <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <strong class="inline-flex items-center gap-1"><TriangleAlert aria-hidden="true" class="size-3.5" />Hodges review note</strong>
+        <span>{{ note.location }} · {{ note.title }}</span>
+      </div>
       <div class="inline-flex items-center gap-0.5">
         <template v-if="note.total > 1">
           <Button type="button" variant="ghost" size="icon-xs" aria-label="Previous review note" title="Previous review note"

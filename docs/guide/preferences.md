@@ -13,9 +13,11 @@ Under **Display**, choose a light or dark theme (dark is the default). **Show PR
 
 Images in PR descriptions load as you scroll. Turn off **Automatically load images in PR descriptions** to load only the ones you choose with **Show image**.
 
+**Show user comments** is on by default. Turn it off to hide the **Comments** tab, file comment counts and [posted comments](first-review.md#read-user-comments). Hodges stops fetching comments for display. The overall PR comment count and Hodges' review notes are unaffected.
+
 Under **List refresh**, choose how often Hodges checks the selected repository: 1, 5, 10, 20 or 30 minutes (default 5). Turn off **Automatically refresh open PRs** to refresh by hand. You can keep the list up to date without starting model reviews.
 
-To give the diff more room, drag the divider beside the list or chat, or use **View → Hide PR queue**. **Show PR queue** brings the list back. **View → Zoom in** and **Zoom out** resize the workspace; `Ctrl` + `0` resets zoom.
+To give the diff more room, drag the divider beside the list or conversation, or use **View → Hide PR list** (**Hide MR list** on GitLab). The same menu lets you show the list again. **View → Zoom in** and **Zoom out** resize the workspace; `Ctrl` + `0` resets zoom.
 
 <a name="choose-when-to-spend-a-model-call"></a>
 
@@ -25,14 +27,14 @@ All three switches start on. **Automatically review PRs and files** is the main 
 
 When automatic reviews are on, two more switches let you choose what happens when you open or refresh a PR:
 
-- **Re-review when the PR head changes** updates the review after a push. Turn it off to read the saved review and [check the new commit yourself](updates.md#find-whats-new).
-- **Recheck edited PR descriptions** checks a changed title or description against the reviewed code, without rerunning the files or overview. Turn it off to recheck the wording manually.
+- **Review again when the latest commit changes** updates the review after a push. Turn it off to read the saved review and [check the new commit yourself](updates.md#find-whats-new).
+- **Recheck edited titles and descriptions** checks the new wording against the reviewed code, without rerunning the files or overview. Turn it off to recheck the wording manually.
 
 Neither switch starts a separate commit review.
 
 ### How many calls run at once
 
-**Concurrent reviews** limits how many model assessments can run at once (1–12, default 8). Manual and automatic reviews share the slots. For example, with three Rubberduck models and two slots, two drafts can run together; the third waits. A large file can use up to two slots for separate parts of its diff.
+**Concurrent reviews** limits how many model assessments can run at once (1–12, default 8). Manual and automatic reviews share that limit. Hodges can work on two blocks of a large file at once. With Rubberduck, each block can go to several models, and each model needs its own slot. If you have three models and two slots, the third model waits for a slot to open.
 
 Lower the limit if you're short of memory or your provider is limiting requests. Calls already running can finish. Raising the limit lets waiting work start sooner. The limit spreads calls out; it doesn't reduce their number. To make fewer calls, use fewer models or start reviews manually.
 
@@ -40,7 +42,7 @@ Lower the limit if you're short of memory or your provider is limiting requests.
 
 ## Review style
 
-**Review length** sets a word limit, not a target. Choose **Short** for the main effect, or **Long** if you're new to the code and want more context. All three settings consider the same file reviews.
+**Review length** sets a word limit, not a target. Choose **Short** for the main effect, or **Long** if you're new to the code and want more context. Choosing a shorter explanation doesn't skip files.
 
 | Length           | File | Small commit | Smallest PR | Largest PR |
 | ---------------- | ---: | -----------: | ----------: | ---------: |

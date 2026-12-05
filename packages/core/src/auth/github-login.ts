@@ -15,7 +15,7 @@ export class GitHubLoginError extends Error {}
 export class GitHubReconnectError extends GitHubLoginError {
   constructor() {
     super(
-      "GitHub no longer accepts this sign-in. Sign in again using Reconnect GitHub in Preferences → Account connection.",
+      "GitHub no longer accepts this sign-in. Open Preferences → Account and choose Reconnect GitHub.",
     );
   }
 }

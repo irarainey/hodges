@@ -1,0 +1,154 @@
+import type { ApiClient, InlineComment } from "@workspace/core/contracts";
+import { sourceDiffLines } from "@workspace/core/diff-lines";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { effectScope, nextTick, ref } from "vue";
+import { threadComments } from "../../src/diff/comment-threads";
+import {
+  commentsByFile,
+  locateComments,
+  useProviderComments,
+} from "../../src/diff/provider-comments";
+import { deferred } from "../workspace/fixture";
+
+const comment: InlineComment = {
+  id: "1",
+  path: "example.ts",
+  side: "new",
+  line: 2,
+  author: "Private reviewer",
+  createdAt: "2026-03-19T13:00:00Z",
+  body: "Private discussion, not review evidence.",
+};
+
+it("keeps replies with their parent, even across intervening posts and out-of-order delivery", () => {
+  const rows = threadComments([
+    { ...comment, id: "c", parentId: "b" },
+    { ...comment, id: "a", author: "A" },
+    { ...comment, id: "other" },
+    { ...comment, id: "b", author: "B", parentId: "a" },
+    { ...comment, id: "d", parentId: "a" },
+    { ...comment, id: "orphan", parentId: "deleted" },
+  ]);
+  expect(
+    rows.map(({ comment, depth, replyTo }) => [comment.id, depth, replyTo]),
+  ).toEqual([
+    ["a", 0, undefined],
+    ["b", 1, "A"],
+    ["c", 2, "B"],
+    ["d", 1, "A"],
+    ["other", 0, undefined],
+    ["orphan", 0, undefined],
+  ]);
+});
+
+it("still displays each comment once when parent links form a cycle", () => {
+  const rows = threadComments([
+    { ...comment, id: "a", parentId: "b" },
+    { ...comment, id: "b", parentId: "a" },
+  ]);
+  expect(rows.map((row) => row.comment.id)).toEqual(["a", "b"]);
+});
+
+it("indexes file and line comments for collapsed rows, including old paths on renames", () => {
+  const file = {
+    status: "renamed",
+    path: "example.ts",
+    previousPath: "old.ts",
+  };
+  const before = { ...comment, id: "2", path: "old.ts", side: "old" as const };
+  const whole = {
+    id: "3",
+    path: file.path,
+    author: comment.author,
+    createdAt: comment.createdAt,
+    body: comment.body,
+  };
+  const indexed = commentsByFile(
+    [file, { path: "empty.ts", status: "added" }],
+    [comment, before, whole, { ...comment, id: "4", path: "old.ts" }],
+  );
+  expect([...indexed]).toEqual([[file.path, [comment, before, whole]]]);
+});
+
+it("places comments and replies on the provider's side and keeps off-screen comments separate", () => {
+  const removed: InlineComment = { ...comment, id: "2", side: "old" };
+  const reply = { ...comment, id: "3" };
+  const context = { ...comment, id: "4", line: 1 };
+  const outside = { ...comment, id: "5", line: 7 };
+  const locations = locateComments(
+    sourceDiffLines("@@ -1,2 +1,2 @@\n same\n-old\n+new"),
+    [comment, removed, reply, context, outside],
+  );
+  expect([...locations.rows]).toEqual([
+    [3, [comment, reply]],
+    [2, [removed]],
+    [1, [context]],
+  ]);
+  expect(locations.hunks.get(0)).toEqual([comment, removed, reply, context]);
+  expect(locations.outside).toEqual([outside]);
+});
+
+it("doesn't read disabled discussion and ignores late replies after a retarget or opt-out", async () => {
+  const old = deferred<InlineComment[]>(),
+    current = deferred<InlineComment[]>();
+  const getInlineComments = vi
+    .fn<ApiClient["getInlineComments"]>()
+    .mockReturnValueOnce(old.promise)
+    .mockReturnValueOnce(current.promise)
+    .mockResolvedValue([comment]);
+  const scope = effectScope();
+  onTestFinished(() => scope.stop());
+  const url = ref<string>(),
+    revision = ref(JSON.stringify(["a".repeat(40), "b".repeat(40)])),
+    count = ref(1);
+  const state = scope.run(() =>
+    useProviderComments(
+      { getInlineComments },
+      () => url.value,
+      () => revision.value,
+      () => count.value,
+    ),
+  );
+  expect.assert(state);
+  expect(getInlineComments).not.toHaveBeenCalled();
+  url.value = "https://github.com/acme/private/pull/42";
+  await nextTick();
+  revision.value = JSON.stringify(["a".repeat(40), "c".repeat(40)]);
+  await nextTick();
+  expect(getInlineComments.mock.calls[0][3].aborted).toBe(true);
+  old.resolve([comment]);
+  await nextTick();
+  expect(state.comments.value).toEqual([]);
+  url.value = undefined;
+  await nextTick();
+  current.resolve([comment]);
+  await nextTick();
+  expect(getInlineComments.mock.calls[1][3].aborted).toBe(true);
+  expect(state.comments.value).toEqual([]);
+  url.value = "https://gitlab.com/group/repo/-/merge_requests/3";
+  await nextTick();
+  expect(getInlineComments).toHaveBeenLastCalledWith(
+    "https://gitlab.com/group/repo",
+    3,
+    revision.value,
+    expect.any(AbortSignal),
+  );
+  expect(state.comments.value).toEqual([comment]);
+  const refreshing = deferred<InlineComment[]>();
+  getInlineComments.mockReturnValueOnce(refreshing.promise);
+  count.value++;
+  await nextTick();
+  expect(state.loading.value).toBe(true);
+  expect(state.comments.value).toEqual([comment]);
+  refreshing.resolve([]);
+  await nextTick();
+  expect(state.comments.value).toEqual([]);
+  getInlineComments.mockRejectedValueOnce(new Error("Provider unavailable"));
+  count.value++;
+  await nextTick();
+  expect(state.error.value).toBe("Provider unavailable");
+  expect(state.comments.value).toEqual([]);
+  state.reload();
+  await nextTick();
+  expect(state.comments.value).toEqual([comment]);
+});

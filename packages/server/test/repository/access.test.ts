@@ -91,7 +91,7 @@ it("forgets only the selected grant in the current session, without contacting t
 });
 
 it.each([
-  { status: 401, auth: "github", hint: "Sign in again" },
+  { status: 401, auth: "github", hint: "Reconnect GitHub" },
   { status: 401, auth: "token", hint: "expired or revoked" },
   {
     status: 403,

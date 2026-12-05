@@ -1,6 +1,11 @@
+import { isInlineCommentRevision } from "@workspace/core/contracts";
 import { readDescriptionImage } from "@workspace/core/description-image";
 import { readFileChange } from "@workspace/core/file-change";
 import { noteHostFailure } from "@workspace/core/host-diagnostics";
+import {
+  readInlineComments,
+  readPullComments,
+} from "@workspace/core/inline-comments";
 import { readOpenPull } from "@workspace/core/pull-details";
 import { readPullPage } from "@workspace/core/pull-queue";
 import {
@@ -11,6 +16,7 @@ import {
   StaleFileDiffError,
   validateGrant,
   validatePage,
+  validatePullNumber,
   validateReviewLength,
   validateReviewModelProfile,
 } from "@workspace/core/repositories";
@@ -74,6 +80,30 @@ export function registerRepositoryRoutes(
         session.sources.signal(url, session.lifetime.signal),
         c.req.raw.signal,
       ]);
+      if (c.req.query("view") === "inline-comments") {
+        const revision = c.req.query("revision");
+        if (!isInlineCommentRevision(revision))
+          throw new RepositoryError("Invalid inline comment revision.");
+        const comments = await readInlineComments(
+          grant,
+          credentials,
+          validatePullNumber(Number(number)),
+          revision,
+          signal,
+        );
+        signal.throwIfAborted();
+        return compressibleJson(c, comments);
+      }
+      if (c.req.query("view") === "pull-comments") {
+        const comments = await readPullComments(
+          grant,
+          credentials,
+          validatePullNumber(Number(number)),
+          signal,
+        );
+        signal.throwIfAborted();
+        return compressibleJson(c, comments);
+      }
       const path = c.req.query("file");
       const image = c.req.query("image");
       if (image !== undefined) {

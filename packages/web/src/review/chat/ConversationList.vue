@@ -12,13 +12,14 @@ defineEmits<{ open: [thread: ReviewChatSummary]; deleteArchive: [id: string] }>(
 <template>
   <ul class="mt-3 grid gap-2">
     <li v-for="item in threads" :key="item.id" class="flex items-center gap-2">
-      <Button type="button" size="sm" variant="outline" :data-chat-id="item.id" :aria-label="conversationName(item, !!current)" class="h-auto min-w-0 flex-1 flex-wrap justify-between gap-x-3 whitespace-normal py-2 text-left" @click="$emit('open', item)">
+      <Button type="button" size="sm" variant="outline" :data-chat-id="item.id" class="h-auto min-w-0 flex-1 flex-wrap justify-between gap-x-3 whitespace-normal py-2 text-left" @click="$emit('open', item)">
         <span class="min-w-0 wrap-anywhere">{{ item.commit && !item.title ? "Commit conversation" : conversationName(item, !!current) }}</span>
+        <span v-if="item.commit && !item.title" class="sr-only">{{ item.commit.slice(0, 8) }}</span>
         <time class="muted font-normal" :datetime="new Date(item.updatedAt).toISOString()">{{ new Date(item.updatedAt).toLocaleString() }}</time>
       </Button>
       <RepositoryLink v-if="item.commit" :repository="repository" :reference="item.commit" />
       <Button v-if="item.archived" type="button" size="icon-sm" variant="ghost" class="hover:text-destructive" :disabled="deleting"
-        :aria-label="`Delete archived conversation: ${item.title ?? item.label}`" title="Permanently delete archived conversation" @click="$emit('deleteArchive', item.id)">
+        :aria-label="`Delete archived conversation: ${conversationName(item, false)}`" title="Permanently delete archived conversation" @click="$emit('deleteArchive', item.id)">
         <Trash2 aria-hidden="true" />
       </Button>
     </li>

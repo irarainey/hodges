@@ -144,14 +144,14 @@ function openPull(pr: PullSummary, focusDetails = false) {
       @expand="workspace.queueCollapsed = false"
       @resize="(width, previous) => previous !== undefined && width > 0 && workspace.saveQueueWidth(width)"
     >
-      <aside ref="queue" tabindex="-1" class="queue workspace-scroll" :aria-label="`${terms.title} queue`" :inert="!workspace.queueVisible">
+      <aside ref="queue" tabindex="-1" class="queue workspace-scroll" :aria-label="`${terms.title} list`" :inert="!workspace.queueVisible">
         <PullList :controller="controller" @open="openPull" />
       </aside>
     </ResizablePanel>
     <div v-if="!workspace.narrow" class="queue-edge" :class="{ 'is-collapsed': workspace.queueCollapsed }">
       <Button type="button" size="icon-sm" variant="ghost" aria-controls="review-queue"
-        :aria-expanded="workspace.queueVisible" :aria-label="`${workspace.queueVisible ? 'Hide' : 'Show'} ${terms.short} queue`"
-        :title="`${workspace.queueVisible ? 'Hide' : 'Show'} ${terms.short} queue`"
+        :aria-expanded="workspace.queueVisible" :aria-label="`${workspace.queueVisible ? 'Hide' : 'Show'} ${terms.short} list`"
+        :title="`${workspace.queueVisible ? 'Hide' : 'Show'} ${terms.short} list`"
         @click="workspace.queueVisible = !workspace.queueVisible">
         <PanelLeftClose v-if="workspace.queueVisible" /><PanelLeftOpen v-else />
       </Button>
@@ -161,8 +161,8 @@ function openPull(pr: PullSummary, focusDetails = false) {
       :disabled="workspace.narrow"
       with-handle
       class="workspace-grip"
-      :title="`Resize ${terms.short} queue`"
-      :aria-label="`Resize ${terms.short} queue`"
+      :title="`Resize ${terms.short} list`"
+      :aria-label="`Resize ${terms.short} list`"
       @pointerdown="startResize"
       @pointermove="moveResize"
       @lostpointercapture="drag = undefined"
@@ -180,7 +180,7 @@ function openPull(pr: PullSummary, focusDetails = false) {
           </section>
         </ResizablePanel>
         <ResizableHandle v-show="chatTarget" :disabled="!chatTarget" with-handle class="workspace-grip"
-          title="Drag to resize chat" aria-label="Resize chat" />
+          title="Resize conversations panel" aria-label="Resize conversations panel" />
         <ResizablePanel v-if="selected && chatTarget" id="review-conversation" :order="2" :default-size="stackedChat ? 48 : 36" :min-size="30" :max-size="60">
           <ReviewChatPanel :target="chatTarget" :repository="repository" :pull-number="selected.number" :revision="details?.revision" :current-ids="currentChatIds" :note-discussion="fileReviews?.noteDiscussion" @open-history="openHistory" @close="restoreChatFocus" />
         </ResizablePanel>

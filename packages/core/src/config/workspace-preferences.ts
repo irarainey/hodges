@@ -22,6 +22,15 @@ export const modelProviders = [
 type ModelProvider = (typeof modelProviders)[number];
 export const maxReviewGuidanceChars = 2000;
 export const pullRefreshIntervals = [1, 5, 10, 20, 30] as const;
+const displayAndReviewSwitches = [
+  "diagnosticLogging",
+  "autoRefreshPulls",
+  "autoLoadDescriptionImages",
+  "showInlineComments",
+  "autoSummarise",
+  "autoReviewNewHead",
+  "autoReviewDescription",
+] as const;
 export const riskFilterOptions = [
   ...Object.values(riskLevelLabels),
   "Not reviewed",
@@ -55,6 +64,7 @@ export interface WorkspacePreferences {
   pullTimestamp: "opened" | "updated";
   pullOpenedFormat: "relative" | "date-time";
   autoLoadDescriptionImages: boolean;
+  showInlineComments: boolean;
   pullRefreshMinutes: (typeof pullRefreshIntervals)[number];
   autoSummarise: boolean;
   autoReviewNewHead: boolean;
@@ -90,6 +100,7 @@ export function defaultPreferences(): WorkspacePreferences {
     pullTimestamp: "opened",
     pullOpenedFormat: "relative",
     autoLoadDescriptionImages: true,
+    showInlineComments: true,
     pullRefreshMinutes: 5,
     autoSummarise: true,
     autoReviewNewHead: true,
@@ -118,19 +129,14 @@ function apply(
 ) {
   if (
     !record(input, [
-      "diagnosticLogging",
+      ...displayAndReviewSwitches,
       "models",
       "reviewLength",
       "reviewGuidance",
       "concurrentReviews",
-      "autoRefreshPulls",
       "pullTimestamp",
       "pullOpenedFormat",
-      "autoLoadDescriptionImages",
       "pullRefreshMinutes",
-      "autoSummarise",
-      "autoReviewNewHead",
-      "autoReviewDescription",
       ...(importing ? ["autoReviewCommits"] : []),
       "selectedRepository",
       importing ? "repositories" : "repository",
@@ -150,6 +156,7 @@ function apply(
         key === "pullTimestamp" ||
         key === "pullOpenedFormat" ||
         key === "autoLoadDescriptionImages" ||
+        key === "showInlineComments" ||
         key === "pullRefreshMinutes" ||
         key === "reviewGuidance" ||
         key === "pullFilters" ||
@@ -331,14 +338,7 @@ function apply(
       return invalid();
     next.pullOpenedFormat = input.pullOpenedFormat;
   }
-  for (const key of [
-    "diagnosticLogging",
-    "autoRefreshPulls",
-    "autoLoadDescriptionImages",
-    "autoSummarise",
-    "autoReviewNewHead",
-    "autoReviewDescription",
-  ] as const) {
+  for (const key of displayAndReviewSwitches) {
     if (!(key in input)) continue;
     if (typeof input[key] !== "boolean") return invalid();
     next[key] = input[key];

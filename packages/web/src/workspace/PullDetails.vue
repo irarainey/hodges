@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import { ArrowLeft, ArrowRight, FileDiff, FileText, GitBranch, GitCommitHorizontal, GitPullRequest, Layers, MessagesSquare, TriangleAlert, UserRound } from "@lucide/vue";
+import { ArrowLeft, ArrowRight, FileDiff, FileText, GitBranch, GitCommitHorizontal, GitPullRequest, Layers, MessageSquare, MessagesSquare, TriangleAlert, UserRound } from "@lucide/vue";
 import type { LineChatSelection } from "@workspace/core/contracts";
 import { parseRepository, pullRequestUrl } from "@workspace/core/repositories";
 import { computed, ref, watch } from "vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useApiClient } from "../api/injection";
 import DescriptionImage from "../content/DescriptionImage.vue";
 import MarkdownText from "../content/MarkdownText";
+import { useCommentRead } from "../diff/provider-comments";
+import UserComments from "../diff/UserComments.vue";
+import { useWorkspaceProfile } from "../preferences/workspace-profile";
 import { repositoryProviders, useRequestTerms } from "../repository/provider-presentation";
 import RepositoryLink from "../repository/RepositoryLink.vue";
 import CommitList from "../review/commits/CommitList.vue";
@@ -34,6 +38,7 @@ function openChat(id?: string, lines?: LineChatSelection) {
   emit("chat", id, lines);
 }
 const workspace = useWorkspace();
+const profile = useWorkspaceProfile();
 const { repository, selected, selectedFile, details, detailError, pullQueue, pullReviews, fileReviews, commitReviews, cancelReview, refreshDetails, retryDetails, collapsedFileGroups } = props.controller;
 const repo = parseRepository(repository);
 const terms = useRequestTerms();
@@ -62,7 +67,17 @@ const selectedQueueItem = computed(() => items.value.find(pr => pr.number === se
 const outdatedHead = computed(() => selected.value && queueAssessment(selectedQueueItem.value ?? selected.value, selectedReview.value, !!details.value).outdatedHead);
 const feedback = computed(() => selectedQueueItem.value ?? details.value ?? selected.value);
 const comments = computed(() => selectedQueueItem.value?.hasComments === undefined
-  ? details.value : selectedQueueItem.value);
+  ? details.value ?? selected.value : selectedQueueItem.value);
+const api = useApiClient();
+const discussionNumber = computed(() => profile.ready && profile.settings.showInlineComments &&
+  comments.value?.hasComments !== false && comments.value?.commentCount !== 0 ? selected.value?.number : undefined);
+const { comments: discussion, error: discussionError, reload: retryDiscussion } = useCommentRead(() => {
+  const number = discussionNumber.value;
+  if (number !== undefined) return signal => api.getPullComments(repository, number, signal);
+}, () => comments.value?.commentCount);
+watch(() => discussion.value.length, count => {
+  if (!count && tab.value === "comments") tab.value = "overview";
+});
 const fileGroups = computed(() => groupChangedFiles(details.value?.files.items ?? []));
 const rankedGroups = computed<RankedGroup[]>((previous) => {
   const reviews = fileReviews.value;
@@ -107,13 +122,17 @@ watch(details, () => {
         </span>
         <span class="ml-auto inline-flex min-w-0 flex-wrap justify-end gap-1 self-start empty:hidden">
           <PullStatusBadges :pr="selectedQueueItem ?? selected" :has-comments="comments?.hasComments === true" :comment-count="comments?.commentCount" :new-comments="controller.commentUpdates.recent.has(selected.number)">
-            <small v-if="comments?.hasComments === null" class="text-muted-foreground" :title="`Open the ${terms.short} on the repository website to check.`">Comments unavailable</small>
+            <small v-if="comments?.hasComments === null" class="text-muted-foreground" :title="`Open the ${terms.short} on the repository website to check for comments.`">Comment activity unknown</small>
             <ApprovalPill v-if="feedback" show-label :feedback="feedback" />
-            <small v-if="details && feedback?.approvalCount !== 0 && feedback?.approvedByMe === undefined" class="text-muted-foreground" title="Hodges couldn't confirm your repository account's approval.">Your approval unavailable</small>
+            <small v-if="details && feedback?.approvalCount !== 0 && feedback?.approvedByMe === undefined" class="text-muted-foreground" title="Hodges couldn't confirm whether your repository account approved this change.">Your approval status unknown</small>
           </PullStatusBadges>
         </span>
       </p>
     </header>
+    <p v-if="discussionError" role="status" class="notice">{{ terms.short }} discussion unavailable: {{ discussionError }}
+      <Button type="button" size="xs" variant="quiet" @click="retryDiscussion">Retry loading comments</Button>
+      <a class="text-primary underline" :href="pullRequestUrl(repository, selected.number)" target="_blank" rel="noopener noreferrer">Open {{ terms.short }}</a>
+    </p>
     <p v-if="outdatedHead" role="status" class="mb-3 flex items-start gap-2 rounded-md border-l-2 border-red-500 bg-red-500/10 px-3 py-2 text-sm">
       <TriangleAlert aria-hidden="true" class="mt-0.5 size-4 shrink-0 text-red-700 dark:text-red-300" />
       <span><strong>Review out of date.</strong>
@@ -131,7 +150,7 @@ watch(details, () => {
     </p>
     <Tabs v-else v-model="tab" class="review-tabs">
       <div class="flex w-full flex-wrap items-center gap-1 rounded-lg bg-muted p-0.75 pr-2">
-        <TabsList :aria-label="`${terms.title} sections`" class="section-tabs h-auto min-w-0 items-stretch p-0">
+        <TabsList :aria-label="`${terms.title} sections`" class="section-tabs h-auto min-w-0 max-w-full flex-wrap items-stretch p-0">
           <TabsTrigger value="overview">
             <ReviewProgress v-if="selectedReview?.phase === 'running'" compact :label="`Generating ${terms.short} overview…`" /><Layers v-else /> Overview
             <RiskPill v-if="selectedReview?.report" class="tab-risk" :level="selectedReview.report.level" :title="`Last completed ${terms.short} review`" />
@@ -154,6 +173,10 @@ watch(details, () => {
               {{ details.commits.items.length }}{{ details.commits.truncated ? "+" : "" }}
             </Badge>
             <RiskPill v-if="commitRisk" class="tab-risk" :level="commitRisk" title="Latest review of the current head commit" />
+          </TabsTrigger>
+          <TabsTrigger v-if="discussion.length" value="comments">
+            <MessageSquare aria-hidden="true" /> Comments
+            <Badge as="span" variant="outline" class="min-w-7 border-muted-foreground/60 bg-background tabular-nums">{{ discussion.length }}</Badge>
           </TabsTrigger>
         </TabsList>
         <div class="ml-auto flex items-center gap-1">
@@ -231,6 +254,7 @@ watch(details, () => {
           :preparing="awaitingFileResults || (!!selectedReview?.files && selectedReview.phase === 'queued')"
           :revision="details.revision"
           :head-commit="details.headCommit"
+          :comment-count="comments?.commentCount"
           @chat="openChat"
           @explain="openChat(undefined, $event)"
           @cancel-pr="cancelReview(selected.number)"
@@ -241,6 +265,10 @@ watch(details, () => {
           Some files are not shown here. Open the {{ terms.short }} on {{ providerName }} for the full list.
         </p>
       </TabsContent>
+      <TabsContent v-if="discussion.length" value="comments" class="section-body space-y-2">
+        <p class="muted text-sm">Comments on the {{ terms.short }} as a whole. For comments on a file, open <strong>Files</strong>.</p>
+        <UserComments :comments="discussion" />
+      </TabsContent>
     </Tabs>
   </template>
   <div v-else class="empty-pane">
@@ -248,8 +276,7 @@ watch(details, () => {
     <p class="eyebrow">Review workspace</p>
     <h2>Select a {{ terms.noun }}</h2>
     <p>
-      Choose a {{ terms.noun }} from the queue to explore its description, commits
-      and changed files.
+      Choose a title from the list to see its description, commits and changed files.
     </p>
   </div>
 </template>

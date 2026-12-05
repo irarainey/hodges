@@ -20,6 +20,10 @@ Add-AppxPackage -Path (Read-Host 'Enter the downloaded .appx filename')
 
 If you can't install a certificate, use the [portable ZIP](#use-the-portable-zip) from the same release instead.
 
+## Use the portable ZIP
+
+Download the Windows x64 `.zip` from [GitHub Releases](https://github.com/irarainey/hodges/releases), extract the whole ZIP and run `Hodges.exe`. You don't need to install the app or import a certificate. Windows may warn about an unfamiliar publisher. Hodges keeps credentials and settings in your Windows user profile, not in the extracted folder. It uses the operating system to protect saved credentials.
+
 ## Build the Windows packages
 
 Build the release packages from the repository root on Windows x64 with x64 Bun and Node. Install the [local prerequisites and dependencies](../DEVELOPERGUIDE.md#run-locally) and the Windows 10/11 SDK Signing Tools. Both build commands sign the executable and use the version in the root [`package.json`](../package.json).
@@ -29,9 +33,9 @@ Build the release packages from the repository root on Windows x64 with x64 Bun 
 | `bun run dist:win` | Signed `Hodges-<version>-<arch>.appx`, portable `Hodges-<version>-<arch>.zip` and public `Hodges-Local.cer`. |
 | `bun run dist:zip` | Portable ZIP and public certificate; no APPX.                                                                |
 
-Both formats ship the native Copilot runtime outside the app archive. They keep US and UK English for Electron's built-in UI and omit dependency type declarations, source maps and Zod's development sources. The local debug build can still include source maps. The build does not install the app, trust a certificate or publish a release.
+Both packages are x64 only. See the [installation guide](guide/install.md) for options on Arm PCs. Building the packages doesn't install the app, trust a certificate or publish a release.
 
-Both packages are x64 only and omit the SDK's unused search tools and automation plugins. See the [installation guide](guide/install.md) for options on Arm PCs.
+The packages keep the native Copilot runtime outside the app archive. They include US and UK English for Electron's built-in UI and leave out unused SDK search tools and automation plugins, dependency type declarations, source maps and Zod's development sources. Local debug builds can still include source maps.
 
 The Windows executable and its windows use the same multi-size `icon.ico`. The APPX ships opaque, DPI-scaled installer and Start tiles, plus transparent taskbar and app-list icons for light and dark surfaces. If you change [`images/logo-1000.png`](../images/logo-1000.png), regenerate the Windows artwork with Python and Pillow from the repository root:
 
@@ -42,7 +46,3 @@ python packages\desktop\scripts\build-windows-art.py
 Commit the regenerated `packages/desktop/resources` files with the logo. Normal builds use those files and don't require Python.
 
 The [signing script](../packages/desktop/scripts/local-signing.ps1) reuses a valid matching self-issued code-signing certificate with a private key in `Cert:\CurrentUser\My`. If none exists, it creates one with a non-exportable key. Only the public certificate is copied to `dist`. A build on a different machine may have the same publisher name but a different certificate. Before trusting your own build, verify the exported certificate's thumbprint against the build machine's certificate, then follow the [APPX installation steps](#install-the-appx-from-a-release).
-
-## Use the portable ZIP
-
-Download the Windows x64 `.zip` for the version you want from [GitHub Releases](https://github.com/irarainey/hodges/releases), extract the entire ZIP and run `Hodges.exe`. No package installation or certificate import is needed. Windows may warn about an unfamiliar publisher. Desktop credentials and settings use the user's profile, not the extracted folder. Credentials are protected by Electron's OS-backed `safeStorage`.

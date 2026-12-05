@@ -84,7 +84,7 @@ onBeforeUnmount(() => controller?.abort());
       </p>
       <p :id="testHelp" class="muted">The test sends a sample diff to your default model, not your code. It may use your Copilot allowance or incur API charges.</p>
       <div class="action-row">
-        <Button v-if="session.status.mode === 'github'" type="button" :disabled="running || session.busy"
+        <Button v-if="session.status.mode === 'github'" type="button" :disabled="running || session.busy" :aria-describedby="`${testHelp}-reconnect`"
           @click="reconnect">Reconnect GitHub</Button>
         <Button type="button" :aria-describedby="testHelp" :disabled="running || session.busy || session.status.needsReconnect" @click="test"
           ><Radio />Test connection</Button
@@ -106,7 +106,8 @@ onBeforeUnmount(() => controller?.abort());
         >
       </div>
       <p v-if="session.githubReconnects && session.status.login && !session.error" role="status" class="notice success">GitHub reconnected.</p>
-      <p :id="`${testHelp}-sign-out`" class="muted">Signing out clears your credentials and this session’s reviews. Your repository list stays, but you’ll need to reconnect each repository.</p>
+      <p v-if="session.status.mode === 'github'" :id="`${testHelp}-reconnect`" class="muted">Approving a new GitHub code clears this session’s reviews and conversations but keeps your repository connections.</p>
+      <p :id="`${testHelp}-sign-out`" class="muted">Signing out clears your credentials, reviews and conversations. Your repository list stays, but you’ll need to reconnect each repository.</p>
       <p v-if="result" class="notice" :role="failed ? 'alert' : 'status'">
         {{ result }}
       </p>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowDown, ArrowUp, ChevronRight, MessagesSquare } from "@lucide/vue";
+import { ArrowDown, ArrowUp, ChevronRight, MessageSquare, MessagesSquare } from "@lucide/vue";
 import type { ReviewProgress as HostProgress, LineChatSelection } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
 import type { FileSummary } from "@workspace/core/pull-details";
@@ -8,9 +8,13 @@ import { excludedFileCategory } from "@workspace/core/risk";
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useApiClient } from "../../api/injection";
 import { useUiZoom } from "../../app/ui-zoom";
 import CopyButton from "../../content/CopyButton.vue";
 import FileComparison from "../../diff/FileComparison.vue";
+import { commentsByFile, useProviderComments } from "../../diff/provider-comments";
+import UserComments from "../../diff/UserComments.vue";
+import { useWorkspaceProfile } from "../../preferences/workspace-profile";
 import { useRequestTerms } from "../../repository/provider-presentation";
 import ReportCard from "../reports/ReportCard.vue";
 import ReviewActionButton from "../reports/ReviewActionButton.vue";
@@ -29,11 +33,19 @@ const props = defineProps<{
   preparing?: boolean;
   revision?: string;
   headCommit?: string;
+  commentCount?: number;
 }>();
 const emit = defineEmits<{ cancelPr: []; refresh: [path: string]; chat: [id: string]; explain: [selection: LineChatSelection] }>();
 const zoom = useUiZoom();
 const terms = useRequestTerms();
 const selected = defineModel<string>("selected");
+const profile = useWorkspaceProfile();
+const { comments, error: commentError, reload: reloadComments } = useProviderComments(
+  useApiClient(),
+  () => profile.ready && profile.settings.showInlineComments ? props.pullUrl : undefined,
+  () => props.revision,
+  () => props.commentCount,
+);
 const collapsedGroups = defineModel<string[]>("collapsedGroups", { required: true });
 function toggleGroup(group: RankedGroup) {
   if (collapsedGroups.value.includes(group.label)) {
@@ -45,7 +57,12 @@ function toggleGroup(group: RankedGroup) {
 }
 const retry = ref(0);
 const change = ref<FileChange>();
+const byFile = computed(() => commentsByFile(props.files, comments.value));
+const fileComments = computed(() => selected.value ? byFile.value.get(selected.value) ?? [] : []);
+const lineComments = computed(() => fileComments.value.filter(c => c.side !== undefined));
 const error = ref<Error>();
+const matchingDiff = computed(() => change.value?.kind === "patch" && change.value.revision === props.revision);
+const unplaced = computed(() => error.value || (change.value && !matchingDiff.value) ? fileComments.value : fileComments.value.filter(c => !c.side));
 const batchSize = 50;
 const visibleCount = ref(batchSize);
 watch(() => props.files, (files, _, onCleanup) => {
@@ -207,6 +224,10 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
 
 <template>
   <div class="file-groups">
+    <p v-if="commentError" role="status" class="notice col-span-full">File comments unavailable: {{ commentError }}
+      <Button type="button" size="xs" variant="quiet" @click="reloadComments">Retry loading comments</Button>
+      <a class="text-primary underline" :href="pullUrl" target="_blank" rel="noopener noreferrer">Open {{ terms.short }}</a>
+    </p>
     <template v-for="group in visibleGroups" :key="group.label">
       <h3 class="col-span-full not-first:mt-4">
         <button type="button" class="flex w-full items-center gap-2 text-left" :aria-expanded="!group.collapsed" @click="toggleGroup(group)">
@@ -235,6 +256,9 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
                 </button>
                 <CopyButton class="relative" :text="file.path" :label="`Copy file path: ${file.path}`" />
                 <Badge as="span" variant="outline" class="border-input px-1.5 py-0 text-[0.6875rem] font-normal text-muted-foreground"><span class="sr-only">Change type: </span>{{ file.status }}</Badge>
+                <span v-if="byFile.has(file.path)" class="inline-flex shrink-0 items-center gap-1 text-xs tabular-nums text-muted-foreground" :title="`User comments on ${file.path}`">
+                  <MessageSquare aria-hidden="true" class="size-4" />{{ byFile.get(file.path)?.length }}<span class="sr-only">{{ byFile.get(file.path)?.length === 1 ? 'user comment' : 'user comments' }}</span>
+                </span>
               </div>
               <small v-if="state?.kind === 'running' && state.chunk" class="muted" role="status">{{ state.chunk.completed === state.chunk.total ? "Combining file review…" : `Blocks reviewed: ${state.chunk.completed} of ${state.chunk.total}` }}</small>
               <Button v-if="discussionId" type="button" class="relative" variant="ghost" size="icon-xs"
@@ -257,6 +281,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
             ref="expanded"
             :aria-label="`Changes to ${file.path}`"
           >
+            <UserComments :comments="unplaced" />
             <ReportCard v-if="!excluded && (progressLabel || report || change?.kind === 'patch')" file
               :report="report" :outdated-head="outdatedHead" :can-review="change?.kind === 'patch' && canReview"
               :error="state?.kind === 'error' ? state.message : undefined"
@@ -296,7 +321,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
               <p v-if="change.kind === 'patch' && change.partial" class="notice mx-3">
                 Only part of the diff is displayed here. <a :href="pullUrl" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">Open the {{ terms.short }}</a> for the provider’s view.
               </p>
-              <FileComparison v-if="change.kind === 'patch'" :key="`${pullUrl}:${change.fingerprint}`" :change="change" :pull-url="pullUrl"
+              <FileComparison v-if="change.kind === 'patch'" :key="`${pullUrl}:${change.fingerprint}`" :change="change" :pull-url="pullUrl" :comments="matchingDiff ? lineComments : []"
                 :report="displayedReport" :revision="change.revision" @explain="emit('explain', $event)" />
               <div v-else class="px-3 py-2"><p class="notice">{{ change.reason }} <a :href="pullUrl" target="_blank" rel="noopener noreferrer">Open the {{ terms.short }}</a></p></div>
             </template>

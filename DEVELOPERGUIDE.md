@@ -25,7 +25,7 @@ From the repository root, run `bun run check`. It runs lint, type-checking, the 
 
 For file-review performance changes, the [file throughput tests](packages/core/test/review/files/file-throughput.test.ts) count provider reads and simultaneous model calls against a simulated GitHub PR. The [Azure preview test](packages/server/test/review/azure-preview-handoff.test.ts) checks that opening and reviewing a diff avoids duplicate downloads without bypassing a revoked permission. Neither measures live model latency.
 
-For GitLab changes, the [diff tests](packages/core/test/pulls/gitlab-diffs.test.ts) cover incomplete listings and missing patches. The [hosted review test](packages/server/test/review/gitlab.test.ts) follows one MR from connection through file and commit reviews to reopening a chat. Both use simulated responses; neither needs a GitLab account.
+For GitLab changes, the [diff tests](packages/core/test/pulls/gitlab-diffs.test.ts) cover incomplete listings and missing patches. For comment changes, the [provider tests](packages/core/test/pulls/inline-comments.test.ts) distinguish general discussion from file comments on all three services. The [hosted GitLab test](packages/server/test/review/gitlab.test.ts) checks that neither kind of comment, nor its author, reaches the model during reviews or chat. These tests use simulated responses, not live accounts.
 
 ## Run with Docker
 

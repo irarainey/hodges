@@ -1,13 +1,23 @@
+import type { InlineComment } from "@workspace/core/contracts";
 import type { editor } from "monaco-editor/editor";
-import { h, render } from "vue";
+import { h, render, type VNode } from "vue";
 import type { DiffAnnotation } from "../annotations";
 import DiffNote from "../DiffNote.vue";
 import type { DiffSide } from "../hunks";
+import UserComments from "../UserComments.vue";
+
+export function commentZone(
+  comments: InlineComment[],
+  afterLineNumber: number,
+) {
+  return { afterLineNumber, content: h(UserComments, { comments }) };
+}
 
 export function annotateSide(
   pane: editor.ICodeEditor,
   side: DiffSide,
   notes: DiffAnnotation[],
+  comments: InlineComment[],
   onNavigate: (id: number) => void,
 ) {
   const localLine = (source: number) => source - side.start + 1;
@@ -26,18 +36,43 @@ export function annotateSide(
       },
     })),
   );
-  const zones = notes.map((note) => {
+  const byLine = new Map<number, InlineComment[]>();
+  for (const comment of comments) {
+    const group = byLine.get(comment.line);
+    if (group) group.push(comment);
+    else byLine.set(comment.line, [comment]);
+  }
+  const clearZones = annotationZones(pane, [
+    ...notes.map((note) => ({
+      afterLineNumber: localLine(note.endLine),
+      content: h(DiffNote, { note, onNavigate }),
+    })),
+    ...Array.from(byLine, ([line, group]) =>
+      commentZone(group, localLine(line)),
+    ),
+  ]);
+  return () => {
+    decorations.clear();
+    clearZones();
+  };
+}
+
+export function annotationZones(
+  pane: editor.ICodeEditor,
+  items: { afterLineNumber: number; content: VNode }[],
+) {
+  const zones = items.map(({ afterLineNumber, content }) => {
     // View zones reserve space but Monaco hides them from assistive technology.
     // Keep the selectable note next to the editor, outside its input handlers.
     const text = document.createElement("div");
     text.style.position = "absolute";
-    render(h(DiffNote, { note, onNavigate }), text);
+    render(content, text);
     pane.getContainerDomNode().append(text);
     return {
       id: "",
       text,
       zone: {
-        afterLineNumber: localLine(note.endLine),
+        afterLineNumber,
         heightInPx: 44,
         domNode: document.createElement("div"),
         onDomNodeTop(top: number) {
@@ -74,7 +109,6 @@ export function annotateSide(
   return () => {
     observer.disconnect();
     layout.dispose();
-    decorations.clear();
     pane.changeViewZones((accessor) => {
       for (const { id } of zones) accessor.removeZone(id);
     });

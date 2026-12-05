@@ -2,7 +2,7 @@
 
 Use these steps if you're publishing Hodges with your own GitHub App registration. If you're setting up an existing Hodges installation, use the [repository access guide](guide/repository-access.md#github) instead. Connecting a model provider directly doesn't require a GitHub App.
 
-**Keep the registration read-only.** Hodges reads repository data to explain pull requests. Even the comment shortcut only opens GitHub in the user's browser; it needs no write permission.
+**Keep the registration read-only.** Hodges can read comments with **Pull requests: Read-only**. When someone wants to post or reply, they do so on GitHub under their own sign-in.
 
 1. In GitHub, go to **Settings → Developer settings → GitHub Apps**. Register an app (or edit the existing registration) and enable **Device Flow**.
 2. Under **Permissions & events → Repository permissions**, set **Pull requests** to **Read-only**. On private repositories, add **Contents: Read-only** for branch comparisons, commit reviews, whole-file context and reconstructing patches GitHub omits or truncates. Without Contents access, Hodges can review a complete patch supplied by GitHub; if it cannot recover the complete change, it leaves that file unrated. Save without requesting write permissions. Owners of existing installations may need to accept the permission change.

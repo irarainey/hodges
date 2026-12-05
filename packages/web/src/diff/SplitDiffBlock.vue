@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useIntersectionObserver } from "@vueuse/core";
+import type { InlineComment } from "@workspace/core/contracts";
 import type { DiffLineRange } from "@workspace/core/repositories";
 import { computed, ref, shallowRef, watch } from "vue";
 import type { DiffAnnotation } from "./annotations";
@@ -15,6 +16,7 @@ const props = defineProps<{
   oldPath: string;
   newPath: string;
   notes: DiffAnnotation[];
+  comments: InlineComment[];
 }>();
 const emit = defineEmits<{ failed: [cause: unknown]; commentMenu: [request: CommentMenuRequest]; openLine: [location: DiffLineRange]; navigate: [id: number] }>();
 const host = ref<HTMLElement>();
@@ -45,7 +47,7 @@ watch([host, nearby, () => props.hunk], async ([element, active, hunk], _, onCle
     if (current) emit("failed", error);
   }
 }, { flush: "post" });
-watch([editor, () => props.notes], ([view, items]) => view?.annotate(items, id => emit("navigate", id)), { flush: "post" });
+watch([editor, () => props.notes, () => props.comments], ([view, notes, comments]) => view?.annotate(notes, comments, id => emit("navigate", id)), { flush: "post" });
 watch([editor, pending], ([view, note]) => {
   if (view && note) {
     view.reveal(note);

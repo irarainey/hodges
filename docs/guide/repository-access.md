@@ -1,6 +1,6 @@
 # Connect a repository
 
-In **Setup → Repositories**, paste the repository's HTTPS URL. Follow the steps for [GitHub](#github), [GitLab.com](#gitlabcom) or [Azure DevOps](#azure-devops-services). Hodges needs read access to the changes, never permission to write.
+In **Setup → Repositories**, paste the HTTPS address of the repository, not a link to a PR or MR. Hodges supports [GitHub.com](#github), [GitLab.com](#gitlabcom) and [Azure DevOps Services](#azure-devops-services), not self-hosted instances. It needs read access only.
 
 ## GitHub
 
@@ -23,10 +23,10 @@ Retry **Connect repository**. You don't need write access or a different model a
 
 ## GitLab.com
 
-Use the **project's HTTPS address**, for example `https://gitlab.com/group/subgroup/project`. Include all subgroups; a `.git` suffix is fine. Don't paste a group page, MR link or SSH address. Hodges supports GitLab.com, not self-managed GitLab hosts.
+Use the project's address, for example `https://gitlab.com/group/subgroup/project`. Include all subgroups; a `.git` suffix is fine.
 
 1. In the project's **Settings → Access tokens**, create a [project access token](https://docs.gitlab.com/user/project/settings/project_access_tokens/) with the **Reporter** role, the `read_api` scope and a short expiry. `read_repository` alone doesn't cover merge requests. You don't need `api` or a write scope.
-2. In Hodges, paste it in **GitLab project access token (read_api)** and choose **Connect repository**. If the check fails, verify the project path, role, scope and expiry.
+2. In Hodges, paste it in **GitLab access token (read_api)** and choose **Connect repository**. If the check fails, verify the project path, role, scope and expiry.
 
 A project token limits access to one project, but it belongs to a bot. **My approval** checks the bot's vote, and new-comment alerts follow MRs authored by that account. If you need these features for your own MRs and votes, or can't create a project token, use a personal access token with `read_api` in the same field. Its permissions can extend beyond this project.
 
@@ -40,11 +40,13 @@ Use an address like `https://dev.azure.com/ORGANISATION/PROJECT/_git/REPOSITORY`
 
 <a name="once-connected"></a>
 
-After you connect a repository, choose **Open workspace**, or stay on this screen to add another repository.
+## Open the workspace
 
-## Open a saved repository
+Once a repository shows **Connected**, choose **Open workspace** to see its open requests. To connect more repositories first, stay on this screen.
 
-Signing out clears tokens, not addresses. After signing back in, choose **Continue to repositories** on the **Review model** screen. Your previous addresses are under **Saved repositories**.
+### Open a saved repository
+
+Signing out clears tokens, not addresses. After signing back in, choose **Continue to repositories** in the **Models** step. Your previous addresses are under **Saved repositories**.
 
 1. If you're signed in with GitHub and the repository is on GitHub, choose **Connect with GitHub** to check access with that sign-in. Otherwise, or if you prefer a separate token, choose **Enter token**. Hodges fills in the URL; paste the repository token and choose **Connect repository**.
 2. Repeat for as many repositories as you need, then choose **Open workspace**. Only connected repositories appear in the workspace picker. The others stay in Setup, even if an access check failed.

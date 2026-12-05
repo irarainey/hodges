@@ -1,11 +1,10 @@
 # Changelog
 
-These notes describe each release as it shipped. For current controls, settings and defaults, see the [user guide](USERGUIDE.md).
-
 ## 1.5.0
 
 ### Added
 
+- Read [posted comments](docs/guide/first-review.md#read-user-comments) with the author's name, posting time and threaded replies. Open **Comments** for general discussion or **Files** for comments on a particular change. Comments are shown by default, never sent to the model, and can be hidden in **Preferences → Workspace**.
 - Review [GitLab.com merge requests](docs/guide/repository-access.md#gitlabcom) in the browser or desktop app, including projects in subgroups. **Comment on MR** opens the first selected line on GitLab without posting anything.
 - **New conversation** opens a fresh chat immediately with the same review evidence. Hodges archives the previous messages and names the transcript in the background. Reopening **Conversations** resumes the last current chat, and streamed replies replace **Hodges is thinking** in the transcript.
 - Delete individual archived chats directly from **Conversation history**. The current PR conversation is labelled **Asking Hodges...**.
@@ -20,7 +19,7 @@ These notes describe each release as it shipped. For current controls, settings 
 - Whole-PR reviews now check the description against the reviewed files before writing the overview. Useful details from a good description go into the explanation itself. A misleading claim gets a brief note, not a higher risk rating. Empty descriptions are skipped.
 - Preferences now opens on **Workspace**. **Review runs** controls when reviews start and how many can run at once; **Review style** controls their length and focus. Logging is under **Diagnostics**.
 - The **Filter** button shows a count when filters are applied, even when the filter panel is closed.
-- PR opening times now use ten-minute intervals during the first hour, in both the list and the PR header.
+- Relative timestamps use ten-minute intervals during the first hour, in both the list and the PR header. The **Date and time** format is unchanged.
 - Choose **Review** on any commit row without expanding it, or **Review again** for a commit you've already reviewed. Each row shows the commit time when available. Expand it to read the message and the latest review, if there is one. Only the commit marked **HEAD** supplies the rating on the **Commits** tab.
 
 ### Fixed

@@ -1,6 +1,6 @@
 # Set up Hodges
 
-Choose a model to explain the change, then connect the repository that holds it. They don't have to be on the same service: you can use GitHub Copilot to review a GitLab.com merge request with a [GitLab token](repository-access.md#gitlabcom).
+Your model and repository don't have to be on the same service. For example, GitHub Copilot can explain a GitLab.com merge request if you connect the project with a [GitLab token](repository-access.md#gitlabcom).
 
 ## Open the app
 
@@ -17,7 +17,7 @@ In **Setup → Account connection**, choose a service your team trusts with [the
 
 In the browser app, the server connects to the model. The standard OpenAI and Anthropic addresses are allowed by default. For Azure, Ollama or another custom endpoint, ask the person running Hodges to [allow the exact base URL](../local-data.md#model-provider-endpoints). `localhost` means the server, or its container if it runs in Docker. A provider on another host needs a reachable HTTPS address.
 
-Saving the connection opens **Review model**. It doesn't test the model. To try it with a sample diff instead of your code, return to **Account connection** and choose [**Test connection**](preferences.md#account).
+Saving the connection opens the **Models** step. It doesn't test the model. To try it with a sample diff instead of your code, return to **Account connection** and choose [**Test connection**](preferences.md#account).
 
 ## Use a local model
 

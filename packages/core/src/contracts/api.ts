@@ -9,6 +9,7 @@ import type { RepositoryInput } from "../repository/address";
 import type { PullDetailError } from "../repository/errors";
 import type { AuthStatus, Credentials, GitHubChallenge } from "./account";
 import type { ChatDelta, ReviewChatRequest, ReviewChatResult } from "./chat";
+import type { FileComment, PullComment } from "./inline-comments";
 import type { ReviewedPullDetails } from "./reports";
 import type {
   ReviewLength,
@@ -74,6 +75,17 @@ export interface ApiClient {
     key: string,
     signal: AbortSignal,
   ): Promise<string>;
+  getInlineComments(
+    url: string,
+    number: number,
+    revision: string,
+    signal: AbortSignal,
+  ): Promise<FileComment[]>;
+  getPullComments(
+    url: string,
+    number: number,
+    signal: AbortSignal,
+  ): Promise<PullComment[]>;
   summarisePull(
     url: string,
     number: number,
@@ -120,6 +132,8 @@ export interface DesktopBridge
     | "summarisePull"
     | "getFileChange"
     | "getDescriptionImage"
+    | "getInlineComments"
+    | "getPullComments"
     | "listPullRequests"
     | "getPullDetails"
     | "getOpenPull"
@@ -152,6 +166,17 @@ export interface DesktopBridge
     key: string,
     registerCancel: (cancel: () => void) => void,
   ): Promise<RepositoryReply<string>>;
+  getInlineComments(
+    url: string,
+    number: number,
+    revision: string,
+    registerCancel: (cancel: () => void) => void,
+  ): Promise<RepositoryReply<FileComment[]>>;
+  getPullComments(
+    url: string,
+    number: number,
+    registerCancel: (cancel: () => void) => void,
+  ): Promise<RepositoryReply<PullComment[]>>;
   summarisePull(
     url: string,
     number: number,
@@ -196,6 +221,15 @@ export {
   type ReviewChatSummary,
   type ReviewChatTurn,
 } from "./chat";
+export {
+  type FileComment,
+  type InlineComment,
+  isInlineComment,
+  isInlineCommentRevision,
+  isInlineComments,
+  isPullComments,
+  type PullComment,
+} from "./inline-comments";
 export {
   type CachedFileReport,
   type CommitAuditEntry,

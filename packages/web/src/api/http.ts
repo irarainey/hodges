@@ -28,6 +28,7 @@ import type {
   PreferenceUpdate,
   WorkspacePreferences,
 } from "@workspace/core/workspace-preferences";
+import { checkInlineComments, checkPullComments } from "./inline-comments";
 import {
   checkPullDetails,
   checkPullFeedback,
@@ -225,6 +226,29 @@ export class HttpApiClient implements ApiClient {
       { cache: "no-store", signal },
     );
     return checkDescriptionImage(await response.json());
+  }
+  async getInlineComments(
+    url: string,
+    number: number,
+    revision: string,
+    signal: AbortSignal,
+  ) {
+    const response = await this.request(
+      `repositories?${new URLSearchParams({ url, pull: String(number), view: "inline-comments", revision })}`,
+      { cache: "no-store", signal },
+    );
+    const comments: unknown = await response.json();
+    signal.throwIfAborted();
+    return checkInlineComments(comments);
+  }
+  async getPullComments(url: string, number: number, signal: AbortSignal) {
+    const response = await this.request(
+      `repositories?${new URLSearchParams({ url, pull: String(number), view: "pull-comments" })}`,
+      { cache: "no-store", signal },
+    );
+    const comments: unknown = await response.json();
+    signal.throwIfAborted();
+    return checkPullComments(comments);
   }
   async summarisePull(
     url: string,

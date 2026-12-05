@@ -22,7 +22,7 @@ const router = useRouter();
 const preferences = usePreferences();
 const steps = [
   { key: "connection", label: "Account connection" },
-  { key: "model", label: "Review model" },
+  { key: "model", label: "Models" },
   { key: "repositories", label: "Repositories" },
 ] as const;
 type Step = (typeof steps)[number]["key"];
@@ -135,7 +135,7 @@ async function connect() {
       <p class="page-intro">Test your connection here. To switch accounts or model providers, sign out first.</p>
       <div class="form-card">
         <LinkedAccounts />
-        <Button v-if="session.connected" type="button" :disabled="session.busy" @click="chooseStep('model')">Continue to review model <ArrowRight /></Button>
+        <Button v-if="session.connected" type="button" :disabled="session.busy" @click="chooseStep('model')">Continue to models <ArrowRight /></Button>
       </div>
     </template>
   </template>
@@ -213,7 +213,7 @@ async function connect() {
           >
         </template>
         <p v-if="service === 'gitlab'" id="gitlab-token-help" class="muted">
-          Use a token with read_api access to this project. Your model sign-in cannot be used for GitLab.
+          Use a project token to limit access to this project, or a personal token to see your own approval status. Either token needs read_api access.
         </p>
         <label v-if="service && needsToken" for="repo-token"
           >{{ repositoryProviders[service].token }}

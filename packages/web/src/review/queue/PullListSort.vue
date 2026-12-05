@@ -22,7 +22,7 @@ watch([() => props.sort.field, () => props.sort.direction], ([field, direction])
         <option value="ascending">{{ pullSortOptions[draft.field].ascending }}</option>
         <option value="descending">{{ pullSortOptions[draft.field].descending }}</option>
       </select>
-      <Button type="submit" size="xs" class="ml-auto" :disabled="draft.field === sort.field && draft.direction === sort.direction">Sort</Button>
+      <Button type="submit" size="xs" class="ml-auto" :disabled="draft.field === sort.field && draft.direction === sort.direction">Apply sort</Button>
     </form>
     <p v-if="error" role="alert" class="notice">{{ error }}</p>
   </fieldset>

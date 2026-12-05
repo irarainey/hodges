@@ -18,6 +18,7 @@ import {
   StaleFileDiffError,
 } from "@workspace/core/repositories";
 import type { PreferenceUpdate } from "@workspace/core/workspace-preferences";
+import { checkInlineComments, checkPullComments } from "./inline-comments";
 import {
   checkPullDetails,
   checkPullFeedback,
@@ -132,6 +133,23 @@ export class IpcApiClient implements ApiClient {
         this.bridge.getDescriptionImage(url, number, key, register),
       ),
     ).then(checkDescriptionImage);
+  }
+  getInlineComments(
+    url: string,
+    number: number,
+    revision: string,
+    signal: AbortSignal,
+  ) {
+    return this.cancellable(signal, (register) =>
+      this.repositoryResult(
+        this.bridge.getInlineComments(url, number, revision, register),
+      ),
+    ).then(checkInlineComments);
+  }
+  getPullComments(url: string, number: number, signal: AbortSignal) {
+    return this.cancellable(signal, (register) =>
+      this.repositoryResult(this.bridge.getPullComments(url, number, register)),
+    ).then(checkPullComments);
   }
   async summarisePull(
     url: string,

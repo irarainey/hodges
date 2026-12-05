@@ -1,3 +1,4 @@
+import type { InlineComment } from "@workspace/core/contracts";
 import type { DiffLineRange } from "@workspace/core/repositories";
 import { editor, languages, Uri } from "monaco-editor/editor";
 import EditorWorker from "monaco-editor/editor/editor.worker.js?worker";
@@ -12,7 +13,7 @@ import type { createDiffSelection } from "../comment-drag";
 import type { DiffHunk, DiffSide } from "../hunks";
 import type { CommentMenuRequest } from "../line-comments";
 import { bindPaneComments } from "./comment-input";
-import { annotateSide } from "./notes";
+import { annotateSide, annotationZones, commentZone } from "./notes";
 
 globalThis.MonacoEnvironment = { getWorker: () => new EditorWorker() };
 // Read-only diffs need JSON colours, not the language service or its worker.
@@ -58,9 +59,24 @@ export function showUnifiedPatch(host: HTMLElement, patch: string) {
     stickyScroll: { enabled: false },
   });
   const observer = observeTheme();
-  return () => {
-    observer.disconnect();
-    view.dispose();
+  let clear: (() => void) | undefined;
+  return {
+    annotate(rows: Map<number, InlineComment[]>) {
+      clear?.();
+      clear = rows.size
+        ? annotationZones(
+            view,
+            Array.from(rows, ([row, comments]) =>
+              commentZone(comments, row + 1),
+            ),
+          )
+        : undefined;
+    },
+    dispose() {
+      clear?.();
+      observer.disconnect();
+      view.dispose();
+    },
   };
 }
 
@@ -183,13 +199,26 @@ export function showHunk(
     fitContent();
     return {
       dispose,
-      annotate(notes: DiffAnnotation[], onNavigate: (id: number) => void) {
+      annotate(
+        notes: DiffAnnotation[],
+        comments: InlineComment[],
+        onNavigate: (id: number) => void,
+      ) {
         clearAnnotations();
         for (const side of ["before", "after"] as const) {
           const onSide = notes.filter((note) => note.side === side);
-          if (onSide.length)
+          const userComments = comments.filter(
+            (c) => c.side === (side === "before" ? "old" : "new"),
+          );
+          if (onSide.length || userComments.length)
             clearNotes.push(
-              annotateSide(panes[side], hunk[side], onSide, onNavigate),
+              annotateSide(
+                panes[side],
+                hunk[side],
+                onSide,
+                userComments,
+                onNavigate,
+              ),
             );
         }
       },

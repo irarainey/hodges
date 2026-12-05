@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { MessageSquare } from "@lucide/vue";
 import { useEventListener } from "@vueuse/core";
-import type { FileReport, LineChatSelection } from "@workspace/core/contracts";
+import type { FileReport, InlineComment, LineChatSelection } from "@workspace/core/contracts";
 import { sourceDiffLines } from "@workspace/core/diff-lines";
 import type { FilePatch } from "@workspace/core/file-change";
 import { azureFileSelectionUrl, type DiffLineRange, parsePullRequestUrl, preparePullDiffLink } from "@workspace/core/repositories";
@@ -14,14 +14,18 @@ import { useWorkspace } from "../workspace/workspace";
 import { type DiffAnnotation, patchAnnotations } from "./annotations";
 import { bindCommentDrag, createDiffSelection, type SelectedRows } from "./comment-drag";
 import DiffNote from "./DiffNote.vue";
+import type { showUnifiedPatch } from "./editor/monaco";
 import { splitHunks } from "./hunks";
 import LineCommentMenu from "./LineCommentMenu.vue";
 import { type CommentMenuRequest, preferUpdatedContext, unifiedLocation } from "./line-comments";
+import { locateComments } from "./provider-comments";
 import SplitDiffBlock from "./SplitDiffBlock.vue";
+import UserComments from "./UserComments.vue";
 
 const props = defineProps<{
   change: FilePatch;
   report?: FileReport;
+  comments: InlineComment[];
   pullUrl: string;
   revision?: string;
 }>();
@@ -37,17 +41,21 @@ const menu = useTemplateRef<InstanceType<typeof LineCommentMenu>>("commentMenu")
 const coordinates = computed(() => sourceDiffLines(props.change.patch));
 const selectionNotice = ref("");
 const extended = ref(false);
+const fullPatch = computed(() => props.change.patch + (props.change.extra ?? ""));
+const placed = computed(() => locateComments(
+  extended.value && props.comments.length ? sourceDiffLines(fullPatch.value) : coordinates.value, props.comments,
+));
+const extendedEditor = shallowRef<ReturnType<typeof showUnifiedPatch>>();
 const extendedHost = useTemplateRef<HTMLElement>("extendedHost");
 const extendedError = ref(false);
 watch(extendedHost, async (host, _, cleanup) => {
   if (!host || !props.change.extra) return;
   let active = true;
-  let dispose: (() => void) | undefined;
-  cleanup(() => { active = false; dispose?.(); });
+  cleanup(() => { active = false; extendedEditor.value?.dispose(); extendedEditor.value = undefined; });
   extendedError.value = false;
   try {
     const { showUnifiedPatch } = await import("./editor/monaco");
-    if (active) dispose = showUnifiedPatch(host, props.change.patch + props.change.extra);
+    if (active) extendedEditor.value = showUnifiedPatch(host, fullPatch.value);
   } catch (error) {
     if (active) {
       diffActivity("renderExtendedDiff")("failed", undefined, error);
@@ -55,6 +63,7 @@ watch(extendedHost, async (host, _, cleanup) => {
     }
   }
 }, { flush: "post" });
+watch([extendedEditor, placed], ([view, comments]) => view?.annotate(comments.rows), { flush: "post" });
 const linkFor = shallowRef<(location: DiffLineRange) => string>();
 const linkError = ref("");
 watch(() => [props.pullUrl, props.change] as const, async ([pull, file], _, onCleanup) => {
@@ -209,7 +218,11 @@ function goTo(id: number) {
 <template>
   <div ref="root" class="file-comparison">
     <LineCommentMenu ref="commentMenu" :pull="pullUrl" :link-for="linkFor" @explain="$emit('explain', $event)" />
-    <div v-if="outsideNotes.length" class="px-3 py-2 text-sm"><strong>Review notes outside this excerpt</strong>
+    <details v-if="placed.outside.length" class="px-3 py-2 text-sm">
+      <summary>User comments outside this excerpt ({{ placed.outside.length }})</summary>
+      <UserComments :comments="placed.outside" />
+    </details>
+    <div v-if="outsideNotes.length" class="px-3 py-2 text-sm"><strong>Hodges review notes outside this excerpt</strong>
       <p v-for="note in outsideNotes" :key="`${note.side}:${note.startLine}:${note.area}`">
         <a class="text-primary underline" target="_blank" rel="noopener noreferrer" :href="outsideLink({ side: note.side, start: note.startLine, end: note.endLine })">{{ note.side === "after" ? "Added" : "Removed" }} line {{ note.startLine }}</a>: {{ note.comment }}
       </p>
@@ -220,8 +233,8 @@ function goTo(id: number) {
       </Button>
     </div>
     <template v-if="extended">
-      <p class="muted px-3 py-2 text-xs">Read-only unified diff. Return to the review excerpt for line actions and review notes.</p>
-      <div v-if="!extendedError" ref="extendedHost" class="h-96 min-w-0"></div>
+      <p class="muted px-3 py-2 text-xs">Return to the review excerpt to see user comments, read Hodges review notes or select lines for discussion.</p>
+      <div v-if="!extendedError" ref="extendedHost" class="relative h-96 min-w-0 overflow-hidden"></div>
       <p v-else role="alert" class="notice mx-3">The extended diff viewer could not load. Return to the review excerpt or open the {{ terms.short }}.</p>
     </template>
     <template v-else>
@@ -245,8 +258,8 @@ function goTo(id: number) {
       </fieldset>
     </div>
     <p class="muted pb-2 pl-3 text-xs">Drag to select lines. Use the comment icon to open the {{ terms.short }} in your browser.<span v-if="terms.short === 'MR'"> GitLab jumps to the first selected line.</span><span v-if="canExplain"> To ask Hodges instead, right-click and choose <strong>Explain these lines</strong>.</span></p>
-    <nav v-if="notes.length" class="note-nav" aria-label="Local review notes">
-      <strong>{{ notes.length }} local review {{ notes.length === 1 ? "note" : "notes" }}</strong>
+    <nav v-if="notes.length" class="note-nav" aria-label="Hodges review notes">
+      <strong>{{ notes.length }} Hodges review {{ notes.length === 1 ? "note" : "notes" }}</strong>
       <button type="button" @click="goTo(0)">
         {{ notes.length === 1 ? "Jump to note" : "Jump to first note" }}
       </button>
@@ -274,6 +287,7 @@ function goTo(id: number) {
         :old-path="change.previousPath ?? change.path"
         :new-path="change.path"
         :notes="notes.filter(note => note.hunk === block.hunk?.id)"
+        :comments="placed.hunks.get(block.hunk.id) ?? []"
         @navigate="goTo"
         @comment-menu="openMenu"
         @open-line="openLine"
@@ -289,6 +303,7 @@ function goTo(id: number) {
             <pre :class="{ hunk: text.startsWith('@@'), 'annotated-line': marked }"><code>{{ text || " " }}</code></pre>
           </div>
           <DiffNote v-for="note in attached" :key="note.id" :note="note" @navigate="goTo" />
+          <UserComments v-if="placed.rows.has(block.offset + i)" :comments="placed.rows.get(block.offset + i) ?? []" />
         </template>
 
       </div>

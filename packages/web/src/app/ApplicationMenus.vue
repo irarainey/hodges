@@ -55,7 +55,7 @@ function switchOpenMenu(event: PointerEvent) {
     <button type="button" popovertarget="application-view" @pointerenter="switchOpenMenu">View</button>
     <div id="application-view" popover>
       <button v-if="inWorkspace" type="button" popovertarget="application-view" popovertargetaction="hide" aria-controls="review-queue"
-        @click="workspace.queueVisible = !workspace.queueVisible">{{ workspace.queueVisible ? "Hide" : "Show" }} {{ workspace.terms.short }} queue</button>
+        @click="workspace.queueVisible = !workspace.queueVisible">{{ workspace.queueVisible ? "Hide" : "Show" }} {{ workspace.terms.short }} list</button>
       <hr v-if="inWorkspace">
       <button type="button" popovertarget="application-view" popovertargetaction="hide" :disabled="!zoom.canZoomIn" @click="zoom.zoomIn">Zoom in <span class="shortcut"><kbd>Ctrl</kbd> + <kbd>+</kbd></span></button>
       <button type="button" popovertarget="application-view" popovertargetaction="hide" :disabled="!zoom.canZoomOut" @click="zoom.zoomOut">Zoom out <span class="shortcut"><kbd>Ctrl</kbd> + <kbd>-</kbd></span></button>

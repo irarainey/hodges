@@ -18,7 +18,9 @@ To keep a question or answer for your own notes, use the copy icon beside the sp
 
 ## Return to a conversation
 
-Choose **Conversations** in the PR toolbar to return to the last chat you opened for this PR. If that chat is no longer current, Hodges opens the most recent current one, if there is one. On the **Files** tab, an expanded file takes priority: chat follows that file and can reopen a discussion about selected lines. Switching files or reading a saved conversation doesn't send anything to the model.
+**Conversations** opens your chats with Hodges. To read what people posted on the PR, see [Read user comments](first-review.md#read-user-comments) instead.
+
+The toolbar reopens the last chat you used for this PR, or the most recent current chat if the last one is out of date. In **Files**, an expanded file takes priority: Hodges looks for that file's chat, including questions about selected lines. Reading an earlier exchange doesn't call the model again.
 
 Use the back arrow to browse other conversations. Selecting a file discussion also opens its file if it's still in the PR. If the file is gone, you can still read the transcript. The default name for the current PR chat is **Asking Hodges...**.
 
