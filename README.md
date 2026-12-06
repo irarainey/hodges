@@ -8,7 +8,7 @@
 
 Hodges reads GitHub and Azure DevOps pull requests and GitLab merge requests. It explains how the code worked before, how it works now and how the edits fit together. You can follow an explanation into the diff or ask about a part of the code that's new to you.
 
-For reviews and follow-up questions, use GitHub Copilot, connect to OpenAI, Anthropic or Azure, or [run a local model with Ollama](docs/guide/setup.md#use-a-local-model). Your model choice is independent of where the pull request is hosted.
+[GitHub Copilot](docs/guide/setup.md) is the recommended way to review changes and ask follow-up questions, whether your repository is on GitHub, GitLab or Azure DevOps. You can also [use another model provider](docs/guide/setup.md#if-you-use-another-model-provider).
 
 **Hodges is read-only.** You can read [the PR discussion and comments on individual files](docs/guide/first-review.md#read-user-comments) without sending them to the model. To reply or raise a point of your own, open the PR or MR on the repository website. Hodges can't post on your behalf, change code, approve or merge.
 
@@ -26,7 +26,7 @@ For reviews and follow-up questions, use GitHub Copilot, connect to OpenAI, Anth
 
 Download the Windows app from [GitHub Releases](https://github.com/irarainey/hodges/releases), or open the Hodges address your team provides. The [installation guide](docs/guide/install.md) also explains how to run it in a browser with Docker.
 
-The [user guide](USERGUIDE.md) walks you through choosing a model, connecting a repository and [following your first PR into the diff](docs/guide/first-review.md). See the [changelog](CHANGELOG.md) for release notes.
+The [user guide](USERGUIDE.md) walks you through signing in, connecting a repository and [following your first PR into the diff](docs/guide/first-review.md). See the [changelog](CHANGELOG.md) for release notes.
 
 ## Why the name?
 

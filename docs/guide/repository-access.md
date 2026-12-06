@@ -6,7 +6,7 @@ In **Setup → Repositories**, paste the repository's HTTPS address, not a PR or
 
 Use an address like `https://github.com/OWNER/REPOSITORY`. If you signed in with GitHub, choose **Install or configure the GitHub App**. Signing in tells Hodges who you are; installing the app tells GitHub which repositories Hodges may read. Choose the account or organisation that owns the repository and select the repository. If the app is already installed, add the repository to that installation. An organisation owner may need to approve it. Back in Hodges, choose **Connect repository**.
 
-If you connected a model provider directly (including a local model), use a **fine-grained personal access token (PAT)** for GitHub. You can also use one instead of your Copilot sign-in for repository access. Restrict it to this repository:
+If you connected a model provider directly, use a **fine-grained personal access token (PAT)** for GitHub. You can also use one instead of your Copilot sign-in for repository access. Restrict it to this repository:
 
 1. In GitHub, go to **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**. Give it a name and short expiry. Set **Resource owner** to the account that owns the repository.
 2. Choose **Only select repositories** and select your repository. Grant **Pull requests: Read-only** for PRs and the diffs GitHub supplies. For private repositories, add **Contents: Read-only** if you want to review individual commits, compare branches, read whole files for context or fill in missing diffs. Without it, Hodges can still review a complete PR diff supplied by GitHub. GitHub includes **Metadata: Read-only** automatically. No write permission is needed.

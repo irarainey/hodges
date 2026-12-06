@@ -10,23 +10,22 @@ On the [Windows app or browser](install.md) welcome screen, choose **Set up Hodg
 
 ## Connect your model account
 
-In **Setup → Account connection**, choose a service your team trusts with [the code a review shares](first-review.md#what-a-review-shares).
+GitHub Copilot is the recommended way to get started. Reviews and follow-up questions use your [Copilot allowance](https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/billing). You don't need an API key or your own GitHub App. Check [what code a review shares](first-review.md#what-a-review-shares) before connecting.
 
-- **Sign in with GitHub** uses your [Copilot allowance](https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/billing). Choose **Sign in**, open the verification page Hodges shows you, enter the one-time code **on GitHub** and approve the connection. You don't need an API key or your own GitHub App.
-- **Use a model provider** connects directly to a cloud service or [local model](#use-a-local-model). Enter the provider's **Base URL** and **Default model or deployment ID**. For Azure, select **Azure** for a native resource URL or **OpenAI or compatible** for an `/openai/v1/` endpoint. Enter your API key for OpenAI, Anthropic or Azure. If your compatible endpoint doesn't require a key, leave it blank. Choose **Connect provider**.
+1. In **Setup → Account connection**, choose **Sign in with GitHub**, then **Sign in**.
+2. Open the verification page Hodges shows you, enter the one-time code **on GitHub** and approve the connection.
+3. Back in Hodges, keep **Copilot default** in the **Models** step unless you want a specific model. Choose **Continue to repositories**.
 
-In the browser app, the server connects to the model. The standard OpenAI and Anthropic addresses are allowed by default. For Azure, Ollama or another custom endpoint, ask the person running Hodges to [allow the exact base URL](../local-data.md#model-provider-endpoints). `localhost` means the server, or its container if it runs in Docker. A provider on another host needs a reachable HTTPS address.
+Saving a connection doesn't test the model. To try it with a sample diff instead of your code, return to **Account connection** and choose [**Test connection**](preferences.md#account).
 
-Saving the connection opens the **Models** step. It doesn't test the model. To try it with a sample diff instead of your code, return to **Account connection** and choose [**Test connection**](preferences.md#account).
+<a name="use-a-local-model"></a>
 
-## Use a local model
+### If you use another model provider
 
-Hodges can send reviews and follow-up questions to a local OpenAI-compatible endpoint instead of a cloud model. You don't need a Copilot subscription for this.
+Choose **Use a model provider** instead of signing in with GitHub. Enter the provider's **Base URL** and **Default model or deployment ID**. For Azure, select **Azure** for a native resource URL or **OpenAI or compatible** for an `/openai/v1/` endpoint. Enter your API key for OpenAI, Anthropic or Azure, then choose **Connect provider**.
 
-For example, if [Ollama](https://docs.ollama.com/api/openai-compatibility#local-server-usage) is running on the same machine as the Hodges desktop app:
+An OpenAI-compatible local endpoint such as Ollama also works with a model that supports tool calls. Leave **API key** blank if the endpoint doesn't need one. Reviews can be slow depending on the model and your hardware.
 
-1. Run `ollama ls` and note the full name of a downloaded chat model that supports tool calls. The Hodges connection test uses a tool to read its sample diff.
-2. In **Setup → Account connection**, choose **Use a model provider**, then **OpenAI or compatible**. Set **Base URL** to `http://127.0.0.1:11434/v1` and **Default model or deployment ID** to the name from `ollama ls`.
-3. Leave **API key** blank for a standard local Ollama installation and choose **Connect provider**. On the next screen, keep the primary model field blank to use the model you just entered.
+In the browser app, the server connects to the provider. The standard OpenAI and Anthropic addresses are allowed by default. For Azure or another custom endpoint, ask the person running Hodges to [allow the exact base URL](../local-data.md#model-provider-endpoints).
 
 **Next: [Choose review models](models.md)** · [Guide contents](../../USERGUIDE.md)

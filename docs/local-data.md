@@ -34,6 +34,8 @@ To start over without restoring old access, stop the server and remove its data 
 
 ## Model provider endpoints
 
-The server allows `https://api.openai.com/v1` and `https://api.anthropic.com` by default. To allow another model provider, set `BYOK_BASE_URLS` to its exact base URL (comma-separated for multiple endpoints). This applies to Azure deployments and [local models](guide/setup.md#use-a-local-model), even when the endpoint doesn't need a key. Allow only providers you trust with [the data a review sends](guide/first-review.md#what-a-review-shares).
+GitHub Copilot sign-in doesn't need a custom endpoint. For direct provider connections, the server allows `https://api.openai.com/v1` and `https://api.anthropic.com` by default. To allow any other endpoint, including an Azure deployment or an endpoint without an API key, set `BYOK_BASE_URLS` to its exact base URL (comma-separated for multiple endpoints). Allow only providers you trust with [the data a review sends](guide/first-review.md#what-a-review-shares).
+
+`localhost` means the Hodges server (or its container in Docker), not the user's browser. A provider on another host needs an HTTPS address the server can reach.
 
 With Docker, set `BYOK_BASE_URLS` in your shell and insert `--env BYOK_BASE_URLS` **before the image name** in the [run command](../DEVELOPERGUIDE.md#run-with-docker). Recreate the container for changes to take effect. Without Docker, restart the local server with the new environment. The variable contains endpoint URLs, not credentials; if the endpoint needs an API key, enter it in Hodges.
