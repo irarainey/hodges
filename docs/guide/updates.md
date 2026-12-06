@@ -24,6 +24,8 @@ Suppose today's push changes only the editor's timeout handler. Open the editor 
 
 ## Ask for a fresh explanation
 
+In the PR list, the card's **…** menu says **Review** until the PR has a completed overview. After that it says **Review again**, even if the overview is out of date.
+
 Several buttons say **Review again**. Where you choose it determines what runs:
 
 | Where                                       | What runs                                                                                                                                                                          |
