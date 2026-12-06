@@ -7,6 +7,7 @@ import {
   PullDetailError,
   RepositoryAccessError,
   RepositoryError,
+  RepositoryRateLimitError,
   StaleFileDiffError,
 } from "@workspace/core/repositories";
 import { type IpcMainInvokeEvent, ipcMain } from "electron";
@@ -72,6 +73,8 @@ export function trustedHandlers(
             return { error: error.message, code: PullDetailError.code };
           if (error instanceof RepositoryAccessError)
             return { error: error.message, reconnect: true };
+          if (error instanceof RepositoryRateLimitError)
+            return { error: error.message, retryAfterMs: error.retryAfterMs };
           if (error instanceof StaleFileDiffError)
             return { error: error.message, staleFileDiff: true };
           if (error instanceof RepositoryError || error instanceof ReviewError)

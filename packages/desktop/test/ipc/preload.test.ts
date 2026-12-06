@@ -1,6 +1,7 @@
 import { diagnosticLine } from "@workspace/core/activity-log";
 import {
   RepositoryAccessError,
+  RepositoryRateLimitError,
   StaleFileDiffError,
 } from "@workspace/core/repositories";
 import { expect, it } from "vitest";
@@ -52,6 +53,13 @@ it("preserves the recovery action across the desktop queue bridge", async () => 
     RepositoryAccessError,
   );
   await expect(api.getOpenPull("repo", 7)).resolves.toBeNull();
+  mock.invoke.mockResolvedValueOnce({
+    error: "Rate limited",
+    retryAfterMs: 120_000,
+  });
+  await expect(api.listPullRequests("repo", 1)).rejects.toBeInstanceOf(
+    RepositoryRateLimitError,
+  );
 });
 
 it("keeps the PR validation code across preload and ignores unrecognised error codes", async () => {

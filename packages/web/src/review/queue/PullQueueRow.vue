@@ -54,7 +54,7 @@ const branchLabel = computed(() => {
         <DropdownMenuPortal>
           <DropdownMenuContent align="end" :side-offset="4" class="queue-action-menu">
             <DropdownMenuItem v-if="busy" @select="emit('cancel')"><X />Cancel review</DropdownMenuItem>
-            <DropdownMenuItem v-else @select="emit('review')"><RefreshCw />Review again</DropdownMenuItem>
+            <DropdownMenuItem v-else @select="emit('review')"><RefreshCw />{{ assessment.level || assessment.outdatedHead ? "Review again" : "Review" }}</DropdownMenuItem>
             <DropdownMenuItem :disabled="refreshDisabled" @select="emit('refresh')"><RefreshCw />Refresh {{ terms.short }}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenuPortal>

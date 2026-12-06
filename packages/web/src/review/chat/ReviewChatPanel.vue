@@ -59,6 +59,14 @@ let lastId: string | undefined;
 let unconfirmed: Extract<ReviewChatRequest, { action: "ask" }> | undefined;
 let restart: Promise<void> | undefined;
 
+function focusChat() {
+  (composer.value?.querySelector("textarea") ?? heading.value)?.focus({ preventScroll: true });
+}
+watch(composer, form => {
+  // Follow focus into the loaded conversation only if the reader hasn't moved on.
+  if (form && document.activeElement === heading.value) focusChat();
+});
+
 function followList() {
   if (!listed || !props.currentIds || browseOnly) return;
   listed = false;
@@ -87,7 +95,7 @@ async function request(action: ReviewChatRequest): Promise<void> {
   if (previous) {
     thread.value = { ...previous, turns: [] };
     question.value = "";
-    void nextTick().then(() => { if (current()) composer.value?.querySelector("textarea")?.focus(); });
+    void nextTick().then(() => { if (current()) focusChat(); });
   }
   sending.value = action.action === "ask" ? action.question : "";
   partialReply.value = "";
@@ -200,7 +208,7 @@ function load() {
   return request({ action: "list" });
 }
 function open(reviewId?: string, lines?: LineChatSelection, scope?: typeof fileScope.value, browse = false) {
-  if (!scope || !version) void nextTick().then(() => heading.value?.focus({ preventScroll: true }));
+  if (!scope || !version) void nextTick(focusChat);
   if (version && !scope && !fileScope.value && !lines && !initialLines.value && id.value === reviewId) return;
   browseOnly = browse;
   listed = false;

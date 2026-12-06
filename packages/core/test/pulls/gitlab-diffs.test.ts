@@ -334,41 +334,97 @@ it("never substitutes a fork URL or a partial provider patch for a forbidden ver
   expect(requests.every((url) => url.startsWith(prefix))).toBe(true);
 });
 
-it("keeps available file reviews without issuing an MR rating for an unreadable change", async () => {
-  provider((path) => {
-    if (path === "merge_requests/7")
-      return Response.json({ ...mr, changes_count: "2" });
-    if (path.endsWith("/diffs"))
-      return Response.json([
-        {
-          old_path: "ready.ts",
-          new_path: "ready.ts",
-          new_file: true,
-          diff: "@@ -0,0 +1 @@\n+added\n",
-        },
-        { ...file, too_large: true },
-      ]);
-    if (path.endsWith("/raw")) return new Response(null, { status: 403 });
-  });
-  const engine = {
-    summariseFile: vi.fn(async () => ({
+it.each([false, true])(
+  "rates a mixed MR only when its content-preserving rename can be verified (readable: %s)",
+  async (readable) => {
+    provider((path, url) => {
+      if (path === "merge_requests/7")
+        return Response.json({ ...mr, changes_count: "2" });
+      if (path.endsWith("/diffs"))
+        return Response.json([
+          {
+            old_path: "ready.ts",
+            new_path: "ready.ts",
+            new_file: true,
+            diff: "@@ -0,0 +1 @@\n+added\n",
+          },
+          { ...file, diff: "", a_mode: "100644", b_mode: "100755" },
+        ]);
+      if (
+        (path === "repository/files/src%2Fold.ts/raw" &&
+          url.searchParams.get("ref") === base) ||
+        (path === "repository/files/src%2Fnew.ts/raw" &&
+          url.searchParams.get("ref") === head)
+      )
+        return readable
+          ? new Response("unchanged\n")
+          : new Response(null, { status: 403 });
+    });
+    const report = {
       level: "ok" as const,
       scores: fixtureScores(0),
-      summary: "Adds a file.",
-      findings: [],
-    })),
-    summarisePull: vi.fn(),
-  };
-  await expect(
-    summariseSelection(engine, {
-      grant,
-      credentials: creds,
-      number: 7,
-      signal,
-    }),
-  ).rejects.toThrow("No overall rating");
-  expect(engine.summariseFile).toHaveBeenCalledOnce();
-  expect(engine.summarisePull).not.toHaveBeenCalled();
+      summary: "Updates the project.",
+    };
+    const engine = {
+      summariseFile: vi.fn(async () => ({ ...report, findings: [] })),
+      summarisePull: vi.fn(async () => report),
+    };
+    const review = () =>
+      summariseSelection(engine, {
+        grant,
+        credentials: creds,
+        number: 7,
+        signal,
+      });
+    if (!readable) {
+      await expect(review()).rejects.toThrow("No overall rating");
+      expect(engine.summariseFile).toHaveBeenCalledOnce();
+      expect(engine.summarisePull).not.toHaveBeenCalled();
+      return;
+    }
+    const metadata =
+      "old mode 100644\nnew mode 100755\nsimilarity index 100%\nrename from src/old.ts\nrename to src/new.ts";
+    const preview = await readFileChange(...args, file.new_path, signal);
+    expect(preview).toMatchObject({ kind: "patch", patch: metadata });
+    await expect(review()).resolves.toMatchObject({
+      level: "ok",
+      coverage: { listed: 2, reviewed: 2 },
+    });
+    expect(engine.summariseFile.mock.calls).toContainEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          path: file.new_path,
+          patch: metadata,
+          contentsDiff: true,
+          fingerprint: preview.kind === "patch" && preview.fingerprint,
+        }),
+      ]),
+    );
+    expect(engine.summarisePull).toHaveBeenCalledOnce();
+  },
+);
+
+it("verifies large binary renames from the full byte streams, not a matching prefix", async () => {
+  const bytes = new Uint8Array(4 * 1024 * 1024 + 1);
+  let different = false,
+    partial = false;
+  provider((path) => {
+    if (path.endsWith("/diffs")) return Response.json([{ ...file, diff: "" }]);
+    if (path.endsWith("/raw")) {
+      if (partial) return new Response("prefix", { status: 206 });
+      bytes[bytes.length - 1] = Number(different && path.includes("new.ts"));
+      return new Response(bytes);
+    }
+  });
+  const read = () => readFileChange(...args, file.new_path, signal);
+  await expect(read()).resolves.toMatchObject({
+    kind: "patch",
+    patch: expect.stringContaining("similarity index 100%"),
+  });
+  different = true;
+  await expect(read()).resolves.toMatchObject({ kind: "unavailable" });
+  partial = true;
+  await expect(read()).resolves.toMatchObject({ kind: "unavailable" });
 });
 
 it("rejects an MR preview when the head moves during the paginated read", async () => {

@@ -4,6 +4,7 @@ import {
   type PullSummary,
   type PullVersions,
   RepositoryAccessError,
+  RepositoryRateLimitError,
   validatePage,
 } from "@workspace/core/repositories";
 import { computed, ref, shallowRef } from "vue";
@@ -103,6 +104,7 @@ export function createPullQueue(
   const error = ref<{ message: string; reconnect: boolean; number?: number }>();
   let disposed = false;
   let initialized = false;
+  let retryAt = 0;
   const lifetime = new AbortController();
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -113,16 +115,22 @@ export function createPullQueue(
   }
 
   async function refresh(number?: number, poll?: AbortSignal) {
-    if (disposed || poll?.aborted || busy.value !== undefined) return;
+    if (
+      disposed ||
+      poll?.aborted ||
+      busy.value !== undefined ||
+      Date.now() < retryAt
+    )
+      return;
     busy.value = poll ? "poll" : (number ?? "all");
     dismissNotice();
     error.value = undefined;
     const signal = poll
       ? AbortSignal.any([lifetime.signal, poll])
       : lifetime.signal;
+    const next = new Map<number, PullSummary>();
     try {
       const before = new Map(items.value.map((pr) => [pr.number, pr]));
-      const next = new Map<number, PullSummary>();
       const initialLoad = !initialized && !before.size && !poll;
       const previouslyOpen = selected?.()?.number;
       if (number === undefined) {
@@ -147,6 +155,11 @@ export function createPullQueue(
           if (disposed || poll?.aborted) return;
           const size = next.size;
           for (const pr of data.items) next.set(pr.number, pr);
+          if (data.retryAfterMs !== undefined)
+            throw new RepositoryRateLimitError(
+              "The provider paused the list refresh.",
+              data.retryAfterMs,
+            );
           if (initialLoad && data.more) {
             preview.value = [];
             confirmed.value = [...next.values()];
@@ -277,15 +290,26 @@ export function createPullQueue(
       comments?.refresh(next);
       if (number === undefined) initialized = true;
     } catch (cause) {
-      if (!disposed && !poll?.aborted)
+      if (!disposed && !poll?.aborted) {
+        if (cause instanceof RepositoryRateLimitError) {
+          retryAt = cause.retryAt;
+          // Keep the last confirmed state for reconciliation on the next full
+          // refresh. Missing rows on unread pages are not closed requests.
+          const known = new Map(confirmed.value.map((pr) => [pr.number, pr]));
+          for (const [id, pr] of next) if (!known.has(id)) known.set(id, pr);
+          confirmed.value = [...known.values()];
+        }
         error.value = {
           message:
-            cause instanceof Error
-              ? cause.message
-              : `Could not refresh ${terms.noun}s.`,
+            cause instanceof RepositoryRateLimitError
+              ? `The provider paused the refresh. The list may be incomplete. Retry after ${new Date(retryAt).toLocaleTimeString()}.`
+              : cause instanceof Error
+                ? cause.message
+                : `Could not refresh ${terms.noun}s.`,
           reconnect: cause instanceof RepositoryAccessError,
           number,
         };
+      }
     } finally {
       preview.value = [];
       if (!disposed) busy.value = undefined;

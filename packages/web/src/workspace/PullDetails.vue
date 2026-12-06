@@ -263,12 +263,12 @@ watch(details, () => {
         </ReportCard>
       </TabsContent>
       <TabsContent v-if="description" value="description" class="section-body space-y-3">
-        <section class="hodges-report" aria-labelledby="description-review-heading">
+        <section v-if="hasDescription" class="hodges-report" aria-labelledby="description-review-heading">
           <header class="report-bar">
             <h3 id="description-review-heading" class="warden-label mb-0!"><img src="/favicon-32x32.png" width="22" height="22" alt=""> Hodges says…</h3>
             <CopyButton v-if="!descriptionProgress && verdictReason" :text="verdictReason" label="Copy description review" />
             <div class="ml-auto flex min-w-0 items-center justify-end gap-1">
-              <ReviewActionButton v-if="details && (checkingDescription || (hasDescription && checkKey))" :subject="checkingDescription && selectedReview?.files ? `whole ${terms.noun}` : 'title and description'" :busy="checkingDescription" :disabled="overviewBusy"
+              <ReviewActionButton v-if="details && (checkingDescription || checkKey)" :subject="checkingDescription && selectedReview?.files ? `whole ${terms.noun}` : 'title and description'" :busy="checkingDescription" :disabled="overviewBusy"
                 @click="checkingDescription ? cancelReview(selected.number) : checkKey && pullReviews?.review(selected.number, 'manual', { descriptionKey: checkKey })" />
               <span v-if="!descriptionProgress && descriptionStatus" aria-live="polite">
                 <DescriptionStatusPill :status="descriptionStatus" />

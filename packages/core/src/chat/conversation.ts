@@ -23,6 +23,7 @@ export type StoredChat = ChatContext &
       }
     | {
         lineRevision: string;
+        githubPullPatch?: true;
         model?: string;
         report?: never;
       }

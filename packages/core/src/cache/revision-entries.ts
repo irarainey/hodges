@@ -27,6 +27,7 @@ import {
   PullSlots,
   remember,
   type StoredHead,
+  saveHead,
   updateEvidence,
 } from "./revision-state";
 import type { CacheScope } from "./sqlite-store";
@@ -169,11 +170,6 @@ export class RevisionEntries {
     return { ...head, url, profiles: new Map<string, Entry>() };
   }
 
-  private saveHead(pull: Pull, number: number) {
-    const { profiles: _, url, ...head } = pull;
-    this.sourceStore?.set(url, "review-head", String(number), head);
-  }
-
   private savedPull(pull: Pull, number: number, profile: string) {
     if (!this.sourceStore) return pull.profiles.get(profile)?.pull;
     return this.sourceStore.get<NonNullable<Entry["pull"]>>(
@@ -269,8 +265,9 @@ export class RevisionEntries {
       changed = true;
     }
     this.entries.touch(key, pull);
-    if (details && updateEvidence(pull, details)) changed = true;
-    if (changed) this.saveHead(pull, number);
+    const renewHead = () => saveHead(pull, number, this.sourceStore);
+    if (details) updateEvidence(pull, details, number, this.sourceStore);
+    else if (changed) renewHead();
     const profile = profileKey(model, length, guidance);
     const entry: Entry = pull.profiles.get(profile) ?? {
       files: new Map(),
@@ -284,7 +281,7 @@ export class RevisionEntries {
     if (outdatedReviewHead(entry.pull?.reviewedHead, details?.headCommit)) {
       // The overview's recorded source takes precedence over its cache slot.
       invalidate(pull, revision);
-      this.saveHead(pull, number);
+      renewHead();
     }
     const head = pull.revision;
     const store = this.sourceStore;
@@ -306,7 +303,6 @@ export class RevisionEntries {
       store
         ? store.get<CachedFileReport>(url, current, path)
         : entry.files.get(path)?.file;
-    const renewHead = () => this.saveHead(pull, number);
     const wordingEpoch = entry.wordingEpoch;
     const listWordingHint = entry.listWordingHint;
     return {

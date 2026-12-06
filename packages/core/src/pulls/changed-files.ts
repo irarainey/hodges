@@ -17,12 +17,14 @@ import {
   object,
   type PullContext,
   pullContext,
+  sameListedFile,
   text,
 } from "./context";
 import {
   type GithubEvidencePage,
   githubEvidencePage,
   githubFile,
+  hasDuplicatePaths,
 } from "./github-files";
 import { gitlabFiles } from "./gitlab-diffs";
 import { collect, pages } from "./pagination";
@@ -192,6 +194,10 @@ export async function changedFiles(
       },
       match,
     );
+    if (hasDuplicatePaths(files.items.map((entry) => entry.file)))
+      throw new RepositoryError(
+        "GitHub repeated a file in the PR listing. Refresh and try again.",
+      );
     return { ...files, revision };
   }
   if (!iteration) {
@@ -262,9 +268,24 @@ export async function fileLookup(
     listedFiles = files && !files.truncated ? files.items : null;
     return listedFiles;
   };
+  const notListed = () =>
+    new StaleFileDiffError(
+      "This file is not listed in the selected pull request. Refresh its details.",
+    );
+  const listedFile = () => {
+    const listed = filesForReuse();
+    if (!listed) return;
+    const current = listed.find((item) => item.path === path);
+    if (!current) throw notListed();
+    return current;
+  };
   let selectedPage: GithubEvidencePage | undefined;
   return {
     ctx,
+    matchesListing(file: FileSummary) {
+      const current = listedFile();
+      return !!current && sameListedFile(current, file);
+    },
     revision: source.revision,
     stamp,
     async relatedEntries() {
@@ -291,7 +312,13 @@ export async function fileLookup(
     },
     verify: () => (stamp ? verifySource(ctx, stamp, signal) : undefined),
     async locate(patchChars = reviewPatchChars) {
-      const hit = stamp && evidence?.one(path);
+      const current = ctx.github ? listedFile() : undefined;
+      const saved = stamp && evidence?.one(path);
+      const hit =
+        saved &&
+        (!ctx.github || (current && sameListedFile(current, saved.file)))
+          ? saved
+          : undefined;
       if (hit && (!hit.row.clipped || patchChars <= reviewPatchChars))
         return hit;
       if (hit) {
@@ -321,10 +348,9 @@ export async function fileLookup(
       }
       const files = await changedFiles(ctx, path, patchChars, source);
       const [entry] = files.items;
-      if (!entry)
-        throw new StaleFileDiffError(
-          "This file is not listed in the selected pull request. Refresh its details.",
-        );
+      if (!entry) throw notListed();
+      if (current && !sameListedFile(current, entry.file))
+        throw new StaleFileDiffError();
       return entry;
     },
   };

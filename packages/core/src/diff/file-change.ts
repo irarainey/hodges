@@ -16,6 +16,12 @@ import {
 import { snapshotChange } from "./snapshot-change";
 
 export async function readFileChange(
+  ...args: Parameters<typeof readFileChangeSource>
+): Promise<FileChange> {
+  return (await readFileChangeSource(...args)).change;
+}
+
+export async function readFileChangeSource(
   grant: RepositoryGrant,
   credentials: Credentials,
   number: number,
@@ -23,7 +29,7 @@ export async function readFileChange(
   signal: AbortSignal,
   cache?: CacheScope,
   previews?: AzureReviewPreviews,
-): Promise<FileChange> {
+) {
   const selected = await fileLookup(
     grant,
     credentials,
@@ -35,6 +41,11 @@ export async function readFileChange(
   );
   signal.throwIfAborted();
   const { ctx, stamp } = selected;
+  const source = (change: FileChange, githubPullPatch = false) => ({
+    change,
+    ctx,
+    githubPullPatch,
+  });
   const key = JSON.stringify([number, path]);
   const hit =
     !ctx.gitlab &&
@@ -44,14 +55,15 @@ export async function readFileChange(
     // GitHub's PR detail and files APIs use the same PR-read permission. An
     // Azure patch also used item reads: recheck those exact paths and commits
     // without downloading their contents before returning the stored patch.
-    if (ctx.github) return hit.change;
-    if (
+    if (ctx.github) {
+      if (selected.matchesListing(hit.change)) return source(hit.change, true);
+    } else if (
       await azureSidesReadable(ctx, hit.change, hit.before, hit.after, signal)
     )
-      return {
+      return source({
         ...hit.change,
         commits: { before: hit.before, after: hit.after },
-      };
+      });
   }
   const entry = await selected.locate(displayPatchChars);
   signal.throwIfAborted();
@@ -64,8 +76,9 @@ export async function readFileChange(
   // A GitLab MR listing is mutable. Its stored contents may also require
   // repository access beyond permission to read the MR, so never replay it.
   if (ctx.gitlab) await selected.verify();
-  if (result.kind !== "patch") return result;
+  if (result.kind !== "patch") return source(result);
   const {
+    githubPullPatch,
     fileContext: _context,
     contentsDiff: _contents,
     completePatch: _full,
@@ -80,17 +93,14 @@ export async function readFileChange(
     signal.throwIfAborted();
     // A reconstructed GitHub patch requires Contents access on every read.
     if (handoff) previews.remember(stamp, entry, result);
-    if (
-      cache &&
-      (!ctx.github || (entry.row.patch && !entry.row.providerPartial))
-    )
+    if (cache && (!ctx.github || githubPullPatch))
       savePreview(cache, grant.url, number, {
         stamp,
         change,
         ...commits,
       });
   }
-  return ctx.github ? change : { ...change, commits };
+  return source(ctx.github ? change : { ...change, commits }, githubPullPatch);
 }
 
 export { relatedFileText } from "./file-contents";

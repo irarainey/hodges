@@ -208,11 +208,11 @@ export async function readPullPage(
     await onPreview({ items: pageRows.map(({ item }) => item), more: hasMore });
     signal?.throwIfAborted();
   }
-  const items: PullSummary[] = [];
+  const items = pageRows.map(({ item }) => item);
   const feedback = pullFeedbackReader(reader, root, signal);
   let next = 0;
   async function worker() {
-    while (next < pageRows.length) {
+    while (next < pageRows.length && !reader.rateLimit) {
       const i = next++;
       const row = pageRows[i];
       if (!compare) {
@@ -261,6 +261,7 @@ export async function readPullPage(
   return {
     items,
     more: hasMore,
+    ...(reader.rateLimit && { retryAfterMs: reader.rateLimit.retryAfterMs }),
   };
 }
 

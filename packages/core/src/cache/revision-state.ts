@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 import type { CachedFileReport } from "../contracts/reports";
-import type { PullDetails } from "../pulls/context";
+import type { FileSummary, PullDetails } from "../pulls/context";
 import { sameComparison, stampAtRevision } from "../pulls/list/review-stamp";
 import { descriptionKey } from "../pulls/revision";
 import { RepositoryError } from "../repository/errors";
 import type { SavedPull } from "./history";
 import { matchesLegacyFiles, pullEvidenceKeys } from "./pull-evidence";
 import { ReviewSlots, retain } from "./retention";
+import { reconcileFileList } from "./review-file-list";
+import type { CacheScope } from "./sqlite-store";
 
 export interface Entry {
   pull?: SavedPull;
@@ -31,6 +33,7 @@ export interface StoredHead {
 
 export interface Pull extends StoredHead {
   url: string;
+  listedFiles?: FileSummary[];
   profiles: Map<string, Entry>;
 }
 
@@ -84,19 +87,21 @@ function comparisonInputs(url: string, details: PullDetails) {
 export function guardReviewRead(url: string, load: () => Pull | undefined) {
   const start = load();
   const generation = start?.pullGeneration,
+    fileList = start?.fileList,
     evidence = start?.evidence;
   return (source: Pick<PullDetails, "revision"> | PullDetails) => {
     const now = load();
     if (generation === now?.pullGeneration && evidence === now?.evidence)
       return;
-    // A standalone file writer only binds its revision. An overview or open
-    // also replaces the evidence for that revision, including the wording.
+    // Wording doesn't affect a standalone file read, but a listing correction
+    // can remove or replace its evidence without changing the revision.
     if (
       now &&
       now.revision.id === source.revision &&
-      (!("files" in source) ||
-        !now.evidence ||
-        now.evidence === comparisonInputs(url, source).evidence)
+      ("files" in source
+        ? !now.evidence ||
+          now.evidence === comparisonInputs(url, source).evidence
+        : now.fileList === fileList)
     )
       return;
     throw new RepositoryError(
@@ -105,10 +110,20 @@ export function guardReviewRead(url: string, load: () => Pull | undefined) {
   };
 }
 
-export function updateEvidence(pull: Pull, details: PullDetails) {
+export function saveHead(pull: Pull, number: number, store?: CacheScope) {
+  const { profiles: _, listedFiles: _listedFiles, url, ...head } = pull;
+  store?.set(url, "review-head", String(number), head);
+}
+
+export function updateEvidence(
+  pull: Pull,
+  details: PullDetails,
+  number: number,
+  store?: CacheScope,
+) {
   const verified = (stamp?: string) =>
     stampAtRevision(pull.url, pull.revision.id, stamp);
-  const { evidence, fileList } = comparisonInputs(pull.url, details);
+  const { evidence, fileList, files } = comparisonInputs(pull.url, details);
   const key = descriptionKey(details);
   if (
     pull.evidence === evidence &&
@@ -116,21 +131,35 @@ export function updateEvidence(pull: Pull, details: PullDetails) {
     pull.stamp === details.queueStamp &&
     pull.descriptionKey === key
   )
-    return false;
-  if (pull.evidence !== evidence) {
-    if (
-      sameComparison(verified(pull.stamp), verified(details.queueStamp)) &&
-      (pull.fileList === fileList ||
-        (!pull.fileList &&
-          matchesLegacyFiles(details, pull.stamp, pull.evidence)))
-    ) {
-      // Only synthesis depends on changes to the wording alone.
-      for (const entry of pull.profiles.values()) entry.wordingEpoch++;
-    } else invalidate(pull);
-  }
-  pull.fileList = fileList;
-  pull.descriptionKey = key;
-  pull.evidence = evidence;
-  pull.stamp = details.queueStamp;
-  return true;
+    return;
+  const sameFiles =
+    pull.fileList === fileList ||
+    (!pull.fileList && matchesLegacyFiles(details, pull.stamp, pull.evidence));
+  const write = () => {
+    if (pull.fileList !== fileList)
+      reconcileFileList(
+        pull,
+        number,
+        fileList,
+        files.items,
+        !!pull.evidence && !sameFiles,
+        store,
+      );
+    if (pull.evidence !== evidence) {
+      if (
+        sameComparison(verified(pull.stamp), verified(details.queueStamp)) &&
+        sameFiles
+      ) {
+        // Only synthesis depends on changes to the wording alone.
+        for (const entry of pull.profiles.values()) entry.wordingEpoch++;
+      } else invalidate(pull);
+    }
+    pull.fileList = fileList;
+    pull.descriptionKey = key;
+    pull.evidence = evidence;
+    pull.stamp = details.queueStamp;
+    saveHead(pull, number, store);
+  };
+  if (store) store.transaction(write);
+  else write();
 }

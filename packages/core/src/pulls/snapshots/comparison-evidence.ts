@@ -1,6 +1,6 @@
 import { RepositoryError } from "../../repository/errors";
 import { isGitObjectId } from "../../repository/object-id";
-import type { FileSummary, PullContext } from "../context";
+import { type FileSummary, type PullContext, sameListedFile } from "../context";
 import type { GithubEvidencePage } from "../github-files";
 import { type FileSource, listingStamp } from "../revision";
 import type { ProviderFile } from "./patches";
@@ -32,11 +32,7 @@ export function comparisonEvidence(
   const { scope, repository } = cache;
   const pages = "github-comparison-pages-v1";
   function matches(entry: ProviderFile | undefined, file: FileSummary) {
-    return (
-      entry?.file.path === file.path &&
-      entry.file.status === file.status &&
-      entry.file.previousPath === file.previousPath
-    );
+    return entry && sameListedFile(entry.file, file);
   }
   function matching(files: FileSummary[]) {
     const byPath = new Map(

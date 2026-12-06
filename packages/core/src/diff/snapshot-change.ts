@@ -40,6 +40,7 @@ export async function snapshotChange(
 ): Promise<
   FileChange & {
     fileContext?: string;
+    githubPullPatch?: true;
     contentsDiff?: true;
     completePatch?: string;
   }
@@ -59,7 +60,7 @@ export async function snapshotChange(
     const sha = typeof row.sha === "string" ? row.sha : undefined;
     const change = githubPreview(entry, revision, !forReview);
     if (change.kind === "patch" && !row.providerPartial) {
-      if (!forReview) return change;
+      if (!forReview) return { ...change, githubPullPatch: true };
       const evidence =
         isModified && sha
           ? await githubReviewContext(ctx, sha, change, signal)

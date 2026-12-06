@@ -8,20 +8,10 @@ import { recordRepositoryContext } from "../observability/host-diagnostics";
 import { parseRepository, type RepositoryGrant } from "./address";
 import { RepositoryAccessError, RepositoryError } from "./errors";
 import { explainGitHub404 } from "./github-access";
+import { providerRateLimit, RepositoryRateLimitError } from "./rate-limit";
 
 function checkGitHubAccess(response: Response, auth: RepositoryGrant["auth"]) {
-  const { status, headers } = response;
-  if (
-    status === 429 ||
-    (status === 403 &&
-      (headers.get("x-ratelimit-remaining") === "0" ||
-        headers.has("retry-after")))
-  ) {
-    throw new RepositoryError(
-      `GitHub is rate-limiting requests (HTTP ${status}). Wait before retrying.`,
-      status,
-    );
-  }
+  const { status } = response;
   if (status === 401) {
     throw new RepositoryAccessError(
       auth === "github"
@@ -93,6 +83,9 @@ export function repositoryReader(
         }),
     "User-Agent": "Hodges",
   };
+  // One reader serves one operation. In-flight siblings may finish, but no
+  // optional read, fallback or token-renewal retry should start after a throttle.
+  let rateLimit: RepositoryRateLimitError | undefined;
   async function request(
     endpoint: URL,
     ifNoneMatch?: string,
@@ -128,6 +121,7 @@ export function repositoryReader(
     let response: Response;
     try {
       const send = () => {
+        if (rateLimit) throw rateLimit;
         onRequest?.();
         return fetch(destination, init);
       };
@@ -141,6 +135,7 @@ export function repositoryReader(
             })
           : await send();
     } catch (error) {
+      if (error instanceof RepositoryRateLimitError) throw error;
       if (error instanceof GitHubReconnectError)
         throw new RepositoryAccessError(error.message, undefined, {
           cause: error,
@@ -152,6 +147,12 @@ export function repositoryReader(
         undefined,
         { cause: error },
       );
+    }
+    const limited = providerRateLimit(response, github);
+    if (limited) {
+      if (!rateLimit || limited.retryAt > rateLimit.retryAt)
+        rateLimit = limited;
+      throw rateLimit;
     }
     if (
       github &&
@@ -184,6 +185,11 @@ export function repositoryReader(
         response.status,
       );
     if (ifNoneMatch && response.status === 304) return response;
+    if (accept && response.status === 206)
+      throw new RepositoryError(
+        "The provider returned only part of the requested file.",
+        206,
+      );
     if (!response.ok)
       throw new RepositoryError(
         `Repository provider returned HTTP ${response.status}. Try again later.`,
@@ -226,6 +232,9 @@ export function repositoryReader(
   }
   return {
     github,
+    get rateLimit() {
+      return rateLimit;
+    },
     ...(gitlab && { gitlab: true as const }),
     get,
     request,

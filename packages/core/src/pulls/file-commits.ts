@@ -52,8 +52,45 @@ type Saved = {
   nextPath?: string;
 };
 
+function stopsHistory(error: RepositoryError) {
+  return (
+    error instanceof RepositoryAccessError ||
+    [401, 403, 429].includes(error.status ?? 0)
+  );
+}
+
+function sameSource(a: Saved | undefined, b: Saved | undefined) {
+  return a?.revision === b?.revision && a?.root === b?.root;
+}
+
+function saveProgress(
+  cache: CacheScope,
+  repository: string,
+  key: string,
+  initial: Saved | undefined,
+  next: Saved,
+) {
+  cache.transaction(() => {
+    const latest = cache.get<Saved>(repository, kind, key);
+    if (latest && sameSource(latest, next)) {
+      const origins = new Map([...next.origins, ...latest.origins]);
+      next.origins = [...origins];
+      next.noHistory = [
+        ...new Set([...(next.noHistory ?? []), ...(latest.noHistory ?? [])]),
+      ].filter((path) => !origins.has(path));
+      if (latest.nextPath !== initial?.nextPath)
+        next.nextPath = latest.nextPath;
+    } else if (!sameSource(latest, initial)) {
+      // Another open replaced or cleared this PR's comparison while we read.
+      return;
+    }
+    cache.set(repository, kind, key, next);
+  });
+}
+
 // Optional display metadata must not turn a large PR into a history crawl.
 const maxOriginReads = 12;
+const kind = "file-commits-v1";
 
 export type HistoryAccess = (
   ctx: PullContext,
@@ -106,8 +143,7 @@ export async function withFileCommits(
     return display();
   }
   if (!members.size && !commits.truncated) return details;
-  const kind = "file-commits-v1",
-    key = String(number);
+  const key = String(number);
   const hit = cache?.get<Saved>(repository, kind, key);
   try {
     const resume = hit?.revision === revision && hit.root === ctx.root.href;
@@ -153,11 +189,7 @@ export async function withFileCommits(
         takeRead,
       }).catch((error: unknown) => {
         signal.throwIfAborted();
-        if (
-          !(error instanceof RepositoryError) ||
-          error instanceof RepositoryAccessError ||
-          [401, 403, 429].includes(error.status ?? 0)
-        )
+        if (!(error instanceof RepositoryError) || stopsHistory(error))
           throw error;
         recordHandledException("pull-metadata", error);
       });
@@ -191,9 +223,11 @@ export async function withFileCommits(
         ? unresolved.slice(start).concat(unresolved.slice(0, start))
         : unresolved;
     const paths = ordered.slice(0, remaining);
+    let nextPath = ordered[paths.length];
     for (let i = 0; i < paths.length; i += 3) {
       signal.throwIfAborted();
       const batch = paths.slice(i, i + 3);
+      let stopped = false;
       const ids = await Promise.all(
         batch.map(async (path) => {
           try {
@@ -207,6 +241,7 @@ export async function withFileCommits(
             signal.throwIfAborted();
             if (!(error instanceof RepositoryError)) throw error;
             recordHandledException("pull-metadata", error);
+            if (stopsHistory(error)) stopped = true;
             // A failed lookup isn't evidence of an empty history. Retry on open.
             return undefined;
           }
@@ -220,16 +255,21 @@ export async function withFileCommits(
         else noHistory.add(batch[j]);
         pending.delete(batch[j]);
       }
+      if (stopped) {
+        nextPath =
+          batch.find((path) => pending.has(path)) ?? ordered[i + batch.length];
+        break;
+      }
     }
     signal.throwIfAborted();
     if (cache)
-      cache.set(repository, kind, key, {
+      saveProgress(cache, repository, key, hit, {
         root: ctx.root.href,
         revision,
         origins: [...origins],
         noHistory: [...noHistory],
-        nextPath: ordered[paths.length],
-      } satisfies Saved);
+        nextPath,
+      });
   } catch (error) {
     signal.throwIfAborted();
     if (!(error instanceof RepositoryError)) throw error;

@@ -1,3 +1,4 @@
+import { RepositoryRateLimitError } from "@workspace/core/repositories";
 import { describe, expect, it, vi } from "vitest";
 import { fixtureScores } from "../../../core/test/fixtures/risk-scores";
 import { HttpApiClient } from "../../src/api/http";
@@ -143,3 +144,31 @@ it("never treats a list preview as a completed page if the hosted stream is cut 
   ).rejects.toThrow("before completion");
   expect(preview).toHaveBeenCalledOnce();
 });
+
+it.each([false, true])(
+  "preserves a list throttle before any rows arrive (stream: %s)",
+  async (stream) => {
+    const failure = {
+      status: 429,
+      error: "Provider paused",
+      retryAfterMs: 120_000,
+    };
+    const client = new HttpApiClient(async () =>
+      stream
+        ? new Response(`event: error\ndata: ${JSON.stringify(failure)}\n\n`, {
+            headers: { "content-type": "text/event-stream" },
+          })
+        : Response.json(failure, { status: 429 }),
+    );
+    await expect(
+      client.listPullRequests(
+        "repo",
+        1,
+        undefined,
+        undefined,
+        undefined,
+        stream ? vi.fn() : undefined,
+      ),
+    ).rejects.toBeInstanceOf(RepositoryRateLimitError);
+  },
+);

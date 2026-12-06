@@ -48,6 +48,38 @@ it("polls only the selected repository at the saved interval without starting a 
   expect(summarise).not.toHaveBeenCalled();
 });
 
+it("keeps known and newly listed rows during a throttle, then resumes from page one", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { controller, prefs, api } = launch();
+  prefs.autoSummarise = false;
+  prefs.pullRefreshMinutes = 1;
+  await vi.advanceTimersByTimeAsync(0);
+  await controller.open(pr);
+  const list = vi.mocked(api.listPullRequests);
+  const extra = { ...pr, number: 8 };
+  list.mockResolvedValueOnce({
+    items: [extra],
+    more: true,
+    retryAfterMs: 180_000,
+  });
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(controller.pullQueue.value?.items.value).toEqual([pr, extra]);
+  expect(controller.selected.value?.number).toBe(pr.number);
+  expect(controller.pullQueue.value?.error.value?.message).toContain(
+    "provider paused",
+  );
+  expect(api.getOpenPull).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(179_999);
+  expect(list.mock.calls.map(([, page]) => page)).toEqual([1, 1]);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(list.mock.calls.map(([, page]) => page)).toEqual([1, 1, 1]);
+  expect(controller.pullQueue.value?.items.value).toEqual([pr]);
+  expect(controller.pullQueue.value?.error.value).toBeUndefined();
+});
+
 it("doesn't overlap a slow poll or continue its pages after switching repositories", async () => {
   vi.useFakeTimers();
   onTestFinished(() => {
