@@ -13,6 +13,7 @@ import type {
   PullReport,
   ReviewedPullDetails,
 } from "../../src/contracts/api";
+import type { CachedFileReport } from "../../src/contracts/reports";
 import { PreparedPulls } from "../../src/pulls/details";
 import { SessionReviewSlots } from "../../src/review/scheduler";
 import {
@@ -197,6 +198,54 @@ it("resumes the last current transcript in one live PR read without listing hist
   await expect(
     chats.request(engine, opts, { action: "resume", ids: ["not-an-id"] }),
   ).rejects.toThrow(/Invalid conversation selection/);
+});
+
+it("streams a usable chat link when a reused file's transcript was evicted", async () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const store = db.scope("signed-in");
+  const chats = new ReviewChats(store);
+  const request = { ...opts, cache: new ReviewCache(store), chats };
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
+    const path = new URL(String(address)).pathname;
+    if (path.endsWith("/1"))
+      return Response.json({
+        number: 1,
+        title: "Change",
+        head: { sha: "a".repeat(40) },
+        base: { sha: "b".repeat(40) },
+      });
+    if (path.endsWith("/files"))
+      return Response.json([
+        { filename: "retry.ts", status: "added", patch: "+retry()" },
+      ]);
+    return Response.json([]);
+  });
+  const first = await summariseSelection(engine, request);
+  const id = "fileReviews" in first && first.fileReviews?.[0]?.report.chatId;
+  assert(id);
+  await chats.request(engine, opts, {
+    action: "ask",
+    id,
+    question: "Why?",
+    expectedTurns: 0,
+  });
+  store.delete(grant.url, chatKind(1), id);
+  const reused: CachedFileReport[] = [];
+  await summariseSelection(engine, {
+    ...request,
+    execution: {
+      progress(event) {
+        if (event.kind === "file-done" && event.reused) reused.push(event.file);
+      },
+    },
+  });
+  expect(engine.summariseFile).toHaveBeenCalledOnce();
+  expect(reused.map((file) => file.report.chatId)).toEqual([id]);
+  expect(reused[0].discussed).toBeUndefined();
+  expect(
+    (await chats.request(engine, opts, { action: "read", id })).thread?.turns,
+  ).toEqual([]);
 });
 
 it("keeps the original PR, file and parent-relative commit evidence and reopens conversations after a fresh review and restart", async () => {

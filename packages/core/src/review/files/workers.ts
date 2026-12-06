@@ -172,22 +172,23 @@ export async function assessListedFiles(
       reusedFiles++;
     } else if (!resume) {
       reusedFiles++;
-      if (!sha && chats && !file.report.chatId) {
-        file = {
-          ...file,
-          report: fileConversation(
-            file.report,
-            change,
-            ctx,
-            details.headCommit,
-            relatedFiles,
-            { identity: file.fingerprint },
-          ),
-        };
-        file = snapshot?.saveFile(file) ?? file;
+      if (!sha && chats) {
+        const report = fileConversation(
+          file.report,
+          change,
+          ctx,
+          details.headCommit,
+          relatedFiles,
+          { identity: file.fingerprint },
+        );
+        if (report.chatId !== file.report.chatId) {
+          file = { ...file, report };
+          file = snapshot?.saveFile(file) ?? file;
+        }
       }
-      if (!sha && chats) file = chats.withDiscussion(grant.url, number, file);
     }
+    if (!sha && !savedOnly && chats)
+      file = chats.withDiscussion(grant.url, number, file);
     if (!sha && !savedOnly && !execution.progress) fileResults[index] = file;
     firstFileReady();
     await progress({

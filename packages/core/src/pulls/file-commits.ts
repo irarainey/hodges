@@ -1,7 +1,7 @@
 import type { CacheScope } from "../cache/sqlite-store";
 import { recordHandledException } from "../observability/host-diagnostics";
 import { confirmCommitRead } from "../repository/commit-access";
-import { RepositoryError } from "../repository/errors";
+import { RepositoryAccessError, RepositoryError } from "../repository/errors";
 import { isComparisonRevision, isGitObjectId } from "../repository/object-id";
 import { commitFileCounts } from "./commit-file-counts";
 import { changedCommitPaths } from "./commit-paths";
@@ -151,8 +151,18 @@ export async function withFileCommits(
       const changes = await changedCommitPaths(ctx, current.id, {
         wanted: pending,
         takeRead,
+      }).catch((error: unknown) => {
+        signal.throwIfAborted();
+        if (
+          !(error instanceof RepositoryError) ||
+          error instanceof RepositoryAccessError ||
+          [401, 403, 429].includes(error.status ?? 0)
+        )
+          throw error;
+        recordHandledException("pull-metadata", error);
       });
       signal.throwIfAborted();
+      if (!changes) break;
       if (changes.listedPaths) {
         const count = cache
           ? commitFileCounts(cache, repository, number, ctx.root).saveFiles(

@@ -4,7 +4,11 @@ import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { SqliteStore } from "../../src/cache/sqlite-store";
 import { readFileChange } from "../../src/diff/file-change";
-import { PreparedPulls } from "../../src/pulls/details";
+import {
+  PreparedPulls,
+  readPullSnapshot,
+  reviewPatchChars,
+} from "../../src/pulls/details";
 import { readPullPage } from "../../src/pulls/list/read-page";
 
 const credentials = { mode: "github", token: "not-persisted" } as const;
@@ -261,6 +265,69 @@ it.each(["files", "commits"] as const)(
       expect(await open()).toEqual(refreshed);
       expect(reads).toBe(0);
     } finally {
+      db.close();
+    }
+  },
+);
+
+it.each(["files", "commits"] as const)(
+  "discards a prepared review when the live GitHub %s count drops",
+  async (shrinking) => {
+    const db = new SqliteStore(":memory:");
+    const scope = db.scope("signed-in");
+    const prepared = new PreparedPulls(scope);
+    try {
+      let total = 2;
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
+        const path = new URL(String(address)).pathname;
+        const files = shrinking === "files" ? total : 1;
+        const commits = shrinking === "commits" ? total : 1;
+        if (path.endsWith("/1"))
+          return Response.json({
+            number: 1,
+            title: "Changes",
+            head: { sha: sha("a") },
+            base: { sha: sha("b") },
+            commits,
+            changed_files: files,
+          });
+        if (path.endsWith("/1/commits"))
+          return Response.json(
+            [sha("a"), sha("c")]
+              .slice(0, commits)
+              .map((sha) => ({ sha, commit: { message: "Change" } })),
+          );
+        if (path.endsWith("/1/files"))
+          return Response.json(
+            ["one", "two"].slice(0, files).map((filename) => ({
+              filename,
+              status: "added",
+              patch: "+line",
+            })),
+          );
+        return Response.json([]);
+      });
+      const opened = await prepared.open(grant, credentials, 1, signal);
+      expect(opened.details[shrinking].items).toHaveLength(2);
+      const ticket = prepared.take(grant.url, 1, opened.snapshot);
+      expect(ticket).toBeDefined();
+      total = 1;
+      const read = await readPullSnapshot(
+        grant,
+        credentials,
+        1,
+        signal,
+        reviewPatchChars,
+        ticket,
+        undefined,
+        scope,
+      );
+      expect(read.entries.map(({ file }) => file.path)).toEqual(["one"]);
+      expect(read.details.commits.items.map(({ id }) => id)).toEqual([
+        sha("a"),
+      ]);
+    } finally {
+      prepared.clear();
       db.close();
     }
   },

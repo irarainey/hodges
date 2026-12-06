@@ -89,7 +89,7 @@ An open PR list response can arrive after a newer detail read. It can withhold a
 
 Both Bun and Electron's main process use the built-in `node:sqlite` module. Writes are transactional; the write-ahead log lets readers continue during a write. Cached results expire after 90 days by default, or sooner if the hosted session ends. The store also trims each scope to a 128 MiB payload budget. Running jobs, cancellation signals, model processes and one-use snapshot tickets live only in memory. The renderer has no direct filesystem or database access.
 
-The primary key indexes exact reads by scope, repository, kind and key. Count restoration uses only the current PR's commit IDs. SQLite triggers maintain each scope's byte total in the same transaction as inserts, updates and deletes. The store checks that total at startup and before commit, ranking rows for eviction only when a scope exceeds its budget. Links to restored conversations use the rows that survive the commit.
+The primary key indexes exact reads by scope, repository, kind and key. Count restoration uses only the current PR's commit IDs. SQLite triggers maintain each scope's byte total in the same transaction as inserts, updates and deletes. At startup and before commit, an over-budget scope evicts only as many of its oldest rows as needed, using an index on scope and write time. Links to restored or reused file conversations use the transcripts that survive the commit.
 
 ### Conversations
 

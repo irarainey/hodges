@@ -58,12 +58,16 @@ export class ReviewChats {
   withDiscussion(
     url: string,
     number: number,
-    file: CachedFileReport,
+    { discussed: _, ...file }: CachedFileReport,
   ): CachedFileReport {
     const id = file.report.chatId;
-    return id &&
-      this.store.has(url, indexKind(number), id) &&
-      this.store.has(url, chatKind(number), id)
+    if (!id) return file;
+    // Saving the file report can evict the transcript captured just before it.
+    if (!this.store.has(url, chatKind(number), id)) {
+      const { chatId: _, ...report } = file.report;
+      return { ...file, report };
+    }
+    return this.store.has(url, indexKind(number), id)
       ? { ...file, discussed: true }
       : file;
   }

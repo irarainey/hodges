@@ -4,21 +4,22 @@ import { type FileSource, listingStamp, sourceStamp } from "../revision";
 
 const kind = "pr-details-v4";
 
-// GitHub can publish the counts before the paginated views have caught up.
-// Refresh a short response, but not one already at GitHub's documented cap.
+// Counts and paginated views can catch up at different times. A provider cap
+// explains a short, truncated list, never a list longer than the live count.
 export function needsListingRetry(ctx: PullContext, details: PullDetails) {
-  const short = (
+  const mismatched = (
     list: PullDetails["files"] | PullDetails["commits"],
     total: unknown,
     limit: number,
   ) =>
     typeof total === "number" &&
-    list.items.length < total &&
-    (!list.truncated || list.items.length < limit);
+    (list.items.length >= total
+      ? list.items.length > total || list.truncated
+      : !list.truncated || list.items.length < limit);
   return (
     ctx.github &&
-    (short(details.files, ctx.pr.changed_files, 3000) ||
-      short(details.commits, ctx.pr.commits, 250))
+    (mismatched(details.files, ctx.pr.changed_files, 3000) ||
+      mismatched(details.commits, ctx.pr.commits, 250))
   );
 }
 

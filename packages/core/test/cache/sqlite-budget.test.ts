@@ -21,6 +21,13 @@ it("trims legacy scopes on startup and enforces the same budget across scope han
     insert.run(scope, "old", scope === "over" ? 64 : 8, 1, expiry);
   insert.run("over", "new", budget - 16, 2, expiry);
   insert.run("near", "new", budget - 16, 2, expiry);
+  for (const [key, bytes] of [
+    ["first", 8],
+    ["second", 5],
+    ["third", 3],
+  ] as const)
+    insert.run("tied", key, bytes, 1, expiry);
+  insert.run("tied", "large", budget - 16, 2, expiry);
   seed.close();
   const db = new SqliteStore(path);
   onTestFinished(() => {
@@ -37,6 +44,11 @@ it("trims legacy scopes on startup and enforces the same budget across scope han
   expect(has("near", "old")).toBe(false);
   expect(has("near", "new")).toBe(true);
   expect(has("isolated", "old")).toBe(true);
+  db.scope("tied").set("repo", "kind", "latest", "ten bytes");
+  expect(has("tied", "first")).toBe(false);
+  expect(has("tied", "second")).toBe(false);
+  expect(has("tied", "third")).toBe(true);
+  expect(has("tied", "large")).toBe(true);
 });
 
 it("keeps byte totals consistent through replacement, rollback, expiry and clearing", () => {

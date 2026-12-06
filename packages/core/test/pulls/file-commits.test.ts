@@ -70,6 +70,7 @@ function fixture(provider: keyof typeof providers, onCommitRead?: () => void) {
     truncated: false,
     linear: true,
     denied: false,
+    commitPageUnavailable: false,
     unavailablePaths: new Set<string>(),
     split: false,
   };
@@ -134,6 +135,8 @@ function fixture(provider: keyof typeof providers, onCommitRead?: () => void) {
         reads.push("commit files");
         onCommitRead?.();
         if (state.denied) return new Response(null, { status: 403 });
+        if (state.commitPageUnavailable)
+          return new Response(null, { status: 503 });
         const more = state.split && searchParams.get("page") === "1";
         const touched = state.split
           ? more
@@ -372,6 +375,26 @@ it("keeps the file list usable when history is denied and retries after access i
   expect(reads).toEqual(["commit files"]);
   state.denied = false;
   expect((await open())[0].lastCommit).toBe(earlier);
+});
+
+it("spends the remaining budget on path histories when a commit page fails, then resumes", async () => {
+  const { state, reads, open } = fixture("github");
+  state.commitPageUnavailable = true;
+  const first = await open();
+  expect(reads).toEqual([
+    "commit files",
+    ...paths.slice(0, 11).map((p) => `path:${p}`),
+  ]);
+  expect(first[0].lastCommit).toBe(earlier);
+  expect(first[11].lastCommit).toBeUndefined();
+  reads.length = 0;
+  const second = await open();
+  expect(reads).toEqual([
+    "access",
+    ...paths.slice(11, 23).map((p) => `path:${p}`),
+  ]);
+  expect(second[0].lastCommit).toBe(earlier);
+  expect(second[22].lastCommit).toBe(head);
 });
 
 it.each([1, 12])(

@@ -112,13 +112,16 @@ export class SqliteStore {
           scope,repo,kind,(value ->> '$.report.reviewedHead') COLLATE NOCASE,
           (value ->> '$.report.level'),expires
         ) WHERE ${fileReports};
-        CREATE INDEX IF NOT EXISTS cache_scope_size ON cache(scope,written,bytes);
+        CREATE INDEX IF NOT EXISTS cache_scope_oldest ON cache(scope,written);
+        DROP INDEX IF EXISTS cache_scope_size;
       `);
-      this.pruneExpired();
-      for (const { scope } of this.sql(
-        "SELECT scope FROM cache_scope_totals WHERE bytes>?",
-      ).all(scopeBudget))
-        this.trimScope(String(scope));
+      this.transaction(() => {
+        this.pruneExpired();
+        for (const { scope, bytes } of this.sql(
+          "SELECT scope,bytes FROM cache_scope_totals WHERE bytes>?",
+        ).all(scopeBudget))
+          this.trimScope(String(scope), Number(bytes) - scopeBudget);
+      });
     } catch (error) {
       this.db.close();
       throw error;
@@ -134,10 +137,20 @@ export class SqliteStore {
     return statement;
   }
 
-  private trimScope(id: string) {
-    this.sql(`DELETE FROM cache WHERE rowid IN (SELECT rid FROM (
-      SELECT rowid AS rid, SUM(bytes) OVER (ORDER BY written DESC,rowid DESC) AS used
-      FROM cache WHERE scope=?) WHERE used>?)`).run(id, scopeBudget);
+  private trimScope(id: string, excess: number) {
+    // The index supplies (written,rowid) order. Stop at the first row that
+    // frees enough bytes; the surrounding transaction keeps this prefix stable.
+    let count = 0;
+    for (const row of this.sql(
+      "SELECT bytes FROM cache WHERE scope=? ORDER BY written,rowid",
+    ).iterate(id)) {
+      count++;
+      excess -= Number(row.bytes);
+      if (excess <= 0) break;
+    }
+    this.sql(`DELETE FROM cache WHERE rowid IN (
+      SELECT rowid FROM cache WHERE scope=? ORDER BY written,rowid LIMIT ?
+    )`).run(id, count);
   }
 
   private transaction<T>(write: (scopes: Set<string>) => T): T {
@@ -146,15 +159,14 @@ export class SqliteStore {
     this.writtenScopes = new Set();
     try {
       const result = write(this.writtenScopes);
-      // Only rank rows in scopes whose committed batch would exceed the limit.
+      const overBudget = this.sql(
+        "SELECT bytes FROM cache_scope_totals WHERE scope=? AND bytes>?",
+      );
       for (const scope of this.writtenScopes)
-        if (
-          this.sql(
-            "SELECT 1 FROM cache_scope_totals WHERE scope=? AND bytes>?",
-          ).get(scope, scopeBudget)
-        ) {
+        if (overBudget.get(scope, scopeBudget)) {
           this.pruneExpired();
-          this.trimScope(scope);
+          const row = overBudget.get(scope, scopeBudget);
+          if (row) this.trimScope(scope, Number(row.bytes) - scopeBudget);
         }
       this.db.exec("COMMIT");
       return result;
