@@ -58,7 +58,18 @@ For a PR, the limit grows gradually with the number of reviewed files and change
 
 Commit summaries get 50% more room at 8 reviewed files or 150 reviewed changed lines, and double at 25 files or 600 lines. The file limit stays the same. Length doesn't change how risk is scored or how many line notes a review can include.
 
-Use **Review guidance** to tell the model who the explanation is for or what to follow. For example: “Explain what changes for callers of the old API.” Guidance applies to new reviews and chat requests. Saving it **doesn't start a review or remove existing ratings**. To apply it to a PR you've already reviewed, choose **Review again** in the PR toolbar. You have up to 2,000 characters; don't include secrets. Guidance can't grant permissions or change the scoring rules.
+### Personalise reviews with additional instructions
+
+If you often ask the same follow-up, save it as **Review guidance** so you don't have to repeat it on every PR. In **Preferences → Review style**, enter your instructions in **Review guidance**, then choose **Save**. For a question that only matters on one PR, use [Ask Hodges](questions.md) instead.
+
+- **Adapt the explanation to your experience:** “I know SQL but I'm new to this service. Explain what each changed query does for the person using the app.”
+- **Security:** “When a change affects access to customer data, show where permissions are checked and explain who can read the data before and after the change.”
+- **Performance:** “When a list changes, explain whether it makes one database query for the whole list or one per item. Distinguish the extra work you can see in the code from a slowdown we'd need to measure.”
+- **API compatibility:** “When a public API changes, show which existing callers need to change and which can keep calling it as before.”
+
+Guidance applies across your workspace until you edit or clear it and choose **Save**. Your model provider receives it with new reviews and chat requests, so keep secrets out of the text (up to 2,000 characters). It steers the explanation; it can't grant access or change the scoring rules.
+
+Saving guidance doesn't start a review or change existing explanations or ratings. To use it on a PR you've already reviewed, choose **Review again** in the PR toolbar.
 
 <a name="get-a-second-opinion"></a>
 
