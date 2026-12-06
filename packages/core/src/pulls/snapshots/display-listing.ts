@@ -4,6 +4,24 @@ import { type FileSource, listingStamp, sourceStamp } from "../revision";
 
 const kind = "pr-details-v4";
 
+// GitHub can publish the counts before the paginated views have caught up.
+// Refresh a short response, but not one already at GitHub's documented cap.
+export function needsListingRetry(ctx: PullContext, details: PullDetails) {
+  const short = (
+    list: PullDetails["files"] | PullDetails["commits"],
+    total: unknown,
+    limit: number,
+  ) =>
+    typeof total === "number" &&
+    list.items.length < total &&
+    (!list.truncated || list.items.length < limit);
+  return (
+    ctx.github &&
+    (short(details.files, ctx.pr.changed_files, 3000) ||
+      short(details.commits, ctx.pr.commits, 250))
+  );
+}
+
 export function displayListing(
   ctx: PullContext,
   source: FileSource,
@@ -24,6 +42,7 @@ export function displayListing(
   }>(repository, kind, key);
   const reusable =
     hit &&
+    !needsListingRetry(ctx, hit.details) &&
     (hit.binding === binding ||
       (hit.listing === listing &&
         !hit.details.files.truncated &&

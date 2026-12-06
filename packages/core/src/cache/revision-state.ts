@@ -71,14 +71,35 @@ export function invalidate(pull: Pull, revision?: string) {
   }
 }
 
+function comparisonInputs(url: string, details: PullDetails) {
+  return pullEvidenceKeys({
+    ...details,
+    queueStamp: stampAtRevision(url, details.revision, details.queueStamp),
+  });
+}
+
+// Capture values, not the mutable slot: another read or review can advance
+// the same slot while an open is waiting for provider feedback.
+export function detailReadGuard(url: string, load: () => Pull | undefined) {
+  const start = load();
+  const generation = start?.pullGeneration,
+    evidence = start?.evidence;
+  return (details: PullDetails) => {
+    const now = load();
+    return (
+      (generation === now?.pullGeneration && evidence === now?.evidence) ||
+      (!!now &&
+        now.revision.id === details.revision &&
+        (!now.evidence ||
+          now.evidence === comparisonInputs(url, details).evidence))
+    );
+  };
+}
+
 export function updateEvidence(pull: Pull, details: PullDetails) {
   const verified = (stamp?: string) =>
     stampAtRevision(pull.url, pull.revision.id, stamp);
-  const stamp = verified(details.queueStamp);
-  const { evidence, fileList } = pullEvidenceKeys({
-    ...details,
-    queueStamp: stamp,
-  });
+  const { evidence, fileList } = comparisonInputs(pull.url, details);
   const key = descriptionKey(details);
   if (
     pull.evidence === evidence &&
@@ -89,7 +110,7 @@ export function updateEvidence(pull: Pull, details: PullDetails) {
     return false;
   if (pull.evidence !== evidence) {
     if (
-      sameComparison(verified(pull.stamp), stamp) &&
+      sameComparison(verified(pull.stamp), verified(details.queueStamp)) &&
       (pull.fileList === fileList ||
         (!pull.fileList &&
           matchesLegacyFiles(details, pull.stamp, pull.evidence)))

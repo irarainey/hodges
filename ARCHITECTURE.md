@@ -85,11 +85,11 @@ The [review cache](packages/core/src/cache/review-cache.ts) keeps guards for in-
 
 A file re-review doesn't start a new overview. If the head, diff, source context and review settings still match, a new file explanation won't interrupt an overview already using that evidence. The latest review replaces the file's result, but the saved overview still describes the review that produced it. If the inputs change, an overview based on the old inputs can no longer be reused or saved as current.
 
-An open PR list response can arrive after a newer detail read. It can withhold a current rating or prompt a wording check, but only confirmed details can replace the reviewed comparison. Saving a file or overview renews its comparison record in the same transaction, not the other reports. When SQLite backs the cache, its unexpired rows determine which reports can be restored or reused, even while the app stays open.
+An open PR list response can arrive after a newer detail read. It can withhold a current rating or prompt a wording check, but only confirmed details can replace the reviewed comparison. If a review or another open confirms different evidence while a detail read is in flight, the stale open asks the user to refresh rather than invalidating the newer review. Saving a file or overview renews its comparison record in the same transaction, not the other reports. When SQLite backs the cache, its unexpired rows determine which reports can be restored or reused, even while the app stays open.
 
 Both Bun and Electron's main process use the built-in `node:sqlite` module. Writes are transactional; the write-ahead log lets readers continue during a write. Cached results expire after 90 days by default, or sooner if the hosted session ends. The store also trims each scope to a 128 MiB payload budget. Running jobs, cancellation signals, model processes and one-use snapshot tickets live only in memory. The renderer has no direct filesystem or database access.
 
-The primary key indexes exact reads by scope, repository, kind and key. Count restoration uses only the current PR's commit IDs. Secondary indexes cover expiry, the file-rating badge's head and level, and the per-scope byte total. The store ranks rows for eviction only when that total exceeds the budget.
+The primary key indexes exact reads by scope, repository, kind and key. Count restoration uses only the current PR's commit IDs. Secondary indexes cover expiry, the file-rating badge's head and level, and the per-scope byte total. The store checks the budget at startup and before committing writes to a scope. It ranks rows for eviction only when the total exceeds the budget.
 
 ### Conversations
 

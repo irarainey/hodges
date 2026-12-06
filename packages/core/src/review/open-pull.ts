@@ -78,6 +78,7 @@ export async function openReviewedPull(
     access.set(witness, allowed);
     return allowed;
   };
+  const canRestore = reviews.detailRead(grant.url, number);
   const { details, snapshot, feedback } = await prepared.open(
     grant,
     credentials,
@@ -194,6 +195,10 @@ export async function openReviewedPull(
     (ctx, head) => checkAccess(ctx, ctx.root, head),
   );
   signal.throwIfAborted();
+  if (!canRestore(details))
+    throw new RepositoryError(
+      "The PR changed during this read. Refresh and try again.",
+    );
   const restored = reviews.restoreDisplayed(
     grant.url,
     number,

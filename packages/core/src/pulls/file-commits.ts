@@ -174,13 +174,26 @@ export async function withFileCommits(
     for (let i = 0; i < paths.length; i += 3) {
       signal.throwIfAborted();
       const batch = paths.slice(i, i + 3);
-      const ids: (string | null)[] = await Promise.all(
-        batch.map((path) => {
-          const load = () => lastPathCommit(ctx, head, path);
-          return ctx.immutable?.read(head, `last-path:${path}`, load) ?? load();
+      const ids = await Promise.all(
+        batch.map(async (path) => {
+          try {
+            const load = () => lastPathCommit(ctx, head, path);
+            return await (ctx.immutable?.read(
+              head,
+              `last-path:${path}`,
+              load,
+            ) ?? load());
+          } catch (error) {
+            signal.throwIfAborted();
+            if (!(error instanceof RepositoryError)) throw error;
+            recordHandledException("pull-metadata", error);
+            // A failed lookup isn't evidence of an empty history. Retry on open.
+            return undefined;
+          }
         }),
       );
       for (const [j, id] of ids.entries()) {
+        if (id === undefined) continue;
         // The last touch is immutable. Whether it is a visible PR member can
         // change as a truncated listing fills in; check membership on display.
         if (id) origins.set(batch[j], id);

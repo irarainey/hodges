@@ -48,7 +48,8 @@ const fileReports = `instr(kind,'["review-files",')=1`;
 export class SqliteStore {
   private readonly db: DatabaseSync;
   private readonly statements = new Map<string, StatementSync>();
-  private inTransaction = false;
+  private writtenScopes?: Set<string>;
+  private writes = 0;
 
   constructor(path: string) {
     if (path !== ":memory:") {
@@ -111,6 +112,10 @@ export class SqliteStore {
         CREATE INDEX IF NOT EXISTS cache_scope_size ON cache(scope,written,bytes);
       `);
       this.pruneExpired();
+      for (const { scope } of this.sql(
+        "SELECT scope FROM cache GROUP BY scope HAVING SUM(bytes)>?",
+      ).all(scopeBudget))
+        this.trimScope(String(scope));
     } catch (error) {
       this.db.close();
       throw error;
@@ -126,24 +131,41 @@ export class SqliteStore {
     return statement;
   }
 
-  private transaction<T>(write: () => T): T {
-    if (this.inTransaction) return write();
+  private trimScope(id: string) {
+    this.sql(`DELETE FROM cache WHERE rowid IN (SELECT rid FROM (
+      SELECT rowid AS rid, SUM(bytes) OVER (ORDER BY written DESC,rowid DESC) AS used
+      FROM cache WHERE scope=?) WHERE used>?)`).run(id, scopeBudget);
+  }
+
+  private transaction<T>(write: (scopes: Set<string>) => T): T {
+    if (this.writtenScopes) return write(this.writtenScopes);
     this.db.exec("BEGIN IMMEDIATE");
-    this.inTransaction = true;
+    this.writtenScopes = new Set();
     try {
-      const result = write();
+      const result = write(this.writtenScopes);
+      // Check the covering index once per modified scope, not per row in a
+      // batch. Only scopes over budget need expiry cleanup and oldest eviction.
+      for (const scope of this.writtenScopes)
+        if (
+          this.sql("SELECT SUM(bytes)>? AS over FROM cache WHERE scope=?").get(
+            scopeBudget,
+            scope,
+          )?.over === 1
+        ) {
+          this.pruneExpired();
+          this.trimScope(scope);
+        }
       this.db.exec("COMMIT");
       return result;
     } catch (error) {
       this.db.exec("ROLLBACK");
       throw error;
     } finally {
-      this.inTransaction = false;
+      this.writtenScopes = undefined;
     }
   }
 
   scope(id: string, expiresAt?: number): CacheScope {
-    let writes = 0;
     const predicate = "scope=? AND repo=? AND kind=? AND key=?";
     const read = (value: unknown) => {
       if (typeof value !== "string")
@@ -251,29 +273,21 @@ export class SqliteStore {
         const json = JSON.stringify(value);
         const bytes = Buffer.byteLength(json);
         if (maxBytes !== undefined && bytes > maxBytes) return;
-        this.sql(`INSERT INTO cache(scope,repo,kind,key,value,bytes,written,expires) VALUES(?,?,?,?,?,?,?,?)
+        this.transaction((scopes) => {
+          this.sql(`INSERT INTO cache(scope,repo,kind,key,value,bytes,written,expires) VALUES(?,?,?,?,?,?,?,?)
           ON CONFLICT(scope,repo,kind,key) DO UPDATE SET value=excluded.value, bytes=excluded.bytes, written=excluded.written, expires=excluded.expires`).run(
-          id,
-          repo,
-          kind,
-          key,
-          json,
-          bytes,
-          now,
-          expires,
-        );
-        if (++writes % 64 === 0 || bytes >= 1024 * 1024) {
-          this.pruneExpired();
-          // Sum the covering index first; most writes need no eviction or ranking.
-          if (
-            this.sql(
-              "SELECT SUM(bytes)>? AS over FROM cache WHERE scope=?",
-            ).get(scopeBudget, id)?.over === 1
-          )
-            this.sql(`DELETE FROM cache WHERE rowid IN (SELECT rid FROM (
-            SELECT rowid AS rid, SUM(bytes) OVER (ORDER BY written DESC,rowid DESC) AS used
-            FROM cache WHERE scope=?) WHERE used>?)`).run(id, scopeBudget);
-        }
+            id,
+            repo,
+            kind,
+            key,
+            json,
+            bytes,
+            now,
+            expires,
+          );
+          scopes.add(id);
+          if (++this.writes % 64 === 0) this.pruneExpired();
+        });
       },
       delete: (repo, kind, key) => {
         this.sql(`DELETE FROM cache WHERE ${predicate}`).run(

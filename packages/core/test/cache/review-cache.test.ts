@@ -5,9 +5,10 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { ReviewCache } from "../../src/cache/review-cache";
 import { SqliteStore } from "../../src/cache/sqlite-store";
-import type { PullDetails } from "../../src/pulls/details";
+import { PreparedPulls, type PullDetails } from "../../src/pulls/details";
 import { queueStamp } from "../../src/pulls/list/item";
 import { descriptionKey } from "../../src/pulls/revision";
+import { openReviewedPull } from "../../src/review/open-pull";
 import { fixtureScores } from "../fixtures/risk-scores";
 
 const url = "https://github.com/example/repo";
@@ -33,6 +34,49 @@ const details: PullDetails = {
   commits: { items: [], truncated: false },
   files: { items: [{ path: file.path, status: "modified" }], truncated: false },
 };
+
+it.each(["unchanged", "new head", "new wording"])(
+  "protects the active review when a delayed detail read finishes: %s",
+  async (change) => {
+    const db = new SqliteStore(":memory:");
+    onTestFinished(() => db.close());
+    const scope = db.scope("signed-in"),
+      cache = new ReviewCache(scope);
+    const prepared = new PreparedPulls(scope);
+    const old = { ...details, headCommit: "a".repeat(40), queueStamp: "old" };
+    const latest =
+      change === "unchanged"
+        ? old
+        : change === "new head"
+          ? {
+              ...old,
+              revision: "new",
+              headCommit: "b".repeat(40),
+              queueStamp: "new",
+            }
+          : { ...old, description: "New wording", queueStamp: "edited" };
+    if (change !== "unchanged") cache.beginPull(url, 1, old);
+    vi.spyOn(prepared, "open").mockResolvedValueOnce({
+      details: old,
+      feedback: {},
+    });
+    const opening = openReviewedPull(prepared, cache, {
+      grant: { url, auth: "github" },
+      credentials: { mode: "github", token: "test" },
+      number: 1,
+      signal: new AbortController().signal,
+    });
+    const writer = cache.beginPull(url, 1, latest);
+    writer.savePull(report);
+    if (change === "unchanged")
+      expect((await opening).cached?.pull).toEqual(report);
+    else await expect(opening).rejects.toThrow("PR changed");
+    writer.assertCurrent();
+    expect(new ReviewCache(scope).rating(url, 1, latest.queueStamp)).toEqual(
+      report,
+    );
+  },
+);
 
 // This in-memory check took 5.26s on Windows CI with the default 5s limit.
 it("reconstructs older overview pills only from a matching complete set of local reviews", {

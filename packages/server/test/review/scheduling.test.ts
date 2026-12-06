@@ -23,7 +23,9 @@ it("runs queue reviews with bounded parallelism and regenerates only the final s
     vi.fn(),
   );
   expect(peak).toBe(5);
-  expect(f.reads).toHaveLength(4);
+  // Read metadata on open, after listing, and before saving the review.
+  expect(f.reads.filter((p) => p.endsWith("/pulls/1"))).toHaveLength(3);
+  expect(f.reads).toHaveLength(5);
   expect(f.summarisePull).toHaveBeenCalledOnce();
   expect(f.summarisePull.mock.calls[0][1].coverage.digest).toBeDefined();
   expect(f.summariseFile).toHaveBeenCalledTimes(20);

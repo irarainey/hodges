@@ -139,45 +139,128 @@ it("reopens authorized details and previews from disk, without restoring a revie
   }
 });
 
-it("does not persist an aborted or moving PR read", async () => {
-  const db = new SqliteStore(":memory:");
-  try {
-    const controller = new AbortController();
-    let head = sha("a"),
-      action: "move" | "abort" | undefined = "move";
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
-      const { pathname } = new URL(String(address));
-      if (pathname.endsWith("/1"))
-        return Response.json({
-          number: 1,
-          title: "Change",
-          head: { sha: head },
-          base: { sha: sha("b") },
-        });
-      if (pathname.endsWith("/files")) {
-        if (action === "abort") controller.abort();
-        if (action === "move") head = sha("c");
-        return Response.json([
-          { filename: "one", status: "added", patch: "+x" },
-        ]);
-      }
-      return Response.json([]);
-    });
-    const scope = db.scope("signed-in");
-    const prepared = new PreparedPulls(scope);
-    await expect(prepared.open(grant, credentials, 1, signal)).rejects.toThrow(
-      "PR changed",
-    );
-    action = "abort";
-    await expect(
-      readFileChange(grant, credentials, 1, "one", controller.signal, scope),
-    ).rejects.toThrow();
-    expect(scope.values(grant.url, "pr-details-v4")).toEqual([]);
-    expect(scope.values(grant.url, "file-preview-v3")).toEqual([]);
-  } finally {
-    db.close();
-  }
-});
+it.each([false, true])(
+  "does not cache listings or commit paths from a moving PR (oversized: %s)",
+  async (oversized) => {
+    const db = new SqliteStore(":memory:");
+    try {
+      const controller = new AbortController();
+      let head = sha("a"),
+        action: "move" | "abort" | undefined = "move";
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
+        const { pathname, searchParams } = new URL(String(address));
+        if (pathname.endsWith("/1"))
+          return Response.json({
+            number: 1,
+            title: "Change",
+            head: { sha: head },
+            base: { sha: sha("b") },
+          });
+        if (pathname.endsWith("/commits"))
+          return Response.json([
+            {
+              sha: head,
+              parents: [{ sha: sha("b") }],
+              commit: { message: oversized ? "x".repeat(2_000_000) : "x" },
+            },
+          ]);
+        if (pathname.endsWith("/files")) {
+          if (action === "abort") controller.abort();
+          if (searchParams.get("page") === "1")
+            return Response.json([{ filename: "one", status: "added" }], {
+              headers: { link: '<unused>; rel="next"' },
+            });
+          if (action === "move") head = sha("c");
+          return Response.json([
+            { filename: "two", status: "added", patch: "+x" },
+          ]);
+        }
+        return Response.json([]);
+      });
+      const scope = db.scope("signed-in");
+      const prepared = new PreparedPulls(scope);
+      await expect(
+        prepared.open(grant, credentials, 1, signal),
+      ).rejects.toThrow("PR changed");
+      action = "abort";
+      await expect(
+        readFileChange(grant, credentials, 1, "one", controller.signal, scope),
+      ).rejects.toThrow();
+      expect(scope.values(grant.url, "pr-details-v4")).toEqual([]);
+      expect(scope.history(grant.url, '["commit-paths-v1",')).toEqual([]);
+      expect(scope.values(grant.url, "file-preview-v3")).toEqual([]);
+    } finally {
+      db.close();
+    }
+  },
+);
+
+it.each(["files", "commits"] as const)(
+  "retries a short GitHub %s listing without repeatedly requesting results beyond the provider cap",
+  async (short) => {
+    const db = new SqliteStore(":memory:");
+    try {
+      const prepared = new PreparedPulls(db.scope("signed-in"));
+      let caughtUp = false,
+        reads = 0;
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
+        const url = new URL(String(address));
+        const route = url.pathname.split("/").at(-1);
+        if (route === "1")
+          return Response.json({
+            number: 1,
+            title: "Changes",
+            head: { sha: sha("a") },
+            base: { sha: sha("b") },
+            changed_files: 2,
+            commits: 251,
+          });
+        if (url.pathname.endsWith("/1/commits")) {
+          reads++;
+          const total = short === "commits" && !caughtUp ? 1 : 250;
+          const start = (Number(url.searchParams.get("page")) - 1) * 100;
+          const count = Math.min(100, total - start);
+          return Response.json(
+            Array.from({ length: count }, (_, i) => ({
+              sha: (start + i).toString(16).padStart(40, "0"),
+              commit: { message: "Change" },
+            })),
+            start + count < total
+              ? { headers: { link: '<unused>; rel="next"' } }
+              : undefined,
+          );
+        }
+        if (route === "files") {
+          reads++;
+          const names =
+            short === "files" && !caughtUp ? ["one"] : ["one", "two"];
+          return Response.json(
+            names.map((filename) => ({ filename, status: "added" })),
+          );
+        }
+        return Response.json([]);
+      });
+      const open = async () =>
+        (await prepared.open(grant, credentials, 1, signal)).details;
+      const first = await open();
+      expect(first[short].items).toHaveLength(1);
+      expect(first[short].truncated).toBe(true);
+      caughtUp = true;
+      const refreshed = await open();
+      expect(refreshed.files).toMatchObject({
+        items: [{ path: "one" }, { path: "two" }],
+        truncated: false,
+      });
+      expect(refreshed.commits.items).toHaveLength(250);
+      expect(refreshed.commits.truncated).toBe(true);
+      reads = 0;
+      expect(await open()).toEqual(refreshed);
+      expect(reads).toBe(0);
+    } finally {
+      db.close();
+    }
+  },
+);
 
 it("checks Azure's latest iteration and item permissions before using a stored preview", async () => {
   const db = new SqliteStore(":memory:");

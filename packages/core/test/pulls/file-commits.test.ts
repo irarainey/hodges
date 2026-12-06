@@ -70,6 +70,7 @@ function fixture(provider: keyof typeof providers, onCommitRead?: () => void) {
     truncated: false,
     linear: true,
     denied: false,
+    unavailablePath: "",
     split: false,
   };
   const reads: string[] = [];
@@ -88,6 +89,8 @@ function fixture(provider: keyof typeof providers, onCommitRead?: () => void) {
           ),
         ).toBe(state.head);
         if (state.denied) return new Response(null, { status: 403 });
+        if (state.unavailablePath === path)
+          return new Response(null, { status: 404 });
         const id = path === displayPath(paths[0]) ? earlier : state.head;
         return Response.json(
           azure
@@ -369,6 +372,24 @@ it("keeps the file list usable when history is denied and retries after access i
   expect(reads).toEqual(["commit files"]);
   state.denied = false;
   expect((await open())[0].lastCommit).toBe(earlier);
+});
+
+it("preserves successful path lookups across a sibling failure and retries the missing link", async () => {
+  const { state, reads, open } = fixture("github");
+  state.linear = false;
+  state.unavailablePath = paths[3];
+  const files = await open();
+  expect(files[3].lastCommit).toBeUndefined();
+  expect(files.filter((file) => file.lastCommit)).toHaveLength(11);
+  expect(files[11].lastCommit).toBe(head);
+  reads.length = 0;
+  state.unavailablePath = "";
+  const next = await open();
+  expect(next[3].lastCommit).toBe(head);
+  expect(next.filter((file) => file.lastCommit)).toHaveLength(23);
+  expect(reads.filter((read) => read.startsWith("path:"))).toEqual(
+    [paths[3], ...paths.slice(12, 23)].map((path) => `path:${path}`),
+  );
 });
 
 it("resumes a truncated listing without attributing paths to unconfirmed commits", async () => {

@@ -25,7 +25,7 @@ import { queueStamp } from "../list/item";
 import { collect, pages } from "../pagination";
 import { fileSource, sourceStamp, verifySource } from "../revision";
 import { comparisonEvidence } from "./comparison-evidence";
-import { displayListing } from "./display-listing";
+import { displayListing, needsListingRetry } from "./display-listing";
 import {
   deferredEntryReader,
   type ProviderFile,
@@ -227,6 +227,7 @@ async function collectSnapshot(
   if (
     !ctx.gitlab &&
     prepared &&
+    !needsListingRetry(ctx, prepared.details) &&
     stamp &&
     prepared.root === ctx.root.href &&
     prepared.details.queueStamp === stamp &&
@@ -301,22 +302,18 @@ async function collectSnapshot(
     revision: entries.revision,
     queueStamp: stamp,
   };
-  if (ctx.gitlab) {
-    // Both paginated listings are mutable MR views. Verify the pair even
-    // when no cache is configured, before exposing a revision-labelled list.
-    const witness = sourceStamp(ctx, source);
-    if (witness) await verifySource(ctx, witness, readSignal);
-  }
+  // Mutable PR pages can also seed commit paths and review tickets. Their
+  // revision check must not depend on whether the listing fits in SQLite.
+  const witness =
+    listing?.binding ?? ((github || ctx.gitlab) && sourceStamp(ctx, source));
+  if (witness) await verifySource(ctx, witness, readSignal);
+  readSignal.throwIfAborted();
   if (
     ctx.immutable &&
     listing &&
     metadataChars(details) <= maxSnapshotChars &&
     Buffer.byteLength(JSON.stringify(details)) <= maxSnapshotChars
   ) {
-    // GitHub's paginated files/commits endpoints are mutable PR views. Never
-    // label their output with a tip that moved while pages were in flight.
-    await verifySource(ctx, listing.binding, readSignal);
-    readSignal.throwIfAborted();
     const scope = ctx.immutable.scope;
     scope.transaction(() => {
       listing.save(details);
