@@ -23,6 +23,8 @@ The model connection and read-only repository access are separate. See [Set up y
 
 From the repository root, run `bun run check`. It runs lint, type-checking, the tests, the [SDK smoke test](#copilot-runtime) and the build, in that order. It stops at the first failure. To repeat just one step, use its [package script](package.json), for example `bun run typecheck`.
 
+The [CI workflow](.github/workflows/ci.yml) runs `bun run test` on both Windows and Linux. To reproduce a failure, use the same OS and pass the failed test file to that command. A Vitest timeout is a test-runner limit, not a [model request deadline](docs/guide/review-order.md#how-long-will-hodges-wait).
+
 For file-review performance changes, the [file throughput tests](packages/core/test/review/files/file-throughput.test.ts) count provider reads and simultaneous model calls against a simulated GitHub PR. The [Azure preview test](packages/server/test/review/azure-preview-handoff.test.ts) checks that opening and reviewing a diff avoids duplicate downloads without bypassing a revoked permission. Neither measures live model latency.
 
 For GitLab changes, the [diff tests](packages/core/test/pulls/gitlab-diffs.test.ts) cover incomplete listings and missing patches. For comment changes, the [provider tests](packages/core/test/pulls/inline-comments.test.ts) distinguish general discussion from file comments on all three services. The [hosted GitLab test](packages/server/test/review/gitlab.test.ts) checks that neither kind of comment, nor its author, reaches the model during reviews or chat. These tests use simulated responses, not live accounts.
