@@ -1,9 +1,8 @@
 import { createHash } from "node:crypto";
-import type { CacheScope } from "../cache/sqlite-store";
 import { incompleteHunk } from "../diff/preview";
 import { validatedRead } from "../repository/conditional-read";
 import { RepositoryError } from "../repository/errors";
-import { gitlabCommitUrl } from "../repository/gitlab-urls";
+import { gitlabCommitDiffPage, gitlabDiffRows } from "./commit-pages";
 import {
   type DetailList,
   isRecord,
@@ -13,18 +12,34 @@ import {
   text,
 } from "./context";
 import { collect, hasNextPage } from "./pagination";
+import { savePatchBody } from "./snapshots/patch-bodies";
 import type { ProviderFile } from "./snapshots/patches";
 
-export function gitlabDiffPage(
+export async function gitlabDiffPage(
   ctx: PullContext,
   params: Record<string, string>,
   commit?: string,
 ) {
-  if (commit === undefined) return ctx.read("/diffs", params);
-  const url = gitlabCommitUrl(ctx.root, commit);
-  url.pathname += "/diff";
+  if (commit !== undefined) return gitlabCommitDiffPage(ctx, commit, params);
+  if (!ctx.immutable) return ctx.read("/diffs", params);
+  const url = new URL(`${ctx.root.href}/${ctx.pr.iid}/diffs`);
   url.search = new URLSearchParams(params).toString();
-  return ctx.get(url);
+  const { scope, repository, signal } = ctx.immutable;
+  const { value, more } = await validatedRead(
+    ctx,
+    url,
+    (data, headers) => ({
+      items: gitlabDiffRows(data),
+      total: headers.get("x-total"),
+    }),
+    signal,
+    { scope, repository, kind: "mr-diff-evidence-v1", key: url.href },
+  );
+  const headers = new Headers();
+  if (more) headers.set("x-next-page", String(Number(params.page) + 1));
+  if (value.total && /^\d+$/.test(value.total))
+    headers.set("x-total", value.total);
+  return { data: value.items, headers };
 }
 
 function completeDiff(row: Record<string, unknown>, patch: string) {
@@ -145,12 +160,10 @@ export async function gitlabFiles(
     selected,
     patchChars,
     commit,
-    display,
   }: {
     selected?: string;
     patchChars?: number;
     commit?: string;
-    display?: { scope: CacheScope; repository: string; signal: AbortSignal };
   } = {},
 ) {
   let announced = 0;
@@ -160,44 +173,24 @@ export async function gitlabFiles(
       const params = { per_page: "100", page: String(page) };
       const project = (data: unknown, headers: Headers) => ({
         total: headers.get("x-total"),
-        items: list(data).map((value) =>
-          gitlabFile(
-            object(value),
+        items: list(data).map((value) => {
+          const row = object(value);
+          const entry = gitlabFile(
+            row,
             before,
             after,
             page,
             patchChars,
             commit,
             selected,
-          ),
-        ),
+          );
+          savePatchBody(ctx, entry, row.diff);
+          return entry;
+        }),
       });
-      let value: ReturnType<typeof project>, more: boolean;
-      if (
-        display &&
-        !commit &&
-        selected === undefined &&
-        patchChars === undefined
-      ) {
-        const url = new URL(`${ctx.root.href}/${ctx.pr.iid}/diffs`);
-        url.search = new URLSearchParams(params).toString();
-        ({ value, more } = await validatedRead(
-          ctx,
-          url,
-          project,
-          display.signal,
-          {
-            scope: display.scope,
-            repository: display.repository,
-            kind: "mr-file-page",
-            key: JSON.stringify([ctx.pr.iid, before, after, page]),
-          },
-        ));
-      } else {
-        const { data, headers } = await gitlabDiffPage(ctx, params, commit);
-        value = project(data, headers);
-        more = hasNextPage(headers, true);
-      }
+      const { data, headers } = await gitlabDiffPage(ctx, params, commit);
+      const value = project(data, headers);
+      const more = hasNextPage(headers, true);
       if (value.total && /^\d+$/.test(value.total))
         announced = Math.max(announced, Number(value.total));
       return {

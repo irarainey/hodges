@@ -1,6 +1,7 @@
 import type { ReviewCache } from "../cache/review-cache";
 import { type PullOpenPreview, usedFileContents } from "../contracts/reports";
 import { recordHandledException } from "../observability/host-diagnostics";
+import type { PullContext } from "../pulls/context";
 import { gitlabChangedFiles } from "../pulls/list/gitlab-metadata";
 import {
   azureDescriptionVersion,
@@ -21,13 +22,15 @@ export async function canReadReviewedCommit(
   reader: Pick<
     ReturnType<typeof repositoryReader>,
     "github" | "gitlab" | "get"
-  >,
+  > &
+    Pick<PullContext, "immutable">,
   root: URL,
   witness?: string,
 ) {
   if (!witness) return false;
   try {
-    await confirmCommitRead(reader, root, witness);
+    await (reader.immutable?.check(witness) ??
+      confirmCommitRead(reader, root, witness));
     return true;
   } catch (error) {
     if (

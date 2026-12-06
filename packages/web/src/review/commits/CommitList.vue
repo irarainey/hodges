@@ -1,25 +1,37 @@
 <script setup lang="ts">
 import { ChevronRight } from "@lucide/vue";
-import type { PullReport } from "@workspace/core/contracts";
+import { type CommitFileList, filesFromPullComparison, type PullReport } from "@workspace/core/contracts";
 import type { PullDetails } from "@workspace/core/pull-details";
 import { computed } from "vue";
 import { Badge } from "@/components/ui/badge";
+import { webPullActivity } from "../../api/activity";
+import { useApiClient } from "../../api/injection";
 import MarkdownText from "../../content/MarkdownText";
-import RepositoryLink from "../../repository/RepositoryLink.vue";
+import CommitPill from "../../repository/CommitPill.vue";
 import ReportCard from "../reports/ReportCard.vue";
 import ReviewActionButton from "../reports/ReviewActionButton.vue";
 import ReviewProgress from "../reports/ReviewProgress.vue";
 import RiskPill from "../reports/RiskPill.vue";
+import CommitFiles from "./CommitFiles.vue";
 import type { createCommitReviews } from "./commit-reviews";
 
 const props = defineProps<{
   repository: string;
-  commits: PullDetails["commits"]["items"];
+  number: number;
+  details: PullDetails;
+  fileLists: ReadonlyMap<string, CommitFileList>;
   reviews: ReturnType<typeof createCommitReviews>;
   reviewingPr: boolean;
 }>();
-defineEmits<{ chat: [id: string] }>();
+const emit = defineEmits<{ chat: [id: string]; filesLoaded: [id: string, files: CommitFileList] }>();
 const selected = defineModel<string>("selected");
+const api = useApiClient();
+async function loadFiles(commit: string, signal: AbortSignal) {
+  const details = props.details;
+  const files = filesFromPullComparison(details, commit) ?? await api.getCommitFiles(props.repository, props.number, commit, signal);
+  signal.throwIfAborted();
+  if (props.details === details) emit("filesLoaded", commit, files);
+}
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const latestSaved = computed(() => {
   const reports = new Map<string, PullReport>();
@@ -29,8 +41,9 @@ const latestSaved = computed(() => {
 });
 const rows = computed(() => {
   const head = props.reviews.head;
-  const listed = head && !props.commits.some(c => c.id === head)
-    ? [{ id: head, message: "" }, ...props.commits] : props.commits;
+  const commits = props.details.commits.items;
+  const listed = head && !commits.some(c => c.id === head)
+    ? [{ id: head, message: "" }, ...commits] : commits;
   return listed.map(({ id, message, committedAt }) => {
     const review = props.reviews.states.get(id);
     const saved = latestSaved.value.get(id);
@@ -55,7 +68,7 @@ const rows = computed(() => {
         <div class="min-w-0 flex-1">
           <div class="truncate text-sm font-medium" :title="subject">{{ subject }}</div>
           <div class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
-            <RepositoryLink class="commit-sha relative" :repository="repository" :reference="id" />
+            <CommitPill :repository="repository" :commit="id" />
             <Badge v-if="head" as="span" variant="outline" title="Current head">HEAD</Badge>
             <time v-if="committedAt !== undefined" class="inline-flex items-center gap-1.5 tabular-nums" :datetime="new Date(committedAt).toISOString()">
               <span aria-hidden="true">&middot;</span>{{ dateTime.format(committedAt) }}
@@ -75,7 +88,8 @@ const rows = computed(() => {
         :aria-label="`Details for commit ${id.slice(0, 8)}`">
         <p v-if="review?.error" role="alert" class="notice">{{ review.error }}</p>
         <ReportCard v-if="report" commit action-in-row :historical="!head" :report="report" @chat="$emit('chat', $event)" />
-        <MarkdownText v-if="message.trim()" :text="message" />
+        <MarkdownText v-if="message.trim()" :text="message" reflow="all" />
+        <CommitFiles :files="fileLists.get(id)" :saved-count="details.commitFileCounts?.[id]" :load="signal => loadFiles(id, signal)" @toggle="webPullActivity('toggleCommitFiles', repository, number)('completed')" />
       </section>
     </li>
   </ul>

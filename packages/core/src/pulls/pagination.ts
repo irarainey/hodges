@@ -33,7 +33,7 @@ export async function pages<T>(
   path: string,
   project: (row: Record<string, unknown>, page: number) => T,
   match?: (item: T) => boolean,
-  display?: { cache: CacheEntry; endpoint: URL; signal: AbortSignal },
+  display?: { cache: CacheEntry; endpoint: URL; signal?: AbortSignal },
 ) {
   async function load(page: number) {
     const params = { per_page: "100", page: String(page) };

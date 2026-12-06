@@ -15,6 +15,7 @@ import type {
   ReviewResult,
   ReviewSelection,
 } from "@workspace/core/contracts";
+import { checkCommitFiles } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
 import type {
   PullPage,
@@ -284,6 +285,20 @@ export class HttpApiClient implements ApiClient {
     const comments: unknown = await response.json();
     signal.throwIfAborted();
     return checkInlineComments(comments);
+  }
+  async getCommitFiles(
+    url: string,
+    number: number,
+    commit: string,
+    signal: AbortSignal,
+  ) {
+    const response = await this.request(
+      `repositories?${new URLSearchParams({ url, pull: String(number), view: "commit-files", commit })}`,
+      { cache: "no-store", signal },
+    );
+    const files: unknown = await response.json();
+    signal.throwIfAborted();
+    return checkCommitFiles(files);
   }
   async getPullComments(url: string, number: number, signal: AbortSignal) {
     const response = await this.request(

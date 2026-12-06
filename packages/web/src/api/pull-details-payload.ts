@@ -9,6 +9,7 @@ import {
   checkCachedReviews,
   checkPullFeedback,
   checkTabBadges,
+  count,
   record,
   validReviewCoverage,
   validTime,
@@ -76,6 +77,14 @@ export function checkPullDetails(details: ReviewedPullDetails) {
     )
   )
     throw new Error("Invalid PR commit list or commit time.");
+  if (
+    details.commitFileCounts !== undefined &&
+    (!record(details.commitFileCounts) ||
+      !Object.entries(details.commitFileCounts).every(
+        ([id, value]) => isGitObjectId(id) && count(value),
+      ))
+  )
+    throw new Error("Invalid commit file count.");
   if (
     typeof details.files?.truncated !== "boolean" ||
     !Array.isArray(details.files.items) ||

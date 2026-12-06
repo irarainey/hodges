@@ -1,6 +1,11 @@
 import { expect, it, onTestFinished, vi } from "vitest";
 import { SqliteStore } from "../../src/cache/sqlite-store";
-import { PreparedPulls } from "../../src/pulls/details";
+import { filesFromPullComparison } from "../../src/contracts/commit-files";
+import {
+  PreparedPulls,
+  readCommitFiles,
+  readCommitSnapshot,
+} from "../../src/pulls/details";
 
 const head = "a".repeat(40),
   base = "b".repeat(40),
@@ -17,6 +22,35 @@ const providers = {
   gitlab: "https://gitlab.com/group/sub/tool",
   azure: "https://dev.azure.com/org/proj/_git/tool",
 };
+const transient = "private-transient.ts";
+
+it("reuses the PR file list only for the exact parent-to-head comparison, never a partial list", () => {
+  const details = {
+    title: "PR",
+    description: "",
+    headCommit: head,
+    revision: JSON.stringify([head, base]),
+    commits: {
+      items: [{ id: head, message: "", soleParent: base }],
+      truncated: false,
+    },
+    files: { items: [{ path: transient, status: "added" }], truncated: false },
+  };
+  expect(filesFromPullComparison(details, head)?.paths).toEqual([transient]);
+  expect(filesFromPullComparison(details, earlier)).toBeUndefined();
+  expect(
+    filesFromPullComparison(
+      { ...details, revision: JSON.stringify([head, earlier]) },
+      head,
+    ),
+  ).toBeUndefined();
+  expect(
+    filesFromPullComparison(
+      { ...details, files: { ...details.files, truncated: true } },
+      head,
+    ),
+  ).toBeUndefined();
+});
 
 function fixture(provider: keyof typeof providers, onCommitRead?: () => void) {
   const azure = provider === "azure",
@@ -28,8 +62,15 @@ function fixture(provider: keyof typeof providers, onCommitRead?: () => void) {
   };
   const db = new SqliteStore(":memory:");
   onTestFinished(() => db.close());
-  const prepared = new PreparedPulls(db.scope("signed-in"));
-  const state = { head, single: false, linear: true, denied: false };
+  const scope = db.scope("signed-in");
+  const prepared = new PreparedPulls(scope);
+  const state = {
+    head,
+    single: false,
+    linear: true,
+    denied: false,
+    split: false,
+  };
   const reads: string[] = [];
   const displayPath = (path: string) => (azure ? `/${path}` : path);
   const spy = vi
@@ -55,18 +96,29 @@ function fixture(provider: keyof typeof providers, onCommitRead?: () => void) {
       }
       const githubFile = (name: string) => ({
         filename: name,
-        status: name === paths[1] ? "removed" : "modified",
+        status:
+          name === transient
+            ? "renamed"
+            : name === paths[1]
+              ? "removed"
+              : "modified",
+        ...(name === transient && {
+          previous_filename: "private-old.ts",
+          patch: "+private content",
+        }),
         sha: base,
       });
       const gitlabFile = (name: string) => ({
         new_path: name,
-        old_path: name === paths[0] ? "old.ts" : name,
-        renamed_file: name === paths[0],
+        old_path: name === transient || name === paths[0] ? "old.ts" : name,
+        renamed_file: name === transient || name === paths[0],
         deleted_file: name === paths[1],
       });
       const azureFile = (name: string) => ({
         item: { path: displayPath(name) },
-        changeType: name === paths[1] ? "delete" : "edit",
+        changeType:
+          name === transient ? "rename" : name === paths[1] ? "delete" : "edit",
+        ...(name === transient && { originalPath: "/private-old.ts" }),
       });
       if (
         pathname.endsWith(`/commits/${state.head}/changes`) ||
@@ -78,13 +130,24 @@ function fixture(provider: keyof typeof providers, onCommitRead?: () => void) {
         reads.push("commit files");
         onCommitRead?.();
         if (state.denied) return new Response(null, { status: 403 });
-        const touched = paths.slice(1);
+        const more = state.split && searchParams.get("page") === "1";
+        const touched = state.split
+          ? more
+            ? paths
+            : [transient]
+          : [...paths.slice(1), transient];
         return Response.json(
           azure
             ? { changes: touched.map(azureFile) }
             : github
-              ? { sha: state.head, files: touched.map(githubFile) }
+              ? {
+                  sha: state.head,
+                  commit: { message: "Change files" },
+                  parents: [{ sha: earlier }],
+                  files: touched.map(githubFile),
+                }
               : touched.map(gitlabFile),
+          more ? { headers: { link: '<unused>; rel="next"' } } : undefined,
         );
       }
       if (pathname.endsWith(`/commits/${state.head}`)) {
@@ -149,8 +212,74 @@ function fixture(provider: keyof typeof providers, onCommitRead?: () => void) {
   onTestFinished(() => spy.mockRestore());
   const open = async (signal = new AbortController().signal) =>
     (await prepared.open(grant, credentials, 7, signal)).details.files.items;
-  return { state, reads, open, displayPath };
+  const counts = async () =>
+    (await prepared.open(grant, credentials, 7, new AbortController().signal))
+      .details.commitFileCounts;
+  const filesFor = (id: string) =>
+    readCommitFiles(
+      grant,
+      credentials,
+      7,
+      id,
+      new AbortController().signal,
+      scope,
+    );
+  const snapshot = () =>
+    readCommitSnapshot(
+      grant,
+      credentials,
+      7,
+      head,
+      new AbortController().signal,
+      scope,
+    );
+  return { state, reads, open, counts, displayPath, filesFor, snapshot };
 }
+
+it.each(["github", "gitlab", "azure"] as const)(
+  "lists paths from the commit on %s, not just paths retained in the PR",
+  async (provider) => {
+    const { filesFor, reads, displayPath, state } = fixture(provider);
+    const first = await filesFor(head);
+    expect(first).toEqual({
+      paths: [...paths.slice(1), transient].map(displayPath),
+      mayBeIncomplete: provider === "gitlab",
+    });
+    expect(reads).toEqual(["commit files"]);
+    await expect(filesFor("main")).rejects.toThrow("Invalid commit ID");
+    await expect(filesFor("d".repeat(40))).rejects.toThrow("not listed");
+    expect(reads).toEqual(["commit files"]);
+    expect(await filesFor(head)).toEqual(first);
+    state.denied = true;
+    await expect(filesFor(head)).rejects.toThrow();
+    expect(reads).toEqual(["commit files", "access", "access"]);
+  },
+);
+
+it("shares an immutable GitHub file page between attribution, expansion and a commit review", async () => {
+  const { counts, filesFor, snapshot, reads } = fixture("github");
+  expect(await counts()).toEqual({ [head]: paths.length });
+  expect((await filesFor(head)).paths).toEqual([...paths.slice(1), transient]);
+  const result = await snapshot();
+  expect(result.details.description).toBe("Change files");
+  expect(result.entries.find((e) => e.file.path === transient)).toMatchObject({
+    before: earlier,
+    after: head,
+    file: { previousPath: "private-old.ts" },
+    row: { patch: "+private content" },
+  });
+
+  expect(reads.filter((read) => read === "commit files")).toHaveLength(1);
+});
+
+it("does not save a partial count when attribution finds every PR path before the last commit page", async () => {
+  const { counts, filesFor, state, reads } = fixture("github");
+  state.split = true;
+  expect(await counts()).toBeUndefined();
+  expect((await filesFor(head)).paths).toEqual([...paths, transient]);
+  expect(await counts()).toEqual({ [head]: paths.length + 1 });
+  expect(reads.filter((r) => r === "commit files")).toHaveLength(2);
+});
 
 it.each(["github", "azure", "gitlab"] as const)(
   "returns links with the file list and reuses them only after a live grant check on %s",

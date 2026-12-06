@@ -133,9 +133,18 @@ it("reuses GitLab files and commits only after each page confirms its own valida
     if (denied === "diffs") return new Response(null, { status: 403 });
     return condition
       ? new Response(null, { status: 304 })
-      : Response.json([{ ...file, diff: "+shifted-private-patch" }], {
-          headers: { etag: '"diffs"' },
-        });
+      : Response.json(
+          [
+            {
+              ...file,
+              diff: "+shifted-private-patch",
+              private_link: "not-retained",
+            },
+          ],
+          {
+            headers: { etag: '"diffs"' },
+          },
+        );
   });
   onTestFinished(() => {
     vi.restoreAllMocks();
@@ -159,9 +168,11 @@ it("reuses GitLab files and commits only after each page confirms its own valida
   expect(
     JSON.stringify(cache.values(grant.url, "mr-commit-page")),
   ).not.toContain("not-retained");
-  expect(JSON.stringify(cache.values(grant.url, "mr-file-page"))).not.toContain(
-    "shifted-private-patch",
+  const evidence = JSON.stringify(
+    cache.values(grant.url, "mr-diff-evidence-v1"),
   );
+  expect(evidence).toContain("shifted-private-patch");
+  expect(evidence).not.toContain("not-retained");
   denied = "diffs";
   await expect(open()).rejects.toThrow("HTTP 403");
   denied = "commits";

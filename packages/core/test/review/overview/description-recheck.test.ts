@@ -167,7 +167,7 @@ it("rechecks a paginated, cold-cache PR with identical file evidence but no indi
     });
     expect(f.blobReads()).toBe(0);
     expect(f.reads.filter((p) => p.includes("/git/commits/"))).toHaveLength(1);
-    expect(f.reads.filter((p) => p.endsWith("/files"))).toHaveLength(2);
+    expect(f.reads.filter((p) => p.endsWith("/files"))).toHaveLength(0);
     expect(reviewed).toMatchObject({
       reviewedAt: saved.reviewedAt,
       coverage: saved.coverage,

@@ -97,6 +97,7 @@ export function repositoryReader(
     endpoint: URL,
     ifNoneMatch?: string,
     accept?: "application/vnd.github.raw+json" | "application/octet-stream",
+    method: "GET" | "HEAD" = "GET",
   ) {
     // Keep the checked destination independent of the caller during token renewal.
     const destination = new URL(endpoint.href);
@@ -115,7 +116,7 @@ export function repositoryReader(
       throw new RepositoryError("Invalid provider cache validator.");
     const timeout = AbortSignal.timeout(15000);
     const init = {
-      method: "GET",
+      method,
       redirect: "error",
       headers: {
         ...headers,

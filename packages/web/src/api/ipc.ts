@@ -11,6 +11,7 @@ import type {
   ReviewProgress,
   ReviewSelection,
 } from "@workspace/core/contracts";
+import { checkCommitFiles } from "@workspace/core/contracts";
 import {
   checkDescriptionImage,
   isDescriptionPreviewTag,
@@ -232,6 +233,18 @@ export class IpcApiClient implements ApiClient {
         this.bridge.getInlineComments(url, number, revision, register),
       ),
     ).then(checkInlineComments);
+  }
+  getCommitFiles(
+    url: string,
+    number: number,
+    commit: string,
+    signal: AbortSignal,
+  ) {
+    return this.cancellable(signal, (register) =>
+      this.repositoryResult(
+        this.bridge.getCommitFiles(url, number, commit, register),
+      ),
+    ).then(checkCommitFiles);
   }
   getPullComments(url: string, number: number, signal: AbortSignal) {
     return this.cancellable(signal, (register) =>

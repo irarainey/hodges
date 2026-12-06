@@ -5,10 +5,15 @@
 ### Added
 
 - In **Files**, select the commit ID beside a filename to see the last commit that changed it.
+- Expand **Files in this commit** to see the paths it changed. The file count stays visible when you return to the PR.
 
 ### Changed
 
-- File commit links need no extra API calls for single-commit PRs or MRs. For larger requests, Hodges groups lookups and reuses cached links.
+- Reopening a PR or MR and reviewing the same changes can now reuse locally saved commit file lists, patches and pinned file contents instead of downloading them again. Hodges still checks repository access and refreshes comments and approvals.
+
+### Fixed
+
+- Commit descriptions now wrap to fit the panel instead of breaking mid-sentence at Markdown line breaks.
 
 ## 1.5.0
 

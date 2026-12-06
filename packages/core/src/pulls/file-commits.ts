@@ -3,6 +3,7 @@ import { recordHandledException } from "../observability/host-diagnostics";
 import { confirmCommitRead } from "../repository/commit-access";
 import { RepositoryError } from "../repository/errors";
 import { isComparisonRevision, isGitObjectId } from "../repository/object-id";
+import { commitFileCounts } from "./commit-file-counts";
 import { changedCommitPaths } from "./commit-paths";
 import {
   invalid,
@@ -53,6 +54,11 @@ export type HistoryAccess = (
   head: string,
 ) => Promise<boolean>;
 
+export const confirmHistoryAccess: HistoryAccess = async (ctx, head) => {
+  await (ctx.immutable?.check(head) ?? confirmCommitRead(ctx, ctx.root, head));
+  return true;
+};
+
 export async function withFileCommits(
   ctx: PullContext,
   details: PullDetails,
@@ -60,7 +66,7 @@ export async function withFileCommits(
   number: number,
   signal: AbortSignal,
   cache?: CacheScope,
-  canRestore?: HistoryAccess,
+  canRestore: HistoryAccess = confirmHistoryAccess,
 ): Promise<PullDetails> {
   const { headCommit: head, revision, commits, files } = details;
   if (
@@ -73,9 +79,11 @@ export async function withFileCommits(
     commits.items.filter((c) => isGitObjectId(c.id)).map((c) => [c.id, c]),
   );
   const origins = new Map<string, string>();
+  const counts = new Map<string, number>();
   function display(): PullDetails {
     return {
       ...details,
+      ...(counts.size && { commitFileCounts: Object.fromEntries(counts) }),
       files: {
         ...files,
         items: files.items.map((file) => {
@@ -96,10 +104,7 @@ export async function withFileCommits(
   try {
     if (hit?.revision === revision && hit.root === ctx.root.href) {
       // PR visibility alone does not certify access to repository history.
-      if (hit.origins.length) {
-        if (!canRestore) await confirmCommitRead(ctx, ctx.root, head);
-        else if (!(await canRestore(ctx, head))) return details;
-      }
+      if (hit.origins.length && !(await canRestore(ctx, head))) return details;
       signal.throwIfAborted();
       for (const [path, id] of hit.origins)
         if (members.has(id) || id === head) origins.set(path, id);
@@ -131,12 +136,23 @@ export async function withFileCommits(
         !remaining
       )
         break;
-      const changes = await changedCommitPaths(
-        ctx,
-        current.id,
-        pending,
+      const changes = await changedCommitPaths(ctx, current.id, {
+        wanted: pending,
         takeRead,
-      );
+      });
+      signal.throwIfAborted();
+      if (changes.listedPaths) {
+        const count = cache
+          ? commitFileCounts(cache, repository, number, ctx.root).saveFiles(
+              current.id,
+              {
+                paths: [...changes.listedPaths],
+                mayBeIncomplete: !changes.complete,
+              },
+            )
+          : changes.listedPaths.size;
+        counts.set(current.id, count);
+      }
       for (const path of changes.paths)
         if (pending.delete(path)) origins.set(path, current.id);
       if (!changes.complete || !pending.size) break;
@@ -148,7 +164,10 @@ export async function withFileCommits(
       signal.throwIfAborted();
       const batch = paths.slice(i, i + 3);
       const ids: (string | null)[] = await Promise.all(
-        batch.map((path) => lastPathCommit(ctx, head, path)),
+        batch.map((path) => {
+          const load = () => lastPathCommit(ctx, head, path);
+          return ctx.immutable?.read(head, `last-path:${path}`, load) ?? load();
+        }),
       );
       for (const [j, id] of ids.entries())
         if (id && (members.has(id) || id === head)) origins.set(batch[j], id);

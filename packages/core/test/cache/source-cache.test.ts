@@ -249,7 +249,7 @@ it("checks Azure's latest iteration and item permissions before using a stored p
     denied = false;
     base = sha("e");
     expect(await preview()).not.toEqual(first);
-    expect(contentReads).toBe(4);
+    expect(contentReads).toBe(3); // Only the new base needs a body; the head item is unchanged.
   } finally {
     db.close();
   }

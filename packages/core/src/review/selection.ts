@@ -27,11 +27,18 @@ import { excludedFileCategory } from "./reports/risk";
 import { SessionReviewSlots } from "./scheduler";
 
 async function readSelectedChange(
-  { grant, credentials, number, signal, execution }: ReviewJob,
+  { grant, credentials, number, signal, execution, cache }: ReviewJob,
   path: string,
   fingerprint: string,
 ) {
-  const selected = await selectedFile(grant, credentials, number, path, signal);
+  const selected = await selectedFile(
+    grant,
+    credentials,
+    number,
+    path,
+    signal,
+    cache?.sourceStore,
+  );
   const prepared = await execution.prepared?.azurePreviews.take(
     selected,
     fingerprint,

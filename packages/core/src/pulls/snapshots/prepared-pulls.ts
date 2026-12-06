@@ -4,13 +4,18 @@ import { AzureReviewPreviews } from "../../diff/azure-review-previews";
 import { reviewPatchChars } from "../../diff/preview";
 import { recordPullPills } from "../../observability/host-diagnostics";
 import type { RepositoryGrant } from "../../repository/address";
+import { commitFileCounts } from "../commit-file-counts";
 import { isRecord, type PullDetails } from "../context";
 import {
   pullAuthorId,
   pullCountedComments,
   pullFeedbackReader,
 } from "../feedback";
-import { type HistoryAccess, withFileCommits } from "../file-commits";
+import {
+  confirmHistoryAccess,
+  type HistoryAccess,
+  withFileCommits,
+} from "../file-commits";
 import { mergeConflicts, type PullFeedback } from "../list/item";
 import { retainPatches } from "./patches";
 import {
@@ -50,7 +55,7 @@ export class PreparedPulls {
     number: number,
     signal: AbortSignal,
     onPreview?: SnapshotPreview,
-    canRestoreHistory?: HistoryAccess,
+    canRestoreHistory: HistoryAccess = confirmHistoryAccess,
   ): Promise<{
     details: PullDetails;
     feedback: PullFeedback;
@@ -100,7 +105,17 @@ export class PreparedPulls {
       draft: typeof draft === "boolean" ? draft : undefined,
       hasConflicts: mergeConflicts(ctx.pr, ctx.github, ctx.gitlab),
     });
-    const display = { details: listed, feedback };
+    const counts =
+      this.cache &&
+      (await commitFileCounts(this.cache, grant.url, number, ctx.root).restore(
+        listed,
+        (head) => canRestoreHistory(ctx, head),
+        signal,
+      ));
+    const display = {
+      details: counts ? { ...listed, commitFileCounts: counts } : listed,
+      feedback,
+    };
     if (displayOnly || ctx.gitlab || generation !== this.generation)
       return display;
     const remaining = maxSnapshotChars - metadataChars(details);

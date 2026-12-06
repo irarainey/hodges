@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { CacheScope } from "../cache/sqlite-store";
 import type { Credentials } from "../contracts/account";
 import { incompleteHunk, reviewPatchChars } from "../diff/preview";
 import type { RepositoryGrant } from "../repository/address";
@@ -9,6 +10,7 @@ import {
 } from "../repository/errors";
 import { isGitObjectId } from "../repository/object-id";
 import { azureChangeDetails } from "./azure-change-diagnostics";
+import { pinnedAzureDiff } from "./azure-diff-cache";
 import {
   type FileSummary,
   invalid,
@@ -26,6 +28,9 @@ import {
   sourceStamp,
   verifySource,
 } from "./revision";
+import { comparisonEvidence } from "./snapshots/comparison-evidence";
+import { displayListing } from "./snapshots/display-listing";
+import { savedPatchBody, savePatchBody } from "./snapshots/patch-bodies";
 import type { ProviderFile } from "./snapshots/patches";
 
 export function githubFile(
@@ -160,7 +165,11 @@ export function azureDiffQuery(
       return {
         items: azureFileEntries(
           changes,
-          commonBase ? data.commonCommit : baseVersion,
+          commonBase
+            ? isGitObjectId(data.commonCommit)
+              ? data.commonCommit
+              : undefined
+            : baseVersion,
           targetVersion,
           "commit-comparison",
         ),
@@ -184,7 +193,11 @@ export async function azureComparison(
   match?: (entry: ProviderFile) => boolean,
 ) {
   const query = azureDiffQuery(ctx, baseVersion, targetVersion, commonBase);
-  return query.files((await ctx.get(query.url)).data, match);
+  const cache =
+    isGitObjectId(baseVersion) && isGitObjectId(targetVersion)
+      ? ctx.immutable
+      : undefined;
+  return pinnedAzureDiff(query, ctx.get, cache, cache?.signal).files(match);
 }
 
 export async function changedFiles(
@@ -211,12 +224,15 @@ export async function changedFiles(
     const files = await pages(
       ctx,
       "/files",
-      (row, page) =>
-        githubFile(
+      (row, page) => {
+        const entry = githubFile(
           row,
           page,
           selected && row.filename !== selected ? undefined : patchChars,
-        ),
+        );
+        savePatchBody(ctx, entry, row.patch);
+        return entry;
+      },
       match,
     );
     return { ...files, revision };
@@ -265,10 +281,18 @@ export async function fileLookup(
   path: unknown,
   signal: AbortSignal,
   bind: boolean,
+  cache?: CacheScope,
 ) {
   if (!isChangedFilePath(path))
     throw new RepositoryError("Invalid changed file path.");
-  const ctx = await pullContext(grant, credentials, number, signal);
+  const ctx = await pullContext(
+    grant,
+    credentials,
+    number,
+    signal,
+    undefined,
+    cache,
+  );
   const source = await fileSource(ctx);
   signal.throwIfAborted();
   const stamp = bind || ctx.gitlab ? sourceStamp(ctx, source) : undefined;
@@ -278,7 +302,14 @@ export async function fileLookup(
     stamp,
     async relatedEntries() {
       if (!source.revision) return [];
-      const { items } = await changedFiles(ctx, undefined, 4096, source);
+      const listed = displayListing(ctx, source, cache, grant.url, number)
+        ?.details?.files;
+      const saved =
+        listed && !listed.truncated
+          ? comparisonEvidence(ctx, source, number)?.all(listed.items)
+          : undefined;
+      const items =
+        saved ?? (await changedFiles(ctx, undefined, 4096, source)).items;
       const current = { ...ctx, pr: object((await ctx.read("")).data) };
       if ((await fileSource(current)).revision !== source.revision)
         throw new StaleFileDiffError();
@@ -286,6 +317,21 @@ export async function fileLookup(
     },
     verify: () => (stamp ? verifySource(ctx, stamp, signal) : undefined),
     async locate(patchChars = reviewPatchChars) {
+      const hit = stamp && comparisonEvidence(ctx, source, number)?.one(path);
+      if (hit && (!hit.row.clipped || patchChars <= reviewPatchChars))
+        return hit;
+      if (hit) {
+        const full = savedPatchBody(ctx, hit);
+        if (full !== undefined)
+          return {
+            ...hit,
+            row: {
+              ...hit.row,
+              patch: full.slice(0, patchChars + 1),
+              clipped: full.length > patchChars + 1,
+            },
+          };
+      }
       const files = await changedFiles(ctx, path, patchChars, source);
       const [entry] = files.items;
       if (!entry)
@@ -303,6 +349,7 @@ export async function selectedFile(
   number: number,
   path: unknown,
   signal: AbortSignal,
+  cache?: CacheScope,
 ) {
   const lookup = await fileLookup(
     grant,
@@ -311,6 +358,7 @@ export async function selectedFile(
     path,
     signal,
     true,
+    cache,
   );
   let related: ReturnType<typeof lookup.relatedEntries> | undefined;
   // Review needs the whole selected patch. Other rows on the page retain no patch.

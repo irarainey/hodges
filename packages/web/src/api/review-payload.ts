@@ -222,7 +222,7 @@ function cachedFile(value: unknown): value is CachedFileReport {
   );
 }
 
-function count(value: unknown): value is number {
+export function count(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 

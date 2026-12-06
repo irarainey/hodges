@@ -34,7 +34,7 @@ export class ReviewCache {
 
   private readonly history: ReviewHistory;
   private readonly revisions: RevisionEntries;
-  constructor(private readonly sourceStore?: CacheScope) {
+  constructor(readonly sourceStore?: CacheScope) {
     this.history = new ReviewHistory(sourceStore);
     this.revisions = new RevisionEntries(this.history, sourceStore);
   }

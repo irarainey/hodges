@@ -277,6 +277,32 @@ it("reads the PR discussion over its own channel and rejects an inline-comment p
   expect(JSON.stringify(records)).not.toMatch(/private-|874532|987632/);
 });
 
+it("reads commit paths through the cancellable display bridge and rejects malformed paths", async () => {
+  const records = captureActivity(webActivity);
+  const api = loggedWebClient(new IpcApiClient(bridge));
+  const url = "https://github.com/private-org/private-repo",
+    commit = "e".repeat(40);
+  const result = { paths: ["private-path.ts"], mayBeIncomplete: false };
+  mock.invoke.mockResolvedValueOnce({ value: result }).mockResolvedValueOnce({
+    value: { ...result, paths: [{ patch: "+private-content" }] },
+  });
+  const read = () =>
+    api.getCommitFiles(url, 874532, commit, new AbortController().signal);
+  await expect(read()).resolves.toEqual(result);
+  expect(mock.invoke).toHaveBeenLastCalledWith(channels.getCommitFiles, {
+    url,
+    commit,
+    number: 874532,
+    id: expect.any(String),
+  });
+  await expect(read()).rejects.toThrow("Invalid commit file list");
+  expect(records.at(-1)).toMatchObject({
+    action: "getCommitFiles",
+    outcome: "failed",
+  });
+  expect(JSON.stringify(records)).not.toMatch(/private-|874532|e{40}/);
+});
+
 it("forwards the overview-only scope and cancels that request by ID", async () => {
   const records = captureActivity(webActivity);
   const api = loggedWebClient(new IpcApiClient(bridge));

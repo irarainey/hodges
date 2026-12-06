@@ -53,13 +53,6 @@
   color: var(--primary);
   text-decoration: underline;
 }
-.commit-sha {
-  flex: 0 0 calc(8ch + 0.6rem);
-  white-space: nowrap;
-  text-align: center;
-  color: var(--primary);
-  font-size: 0.75rem;
-}
 .hodges-report {
   border: 1px solid var(--border);
   border-radius: 0.6rem;

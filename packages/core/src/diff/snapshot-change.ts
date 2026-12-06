@@ -7,13 +7,13 @@ import { RepositoryError } from "../repository/errors";
 import { isGitObjectId } from "../repository/object-id";
 import { isPinnedFile } from "../repository/pinned-file";
 import {
-  boundedBody,
+  azureItemText,
   githubContentsUrl,
   githubReviewContext,
-  itemText,
   itemUrl,
   matchesBlob,
   maxCompareBytes,
+  pinnedBytes,
   sides,
   withContext,
 } from "./file-contents";
@@ -83,9 +83,12 @@ export async function snapshotChange(
       return unavailable("Renamed without any changed text lines.");
     try {
       const readText = async (url: URL, blob?: string) => {
-        const body = await boundedBody(
-          await ctx.request(url, undefined, "application/vnd.github.raw+json"),
+        const body = await pinnedBytes(
+          ctx,
+          url,
           maxCompareBytes,
+          "application/vnd.github.raw+json",
+          blob,
         );
         if (!body)
           return {
@@ -126,13 +129,24 @@ export async function snapshotChange(
           const head = commitSha(ctx.pr.head),
             target = commitSha(ctx.pr.base);
           if (!head || !target) return missing;
-          const { data } = await ctx.get(
-            new URL(`compare/${target}...${head}?per_page=1`, ctx.root),
-          );
-          base =
-            data && typeof data === "object" && "merge_base_commit" in data
+          const mergeBase = async () => {
+            const { data } = await ctx.get(
+              new URL(
+                `compare/${target}...${head}?per_page=1&page=2`,
+                ctx.root,
+              ),
+            );
+            return data &&
+              typeof data === "object" &&
+              "merge_base_commit" in data
               ? commitSha(data.merge_base_commit)
               : undefined;
+          };
+          base = await (ctx.immutable?.read(
+            head,
+            `merge-base:${target}`,
+            mergeBase,
+          ) ?? mergeBase());
         }
         const path = file.previousPath ?? file.path;
         if (!isPinnedFile(path, base)) return missing;
@@ -178,7 +192,12 @@ export async function snapshotChange(
       sides(file, entry.before, entry.after).map(async (side) => {
         if (!side) return "";
         const url = itemUrl(ctx.root, side.path, side.version, true);
-        const item = await itemText(await ctx.request(url), maxCompareBytes);
+        const item = await azureItemText(
+          ctx,
+          side.path,
+          side.version,
+          maxCompareBytes,
+        );
         if (typeof item === "string" || !("tooLarge" in item)) return item;
         url.searchParams.set("$format", "octetStream");
         url.searchParams.delete("includeContentMetadata");

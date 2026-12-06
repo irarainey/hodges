@@ -56,6 +56,7 @@ export function retainPatches(entries: ProviderFile[], remaining: number) {
 export function deferredEntryReader(
   deferred: ReturnType<typeof retainPatches>,
   load: (page: number) => Promise<ProviderFile[]>,
+  saved?: (path: string) => ProviderFile | undefined,
 ) {
   if (!deferred.size) return;
   const loading = new Map<number, Promise<Map<string, ProviderFile>>>();
@@ -63,6 +64,8 @@ export function deferredEntryReader(
     const page = entry.githubPage;
     const key = deferred.get(entry);
     if (page === undefined || key === undefined) return entry;
+    const stored = saved?.(entry.file.path);
+    if (stored && evidenceKey(stored) === key) return stored;
     let ready = loading.get(page);
     if (!ready) {
       ready = load(page).then(

@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import { reviewPatchChars } from "../../diff/preview";
 import { RepositoryError } from "../../repository/errors";
+import { githubCommitPage } from "../commit-pages";
 import { isRecord, type PullContext } from "../context";
 import { gitlabDiffPage } from "../gitlab-diffs";
+import { savedPatchBody } from "./patch-bodies";
 import type { ProviderFile } from "./patches";
 
 // Workers share in-flight page reads. Keep at most one bounded page for later
@@ -15,6 +17,8 @@ export function fullPatchReader(
   const remaining = new Set(entries.map((entry) => entry.file.path));
   let retained: { key: string; patches: Map<string, string> } | undefined;
   return async (entry: ProviderFile) => {
+    const saved = savedPatchBody(ctx, entry);
+    if (saved !== undefined) return saved;
     const page = String(entry.gitlabDiff?.page ?? entry.githubPage ?? 1);
     const key = JSON.stringify([entry.after, page]);
     const path = entry.file.path;
@@ -30,11 +34,8 @@ export function fullPatchReader(
               entry.gitlabDiff.commit,
             )
           : entry.after
-            ? ctx.get(
-                new URL(
-                  `commits/${entry.after}?per_page=100&page=${page}`,
-                  ctx.root,
-                ),
+            ? githubCommitPage(ctx, String(entry.after), Number(page)).then(
+                ({ row }) => ({ data: row }),
               )
             : ctx.read("/files", { per_page: "100", page });
         reading = request

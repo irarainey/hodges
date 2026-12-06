@@ -3,7 +3,7 @@ import { computed, createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import MarkdownText, { reviewReferences } from "../../src/content/MarkdownText";
 
-function render(text: string, reflow = false) {
+function render(text: string, reflow: boolean | "all" = false) {
   return renderToString(h(MarkdownText, { text, reflow }));
 }
 
@@ -53,6 +53,18 @@ it("reflows review prose while preserving paragraphs and intentional Markdown br
   expect(html).toContain(
     "<p><strong>Check</strong> the new path.<br>Then retry.</p>",
   );
+});
+
+it("reflows all commit prose breaks without joining paragraphs, list items or code lines", async () => {
+  const html = await render(
+    "Subject\n\nOne\nwrapped  \nsentence\\\nends here.\n\n- First\n- Second\n\n```\none\ntwo\n```",
+    "all",
+  );
+  expect(html).toContain(
+    "<p>Subject</p><p>One wrapped sentence ends here.</p>",
+  );
+  expect(html).toContain("<ul><li>First</li><li>Second</li></ul>");
+  expect(html).toContain("<pre><code>one\ntwo\n</code></pre>");
 });
 
 it("links GitLab merge requests, not issue numbers or MRs from a different project", async () => {

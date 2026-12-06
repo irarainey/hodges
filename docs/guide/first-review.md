@@ -52,6 +52,8 @@ On a large PR, more rows appear as you scroll. You can also choose **Show more f
 
 The short commit ID beside a file opens the last commit in the request that changed that file on the repository website. It arrives with the filename and change type; scrolling doesn't fetch commit history. On large requests or with limited repository access, some files may have no pill: Hodges only links commits it can confirm without an unbounded history search. Select the file name to open its diff in Hodges.
 
+To see the change from the other direction, open a commit in **Commits** and expand **Files in this commit**. It lists paths changed by that commit, even if a later commit changed them again. When you return to the PR, the file count is visible without expanding the list again. You don't need to run a review.
+
 1. In **Files**, expand the editor file. The diff appears below its review. Read the additions and deletions side by side or in one column. Switching layouts doesn't call the model.
 2. Find the line that clears the draft. Does it run after every save attempt, or only after a successful one? Select the lines and choose **Explain these lines** if you need help with the condition.
 3. Check whether autosave uses the same function as the **Save** button. If it does, the change matters in both places. If a caller isn't in the diff, read it in the repository.

@@ -1,0 +1,193 @@
+import { expect, it, onTestFinished, vi } from "vitest";
+import { SqliteStore } from "../../src/cache/sqlite-store";
+import { relatedFileText } from "../../src/diff/file-contents";
+import { reviewPatchChars } from "../../src/diff/preview";
+import { snapshotChange } from "../../src/diff/snapshot-change";
+import { pullContext } from "../../src/pulls/context";
+import { readOpenPull } from "../../src/pulls/details";
+import { readPullPage } from "../../src/pulls/list/read-page";
+import { readPullSnapshot } from "../../src/pulls/snapshots/pull";
+
+const head = "a".repeat(40),
+  base = "b".repeat(40);
+const signal = new AbortController().signal;
+const credentials = { mode: "github", token: "model-token" } as const;
+function store() {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => {
+    db.close();
+    vi.restoreAllMocks();
+  });
+  return db.scope("one");
+}
+
+it("shares an in-flight immutable read between workers and retries an unsuccessful read", async () => {
+  const scope = store();
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ number: 1 }));
+  const ctx = await pullContext(
+    { url: "https://github.com/org/repo", auth: "github" },
+    credentials,
+    1,
+    signal,
+    undefined,
+    scope,
+  );
+  const cache = ctx.immutable;
+  expect.assert(cache);
+  const load = vi
+    .fn<() => Promise<string>>()
+    .mockRejectedValueOnce(new Error("provider unavailable"))
+    .mockResolvedValue("base");
+  const read = () => cache.read(head, `merge-base:${base}`, load);
+  const failed = await Promise.allSettled([read(), read()]);
+  expect(failed.map((r) => r.status)).toEqual(["rejected", "rejected"]);
+  expect(await Promise.all([read(), read()])).toEqual(["base", "base"]);
+  expect(load).toHaveBeenCalledTimes(2);
+});
+
+it.each(["github.com", "gitlab.com"])(
+  "reuses pinned text on %s only after checking the exact file; unsupported HEAD falls back to GET",
+  async (host) => {
+    const scope = store();
+    const grant = {
+      url: `https://${host}/org/repo`,
+      auth: "token",
+      token: "repo-token",
+    } as const;
+    const text = "const message = '日本語';\n";
+    const methods: string[] = [];
+    let status = 200;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/1"))
+        return Response.json({ number: 1, iid: 1 });
+      expect(url.searchParams.get("ref")).toBe(head);
+      expect(decodeURIComponent(url.pathname)).toContain("src/one.ts");
+      const method = init?.method ?? "GET";
+      methods.push(method);
+      return method === "HEAD"
+        ? new Response(null, { status })
+        : new Response(text);
+    });
+    async function read() {
+      const ctx = await pullContext(
+        grant,
+        credentials,
+        1,
+        signal,
+        undefined,
+        scope,
+      );
+      return relatedFileText(ctx, "src/one.ts", head, signal);
+    }
+    expect(await read()).toBe(text);
+    expect(await read()).toBe(text);
+    status = 405;
+    expect(await read()).toBe(text);
+    status = 403;
+    expect(await read()).toBeUndefined();
+    expect(methods).toEqual(["GET", "HEAD", "HEAD", "GET", "HEAD"]);
+  },
+);
+
+it("reuses the verified full GitHub patch, not just its saved display prefix", async () => {
+  const scope = store();
+  const grant = { url: "https://github.com/org/repo", auth: "github" } as const;
+  const patch = `@@ -0,0 +1 @@\n+${"x".repeat(reviewPatchChars)}tail\n`;
+  let files = 0;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const { pathname } = new URL(String(input));
+    if (pathname.endsWith("/1"))
+      return Response.json({
+        number: 1,
+        title: "change",
+        head: { sha: head },
+        base: { sha: base },
+      });
+    if (pathname.endsWith("/commits"))
+      return Response.json([{ sha: head, commit: { message: "new file" } }]);
+    if (pathname.endsWith("/files")) {
+      files++;
+      return Response.json([{ filename: "one.ts", status: "added", patch }]);
+    }
+    throw new Error("Unexpected provider read");
+  });
+  const read = () =>
+    readPullSnapshot(
+      grant,
+      credentials,
+      1,
+      signal,
+      reviewPatchChars,
+      undefined,
+      undefined,
+      scope,
+    );
+  await read();
+  const { ctx, entries, details } = await read();
+  const change = await snapshotChange(
+    { ctx, entry: entries[0], revision: details.revision },
+    signal,
+    true,
+  );
+  expect(change).toMatchObject({ kind: "patch", completePatch: patch });
+  expect(files).toBe(1);
+});
+
+it("shares Azure's commit-pair file count between list and status refresh without reading the change pages again", async () => {
+  const scope = store();
+  const grant = {
+    url: "https://dev.azure.com/org/proj/_git/demo",
+    auth: "token",
+    token: "pat",
+  } as const;
+  const id = "00000000-0000-0000-0000-000000000001";
+  const row = {
+    pullRequestId: 1,
+    status: "active",
+    title: "Change",
+    repository: { id },
+    supportsIterations: false,
+    sourceRefName: "refs/heads/topic",
+    targetRefName: "refs/heads/main",
+    lastMergeSourceCommit: { commitId: head },
+    lastMergeTargetCommit: { commitId: base },
+  };
+  const sizes: string[] = [];
+  let denied = false;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const { pathname, searchParams } = new URL(String(input));
+    if (pathname.endsWith("/demo")) return Response.json({ id });
+    if (pathname.endsWith("/pullrequests"))
+      return Response.json({ value: [row] });
+    if (pathname.endsWith("/1")) return Response.json(row);
+    if (searchParams.get("diffCommonCommit") === "true") {
+      const top = searchParams.get("$top");
+      expect.assert(top);
+      sizes.push(top);
+      if (denied) return new Response(null, { status: 403 });
+      return Response.json({
+        targetCommit: head,
+        commonCommit: base,
+        changes:
+          top === "0" ? [] : [{ changeType: "add", item: { path: "/one" } }],
+        allChangesIncluded: true,
+      });
+    }
+    if (pathname.endsWith("/diffs/commits"))
+      return Response.json({ aheadCount: 1, behindCount: 0 });
+    if (pathname.endsWith(`/commits/${head}`))
+      return Response.json({ commitId: head });
+    return Response.json({ value: [] });
+  });
+  const status = () =>
+    readOpenPull(grant, credentials, 1, signal, () => undefined, scope);
+  expect(
+    (await readPullPage(grant, credentials, 1, { signal, cache: scope }))
+      .items[0].changedFiles?.count,
+  ).toBe(1);
+  expect((await status())?.changedFiles?.count).toBe(1);
+  denied = true;
+  expect((await status())?.changedFiles).toBeUndefined();
+  expect(sizes).toEqual(["100", "0", "0"]);
+});

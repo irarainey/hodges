@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ArrowLeft, ArrowRight, FileDiff, FileText, GitBranch, GitCommitHorizontal, GitPullRequest, Layers, MessageSquare, MessagesSquare, TriangleAlert, UserRound } from "@lucide/vue";
-import type { LineChatSelection } from "@workspace/core/contracts";
+import type { CommitFileList, LineChatSelection } from "@workspace/core/contracts";
 import { parseRepository, pullRequestUrl } from "@workspace/core/repositories";
-import { computed, onScopeDispose, ref, watch } from "vue";
+import { computed, onScopeDispose, ref, shallowReactive, watch } from "vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -122,7 +122,9 @@ watch([fileReviews, () => tab.value === "files" ? nearbyPreviews(rankedGroups.va
   ([reviews, paths]) => reviews?.preload(paths), { flush: "post", immediate: true });
 onScopeDispose(() => fileReviews.value?.preload([]));
 const selectedCommit = ref<string>();
+const commitFileLists = shallowReactive(new Map<string, CommitFileList>());
 watch(details, () => {
+  commitFileLists.clear();
   selectedCommit.value = undefined;
 });
 </script>
@@ -278,8 +280,9 @@ watch(details, () => {
         </section>
       </TabsContent>
       <TabsContent v-if="details" value="commits" class="section-body">
-        <CommitList v-if="commitReviews" v-model:selected="selectedCommit" :repository="repository"
-          :commits="details.commits.items" :reviews="commitReviews" :reviewing-pr="!!selectedReview?.phase && (!checkingDescription || !!selectedReview.files)" @chat="openChat" />
+        <CommitList v-if="commitReviews" :key="selected.number" v-model:selected="selectedCommit" :repository="repository" :number="selected.number"
+          :file-lists="commitFileLists" @files-loaded="(id, files) => commitFileLists.set(id, files)"
+          :details="details" :reviews="commitReviews" :reviewing-pr="!!selectedReview?.phase && (!checkingDescription || !!selectedReview.files)" @chat="openChat" />
         <p v-else-if="!details.commits.truncated">No commits.</p>
         <p v-if="details.commits.truncated" class="notice">
           Some commits are not shown here. Open the {{ terms.short }} on {{ providerName }} for the full list.
