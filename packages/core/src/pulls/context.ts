@@ -14,12 +14,14 @@ export interface CommitSummary {
   id: string;
   message: string;
   committedAt?: number;
+  soleParent?: string;
 }
 
 export interface FileSummary {
   path: string;
   status: string;
   previousPath?: string;
+  lastCommit?: string;
 }
 
 export interface DetailList<T> {

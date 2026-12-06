@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.6.0
+
+### Added
+
+- In **Files**, select the commit ID beside a filename to see the last commit that changed it.
+
+### Changed
+
+- File commit links need no extra API calls for single-commit PRs or MRs. For larger requests, Hodges groups lookups and reuses cached links.
+
 ## 1.5.0
 
 ### Added

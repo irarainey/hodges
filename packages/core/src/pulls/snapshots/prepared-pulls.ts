@@ -10,6 +10,7 @@ import {
   pullCountedComments,
   pullFeedbackReader,
 } from "../feedback";
+import { type HistoryAccess, withFileCommits } from "../file-commits";
 import { mergeConflicts, type PullFeedback } from "../list/item";
 import { retainPatches } from "./patches";
 import {
@@ -49,6 +50,7 @@ export class PreparedPulls {
     number: number,
     signal: AbortSignal,
     onPreview?: SnapshotPreview,
+    canRestoreHistory?: HistoryAccess,
   ): Promise<{
     details: PullDetails;
     feedback: PullFeedback;
@@ -71,11 +73,22 @@ export class PreparedPulls {
       onPreview,
     );
     signal.throwIfAborted();
-    const feedback = await pullFeedbackReader(ctx, ctx.root, signal)(
-      number,
-      pullCountedComments(ctx.pr, ctx),
-      pullAuthorId(ctx.pr, ctx.github, ctx.gitlab),
-    );
+    const [listed, feedback] = await Promise.all([
+      withFileCommits(
+        ctx,
+        details,
+        grant.url,
+        number,
+        signal,
+        this.cache,
+        canRestoreHistory,
+      ),
+      pullFeedbackReader(ctx, ctx.root, signal)(
+        number,
+        pullCountedComments(ctx.pr, ctx),
+        pullAuthorId(ctx.pr, ctx.github, ctx.gitlab),
+      ),
+    ]);
     signal.throwIfAborted();
     const draft = ctx.pr[ctx.github || ctx.gitlab ? "draft" : "isDraft"];
     recordPullPills({
@@ -87,7 +100,7 @@ export class PreparedPulls {
       draft: typeof draft === "boolean" ? draft : undefined,
       hasConflicts: mergeConflicts(ctx.pr, ctx.github, ctx.gitlab),
     });
-    const display = { details, feedback };
+    const display = { details: listed, feedback };
     if (displayOnly || ctx.gitlab || generation !== this.generation)
       return display;
     const remaining = maxSnapshotChars - metadataChars(details);

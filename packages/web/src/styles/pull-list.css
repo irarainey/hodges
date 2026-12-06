@@ -210,6 +210,9 @@
 .queue-branches {
   margin-top: 0.2rem;
 }
+.queue-branches {
+  gap: 0.25rem;
+}
 .queue-branches svg {
   width: 0.8rem;
   height: 0.8rem;
@@ -227,7 +230,6 @@
 }
 .queue-count {
   flex: none;
-  min-width: calc(4ch + 0.875rem);
   gap: 1px;
   font-variant-numeric: tabular-nums;
 }

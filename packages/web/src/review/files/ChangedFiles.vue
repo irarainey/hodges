@@ -18,6 +18,7 @@ import { commentsByFile, useProviderComments } from "../../diff/provider-comment
 import UserComments from "../../diff/UserComments.vue";
 import { useWorkspaceProfile } from "../../preferences/workspace-profile";
 import { useRequestTerms } from "../../repository/provider-presentation";
+import RepositoryLink from "../../repository/RepositoryLink.vue";
 import ReportCard from "../reports/ReportCard.vue";
 import ReviewActionButton from "../reports/ReviewActionButton.vue";
 import ReviewProgress from "../reports/ReviewProgress.vue";
@@ -28,6 +29,7 @@ import type { createFileReviews } from "./file-reviews";
 
 const props = defineProps<{
   pullUrl: string;
+  repository: string;
   files: FileSummary[];
   rankedGroups: RankedGroup[];
   reviews: ReturnType<typeof createFileReviews>;
@@ -259,6 +261,9 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
                   <MessageSquare aria-hidden="true" class="size-4" />{{ byFile.get(file.path)?.length }}<span class="sr-only">{{ byFile.get(file.path)?.length === 1 ? 'user comment' : 'user comments' }}</span>
                 </span>
               </div>
+              <Badge v-if="file.lastCommit" as-child variant="outline" class="relative border-input px-1.5 py-0 text-[0.6875rem] font-normal text-muted-foreground no-underline hover:text-primary hover:underline">
+                <RepositoryLink :repository="repository" :reference="file.lastCommit" :title="`Last changed in commit ${file.lastCommit}`" :aria-label="`View commit ${file.lastCommit} that last changed ${file.path}`" />
+              </Badge>
               <small v-if="state?.kind === 'running' && state.chunk" class="muted" role="status">{{ state.chunk.completed === state.chunk.total ? "Combining file review…" : `Blocks reviewed: ${state.chunk.completed} of ${state.chunk.total}` }}</small>
               <Button v-if="discussionId" type="button" class="relative" variant="ghost" size="icon-xs"
                 aria-controls="review-chat-panel" :aria-label="`Open review and conversation for ${file.path}`" title="Open review and conversation"

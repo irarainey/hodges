@@ -288,6 +288,7 @@ watch(details, () => {
       <TabsContent v-if="details" value="files" class="section-body">
         <ChangedFiles
           v-if="fileReviews"
+          :repository="repository"
           :pull-url="pullRequestUrl(repository, selected.number)"
           v-model:selected="selectedFile"
           v-model:collapsed-groups="collapsedFileGroups"

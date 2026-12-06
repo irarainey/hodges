@@ -3,6 +3,7 @@ import {
   type PullOpenPreview,
   type ReviewedPullDetails,
 } from "@workspace/core/contracts";
+import { isGitObjectId } from "@workspace/core/repositories";
 import { isRiskScores, overallRisk } from "@workspace/core/risk";
 import {
   checkCachedReviews,
@@ -70,6 +71,7 @@ export function checkPullDetails(details: ReviewedPullDetails) {
         record(commit) &&
         typeof commit.id === "string" &&
         typeof commit.message === "string" &&
+        (commit.soleParent === undefined || isGitObjectId(commit.soleParent)) &&
         (commit.committedAt === undefined || validTime(commit.committedAt)),
     )
   )
@@ -82,6 +84,7 @@ export function checkPullDetails(details: ReviewedPullDetails) {
         record(file) &&
         typeof file.path === "string" &&
         typeof file.status === "string" &&
+        (file.lastCommit === undefined || isGitObjectId(file.lastCommit)) &&
         (file.previousPath === undefined ||
           typeof file.previousPath === "string"),
     )

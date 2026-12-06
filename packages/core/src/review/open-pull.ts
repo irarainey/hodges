@@ -56,7 +56,21 @@ export async function openReviewedPull(
   }: ReviewRequest,
   onPreview?: (value: PullOpenPreview) => void | Promise<void>,
 ) {
-  let previewAccess: { witness: string; allowed: boolean } | undefined;
+  // Preview, file links and saved reviews can require the same access proof.
+  // Share it only within this authorized PR open and for the exact commit.
+  const access = new Map<string, boolean>();
+  const checkAccess: typeof canReadReviewedCommit = async (
+    reader,
+    root,
+    witness,
+  ) => {
+    if (!witness) return false;
+    const previous = access.get(witness);
+    if (previous !== undefined) return previous;
+    const allowed = await canReadReviewedCommit(reader, root, witness);
+    access.set(witness, allowed);
+    return allowed;
+  };
   const { details, snapshot, feedback } = await prepared.open(
     grant,
     credentials,
@@ -107,12 +121,11 @@ export async function openReviewedPull(
           lifetime.throwIfAborted();
           if (!saved.reviewedHead) return;
           try {
-            const allowed = await canReadReviewedCommit(
+            const allowed = await checkAccess(
               ctx,
               ctx.root,
               saved.reviewedHead,
             );
-            previewAccess = { witness: saved.reviewedHead, allowed };
             if (!allowed) return;
           } catch (error) {
             lifetime.throwIfAborted();
@@ -151,6 +164,7 @@ export async function openReviewedPull(
           },
         });
       }),
+    (ctx, head) => checkAccess(ctx, ctx.root, head),
   );
   signal.throwIfAborted();
   const restored = reviews.restoreDisplayed(
@@ -187,17 +201,8 @@ export async function openReviewedPull(
     // A live PR read establishes Pull requests permission, not Contents permission,
     // which was needed for commit diffs and whole-file context.
     const commit = witness ?? details.headCommit;
-    let allowed: boolean;
-    if (previewAccess && previewAccess.witness === commit)
-      allowed = previewAccess.allowed;
-    else {
-      const reader = repositoryReader(grant, credentials, signal);
-      allowed = await canReadReviewedCommit(
-        reader,
-        await reader.pullsUrl(),
-        commit,
-      );
-    }
+    const reader = repositoryReader(grant, credentials, signal);
+    const allowed = await checkAccess(reader, await reader.pullsUrl(), commit);
     if (!allowed) {
       if (repo.provider === "gitlab") {
         delete restored.cached;

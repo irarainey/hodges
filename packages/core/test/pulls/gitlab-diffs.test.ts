@@ -74,6 +74,10 @@ it("paginates MR files and commits, preserving rename/delete paths and newest co
           : [{ old_path: "gone", new_path: "gone", deleted_file: true }],
         { headers },
       );
+    if (path === "repository/commits")
+      return Response.json([
+        { id: url.searchParams.get("path") === "gone" ? head : parent },
+      ]);
     if (path.endsWith("/commits"))
       return Response.json(
         [
@@ -90,8 +94,13 @@ it("paginates MR files and commits, preserving rename/delete paths and newest co
   expect(details.commits.items.map((row) => row.id)).toEqual([head, parent]);
   expect(details.files).toEqual({
     items: [
-      { path: file.new_path, previousPath: file.old_path, status: "renamed" },
-      { path: "gone", status: "removed" },
+      {
+        path: file.new_path,
+        previousPath: file.old_path,
+        status: "renamed",
+        lastCommit: parent,
+      },
+      { path: "gone", status: "removed", lastCommit: head },
     ],
     truncated: false,
   });

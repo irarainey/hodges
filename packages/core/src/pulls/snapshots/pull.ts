@@ -10,6 +10,7 @@ import { commitTime } from "../commit-time";
 import {
   type CommitSummary,
   type DetailList,
+  isRecord,
   list,
   object,
   type PullContext,
@@ -18,6 +19,7 @@ import {
   pullContext,
   text,
 } from "../context";
+import { withFileCommits } from "../file-commits";
 import { gitlabFiles } from "../gitlab-diffs";
 import { queueStamp } from "../list/item";
 import { collect, pages } from "../pagination";
@@ -46,7 +48,8 @@ export function metadataChars(details: PullDetails) {
     details.description.length +
       details.title.length +
       details.commits.items.reduce(
-        (sum, c) => sum + c.message.length + c.id.length,
+        (sum, c) =>
+          sum + c.message.length + c.id.length + (c.soleParent?.length ?? 0),
         0,
       ),
   );
@@ -61,11 +64,16 @@ export async function pullCommits(
     id: unknown,
     message: unknown,
     commit: Record<string, unknown>,
+    parents: unknown,
   ) {
+    const parent =
+      Array.isArray(parents) && parents.length === 1 ? parents[0] : undefined;
+    const sha = isRecord(parent) ? parent.sha : parent;
     return {
       id: text(id, "commit.id"),
       message: text(message, "commit.message"),
       time: commitTime(commit),
+      soleParent: isGitObjectId(sha) ? sha : undefined,
     };
   }
   const match = findId
@@ -77,7 +85,7 @@ export async function pullCommits(
         "/commits",
         (row) => {
           const commit = object(row.commit, "commits");
-          return summary(row.sha, commit.message, commit);
+          return summary(row.sha, commit.message, commit, row.parents);
         },
         match,
       )
@@ -91,8 +99,7 @@ export async function pullCommits(
                 ? Date.parse(row.committed_date)
                 : NaN;
             return {
-              id: text(row.id, "commit.id"),
-              message: text(row.message, "commit.message"),
+              ...summary(row.id, row.message, row, row.parent_ids),
               time: Number.isFinite(time) ? time : undefined,
             };
           },
@@ -107,7 +114,7 @@ export async function pullCommits(
           const items = list(object(data, "commits").value, "commits").map(
             (value) => {
               const row = object(value, "commits");
-              return summary(row.commitId, row.comment, row);
+              return summary(row.commitId, row.comment, row, row.parents);
             },
           );
           return { items, next: headers.get("x-ms-continuationtoken") || null };
@@ -119,9 +126,10 @@ export async function pullCommits(
     a.time === b.time ? 0 : (b.time ?? -Infinity) - (a.time ?? -Infinity),
   );
   return {
-    items: items.map(({ id, message, time }) => ({
+    items: items.map(({ id, message, time, soleParent }) => ({
       id,
       message,
+      ...(soleParent && { soleParent }),
       ...(Number.isFinite(time) && { committedAt: time }),
     })),
     truncated,
@@ -354,5 +362,12 @@ export async function readPullDetails(
   number: number,
   lifetime?: AbortSignal,
 ): Promise<PullDetails> {
-  return (await readPullSnapshot(grant, credentials, number, lifetime)).details;
+  const signal = lifetime ?? new AbortController().signal;
+  const { ctx, details } = await readPullSnapshot(
+    grant,
+    credentials,
+    number,
+    signal,
+  );
+  return withFileCommits(ctx, details, grant.url, number, signal);
 }
