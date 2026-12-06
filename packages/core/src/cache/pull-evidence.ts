@@ -64,6 +64,7 @@ export function pullEvidenceKeys(details: PullDetails) {
   const metadata = reviewMetadata(details);
   const files = reviewFileList(details.files);
   return {
+    files,
     fileList: digest(files),
     evidence: digest([
       metadata,

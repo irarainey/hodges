@@ -36,6 +36,12 @@ export interface CacheScope {
     maxBytes?: number,
   ): void;
   delete(repo: string, kind: string, key: string): void;
+  retainListedReviews(
+    repo: string,
+    number: number,
+    generation: string,
+    paths: string[],
+  ): void;
   clearReview(repo: string, number: number): void;
   forget(repo: string): void;
   clear(): void;
@@ -310,9 +316,25 @@ export class SqliteStore {
           key,
         );
       },
+      retainListedReviews: (repo, number, generation, paths) => {
+        const prefix = `["review-files",${number},`;
+        this.sql(`DELETE FROM cache WHERE scope=? AND repo=? AND kind BETWEEN ? AND ?
+          AND kind ->> '$[3]' = ? AND key NOT IN (SELECT value FROM json_each(?))`).run(
+          id,
+          repo,
+          prefix,
+          `${prefix}\u{10ffff}`,
+          generation,
+          JSON.stringify(paths),
+        );
+      },
       clearReview: (repo, number) =>
         this.transaction(() => {
-          for (const kind of ["review-head", "review-current-commit"])
+          for (const kind of [
+            "review-head",
+            "review-current-commit",
+            "review-file-list",
+          ])
             this.sql(`DELETE FROM cache WHERE ${predicate}`).run(
               id,
               repo,

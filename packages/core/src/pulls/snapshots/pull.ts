@@ -25,7 +25,11 @@ import { queueStamp } from "../list/item";
 import { collect, pages } from "../pagination";
 import { fileSource, sourceStamp, verifySource } from "../revision";
 import { comparisonEvidence } from "./comparison-evidence";
-import { displayListing, needsListingRetry } from "./display-listing";
+import {
+  displayListing,
+  needsListingRetry,
+  sameFileListing,
+} from "./display-listing";
 import {
   deferredEntryReader,
   type ProviderFile,
@@ -228,6 +232,8 @@ async function collectSnapshot(
     !ctx.gitlab &&
     prepared &&
     !needsListingRetry(ctx, prepared.details) &&
+    (!listing?.details ||
+      sameFileListing(prepared.details.files, listing.details.files)) &&
     stamp &&
     prepared.root === ctx.root.href &&
     prepared.details.queueStamp === stamp &&

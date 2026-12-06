@@ -365,6 +365,79 @@ it("ignores file commit links but still retires an overview when its rename sour
   ).toBe(true);
 });
 
+it.each(["memory", "SQLite"])(
+  "retires corrected file reviews across profiles but keeps unchanged files current in %s",
+  (storage) => {
+    const db = storage === "SQLite" ? new SqliteStore(":memory:") : undefined;
+    onTestFinished(() => db?.close());
+    const scope = db?.scope("test");
+    let cache = new ReviewCache(scope);
+    const current = {
+      ...details,
+      queueStamp: "current",
+      headCommit: "a".repeat(40),
+      files: {
+        truncated: false,
+        items: [
+          { path: file.path, status: "renamed", previousPath: "old.md" },
+          { path: "removed.ts", status: "added" },
+          { path: "kept.ts", status: "modified" },
+        ],
+      },
+    };
+    for (const profile of [undefined, "other"]) {
+      const writer = cache.beginPull(url, 1, current, profile);
+      for (const { path } of current.files.items)
+        writer.saveFile({
+          ...file,
+          path,
+          fingerprint: path,
+          report: {
+            ...file.report,
+            level: path === "kept.ts" ? "low" : "dangerous",
+          },
+        });
+      writer.savePull(report);
+    }
+    if (scope) cache = new ReviewCache(scope);
+    const slow = cache.fileWriter(url, 1, current.revision);
+    const beforeRead = cache.guardRead(url, 1);
+    const corrected = {
+      ...current,
+      files: {
+        truncated: false,
+        items: [
+          { ...current.files.items[0], previousPath: "different.md" },
+          current.files.items[2],
+        ],
+      },
+    };
+    cache.restoreDisplayed(url, 1, corrected);
+    slow(file);
+    expect(() => beforeRead({ revision: current.revision })).toThrow(
+      "PR changed",
+    );
+    if (scope) cache = new ReviewCache(scope);
+    for (const profile of [undefined, "other"]) {
+      const shown = cache.restoreDisplayed(url, 1, corrected, profile).cached;
+      expect(shown?.pull?.previous).toBe(true);
+      expect(shown?.files.map((f) => f.path).sort()).toEqual([
+        file.path,
+        "kept.ts",
+      ]);
+      expect(
+        shown?.files.find((f) => f.path === file.path)?.report.previous,
+      ).toBe(true);
+      expect(
+        cache
+          .restore(url, 1, corrected, profile)
+          .cached?.files.map((f) => f.path),
+      ).toEqual(["kept.ts"]);
+      expect(cache.openingReview(url, 1, corrected, profile).file).toBe("low");
+    }
+  },
+);
+
 it("keeps active review writers through PR and profile eviction but not a revision change", async () => {
   const db = new SqliteStore(":memory:");
   onTestFinished(() => db.close());

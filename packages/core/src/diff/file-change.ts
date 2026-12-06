@@ -44,8 +44,9 @@ export async function readFileChange(
     // GitHub's PR detail and files APIs use the same PR-read permission. An
     // Azure patch also used item reads: recheck those exact paths and commits
     // without downloading their contents before returning the stored patch.
-    if (ctx.github) return hit.change;
-    if (
+    if (ctx.github) {
+      if (selected.matchesListing(hit.change)) return hit.change;
+    } else if (
       await azureSidesReadable(ctx, hit.change, hit.before, hit.after, signal)
     )
       return {

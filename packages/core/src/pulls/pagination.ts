@@ -1,4 +1,5 @@
 import { type CacheEntry, validatedRead } from "../repository/conditional-read";
+import { RepositoryError } from "../repository/errors";
 import {
   type DetailList,
   invalid,
@@ -62,9 +63,17 @@ export async function pages<T>(
   const items: T[] = [];
   let batch = [await load(1)];
   let page = 0;
+  const total =
+    ctx.github && (path === "/files" ? ctx.pr.changed_files : ctx.pr.commits);
+  let seen = 0;
   while (true) {
     for (const result of batch) {
       page++;
+      seen += result.items.length;
+      if (typeof total === "number" && seen > total)
+        throw new RepositoryError(
+          "GitHub returned more files or commits than the PR lists. Refresh and try again.",
+        );
       if (match) {
         const found = result.items.find(match);
         if (found !== undefined) return { items: [found], truncated: false };

@@ -25,6 +25,14 @@ export interface FileSummary {
   lastCommit?: string;
 }
 
+export function sameListedFile(a: FileSummary, b: FileSummary) {
+  return (
+    a.path === b.path &&
+    a.status === b.status &&
+    a.previousPath === b.previousPath
+  );
+}
+
 export interface DetailList<T> {
   items: T[];
   truncated: boolean;

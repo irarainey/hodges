@@ -1,8 +1,19 @@
 import type { CacheScope } from "../../cache/sqlite-store";
-import type { PullContext, PullDetails } from "../context";
+import { type PullContext, type PullDetails, sameListedFile } from "../context";
 import { type FileSource, listingStamp, sourceStamp } from "../revision";
 
 const kind = "pr-details-v4";
+
+export function sameFileListing(
+  a: PullDetails["files"],
+  b: PullDetails["files"],
+) {
+  return (
+    a.truncated === b.truncated &&
+    a.items.length === b.items.length &&
+    a.items.every((file, i) => sameListedFile(file, b.items[i]))
+  );
+}
 
 // Counts and paginated views can catch up at different times. A provider cap
 // explains a short, truncated list, never a list longer than the live count.

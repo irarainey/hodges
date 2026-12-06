@@ -52,7 +52,11 @@ it("reuses the PR file list only for the exact parent-to-head comparison, never 
   ).toBeUndefined();
 });
 
-function fixture(provider: keyof typeof providers, onCommitRead?: () => void) {
+function fixture(
+  provider: keyof typeof providers,
+  onCommitRead?: () => void,
+  pathResponse?: (path: string) => Promise<Response | undefined>,
+) {
   const azure = provider === "azure",
     github = provider === "github";
   const grant = {
@@ -84,6 +88,8 @@ function fixture(provider: keyof typeof providers, onCommitRead?: () => void) {
       const path = searchParams.get(azure ? "itemPath" : "path");
       if (path !== null) {
         reads.push(`path:${path}`);
+        const override = await pathResponse?.(path);
+        if (override) return override;
         expect(
           searchParams.get(
             azure ? "itemVersion.version" : github ? "sha" : "ref_name",
@@ -395,6 +401,53 @@ it("spends the remaining budget on path histories when a commit page fails, then
   ]);
   expect(second[0].lastCommit).toBe(earlier);
   expect(second[22].lastCommit).toBe(head);
+});
+
+it.each([401, 403, 429])(
+  "stops scheduling history batches on HTTP %i without caching failures as missing links",
+  async (status) => {
+    let denied = true;
+    const { open, state, reads } = fixture("github", undefined, async () =>
+      denied ? new Response(null, { status }) : undefined,
+    );
+    state.linear = false;
+    expect((await open()).every((f) => !f.lastCommit)).toBe(true);
+    expect(reads.splice(0)).toEqual(
+      paths.slice(0, 3).map((path) => `path:${path}`),
+    );
+    denied = false;
+    expect((await open()).filter((f) => f.lastCommit)).toHaveLength(12);
+    expect(reads).toEqual(paths.slice(0, 12).map((path) => `path:${path}`));
+  },
+);
+
+it("a late failed batch cannot erase links or rewind another open's cursor", async () => {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let waiting = 0;
+  const { open, state, reads } = fixture("github", undefined, async () => {
+    if (++waiting > 3) return;
+    await pending;
+    return new Response(null, { status: 404 });
+  });
+  state.linear = false;
+  const slower = open();
+  try {
+    await vi.waitFor(() => expect(waiting).toBe(3));
+    expect((await open()).filter((f) => f.lastCommit)).toHaveLength(12);
+    expect((await open()).filter((f) => f.lastCommit)).toHaveLength(24);
+  } finally {
+    release();
+    await slower;
+  }
+  reads.length = 0;
+  const next = await open();
+  expect(next.filter((f) => f.lastCommit)).toHaveLength(36);
+  expect(reads.filter((r) => r.startsWith("path:"))).toEqual(
+    paths.slice(24, 36).map((path) => `path:${path}`),
+  );
 });
 
 it.each([1, 12])(
