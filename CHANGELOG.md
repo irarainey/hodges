@@ -17,6 +17,7 @@
 
 ### Fixed
 
+- Empty PR and MR descriptions no longer show an empty Hodges review header.
 - List refreshes pause on provider rate limits without clearing the list.
 - GitLab file renames with unchanged contents no longer block the MR overview.
 - PR cards show **Review** until the first completed overview, then **Review again**.
