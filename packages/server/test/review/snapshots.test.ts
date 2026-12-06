@@ -223,9 +223,8 @@ it("opens and reviews one snapshot, streams progress before completion, and veri
   expect(result.coverage?.reviewed).toBe(20);
   expect(events.filter((e) => e.kind === "file-done")).toHaveLength(20);
   expect(events.at(-1)?.kind).toBe("synthesis");
-  expect(
-    f.reads.filter((p) => p !== "/user" && !p.endsWith("/reviews")),
-  ).toHaveLength(5);
+  expect(f.reads.filter((p) => p.endsWith("/pulls/1"))).toHaveLength(4); // Open, verify listings, claim the ticket, verify before save.
+  expect(f.reads.filter((p) => p.endsWith("/commits"))).toHaveLength(1);
   expect(f.reads.filter((p) => p.endsWith("/reviews"))).toHaveLength(1);
   expect(f.reads.filter((p) => p.endsWith("/files"))).toHaveLength(1);
   expect(f.summariseFile).toHaveBeenCalledTimes(20);
@@ -245,7 +244,8 @@ it("opens and reviews one snapshot, streams progress before completion, and veri
     { snapshot: reopened.snapshot },
     vi.fn(),
   );
-  expect(f.reads).toHaveLength(4);
+  expect(f.reads.filter((p) => p.endsWith("/pulls/1"))).toHaveLength(3);
+  expect(f.reads).toHaveLength(5);
   expect(f.summariseFile).toHaveBeenCalledTimes(21);
   expect(f.summarisePull).toHaveBeenCalledTimes(2);
 });

@@ -32,13 +32,6 @@ export function registerChatRoute(
         401,
       );
     if (!isJsonRequest(c)) return c.text("Expected JSON", 415);
-    let input: unknown;
-    try {
-      input = await c.req.json();
-    } catch (error) {
-      noteHostFailure(error);
-      return c.json({ error: "Invalid review chat request." }, 400);
-    }
     const failure = (error: unknown) => {
       if (session.lifetime.signal.aborted)
         return {
@@ -69,11 +62,19 @@ export function registerChatRoute(
           { error: "Reconnect this repository in Setup.", reconnect: true },
           403,
         );
+      const lifetime = session.sources.signal(url, session.lifetime.signal);
+      let input: unknown;
+      try {
+        input = await c.req.json();
+      } catch (error) {
+        noteHostFailure(error);
+        return c.json({ error: "Invalid review chat request." }, 400);
+      }
+      lifetime.throwIfAborted();
       const disconnect = new AbortController();
       const action =
         input && typeof input === "object" && "action" in input && input.action;
       const ask = action === "ask";
-      const lifetime = session.sources.signal(url, session.lifetime.signal);
       const signal = AbortSignal.any([
         lifetime,
         c.req.raw.signal,

@@ -1,10 +1,10 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { sameComparison } from "../../src/cache/pull-evidence";
 import { SqliteStore } from "../../src/cache/sqlite-store";
 import { pullContext } from "../../src/pulls/context";
 import { readOpenPull } from "../../src/pulls/details";
 import { queueStamp } from "../../src/pulls/list/item";
 import { readPullPage } from "../../src/pulls/list/read-page";
+import { sameComparison } from "../../src/pulls/list/review-stamp";
 import { pages } from "../../src/pulls/pagination";
 import {
   fileSource,

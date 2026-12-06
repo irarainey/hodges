@@ -12,6 +12,7 @@ import {
   text,
 } from "./context";
 import { queueStamp } from "./list/item";
+import { stampAtRevision } from "./list/review-stamp";
 
 // Use the source tip, not a commit message or the last row of a paginated list.
 // Include the comparison base so a retargeted PR cannot reuse old file ratings.
@@ -141,12 +142,17 @@ export async function currentReviewWording(
 ) {
   const pr = object((await ctx.read("")).data);
   const body = ctx.github ? "body" : "description";
+  const verified = (stamp?: string) =>
+    stampAtRevision(ctx.root.href, details.revision, stamp);
   // Only the wording may change; a retarget can leave the source head untouched.
   if (
-    queueStamp(
-      { ...pr, title: details.title, [body]: details.description },
-      ctx.github,
-    ) !== details.queueStamp ||
+    verified(
+      queueStamp(
+        { ...pr, title: details.title, [body]: details.description },
+        ctx.github,
+        details.revision,
+      ),
+    ) !== verified(details.queueStamp) ||
     (await fileSource({ ...ctx, pr })).revision !== details.revision
   )
     throw changedReviewSource();
@@ -154,7 +160,7 @@ export async function currentReviewWording(
   return {
     title: text(pr.title, "pull.title"),
     description: text(pr[body] ?? "", "pull.description"),
-    queueStamp: queueStamp(pr, ctx.github),
+    queueStamp: queueStamp(pr, ctx.github, details.revision),
   };
 }
 
@@ -182,7 +188,8 @@ export function sourceStamp(ctx: PullContext, source: FileSource) {
         source.iteration,
         queueStamp(pr, github),
         github ? pr.body : pr.description,
-        github ? pr.updated_at : gitlab ? pr.state : pr.status,
+        // GitHub updates its timestamp for discussion activity as well as code.
+        github ? undefined : gitlab ? pr.state : pr.status,
         pr.commits,
         gitlab ? pr.changes_count : pr.changed_files,
       ]),

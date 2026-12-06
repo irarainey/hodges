@@ -32,8 +32,9 @@ export class ReviewCache {
   private readonly history: ReviewHistory;
   private readonly revisions: RevisionEntries;
   constructor(readonly sourceStore?: CacheScope) {
-    this.history = new ReviewHistory(sourceStore);
-    this.revisions = new RevisionEntries(this.history, sourceStore);
+    const active = (key: string) => this.running.has(key);
+    this.history = new ReviewHistory(sourceStore, active);
+    this.revisions = new RevisionEntries(this.history, sourceStore, active);
   }
   async runReview<T>(
     url: string,
@@ -60,7 +61,11 @@ export class ReviewCache {
       return await run(AbortSignal.any([signal, job.signal]));
     } finally {
       jobs.delete(job);
-      if (!jobs.size) this.running.delete(key);
+      if (!jobs.size) {
+        this.running.delete(key);
+        this.revisions.finished(key);
+        this.history.finished();
+      }
     }
   }
 
@@ -71,6 +76,7 @@ export class ReviewCache {
     model?: string,
     length?: ReviewLength,
     guidance?: string,
+    revision?: string,
   ) {
     return this.revisions.reviewedTip(
       url,
@@ -79,6 +85,8 @@ export class ReviewCache {
       model,
       length,
       guidance,
+      false,
+      revision,
     );
   }
   displayRating(
@@ -101,6 +109,9 @@ export class ReviewCache {
     return current ?? this.history.previousRating(url, number);
   }
 
+  guardRead(url: string, number: number) {
+    return this.revisions.guardRead(url, number);
+  }
   openingReview(
     url: string,
     number: number,
@@ -176,19 +187,15 @@ export class ReviewCache {
       profileKey(model, length, guidance),
       displayPreviousCommit,
     );
-    const files = new Map(
-      slot?.storedFiles()?.map((file) => [file.path, file]),
-    );
-    for (const { file } of slot?.entry.files.values() ?? [])
-      files.set(file.path, file);
+    const files = slot?.currentFiles() ?? [];
     const saved = slot?.entry.pull?.report;
     const pull = saved && currentDescription(saved, descriptionKey(details));
-    if (!pull && !files.size && !commit) return result;
+    if (!pull && !files.length && !commit) return result;
     return {
       ...result,
       cached: {
         pull,
-        files: [...files.values()],
+        files,
         ...(commit && { commits: [commit] }),
       },
     };
@@ -257,10 +264,11 @@ export class ReviewCache {
       : this.history.unversionedWriter(url, number, details.headCommit);
     // Keep the bounded warm candidates for this run: early cold misses in a
     // large PR must not evict later hits before their evidence can be checked.
-    const candidates = new Map(entry?.history);
+    const warm = this.sourceStore ? undefined : entry;
+    const candidates = new Map(warm?.history);
     const files = new Map(
       Array.from(
-        entry?.files ?? [],
+        warm?.files ?? [],
         ([path, { file }]) => [path, file] as const,
       ),
     );
@@ -275,7 +283,9 @@ export class ReviewCache {
         throw changedEvidence();
     };
     const currentFile = (path: string) =>
-      entry?.files.get(path)?.file ?? slot?.storedFile(path) ?? files.get(path);
+      this.sourceStore && slot
+        ? slot.currentFile(path)
+        : (slot?.currentFile(path) ?? files.get(path));
     const saveFile = (file: CachedFileReport) => {
       assertCurrent();
       const report = fileReviewAtHead(file.report, details.headCommit);
@@ -284,7 +294,7 @@ export class ReviewCache {
         const latest = slot.entry.files.get(file.path);
         if (order < (latest?.order ?? slot.entry.evictedOrder)) {
           // A newer manual review wins even when it did not invalidate synthesis.
-          const saved = latest?.file ?? slot.storedFile(file.path);
+          const saved = slot.currentFile(file.path);
           if (!saved || !sameFileReviewInputs(saved, file))
             throw changedEvidence();
           files.set(file.path, saved);
@@ -334,9 +344,7 @@ export class ReviewCache {
           epoch = ++entry.epoch;
         }
         const hit =
-          entry?.history.get(fingerprint) ??
-          candidates.get(fingerprint) ??
-          slot?.historicalFile(fingerprint);
+          slot?.historicalFile(fingerprint) ?? candidates.get(fingerprint);
         if (
           !hit ||
           hit.report.findingCheck ||

@@ -10,6 +10,7 @@ import LinkedAccounts from "../account/LinkedAccounts.vue";
 import { useSession } from "../account/session";
 import { diagnosticDeliveryFailed } from "../api/hosted-diagnostics";
 import { useWorkspace } from "../workspace/workspace";
+import ClearReviewData from "./ClearReviewData.vue";
 import { useDiagnosticSettings } from "./diagnostic-settings";
 import { usePreferences } from "./preferences";
 import ReviewModelPicker from "./ReviewModelPicker.vue";
@@ -255,6 +256,7 @@ defineExpose({ open });
           <p v-else class="muted">Your workspace writes diagnostics to the server console. The host operator can stream them with Docker logs. No log files are created by Hodges.</p>
           <p v-if="logError" class="notice" role="alert">{{ logError }}</p>
           <p v-if="!desktop && diagnosticDeliveryFailed" class="notice" role="alert">Some browser diagnostics did not reach the server. Check the connection and reload to retry.</p>
+          <ClearReviewData v-if="showing" :disabled="saving || (!desktop && !signedIn)" @cleared="dialog?.close()" />
         </TabsContent>
       </Tabs>
       <footer class="preferences-footer">

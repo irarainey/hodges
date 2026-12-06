@@ -74,13 +74,14 @@ export function registerSummaryRoute(
       const overviewOnly = c.req.query("overviewOnly");
       if (overviewOnly !== undefined && overviewOnly !== "true")
         throw new RepositoryError("Invalid overview-only review request.");
-      const guidance = await reviewGuidance(c);
       const disconnect = new AbortController();
       const signal = AbortSignal.any([
         session.sources.signal(url, session.lifetime.signal),
         c.req.raw.signal,
         disconnect.signal,
       ]);
+      const guidance = await reviewGuidance(c);
+      signal.throwIfAborted();
       const run = (progress?: (event: ReviewProgress) => Promise<void>) =>
         reviewJob(session, async () => {
           const report = await summariseSelection(engine, {

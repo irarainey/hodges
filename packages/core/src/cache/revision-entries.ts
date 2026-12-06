@@ -6,77 +6,46 @@ import type {
 } from "../contracts/reports";
 import type { ReviewLength } from "../contracts/review-options";
 import type { PullDetails } from "../pulls/context";
-import { descriptionKey } from "../pulls/revision";
+import { sameComparison, stampAtRevision } from "../pulls/list/review-stamp";
 import { RepositoryError } from "../repository/errors";
 import { outdatedReviewHead } from "../repository/object-id";
 import { highestReviewLevel } from "../review/reports/risk";
-import type { ReviewHistory, SavedPull } from "./history";
+import type { ReviewHistory } from "./history";
 import { displayCoverage } from "./overview-breakdown";
-import { digest, profileKey } from "./profile";
+import { profileKey } from "./profile";
 import {
   currentDescription,
   fileReportGroup,
-  matchesLegacyFiles,
-  pullEvidenceKey,
-  sameComparison,
   sameFileReviewInputs,
 } from "./pull-evidence";
 import { retain } from "./retention";
+import {
+  type Entry,
+  guardReviewRead,
+  invalidate,
+  type Pull,
+  PullSlots,
+  remember,
+  type StoredHead,
+  updateEvidence,
+} from "./revision-state";
 import type { CacheScope } from "./sqlite-store";
-
-interface Entry {
-  pull?: SavedPull;
-  // Only these reports have been verified for the current revision.
-  files: Map<string, { file: CachedFileReport; order: number }>;
-  history: Map<string, CachedFileReport>;
-  epoch: number;
-  wordingEpoch: number;
-  evictedOrder: number;
-}
-
-interface StoredHead {
-  revision: { id: string };
-  evidence?: string;
-  fileList?: string;
-  descriptionKey?: string;
-  stamp?: string;
-  fileGeneration: string;
-  pullGeneration: string;
-}
-
-interface Pull extends StoredHead {
-  url: string;
-  profiles: Map<string, Entry>;
-}
-
-function remember(entry: Entry, file: CachedFileReport, order: number) {
-  const evicted = retain(entry.files, file.path, { file, order }, 128);
-  if (evicted) entry.evictedOrder = Math.max(entry.evictedOrder, evicted.order);
-  retain(entry.history, file.fingerprint, file, 128);
-}
-
-function invalidate(pull: Pull, revision?: string) {
-  pull.pullGeneration = randomUUID();
-  if (revision !== undefined) {
-    pull.revision = { id: revision };
-    pull.fileGeneration = randomUUID();
-  }
-  for (const entry of pull.profiles.values()) {
-    entry.pull = undefined;
-    entry.epoch++;
-    if (revision !== undefined) {
-      entry.files.clear();
-      entry.evictedOrder = 0;
-    }
-  }
-}
 
 export class RevisionEntries {
   constructor(
     private readonly history: ReviewHistory,
-    private readonly sourceStore?: CacheScope,
-  ) {}
-  private entries = new Map<string, Pull>();
+    private readonly sourceStore: CacheScope | undefined,
+    running: (key: string) => boolean,
+  ) {
+    this.entries = new PullSlots(running);
+  }
+  private readonly entries: PullSlots;
+  guardRead(url: string, number: number) {
+    return guardReviewRead(url, () => this.load(url, number));
+  }
+  finished(key: string) {
+    this.entries.finished(key);
+  }
   clear() {
     this.entries.clear();
   }
@@ -119,7 +88,10 @@ export class RevisionEntries {
       pull &&
       comparison.revision === pull.revision.id &&
       comparison.queueStamp &&
-      sameComparison(pull.stamp, comparison.queueStamp)
+      sameComparison(
+        stampAtRevision(url, comparison.revision, pull.stamp),
+        stampAtRevision(url, comparison.revision, comparison.queueStamp),
+      )
     )
       return this.fileLevel(pull, number, profile, comparison.headCommit);
   }
@@ -131,14 +103,23 @@ export class RevisionEntries {
     length?: ReviewLength,
     guidance?: string,
     preview = false,
+    revision?: string,
   ) {
     const pull = this.load(url, number);
+    const verified = (value?: string) =>
+      stampAtRevision(
+        url,
+        pull?.revision.id === revision ? revision : undefined,
+        value,
+      );
     const matches = (saved?: string) =>
-      preview ? sameComparison(saved, stamp) : saved === stamp;
+      preview
+        ? sameComparison(verified(saved), verified(stamp))
+        : verified(saved) === verified(stamp);
     if (!stamp || !pull || !matches(pull.stamp)) return;
     const profile = profileKey(model, length, guidance);
     const entry = pull.profiles.get(profile);
-    const saved = entry?.pull ?? this.savedPull(pull, number, profile);
+    const saved = this.savedPull(pull, number, profile);
     if (!saved || !matches(saved.stamp)) return;
     return {
       revision: pull.revision.id,
@@ -152,13 +133,13 @@ export class RevisionEntries {
         fingerprint: string,
         context?: FileReport["context"],
       ) => {
-        const file =
-          entry?.files.get(path)?.file ??
-          this.sourceStore?.get<CachedFileReport>(
-            url,
-            fileReportGroup(number, profile, pull.fileGeneration),
-            path,
-          );
+        const file = this.sourceStore
+          ? this.sourceStore.get<CachedFileReport>(
+              url,
+              fileReportGroup(number, profile, pull.fileGeneration),
+              path,
+            )
+          : entry?.files.get(path)?.file;
         return file?.fingerprint === fingerprint &&
           !file.report.findingCheck &&
           file.report.context === context
@@ -171,12 +152,18 @@ export class RevisionEntries {
   private load(url: string, number: number) {
     const key = JSON.stringify([url, number]);
     const loaded = this.entries.get(key);
-    if (loaded) return loaded;
-    const head = this.sourceStore?.get<StoredHead>(
+    if (!this.sourceStore) return loaded;
+    const head = this.sourceStore.get<StoredHead>(
       url,
       "review-head",
       String(number),
     );
+    if (
+      loaded &&
+      head?.pullGeneration === loaded.pullGeneration &&
+      head.fileGeneration === loaded.fileGeneration
+    )
+      return loaded;
     if (!head) return;
     // Reading queue badges must not evict a running PR's synthesis slot.
     return { ...head, url, profiles: new Map<string, Entry>() };
@@ -188,7 +175,8 @@ export class RevisionEntries {
   }
 
   private savedPull(pull: Pull, number: number, profile: string) {
-    return this.sourceStore?.get<NonNullable<Entry["pull"]>>(
+    if (!this.sourceStore) return pull.profiles.get(profile)?.pull;
+    return this.sourceStore.get<NonNullable<Entry["pull"]>>(
       pull.url,
       "review-pull",
       JSON.stringify([number, profile, pull.pullGeneration]),
@@ -207,29 +195,33 @@ export class RevisionEntries {
     if (!stamp) return;
     const pull = this.load(url, number);
     if (!pull) return;
-    if (pull.stamp !== stamp) {
-      if (sameComparison(pull.stamp, stamp)) {
-        // A list read can't certify the full Azure wording. Leave the last
-        // verified details stamp intact, but reject writers using old text.
-        for (const entry of pull.profiles.values()) entry.wordingEpoch++;
-      } else {
-        if (pull.stamp !== undefined) invalidate(pull, pull.revision.id);
-        pull.evidence = undefined;
-        pull.fileList = undefined;
-        pull.stamp = stamp;
-        this.saveHead(pull, number);
-      }
-    }
+    const verified = (value?: string) =>
+      stampAtRevision(url, pull.revision.id, value);
+    const caughtUp = stampAtRevision(
+      url,
+      pull.revision.id,
+      pull.stamp,
+      "source",
+    );
+    const matchesList =
+      sameComparison(pull.stamp, stamp) || sameComparison(caughtUp, stamp);
+    // A delayed list row cannot establish that the reviewed comparison changed.
+    if (!matchesList) return;
+    const sameWording = pull.stamp === stamp || caughtUp === stamp;
+    // Prompt a live wording check after the file pass, never reject a writer
+    // based on an advisory (and possibly older) list response.
+    for (const entry of pull.profiles.values())
+      entry.listWordingHint = sameWording ? undefined : stamp;
     const profile = profileKey(model, length, guidance);
-    const result =
-      pull.profiles.get(profile)?.pull ?? this.savedPull(pull, number, profile);
-    if (!result || !sameComparison(result.stamp, stamp)) return;
+    const result = this.savedPull(pull, number, profile);
+    if (!result || !sameComparison(verified(result.stamp), verified(stamp)))
+      return;
     const report =
       !pull.fileList && result.stamp === stamp
         ? result.report
         : currentDescription(
             result.report,
-            pull.stamp === stamp ? pull.descriptionKey : undefined,
+            sameWording ? pull.descriptionKey : undefined,
           );
     return display
       ? {
@@ -276,39 +268,19 @@ export class RevisionEntries {
       pull.stamp = undefined;
       changed = true;
     }
-    retain(this.entries, key, pull, 24);
-    if (details) {
-      const evidence = pullEvidenceKey(details);
-      const fileList = digest(details.files);
-      if (pull.evidence !== evidence) {
-        if (
-          sameComparison(pull.stamp, details.queueStamp) &&
-          (pull.fileList === fileList ||
-            (!pull.fileList &&
-              matchesLegacyFiles(details, pull.stamp, pull.evidence)))
-        ) {
-          // File writers use the same code; only synthesis depends on the wording.
-          for (const entry of pull.profiles.values()) entry.wordingEpoch++;
-        } else invalidate(pull);
-        changed = true;
-      }
-      if (pull.fileList !== fileList) changed = true;
-      pull.fileList = fileList;
-      pull.descriptionKey = descriptionKey(details);
-      pull.evidence = evidence;
-      pull.stamp = details.queueStamp;
-    }
+    this.entries.touch(key, pull);
+    if (details && updateEvidence(pull, details)) changed = true;
     if (changed) this.saveHead(pull, number);
     const profile = profileKey(model, length, guidance);
     const entry: Entry = pull.profiles.get(profile) ?? {
-      pull: this.savedPull(pull, number, profile),
       files: new Map(),
       history: new Map(),
       epoch: 0,
       wordingEpoch: 0,
       evictedOrder: 0,
     };
-    retain(pull.profiles, profile, entry, 4);
+    entry.pull = this.savedPull(pull, number, profile);
+    this.entries.profile(key, pull, profile, entry);
     if (outdatedReviewHead(entry.pull?.reviewedHead, details?.headCommit)) {
       // The overview's recorded source takes precedence over its cache slot.
       invalidate(pull, revision);
@@ -330,25 +302,36 @@ export class RevisionEntries {
         JSON.stringify([number, profile, "previous"]),
       );
     const memory = store ? undefined : this.history.memoryDisplay(url, number);
-    const storedFile = (path: string) =>
-      store?.get<CachedFileReport>(url, current, path);
+    const currentFile = (path: string) =>
+      store
+        ? store.get<CachedFileReport>(url, current, path)
+        : entry.files.get(path)?.file;
+    const renewHead = () => this.saveHead(pull, number);
     const wordingEpoch = entry.wordingEpoch;
-    const wordingChanged = () => entry.wordingEpoch !== wordingEpoch;
+    const listWordingHint = entry.listWordingHint;
     return {
       entry,
-      wordingChanged,
-      storedFiles: () => store?.values<CachedFileReport>(url, current),
-      storedFile,
+      wordingChanged: () =>
+        entry.wordingEpoch !== wordingEpoch ||
+        (entry.listWordingHint !== undefined &&
+          entry.listWordingHint !== listWordingHint),
+      currentFiles: () =>
+        store
+          ? store.values<CachedFileReport>(url, current)
+          : Array.from(entry.files.values(), ({ file }) => file),
+      currentFile,
       historicalFile: (fingerprint: string) =>
-        store?.get<CachedFileReport>(url, history, fingerprint),
+        store
+          ? store.get<CachedFileReport>(url, history, fingerprint)
+          : entry.history.get(fingerprint),
       saveFile(file: CachedFileReport, order: number) {
-        const previous =
-          entry.files.get(file.path)?.file ?? storedFile(file.path);
+        const previous = currentFile(file.path);
         const equivalent = sameFileReviewInputs(previous, file);
         store?.transaction(() => {
           if (!equivalent) archivePull();
           store.set(url, current, file.path, file);
           store.set(url, history, file.fingerprint, file);
+          renewHead();
         });
         if (!equivalent) {
           entry.pull = undefined;
@@ -365,7 +348,7 @@ export class RevisionEntries {
         });
       },
       savePull(report: PullReport) {
-        if (wordingChanged())
+        if (entry.wordingEpoch !== wordingEpoch)
           throw new RepositoryError(
             "The PR wording changed during synthesis. Regenerate the PR review.",
           );
@@ -380,7 +363,10 @@ export class RevisionEntries {
           }),
           report,
         };
-        store?.set(url, "review-pull", pullKey(), saved);
+        store?.transaction(() => {
+          store.set(url, "review-pull", pullKey(), saved);
+          renewHead();
+        });
         entry.pull = saved;
         if (memory) memory.pull = saved;
         entry.epoch++;

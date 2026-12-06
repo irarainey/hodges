@@ -55,6 +55,7 @@ export async function assessPull(
     execution,
   } = job;
   const { checkedSourcesByFile } = files;
+  const checkRead = !sha ? cache?.guardRead(grant.url, number) : undefined;
   const prepared = !sha
     ? execution.prepared?.take(grant.url, number, execution.snapshot)
     : undefined;
@@ -113,6 +114,7 @@ export async function assessPull(
       fresh,
       guidance,
     );
+  checkRead?.(details);
   let snapshot = sha ? undefined : begin(fresh);
   const saved = snapshot?.currentPull;
   let verifiedDescriptionHead: string | undefined;
@@ -143,10 +145,11 @@ export async function assessPull(
     cache?.reviewedTip(
       grant.url,
       number,
-      queueStamp(ctx.pr, ctx.github),
+      queueStamp(ctx.pr, ctx.github, read.prRevision),
       model,
       length,
       guidance,
+      read.prRevision,
     );
   const tip =
     reviewed && "prRevision" in read && read.prRevision === reviewed.revision
@@ -235,9 +238,11 @@ export async function assessPull(
       "GitLab could not supply a reviewable diff for every eligible file. You can still read the available file reviews. No overall rating was assigned.",
     );
   if (!execution.overviewOnly && snapshot?.wordingChanged()) {
+    const checkWordingRead = cache?.guardRead(grant.url, number);
     const wording = await currentReviewWording(ctx, details, signal);
     snapshot.assertCurrent();
     details = { ...details, ...wording };
+    checkWordingRead?.(details);
     snapshot = begin(false);
   }
   const key = !sha && descriptionKey(details);
@@ -365,7 +370,7 @@ export async function assessPull(
       read.isHead
         ? {
             revision: read.prRevision,
-            stamp: queueStamp(ctx.pr, ctx.github),
+            stamp: queueStamp(ctx.pr, ctx.github, read.prRevision),
             model,
             length,
             guidance,

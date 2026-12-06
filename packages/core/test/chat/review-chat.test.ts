@@ -2,15 +2,18 @@ import { createHash, randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, assert, expect, it, onTestFinished, vi } from "vitest";
 import { ReviewCache } from "../../src/cache/review-cache";
 import { SqliteStore } from "../../src/cache/sqlite-store";
+import { chatKind, indexKind } from "../../src/chat/conversation";
 import { ReviewChats } from "../../src/chat/review-chats";
 import type {
   AnalysisEngine,
   PullReport,
   ReviewedPullDetails,
 } from "../../src/contracts/api";
+import type { CachedFileReport } from "../../src/contracts/reports";
 import { PreparedPulls } from "../../src/pulls/details";
 import { SessionReviewSlots } from "../../src/review/scheduler";
 import {
@@ -50,6 +53,98 @@ const engine = {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
+});
+
+it("restores file discussion markers in batches without reading transcripts or reviving expired history", () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const scope = db.scope("signed-in");
+  const chats = new ReviewChats(scope);
+  const files = Array.from({ length: 1000 }, (_, i) => ({
+    path: `${i}.ts`,
+    fingerprint: `patch-${i}`,
+    report: { ...report, findings: [], chatId: `file-${i}` },
+  }));
+  const details: ReviewedPullDetails = {
+    title: "PR",
+    description: "",
+    commits: { items: [], truncated: false },
+    files: { items: [], truncated: false },
+    cached: { files },
+  };
+  scope.transaction(() => {
+    for (const [i, file] of files.entries()) {
+      const { chatId } = file.report;
+      scope.set(
+        grant.url,
+        chatKind(1),
+        chatId,
+        { turns: [] },
+        i === 1 ? 0 : undefined,
+      );
+      if (i !== 2) scope.set(grant.url, indexKind(1), chatId, { id: chatId });
+    }
+  });
+  const exists = vi.spyOn(scope, "has"),
+    reads = vi.spyOn(scope, "get"),
+    batches = vi.spyOn(scope, "existingKeys"),
+    writes = vi.spyOn(scope, "set");
+  chats.restore(grant.url, 1, details);
+  expect(details.cached?.files.filter((f) => f.discussed)).toHaveLength(998);
+  expect(details.cached?.files[1].discussed).toBeUndefined();
+  expect(details.cached?.files[2].discussed).toBeUndefined();
+  expect(writes).toHaveBeenCalledOnce();
+  writes.mockClear();
+  batches.mockClear();
+  chats.restore(grant.url, 1, details);
+  expect(batches).toHaveBeenCalledTimes(2);
+  expect(exists).not.toHaveBeenCalled();
+  expect(reads).not.toHaveBeenCalled();
+  expect(writes).not.toHaveBeenCalled();
+});
+
+it("does not link a transcript evicted by the transaction that restores another chat", () => {
+  const path = join(tmpdir(), `hodges-chat-budget-${randomUUID()}.sqlite`);
+  const db = new SqliteStore(path);
+  onTestFinished(() => {
+    db.close();
+    for (const suffix of ["", "-wal", "-shm"])
+      rmSync(path + suffix, { force: true });
+  });
+  const scope = db.scope("signed-in");
+  scope.set(grant.url, chatKind(1), "old", {
+    turns: [{ question: "q", answer: "a".repeat(4096) }],
+  });
+  scope.set(grant.url, indexKind(1), "old", { id: "old" });
+  scope.set(grant.url, "filler", "one", null);
+  const seed = new DatabaseSync(path);
+  try {
+    // Fill the accounted budget without materialising a 128 MiB test payload.
+    seed.exec(
+      "UPDATE cache SET bytes=134217728-(SELECT SUM(bytes) FROM cache WHERE kind<>'filler') WHERE kind='filler'",
+    );
+  } finally {
+    seed.close();
+  }
+  const details: ReviewedPullDetails = {
+    title: "PR",
+    description: "",
+    commits: { items: [], truncated: false },
+    files: { items: [], truncated: false },
+    cached: {
+      files: ["old", "new"].map((id) => ({
+        path: `${id}.ts`,
+        fingerprint: id,
+        report: { ...report, findings: [], chatId: id },
+      })),
+    },
+  };
+  new ReviewChats(scope).restore(grant.url, 1, details);
+  expect(scope.has(grant.url, chatKind(1), "old")).toBe(false);
+  expect(scope.has(grant.url, indexKind(1), "old")).toBe(true);
+  expect(details.cached?.files[0].discussed).toBeUndefined();
+  expect(details.cached?.files[0].report.chatId).toBeUndefined();
+  expect(details.cached?.files[1].report.chatId).toBe("new");
 });
 
 it("resumes the last current transcript in one live PR read without listing history, and still checks Contents access", async () => {
@@ -103,6 +198,54 @@ it("resumes the last current transcript in one live PR read without listing hist
   await expect(
     chats.request(engine, opts, { action: "resume", ids: ["not-an-id"] }),
   ).rejects.toThrow(/Invalid conversation selection/);
+});
+
+it("streams a usable chat link when a reused file's transcript was evicted", async () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const store = db.scope("signed-in");
+  const chats = new ReviewChats(store);
+  const request = { ...opts, cache: new ReviewCache(store), chats };
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
+    const path = new URL(String(address)).pathname;
+    if (path.endsWith("/1"))
+      return Response.json({
+        number: 1,
+        title: "Change",
+        head: { sha: "a".repeat(40) },
+        base: { sha: "b".repeat(40) },
+      });
+    if (path.endsWith("/files"))
+      return Response.json([
+        { filename: "retry.ts", status: "added", patch: "+retry()" },
+      ]);
+    return Response.json([]);
+  });
+  const first = await summariseSelection(engine, request);
+  const id = "fileReviews" in first && first.fileReviews?.[0]?.report.chatId;
+  assert(id);
+  await chats.request(engine, opts, {
+    action: "ask",
+    id,
+    question: "Why?",
+    expectedTurns: 0,
+  });
+  store.delete(grant.url, chatKind(1), id);
+  const reused: CachedFileReport[] = [];
+  await summariseSelection(engine, {
+    ...request,
+    execution: {
+      progress(event) {
+        if (event.kind === "file-done" && event.reused) reused.push(event.file);
+      },
+    },
+  });
+  expect(engine.summariseFile).toHaveBeenCalledOnce();
+  expect(reused.map((file) => file.report.chatId)).toEqual([id]);
+  expect(reused[0].discussed).toBeUndefined();
+  expect(
+    (await chats.request(engine, opts, { action: "read", id })).thread?.turns,
+  ).toEqual([]);
 });
 
 it("keeps the original PR, file and parent-relative commit evidence and reopens conversations after a fresh review and restart", async () => {
@@ -294,7 +437,10 @@ it.each([true, false])(
           head: { sha: head },
           base: { sha: "b".repeat(40) },
         });
-      if (pathname.endsWith("/pulls/1/commits")) return Response.json([]);
+      if (pathname.endsWith("/pulls/1/commits"))
+        return Response.json([
+          { sha: head, commit: { message: "Set limits" } },
+        ]);
       if (pathname.endsWith("/pulls/1/files"))
         return Response.json([
           { filename: "retry.ts", status: "added", patch: "+retry()" },
@@ -320,16 +466,25 @@ it.each([true, false])(
         chats: withChat ? chats : undefined,
         execution: { fresh: true },
       });
-    await review(hadChat);
+    const originalReview = await review(hadChat);
     const prepared = new PreparedPulls();
     onTestFinished(() => prepared.clear());
-    const first = (
-      await openReviewedPull(prepared, new ReviewCache(store), {
-        ...opts,
-        chats,
-      })
-    ).cached;
-    assert(first);
+    const opened = await openReviewedPull(prepared, new ReviewCache(store), {
+      ...opts,
+      chats,
+    });
+    expect(opened.files.items[0].lastCommit).toBe(original);
+    const first = opened.cached;
+    assert(first?.pull?.chatId);
+    expect(first.pull.previous).toBeUndefined();
+    if (hadChat) expect(first.pull.chatId).toBe(originalReview.chatId);
+    const firstQuestion = await chats.request(engine, opts, {
+      action: "ask",
+      id: first.pull.chatId,
+      question: "What changed?",
+      expectedTurns: 0,
+    });
+    expect(firstQuestion.thread?.turns).toHaveLength(1);
     const unchanged = first.files.find((f) => f.path === "retry.ts");
     const id = unchanged?.report.chatId;
     assert(id);

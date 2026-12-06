@@ -12,7 +12,9 @@ Before showing a line note about a serious problem, Hodges checks the claim agai
 
 ## 2. Description: does the wording match the files?
 
-During a whole-PR review, **Hodges says…** on the **Description** tab shows when it's waiting for file reviews and when it's checking the wording. The check compares the title and description with the available file summaries, not the raw diffs. On a large PR, only some summaries may fit.
+When you reopen a reviewed PR, the **Description** tab can show its saved verdict before the file list finishes loading. While Hodges checks the wording again, the tab shows a spinner instead of a verdict. The new verdict appears as soon as the check finishes; it doesn't wait for the overview.
+
+During a whole-PR review, **Hodges says…** on that tab distinguishes waiting for file reviews from checking the wording. The check compares the title and description with the available file summaries, not the raw diffs. On a large PR, only some summaries may fit.
 
 | Verdict        | What it means                                                                                |
 | -------------- | -------------------------------------------------------------------------------------------- |

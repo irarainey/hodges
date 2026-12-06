@@ -1,7 +1,7 @@
 import type { CacheScope } from "../cache/sqlite-store";
 import { recordHandledException } from "../observability/host-diagnostics";
 import { confirmCommitRead } from "../repository/commit-access";
-import { RepositoryError } from "../repository/errors";
+import { RepositoryAccessError, RepositoryError } from "../repository/errors";
 import { isComparisonRevision, isGitObjectId } from "../repository/object-id";
 import { commitFileCounts } from "./commit-file-counts";
 import { changedCommitPaths } from "./commit-paths";
@@ -44,7 +44,13 @@ async function lastPathCommit(
   return isGitObjectId(id) ? id : invalid("commit.id");
 }
 
-type Saved = { root: string; revision: string; origins: [string, string][] };
+type Saved = {
+  root: string;
+  revision: string;
+  origins: [string, string][];
+  noHistory?: string[];
+  nextPath?: string;
+};
 
 // Optional display metadata must not turn a large PR into a history crawl.
 const maxOriginReads = 12;
@@ -88,7 +94,9 @@ export async function withFileCommits(
         ...files,
         items: files.items.map((file) => {
           const lastCommit = origins.get(file.path);
-          return lastCommit ? { ...file, lastCommit } : file;
+          return lastCommit && (lastCommit === head || members.has(lastCommit))
+            ? { ...file, lastCommit }
+            : file;
         }),
       },
     };
@@ -97,20 +105,24 @@ export async function withFileCommits(
     for (const { path } of files.items) origins.set(path, head);
     return display();
   }
-  if (!members.size) return details;
+  if (!members.size && !commits.truncated) return details;
   const kind = "file-commits-v1",
     key = String(number);
   const hit = cache?.get<Saved>(repository, kind, key);
   try {
-    if (hit?.revision === revision && hit.root === ctx.root.href) {
+    const resume = hit?.revision === revision && hit.root === ctx.root.href;
+    const pending = new Set(files.items.map((f) => f.path));
+    const noHistory = new Set<string>();
+    if (resume) {
       // PR visibility alone does not certify access to repository history.
       if (hit.origins.length && !(await canRestore(ctx, head))) return details;
       signal.throwIfAborted();
       for (const [path, id] of hit.origins)
-        if (members.has(id) || id === head) origins.set(path, id);
-      return display();
+        if (pending.delete(path)) origins.set(path, id);
+      for (const path of hit.noHistory ?? [])
+        if (pending.delete(path)) noHistory.add(path);
+      if (!pending.size) return display();
     }
-    const pending = new Set(files.items.map((f) => f.path));
     const visited = new Set<string>();
     let remaining = maxOriginReads;
     const takeRead = () => {
@@ -119,7 +131,7 @@ export async function withFileCommits(
       remaining--;
       return true;
     };
-    let current = members.get(head);
+    let current = resume ? undefined : members.get(head);
     while (current && !commits.truncated && !visited.has(current.id)) {
       signal.throwIfAborted();
       if (visited.size + 1 === commits.items.length) {
@@ -139,8 +151,18 @@ export async function withFileCommits(
       const changes = await changedCommitPaths(ctx, current.id, {
         wanted: pending,
         takeRead,
+      }).catch((error: unknown) => {
+        signal.throwIfAborted();
+        if (
+          !(error instanceof RepositoryError) ||
+          error instanceof RepositoryAccessError ||
+          [401, 403, 429].includes(error.status ?? 0)
+        )
+          throw error;
+        recordHandledException("pull-metadata", error);
       });
       signal.throwIfAborted();
+      if (!changes) break;
       if (changes.listedPaths) {
         const count = cache
           ? commitFileCounts(cache, repository, number, ctx.root).saveFiles(
@@ -159,25 +181,54 @@ export async function withFileCommits(
       visited.add(current.id);
       current = parent;
     }
-    const paths = [...pending].slice(0, remaining);
+    const unresolved = [...pending];
+    const start =
+      resume && hit.nextPath ? unresolved.indexOf(hit.nextPath) : -1;
+    // Rotate only unresolved paths so repeated failures can't exhaust every
+    // open's budget before later files get their first lookup.
+    const ordered =
+      start > 0
+        ? unresolved.slice(start).concat(unresolved.slice(0, start))
+        : unresolved;
+    const paths = ordered.slice(0, remaining);
     for (let i = 0; i < paths.length; i += 3) {
       signal.throwIfAborted();
       const batch = paths.slice(i, i + 3);
-      const ids: (string | null)[] = await Promise.all(
-        batch.map((path) => {
-          const load = () => lastPathCommit(ctx, head, path);
-          return ctx.immutable?.read(head, `last-path:${path}`, load) ?? load();
+      const ids = await Promise.all(
+        batch.map(async (path) => {
+          try {
+            const load = () => lastPathCommit(ctx, head, path);
+            return await (ctx.immutable?.read(
+              head,
+              `last-path:${path}`,
+              load,
+            ) ?? load());
+          } catch (error) {
+            signal.throwIfAborted();
+            if (!(error instanceof RepositoryError)) throw error;
+            recordHandledException("pull-metadata", error);
+            // A failed lookup isn't evidence of an empty history. Retry on open.
+            return undefined;
+          }
         }),
       );
-      for (const [j, id] of ids.entries())
-        if (id && (members.has(id) || id === head)) origins.set(batch[j], id);
+      for (const [j, id] of ids.entries()) {
+        if (id === undefined) continue;
+        // The last touch is immutable. Whether it is a visible PR member can
+        // change as a truncated listing fills in; check membership on display.
+        if (id) origins.set(batch[j], id);
+        else noHistory.add(batch[j]);
+        pending.delete(batch[j]);
+      }
     }
     signal.throwIfAborted();
-    if (cache && !commits.truncated && !files.truncated)
+    if (cache)
       cache.set(repository, kind, key, {
         root: ctx.root.href,
         revision,
         origins: [...origins],
+        noHistory: [...noHistory],
+        nextPath: ordered[paths.length],
       } satisfies Saved);
   } catch (error) {
     signal.throwIfAborted();

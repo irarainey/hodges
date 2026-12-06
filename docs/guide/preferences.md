@@ -95,4 +95,6 @@ To troubleshoot, turn on **Write diagnostic logs**, choose **Save**, then reprod
 
 On Windows, **Browse…** chooses where to put the log files. In the browser, logs go to the server console for your workspace, not to a file on your device. See [Read a diagnostic log](../diagnostics.md) to find the output and interpret it.
 
+Choose **Clear local review data…** to start fresh across all your repositories. Confirming stops active reviews and deletes cached PR/MR details, diffs, reviews and conversations, including archived chats. This cannot be undone. Once the data is cleared, Preferences closes without saving any pending preference changes. On Windows it clears this app's review data; in the browser it clears only your current sign-in session on the host. Your saved preferences, connections, credentials and diagnostic logs are unchanged. Reopening a PR fetches its data again and follows your usual automatic review settings.
+
 [Guide contents](../../USERGUIDE.md)

@@ -79,6 +79,8 @@ function requestAction({ req }: Context): Activity {
       return "connectRepository";
     case "DELETE /api/repositories":
       return "removeRepository";
+    case "DELETE /api/repositories/cache":
+      return "clearReviewData";
     case "GET /api/repositories":
       if (req.query("view") === "commit-files") return "getCommitFiles";
       if (req.query("view") === "inline-comments") return "getInlineComments";

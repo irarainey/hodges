@@ -57,6 +57,7 @@ export interface ApiClient {
   listReviewModels(): Promise<ReviewModel[]>;
   connectRepository(input: RepositoryInput): Promise<string>;
   removeRepository(url: string): Promise<void>;
+  clearReviewData(): Promise<void>;
   listPullRequests(
     url: string,
     page: number,

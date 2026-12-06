@@ -6,11 +6,13 @@ import {
   riskLevelsAscending,
 } from "../review/reports/risk";
 import { backfillFileReviewHeads } from "./file-head-upgrade";
+import { addScopeTotals } from "./scope-budget-upgrade";
 
 // Host-only. Neither credentials nor a caller-supplied URL are authority to
 // choose a scope: the host supplies it after resolving its own session/vault.
 export interface CacheScope {
   has(repo: string, kind: string, key: string): boolean;
+  existingKeys(repo: string, kind: string, keys: string[]): Set<string>;
   get<T>(repo: string, kind: string, key: string): T | undefined;
   history<T>(repo: string, kindPrefix: string): { value: T; written: number }[];
   values<T>(repo: string, kind: string, keys?: string[]): T[];
@@ -47,7 +49,8 @@ const fileReports = `instr(kind,'["review-files",')=1`;
 export class SqliteStore {
   private readonly db: DatabaseSync;
   private readonly statements = new Map<string, StatementSync>();
-  private inTransaction = false;
+  private writtenScopes?: Set<string>;
+  private writes = 0;
 
   constructor(path: string) {
     if (path !== ":memory:") {
@@ -56,8 +59,9 @@ export class SqliteStore {
     }
     this.db = new DatabaseSync(path);
     try {
+      // Replacing an archive key must fire the displaced row's DELETE trigger.
       this.db.exec(
-        "PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA secure_delete=ON;",
+        "PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA secure_delete=ON; PRAGMA recursive_triggers=ON;",
       );
       const version = this.db
         .prepare("PRAGMA user_version")
@@ -99,17 +103,25 @@ export class SqliteStore {
           PRAGMA user_version=2;
           COMMIT;
         `);
-      } else if (version !== 2 && version !== 3)
+      } else if (version !== 2 && version !== 3 && version !== 4)
         throw new Error("Unsupported Hodges database version.");
       if (version === 1 || version === 2) backfillFileReviewHeads(this.db);
+      if (version !== 4) addScopeTotals(this.db);
       this.db.exec(`
         CREATE INDEX IF NOT EXISTS cache_file_rating ON cache(
           scope,repo,kind,(value ->> '$.report.reviewedHead') COLLATE NOCASE,
           (value ->> '$.report.level'),expires
         ) WHERE ${fileReports};
-        CREATE INDEX IF NOT EXISTS cache_scope_size ON cache(scope,written,bytes);
+        CREATE INDEX IF NOT EXISTS cache_scope_oldest ON cache(scope,written);
+        DROP INDEX IF EXISTS cache_scope_size;
       `);
-      this.pruneExpired();
+      this.transaction(() => {
+        this.pruneExpired();
+        for (const { scope, bytes } of this.sql(
+          "SELECT scope,bytes FROM cache_scope_totals WHERE bytes>?",
+        ).all(scopeBudget))
+          this.trimScope(String(scope), Number(bytes) - scopeBudget);
+      });
     } catch (error) {
       this.db.close();
       throw error;
@@ -125,24 +137,48 @@ export class SqliteStore {
     return statement;
   }
 
-  private transaction<T>(write: () => T): T {
-    if (this.inTransaction) return write();
+  private trimScope(id: string, excess: number) {
+    // The index supplies (written,rowid) order. Stop at the first row that
+    // frees enough bytes; the surrounding transaction keeps this prefix stable.
+    let count = 0;
+    for (const row of this.sql(
+      "SELECT bytes FROM cache WHERE scope=? ORDER BY written,rowid",
+    ).iterate(id)) {
+      count++;
+      excess -= Number(row.bytes);
+      if (excess <= 0) break;
+    }
+    this.sql(`DELETE FROM cache WHERE rowid IN (
+      SELECT rowid FROM cache WHERE scope=? ORDER BY written,rowid LIMIT ?
+    )`).run(id, count);
+  }
+
+  private transaction<T>(write: (scopes: Set<string>) => T): T {
+    if (this.writtenScopes) return write(this.writtenScopes);
     this.db.exec("BEGIN IMMEDIATE");
-    this.inTransaction = true;
+    this.writtenScopes = new Set();
     try {
-      const result = write();
+      const result = write(this.writtenScopes);
+      const overBudget = this.sql(
+        "SELECT bytes FROM cache_scope_totals WHERE scope=? AND bytes>?",
+      );
+      for (const scope of this.writtenScopes)
+        if (overBudget.get(scope, scopeBudget)) {
+          this.pruneExpired();
+          const row = overBudget.get(scope, scopeBudget);
+          if (row) this.trimScope(scope, Number(row.bytes) - scopeBudget);
+        }
       this.db.exec("COMMIT");
       return result;
     } catch (error) {
       this.db.exec("ROLLBACK");
       throw error;
     } finally {
-      this.inTransaction = false;
+      this.writtenScopes = undefined;
     }
   }
 
   scope(id: string, expiresAt?: number): CacheScope {
-    let writes = 0;
     const predicate = "scope=? AND repo=? AND kind=? AND key=?";
     const read = (value: unknown) => {
       if (typeof value !== "string")
@@ -157,6 +193,16 @@ export class SqliteStore {
           kind,
           key,
           Date.now(),
+        ),
+      existingKeys: (repo, kind, keys) =>
+        new Set(
+          keys.length
+            ? this.sql(
+                "SELECT key FROM cache WHERE scope=? AND repo=? AND kind=? AND key IN (SELECT value FROM json_each(?)) AND expires>?",
+              )
+                .all(id, repo, kind, JSON.stringify(keys), Date.now())
+                .map((row) => String(row.key))
+            : [],
         ),
       get: (repo, kind, key) => {
         const row = this.sql(
@@ -240,29 +286,21 @@ export class SqliteStore {
         const json = JSON.stringify(value);
         const bytes = Buffer.byteLength(json);
         if (maxBytes !== undefined && bytes > maxBytes) return;
-        this.sql(`INSERT INTO cache(scope,repo,kind,key,value,bytes,written,expires) VALUES(?,?,?,?,?,?,?,?)
+        this.transaction((scopes) => {
+          this.sql(`INSERT INTO cache(scope,repo,kind,key,value,bytes,written,expires) VALUES(?,?,?,?,?,?,?,?)
           ON CONFLICT(scope,repo,kind,key) DO UPDATE SET value=excluded.value, bytes=excluded.bytes, written=excluded.written, expires=excluded.expires`).run(
-          id,
-          repo,
-          kind,
-          key,
-          json,
-          bytes,
-          now,
-          expires,
-        );
-        if (++writes % 64 === 0 || bytes >= 1024 * 1024) {
-          this.pruneExpired();
-          // Sum the covering index first; most writes need no eviction or ranking.
-          if (
-            this.sql(
-              "SELECT SUM(bytes)>? AS over FROM cache WHERE scope=?",
-            ).get(scopeBudget, id)?.over === 1
-          )
-            this.sql(`DELETE FROM cache WHERE rowid IN (SELECT rid FROM (
-            SELECT rowid AS rid, SUM(bytes) OVER (ORDER BY written DESC,rowid DESC) AS used
-            FROM cache WHERE scope=?) WHERE used>?)`).run(id, scopeBudget);
-        }
+            id,
+            repo,
+            kind,
+            key,
+            json,
+            bytes,
+            now,
+            expires,
+          );
+          scopes.add(id);
+          if (++this.writes % 64 === 0) this.pruneExpired();
+        });
       },
       delete: (repo, kind, key) => {
         this.sql(`DELETE FROM cache WHERE ${predicate}`).run(

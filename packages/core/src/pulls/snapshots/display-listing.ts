@@ -4,6 +4,25 @@ import { type FileSource, listingStamp, sourceStamp } from "../revision";
 
 const kind = "pr-details-v4";
 
+// Counts and paginated views can catch up at different times. A provider cap
+// explains a short, truncated list, never a list longer than the live count.
+export function needsListingRetry(ctx: PullContext, details: PullDetails) {
+  const mismatched = (
+    list: PullDetails["files"] | PullDetails["commits"],
+    total: unknown,
+    limit: number,
+  ) =>
+    typeof total === "number" &&
+    (list.items.length >= total
+      ? list.items.length > total || list.truncated
+      : !list.truncated || list.items.length < limit);
+  return (
+    ctx.github &&
+    (mismatched(details.files, ctx.pr.changed_files, 3000) ||
+      mismatched(details.commits, ctx.pr.commits, 250))
+  );
+}
+
 export function displayListing(
   ctx: PullContext,
   source: FileSource,
@@ -24,6 +43,7 @@ export function displayListing(
   }>(repository, kind, key);
   const reusable =
     hit &&
+    !needsListingRetry(ctx, hit.details) &&
     (hit.binding === binding ||
       (hit.listing === listing &&
         !hit.details.files.truncated &&

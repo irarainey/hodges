@@ -1,5 +1,6 @@
 import type { CachedFileReport, PullReport } from "../contracts/reports";
 import type { PullDetails } from "../pulls/context";
+import { stampFields } from "../pulls/list/review-stamp";
 import { isGitObjectId } from "../repository/object-id";
 import { reviewMetadata } from "../review/reports/parse";
 import { digest } from "./profile";
@@ -40,30 +41,6 @@ export function sameFileReviewInputs(
   );
 }
 
-// queueStamp records [head, base, target, title, body]. An unknown stamp
-// format cannot prove that two different stamps refer to the same comparison.
-function stampFields(stamp?: string): unknown[] | undefined {
-  if (!stamp?.startsWith("[")) return;
-  try {
-    const fields: unknown = JSON.parse(stamp);
-    if (
-      Array.isArray(fields) &&
-      fields.length === 5 &&
-      typeof fields[0] === "string"
-    )
-      return fields;
-  } catch (error) {
-    if (!(error instanceof SyntaxError)) throw error;
-  }
-}
-
-export function sameComparison(a?: string, b?: string) {
-  if (a === b) return true;
-  const left = stampFields(a),
-    right = stampFields(b);
-  return !!left && !!right && [0, 1, 2].every((i) => left[i] === right[i]);
-}
-
 export function currentDescription(report: PullReport, key?: string) {
   if (!report.descriptionCheck || report.descriptionCheck.key === key)
     return report;
@@ -71,14 +48,30 @@ export function currentDescription(report: PullReport, key?: string) {
   return overview;
 }
 
-export function pullEvidenceKey(details: PullDetails) {
+// Commit links on displayed rows aren't part of the diff the model reviewed.
+export function reviewFileList(files: PullDetails["files"]) {
+  return {
+    ...files,
+    items: files.items.map(({ path, status, previousPath }) => ({
+      path,
+      status,
+      previousPath,
+    })),
+  };
+}
+
+export function pullEvidenceKeys(details: PullDetails) {
   const metadata = reviewMetadata(details);
-  return digest([
-    metadata,
-    details.files,
-    details.queueStamp,
-    ...(metadata.partial ? [details.title, details.description] : []),
-  ]);
+  const files = reviewFileList(details.files);
+  return {
+    fileList: digest(files),
+    evidence: digest([
+      metadata,
+      files,
+      details.queueStamp,
+      ...(metadata.partial ? [details.title, details.description] : []),
+    ]),
+  };
 }
 
 // Older caches stored only the combined evidence hash. Use the original
@@ -94,7 +87,7 @@ export function matchesLegacyFiles(
   return (
     typeof title === "string" &&
     typeof description === "string" &&
-    pullEvidenceKey({ ...details, queueStamp: stamp, title, description }) ===
-      evidence
+    pullEvidenceKeys({ ...details, queueStamp: stamp, title, description })
+      .evidence === evidence
   );
 }

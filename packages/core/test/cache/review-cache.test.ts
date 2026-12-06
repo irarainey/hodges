@@ -2,11 +2,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { expect, it, onTestFinished } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { ReviewCache } from "../../src/cache/review-cache";
 import { SqliteStore } from "../../src/cache/sqlite-store";
-import type { PullDetails } from "../../src/pulls/details";
+import { PreparedPulls, type PullDetails } from "../../src/pulls/details";
+import { queueStamp } from "../../src/pulls/list/item";
 import { descriptionKey } from "../../src/pulls/revision";
+import { openReviewedPull } from "../../src/review/open-pull";
 import { fixtureScores } from "../fixtures/risk-scores";
 
 const url = "https://github.com/example/repo";
@@ -33,7 +35,53 @@ const details: PullDetails = {
   files: { items: [{ path: file.path, status: "modified" }], truncated: false },
 };
 
-it("reconstructs older overview pills only from a matching complete set of local reviews", () => {
+it.each(["unchanged", "new head", "new wording"])(
+  "protects the active review when a delayed detail read finishes: %s",
+  async (change) => {
+    const db = new SqliteStore(":memory:");
+    onTestFinished(() => db.close());
+    const scope = db.scope("signed-in"),
+      cache = new ReviewCache(scope);
+    const prepared = new PreparedPulls(scope);
+    const old = { ...details, headCommit: "a".repeat(40), queueStamp: "old" };
+    const latest =
+      change === "unchanged"
+        ? old
+        : change === "new head"
+          ? {
+              ...old,
+              revision: "new",
+              headCommit: "b".repeat(40),
+              queueStamp: "new",
+            }
+          : { ...old, description: "New wording", queueStamp: "edited" };
+    if (change !== "unchanged") cache.beginPull(url, 1, old);
+    vi.spyOn(prepared, "open").mockResolvedValueOnce({
+      details: old,
+      feedback: {},
+    });
+    const opening = openReviewedPull(prepared, cache, {
+      grant: { url, auth: "github" },
+      credentials: { mode: "github", token: "test" },
+      number: 1,
+      signal: new AbortController().signal,
+    });
+    const writer = cache.beginPull(url, 1, latest);
+    writer.savePull(report);
+    if (change === "unchanged")
+      expect((await opening).cached?.pull).toEqual(report);
+    else await expect(opening).rejects.toThrow("PR changed");
+    writer.assertCurrent();
+    expect(new ReviewCache(scope).rating(url, 1, latest.queueStamp)).toEqual(
+      report,
+    );
+  },
+);
+
+// This in-memory check took 5.26s on Windows CI with the default 5s limit.
+it("reconstructs older overview pills only from a matching complete set of local reviews", {
+  timeout: process.platform === "win32" ? 15_000 : undefined,
+}, () => {
   const db = new SqliteStore(":memory:");
   onTestFinished(() => db.close());
   const scope = db.scope("signed-in");
@@ -217,6 +265,204 @@ it("rejects stale synthesis across metadata changes, even if metadata reverts", 
   expect(() => old.savePull(report)).toThrow();
   expect(cache.restore(url, 1, details).cached).toBeUndefined();
 });
+
+it("keeps a confirmed review and its writer when an older list response arrives", () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const scope = db.scope("signed-in");
+  const cache = new ReviewCache(scope);
+  const pr = (tip: string, title = details.title) => ({
+    ...details,
+    headCommit: tip,
+    revision: JSON.stringify([tip, "base"]),
+    queueStamp: JSON.stringify([tip, "base", "main", title, ""]),
+  });
+  const current = pr("b".repeat(40)),
+    older = pr("a".repeat(40));
+  const writer = cache.beginPull(url, 1, current);
+  writer.saveFile(file);
+  writer.savePull(report);
+  const delayed = cache.displayRating(url, 1, older.queueStamp);
+  expect(delayed).toMatchObject({ previous: true });
+  expect(new ReviewCache(scope).openingReview(url, 1, current).current).toBe(
+    true,
+  );
+  cache.rating(url, 1, pr(current.headCommit, "Earlier wording").queueStamp);
+  expect(writer.wordingChanged()).toBe(true);
+  writer.savePull({ ...report, summary: "Current overview." });
+  expect(new ReviewCache(scope).restore(url, 1, current).cached).toMatchObject({
+    pull: { summary: "Current overview." },
+    files: [{ path: file.path }],
+  });
+  cache.restore(url, 1, older);
+  expect(() => writer.savePull(report)).toThrow("changed during synthesis");
+});
+
+it("renews the comparison with each saved result, not the other files, profiles or PRs", () => {
+  const db = new SqliteStore(":memory:");
+  const clock = vi.spyOn(Date, "now");
+  onTestFinished(() => {
+    clock.mockRestore();
+    db.close();
+  });
+  const scope = db.scope("desktop"),
+    warm = new ReviewCache(scope);
+  const pr = { ...details, headCommit: "a".repeat(40), queueStamp: "stamp" };
+  const day = 86_400_000;
+  clock.mockReturnValue(day);
+  const original = warm.beginPull(url, 1, pr);
+  original.saveFile(file);
+  original.savePull(report);
+  warm.beginPull(url, 1, pr, "other-model").savePull(report);
+  warm.beginPull(url, 2, pr).savePull(report);
+  warm.beginPull(url, 3, pr).saveFile(file);
+  clock.mockReturnValue(90 * day);
+  const recent = { ...report, summary: "Rechecked overview." };
+  warm.beginPull(url, 1, pr).savePull(recent);
+  warm.fileWriter(url, 3, pr.revision)(file);
+  clock.mockReturnValue(92 * day);
+  db.pruneExpired();
+  for (const cache of [warm, new ReviewCache(scope)]) {
+    expect(cache.restoreDisplayed(url, 1, pr).cached).toEqual({
+      pull: recent,
+      files: [],
+    });
+    expect(cache.rating(url, 1, pr.queueStamp, "other-model")).toBeUndefined();
+    expect(
+      cache.beginPull(url, 1, pr, "other-model").currentPull,
+    ).toBeUndefined();
+    const snapshot = cache.beginPull(url, 1, pr);
+    expect(snapshot.currentFile(file.path)).toBeUndefined();
+    expect(snapshot.reuseFile(file.path, file.fingerprint)).toBeUndefined();
+    expect(
+      cache
+        .reviewedTip(url, 1, pr.queueStamp)
+        ?.matchingFile(file.path, file.fingerprint),
+    ).toBeUndefined();
+    expect(cache.displayRating(url, 2, pr.queueStamp)).toBeUndefined();
+    expect(cache.restoreDisplayed(url, 2, pr).cached).toBeUndefined();
+    expect(cache.restore(url, 3, pr).cached?.files).toEqual([file]);
+  }
+});
+
+it("ignores file commit links but still retires an overview when its rename source changes", () => {
+  const cache = new ReviewCache();
+  const renamed = (previousPath: string, lastCommit?: string) => ({
+    ...details,
+    files: {
+      items: [{ path: "guide.md", status: "rename", previousPath, lastCommit }],
+      truncated: false,
+    },
+  });
+  const writer = cache.beginPull(url, 1, renamed("before.md"));
+  writer.savePull(report);
+  expect(
+    cache.restore(url, 1, renamed("before.md", "a".repeat(40))).cached?.pull,
+  ).toEqual(report);
+  expect(
+    cache.restoreDisplayed(url, 1, renamed("other.md", "a".repeat(40))).cached
+      ?.pull?.previous,
+  ).toBe(true);
+});
+
+it("keeps active review writers through PR and profile eviction but not a revision change", async () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const scope = db.scope("signed-in");
+  const cache = new ReviewCache(scope);
+  await cache.runReview(
+    url,
+    1,
+    "pull",
+    false,
+    new AbortController().signal,
+    async () => {
+      const writer = cache.beginPull(url, 1, details);
+      for (let number = 2; number <= 26; number++)
+        cache.restoreDisplayed(url, number, details);
+      for (let i = 0; i < 5; i++)
+        cache.restoreDisplayed(url, 1, details, `profile-${i}`);
+      writer.savePull(report);
+      expect(
+        new ReviewCache(scope).restore(url, 1, details).cached?.pull,
+      ).toEqual(report);
+      cache.restore(url, 1, { ...details, revision: "next" });
+      expect(() => writer.savePull(report)).toThrow("changed during synthesis");
+    },
+  );
+});
+
+it.each(["lagging", "absent"])(
+  "keeps an Azure review and chat current with %s merge metadata",
+  (mode) => {
+    const db = new SqliteStore(":memory:");
+    onTestFinished(() => db.close());
+    const scope = db.scope("signed-in");
+    const repo = "https://dev.azure.com/org/proj/_git/demo";
+    const head = "a".repeat(40),
+      base = "b".repeat(40),
+      old = "c".repeat(40);
+    const stamp = (mergeHead: string, target = "main", mergeBase = base) =>
+      JSON.stringify([mergeHead, mergeBase, target, details.title, ""]);
+    const revision = JSON.stringify([head, base]);
+    const pr = { title: details.title, targetRefName: "main" };
+    expect(queueStamp(pr, false)).toBeUndefined();
+    const initial = {
+      ...details,
+      headCommit: head,
+      revision,
+      queueStamp:
+        mode === "lagging" ? stamp(old) : queueStamp(pr, false, revision),
+    };
+    const review = { ...report, chatId: "current-conversation" };
+    const cache = new ReviewCache(scope);
+    const writer = cache.beginPull(repo, 1, initial);
+    writer.savePull(review);
+    cache.saveCommit(repo, 1, head, review, {
+      revision: initial.revision,
+      stamp: initial.queueStamp,
+    });
+    const caughtUp = { ...initial, queueStamp: stamp(head) };
+    expect(cache.rating(repo, 1, caughtUp.queueStamp)).toEqual(review);
+    const reopened = new ReviewCache(scope);
+    expect(reopened.openingReview(repo, 1, caughtUp).current).toBe(true);
+    expect(reopened.restoreDisplayed(repo, 1, caughtUp).cached).toMatchObject({
+      pull: review,
+      commits: [{ id: head, report: review }],
+    });
+    expect(
+      reopened.restore(repo, 1, caughtUp).cached?.pull?.previous,
+    ).toBeUndefined();
+    // An unconfirmed new merge tip must not detach the overview's generation.
+    const pending = stamp("d".repeat(40));
+    expect(reopened.rating(repo, 1, pending)).toBeUndefined();
+    const targetAdvanced = {
+      ...caughtUp,
+      queueStamp: stamp(head, "main", "e".repeat(40)),
+    };
+    expect(reopened.rating(repo, 1, targetAdvanced.queueStamp)).toBeUndefined();
+    expect(reopened.restore(repo, 1, targetAdvanced).cached?.pull).toEqual(
+      review,
+    );
+    expect(
+      new ReviewCache(scope).rating(repo, 1, targetAdvanced.queueStamp),
+    ).toEqual(review);
+    expect(
+      reopened.restore(repo, 1, {
+        ...caughtUp,
+        queueStamp: stamp(head, "release"),
+      }).cached?.pull,
+    ).toBeUndefined();
+    const next = {
+      ...initial,
+      headCommit: old,
+      revision: JSON.stringify([old, base]),
+    };
+    expect(cache.restoreDisplayed(repo, 1, next).cached?.outdatedHead).toBe(
+      head,
+    );
+  },
+);
 
 it("restores the overview and files after wording edits without returning the old verdict on the list or on reopen", () => {
   const db = new SqliteStore(":memory:");
@@ -431,10 +677,13 @@ it("reopens completed assessments beyond the memory window without trusting chan
       truncated: false,
     },
   };
-  let cache = new ReviewCache(db.scope("one"));
+  const scope = db.scope("one");
+  let cache = new ReviewCache(scope);
   const writer = cache.beginPull(url, 1, listed);
-  for (const { path } of listed.files.items)
-    writer.saveFile({ ...file, path, fingerprint: `hash:${path}` });
+  scope.transaction(() => {
+    for (const { path } of listed.files.items)
+      writer.saveFile({ ...file, path, fingerprint: `hash:${path}` });
+  });
   writer.savePull(report);
   cache.saveCommit(url, 1, sha, report, {
     revision: listed.revision,

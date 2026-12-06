@@ -72,6 +72,7 @@ export function loggedWebClient(api: ApiClient): ApiClient {
     ),
     connectRepository: wrap("connectRepository", api.connectRepository),
     removeRepository: wrap("removeRepository", api.removeRepository),
+    clearReviewData: wrap("clearReviewData", api.clearReviewData),
     listPullRequests: wrap("listPullRequests", api.listPullRequests),
     getOpenPull: wrap("getOpenPull", api.getOpenPull),
     getPullDetails: wrap("getPullDetails", api.getPullDetails),

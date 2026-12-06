@@ -1,7 +1,6 @@
-import { createHash } from "node:crypto";
 import type { CacheScope } from "../cache/sqlite-store";
 import type { Credentials } from "../contracts/account";
-import { incompleteHunk, reviewPatchChars } from "../diff/preview";
+import { reviewPatchChars } from "../diff/preview";
 import type { RepositoryGrant } from "../repository/address";
 import {
   PullDetailError,
@@ -20,6 +19,11 @@ import {
   pullContext,
   text,
 } from "./context";
+import {
+  type GithubEvidencePage,
+  githubEvidencePage,
+  githubFile,
+} from "./github-files";
 import { gitlabFiles } from "./gitlab-diffs";
 import { collect, pages } from "./pagination";
 import {
@@ -32,53 +36,6 @@ import { comparisonEvidence } from "./snapshots/comparison-evidence";
 import { displayListing } from "./snapshots/display-listing";
 import { savedPatchBody, savePatchBody } from "./snapshots/patch-bodies";
 import type { ProviderFile } from "./snapshots/patches";
-
-export function githubFile(
-  row: Record<string, unknown>,
-  page: number,
-  patchChars?: number,
-): ProviderFile {
-  return {
-    githubPage: page,
-    row:
-      patchChars === undefined
-        ? {}
-        : {
-            sha: isGitObjectId(row.sha) ? row.sha : undefined,
-            patch:
-              typeof row.patch === "string"
-                ? row.patch.slice(0, patchChars + 1)
-                : undefined,
-            patchId:
-              typeof row.patch === "string" &&
-              row.patch.length > reviewPatchChars
-                ? createHash("sha256").update(row.patch).digest("hex")
-                : undefined,
-            clipped:
-              typeof row.patch === "string" &&
-              row.patch.length > patchChars + 1,
-            providerPartial:
-              typeof row.patch === "string" &&
-              (incompleteHunk(row.patch) ||
-                (typeof row.additions === "number" &&
-                  (row.patch.match(/^\+/gm)?.length ?? 0) < row.additions) ||
-                (typeof row.deletions === "number" &&
-                  (row.patch.match(/^-/gm)?.length ?? 0) < row.deletions)),
-            additions:
-              typeof row.additions === "number" ? row.additions : undefined,
-            deletions:
-              typeof row.deletions === "number" ? row.deletions : undefined,
-          },
-    file: {
-      path: text(row.filename, "change.path"),
-      status: text(row.status, "change.status"),
-      previousPath:
-        typeof row.previous_filename === "string"
-          ? row.previous_filename
-          : undefined,
-    },
-  };
-}
 
 export function isChangedFilePath(path: unknown): path is string {
   return (
@@ -296,20 +253,37 @@ export async function fileLookup(
   const source = await fileSource(ctx);
   signal.throwIfAborted();
   const stamp = bind || ctx.gitlab ? sourceStamp(ctx, source) : undefined;
+  const evidence = comparisonEvidence(ctx, source, number);
+  let listedFiles: FileSummary[] | null | undefined;
+  const filesForReuse = () => {
+    if (listedFiles !== undefined) return listedFiles;
+    const files = displayListing(ctx, source, cache, grant.url, number)?.details
+      ?.files;
+    listedFiles = files && !files.truncated ? files.items : null;
+    return listedFiles;
+  };
+  let selectedPage: GithubEvidencePage | undefined;
   return {
     ctx,
     revision: source.revision,
     stamp,
     async relatedEntries() {
       if (!source.revision) return [];
-      const listed = displayListing(ctx, source, cache, grant.url, number)
-        ?.details?.files;
+      const listed = evidence && filesForReuse();
       const saved =
-        listed && !listed.truncated
-          ? comparisonEvidence(ctx, source, number)?.all(listed.items)
+        listed && stamp
+          ? await evidence?.restore(
+              listed,
+              async (page) =>
+                selectedPage?.number === page
+                  ? selectedPage
+                  : githubEvidencePage(ctx, page),
+              () => verifySource(ctx, stamp, signal),
+              true,
+            )
           : undefined;
-      const items =
-        saved ?? (await changedFiles(ctx, undefined, 4096, source)).items;
+      if (saved) return saved;
+      const { items } = await changedFiles(ctx, undefined, 4096, source);
       const current = { ...ctx, pr: object((await ctx.read("")).data) };
       if ((await fileSource(current)).revision !== source.revision)
         throw new StaleFileDiffError();
@@ -317,7 +291,7 @@ export async function fileLookup(
     },
     verify: () => (stamp ? verifySource(ctx, stamp, signal) : undefined),
     async locate(patchChars = reviewPatchChars) {
-      const hit = stamp && comparisonEvidence(ctx, source, number)?.one(path);
+      const hit = stamp && evidence?.one(path);
       if (hit && (!hit.row.clipped || patchChars <= reviewPatchChars))
         return hit;
       if (hit) {
@@ -331,6 +305,19 @@ export async function fileLookup(
               clipped: full.length > patchChars + 1,
             },
           };
+      }
+      if (stamp && ctx.github && evidence) {
+        const listed = filesForReuse();
+        if (listed) {
+          selectedPage = await evidence.readFilePage(
+            listed,
+            path,
+            (page) =>
+              githubEvidencePage(ctx, page, { path, chars: patchChars }),
+            () => verifySource(ctx, stamp, signal),
+          );
+          if (selectedPage?.selected) return selectedPage.selected;
+        }
       }
       const files = await changedFiles(ctx, path, patchChars, source);
       const [entry] = files.items;

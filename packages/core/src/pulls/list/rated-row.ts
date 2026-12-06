@@ -20,14 +20,15 @@ export async function rated(
   signal?: AbortSignal,
   rating?: QueueRating,
   cache?: CacheEntry,
-  includeCommitTime = false,
+  includeMetadata = false,
 ) {
   const report = rating?.(row.item.number, row.stamp);
   const checkReview =
     report && report !== "partial" && isGitObjectId(report.reviewedHead);
   const needTime =
-    includeCommitTime && !reader.gitlab && row.item.updatedAt === undefined;
+    includeMetadata && !reader.gitlab && row.item.updatedAt === undefined;
   let head = row.item.headCommit;
+  let fileBase = row.base;
   let headCommittedAt: number | undefined;
   const coverage =
     report && report !== "partial" && !report.previous
@@ -45,11 +46,11 @@ export async function rated(
       !reader.github &&
       !reader.gitlab &&
       !row.iterationsDisabled &&
-      (checkReview || needTime)
+      (checkReview || includeMetadata)
     ) {
       // Merge metadata can lag the source iteration. Never date a new head
       // from the previous merge, or mark a review stale on that basis.
-      if (checkReview) head = undefined;
+      head = undefined;
       const url = new URL(
         `${root.href}/${row.item.number}/iterations?api-version=7.1`,
       );
@@ -61,6 +62,7 @@ export async function rated(
         cache && { ...cache, kind: "queue-source-iteration-v2" },
       );
       head = isGitObjectId(value.after) ? value.after : undefined;
+      if (isGitObjectId(value.before)) fileBase = value.before;
       if (needTime && head) headCommittedAt = value.committedAt;
     }
     if (isGitObjectId(head)) {
@@ -109,7 +111,7 @@ export async function rated(
       throw error;
     recordHandledException("pull-metadata", error);
   }
-  return {
+  const item = {
     ...row.item,
     headCommit: head,
     ...(headCommittedAt !== undefined && { headCommittedAt }),
@@ -121,4 +123,5 @@ export async function rated(
         fileReviewLevel: fileLevel,
       }),
   };
+  return { item, fileBase };
 }

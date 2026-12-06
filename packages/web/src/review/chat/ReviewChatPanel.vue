@@ -280,7 +280,7 @@ function composerKey(event: KeyboardEvent) {
       <p v-if="!currentIds" role="status" class="muted shrink-0 border-b px-4 py-2 text-sm">Load the {{ terms.noun }} details to see which reviews are current.</p>
       <p v-else-if="thread?.archived" role="note" class="shrink-0 border-b bg-muted px-4 py-2 text-sm">Archived conversation. You can read these messages, but you can't add to them.</p>
       <p v-else-if="thread && !currentThread" role="note" class="shrink-0 border-b bg-muted px-4 py-2 text-sm">
-        <strong>Read-only conversation.</strong> These answers are from an earlier review<template v-if="thread.head"> at <RepositoryLink :repository="repository" :reference="thread.head" /></template>. They may not apply to the current changes.
+        <strong>Read-only conversation.</strong> This review<template v-if="thread.head"> at <RepositoryLink :repository="repository" :reference="thread.head" /></template> is no longer current. Choose <strong>Ask Hodges</strong> on a current review to ask a question.
       </p>
       <div ref="transcript" class="workspace-scroll min-h-0 flex-1" :class="{ 'bg-muted/40': thread }">
       <div v-if="fileScope?.file && !id && !busy && !error" class="px-6 py-4 text-sm">

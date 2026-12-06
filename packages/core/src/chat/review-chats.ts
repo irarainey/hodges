@@ -1,12 +1,10 @@
-import { createHash, randomUUID } from "node:crypto";
 import type { CacheScope } from "../cache/sqlite-store";
 import type { AnalysisEngine } from "../contracts/analysis-engine";
 import type { ChatDelta, ReviewChatResult } from "../contracts/chat";
-import {
-  type CachedFileReport,
-  type ReviewedPullDetails,
-  type ReviewReport,
-  usedFileContents,
+import type {
+  CachedFileReport,
+  ReviewedPullDetails,
+  ReviewReport,
 } from "../contracts/reports";
 import { snapshotChange } from "../diff/snapshot-change";
 import { recordHandledException } from "../observability/host-diagnostics";
@@ -22,11 +20,7 @@ import {
   reviewFailureKind,
   waitForModelRetry,
 } from "../review/models/retries";
-import {
-  ReviewError,
-  ReviewTimeoutError,
-  reviewMetadata,
-} from "../review/reports/parse";
+import { ReviewError, ReviewTimeoutError } from "../review/reports/parse";
 import {
   type ChatContext,
   chatKind,
@@ -45,6 +39,7 @@ import {
 } from "./conversation-history";
 import { openLineThread } from "./line-thread";
 import { request } from "./request";
+import { captureReviewChat, restoreReviewChats } from "./review-contexts";
 
 export class ReviewChats {
   private readonly pending = new Set<string>();
@@ -57,137 +52,28 @@ export class ReviewChats {
     context: ChatContext,
     reuse?: { identity: unknown },
   ): T {
-    let id: string;
-    if (reuse) {
-      const { chatId, previous, ...assessment } = report;
-      // Revalidating the same patch on another head preserves its conversation.
-      if ("reviewedHead" in assessment) delete assessment.reviewedHead;
-      id =
-        chatId ??
-        createHash("sha256")
-          .update(JSON.stringify([context.label, reuse.identity, assessment]))
-          .digest("hex");
-      if (this.store.has(url, chatKind(number), id))
-        return chatId ? report : { ...report, chatId: id };
-      this.store.delete(url, indexKind(number), id);
-    } else id = randomUUID();
-    this.store.set<StoredChat>(url, chatKind(number), id, {
-      ...context,
-      report,
-      updatedAt: Date.now(),
-      turns: [],
-    });
-    return { ...report, chatId: id };
+    return captureReviewChat(this.store, url, number, report, context, reuse);
   }
 
   withDiscussion(
     url: string,
     number: number,
-    file: CachedFileReport,
+    { discussed: _, ...file }: CachedFileReport,
   ): CachedFileReport {
     const id = file.report.chatId;
-    return id &&
-      this.store.has(url, indexKind(number), id) &&
-      this.store.has(url, chatKind(number), id)
+    if (!id) return file;
+    // Saving the file report can evict the transcript captured just before it.
+    if (!this.store.has(url, chatKind(number), id)) {
+      const { chatId: _, ...report } = file.report;
+      return { ...file, report };
+    }
+    return this.store.has(url, indexKind(number), id)
       ? { ...file, discussed: true }
       : file;
   }
 
-  // Older reviews had no conversation identity or immutable source snapshot.
-  // Use only their saved assessment unless we can verify the exact file diff.
   restore(url: string, number: number, details: ReviewedPullDetails) {
-    const cached = details.cached;
-    if (!cached) return;
-    const bind = <T extends ReviewReport>(
-      report: T,
-      label: string,
-      identity: unknown,
-      head?: string,
-      legacyFile?: ChatContext["legacyFile"],
-    ) => {
-      const { previous } = report;
-      return this.capture(
-        url,
-        number,
-        report,
-        {
-          label,
-          head,
-          legacyFile,
-          needsContents:
-            label.startsWith("Commit ") ||
-            !!report.coverage?.contextualFiles ||
-            (!!report.findings && usedFileContents(report)),
-          evidence: {
-            savedReviewOnly: true,
-            ...(!previous && { pr: reviewMetadata(details) }),
-            ...(label === "PR review" &&
-              !previous && {
-                savedFileReviews: cached.files
-                  .filter(
-                    (file) =>
-                      !file.report.previous &&
-                      (!usedFileContents(file.report) ||
-                        report.coverage?.contextualFiles),
-                  )
-                  .slice(0, 12)
-                  .map((file) => ({
-                    path: file.path.slice(0, 256),
-                    risk: file.report.level,
-                    summary: file.report.summary.slice(0, 500),
-                  })),
-              }),
-          },
-        },
-        { identity },
-      );
-    };
-    if (cached.pull)
-      cached.pull = bind(
-        cached.pull,
-        "PR review",
-        cached.outdatedHead ?? details.headCommit ?? details.revision,
-        cached.outdatedHead ?? details.headCommit,
-      );
-    cached.files = cached.files.map((file) =>
-      this.withDiscussion(url, number, {
-        ...file,
-        report: bind(
-          file.report,
-          `File: ${file.path}`,
-          file.fingerprint,
-          file.report.reviewedHead ??
-            (file.report.previous ? undefined : details.headCommit),
-          {
-            path: file.path,
-            fingerprint: file.fingerprint,
-            revision: details.revision,
-          },
-        ),
-      }),
-    );
-    cached.commitHistory = cached.commitHistory?.map((entry) => ({
-      ...entry,
-      report: bind(
-        entry.report,
-        `Commit ${entry.id.slice(0, 8)}`,
-        [entry.id, entry.reviewedAt],
-        entry.id,
-      ),
-    }));
-    cached.commits = cached.commits?.map((entry) => {
-      if (!entry.report) return entry;
-      const audit = cached.commitHistory?.find((item) => item.id === entry.id);
-      return {
-        id: entry.id,
-        report: bind(
-          entry.report,
-          `Commit ${entry.id.slice(0, 8)}`,
-          [entry.id, audit?.reviewedAt],
-          entry.id,
-        ),
-      };
-    });
+    restoreReviewChats(this.store, url, number, details);
   }
 
   async request(

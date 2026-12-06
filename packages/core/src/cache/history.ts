@@ -7,11 +7,11 @@ import type {
 } from "../contracts/reports";
 import type { ReviewLength } from "../contracts/review-options";
 import type { PullDetails } from "../pulls/context";
+import { sameComparison, stampAtRevision } from "../pulls/list/review-stamp";
 import { outdatedReviewHead } from "../repository/object-id";
 import { excludedFileCategory } from "../review/reports/risk";
 import { profileKey } from "./profile";
-import { sameComparison } from "./pull-evidence";
-import { retain } from "./retention";
+import { ReviewSlots, retain } from "./retention";
 import type { CacheScope } from "./sqlite-store";
 
 export interface SavedPull {
@@ -43,17 +43,22 @@ export function displayedCommit(
 }
 
 export class ReviewHistory {
-  private display = new Map<
-    string,
-    {
-      url: string;
-      pull?: SavedPull;
-      files: Map<string, CachedFileReport>;
-      currentCommit?: CurrentCommit;
-      audit: Map<string, CommitAuditEntry>;
-    }
-  >();
-  constructor(private readonly sourceStore?: CacheScope) {}
+  private readonly display: ReviewSlots<{
+    url: string;
+    pull?: SavedPull;
+    files: Map<string, CachedFileReport>;
+    currentCommit?: CurrentCommit;
+    audit: Map<string, CommitAuditEntry>;
+  }>;
+  constructor(
+    private readonly sourceStore: CacheScope | undefined,
+    running: (key: string) => boolean,
+  ) {
+    this.display = new ReviewSlots(running);
+  }
+  finished() {
+    this.display.trim();
+  }
   clear() {
     this.display.clear();
   }
@@ -72,7 +77,7 @@ export class ReviewHistory {
     let item = this.display.get(key);
     if (!item) {
       item = { url, files: new Map(), audit: new Map() };
-      retain(this.display, key, item, 24);
+      this.display.touch(key, item);
     }
     return item;
   }
@@ -153,7 +158,10 @@ export class ReviewHistory {
       details.revision &&
       saved?.revision === details.revision &&
       saved.id === details.headCommit &&
-      sameComparison(saved.stamp, details.queueStamp)
+      sameComparison(
+        stampAtRevision(url, details.revision, saved.stamp),
+        stampAtRevision(url, details.revision, details.queueStamp),
+      )
     )
       return saved;
   }

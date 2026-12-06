@@ -116,7 +116,7 @@
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
-.preferences-panel > * + * {
+.preferences-panel > * + :not(dialog) {
   margin-top: 0.65rem;
 }
 .preferences-panel label {

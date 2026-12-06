@@ -6,7 +6,7 @@ import type { RepositoryGrant } from "../../repository/address";
 import { RepositoryError } from "../../repository/errors";
 import { gitlabCommitUrl } from "../../repository/gitlab-urls";
 import { isGitObjectId } from "../../repository/object-id";
-import { azureComparison, githubFile } from "../changed-files";
+import { azureComparison } from "../changed-files";
 import { commitFileCounts } from "../commit-file-counts";
 import { githubCommitFailure, githubCommitPage } from "../commit-pages";
 import { azureCommitChanges, changedCommitPaths } from "../commit-paths";
@@ -19,8 +19,10 @@ import {
   pullContext,
   text,
 } from "../context";
+import { githubFile } from "../github-files";
 import { gitlabFiles, verifyGitlabCommitListing } from "../gitlab-diffs";
 import { queueStamp } from "../list/item";
+import { stampAtRevision } from "../list/review-stamp";
 import { collect } from "../pagination";
 import { fileSource } from "../revision";
 import { displayListing } from "./display-listing";
@@ -112,6 +114,7 @@ export async function readCommitSnapshot(
   let message = "";
   let entries: DetailList<ProviderFile>;
   let stats: unknown;
+  let canSavePaths = true;
   if (ctx.github) {
     entries = await collect(async (cursor) => {
       const page = Number(cursor || "1");
@@ -171,6 +174,8 @@ export async function readCommitSnapshot(
     const info = await (ctx.immutable?.read(sha, "azure-metadata", meta) ??
       meta());
     message = info.message;
+    // Azure's first-parent merge diff isn't necessarily its commit changes list.
+    canSavePaths = info.parents.length <= 1;
     const [parent] = info.parents;
     if (parent !== undefined) {
       entries = await azureComparison(ctx, parent, sha, false);
@@ -197,7 +202,7 @@ export async function readCommitSnapshot(
     revision: sha,
   };
   signal.throwIfAborted();
-  if (cache && (ctx.github || ctx.gitlab)) {
+  if (cache && canSavePaths) {
     commitFileCounts(cache, grant.url, number, ctx.root).saveFiles(sha, {
       paths: [...new Set(entries.items.map((entry) => entry.file.path))],
       mayBeIncomplete: !!ctx.gitlab || entries.truncated,
@@ -207,11 +212,17 @@ export async function readCommitSnapshot(
     if (ctx.gitlab) verifyGitlabCommitListing(entries, stats, true);
     const current = { ...ctx, pr: object((await ctx.read("")).data) };
     const now = await fileSource(current);
+    const stamp = (pr: typeof ctx.pr) =>
+      stampAtRevision(
+        grant.url,
+        source.revision,
+        queueStamp(pr, ctx.github, source.revision),
+      );
     if (
       now.after !== source.after ||
       now.revision !== source.revision ||
       now.iteration !== source.iteration ||
-      queueStamp(current.pr, ctx.github) !== queueStamp(ctx.pr, ctx.github) ||
+      stamp(current.pr) !== stamp(ctx.pr) ||
       (!isGitObjectId(source.after) &&
         !(await pullCommits(current, sha)).items.length)
     )

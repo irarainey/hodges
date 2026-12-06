@@ -17,7 +17,6 @@ import {
 } from "../../repository/errors";
 import { repositoryReader } from "../../repository/reader";
 import { pullFeedbackReader } from "../feedback";
-import { azureFileCount } from "./azure-file-count";
 import { compareRow } from "./branch-comparison";
 import {
   azureDescriptionVersion,
@@ -40,19 +39,17 @@ export async function readQueueItem(
 ): Promise<PullSummary> {
   const described = await describeRow(row, reader.github, reader.gitlab);
   const azure = !reader.github && !reader.gitlab;
-  const [item, feedback, azureFiles] = await Promise.all([
+  const [item, feedback] = await Promise.all([
     compareRow(described, root, reader, signal, rating, cache),
     pullFeedbackReader(reader, root, signal)(
       described.item.number,
       described.countedComments,
       described.authorId,
     ),
-    azure ? azureFileCount(described, root, reader, signal, cache) : undefined,
   ]);
   const result = {
     ...item,
     ...feedback,
-    changedFiles: azure ? azureFiles : item.changedFiles,
     ...(azure && {
       descriptionVersion: await azureDescriptionVersion(row.description),
     }),
@@ -219,7 +216,7 @@ export async function readPullPage(
       const i = next++;
       const row = pageRows[i];
       if (!compare) {
-        items[i] = await rated(row, root, reader, signal, rating);
+        items[i] = (await rated(row, root, reader, signal, rating)).item;
         continue;
       }
       const item = await compareRow(
@@ -242,15 +239,7 @@ export async function readPullPage(
         : {
             hasConflicts: item.hasConflicts,
             countedComments: row.countedComments,
-            changedFiles: gitlab
-              ? item.changedFiles
-              : await azureFileCount(
-                  row,
-                  root,
-                  reader,
-                  signal,
-                  entry("queue-azure-file-count-v1", item.number),
-                ),
+            changedFiles: item.changedFiles,
           };
       items[i] = {
         ...item,

@@ -78,6 +78,7 @@ export async function openReviewedPull(
     access.set(witness, allowed);
     return allowed;
   };
+  const checkRead = reviews.guardRead(grant.url, number);
   const { details, snapshot, feedback } = await prepared.open(
     grant,
     credentials,
@@ -85,11 +86,11 @@ export async function openReviewedPull(
     signal,
     onPreview &&
       (async (wording, ctx, lifetime, pending) => {
-        const stamp = queueStamp(ctx.pr, ctx.github);
         const {
           source: { revision, after },
           listing,
         } = await pending;
+        const stamp = queueStamp(ctx.pr, ctx.github, revision);
         lifetime.throwIfAborted();
         const files = listing?.details?.files;
         const changedFiles = files
@@ -194,6 +195,7 @@ export async function openReviewedPull(
     (ctx, head) => checkAccess(ctx, ctx.root, head),
   );
   signal.throwIfAborted();
+  checkRead(details);
   const restored = reviews.restoreDisplayed(
     grant.url,
     number,
@@ -254,8 +256,8 @@ export async function openReviewedPull(
       )
         delete restored.cached;
     }
-    signal.throwIfAborted();
   }
+  signal.throwIfAborted();
   chats?.restore(grant.url, number, restored);
   return { ...restored, ...feedback, snapshot };
 }

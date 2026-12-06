@@ -5,7 +5,7 @@ import { recordReviewMetric } from "../../observability/review-metrics";
 import type { RepositoryGrant } from "../../repository/address";
 import { RepositoryError } from "../../repository/errors";
 import { isGitObjectId } from "../../repository/object-id";
-import { changedFiles, githubFile } from "../changed-files";
+import { changedFiles } from "../changed-files";
 import { commitTime } from "../commit-time";
 import {
   type CommitSummary,
@@ -20,11 +20,12 @@ import {
   text,
 } from "../context";
 import { withFileCommits } from "../file-commits";
+import { githubEvidencePage } from "../github-files";
 import { queueStamp } from "../list/item";
 import { collect, pages } from "../pagination";
 import { fileSource, sourceStamp, verifySource } from "../revision";
 import { comparisonEvidence } from "./comparison-evidence";
-import { displayListing } from "./display-listing";
+import { displayListing, needsListingRetry } from "./display-listing";
 import {
   deferredEntryReader,
   type ProviderFile,
@@ -218,14 +219,15 @@ async function collectSnapshot(
   prepared?: PreparedSnapshot,
   cache?: CacheScope,
 ) {
-  const { github, pr, read } = ctx;
-  const stamp = queueStamp(pr, github);
+  const { github, pr } = ctx;
   const { source, listing } = await sourceRead;
+  const stamp = queueStamp(pr, github, source.revision);
   readSignal.throwIfAborted();
   const evidence = comparisonEvidence(ctx, source, number);
   if (
     !ctx.gitlab &&
     prepared &&
+    !needsListingRetry(ctx, prepared.details) &&
     stamp &&
     prepared.root === ctx.root.href &&
     prepared.details.queueStamp === stamp &&
@@ -240,15 +242,7 @@ async function collectSnapshot(
       entries: prepared.entries,
       resolveEntry: deferredEntryReader(
         prepared.deferred,
-        async (page) => {
-          const { data } = await read("/files", {
-            per_page: "100",
-            page: String(page),
-          });
-          return list(data).map((row) =>
-            githubFile(object(row), page, reviewPatchChars),
-          );
-        },
+        async (page) => (await githubEvidencePage(ctx, page)).entries,
         evidence?.one,
       ),
     };
@@ -265,7 +259,11 @@ async function collectSnapshot(
     patchChars === reviewPatchChars &&
     !listing.details.files.truncated
   ) {
-    const entries = evidence?.all(listing.details.files.items);
+    const entries = await evidence?.restore(
+      listing.details.files.items,
+      (page) => githubEvidencePage(ctx, page),
+      () => verifySource(ctx, listing.binding, readSignal),
+    );
     if (entries)
       return {
         ctx,
@@ -275,7 +273,12 @@ async function collectSnapshot(
   }
   const [commits, entries] = await Promise.all([
     listing?.details?.commits ?? pullCommits(ctx),
-    changedFiles(ctx, undefined, patchChars, source),
+    changedFiles(
+      ctx,
+      undefined,
+      ctx.gitlab && cache ? undefined : patchChars,
+      source,
+    ),
   ]);
   const files = {
     items: entries.items.map(({ file }) => file),
@@ -299,22 +302,18 @@ async function collectSnapshot(
     revision: entries.revision,
     queueStamp: stamp,
   };
-  if (ctx.gitlab) {
-    // Both paginated listings are mutable MR views. Verify the pair even
-    // when no cache is configured, before exposing a revision-labelled list.
-    const witness = sourceStamp(ctx, source);
-    if (witness) await verifySource(ctx, witness, readSignal);
-  }
+  // Mutable PR pages can also seed commit paths and review tickets. Their
+  // revision check must not depend on whether the listing fits in SQLite.
+  const witness =
+    listing?.binding ?? ((github || ctx.gitlab) && sourceStamp(ctx, source));
+  if (witness) await verifySource(ctx, witness, readSignal);
+  readSignal.throwIfAborted();
   if (
     ctx.immutable &&
     listing &&
     metadataChars(details) <= maxSnapshotChars &&
     Buffer.byteLength(JSON.stringify(details)) <= maxSnapshotChars
   ) {
-    // GitHub's paginated files/commits endpoints are mutable PR views. Never
-    // label their output with a tip that moved while pages were in flight.
-    await verifySource(ctx, listing.binding, readSignal);
-    readSignal.throwIfAborted();
     const scope = ctx.immutable.scope;
     scope.transaction(() => {
       listing.save(details);

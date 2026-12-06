@@ -7,6 +7,7 @@ import {
 import { RepositoryError } from "../../repository/errors";
 import { isGitObjectId } from "../../repository/object-id";
 import { githubLastPage } from "../pagination";
+import { azureFileCount } from "./azure-file-count";
 import { gitlabComparison } from "./gitlab-metadata";
 import type { PullSummary, QueueRating } from "./item";
 import { rated } from "./rated-row";
@@ -63,8 +64,33 @@ export async function compareRow(
   cache?: CacheEntry,
 ): Promise<PullSummary> {
   signal?.throwIfAborted();
+  const { item, fileBase } = await rated(
+    row,
+    root,
+    reader,
+    signal,
+    rating,
+    cache,
+    true,
+  );
+  const comparison = compareBranches(row, item, root, reader, signal, cache);
+  if (reader.github || reader.gitlab) return comparison;
+  const [compared, changedFiles] = await Promise.all([
+    comparison,
+    azureFileCount(fileBase, item.headCommit, root, reader, signal, cache),
+  ]);
+  return { ...compared, changedFiles };
+}
+
+async function compareBranches(
+  row: QueueRow,
+  item: PullSummary,
+  root: URL,
+  reader: Reader,
+  signal?: AbortSignal,
+  cache?: CacheEntry,
+): Promise<PullSummary> {
   const { github, get } = reader;
-  const item = await rated(row, root, reader, signal, rating, cache, true);
   if (reader.gitlab) return gitlabComparison(item, root, reader, signal, cache);
   // Azure's lastMergeSourceCommit can lag the live branch. For a fork, a
   // same-named branch in the target repository is not the PR source.

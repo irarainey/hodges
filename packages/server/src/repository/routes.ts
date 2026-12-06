@@ -33,6 +33,13 @@ export function registerRepositoryRoutes(
   currentSession: CurrentSession,
   reviewGuidance: ReviewGuidance,
 ) {
+  app.delete("/api/repositories/cache", async (c) => {
+    const session = currentSession(c);
+    if (!session || !(await session.read()))
+      return c.json({ error: "Sign in to clear local review data." }, 401);
+    session.clearReviewData();
+    return c.body(null, 204);
+  });
   app.delete("/api/repositories", (c) => {
     try {
       const { url } = parseRepository(c.req.query("url"));

@@ -141,14 +141,19 @@ export function usePullWorkspace(repository: string) {
     ]),
   );
   watch(
-    [account, () => preferences.reviewLength, () => preferences.reviewGuidance],
-    ([identity, length], [oldIdentity], onCleanup) => {
-      if (identity !== oldIdentity) {
+    [
+      account,
+      () => preferences.reviewLength,
+      () => preferences.reviewGuidance,
+      () => workspace.clearingReviewData,
+    ],
+    ([identity, length, , clearing], [oldIdentity], onCleanup) => {
+      if (clearing || identity !== oldIdentity) {
         commentUpdates.clear();
         collapsedByPull.clear();
         close();
       }
-      if (!session.connected) return;
+      if (clearing || !session.connected) return;
       const reviews = createPullReviews(
         api,
         repository,

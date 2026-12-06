@@ -67,8 +67,11 @@ function fixture(provider: keyof typeof providers, onCommitRead?: () => void) {
   const state = {
     head,
     single: false,
+    truncated: false,
     linear: true,
     denied: false,
+    commitPageUnavailable: false,
+    unavailablePaths: new Set<string>(),
     split: false,
   };
   const reads: string[] = [];
@@ -87,6 +90,8 @@ function fixture(provider: keyof typeof providers, onCommitRead?: () => void) {
           ),
         ).toBe(state.head);
         if (state.denied) return new Response(null, { status: 403 });
+        if (state.unavailablePaths.has(path))
+          return new Response(null, { status: 404 });
         const id = path === displayPath(paths[0]) ? earlier : state.head;
         return Response.json(
           azure
@@ -130,6 +135,8 @@ function fixture(provider: keyof typeof providers, onCommitRead?: () => void) {
         reads.push("commit files");
         onCommitRead?.();
         if (state.denied) return new Response(null, { status: 403 });
+        if (state.commitPageUnavailable)
+          return new Response(null, { status: 503 });
         const more = state.split && searchParams.get("page") === "1";
         const touched = state.split
           ? more
@@ -158,6 +165,8 @@ function fixture(provider: keyof typeof providers, onCommitRead?: () => void) {
               sha: state.head,
               id: state.head,
               commitId: state.head,
+              comment: "Change files",
+              parents: state.linear ? [earlier] : [earlier, base],
             });
       }
       if (pathname.endsWith("/7"))
@@ -168,7 +177,7 @@ function fixture(provider: keyof typeof providers, onCommitRead?: () => void) {
           title: "Changes",
           changes_count: String(paths.length),
           changed_files: paths.length,
-          commits: state.single ? 1 : 2,
+          commits: state.truncated ? 251 : state.single ? 1 : 2,
           repository: { id: repoId },
           head: { sha: state.head },
           base: { sha: base },
@@ -202,7 +211,12 @@ function fixture(provider: keyof typeof providers, onCommitRead?: () => void) {
         return Response.json(paths.map(gitlabFile));
       if (pathname.endsWith("/diffs/commits"))
         return Response.json({
-          changes: paths.map(azureFile),
+          changes: (searchParams.get("diffCommonCommit") === "false"
+            ? state.linear
+              ? [...paths.slice(1), transient]
+              : [transient]
+            : paths
+          ).map(azureFile),
           allChangesIncluded: true,
         });
       if (pathname.endsWith("/repositories/tool"))
@@ -281,6 +295,27 @@ it("does not save a partial count when attribution finds every PR path before th
   expect(reads.filter((r) => r === "commit files")).toHaveLength(2);
 });
 
+it.each([true, false])(
+  "shares Azure review paths with expansion only for equivalent diffs (single parent: %s)",
+  async (singleParent) => {
+    const { state, counts, snapshot, filesFor, reads } = fixture("azure");
+    state.linear = singleParent;
+    state.single = true;
+    const reviewed = await snapshot();
+    const count = (await counts())?.[head];
+    expect(count).toBe(singleParent ? reviewed.entries.length : undefined);
+    const files = await filesFor(head);
+    expect(files.paths).toEqual(
+      [...paths.slice(1), transient].map((path) => `/${path}`),
+    );
+    expect(reads.filter((read) => read === "commit files")).toHaveLength(
+      singleParent ? 0 : 1,
+    );
+    state.denied = true;
+    await expect(filesFor(head)).rejects.toThrow();
+  },
+);
+
 it.each(["github", "azure", "gitlab"] as const)(
   "returns links with the file list and reuses them only after a live grant check on %s",
   async (provider) => {
@@ -319,8 +354,15 @@ it("adds no reads for a single-commit PR and bounds ambiguous history without gu
   expect(reads).toHaveLength(12);
   expect(files[0].lastCommit).toBe(earlier);
   expect(files.at(-1)?.lastCommit).toBeUndefined();
+  for (const resolved of [24, 36, paths.length]) {
+    reads.length = 0;
+    expect((await open()).filter((f) => f.lastCommit)).toHaveLength(resolved);
+    expect(
+      reads.filter((read) => read.startsWith("path:")).length,
+    ).toBeLessThanOrEqual(12);
+  }
   reads.length = 0;
-  expect(await open()).toEqual(files);
+  expect((await open()).at(-1)?.lastCommit).toBe(state.head);
   expect(reads).toEqual(["access"]);
 });
 
@@ -333,6 +375,63 @@ it("keeps the file list usable when history is denied and retries after access i
   expect(reads).toEqual(["commit files"]);
   state.denied = false;
   expect((await open())[0].lastCommit).toBe(earlier);
+});
+
+it("spends the remaining budget on path histories when a commit page fails, then resumes", async () => {
+  const { state, reads, open } = fixture("github");
+  state.commitPageUnavailable = true;
+  const first = await open();
+  expect(reads).toEqual([
+    "commit files",
+    ...paths.slice(0, 11).map((p) => `path:${p}`),
+  ]);
+  expect(first[0].lastCommit).toBe(earlier);
+  expect(first[11].lastCommit).toBeUndefined();
+  reads.length = 0;
+  const second = await open();
+  expect(reads).toEqual([
+    "access",
+    ...paths.slice(11, 23).map((p) => `path:${p}`),
+  ]);
+  expect(second[0].lastCommit).toBe(earlier);
+  expect(second[22].lastCommit).toBe(head);
+});
+
+it.each([1, 12])(
+  "reaches untried paths before retrying %i failed history lookups",
+  async (failures) => {
+    const { state, reads, open } = fixture("github");
+    state.linear = false;
+    state.unavailablePaths = new Set(
+      failures === 1 ? [paths[3]] : paths.slice(0, failures),
+    );
+    const files = await open();
+    expect(files[3].lastCommit).toBeUndefined();
+    expect(files.filter((file) => file.lastCommit)).toHaveLength(12 - failures);
+    reads.length = 0;
+    const next = await open();
+    expect(next.filter((file) => file.lastCommit)).toHaveLength(24 - failures);
+    expect(reads.filter((read) => read.startsWith("path:"))).toEqual(
+      paths.slice(12, 24).map((path) => `path:${path}`),
+    );
+    state.unavailablePaths.clear();
+    for (let i = 0; i < 3; i++) await open();
+    expect((await open()).every((file) => file.lastCommit)).toBe(true);
+  },
+);
+
+it("resumes a truncated listing without attributing paths to unconfirmed commits", async () => {
+  const { state, open, reads } = fixture("github");
+  state.truncated = state.single = true;
+  for (const resolved of [11, 23, 35, 39]) {
+    const items = await open();
+    expect(items.filter((item) => item.lastCommit)).toHaveLength(resolved);
+    expect(items[0].lastCommit).toBeUndefined(); // Its last touch isn't listed yet.
+  }
+  reads.length = 0;
+  state.truncated = state.single = false;
+  expect((await open())[0].lastCommit).toBe(earlier);
+  expect(reads.filter((r) => r.startsWith("path:"))).toEqual([]);
 });
 
 it("does not turn a cancelled history read into a complete file list or cache it", async () => {
