@@ -31,6 +31,7 @@ export async function readFileChange(
     path,
     signal,
     !!cache || !!previews,
+    cache,
   );
   signal.throwIfAborted();
   const { ctx, stamp } = selected;

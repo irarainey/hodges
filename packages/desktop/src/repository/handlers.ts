@@ -179,6 +179,7 @@ export function registerRepositoryHandlers(
         number,
         signal,
         listRating(grant.url, model, length),
+        store,
       );
       signal.throwIfAborted();
       return result;
@@ -235,7 +236,7 @@ export function registerRepositoryHandlers(
       });
     },
   );
-  registerDisplayReads(handleRepository, session, requests);
+  registerDisplayReads(handleRepository, session, requests, store);
   handleRepository(
     channels.getFileChange,
     "Could not load this file diff.",

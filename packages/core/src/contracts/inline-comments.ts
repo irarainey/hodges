@@ -18,13 +18,7 @@ export type FileComment =
 
 export const maxInlineComments = 1000;
 
-// Only the revision of a full, pinned PR comparison can identify both sides.
-export function isInlineCommentRevision(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    /^\["[0-9a-f]{40}","[0-9a-f]{40}"\]$/i.test(value)
-  );
-}
+export { isComparisonRevision as isInlineCommentRevision } from "../repository/object-id";
 
 function boundedText(value: unknown, limit: number): value is string {
   return typeof value === "string" && value.length <= limit && !!value.trim();

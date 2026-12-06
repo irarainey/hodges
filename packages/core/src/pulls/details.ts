@@ -1,3 +1,4 @@
+import type { CacheScope } from "../cache/sqlite-store";
 import type { Credentials } from "../contracts/account";
 import type { RepositoryGrant } from "../repository/address";
 import { invalid, pullContext } from "./context";
@@ -12,6 +13,7 @@ export async function readOpenPull(
   number: number,
   signal: AbortSignal,
   rating: QueueRating,
+  cache?: CacheScope,
 ) {
   const ctx = await pullContext(grant, credentials, number, signal);
   const { pr, github, gitlab } = ctx;
@@ -30,7 +32,19 @@ export async function readOpenPull(
       return null;
     if (state !== (github ? "open" : "active")) return invalid("pull.state");
   }
-  return readQueueItem(pr, ctx.root, ctx, signal, rating);
+  return readQueueItem(
+    pr,
+    ctx.root,
+    ctx,
+    signal,
+    rating,
+    cache && {
+      scope: cache,
+      repository: grant.url,
+      kind: "queue-comparison-v1",
+      key: String(number),
+    },
+  );
 }
 
 export {
@@ -48,6 +62,6 @@ export {
   fileSource,
   verifyDescriptionSource,
 } from "./revision";
-export { readCommitSnapshot } from "./snapshots/commit";
+export { readCommitFiles, readCommitSnapshot } from "./snapshots/commit";
 export { PreparedPulls } from "./snapshots/prepared-pulls";
 export { readPullDetails, readPullSnapshot } from "./snapshots/pull";

@@ -4,6 +4,7 @@ export {
   type PullFeedback,
   type PullPage,
   type PullSummary,
+  type PullTabBadges,
   type PullVersions,
   pullPageSize,
   type QueueDescriptionStatus,

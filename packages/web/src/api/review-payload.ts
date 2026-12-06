@@ -20,7 +20,7 @@ import {
   isGitObjectId,
   isQueueDescriptionStatus,
   type PullPage,
-  type PullSummary,
+  type PullTabBadges,
 } from "@workspace/core/repositories";
 import {
   isRiskScores,
@@ -51,26 +51,35 @@ export function validTime(value: unknown) {
 
 export function checkTabBadges(
   value: Record<string, unknown>,
-): asserts value is Record<string, unknown> &
-  Pick<PullSummary, "changedFiles" | "descriptionStatus" | "fileReviewLevel"> {
-  if (
-    value.fileReviewLevel !== undefined &&
-    (typeof value.fileReviewLevel !== "string" ||
-      !Object.hasOwn(riskLevelLabels, value.fileReviewLevel))
-  )
-    throw new Error("Invalid file review rating.");
-  if (
-    value.changedFiles !== undefined &&
-    (!record(value.changedFiles) ||
-      !count(value.changedFiles.count) ||
-      typeof value.changedFiles.truncated !== "boolean")
-  )
+): asserts value is Record<string, unknown> & PullTabBadges {
+  for (const level of [
+    value.reviewLevel,
+    value.commitReviewLevel,
+    value.fileReviewLevel,
+  ])
+    if (
+      level !== undefined &&
+      (typeof level !== "string" || !Object.hasOwn(riskLevelLabels, level))
+    )
+      throw new Error("Invalid review rating.");
+  if (!validOptionalCount(value.commitCount))
+    throw new Error("Invalid PR commit count.");
+  if (!validOptionalCount(value.changedFiles))
     throw new Error("Invalid PR file count.");
   if (
     value.descriptionStatus !== undefined &&
     !isQueueDescriptionStatus(value.descriptionStatus)
   )
     throw new Error("Invalid PR description check status.");
+}
+
+function validOptionalCount(value: unknown) {
+  return (
+    value === undefined ||
+    (record(value) &&
+      count(value.count) &&
+      typeof value.truncated === "boolean")
+  );
 }
 
 export function checkPullFeedback<T>(value: T): T {
@@ -101,17 +110,9 @@ export function checkPullFeedback<T>(value: T): T {
       (value.approvedByMe !== undefined &&
         typeof value.approvedByMe !== "boolean") ||
       (value.minimumApprovals !== undefined &&
-        (typeof value.minimumApprovals !== "number" ||
-          !Number.isSafeInteger(value.minimumApprovals) ||
-          value.minimumApprovals < 1)) ||
-      (value.commentCount !== undefined &&
-        (typeof value.commentCount !== "number" ||
-          !Number.isSafeInteger(value.commentCount) ||
-          value.commentCount < 0)) ||
-      (value.approvalCount !== undefined &&
-        (typeof value.approvalCount !== "number" ||
-          !Number.isSafeInteger(value.approvalCount) ||
-          value.approvalCount < 0)) ||
+        (!count(value.minimumApprovals) || value.minimumApprovals < 1)) ||
+      (value.commentCount !== undefined && !count(value.commentCount)) ||
+      (value.approvalCount !== undefined && !count(value.approvalCount)) ||
       (value.hasComments != null && typeof value.hasComments !== "boolean"))
   )
     throw new Error("Invalid PR comment or approval status.");
@@ -222,7 +223,7 @@ function cachedFile(value: unknown): value is CachedFileReport {
   );
 }
 
-function count(value: unknown): value is number {
+export function count(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 

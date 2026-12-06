@@ -137,6 +137,10 @@ const bridge: DesktopBridge = {
     cancellable(register, (id) =>
       invoke(channels.getInlineComments, { url, number, revision, id }),
     ),
+  getCommitFiles: (url, number, commit, register) =>
+    cancellable(register, (id) =>
+      invoke(channels.getCommitFiles, { url, number, commit, id }),
+    ),
   getPullComments: (url, number, register) =>
     cancellable(register, (id) =>
       invoke(channels.getPullComments, { url, number, id }),

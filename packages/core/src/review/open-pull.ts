@@ -1,10 +1,14 @@
 import type { ReviewCache } from "../cache/review-cache";
-import { type PullOpenPreview, usedFileContents } from "../contracts/reports";
+import {
+  descriptionCheckStatus,
+  type PullOpenUpdate,
+  usedFileContents,
+} from "../contracts/reports";
 import { recordHandledException } from "../observability/host-diagnostics";
+import type { PullContext } from "../pulls/context";
 import { gitlabChangedFiles } from "../pulls/list/gitlab-metadata";
 import {
   azureDescriptionVersion,
-  queueReview,
   queueStamp,
   queueVersion,
 } from "../pulls/list/item";
@@ -14,6 +18,7 @@ import type { PreparedPulls } from "../pulls/snapshots/prepared-pulls";
 import { parseRepository } from "../repository/address";
 import { confirmCommitRead } from "../repository/commit-access";
 import { RepositoryError } from "../repository/errors";
+import { outdatedReviewHead } from "../repository/object-id";
 import { repositoryReader } from "../repository/reader";
 import type { ReviewRequest } from "./job";
 
@@ -21,13 +26,15 @@ export async function canReadReviewedCommit(
   reader: Pick<
     ReturnType<typeof repositoryReader>,
     "github" | "gitlab" | "get"
-  >,
+  > &
+    Pick<PullContext, "immutable">,
   root: URL,
   witness?: string,
 ) {
   if (!witness) return false;
   try {
-    await confirmCommitRead(reader, root, witness);
+    await (reader.immutable?.check(witness) ??
+      confirmCommitRead(reader, root, witness));
     return true;
   } catch (error) {
     if (
@@ -54,9 +61,23 @@ export async function openReviewedPull(
     guidance,
     chats,
   }: ReviewRequest,
-  onPreview?: (value: PullOpenPreview) => void | Promise<void>,
+  onPreview?: (value: PullOpenUpdate) => void | Promise<void>,
 ) {
-  let previewAccess: { witness: string; allowed: boolean } | undefined;
+  // Preview, file links and saved reviews can require the same access proof.
+  // Share it only within this authorized PR open and for the exact commit.
+  const access = new Map<string, boolean>();
+  const checkAccess: typeof canReadReviewedCommit = async (
+    reader,
+    root,
+    witness,
+  ) => {
+    if (!witness) return false;
+    const previous = access.get(witness);
+    if (previous !== undefined) return previous;
+    const allowed = await canReadReviewedCommit(reader, root, witness);
+    access.set(witness, allowed);
+    return allowed;
+  };
   const { details, snapshot, feedback } = await prepared.open(
     grant,
     credentials,
@@ -65,7 +86,6 @@ export async function openReviewedPull(
     onPreview &&
       (async (wording, ctx, lifetime, pending) => {
         const stamp = queueStamp(ctx.pr, ctx.github);
-        if (!ctx.github && !ctx.gitlab) await onPreview(wording);
         const {
           source: { revision, after },
           listing,
@@ -79,78 +99,99 @@ export async function openReviewedPull(
             : ctx.gitlab
               ? gitlabChangedFiles(ctx.pr.changes_count)
               : undefined;
-        const preview = { ...wording, ...(changedFiles && { changedFiles }) };
-        const saved = reviews.savedOverview(
+        const head = typeof after === "string" ? after : undefined;
+        const opening = reviews.openingReview(
           grant.url,
           number,
-          stamp,
+          { headCommit: head, revision, queueStamp: stamp },
           model,
           length,
           guidance,
         );
-        lifetime.throwIfAborted();
-        if (!saved) return onPreview(preview);
-        const { summary, scores, level, coverage } = saved.report;
-        const current =
-          "revision" in saved &&
-          !!revision &&
-          saved.revision === revision &&
-          !!after &&
-          saved.reviewedHead === after;
-        const fileReviewLevel = current && saved.fileReviewLevel;
-        if (
-          !ctx.github ||
-          coverage?.contextualFiles ||
-          (!coverage && fileReviewLevel)
-        ) {
-          await onPreview(preview);
-          lifetime.throwIfAborted();
-          if (!saved.reviewedHead) return;
+        const { saved, current } = opening;
+        const coverage = saved?.report.coverage;
+        const commits = listing?.details?.commits;
+        const commitCount = commits
+          ? { count: commits.items.length, truncated: commits.truncated }
+          : ctx.github && isCount(ctx.pr.commits)
+            ? { count: ctx.pr.commits, truncated: false }
+            : current
+              ? saved?.commitCount
+              : undefined;
+        async function canPreview(head?: string) {
+          if (!head) return false;
           try {
-            const allowed = await canReadReviewedCommit(
-              ctx,
-              ctx.root,
-              saved.reviewedHead,
-            );
-            previewAccess = { witness: saved.reviewedHead, allowed };
-            if (!allowed) return;
+            return await checkAccess(ctx, ctx.root, head);
           } catch (error) {
             lifetime.throwIfAborted();
             if (!(error instanceof RepositoryError)) throw error;
             // A historical commit can be unavailable even when the current PR
             // still opens. Leave the normal restore to check its own witness.
             recordHandledException("restore-review", error);
-            return;
+            return false;
           }
         }
-        lifetime.throwIfAborted();
-        const check = saved.report.descriptionCheck;
-        const descriptionStatus =
-          current && wording.description.trim()
-            ? check && check.key === descriptionKey({ ...wording, revision })
-              ? queueReview(saved.report).descriptionStatus
-              : "Not checked"
+        const allowed =
+          saved &&
+          ((ctx.github &&
+            !coverage?.contextualFiles &&
+            (!!coverage || !opening.file)) ||
+            (await canPreview(saved.reviewedHead)));
+        const fileReviewLevel =
+          opening.file && ((current && allowed) || (await canPreview(head)))
+            ? opening.file
             : undefined;
-        await onPreview({
-          ...preview,
-          ...(!changedFiles &&
-            current &&
-            coverage && {
-              changedFiles: {
+        const commitReviewLevel =
+          opening.commit && (await canPreview(head))
+            ? opening.commit
+            : undefined;
+        lifetime.throwIfAborted();
+        const check = saved?.report.descriptionCheck;
+        const descriptionStatus =
+          allowed && wording.description.trim()
+            ? descriptionCheckStatus(
+                !outdatedReviewHead(saved.reviewedHead, head) &&
+                  check?.key === descriptionKey({ ...wording, revision })
+                  ? check
+                  : undefined,
+              )
+            : undefined;
+        const count =
+          changedFiles ??
+          (allowed && current && coverage
+            ? {
                 count: coverage.listed + (coverage.excludedFiles ?? 0),
                 truncated: coverage.listTruncated,
-              },
-            }),
+              }
+            : undefined);
+        const shared = {
+          ...(count && { changedFiles: count }),
           ...(fileReviewLevel && { fileReviewLevel }),
           ...(descriptionStatus && { descriptionStatus }),
+        };
+        const tabBadges = {
+          ...shared,
+          ...(commitCount && { commitCount }),
+          ...(allowed && { reviewLevel: saved.report.level }),
+          ...(commitReviewLevel && { commitReviewLevel }),
+        };
+        if (Object.keys(tabBadges).length) await onPreview({ tabBadges });
+        lifetime.throwIfAborted();
+        const preview = { ...wording, ...shared };
+        if (!allowed) return onPreview(preview);
+        const { summary, scores, level } = saved.report;
+        const fullCoverage = opening.coverage();
+        await onPreview({
+          ...preview,
           savedOverview: {
             summary,
             scores,
             level,
-            ...(coverage && { coverage }),
+            ...(fullCoverage && { coverage: fullCoverage }),
           },
         });
       }),
+    (ctx, head) => checkAccess(ctx, ctx.root, head),
   );
   signal.throwIfAborted();
   const restored = reviews.restoreDisplayed(
@@ -187,17 +228,8 @@ export async function openReviewedPull(
     // A live PR read establishes Pull requests permission, not Contents permission,
     // which was needed for commit diffs and whole-file context.
     const commit = witness ?? details.headCommit;
-    let allowed: boolean;
-    if (previewAccess && previewAccess.witness === commit)
-      allowed = previewAccess.allowed;
-    else {
-      const reader = repositoryReader(grant, credentials, signal);
-      allowed = await canReadReviewedCommit(
-        reader,
-        await reader.pullsUrl(),
-        commit,
-      );
-    }
+    const reader = repositoryReader(grant, credentials, signal);
+    const allowed = await checkAccess(reader, await reader.pullsUrl(), commit);
     if (!allowed) {
       if (repo.provider === "gitlab") {
         delete restored.cached;

@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.6.0
+
+### Added
+
+- In **Files**, select the commit ID beside a filename to see the last commit that changed it.
+- Expand **Files in this commit** to see the paths it changed. The file count stays visible when you return to the PR.
+
+### Changed
+
+- When you open a reviewed PR or MR, its tab bar shows available risk ratings and file and commit counts before the overview and lists load.
+- Reopening a PR or MR and reviewing the same changes can now reuse locally saved commit file lists, patches and pinned file contents instead of downloading them again. Hodges still checks repository access and refreshes comments and approvals.
+
+### Fixed
+
+- The Description tab keeps its verdict visible while a saved review loads, including when the review settings have changed.
+- Commit descriptions now wrap to fit the panel instead of breaking mid-sentence at Markdown line breaks.
+
 ## 1.5.0
 
 ### Added

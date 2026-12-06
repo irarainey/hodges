@@ -17,6 +17,7 @@ import FileComparison from "../../diff/FileComparison.vue";
 import { commentsByFile, useProviderComments } from "../../diff/provider-comments";
 import UserComments from "../../diff/UserComments.vue";
 import { useWorkspaceProfile } from "../../preferences/workspace-profile";
+import CommitPill from "../../repository/CommitPill.vue";
 import { useRequestTerms } from "../../repository/provider-presentation";
 import ReportCard from "../reports/ReportCard.vue";
 import ReviewActionButton from "../reports/ReviewActionButton.vue";
@@ -28,6 +29,7 @@ import type { createFileReviews } from "./file-reviews";
 
 const props = defineProps<{
   pullUrl: string;
+  repository: string;
   files: FileSummary[];
   rankedGroups: RankedGroup[];
   reviews: ReturnType<typeof createFileReviews>;
@@ -259,6 +261,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
                   <MessageSquare aria-hidden="true" class="size-4" />{{ byFile.get(file.path)?.length }}<span class="sr-only">{{ byFile.get(file.path)?.length === 1 ? 'user comment' : 'user comments' }}</span>
                 </span>
               </div>
+              <CommitPill v-if="file.lastCommit" :repository="repository" :commit="file.lastCommit" :title="`Last changed in commit ${file.lastCommit}`" :aria-label="`View commit ${file.lastCommit} that last changed ${file.path}`" />
               <small v-if="state?.kind === 'running' && state.chunk" class="muted" role="status">{{ state.chunk.completed === state.chunk.total ? "Combining file review…" : `Blocks reviewed: ${state.chunk.completed} of ${state.chunk.total}` }}</small>
               <Button v-if="discussionId" type="button" class="relative" variant="ghost" size="icon-xs"
                 aria-controls="review-chat-panel" :aria-label="`Open review and conversation for ${file.path}`" title="Open review and conversation"

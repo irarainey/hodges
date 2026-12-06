@@ -10,13 +10,10 @@ import type { PullDetails } from "../pulls/context";
 import { descriptionKey } from "../pulls/revision";
 import { RepositoryError } from "../repository/errors";
 import { ChunkCheckpoints } from "./chunk-checkpoints";
-import { ReviewHistory } from "./history";
+import { displayedCommit, ReviewHistory } from "./history";
+import { openingReview } from "./opening-review";
 import { profileKey } from "./profile";
-import {
-  currentDescription,
-  sameComparison,
-  sameFileReviewInputs,
-} from "./pull-evidence";
+import { currentDescription, sameFileReviewInputs } from "./pull-evidence";
 import { RevisionEntries } from "./revision-entries";
 import type { CacheScope } from "./sqlite-store";
 
@@ -34,7 +31,7 @@ export class ReviewCache {
 
   private readonly history: ReviewHistory;
   private readonly revisions: RevisionEntries;
-  constructor(private readonly sourceStore?: CacheScope) {
+  constructor(readonly sourceStore?: CacheScope) {
     this.history = new ReviewHistory(sourceStore);
     this.revisions = new RevisionEntries(this.history, sourceStore);
   }
@@ -104,24 +101,23 @@ export class ReviewCache {
     return current ?? this.history.previousRating(url, number);
   }
 
-  savedOverview(
+  openingReview(
     url: string,
     number: number,
-    stamp: string | undefined,
+    comparison: Pick<PullDetails, "headCommit" | "revision" | "queueStamp">,
     model?: string,
     length?: ReviewLength,
     guidance?: string,
   ) {
-    return (
-      this.revisions.reviewedTip(
-        url,
-        number,
-        stamp,
-        model,
-        length,
-        guidance,
-        true,
-      ) ?? this.history.lastPull(url, number)
+    return openingReview(
+      this.revisions,
+      this.history,
+      url,
+      number,
+      comparison,
+      model,
+      length,
+      guidance,
     );
   }
   clear() {
@@ -174,22 +170,12 @@ export class ReviewCache {
       details,
     );
     const { queueStamp: _stamp, ...result } = details;
-    const head = this.history.currentCommit(url, number);
-    const sameProfile = head?.profile === profileKey(model, length, guidance);
-    const commit =
-      head &&
-      (sameProfile || displayPreviousCommit) &&
-      details.revision &&
-      head.revision === details.revision &&
-      head.id === details.headCommit &&
-      sameComparison(head.stamp, details.queueStamp)
-        ? {
-            id: head.id,
-            report: sameProfile
-              ? head.report
-              : { ...head.report, previous: true as const },
-          }
-        : undefined;
+    const head = this.history.matchingHeadCommit(url, number, details);
+    const commit = displayedCommit(
+      head,
+      profileKey(model, length, guidance),
+      displayPreviousCommit,
+    );
     const files = new Map(
       slot?.storedFiles()?.map((file) => [file.path, file]),
     );

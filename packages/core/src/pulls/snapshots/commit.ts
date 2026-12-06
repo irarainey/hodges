@@ -1,14 +1,15 @@
+import type { CacheScope } from "../../cache/sqlite-store";
 import type { Credentials } from "../../contracts/account";
+import type { CommitFileList } from "../../contracts/commit-files";
 import { reviewPatchChars } from "../../diff/preview";
 import type { RepositoryGrant } from "../../repository/address";
 import { RepositoryError } from "../../repository/errors";
 import { gitlabCommitUrl } from "../../repository/gitlab-urls";
 import { isGitObjectId } from "../../repository/object-id";
-import {
-  azureComparison,
-  azureFileEntries,
-  githubFile,
-} from "../changed-files";
+import { azureComparison, githubFile } from "../changed-files";
+import { commitFileCounts } from "../commit-file-counts";
+import { githubCommitFailure, githubCommitPage } from "../commit-pages";
+import { azureCommitChanges, changedCommitPaths } from "../commit-paths";
 import {
   type DetailList,
   invalid,
@@ -22,8 +23,75 @@ import { gitlabFiles, verifyGitlabCommitListing } from "../gitlab-diffs";
 import { queueStamp } from "../list/item";
 import { collect } from "../pagination";
 import { fileSource } from "../revision";
+import { displayListing } from "./display-listing";
 import type { ProviderFile } from "./patches";
 import { pullCommits } from "./pull";
+
+async function commitContext(
+  grant: RepositoryGrant,
+  credentials: Credentials,
+  number: number,
+  commit: unknown,
+  signal: AbortSignal,
+  cache?: CacheScope,
+) {
+  if (!isGitObjectId(commit)) throw new RepositoryError("Invalid commit ID.");
+  const ctx = await pullContext(
+    grant,
+    credentials,
+    number,
+    signal,
+    undefined,
+    cache,
+  );
+  const source = await fileSource(ctx);
+  const isHead = source.after === commit;
+  const known = isHead
+    ? undefined
+    : displayListing(ctx, source, cache, grant.url, number)?.details?.commits;
+  if (
+    !isHead &&
+    !known?.items.some((row) => row.id === commit) &&
+    ((known && !known.truncated) ||
+      !(await pullCommits(ctx, commit)).items.length)
+  )
+    throw new RepositoryError(
+      "This commit is not listed on the pull request. Refresh the pull request details.",
+    );
+  signal.throwIfAborted();
+  return { ctx, source, isHead, sha: commit };
+}
+
+export async function readCommitFiles(
+  grant: RepositoryGrant,
+  credentials: Credentials,
+  number: number,
+  commit: unknown,
+  signal: AbortSignal,
+  cache?: CacheScope,
+): Promise<CommitFileList> {
+  const { ctx, sha } = await commitContext(
+    grant,
+    credentials,
+    number,
+    commit,
+    signal,
+    cache,
+  );
+  const saved = cache && commitFileCounts(cache, grant.url, number, ctx.root);
+  const hit = saved?.files(sha);
+  if (hit && ctx.immutable) {
+    const proof = ctx.immutable.check(sha);
+    await (ctx.github ? proof.catch(githubCommitFailure) : proof);
+    signal.throwIfAborted();
+    return hit;
+  }
+  const { paths, complete } = await changedCommitPaths(ctx, sha);
+  signal.throwIfAborted();
+  const files = { paths: [...paths], mayBeIncomplete: !complete };
+  saved?.saveFiles(sha, files);
+  return files;
+}
 
 export async function readCommitSnapshot(
   grant: RepositoryGrant,
@@ -31,39 +99,23 @@ export async function readCommitSnapshot(
   number: number,
   sha: string,
   signal: AbortSignal,
+  cache?: CacheScope,
 ) {
-  const ctx = await pullContext(grant, credentials, number, signal);
-  const source = await fileSource(ctx);
-  const isHead = source.after === sha;
-  if (!isHead && !(await pullCommits(ctx, sha)).items.length)
-    throw new RepositoryError(
-      "This commit is not listed on the pull request. Refresh the pull request details.",
-    );
-  const url = new URL(`commits/${sha}`, ctx.root);
+  const { ctx, source, isHead } = await commitContext(
+    grant,
+    credentials,
+    number,
+    sha,
+    signal,
+    cache,
+  );
   let message = "";
   let entries: DetailList<ProviderFile>;
   let stats: unknown;
   if (ctx.github) {
     entries = await collect(async (cursor) => {
       const page = Number(cursor || "1");
-      url.search = new URLSearchParams({
-        per_page: "100",
-        page: String(page),
-      }).toString();
-      const { data, headers } = await ctx.get(url).catch((error: unknown) => {
-        if (
-          error instanceof RepositoryError &&
-          (error.status === 403 || error.status === 404)
-        )
-          throw new RepositoryError(
-            "GitHub could not read this commit. Check that the repository credential has Contents: Read-only permission.",
-            error.status,
-            { cause: error },
-          );
-        throw error;
-      });
-      const row = object(data);
-      if (row.sha !== sha) return invalid();
+      const { row, more } = await githubCommitPage(ctx, sha, page);
       if (page === 1) message = text(object(row.commit).message);
       return {
         items: list(row.files).map((file) => ({
@@ -73,50 +125,63 @@ export async function readCommitSnapshot(
             : undefined,
           after: sha,
         })),
-        next: headers.get("link")?.includes('rel="next"')
-          ? String(page + 1)
-          : null,
+        next: more ? String(page + 1) : null,
       };
     });
     // GitHub stops returning files after 3,000, even without a next-page link.
     if (entries.items.length >= 3000) entries.truncated = true;
   } else if (ctx.gitlab) {
-    const row = object((await ctx.get(gitlabCommitUrl(ctx.root, sha))).data);
-    if (row.id !== sha) return invalid("commit.id");
-    message = text(row.message, "commit.message");
-    const [parent] = list(row.parent_ids);
-    if (parent !== undefined && !isGitObjectId(parent)) return invalid();
+    const meta = async () => {
+      const row = object((await ctx.get(gitlabCommitUrl(ctx.root, sha))).data);
+      if (row.id !== sha) return invalid("commit.id");
+      const parents = list(row.parent_ids);
+      if (!parents.every(isGitObjectId)) return invalid();
+      const totals = object(row.stats ?? {});
+      return {
+        message: text(row.message, "commit.message"),
+        parents,
+        stats: {
+          additions:
+            typeof totals.additions === "number" ? totals.additions : undefined,
+          deletions:
+            typeof totals.deletions === "number" ? totals.deletions : undefined,
+        },
+      };
+    };
+    const info = await (ctx.immutable?.read(sha, "gitlab-metadata", meta) ??
+      meta());
+    message = info.message;
+    const [parent] = info.parents;
     entries = await gitlabFiles(ctx, parent, sha, {
       patchChars: reviewPatchChars,
       commit: sha,
     });
-    stats = row.stats;
+    stats = info.stats;
     verifyGitlabCommitListing(entries, stats, false);
   } else {
-    url.searchParams.set("api-version", "7.1");
-    const row = object((await ctx.get(url)).data);
-    if (row.commitId !== sha) return invalid();
-    message = text(row.comment);
-    const [parent] = list(row.parents);
+    const meta = async () => {
+      const url = new URL(`commits/${sha}`, ctx.root);
+      url.searchParams.set("api-version", "7.1");
+      const row = object((await ctx.get(url)).data);
+      if (row.commitId !== sha) return invalid();
+      const parents = list(row.parents);
+      if (!parents.every(isGitObjectId)) return invalid();
+      return { message: text(row.comment), parents };
+    };
+    const info = await (ctx.immutable?.read(sha, "azure-metadata", meta) ??
+      meta());
+    message = info.message;
+    const [parent] = info.parents;
     if (parent !== undefined) {
-      if (!isGitObjectId(parent)) return invalid();
       entries = await azureComparison(ctx, parent, sha, false);
     } else {
       // A root commit has no base revision: all its file contents are additions.
       entries = await collect(async (cursor) => {
-        const changesUrl = new URL(`commits/${sha}/changes`, ctx.root);
-        changesUrl.search = new URLSearchParams({
-          "api-version": "7.1",
-          top: "100",
-          skip: cursor || "0",
-        }).toString();
-        const changes = list(object((await ctx.get(changesUrl)).data).changes);
+        const page = Number(cursor || "1");
+        const changes = await azureCommitChanges(ctx, sha, page);
         return {
-          items: azureFileEntries(changes, undefined, sha, "commit-changes"),
-          next:
-            changes.length === 100
-              ? String(Number(cursor) + changes.length)
-              : null,
+          items: changes.entries,
+          next: changes.more ? String(page + 1) : null,
         };
       });
     }
@@ -131,6 +196,13 @@ export async function readCommitSnapshot(
     },
     revision: sha,
   };
+  signal.throwIfAborted();
+  if (cache && (ctx.github || ctx.gitlab)) {
+    commitFileCounts(cache, grant.url, number, ctx.root).saveFiles(sha, {
+      paths: [...new Set(entries.items.map((entry) => entry.file.path))],
+      mayBeIncomplete: !!ctx.gitlab || entries.truncated,
+    });
+  }
   async function verifyHead() {
     if (ctx.gitlab) verifyGitlabCommitListing(entries, stats, true);
     const current = { ...ctx, pr: object((await ctx.read("")).data) };

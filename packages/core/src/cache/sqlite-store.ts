@@ -13,7 +13,7 @@ export interface CacheScope {
   has(repo: string, kind: string, key: string): boolean;
   get<T>(repo: string, kind: string, key: string): T | undefined;
   history<T>(repo: string, kindPrefix: string): { value: T; written: number }[];
-  values<T>(repo: string, kind: string): T[];
+  values<T>(repo: string, kind: string, keys?: string[]): T[];
   fileLevel(
     repo: string,
     kind: string,
@@ -31,6 +31,7 @@ export interface CacheScope {
     key: string,
     value: T,
     expiresAt?: number,
+    maxBytes?: number,
   ): void;
   delete(repo: string, kind: string, key: string): void;
   clearReview(repo: string, number: number): void;
@@ -41,6 +42,7 @@ export interface CacheScope {
 
 const retention = 90 * 24 * 60 * 60 * 1000;
 const scopeBudget = 128 * 1024 * 1024;
+const fileReports = `instr(kind,'["review-files",')=1`;
 
 export class SqliteStore {
   private readonly db: DatabaseSync;
@@ -100,6 +102,13 @@ export class SqliteStore {
       } else if (version !== 2 && version !== 3)
         throw new Error("Unsupported Hodges database version.");
       if (version === 1 || version === 2) backfillFileReviewHeads(this.db);
+      this.db.exec(`
+        CREATE INDEX IF NOT EXISTS cache_file_rating ON cache(
+          scope,repo,kind,(value ->> '$.report.reviewedHead') COLLATE NOCASE,
+          (value ->> '$.report.level'),expires
+        ) WHERE ${fileReports};
+        CREATE INDEX IF NOT EXISTS cache_scope_size ON cache(scope,written,bytes);
+      `);
       this.pruneExpired();
     } catch (error) {
       this.db.close();
@@ -164,16 +173,19 @@ export class SqliteStore {
             value: read(row.value),
             written: Number(row.written),
           })),
-      values: (repo, kind) =>
-        this.sql(
-          "SELECT value FROM cache WHERE scope=? AND repo=? AND kind=? AND expires>?",
-        )
-          .all(id, repo, kind, Date.now())
-          .map((row) => read(row.value)),
+      values: (repo, kind, keys) =>
+        (keys
+          ? this.sql(
+              "SELECT value FROM cache WHERE scope=? AND repo=? AND kind=? AND key IN (SELECT value FROM json_each(?)) AND expires>?",
+            ).all(id, repo, kind, JSON.stringify(keys), Date.now())
+          : this.sql(
+              "SELECT value FROM cache WHERE scope=? AND repo=? AND kind=? AND expires>?",
+            ).all(id, repo, kind, Date.now())
+        ).map((row) => read(row.value)),
       fileLevel: (repo, kind, head) => {
         const rows =
           this.sql(`SELECT DISTINCT value ->> '$.report.level' AS level FROM cache
-          WHERE scope=? AND repo=? AND kind=? AND expires>? AND (value ->> '$.report.reviewedHead') = ? COLLATE NOCASE`).all(
+          WHERE scope=? AND repo=? AND kind=? AND expires>? AND (value ->> '$.report.reviewedHead') = ? COLLATE NOCASE AND ${fileReports}`).all(
             id,
             repo,
             kind,
@@ -219,7 +231,7 @@ export class SqliteStore {
           key,
         );
       },
-      set: (repo, kind, key, value, until) => {
+      set: (repo, kind, key, value, until, maxBytes) => {
         const now = Date.now();
         const expires = Math.min(
           until ?? now + retention,
@@ -227,6 +239,7 @@ export class SqliteStore {
         );
         const json = JSON.stringify(value);
         const bytes = Buffer.byteLength(json);
+        if (maxBytes !== undefined && bytes > maxBytes) return;
         this.sql(`INSERT INTO cache(scope,repo,kind,key,value,bytes,written,expires) VALUES(?,?,?,?,?,?,?,?)
           ON CONFLICT(scope,repo,kind,key) DO UPDATE SET value=excluded.value, bytes=excluded.bytes, written=excluded.written, expires=excluded.expires`).run(
           id,
@@ -240,7 +253,13 @@ export class SqliteStore {
         );
         if (++writes % 64 === 0 || bytes >= 1024 * 1024) {
           this.pruneExpired();
-          this.sql(`DELETE FROM cache WHERE rowid IN (SELECT rid FROM (
+          // Sum the covering index first; most writes need no eviction or ranking.
+          if (
+            this.sql(
+              "SELECT SUM(bytes)>? AS over FROM cache WHERE scope=?",
+            ).get(scopeBudget, id)?.over === 1
+          )
+            this.sql(`DELETE FROM cache WHERE rowid IN (SELECT rid FROM (
             SELECT rowid AS rid, SUM(bytes) OVER (ORDER BY written DESC,rowid DESC) AS used
             FROM cache WHERE scope=?) WHERE used>?)`).run(id, scopeBudget);
         }

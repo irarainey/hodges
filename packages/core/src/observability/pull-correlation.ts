@@ -11,6 +11,8 @@ const pullActions = new Set<Activity>([
   "getDescriptionImage",
   "getInlineComments",
   "getPullComments",
+  "getCommitFiles",
+  "toggleCommitFiles",
   "summarisePull",
   "reviewFile",
   "reviewCommit",

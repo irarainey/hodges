@@ -9,7 +9,7 @@ import {
   readInlineComments,
   readPullComments,
 } from "@workspace/core/inline-comments";
-import { readOpenPull } from "@workspace/core/pull-details";
+import { readCommitFiles, readOpenPull } from "@workspace/core/pull-details";
 import { readPullPage } from "@workspace/core/pull-queue";
 import {
   parseRepository,
@@ -81,6 +81,18 @@ export function registerRepositoryRoutes(
         session.sources.signal(url, session.lifetime.signal),
         c.req.raw.signal,
       ]);
+      if (c.req.query("view") === "commit-files") {
+        const files = await readCommitFiles(
+          grant,
+          credentials,
+          validatePullNumber(Number(number)),
+          c.req.query("commit"),
+          signal,
+          session.scope,
+        );
+        signal.throwIfAborted();
+        return compressibleJson(c, files);
+      }
       if (c.req.query("view") === "inline-comments") {
         const revision = c.req.query("revision");
         if (!isInlineCommentRevision(revision))
@@ -176,6 +188,7 @@ export function registerRepositoryRoutes(
           Number(number),
           signal,
           rating,
+          session.scope,
         );
         signal.throwIfAborted();
         return compressibleJson(c, result);

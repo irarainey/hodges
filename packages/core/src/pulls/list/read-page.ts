@@ -36,17 +36,18 @@ export async function readQueueItem(
   reader: Reader,
   signal?: AbortSignal,
   rating?: QueueRating,
+  cache?: CacheEntry,
 ): Promise<PullSummary> {
   const described = await describeRow(row, reader.github, reader.gitlab);
   const azure = !reader.github && !reader.gitlab;
   const [item, feedback, azureFiles] = await Promise.all([
-    compareRow(described, root, reader, signal, rating),
+    compareRow(described, root, reader, signal, rating, cache),
     pullFeedbackReader(reader, root, signal)(
       described.item.number,
       described.countedComments,
       described.authorId,
     ),
-    azure ? azureFileCount(described, root, reader, signal) : undefined,
+    azure ? azureFileCount(described, root, reader, signal, cache) : undefined,
   ]);
   const result = {
     ...item,

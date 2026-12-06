@@ -61,7 +61,14 @@ export async function assessPull(
   const [read] = await Promise.all([
     trackWork(execution.activity, "readReviewSnapshot", signal, async () =>
       sha
-        ? readCommitSnapshot(grant, credentials, number, sha, signal)
+        ? readCommitSnapshot(
+            grant,
+            credentials,
+            number,
+            sha,
+            signal,
+            cache?.sourceStore,
+          )
         : readPullSnapshot(
             grant,
             credentials,
@@ -69,6 +76,8 @@ export async function assessPull(
             signal,
             reviewPatchChars,
             prepared,
+            undefined,
+            cache?.sourceStore,
           ),
     ),
     models.length <= 1 &&

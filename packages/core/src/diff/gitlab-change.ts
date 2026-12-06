@@ -4,8 +4,8 @@ import { RepositoryError } from "../repository/errors";
 import { gitlabRawFileUrl } from "../repository/gitlab-urls";
 import { isPinnedFile } from "../repository/pinned-file";
 import {
-  boundedBody,
   maxCompareBytes,
+  pinnedBytes,
   relatedFileText,
   withContext,
 } from "./file-contents";
@@ -68,7 +68,12 @@ export async function gitlabChange(
       return { reason: "A pinned GitLab file version is unavailable." };
     const url = gitlabRawFileUrl(ctx.root, path, version);
     const open = () => ctx.request(url, undefined, "application/octet-stream");
-    const body = await boundedBody(await open(), maxCompareBytes);
+    const body = await pinnedBytes(
+      ctx,
+      url,
+      maxCompareBytes,
+      "application/octet-stream",
+    );
     if (!body) return { open };
     if (!body.includes(0)) {
       try {

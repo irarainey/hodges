@@ -108,8 +108,7 @@
     min-height: 4.875rem;
   }
 }
-.branches code,
-.commit-sha {
+.branches code {
   background: var(--secondary);
   border-radius: 0.25rem;
   padding: 0.08rem 0.3rem;

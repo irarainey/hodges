@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
 import { recordHandledException } from "../observability/host-diagnostics";
 import type { FileSummary } from "../pulls/context";
@@ -84,8 +85,7 @@ export async function boundedBody(
   return Buffer.concat(parts);
 }
 
-export async function itemText(response: Response, limit = maxItemBytes) {
-  const body = await boundedBody(response, limit);
+function decodeItem(body: Buffer | null, limit: number) {
   if (!body)
     return {
       tooLarge: true,
@@ -121,6 +121,86 @@ export async function itemText(response: Response, limit = maxItemBytes) {
     : item.content;
 }
 
+// Azure can grant item access independently. Recheck the same path and version
+// without content; a readable commit alone cannot authorize a stored file.
+export async function azureItemText(
+  ctx: Selection["ctx"],
+  path: string,
+  version: unknown,
+  limit = maxItemBytes,
+) {
+  const url = itemUrl(ctx.root, path, version, true);
+  const cache = ctx.immutable;
+  const kind = "azure-pinned-text-v1";
+  const hit = cache?.scope.get<{ text: string; bytes: number }>(
+    cache.repository,
+    kind,
+    url.href,
+  );
+  if (hit && cache) {
+    const meta = await ctx.get(itemUrl(ctx.root, path, version, false));
+    cache.signal?.throwIfAborted();
+    if (
+      meta.data &&
+      typeof meta.data === "object" &&
+      "objectId" in meta.data &&
+      isGitObjectId(meta.data.objectId)
+    )
+      return hit.bytes <= limit ? hit.text : decodeItem(null, limit);
+  }
+  const response = await ctx.request(url);
+  const body = await boundedBody(response, limit);
+  const value = decodeItem(body, limit);
+  cache?.signal?.throwIfAborted();
+  if (cache && body && response.status === 200 && typeof value === "string")
+    cache.scope.set(cache.repository, kind, url.href, {
+      text: value,
+      bytes: body.length,
+    });
+  return value;
+}
+
+// Only called with a host-constructed blob URL or a path pinned to a Git SHA.
+export async function pinnedBytes(
+  ctx: Selection["ctx"],
+  url: URL,
+  limit: number,
+  accept: "application/vnd.github.raw+json" | "application/octet-stream",
+  blob?: string,
+) {
+  const cache = ctx.immutable;
+  const kind = "git-file-text-v1";
+  const hit = cache?.scope.get<string>(cache.repository, kind, url.href);
+  if (hit !== undefined && cache) {
+    try {
+      const response = await ctx.request(url, undefined, accept, "HEAD");
+      cache.signal?.throwIfAborted();
+      if (response.status === 200) {
+        return Buffer.byteLength(hit) <= limit ? Buffer.from(hit) : null;
+      }
+    } catch (error) {
+      if (
+        !(error instanceof RepositoryError) ||
+        ![405, 501].includes(error.status ?? 0)
+      )
+        throw error;
+    }
+  }
+  const response = await ctx.request(url, undefined, accept);
+  const bytes = await boundedBody(response, limit);
+  cache?.signal?.throwIfAborted();
+  if (
+    cache &&
+    bytes &&
+    response.status === 200 &&
+    !bytes.includes(0) &&
+    isUtf8(bytes) &&
+    (!blob || matchesBlob(bytes, blob))
+  )
+    cache.scope.set(cache.repository, kind, url.href, bytes.toString("utf8"));
+  return bytes;
+}
+
 export async function githubReviewContext(
   ctx: Selection["ctx"],
   sha: string,
@@ -129,12 +209,13 @@ export async function githubReviewContext(
 ) {
   let body: Buffer | null;
   try {
-    const response = await ctx.request(
+    body = await pinnedBytes(
+      ctx,
       new URL(`git/blobs/${sha}`, ctx.root),
-      undefined,
+      maxContextBytes,
       "application/vnd.github.raw+json",
+      sha,
     );
-    body = await boundedBody(response, maxContextBytes);
   } catch (error) {
     signal.throwIfAborted();
     // Contents is optional for PR reviews. Don't hide revoked credentials.
@@ -197,22 +278,19 @@ export async function relatedFileText(
   if (!isPinnedFile(path, head)) return;
   try {
     if (!ctx.github && !ctx.gitlab) {
-      const item = await itemText(
-        await ctx.request(itemUrl(ctx.root, `/${path}`, head, true)),
-      );
+      const item = await azureItemText(ctx, `/${path}`, head);
       return typeof item === "string" ? item : undefined;
     }
     const url = ctx.gitlab
       ? gitlabRawFileUrl(ctx.root, path, head)
       : githubContentsUrl(ctx.root, path, head);
-    const body = await boundedBody(
-      await ctx.request(
-        url,
-        undefined,
-        ctx.gitlab
-          ? "application/octet-stream"
-          : "application/vnd.github.raw+json",
-      ),
+    const body = await pinnedBytes(
+      ctx,
+      url,
+      maxItemBytes,
+      ctx.gitlab
+        ? "application/octet-stream"
+        : "application/vnd.github.raw+json",
     );
     if (!body || body.includes(0)) return;
     try {

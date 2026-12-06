@@ -36,6 +36,28 @@ describe("review stream payloads", () => {
   });
   const event = (kind: string, payload: unknown) =>
     `event: ${kind}\ndata: ${JSON.stringify(payload)}\n\n`;
+  it("reads file commit IDs from the details response and rejects non-commit link targets", async () => {
+    const file = {
+      path: "jobs.ts",
+      status: "added",
+      lastCommit: "a".repeat(40),
+    };
+    const transport = vi.fn(async () =>
+      Response.json({
+        ...details,
+        files: { truncated: false, items: [file] },
+      }),
+    );
+    const client = new HttpApiClient(transport);
+    expect((await client.getPullDetails("repo", 7)).files.items).toEqual([
+      file,
+    ]);
+    expect(transport).toHaveBeenCalledTimes(1);
+    file.lastCommit = "https://example.invalid/";
+    await expect(client.getPullDetails("repo", 7)).rejects.toThrow(
+      "Invalid PR file list.",
+    );
+  });
   it.each([
     ["", /ended before completion/],
     [event("done", { ...details, files: undefined }), /Invalid PR file list/],
@@ -86,6 +108,9 @@ describe("review stream payloads", () => {
     { fileReviewLevel: "unknown" },
     { changedFiles: { count: -1, truncated: false } },
     { descriptionStatus: "ok" },
+    { tabBadges: { commitReviewLevel: "unknown" } },
+    { tabBadges: { reviewLevel: -1 } },
+    { tabBadges: { commitCount: { count: 1 } } },
   ])(
     "rejects malformed tab badges before displaying a preview",
     async (badges) => {

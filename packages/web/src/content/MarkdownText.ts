@@ -15,6 +15,7 @@ import {
   h,
   type InjectionKey,
   inject,
+  type PropType,
   type VNodeChild,
 } from "vue";
 import { requestTerms } from "../repository/provider-presentation";
@@ -107,7 +108,7 @@ function isFormatted(token: Token): boolean {
 function nodes(
   tokens: Token[],
   desktop: boolean,
-  reflow: boolean,
+  reflow: boolean | "all",
   refs?: LinkContext,
   image?: (src: string, alt: string) => VNodeChild,
 ): VNodeChild[] {
@@ -182,7 +183,7 @@ function nodes(
     } else if (token.type === "softbreak") {
       parent.push(reflow ? " " : h("br"));
     } else if (token.type === "hardbreak") {
-      parent.push(h("br"));
+      parent.push(reflow === "all" ? " " : h("br"));
     } else if (token.type === "hr") {
       parent.push(h("hr"));
     } else {
@@ -200,7 +201,10 @@ export default defineComponent({
   name: "MarkdownText",
   props: {
     text: { type: String, required: true },
-    reflow: Boolean,
+    reflow: {
+      type: [Boolean, String] as PropType<boolean | "all">,
+      default: false,
+    },
     plain: Boolean,
   },
   setup(props, { slots }) {

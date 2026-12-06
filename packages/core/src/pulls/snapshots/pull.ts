@@ -10,6 +10,7 @@ import { commitTime } from "../commit-time";
 import {
   type CommitSummary,
   type DetailList,
+  isRecord,
   list,
   object,
   type PullContext,
@@ -18,10 +19,11 @@ import {
   pullContext,
   text,
 } from "../context";
-import { gitlabFiles } from "../gitlab-diffs";
+import { withFileCommits } from "../file-commits";
 import { queueStamp } from "../list/item";
 import { collect, pages } from "../pagination";
 import { fileSource, sourceStamp, verifySource } from "../revision";
+import { comparisonEvidence } from "./comparison-evidence";
 import { displayListing } from "./display-listing";
 import {
   deferredEntryReader,
@@ -46,7 +48,8 @@ export function metadataChars(details: PullDetails) {
     details.description.length +
       details.title.length +
       details.commits.items.reduce(
-        (sum, c) => sum + c.message.length + c.id.length,
+        (sum, c) =>
+          sum + c.message.length + c.id.length + (c.soleParent?.length ?? 0),
         0,
       ),
   );
@@ -55,17 +58,21 @@ export function metadataChars(details: PullDetails) {
 export async function pullCommits(
   ctx: PullContext,
   findId?: string,
-  display?: Parameters<typeof pages>[4],
 ): Promise<DetailList<CommitSummary>> {
   function summary(
     id: unknown,
     message: unknown,
     commit: Record<string, unknown>,
+    parents: unknown,
   ) {
+    const parent =
+      Array.isArray(parents) && parents.length === 1 ? parents[0] : undefined;
+    const sha = isRecord(parent) ? parent.sha : parent;
     return {
       id: text(id, "commit.id"),
       message: text(message, "commit.message"),
       time: commitTime(commit),
+      soleParent: isGitObjectId(sha) ? sha : undefined,
     };
   }
   const match = findId
@@ -77,7 +84,7 @@ export async function pullCommits(
         "/commits",
         (row) => {
           const commit = object(row.commit, "commits");
-          return summary(row.sha, commit.message, commit);
+          return summary(row.sha, commit.message, commit, row.parents);
         },
         match,
       )
@@ -91,13 +98,21 @@ export async function pullCommits(
                 ? Date.parse(row.committed_date)
                 : NaN;
             return {
-              id: text(row.id, "commit.id"),
-              message: text(row.message, "commit.message"),
+              ...summary(row.id, row.message, row, row.parent_ids),
               time: Number.isFinite(time) ? time : undefined,
             };
           },
           match,
-          display,
+          ctx.immutable && {
+            cache: {
+              scope: ctx.immutable.scope,
+              repository: ctx.immutable.repository,
+              kind: "mr-commit-page",
+              key: String(ctx.pr.iid),
+            },
+            endpoint: new URL(`${ctx.root.href}/${ctx.pr.iid}/commits`),
+            signal: ctx.immutable.signal,
+          },
         )
       : await collect(async (cursor) => {
           const { data, headers } = await ctx.read("/commits", {
@@ -107,7 +122,7 @@ export async function pullCommits(
           const items = list(object(data, "commits").value, "commits").map(
             (value) => {
               const row = object(value, "commits");
-              return summary(row.commitId, row.comment, row);
+              return summary(row.commitId, row.comment, row, row.parents);
             },
           );
           return { items, next: headers.get("x-ms-continuationtoken") || null };
@@ -119,9 +134,10 @@ export async function pullCommits(
     a.time === b.time ? 0 : (b.time ?? -Infinity) - (a.time ?? -Infinity),
   );
   return {
-    items: items.map(({ id, message, time }) => ({
+    items: items.map(({ id, message, time, soleParent }) => ({
       id,
       message,
+      ...(soleParent && { soleParent }),
       ...(Number.isFinite(time) && { committedAt: time }),
     })),
     truncated,
@@ -148,6 +164,7 @@ export async function loadSnapshot(
   onRead?: () => void,
   cache?: CacheScope,
   onPreview?: SnapshotPreview,
+  objectCache = cache,
 ) {
   const stopReads = new AbortController();
   const readSignal = lifetime
@@ -159,7 +176,7 @@ export async function loadSnapshot(
     number,
     readSignal,
     onRead,
-    cache,
+    objectCache,
   );
   const { pr } = ctx;
   const body = ctx.github ? pr.body : pr.description;
@@ -169,23 +186,21 @@ export async function loadSnapshot(
   try {
     const source = fileSource(ctx).then((source) => ({
       source,
-      listing: displayListing(ctx, source, cache, grant.url, number),
+      listing: displayListing(ctx, source, objectCache, grant.url, number),
     }));
-    const [, result] = await Promise.all([
-      onPreview?.(wording, ctx, readSignal, source),
-      collectSnapshot(
-        ctx,
-        source,
-        wording,
-        readSignal,
-        grant.url,
-        number,
-        patchChars,
-        prepared,
-        cache,
-      ),
-    ]);
-    return result;
+    if (onPreview) await onPreview(wording, ctx, readSignal, source);
+    readSignal.throwIfAborted();
+    return await collectSnapshot(
+      ctx,
+      source,
+      wording,
+      readSignal,
+      grant.url,
+      number,
+      patchChars,
+      prepared,
+      cache,
+    );
   } catch (error) {
     stopReads.abort();
     throw error;
@@ -207,6 +222,7 @@ async function collectSnapshot(
   const stamp = queueStamp(pr, github);
   const { source, listing } = await sourceRead;
   readSignal.throwIfAborted();
+  const evidence = comparisonEvidence(ctx, source, number);
   if (
     !ctx.gitlab &&
     prepared &&
@@ -222,46 +238,44 @@ async function collectSnapshot(
       ctx,
       details: prepared.details,
       entries: prepared.entries,
-      resolveEntry: deferredEntryReader(prepared.deferred, async (page) => {
-        const { data } = await read("/files", {
-          per_page: "100",
-          page: String(page),
-        });
-        return list(data).map((row) =>
-          githubFile(object(row), page, reviewPatchChars),
-        );
-      }),
+      resolveEntry: deferredEntryReader(
+        prepared.deferred,
+        async (page) => {
+          const { data } = await read("/files", {
+            per_page: "100",
+            page: String(page),
+          });
+          return list(data).map((row) =>
+            githubFile(object(row), page, reviewPatchChars),
+          );
+        },
+        evidence?.one,
+      ),
     };
   }
-  if (listing?.details)
+  if (listing?.details && cache)
     return {
       details: { ...listing.details, title, description, queueStamp: stamp },
       ctx,
       entries: [],
       displayOnly: true,
     };
+  if (
+    listing?.details &&
+    patchChars === reviewPatchChars &&
+    !listing.details.files.truncated
+  ) {
+    const entries = evidence?.all(listing.details.files.items);
+    if (entries)
+      return {
+        ctx,
+        details: { ...listing.details, title, description, queueStamp: stamp },
+        entries,
+      };
+  }
   const [commits, entries] = await Promise.all([
-    pullCommits(
-      ctx,
-      undefined,
-      ctx.gitlab && cache
-        ? {
-            cache: {
-              scope: cache,
-              repository,
-              kind: "mr-commit-page",
-              key: JSON.stringify([number, source.revision]),
-            },
-            endpoint: new URL(`${ctx.root.href}/${number}/commits`),
-            signal: readSignal,
-          }
-        : undefined,
-    ),
-    ctx.gitlab && cache
-      ? gitlabFiles(ctx, source.before, source.after, {
-          display: { scope: cache, repository, signal: readSignal },
-        }).then((files) => ({ ...files, revision: source.revision }))
-      : changedFiles(ctx, undefined, patchChars, source),
+    listing?.details?.commits ?? pullCommits(ctx),
+    changedFiles(ctx, undefined, patchChars, source),
   ]);
   const files = {
     items: entries.items.map(({ file }) => file),
@@ -292,7 +306,7 @@ async function collectSnapshot(
     if (witness) await verifySource(ctx, witness, readSignal);
   }
   if (
-    cache &&
+    ctx.immutable &&
     listing &&
     metadataChars(details) <= maxSnapshotChars &&
     Buffer.byteLength(JSON.stringify(details)) <= maxSnapshotChars
@@ -301,11 +315,14 @@ async function collectSnapshot(
     // label their output with a tip that moved while pages were in flight.
     await verifySource(ctx, listing.binding, readSignal);
     readSignal.throwIfAborted();
-    cache.transaction(() => {
+    const scope = ctx.immutable.scope;
+    scope.transaction(() => {
       listing.save(details);
+      if (patchChars === reviewPatchChars && !files.truncated)
+        evidence?.save(entries.items);
       if (github && patchChars === reviewPatchChars)
         seedGithubPreviews(
-          cache,
+          scope,
           repository,
           number,
           listing.binding,
@@ -327,6 +344,7 @@ export async function readPullSnapshot(
   patchChars?: number,
   prepared?: PreparedSnapshot,
   onRead?: () => void,
+  objectCache?: CacheScope,
 ) {
   const result = await loadSnapshot(
     grant,
@@ -336,6 +354,9 @@ export async function readPullSnapshot(
     patchChars,
     prepared,
     onRead,
+    undefined,
+    undefined,
+    objectCache,
   );
   if (
     result.ctx.gitlab &&
@@ -354,5 +375,12 @@ export async function readPullDetails(
   number: number,
   lifetime?: AbortSignal,
 ): Promise<PullDetails> {
-  return (await readPullSnapshot(grant, credentials, number, lifetime)).details;
+  const signal = lifetime ?? new AbortController().signal;
+  const { ctx, details } = await readPullSnapshot(
+    grant,
+    credentials,
+    number,
+    signal,
+  );
+  return withFileCommits(ctx, details, grant.url, number, signal);
 }

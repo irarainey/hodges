@@ -2,28 +2,22 @@ import type {
   CachedFileReport,
   ReviewedPullDetails,
 } from "@workspace/core/contracts";
-import type { PullSummary } from "@workspace/core/repositories";
+import type { PullSummary, PullTabBadges } from "@workspace/core/repositories";
 import { summariseFileReviews } from "../review/files/file-list";
 import {
   type createPullReviews,
   currentDescriptionStatus,
 } from "../review/overview/pull-reviews";
 
-export type SavedTabBadges = Pick<
-  PullSummary,
-  | "version"
-  | "descriptionVersion"
-  | "headCommit"
-  | "changedFiles"
-  | "fileReviewLevel"
-  | "descriptionStatus"
->;
+export type SavedTabBadges = PullTabBadges &
+  Pick<PullSummary, "version" | "descriptionVersion" | "headCommit">;
 
 export function rememberTabBadges(
   reviews: ReturnType<typeof createPullReviews> | undefined,
   pr: PullSummary | undefined,
   details: ReviewedPullDetails | undefined,
   completed?: ReadonlyMap<string, CachedFileReport>,
+  commitReviewLevel?: SavedTabBadges["commitReviewLevel"],
 ) {
   if (!reviews || !pr || !details?.version) return;
   const state = reviews.states.get(pr.number);
@@ -38,6 +32,12 @@ export function rememberTabBadges(
       headCommit,
       descriptionVersion,
       changedFiles: { count: files.items.length, truncated: files.truncated },
+      commitCount: {
+        count: details.commits.items.length,
+        truncated: details.commits.truncated,
+      },
+      reviewLevel: state.report?.level,
+      commitReviewLevel,
       fileReviewLevel: summariseFileReviews(files.items, completed, headCommit)
         .highest,
       descriptionStatus: status === "Checking" ? undefined : status,
@@ -57,6 +57,9 @@ export function openingTabBadges(
       : undefined;
   return {
     changedFiles: last?.changedFiles ?? row?.changedFiles,
+    commitCount: last?.commitCount ?? row?.commitCount,
+    reviewLevel: last ? last.reviewLevel : row?.reviewLevel,
+    commitReviewLevel: last?.commitReviewLevel,
     fileReviewLevel: last ? last.fileReviewLevel : row?.fileReviewLevel,
     descriptionStatus: last
       ? row?.descriptionVersion &&

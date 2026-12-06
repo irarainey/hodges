@@ -8,10 +8,12 @@ import {
   readInlineComments,
   readPullComments,
 } from "@workspace/core/inline-comments";
+import { readCommitFiles } from "@workspace/core/pull-details";
 import {
   RepositoryError,
   validatePullNumber,
 } from "@workspace/core/repositories";
+import type { CacheScope } from "@workspace/core/sqlite-store";
 import { channels } from "../ipc/channels";
 import {
   type DesktopRequests,
@@ -24,6 +26,7 @@ export function registerDisplayReads(
   handleRepository: RegisterRepositoryHandler,
   { savedRepository, descriptionImages }: RepositorySession,
   requests: DesktopRequests,
+  store?: CacheScope,
 ) {
   async function read<T>(
     input: object,
@@ -86,6 +89,24 @@ export function registerDisplayReads(
           ? null
           : image.preview;
       });
+    },
+  );
+  handleRepository(
+    channels.getCommitFiles,
+    "Could not load the commit file list.",
+    async (input) => {
+      if (!input || typeof input !== "object" || !("commit" in input))
+        throw new RepositoryError("Invalid commit file list request.");
+      return read(input, ({ grant, credentials, signal }, number) =>
+        readCommitFiles(
+          grant,
+          credentials,
+          number,
+          input.commit,
+          signal,
+          store,
+        ),
+      );
     },
   );
   handleRepository(

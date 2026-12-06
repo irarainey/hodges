@@ -7,6 +7,7 @@ import {
 } from "../repository/address";
 import { validatedRead } from "../repository/conditional-read";
 import { PullDetailError, type PullDetailField } from "../repository/errors";
+import { immutableReads } from "../repository/immutable-reads";
 import { repositoryReader } from "../repository/reader";
 import { displayMetadata } from "./snapshots/display-metadata";
 
@@ -14,12 +15,14 @@ export interface CommitSummary {
   id: string;
   message: string;
   committedAt?: number;
+  soleParent?: string;
 }
 
 export interface FileSummary {
   path: string;
   status: string;
   previousPath?: string;
+  lastCommit?: string;
 }
 
 export interface DetailList<T> {
@@ -34,6 +37,7 @@ export interface PullDescription {
 
 export interface PullDetails extends PullDescription {
   headCommit?: string;
+  commitFileCounts?: Record<string, number>;
   queueStamp?: string;
   revision?: string;
   commits: DetailList<CommitSummary>;
@@ -135,7 +139,20 @@ export async function pullContext(
   }
   const pr = await readMetadata();
   lifetime?.throwIfAborted();
-  return { ...resources, pr, ...(displayCache && { readMetadata }) };
+  return {
+    ...resources,
+    pr,
+    ...(displayCache && { readMetadata }),
+    ...(displayCache && {
+      immutable: immutableReads(
+        displayCache,
+        grant.url,
+        root,
+        reader,
+        lifetime,
+      ),
+    }),
+  };
 }
 
 export function pullResources(

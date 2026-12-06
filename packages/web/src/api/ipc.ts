@@ -3,7 +3,7 @@ import type {
   ChatDelta,
   Credentials,
   DesktopBridge,
-  PullOpenPreview,
+  PullOpenUpdate,
   RepositoryReply,
   ReviewChatRequest,
   ReviewLength,
@@ -11,6 +11,7 @@ import type {
   ReviewProgress,
   ReviewSelection,
 } from "@workspace/core/contracts";
+import { checkCommitFiles } from "@workspace/core/contracts";
 import {
   checkDescriptionImage,
   isDescriptionPreviewTag,
@@ -154,7 +155,7 @@ export class IpcApiClient implements ApiClient {
     model?: string,
     length?: ReviewLength,
     signal: AbortSignal = new AbortController().signal,
-    onPreview?: (preview: PullOpenPreview) => void,
+    onPreview?: (preview: PullOpenUpdate) => void,
   ) {
     return this.previewRead(
       signal,
@@ -232,6 +233,18 @@ export class IpcApiClient implements ApiClient {
         this.bridge.getInlineComments(url, number, revision, register),
       ),
     ).then(checkInlineComments);
+  }
+  getCommitFiles(
+    url: string,
+    number: number,
+    commit: string,
+    signal: AbortSignal,
+  ) {
+    return this.cancellable(signal, (register) =>
+      this.repositoryResult(
+        this.bridge.getCommitFiles(url, number, commit, register),
+      ),
+    ).then(checkCommitFiles);
   }
   getPullComments(url: string, number: number, signal: AbortSignal) {
     return this.cancellable(signal, (register) =>

@@ -11,10 +11,11 @@ import { RepositoryError } from "../repository/errors";
 import { outdatedReviewHead } from "../repository/object-id";
 import { highestReviewLevel } from "../review/reports/risk";
 import type { ReviewHistory, SavedPull } from "./history";
-import { legacyOverviewBreakdown } from "./overview-breakdown";
+import { displayCoverage } from "./overview-breakdown";
 import { digest, profileKey } from "./profile";
 import {
   currentDescription,
+  fileReportGroup,
   matchesLegacyFiles,
   pullEvidenceKey,
   sameComparison,
@@ -96,7 +97,7 @@ export class RevisionEntries {
     if (this.sourceStore)
       return this.sourceStore.fileLevel(
         pull.url,
-        JSON.stringify(["review-files", number, profile, pull.fileGeneration]),
+        fileReportGroup(number, profile, pull.fileGeneration),
         head,
       );
     return highestReviewLevel(
@@ -106,6 +107,21 @@ export class RevisionEntries {
           file.report.reviewedHead === head ? file.report.level : undefined,
       ),
     );
+  }
+  tabLevel(
+    url: string,
+    number: number,
+    comparison: Pick<PullDetails, "revision" | "queueStamp" | "headCommit">,
+    profile: string,
+  ) {
+    const pull = this.load(url, number);
+    if (
+      pull &&
+      comparison.revision === pull.revision.id &&
+      comparison.queueStamp &&
+      sameComparison(pull.stamp, comparison.queueStamp)
+    )
+      return this.fileLevel(pull, number, profile, comparison.headCommit);
   }
   reviewedTip(
     url: string,
@@ -124,31 +140,13 @@ export class RevisionEntries {
     const entry = pull.profiles.get(profile);
     const saved = entry?.pull ?? this.savedPull(pull, number, profile);
     if (!saved || !matches(saved.stamp)) return;
-    const coverage = saved.report.coverage;
-    const breakdown =
-      preview &&
-      coverage &&
-      !coverage.breakdown &&
-      legacyOverviewBreakdown(
-        this.sourceStore,
-        url,
-        number,
-        pull.revision.id,
-        pull.fileList,
-        pull.fileGeneration,
-        profile,
-        saved.reviewedHead,
-        coverage,
-      );
     return {
       revision: pull.revision.id,
       reviewedHead: saved.reviewedHead,
-      fileReviewLevel: preview
-        ? this.fileLevel(pull, number, profile, saved.reviewedHead)
-        : undefined,
-      report: breakdown
-        ? { ...saved.report, coverage: { ...coverage, breakdown } }
-        : saved.report,
+      commitCount: saved.commitCount,
+      report: saved.report,
+      displayCoverage: () =>
+        displayCoverage(this.sourceStore, url, number, pull, profile, saved),
       matchingFile: (
         path: string,
         fingerprint: string,
@@ -158,12 +156,7 @@ export class RevisionEntries {
           entry?.files.get(path)?.file ??
           this.sourceStore?.get<CachedFileReport>(
             url,
-            JSON.stringify([
-              "review-files",
-              number,
-              profile,
-              pull.fileGeneration,
-            ]),
+            fileReportGroup(number, profile, pull.fileGeneration),
             path,
           );
         return file?.fingerprint === fingerprint &&
@@ -323,12 +316,7 @@ export class RevisionEntries {
     }
     const head = pull.revision;
     const store = this.sourceStore;
-    const current = JSON.stringify([
-      "review-files",
-      number,
-      profile,
-      pull.fileGeneration,
-    ]);
+    const current = fileReportGroup(number, profile, pull.fileGeneration);
     const history = JSON.stringify(["review-history", number, profile]);
     const pullKey = () =>
       JSON.stringify([number, profile, pull.pullGeneration]);
@@ -384,6 +372,12 @@ export class RevisionEntries {
         const saved = {
           stamp: details?.queueStamp,
           reviewedHead: details?.headCommit,
+          ...(details && {
+            commitCount: {
+              count: details.commits.items.length,
+              truncated: details.commits.truncated,
+            },
+          }),
           report,
         };
         store?.set(url, "review-pull", pullKey(), saved);

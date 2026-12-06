@@ -1,13 +1,15 @@
 import {
   isReviewNarrative,
-  type PullOpenPreview,
+  type PullOpenUpdate,
   type ReviewedPullDetails,
 } from "@workspace/core/contracts";
+import { isGitObjectId } from "@workspace/core/repositories";
 import { isRiskScores, overallRisk } from "@workspace/core/risk";
 import {
   checkCachedReviews,
   checkPullFeedback,
   checkTabBadges,
+  count,
   record,
   validReviewCoverage,
   validTime,
@@ -23,7 +25,13 @@ function checkPullDescription(value: unknown) {
   return { title: value.title, description: value.description };
 }
 
-export function checkPullOpenPreview(value: unknown): PullOpenPreview {
+export function checkPullOpenPreview(value: unknown): PullOpenUpdate {
+  if (record(value) && "tabBadges" in value) {
+    const badges = value.tabBadges;
+    if (!record(badges)) throw new Error("Invalid PR tab badges.");
+    checkTabBadges(badges);
+    return { tabBadges: badges };
+  }
   const wording = checkPullDescription(value);
   if (!record(value)) return wording;
   checkTabBadges(value);
@@ -70,10 +78,19 @@ export function checkPullDetails(details: ReviewedPullDetails) {
         record(commit) &&
         typeof commit.id === "string" &&
         typeof commit.message === "string" &&
+        (commit.soleParent === undefined || isGitObjectId(commit.soleParent)) &&
         (commit.committedAt === undefined || validTime(commit.committedAt)),
     )
   )
     throw new Error("Invalid PR commit list or commit time.");
+  if (
+    details.commitFileCounts !== undefined &&
+    (!record(details.commitFileCounts) ||
+      !Object.entries(details.commitFileCounts).every(
+        ([id, value]) => isGitObjectId(id) && count(value),
+      ))
+  )
+    throw new Error("Invalid commit file count.");
   if (
     typeof details.files?.truncated !== "boolean" ||
     !Array.isArray(details.files.items) ||
@@ -82,6 +99,7 @@ export function checkPullDetails(details: ReviewedPullDetails) {
         record(file) &&
         typeof file.path === "string" &&
         typeof file.status === "string" &&
+        (file.lastCommit === undefined || isGitObjectId(file.lastCommit)) &&
         (file.previousPath === undefined ||
           typeof file.previousPath === "string"),
     )

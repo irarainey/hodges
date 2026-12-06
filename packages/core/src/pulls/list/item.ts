@@ -1,5 +1,5 @@
 import {
-  type DescriptionVerdict,
+  descriptionCheckStatus,
   isDescriptionVerdict,
   type PullReport,
 } from "../../contracts/reports";
@@ -17,11 +17,8 @@ export interface PullFeedback {
 }
 
 export type QueueDescriptionStatus =
-  | DescriptionVerdict
-  | "Out of date"
-  | "Timed out"
-  | "Unavailable"
-  | "Not checked";
+  | ReturnType<typeof descriptionCheckStatus>
+  | "Out of date";
 
 export function isQueueDescriptionStatus(
   value: unknown,
@@ -42,6 +39,9 @@ export interface PullVersions {
 
 export interface PullTabBadges {
   changedFiles?: { count: number; truncated: boolean };
+  commitCount?: { count: number; truncated: boolean };
+  reviewLevel?: PullReport["level"];
+  commitReviewLevel?: PullReport["level"];
   fileReviewLevel?: PullReport["level"];
   descriptionStatus?: QueueDescriptionStatus;
 }
@@ -61,7 +61,6 @@ export interface PullSummary extends PullFeedback, PullVersions, PullTabBadges {
     | { ahead: number; behind: number; unavailable?: never }
     | { ahead?: number; behind?: number; unavailable: string };
   headCommit?: string;
-  reviewLevel?: PullReport["level"];
   reviewQualifier?: string;
   outdatedHead?: string;
   partiallyReviewed?: true;
@@ -177,10 +176,9 @@ export function queueReview(
     ...(outdatedHead && { outdatedHead }),
     descriptionStatus: outdatedHead
       ? "Out of date"
-      : !report.previous && report.descriptionCheck
-        ? (report.descriptionCheck.verdict ??
-          (report.descriptionCheck.timedOut ? "Timed out" : "Unavailable"))
-        : "Not checked",
+      : descriptionCheckStatus(
+          report.previous ? undefined : report.descriptionCheck,
+        ),
     reviewQualifier: outdatedHead
       ? "Previous review"
       : queueRiskQualifier(report),

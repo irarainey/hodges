@@ -1,11 +1,12 @@
-import type {
-  ApiClient,
-  CachedFileReport,
-  PullReport,
-  PullReviewResult,
-  ReviewLength,
-  ReviewOptions,
-  ReviewProgress,
+import {
+  type ApiClient,
+  type CachedFileReport,
+  descriptionCheckStatus,
+  type PullReport,
+  type PullReviewResult,
+  type ReviewLength,
+  type ReviewOptions,
+  type ReviewProgress,
 } from "@workspace/core/contracts";
 import { type MaybeRefOrGetter, shallowReactive, toValue } from "vue";
 import { queueSummary } from "../../api/summary-queue";
@@ -19,6 +20,7 @@ export interface ReviewCount {
 
 export interface PullReviewState {
   tabBadges?: SavedTabBadges;
+  discussionBadge?: { version: string; total: number; count: number };
   run?: symbol;
   model?: string;
   partial?: boolean;
@@ -86,10 +88,7 @@ export function currentDescriptionStatus(
   )
     return "Checking";
   if (!state?.report && !state?.pendingDescriptionCheck) return;
-  const check = currentDescriptionCheck(state, key);
-  if (check)
-    return check.verdict ?? (check.timedOut ? "Timed out" : "Unavailable");
-  return "Not checked";
+  return descriptionCheckStatus(currentDescriptionCheck(state, key));
 }
 
 export function descriptionProgressLabel(

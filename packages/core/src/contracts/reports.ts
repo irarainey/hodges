@@ -185,9 +185,18 @@ export interface PullReport extends ReviewSummary {
 
 export type ReviewReport = FileReport | PullReport;
 
+export function descriptionCheckStatus(
+  check: PullReport["descriptionCheck"],
+): DescriptionVerdict | "Timed out" | "Unavailable" | "Not checked" {
+  if (!check) return "Not checked";
+  return check.verdict ?? (check.timedOut ? "Timed out" : "Unavailable");
+}
+
 export interface PullOpenPreview extends PullDescription, PullTabBadges {
   savedOverview?: Pick<PullReport, "summary" | "level" | "scores" | "coverage">;
 }
+
+export type PullOpenUpdate = { tabBadges: PullTabBadges } | PullOpenPreview;
 
 export function usedFileContents(
   report: Pick<FileReport, "context" | "findingCheck" | "contentsDiff">,

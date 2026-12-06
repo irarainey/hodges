@@ -332,6 +332,7 @@ export function usePullWorkspace(repository: string) {
       const pr = selected.value;
       if (!pr || details.value || detailError.value) return;
       return (
+        pane.badgePreview.value ??
         pane.description.value ??
         openingTabBadges(
           pullQueue.value?.items.value.find(

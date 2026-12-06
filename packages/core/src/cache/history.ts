@@ -10,12 +10,14 @@ import type { PullDetails } from "../pulls/context";
 import { outdatedReviewHead } from "../repository/object-id";
 import { excludedFileCategory } from "../review/reports/risk";
 import { profileKey } from "./profile";
+import { sameComparison } from "./pull-evidence";
 import { retain } from "./retention";
 import type { CacheScope } from "./sqlite-store";
 
 export interface SavedPull {
   stamp?: string;
   reviewedHead?: string;
+  commitCount?: { count: number; truncated: boolean };
   report: PullReport;
 }
 
@@ -24,6 +26,21 @@ type CurrentCommit = CommitAuditEntry & {
   stamp?: string;
   profile: string;
 };
+
+export function displayedCommit(
+  head: CurrentCommit | undefined,
+  profile: string,
+  displayPrevious: boolean,
+) {
+  if (!head || (head.profile !== profile && !displayPrevious)) return;
+  return {
+    id: head.id,
+    report:
+      head.profile === profile
+        ? head.report
+        : { ...head.report, previous: true as const },
+  };
+}
 
 export class ReviewHistory {
   private display = new Map<
@@ -125,6 +142,20 @@ export class ReviewHistory {
         String(number),
       ) ?? this.display.get(JSON.stringify([url, number]))?.currentCommit
     );
+  }
+  matchingHeadCommit(
+    url: string,
+    number: number,
+    details: Pick<PullDetails, "headCommit" | "revision" | "queueStamp">,
+  ) {
+    const saved = this.currentCommit(url, number);
+    if (
+      details.revision &&
+      saved?.revision === details.revision &&
+      saved.id === details.headCommit &&
+      sameComparison(saved.stamp, details.queueStamp)
+    )
+      return saved;
   }
 
   clearCurrentCommit(url: string, number: number, id?: string) {

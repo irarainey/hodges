@@ -5,7 +5,7 @@ import type { RiskLevel } from "@workspace/core/risk";
 import { computed } from "vue";
 import { Badge } from "@/components/ui/badge";
 
-const props = defineProps<{ status: QueueDescriptionStatus | "No description" }>();
+const props = defineProps<{ status: QueueDescriptionStatus | "No description" | "Checking" }>();
 const verdicts = {
   Clear: { level: "low", meaning: "The title and description tell you what changed." },
   "Good description": { level: "ok", meaning: "The description tells you what changed and adds useful detail, like why it matters or who it affects." },

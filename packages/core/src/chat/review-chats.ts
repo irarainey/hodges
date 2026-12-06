@@ -295,6 +295,7 @@ export class ReviewChats {
           chat.legacyFile.path,
           signal,
           true,
+          this.store,
         );
         // A removed/changed path is not a source for the older discussion.
         if (

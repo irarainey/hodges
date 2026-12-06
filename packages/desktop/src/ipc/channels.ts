@@ -17,6 +17,7 @@ export const channels = {
   getDescriptionImage: "desktop:get-description-image",
   getInlineComments: "desktop:get-inline-comments",
   getPullComments: "desktop:get-pull-comments",
+  getCommitFiles: "desktop:get-commit-files",
   summarisePull: "desktop:summarise-pull",
   reviewChat: "desktop:review-chat",
   chatText: "desktop:chat-text",
