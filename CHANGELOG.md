@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Preferences → Diagnostics → Clear local review data…** lets you start fresh across your repositories without signing out or losing your settings.
 - In **Files**, select the commit ID beside a filename to see the last commit that changed it.
 - Expand **Files in this commit** to see the paths it changed. The file count stays visible when you return to the PR.
 

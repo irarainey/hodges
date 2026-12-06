@@ -29,6 +29,7 @@ const actions = {
   [channels.reviewConcurrency]: "setReviewConcurrency",
   [channels.connectRepository]: "connectRepository",
   [channels.removeRepository]: "removeRepository",
+  [channels.clearReviewData]: "clearReviewData",
   [channels.listPullRequests]: "listPullRequests",
   [channels.getOpenPull]: "getOpenPull",
   [channels.getPullDetails]: "getPullDetails",

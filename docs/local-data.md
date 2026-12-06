@@ -28,9 +28,11 @@ The server creates `hodges.sqlite` and a random `session.key`. It encrypts model
 
 On POSIX the directory and key must be owned by the server account, with no group or other access (normally `0700` and `0600`). On Windows, startup uses Windows PowerShell to verify that the directory and key are owned by the server account, `SYSTEM` or the local `Administrators` group, and grant access only to those identities. This includes inherited permissions and permissions the directory grants to new files. If Hodges cannot verify the ACLs, it refuses to start. Use a private parent directory and correct the permissions in **Properties → Security → Advanced**; for an existing installation, keep the original key. Tightening permissions does not revoke any credentials that were already exposed.
 
-To back up, stop the server and copy the whole directory, including its key and any SQLite journal files. Without the key, Hodges can't recover saved credentials. Restoring a backup can undo a sign-out or repository removal in Hodges if the saved session hasn't expired. It can't make a token revoked at GitHub, GitLab or Azure DevOps valid again.
+To back up, stop the server and copy the whole directory, including its key and any SQLite journal files. Without the key, Hodges can't recover saved credentials. Restoring a backup can bring back cleared reviews or undo a sign-out or repository removal in Hodges if the saved session hasn't expired. It can't make a token revoked at GitHub, GitLab or Azure DevOps valid again.
 
-To start over without restoring old access, stop the server and remove its data directory or volume. This deletes saved reviews, chats, preferences and connections for everyone on that instance. Users will need to sign in and connect their repositories again.
+To start fresh in **one browser session**, use [**Preferences → Diagnostics → Clear local review data…**](guide/preferences.md#diagnostics). This keeps the user's sign-in, repository connections and preferences. It doesn't affect anyone else's session or require a server restart.
+
+To reset **the entire instance**, stop the server and remove its data directory or volume. This deletes saved reviews, chats, preferences and connections for everyone on that instance. Users will need to sign in and connect their repositories again.
 
 ## Model provider endpoints
 

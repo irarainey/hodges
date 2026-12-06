@@ -28,6 +28,7 @@ async function repositoryRequest<T>(
     | typeof channels.reviewConcurrency
     | typeof channels.connectRepository
     | typeof channels.removeRepository
+    | typeof channels.clearReviewData
     | typeof channels.reviewChat,
   input: unknown,
 ): Promise<T> {
@@ -101,6 +102,8 @@ const bridge: DesktopBridge = {
     repositoryRequest<string>(channels.connectRepository, input),
   removeRepository: (url) =>
     repositoryRequest<void>(channels.removeRepository, url),
+  clearReviewData: () =>
+    repositoryRequest<void>(channels.clearReviewData, undefined),
   listPullRequests: (url, page, model, length, register, onPreview) =>
     previewRead(
       channels.listPullRequests,

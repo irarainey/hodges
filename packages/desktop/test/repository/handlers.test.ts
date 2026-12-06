@@ -345,6 +345,47 @@ it("does not restore a removed repository when an earlier connection check finis
   expect(saveRepository).not.toHaveBeenCalled();
 });
 
+it("clears desktop review data without removing repository access or preferences", async () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const scope = db.scope("desktop");
+  const prefs = db.scope("desktop-preferences");
+  const url = "https://github.com/private-team/private-project";
+  const handlers = new Map<string, Parameters<RegisterRepositoryHandler>[2]>();
+  const removeRepository = vi.fn();
+  registerRepositoryHandlers(
+    (channel, _, run) => handlers.set(channel, run),
+    {
+      read: vi.fn(),
+      profile: vi.fn(),
+      saveRepository: vi.fn(),
+      removeRepository,
+    },
+    {
+      listReviewModels: vi.fn(),
+      summarisePull: vi.fn(),
+      summariseFile: vi.fn(),
+    },
+    { activeReviews: new Map() },
+    scope,
+    prefs,
+  );
+  const clear = handlers.get(channels.clearReviewData);
+  expect.assert(clear);
+  scope.set(url, "private-chat", "private-thread", "private-answer");
+  prefs.set("", "settings", "current", { autoSummarise: false });
+  await expect(clear({ url }, vi.fn())).rejects.toThrow(
+    "Invalid clear review data request.",
+  );
+  expect(scope.has(url, "private-chat", "private-thread")).toBe(true);
+  await clear(undefined, vi.fn());
+  expect(scope.has(url, "private-chat", "private-thread")).toBe(false);
+  expect(prefs.get("", "settings", "current")).toEqual({
+    autoSummarise: false,
+  });
+  expect(removeRepository).not.toHaveBeenCalled();
+});
+
 it("waits for a host model slot before the desktop handler lists GitHub models", async () => {
   const credentials = { mode: "github", token: "test-only" } as const;
   const models = [{ id: "example", name: "Example" }];

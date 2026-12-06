@@ -58,6 +58,9 @@ export class IpcApiClient implements ApiClient {
   removeRepository(url: string) {
     return this.bridge.removeRepository(url);
   }
+  clearReviewData() {
+    return this.bridge.clearReviewData();
+  }
   private async repositoryResult<T>(request: Promise<RepositoryReply<T>>) {
     const reply = await request;
     if ("value" in reply) return reply.value;

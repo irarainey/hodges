@@ -100,8 +100,7 @@ export function createRepositorySession(
     forgetRepository(url);
   }
 
-  function reset() {
-    sourceLifetime.abort();
+  function clearReviewData() {
     descriptionImages.clear();
     sources.clear();
     reviews.clear();
@@ -109,6 +108,10 @@ export function createRepositorySession(
     transientChats?.close();
     transientChats = undefined;
     chats = undefined;
+  }
+  function reset() {
+    sourceLifetime.abort();
+    clearReviewData();
     sourceLifetime = new AbortController();
   }
 
@@ -116,6 +119,7 @@ export function createRepositorySession(
     savedRepository,
     connect,
     remove,
+    clearReviewData,
     reset,
     get signal() {
       return sourceLifetime.signal;

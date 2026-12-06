@@ -16,6 +16,7 @@ const apiActions = {
   listReviewModels: "list review models",
   connectRepository: "connect repository",
   removeRepository: "remove repository",
+  clearReviewData: "clear local review data",
   listPullRequests: "list open PRs",
   getOpenPull: "check PR status",
   getPullDetails: "read PR details",

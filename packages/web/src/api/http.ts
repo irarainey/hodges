@@ -117,6 +117,10 @@ export class HttpApiClient implements ApiClient {
     });
     this.descriptionImages.clear(url);
   }
+  async clearReviewData(): Promise<void> {
+    await this.request("repositories/cache", { method: "DELETE" });
+    this.descriptionImages.clear();
+  }
   private async previewRead<T, P>(
     query: URLSearchParams,
     signal: AbortSignal | undefined,

@@ -8,6 +8,7 @@ export const channels = {
   listReviewModels: "desktop:list-review-models",
   connectRepository: "desktop:connect-repository",
   removeRepository: "desktop:remove-repository",
+  clearReviewData: "desktop:clear-review-data",
   listPullRequests: "desktop:list-pull-requests",
   listPreview: "desktop:list-preview",
   getOpenPull: "desktop:get-open-pull",

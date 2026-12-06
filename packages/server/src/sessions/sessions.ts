@@ -140,15 +140,22 @@ class Session implements AuthProvider {
         repositories: this.repositories.filter((grant) => grant.url !== url),
       });
   }
-  stop() {
-    clearTimeout(this.timer);
-    this.lifetime.abort();
+  private stopRepositoryWork() {
     this.descriptionImages.clear();
     this.sources.clear();
     this.prepared.clear();
     this.transientChats?.close();
     this.transientChats = undefined;
     this.chat = undefined;
+  }
+  clearReviewData() {
+    this.stopRepositoryWork();
+    this.reviews.clear();
+  }
+  stop() {
+    clearTimeout(this.timer);
+    this.lifetime.abort();
+    this.stopRepositoryWork();
     this.githubLogin = undefined;
     this.credentials = null;
     this.state = { expires: this.expires, credentials: null, repositories: [] };
