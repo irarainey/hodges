@@ -12,6 +12,7 @@ import {
   text,
 } from "./context";
 import { queueStamp } from "./list/item";
+import { stampAtRevision } from "./list/review-stamp";
 
 // Use the source tip, not a commit message or the last row of a paginated list.
 // Include the comparison base so a retargeted PR cannot reuse old file ratings.
@@ -141,12 +142,16 @@ export async function currentReviewWording(
 ) {
   const pr = object((await ctx.read("")).data);
   const body = ctx.github ? "body" : "description";
+  const verified = (stamp?: string) =>
+    stampAtRevision(ctx.root.href, details.revision, stamp);
   // Only the wording may change; a retarget can leave the source head untouched.
   if (
-    queueStamp(
-      { ...pr, title: details.title, [body]: details.description },
-      ctx.github,
-    ) !== details.queueStamp ||
+    verified(
+      queueStamp(
+        { ...pr, title: details.title, [body]: details.description },
+        ctx.github,
+      ),
+    ) !== verified(details.queueStamp) ||
     (await fileSource({ ...ctx, pr })).revision !== details.revision
   )
     throw changedReviewSource();

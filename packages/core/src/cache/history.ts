@@ -7,10 +7,10 @@ import type {
 } from "../contracts/reports";
 import type { ReviewLength } from "../contracts/review-options";
 import type { PullDetails } from "../pulls/context";
+import { sameComparison, stampAtRevision } from "../pulls/list/review-stamp";
 import { outdatedReviewHead } from "../repository/object-id";
 import { excludedFileCategory } from "../review/reports/risk";
 import { profileKey } from "./profile";
-import { sameComparison } from "./pull-evidence";
 import { retain } from "./retention";
 import type { CacheScope } from "./sqlite-store";
 
@@ -153,7 +153,10 @@ export class ReviewHistory {
       details.revision &&
       saved?.revision === details.revision &&
       saved.id === details.headCommit &&
-      sameComparison(saved.stamp, details.queueStamp)
+      sameComparison(
+        stampAtRevision(url, details.revision, saved.stamp),
+        stampAtRevision(url, details.revision, details.queueStamp),
+      )
     )
       return saved;
   }

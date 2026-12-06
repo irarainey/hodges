@@ -15,17 +15,25 @@ import { collect, hasNextPage } from "./pagination";
 import { savePatchBody } from "./snapshots/patch-bodies";
 import type { ProviderFile } from "./snapshots/patches";
 
+type DiffPage = {
+  items: ReturnType<typeof gitlabDiffRows>;
+  total: string | null;
+  bodyKey?: string;
+};
+
 export async function gitlabDiffPage(
   ctx: PullContext,
   params: Record<string, string>,
   commit?: string,
+  listingOnly = false,
 ) {
   if (commit !== undefined) return gitlabCommitDiffPage(ctx, commit, params);
   if (!ctx.immutable) return ctx.read("/diffs", params);
   const url = new URL(`${ctx.root.href}/${ctx.pr.iid}/diffs`);
   url.search = new URLSearchParams(params).toString();
   const { scope, repository, signal } = ctx.immutable;
-  const { value, more } = await validatedRead(
+  const bodies = "mr-diff-bodies-v1";
+  const { value, more } = await validatedRead<DiffPage>(
     ctx,
     url,
     (data, headers) => ({
@@ -33,7 +41,46 @@ export async function gitlabDiffPage(
       total: headers.get("x-total"),
     }),
     signal,
-    { scope, repository, kind: "mr-diff-evidence-v1", key: url.href },
+    { scope, repository, kind: "mr-diff-page-v2", key: url.href },
+    {
+      compact(page) {
+        const patches = page.items.map((file) =>
+          typeof file.diff === "string" ? file.diff : null,
+        );
+        const bodyKey = createHash("sha256")
+          .update(JSON.stringify(patches))
+          .digest("hex");
+        if (!scope.has(repository, bodies, bodyKey))
+          scope.set(
+            repository,
+            bodies,
+            bodyKey,
+            patches,
+            undefined,
+            8 * 1024 * 1024,
+          );
+        return {
+          ...page,
+          bodyKey,
+          items: page.items.map(({ diff: _, ...file }) => file),
+        };
+      },
+      restore(page) {
+        if (!page.bodyKey || listingOnly) return page;
+        const patches = scope.get<(string | null)[]>(
+          repository,
+          bodies,
+          page.bodyKey,
+        );
+        if (patches?.length === page.items.length)
+          return {
+            ...page,
+            items: page.items.map((file, i) =>
+              patches[i] === null ? file : { ...file, diff: patches[i] },
+            ),
+          };
+      },
+    },
   );
   const headers = new Headers();
   if (more) headers.set("x-next-page", String(Number(params.page) + 1));
@@ -188,7 +235,12 @@ export async function gitlabFiles(
           return entry;
         }),
       });
-      const { data, headers } = await gitlabDiffPage(ctx, params, commit);
+      const { data, headers } = await gitlabDiffPage(
+        ctx,
+        params,
+        commit,
+        patchChars === undefined,
+      );
       const value = project(data, headers);
       const more = hasNextPage(headers, true);
       if (value.total && /^\d+$/.test(value.total))

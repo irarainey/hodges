@@ -22,6 +22,7 @@ export function openingReview(
     length,
     guidance,
     true,
+    comparison.revision,
   );
   const saved = tip ?? history.lastPull(url, number);
   const current =

@@ -168,15 +168,74 @@ it("reuses GitLab files and commits only after each page confirms its own valida
   expect(
     JSON.stringify(cache.values(grant.url, "mr-commit-page")),
   ).not.toContain("not-retained");
-  const evidence = JSON.stringify(
-    cache.values(grant.url, "mr-diff-evidence-v1"),
-  );
+  const evidence = JSON.stringify(cache.values(grant.url, "mr-diff-page-v2"));
   expect(evidence).toContain("shifted-private-patch");
   expect(evidence).not.toContain("not-retained");
   denied = "diffs";
   await expect(open()).rejects.toThrow("HTTP 403");
   denied = "commits";
   await expect(open()).rejects.toThrow("HTTP 403");
+});
+
+it("revalidates large MR listings even if patch bodies were evicted, but never reviews metadata alone", async () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const scope = db.scope("signed-in");
+  const diff = `@@ -1 +1 @@\n-old\n+${"n".repeat(600_000)}\n`;
+  const conditions: (string | null)[] = [];
+  const etag = '"large"';
+  const spy = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/7")) return Response.json(mr);
+      if (url.pathname.endsWith("/commits"))
+        return Response.json([{ id: head, message: "Change" }]);
+      if (!url.pathname.endsWith("/diffs")) throw new Error("Unexpected read");
+      const condition = new Headers(init?.headers).get("If-None-Match");
+      conditions.push(condition);
+      return condition === etag
+        ? new Response(null, { status: 304 })
+        : Response.json([{ ...file, diff }], { headers: { etag } });
+    });
+  onTestFinished(() => spy.mockRestore());
+  const open = () =>
+    loadSnapshot(
+      ...args,
+      signal,
+      reviewPatchChars,
+      undefined,
+      undefined,
+      scope,
+    );
+  const read = () =>
+    readPullSnapshot(
+      ...args,
+      signal,
+      reviewPatchChars,
+      undefined,
+      undefined,
+      scope,
+    );
+  const first = await open();
+  expect((await open()).details.files).toEqual(first.details.files);
+  expect((await read()).entries[0].row.patch).toBe(
+    diff.slice(0, reviewPatchChars + 1),
+  );
+  const [
+    {
+      value: { bodyKey },
+    },
+  ] = scope.values<{ value: { bodyKey: string } }>(
+    grant.url,
+    "mr-diff-page-v2",
+  );
+  scope.delete(grant.url, "mr-diff-bodies-v1", bodyKey);
+  expect((await open()).details.files).toEqual(first.details.files);
+  expect((await read()).entries[0].row.patch).toBe(
+    diff.slice(0, reviewPatchChars + 1),
+  );
+  expect(conditions).toEqual([null, etag, etag, etag, null]);
 });
 
 it("shows a capped file listing but does not permit a whole-MR review of it", async () => {

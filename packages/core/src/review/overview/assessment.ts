@@ -147,6 +147,7 @@ export async function assessPull(
       model,
       length,
       guidance,
+      read.prRevision,
     );
   const tip =
     reviewed && "prRevision" in read && read.prRevision === reviewed.revision

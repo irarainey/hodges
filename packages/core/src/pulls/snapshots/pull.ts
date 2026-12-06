@@ -5,7 +5,7 @@ import { recordReviewMetric } from "../../observability/review-metrics";
 import type { RepositoryGrant } from "../../repository/address";
 import { RepositoryError } from "../../repository/errors";
 import { isGitObjectId } from "../../repository/object-id";
-import { changedFiles, githubFile } from "../changed-files";
+import { changedFiles, githubEvidencePage } from "../changed-files";
 import { commitTime } from "../commit-time";
 import {
   type CommitSummary,
@@ -218,7 +218,7 @@ async function collectSnapshot(
   prepared?: PreparedSnapshot,
   cache?: CacheScope,
 ) {
-  const { github, pr, read } = ctx;
+  const { github, pr } = ctx;
   const stamp = queueStamp(pr, github);
   const { source, listing } = await sourceRead;
   readSignal.throwIfAborted();
@@ -240,15 +240,7 @@ async function collectSnapshot(
       entries: prepared.entries,
       resolveEntry: deferredEntryReader(
         prepared.deferred,
-        async (page) => {
-          const { data } = await read("/files", {
-            per_page: "100",
-            page: String(page),
-          });
-          return list(data).map((row) =>
-            githubFile(object(row), page, reviewPatchChars),
-          );
-        },
+        async (page) => (await githubEvidencePage(ctx, page)).entries,
         evidence?.one,
       ),
     };
@@ -265,7 +257,11 @@ async function collectSnapshot(
     patchChars === reviewPatchChars &&
     !listing.details.files.truncated
   ) {
-    const entries = evidence?.all(listing.details.files.items);
+    const entries = await evidence?.restore(
+      listing.details.files.items,
+      (page) => githubEvidencePage(ctx, page),
+      () => verifySource(ctx, listing.binding, readSignal),
+    );
     if (entries)
       return {
         ctx,
@@ -275,7 +271,12 @@ async function collectSnapshot(
   }
   const [commits, entries] = await Promise.all([
     listing?.details?.commits ?? pullCommits(ctx),
-    changedFiles(ctx, undefined, patchChars, source),
+    changedFiles(
+      ctx,
+      undefined,
+      ctx.gitlab && cache ? undefined : patchChars,
+      source,
+    ),
   ]);
   const files = {
     items: entries.items.map(({ file }) => file),

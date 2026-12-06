@@ -134,6 +134,66 @@ it("reuses the verified full GitHub patch, not just its saved display prefix", a
   expect(files).toBe(1);
 });
 
+it("refills just missing GitHub evidence pages and verifies the revision before combining them", async () => {
+  const scope = store();
+  const grant = { url: "https://github.com/org/repo", auth: "github" } as const;
+  const filePages: number[] = [];
+  const patch = `@@ -0,0 +1 @@\n+${"x".repeat(22_980)}`;
+  let liveHead = head,
+    move = false,
+    rename = false;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/1"))
+      return Response.json({
+        number: 1,
+        title: "Changes",
+        head: { sha: liveHead },
+        base: { sha: base },
+        commits: 1,
+        changed_files: 400,
+      });
+    if (url.pathname.endsWith("/commits"))
+      return Response.json([{ sha: liveHead, commit: { message: "Changes" } }]);
+    if (!url.pathname.endsWith("/files")) throw new Error("Unexpected read");
+    const page = Number(url.searchParams.get("page"));
+    filePages.push(page);
+    if (move) liveHead = "c".repeat(40);
+    return Response.json(
+      Array.from({ length: 100 }, (_, i) => ({
+        filename: `${rename ? "other" : "file"}-${(page - 1) * 100 + i}`,
+        status: "added",
+        patch,
+      })),
+      { headers: page < 4 ? { link: '<unused>; rel="next"' } : undefined },
+    );
+  });
+  const read = () =>
+    readPullSnapshot(
+      grant,
+      credentials,
+      1,
+      signal,
+      reviewPatchChars,
+      undefined,
+      undefined,
+      scope,
+    );
+  const first = await read();
+  expect(filePages.splice(0)).toEqual([1, 2, 3, 4]);
+  const next = await read();
+  expect(next.entries.map((e) => e.file.path)).toEqual(
+    first.entries.map((e) => e.file.path),
+  );
+  expect(next.entries.every((e) => e.row.patch === patch)).toBe(true);
+  expect(filePages.splice(0)).toEqual([4]);
+  rename = true;
+  await expect(read()).rejects.toThrow("PR changed");
+  rename = false;
+  move = true;
+  await expect(read()).rejects.toThrow("PR changed");
+});
+
 it("shares Azure's commit-pair file count between list and status refresh without reading the change pages again", async () => {
   const scope = store();
   const grant = {

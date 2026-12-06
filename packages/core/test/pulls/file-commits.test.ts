@@ -158,6 +158,8 @@ function fixture(provider: keyof typeof providers, onCommitRead?: () => void) {
               sha: state.head,
               id: state.head,
               commitId: state.head,
+              comment: "Change files",
+              parents: state.linear ? [earlier] : [earlier, base],
             });
       }
       if (pathname.endsWith("/7"))
@@ -202,7 +204,12 @@ function fixture(provider: keyof typeof providers, onCommitRead?: () => void) {
         return Response.json(paths.map(gitlabFile));
       if (pathname.endsWith("/diffs/commits"))
         return Response.json({
-          changes: paths.map(azureFile),
+          changes: (searchParams.get("diffCommonCommit") === "false"
+            ? state.linear
+              ? [...paths.slice(1), transient]
+              : [transient]
+            : paths
+          ).map(azureFile),
           allChangesIncluded: true,
         });
       if (pathname.endsWith("/repositories/tool"))
@@ -281,6 +288,27 @@ it("does not save a partial count when attribution finds every PR path before th
   expect(reads.filter((r) => r === "commit files")).toHaveLength(2);
 });
 
+it.each([true, false])(
+  "shares Azure review paths with expansion only for equivalent diffs (single parent: %s)",
+  async (singleParent) => {
+    const { state, counts, snapshot, filesFor, reads } = fixture("azure");
+    state.linear = singleParent;
+    state.single = true;
+    const reviewed = await snapshot();
+    const count = (await counts())?.[head];
+    expect(count).toBe(singleParent ? reviewed.entries.length : undefined);
+    const files = await filesFor(head);
+    expect(files.paths).toEqual(
+      [...paths.slice(1), transient].map((path) => `/${path}`),
+    );
+    expect(reads.filter((read) => read === "commit files")).toHaveLength(
+      singleParent ? 0 : 1,
+    );
+    state.denied = true;
+    await expect(filesFor(head)).rejects.toThrow();
+  },
+);
+
 it.each(["github", "azure", "gitlab"] as const)(
   "returns links with the file list and reuses them only after a live grant check on %s",
   async (provider) => {
@@ -319,8 +347,15 @@ it("adds no reads for a single-commit PR and bounds ambiguous history without gu
   expect(reads).toHaveLength(12);
   expect(files[0].lastCommit).toBe(earlier);
   expect(files.at(-1)?.lastCommit).toBeUndefined();
+  for (const resolved of [24, 36, paths.length]) {
+    reads.length = 0;
+    expect((await open()).filter((f) => f.lastCommit)).toHaveLength(resolved);
+    expect(
+      reads.filter((read) => read.startsWith("path:")).length,
+    ).toBeLessThanOrEqual(12);
+  }
   reads.length = 0;
-  expect(await open()).toEqual(files);
+  expect((await open()).at(-1)?.lastCommit).toBe(state.head);
   expect(reads).toEqual(["access"]);
 });
 

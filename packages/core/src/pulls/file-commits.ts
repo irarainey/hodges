@@ -44,7 +44,12 @@ async function lastPathCommit(
   return isGitObjectId(id) ? id : invalid("commit.id");
 }
 
-type Saved = { root: string; revision: string; origins: [string, string][] };
+type Saved = {
+  root: string;
+  revision: string;
+  origins: [string, string][];
+  unread?: string[];
+};
 
 // Optional display metadata must not turn a large PR into a history crawl.
 const maxOriginReads = 12;
@@ -102,15 +107,22 @@ export async function withFileCommits(
     key = String(number);
   const hit = cache?.get<Saved>(repository, kind, key);
   try {
-    if (hit?.revision === revision && hit.root === ctx.root.href) {
+    const resume = hit?.revision === revision && hit.root === ctx.root.href;
+    let pending = new Set(files.items.map((f) => f.path));
+    if (resume) {
       // PR visibility alone does not certify access to repository history.
       if (hit.origins.length && !(await canRestore(ctx, head))) return details;
       signal.throwIfAborted();
-      for (const [path, id] of hit.origins)
-        if (members.has(id) || id === head) origins.set(path, id);
-      return display();
+      for (const [path, id] of hit.origins) {
+        if (members.has(id) || id === head) {
+          origins.set(path, id);
+          pending.delete(path);
+        }
+      }
+      if (hit.unread)
+        pending = new Set(hit.unread.filter((path) => pending.has(path)));
+      if (!pending.size) return display();
     }
-    const pending = new Set(files.items.map((f) => f.path));
     const visited = new Set<string>();
     let remaining = maxOriginReads;
     const takeRead = () => {
@@ -119,7 +131,7 @@ export async function withFileCommits(
       remaining--;
       return true;
     };
-    let current = members.get(head);
+    let current = resume ? undefined : members.get(head);
     while (current && !commits.truncated && !visited.has(current.id)) {
       signal.throwIfAborted();
       if (visited.size + 1 === commits.items.length) {
@@ -169,8 +181,10 @@ export async function withFileCommits(
           return ctx.immutable?.read(head, `last-path:${path}`, load) ?? load();
         }),
       );
-      for (const [j, id] of ids.entries())
+      for (const [j, id] of ids.entries()) {
         if (id && (members.has(id) || id === head)) origins.set(batch[j], id);
+        pending.delete(batch[j]);
+      }
     }
     signal.throwIfAborted();
     if (cache && !commits.truncated && !files.truncated)
@@ -178,6 +192,7 @@ export async function withFileCommits(
         root: ctx.root.href,
         revision,
         origins: [...origins],
+        unread: [...pending],
       } satisfies Saved);
   } catch (error) {
     signal.throwIfAborted();

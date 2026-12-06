@@ -21,7 +21,7 @@ import {
   text,
 } from "./context";
 import { gitlabFiles } from "./gitlab-diffs";
-import { collect, pages } from "./pagination";
+import { collect, hasNextPage, pages } from "./pagination";
 import {
   type FileSource,
   fileSource,
@@ -87,6 +87,20 @@ export function isChangedFilePath(path: unknown): path is string {
     path.length <= 4096 &&
     !path.includes("\0")
   );
+}
+
+export async function githubEvidencePage(ctx: PullContext, page: number) {
+  const { data, headers } = await ctx.read("/files", {
+    per_page: "100",
+    page: String(page),
+  });
+  const entries = list(data).map((value) => {
+    const row = object(value);
+    const entry = githubFile(row, page, reviewPatchChars);
+    savePatchBody(ctx, entry, row.patch);
+    return entry;
+  });
+  return { entries, more: hasNextPage(headers) };
 }
 
 function azureFile(

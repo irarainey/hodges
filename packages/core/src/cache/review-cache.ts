@@ -71,6 +71,7 @@ export class ReviewCache {
     model?: string,
     length?: ReviewLength,
     guidance?: string,
+    revision?: string,
   ) {
     return this.revisions.reviewedTip(
       url,
@@ -79,6 +80,8 @@ export class ReviewCache {
       model,
       length,
       guidance,
+      false,
+      revision,
     );
   }
   displayRating(

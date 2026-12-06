@@ -6,11 +6,12 @@ import type {
 } from "../contracts/reports";
 import type { ReviewLength } from "../contracts/review-options";
 import type { PullDetails } from "../pulls/context";
+import { sameComparison, stampAtRevision } from "../pulls/list/review-stamp";
 import { descriptionKey } from "../pulls/revision";
 import { RepositoryError } from "../repository/errors";
 import { outdatedReviewHead } from "../repository/object-id";
 import { highestReviewLevel } from "../review/reports/risk";
-import type { ReviewHistory, SavedPull } from "./history";
+import type { ReviewHistory } from "./history";
 import { displayCoverage } from "./overview-breakdown";
 import { profileKey } from "./profile";
 import {
@@ -18,58 +19,17 @@ import {
   fileReportGroup,
   matchesLegacyFiles,
   pullEvidenceKeys,
-  sameComparison,
   sameFileReviewInputs,
 } from "./pull-evidence";
 import { retain } from "./retention";
+import {
+  type Entry,
+  invalidate,
+  type Pull,
+  remember,
+  type StoredHead,
+} from "./revision-state";
 import type { CacheScope } from "./sqlite-store";
-
-interface Entry {
-  pull?: SavedPull;
-  // Only these reports have been verified for the current revision.
-  files: Map<string, { file: CachedFileReport; order: number }>;
-  history: Map<string, CachedFileReport>;
-  epoch: number;
-  wordingEpoch: number;
-  evictedOrder: number;
-}
-
-interface StoredHead {
-  revision: { id: string };
-  evidence?: string;
-  fileList?: string;
-  descriptionKey?: string;
-  stamp?: string;
-  fileGeneration: string;
-  pullGeneration: string;
-}
-
-interface Pull extends StoredHead {
-  url: string;
-  profiles: Map<string, Entry>;
-}
-
-function remember(entry: Entry, file: CachedFileReport, order: number) {
-  const evicted = retain(entry.files, file.path, { file, order }, 128);
-  if (evicted) entry.evictedOrder = Math.max(entry.evictedOrder, evicted.order);
-  retain(entry.history, file.fingerprint, file, 128);
-}
-
-function invalidate(pull: Pull, revision?: string) {
-  pull.pullGeneration = randomUUID();
-  if (revision !== undefined) {
-    pull.revision = { id: revision };
-    pull.fileGeneration = randomUUID();
-  }
-  for (const entry of pull.profiles.values()) {
-    entry.pull = undefined;
-    entry.epoch++;
-    if (revision !== undefined) {
-      entry.files.clear();
-      entry.evictedOrder = 0;
-    }
-  }
-}
 
 export class RevisionEntries {
   constructor(
@@ -119,7 +79,10 @@ export class RevisionEntries {
       pull &&
       comparison.revision === pull.revision.id &&
       comparison.queueStamp &&
-      sameComparison(pull.stamp, comparison.queueStamp)
+      sameComparison(
+        stampAtRevision(url, comparison.revision, pull.stamp),
+        stampAtRevision(url, comparison.revision, comparison.queueStamp),
+      )
     )
       return this.fileLevel(pull, number, profile, comparison.headCommit);
   }
@@ -131,10 +94,19 @@ export class RevisionEntries {
     length?: ReviewLength,
     guidance?: string,
     preview = false,
+    revision?: string,
   ) {
     const pull = this.load(url, number);
+    const verified = (value?: string) =>
+      stampAtRevision(
+        url,
+        pull?.revision.id === revision ? revision : undefined,
+        value,
+      );
     const matches = (saved?: string) =>
-      preview ? sameComparison(saved, stamp) : saved === stamp;
+      preview
+        ? sameComparison(verified(saved), verified(stamp))
+        : verified(saved) === verified(stamp);
     if (!stamp || !pull || !matches(pull.stamp)) return;
     const profile = profileKey(model, length, guidance);
     const entry = pull.profiles.get(profile);
@@ -207,11 +179,25 @@ export class RevisionEntries {
     if (!stamp) return;
     const pull = this.load(url, number);
     if (!pull) return;
-    if (pull.stamp !== stamp) {
-      if (sameComparison(pull.stamp, stamp)) {
+    const verified = (value?: string) =>
+      stampAtRevision(url, pull.revision.id, value);
+    const caughtUp = stampAtRevision(
+      url,
+      pull.revision.id,
+      pull.stamp,
+      "source",
+    );
+    const matchesList =
+      sameComparison(pull.stamp, stamp) || sameComparison(caughtUp, stamp);
+    const sameWording = pull.stamp === stamp || caughtUp === stamp;
+    if (!sameWording) {
+      if (matchesList) {
         // A list read can't certify the full Azure wording. Leave the last
         // verified details stamp intact, but reject writers using old text.
         for (const entry of pull.profiles.values()) entry.wordingEpoch++;
+      } else if (sameComparison(verified(pull.stamp), verified(stamp))) {
+        // A list-only merge tip change is not a verified new Azure iteration.
+        return;
       } else {
         if (pull.stamp !== undefined) invalidate(pull, pull.revision.id);
         pull.evidence = undefined;
@@ -223,13 +209,18 @@ export class RevisionEntries {
     const profile = profileKey(model, length, guidance);
     const result =
       pull.profiles.get(profile)?.pull ?? this.savedPull(pull, number, profile);
-    if (!result || !sameComparison(result.stamp, stamp)) return;
+    if (
+      !result ||
+      !matchesList ||
+      !sameComparison(verified(result.stamp), verified(stamp))
+    )
+      return;
     const report =
       !pull.fileList && result.stamp === stamp
         ? result.report
         : currentDescription(
             result.report,
-            pull.stamp === stamp ? pull.descriptionKey : undefined,
+            sameWording ? pull.descriptionKey : undefined,
           );
     return display
       ? {
@@ -278,10 +269,14 @@ export class RevisionEntries {
     }
     retain(this.entries, key, pull, 24);
     if (details) {
-      const { evidence, fileList } = pullEvidenceKeys(details);
+      const stamp = stampAtRevision(url, revision, details.queueStamp);
+      const { evidence, fileList } = pullEvidenceKeys({
+        ...details,
+        queueStamp: stamp,
+      });
       if (pull.evidence !== evidence) {
         if (
-          sameComparison(pull.stamp, details.queueStamp) &&
+          sameComparison(stampAtRevision(url, revision, pull.stamp), stamp) &&
           (pull.fileList === fileList ||
             (!pull.fileList &&
               matchesLegacyFiles(details, pull.stamp, pull.evidence)))
@@ -291,7 +286,8 @@ export class RevisionEntries {
         } else invalidate(pull);
         changed = true;
       }
-      if (pull.fileList !== fileList) changed = true;
+      if (pull.fileList !== fileList || pull.stamp !== details.queueStamp)
+        changed = true;
       pull.fileList = fileList;
       pull.descriptionKey = descriptionKey(details);
       pull.evidence = evidence;

@@ -5,18 +5,17 @@
 ### Added
 
 - **Preferences → Diagnostics → Clear local review data…** lets you start fresh across your repositories without signing out or losing your settings.
-- In **Files**, select the commit ID beside a filename to see the last commit that changed it.
-- Expand **Files in this commit** to see the paths it changed. The file count stays visible when you return to the PR.
+- In **Files**, select the commit ID beside a filename to see the last commit that changed it. On large PRs, reopening the PR fills in more missing links.
+- Expand **Files in this commit** to see the paths it changed. Hodges saves the paths and file count locally for later visits.
 
 ### Changed
 
-- When you open a reviewed PR or MR, its tab bar shows available risk ratings and file and commit counts before the overview and lists load.
-- Reopening a PR or MR and reviewing the same changes can now reuse locally saved commit file lists, patches and pinned file contents instead of downloading them again. Hodges still checks repository access and refreshes comments and approvals.
+- When you open a reviewed PR or MR, its tab bar shows available risk ratings and file and commit counts before the overview and lists load. The Description verdict stays visible while the saved review loads, even if your review settings have changed.
+- Repeat reviews reuse locally saved patches and pinned file contents. On large GitHub PRs, Hodges fetches only file pages missing from the cache. It still checks repository access and refreshes comments and approvals.
 
 ### Fixed
 
-- **Ask Hodges** no longer treats a current PR overview as read-only when reopening it adds commit links beside the filenames.
-- The Description tab keeps its verdict visible while a saved review loads, including when the review settings have changed.
+- An Azure DevOps review and its conversation stay current when merge metadata catches up to the reviewed source iteration.
 - Commit descriptions now wrap to fit the panel instead of breaking mid-sentence at Markdown line breaks.
 
 ## 1.5.0

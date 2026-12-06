@@ -1,5 +1,6 @@
 import type { CachedFileReport, PullReport } from "../contracts/reports";
 import type { PullDetails } from "../pulls/context";
+import { stampFields } from "../pulls/list/review-stamp";
 import { isGitObjectId } from "../repository/object-id";
 import { reviewMetadata } from "../review/reports/parse";
 import { digest } from "./profile";
@@ -38,30 +39,6 @@ export function sameFileReviewInputs(
     a.partialDiff === b.partialDiff &&
     (a.findingCheck === "related") === (b.findingCheck === "related")
   );
-}
-
-// queueStamp records [head, base, target, title, body]. An unknown stamp
-// format cannot prove that two different stamps refer to the same comparison.
-function stampFields(stamp?: string): unknown[] | undefined {
-  if (!stamp?.startsWith("[")) return;
-  try {
-    const fields: unknown = JSON.parse(stamp);
-    if (
-      Array.isArray(fields) &&
-      fields.length === 5 &&
-      typeof fields[0] === "string"
-    )
-      return fields;
-  } catch (error) {
-    if (!(error instanceof SyntaxError)) throw error;
-  }
-}
-
-export function sameComparison(a?: string, b?: string) {
-  if (a === b) return true;
-  const left = stampFields(a),
-    right = stampFields(b);
-  return !!left && !!right && [0, 1, 2].every((i) => left[i] === right[i]);
 }
 
 export function currentDescription(report: PullReport, key?: string) {
