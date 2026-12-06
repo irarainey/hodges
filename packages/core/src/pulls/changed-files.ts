@@ -24,6 +24,7 @@ import {
   type GithubEvidencePage,
   githubEvidencePage,
   githubFile,
+  hasDuplicatePaths,
 } from "./github-files";
 import { gitlabFiles } from "./gitlab-diffs";
 import { collect, pages } from "./pagination";
@@ -193,6 +194,10 @@ export async function changedFiles(
       },
       match,
     );
+    if (hasDuplicatePaths(files.items.map((entry) => entry.file)))
+      throw new RepositoryError(
+        "GitHub repeated a file in the PR listing. Refresh and try again.",
+      );
     return { ...files, revision };
   }
   if (!iteration) {

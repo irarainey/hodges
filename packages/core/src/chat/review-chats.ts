@@ -37,7 +37,7 @@ import {
   restartConversation,
   saveReply,
 } from "./conversation-history";
-import { openLineThread } from "./line-thread";
+import { confirmGithubLineAccess, openLineThread } from "./line-thread";
 import { request } from "./request";
 import { captureReviewChat, restoreReviewChats } from "./review-contexts";
 
@@ -122,7 +122,9 @@ export class ReviewChats {
       throw new RepositoryError(
         "This review conversation is no longer available.",
       );
-    if (!ctx.github || chat.needsContents) {
+    if (ctx.github && chat.lineRevision) {
+      await confirmGithubLineAccess(ctx, chat);
+    } else if (!ctx.github || chat.needsContents) {
       const current = ctx.pr[ctx.github ? "head" : "lastMergeSourceCommit"];
       const currentHead = ctx.gitlab
         ? ctx.pr.sha

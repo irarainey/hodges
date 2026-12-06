@@ -334,6 +334,82 @@ it.each(["files", "commits"] as const)(
   },
 );
 
+it("rejects repeated GitHub paths across pages and replaces duplicate listings saved by older builds", async () => {
+  const db = new SqliteStore(":memory:");
+  const scope = db.scope("signed-in");
+  const prepared = new PreparedPulls(scope);
+  try {
+    let repeated = true,
+      filePages = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
+      const { pathname, searchParams } = new URL(String(address));
+      if (pathname.endsWith("/1"))
+        return Response.json({
+          number: 1,
+          title: "Changes",
+          head: { sha: sha("a") },
+          base: { sha: sha("b") },
+          changed_files: 2,
+          commits: 1,
+        });
+      if (pathname.endsWith("/1/commits"))
+        return Response.json([
+          { sha: sha("a"), commit: { message: "Change" } },
+        ]);
+      if (pathname.endsWith("/files")) {
+        filePages++;
+        const first = searchParams.get("page") === "1";
+        const filename = first || repeated ? "one.ts" : "two.ts";
+        return Response.json(
+          [{ filename, status: "added", patch: `+${filename}` }],
+          first ? { headers: { link: '<unused>; rel="next"' } } : undefined,
+        );
+      }
+      return Response.json([]);
+    });
+    const open = () => prepared.open(grant, credentials, 1, signal);
+    await expect(open()).rejects.toThrow("repeated a file");
+    expect(scope.has(grant.url, "pr-details-v4", "1")).toBe(false);
+    repeated = false;
+    const valid = await open();
+    const ticket = prepared.take(grant.url, 1, valid.snapshot);
+    const saved = scope.get<{ details: typeof valid.details }>(
+      grant.url,
+      "pr-details-v4",
+      "1",
+    );
+    expect.assert(saved && ticket);
+    const duplicate = [
+      valid.details.files.items[0],
+      valid.details.files.items[0],
+    ];
+    saved.details.files.items = duplicate;
+    ticket.details.files.items = duplicate;
+    scope.set(grant.url, "pr-details-v4", "1", saved);
+    filePages = 0;
+    const read = await readPullSnapshot(
+      grant,
+      credentials,
+      1,
+      signal,
+      reviewPatchChars,
+      ticket,
+      undefined,
+      scope,
+    );
+    expect(read.entries.map((entry) => entry.file.path)).toEqual([
+      "one.ts",
+      "two.ts",
+    ]);
+    expect(filePages).toBe(2);
+    expect((await open()).details.files).toEqual(valid.details.files);
+    expect(filePages).toBe(2);
+  } finally {
+    prepared.clear();
+    db.close();
+  }
+});
+
 it("rejects overlong GitHub listings and does not serve orphaned previews or review evidence after a correction", async () => {
   const db = new SqliteStore(":memory:");
   const scope = db.scope("signed-in");

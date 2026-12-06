@@ -2,11 +2,27 @@ import { createHash } from "node:crypto";
 import type { CacheScope } from "../cache/sqlite-store";
 import type { Credentials } from "../contracts/account";
 import type { ReviewChatRequest } from "../contracts/chat";
-import { readFileChange } from "../diff/file-change";
+import { readFileChangeSource } from "../diff/file-change";
+import { isRecord, type PullContext } from "../pulls/context";
 import type { RepositoryGrant } from "../repository/address";
+import { confirmCommitRead } from "../repository/commit-access";
 import { RepositoryError } from "../repository/errors";
+import { isComparisonRevision, isGitObjectId } from "../repository/object-id";
 import { chatKind, type StoredChat, view } from "./conversation";
 import { lineEvidence } from "./line-explanation";
+
+export async function confirmGithubLineAccess(
+  ctx: PullContext,
+  chat: StoredChat,
+) {
+  // Older line chats marked even reconstructed diffs as needsContents: false.
+  // Only a positively identified PR patch can use PR-read permission alone.
+  if (chat.lineRevision && chat.githubPullPatch && !chat.needsContents) return;
+  const head: unknown = isComparisonRevision(chat.lineRevision)
+    ? JSON.parse(chat.lineRevision)[0]
+    : undefined;
+  await confirmCommitRead(ctx, ctx.root, chat.head ?? head);
+}
 
 export async function openLineThread(
   store: CacheScope,
@@ -19,7 +35,11 @@ export async function openLineThread(
   const url = grant.url,
     kind = chatKind(number);
   const { path, revision, fingerprint, side, start, end } = op.selection;
-  const file = await readFileChange(
+  const {
+    change: file,
+    ctx,
+    githubPullPatch,
+  } = await readFileChangeSource(
     grant,
     credentials,
     number,
@@ -52,14 +72,22 @@ export async function openLineThread(
     .digest("hex");
   signal.throwIfAborted();
   const saved = store.get<StoredChat>(url, kind, id);
-  if (saved) return view(id, saved);
+  if (saved) {
+    if (ctx.github) await confirmGithubLineAccess(ctx, saved);
+    signal.throwIfAborted();
+    return view(id, saved);
+  }
   const chat: StoredChat = {
     label,
     evidence,
     lineRevision: revision,
     model: op.model,
-    head: file.commits?.after,
-    needsContents: false,
+    head:
+      ctx.github && isRecord(ctx.pr.head) && isGitObjectId(ctx.pr.head.sha)
+        ? ctx.pr.head.sha
+        : file.commits?.after,
+    needsContents: ctx.github && !githubPullPatch,
+    ...(githubPullPatch && { githubPullPatch: true }),
     updatedAt: Date.now(),
     turns: [],
   };

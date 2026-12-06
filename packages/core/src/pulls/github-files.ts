@@ -1,10 +1,20 @@
 import { createHash } from "node:crypto";
 import { incompleteHunk, reviewPatchChars } from "../diff/preview";
 import { isGitObjectId } from "../repository/object-id";
-import { list, object, type PullContext, text } from "./context";
+import {
+  type FileSummary,
+  list,
+  object,
+  type PullContext,
+  text,
+} from "./context";
 import { hasNextPage } from "./pagination";
 import { savePatchBody } from "./snapshots/patch-bodies";
 import type { ProviderFile } from "./snapshots/patches";
+
+export function hasDuplicatePaths(files: FileSummary[]) {
+  return new Set(files.map((file) => file.path)).size !== files.length;
+}
 
 export function githubFile(
   row: Record<string, unknown>,

@@ -6,7 +6,11 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, assert, expect, it, onTestFinished, vi } from "vitest";
 import { ReviewCache } from "../../src/cache/review-cache";
 import { SqliteStore } from "../../src/cache/sqlite-store";
-import { chatKind, indexKind } from "../../src/chat/conversation";
+import {
+  chatKind,
+  indexKind,
+  type StoredChat,
+} from "../../src/chat/conversation";
 import { ReviewChats } from "../../src/chat/review-chats";
 import type {
   AnalysisEngine,
@@ -14,6 +18,7 @@ import type {
   ReviewedPullDetails,
 } from "../../src/contracts/api";
 import type { CachedFileReport } from "../../src/contracts/reports";
+import { readFileChange } from "../../src/diff/file-change";
 import { PreparedPulls } from "../../src/pulls/details";
 import { SessionReviewSlots } from "../../src/review/scheduler";
 import {
@@ -199,6 +204,109 @@ it("resumes the last current transcript in one live PR read without listing hist
     chats.request(engine, opts, { action: "resume", ids: ["not-an-id"] }),
   ).rejects.toThrow(/Invalid conversation selection/);
 });
+
+it.each(["PR patch", "reconstructed", "legacy"])(
+  "restores a GitHub line conversation with its required access: %s",
+  async (source) => {
+    const db = new SqliteStore(":memory:");
+    onTestFinished(() => db.close());
+    const scope = db.scope("signed-in");
+    const head = "a".repeat(40),
+      base = "b".repeat(40);
+    let liveHead = head,
+      allowed = true;
+    const checked: string[] = [];
+    const text = "example\n";
+    const blob = createHash("sha1")
+      .update(`blob ${text.length}\0${text}`)
+      .digest("hex");
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const { pathname } = new URL(String(input));
+      if (pathname.endsWith("/1"))
+        return Response.json({
+          number: 1,
+          title: "Changes",
+          head: { sha: liveHead },
+          base: { sha: base },
+        });
+      if (pathname.endsWith("/files"))
+        return Response.json([
+          {
+            filename: "one.ts",
+            status: "added",
+            sha: blob,
+            ...(source !== "reconstructed" && {
+              patch: "@@ -0,0 +1 @@\n+example",
+            }),
+          },
+        ]);
+      if (pathname.endsWith(`/git/blobs/${blob}`)) return new Response(text);
+      if (pathname.includes("/git/commits/")) {
+        checked.push(pathname.slice(pathname.lastIndexOf("/") + 1));
+        return allowed
+          ? Response.json({ sha: head })
+          : new Response(null, { status: 403 });
+      }
+      throw new Error("Unexpected provider read");
+    });
+    const file = await readFileChange(
+      grant,
+      credentials,
+      1,
+      "one.ts",
+      opts.signal,
+      scope,
+    );
+    assert(file.kind === "patch" && file.revision);
+    const lines = {
+      action: "lines",
+      selection: {
+        path: file.path,
+        revision: file.revision,
+        fingerprint: file.fingerprint,
+        side: "after",
+        start: 1,
+        end: 1,
+      },
+    } as const;
+    const { thread } = await new ReviewChats(scope).request(
+      engine,
+      opts,
+      lines,
+    );
+    assert(thread);
+    const { id } = thread;
+    if (source === "legacy") {
+      const saved = scope.get<StoredChat>(grant.url, chatKind(1), id);
+      assert(saved?.lineRevision);
+      delete saved.githubPullPatch;
+      delete saved.head;
+      scope.set(grant.url, chatKind(1), id, saved);
+    }
+    const chats = new ReviewChats(scope);
+    const ask = {
+      action: "ask",
+      id,
+      expectedTurns: 0,
+      question: "Explain the change.",
+    } as const;
+    allowed = false;
+    if (source !== "PR patch") {
+      await expect(chats.request(engine, opts, ask)).rejects.toThrow(/403/);
+      expect(engine.answerReview).not.toHaveBeenCalled();
+      if (source === "legacy")
+        await expect(chats.request(engine, opts, lines)).rejects.toThrow(/403/);
+      allowed = true;
+    }
+    await chats.request(engine, opts, ask);
+    liveHead = "c".repeat(40);
+    checked.length = 0;
+    expect(
+      (await chats.request(engine, opts, { action: "read", id })).thread?.turns,
+    ).toHaveLength(1);
+    expect(checked).toEqual(source === "PR patch" ? [] : [head]);
+  },
+);
 
 it("streams a usable chat link when a reused file's transcript was evicted", async () => {
   const db = new SqliteStore(":memory:");
