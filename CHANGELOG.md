@@ -15,6 +15,7 @@
 
 ### Fixed
 
+- **Ask Hodges** no longer treats a current PR overview as read-only when reopening it adds commit links beside the filenames.
 - The Description tab keeps its verdict visible while a saved review loads, including when the review settings have changed.
 - Commit descriptions now wrap to fit the panel instead of breaking mid-sentence at Markdown line breaks.
 

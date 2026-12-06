@@ -294,7 +294,10 @@ it.each([true, false])(
           head: { sha: head },
           base: { sha: "b".repeat(40) },
         });
-      if (pathname.endsWith("/pulls/1/commits")) return Response.json([]);
+      if (pathname.endsWith("/pulls/1/commits"))
+        return Response.json([
+          { sha: head, commit: { message: "Set limits" } },
+        ]);
       if (pathname.endsWith("/pulls/1/files"))
         return Response.json([
           { filename: "retry.ts", status: "added", patch: "+retry()" },
@@ -320,16 +323,25 @@ it.each([true, false])(
         chats: withChat ? chats : undefined,
         execution: { fresh: true },
       });
-    await review(hadChat);
+    const originalReview = await review(hadChat);
     const prepared = new PreparedPulls();
     onTestFinished(() => prepared.clear());
-    const first = (
-      await openReviewedPull(prepared, new ReviewCache(store), {
-        ...opts,
-        chats,
-      })
-    ).cached;
-    assert(first);
+    const opened = await openReviewedPull(prepared, new ReviewCache(store), {
+      ...opts,
+      chats,
+    });
+    expect(opened.files.items[0].lastCommit).toBe(original);
+    const first = opened.cached;
+    assert(first?.pull?.chatId);
+    expect(first.pull.previous).toBeUndefined();
+    if (hadChat) expect(first.pull.chatId).toBe(originalReview.chatId);
+    const firstQuestion = await chats.request(engine, opts, {
+      action: "ask",
+      id: first.pull.chatId,
+      question: "What changed?",
+      expectedTurns: 0,
+    });
+    expect(firstQuestion.thread?.turns).toHaveLength(1);
     const unchanged = first.files.find((f) => f.path === "retry.ts");
     const id = unchanged?.report.chatId;
     assert(id);

@@ -71,14 +71,30 @@ export function currentDescription(report: PullReport, key?: string) {
   return overview;
 }
 
-export function pullEvidenceKey(details: PullDetails) {
+// Commit links on displayed rows aren't part of the diff the model reviewed.
+export function reviewFileList(files: PullDetails["files"]) {
+  return {
+    ...files,
+    items: files.items.map(({ path, status, previousPath }) => ({
+      path,
+      status,
+      previousPath,
+    })),
+  };
+}
+
+export function pullEvidenceKeys(details: PullDetails) {
   const metadata = reviewMetadata(details);
-  return digest([
-    metadata,
-    details.files,
-    details.queueStamp,
-    ...(metadata.partial ? [details.title, details.description] : []),
-  ]);
+  const files = reviewFileList(details.files);
+  return {
+    fileList: digest(files),
+    evidence: digest([
+      metadata,
+      files,
+      details.queueStamp,
+      ...(metadata.partial ? [details.title, details.description] : []),
+    ]),
+  };
 }
 
 // Older caches stored only the combined evidence hash. Use the original
@@ -94,7 +110,7 @@ export function matchesLegacyFiles(
   return (
     typeof title === "string" &&
     typeof description === "string" &&
-    pullEvidenceKey({ ...details, queueStamp: stamp, title, description }) ===
-      evidence
+    pullEvidenceKeys({ ...details, queueStamp: stamp, title, description })
+      .evidence === evidence
   );
 }

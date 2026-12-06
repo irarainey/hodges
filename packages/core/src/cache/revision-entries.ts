@@ -12,12 +12,12 @@ import { outdatedReviewHead } from "../repository/object-id";
 import { highestReviewLevel } from "../review/reports/risk";
 import type { ReviewHistory, SavedPull } from "./history";
 import { displayCoverage } from "./overview-breakdown";
-import { digest, profileKey } from "./profile";
+import { profileKey } from "./profile";
 import {
   currentDescription,
   fileReportGroup,
   matchesLegacyFiles,
-  pullEvidenceKey,
+  pullEvidenceKeys,
   sameComparison,
   sameFileReviewInputs,
 } from "./pull-evidence";
@@ -278,8 +278,7 @@ export class RevisionEntries {
     }
     retain(this.entries, key, pull, 24);
     if (details) {
-      const evidence = pullEvidenceKey(details);
-      const fileList = digest(details.files);
+      const { evidence, fileList } = pullEvidenceKeys(details);
       if (pull.evidence !== evidence) {
         if (
           sameComparison(pull.stamp, details.queueStamp) &&

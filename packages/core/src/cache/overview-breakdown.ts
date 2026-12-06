@@ -7,7 +7,7 @@ import {
 import { excludedFileCategory } from "../review/reports/risk";
 import type { SavedPull } from "./history";
 import { digest } from "./profile";
-import { fileReportGroup } from "./pull-evidence";
+import { fileReportGroup, reviewFileList } from "./pull-evidence";
 import type { CacheScope } from "./sqlite-store";
 
 // Reconstruct older breakdowns only when displaying the overview, not its tab badge.
@@ -33,7 +33,7 @@ export function displayCoverage(
     !reviewedHead ||
     cached.details.headCommit !== reviewedHead ||
     cached.details.revision !== head.revision.id ||
-    digest(cached.details.files) !== head.fileList
+    digest(reviewFileList(cached.details.files)) !== head.fileList
   )
     return coverage;
   const paths = new Set(

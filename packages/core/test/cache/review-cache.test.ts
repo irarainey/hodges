@@ -221,6 +221,26 @@ it("rejects stale synthesis across metadata changes, even if metadata reverts", 
   expect(cache.restore(url, 1, details).cached).toBeUndefined();
 });
 
+it("ignores file commit links but still retires an overview when its rename source changes", () => {
+  const cache = new ReviewCache();
+  const renamed = (previousPath: string, lastCommit?: string) => ({
+    ...details,
+    files: {
+      items: [{ path: "guide.md", status: "rename", previousPath, lastCommit }],
+      truncated: false,
+    },
+  });
+  const writer = cache.beginPull(url, 1, renamed("before.md"));
+  writer.savePull(report);
+  expect(
+    cache.restore(url, 1, renamed("before.md", "a".repeat(40))).cached?.pull,
+  ).toEqual(report);
+  expect(
+    cache.restoreDisplayed(url, 1, renamed("other.md", "a".repeat(40))).cached
+      ?.pull?.previous,
+  ).toBe(true);
+});
+
 it("restores the overview and files after wording edits without returning the old verdict on the list or on reopen", () => {
   const db = new SqliteStore(":memory:");
   onTestFinished(() => db.close());
