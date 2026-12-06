@@ -11,7 +11,7 @@ import type { AuthStatus, Credentials, GitHubChallenge } from "./account";
 import type { ChatDelta, ReviewChatRequest, ReviewChatResult } from "./chat";
 import type { CommitFileList } from "./commit-files";
 import type { FileComment, PullComment } from "./inline-comments";
-import type { PullOpenPreview, ReviewedPullDetails } from "./reports";
+import type { PullOpenUpdate, ReviewedPullDetails } from "./reports";
 import type {
   ReviewLength,
   ReviewModel,
@@ -77,7 +77,7 @@ export interface ApiClient {
     model?: string,
     length?: ReviewLength,
     signal?: AbortSignal,
-    onPreview?: (preview: PullOpenPreview) => void,
+    onPreview?: (preview: PullOpenUpdate) => void,
   ): Promise<ReviewedPullDetails>;
   getCommitFiles(
     url: string,
@@ -176,7 +176,7 @@ export interface DesktopBridge
     model: string | undefined,
     length: ReviewLength | undefined,
     registerCancel: (cancel: () => void) => void,
-    onPreview?: (preview: PullOpenPreview) => void,
+    onPreview?: (preview: PullOpenUpdate) => void,
   ): Promise<RepositoryReply<ReviewedPullDetails>>;
   getCommitFiles(
     url: string,
@@ -288,6 +288,7 @@ export {
   type CachedFileReport,
   type CommitAuditEntry,
   type DescriptionVerdict,
+  descriptionCheckStatus,
   descriptionVerdicts,
   type FileReport,
   isDescriptionExplanation,
@@ -296,6 +297,7 @@ export {
   isReviewNarrative,
   type PanelCoverage,
   type PullOpenPreview,
+  type PullOpenUpdate,
   type PullReport,
   type ReviewedPullDetails,
   type ReviewReport,

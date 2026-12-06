@@ -10,6 +10,30 @@ import {
 
 afterEach(() => vi.restoreAllMocks());
 
+it("keeps the description verdict in every opening update when restoring a previous review profile", async () => {
+  const f = fixture(1, 80, undefined, undefined, async () => clearWording);
+  f.describe("Restart interrupted jobs.");
+  await f.client.summarisePull(repo, 1, signal());
+  const show = vi.fn();
+  const details = await f.client.getPullDetails(
+    repo,
+    1,
+    undefined,
+    "long",
+    signal(),
+    show,
+  );
+  expect(details.cached?.pull).toMatchObject({
+    previous: true,
+    descriptionCheck: { key: details.descriptionKey, verdict: "Clear" },
+  });
+  expect(
+    show.mock.calls.map(
+      ([update]) => (update.tabBadges ?? update).descriptionStatus,
+    ),
+  ).toEqual(["Clear", "Clear"]);
+});
+
 it("reopens the rating pills from a completed review while live details are pending", async () => {
   const files = gate();
   let reopening = false;
@@ -47,6 +71,15 @@ it("reopens the rating pills from a completed review while live details are pend
       changedFiles: { count: 2, truncated: false },
       descriptionStatus: "Clear",
     });
+    expect(show.mock.calls[0][0]).toEqual({
+      tabBadges: {
+        reviewLevel: "risky",
+        fileReviewLevel: "risky",
+        descriptionStatus: "Clear",
+        changedFiles: { count: 2, truncated: false },
+        commitCount: { count: 0, truncated: false },
+      },
+    });
   } finally {
     files.resolve();
   }
@@ -61,7 +94,7 @@ it("reopens the rating pills from a completed review while live details are pend
   f.push();
   await f.client.getPullDetails(repo, 1, undefined, undefined, signal(), show);
   expect(show.mock.lastCall?.[0].fileReviewLevel).toBeUndefined();
-  expect(show.mock.lastCall?.[0].descriptionStatus).toBeUndefined();
+  expect(show.mock.lastCall?.[0].descriptionStatus).toBe("Not checked");
   expect(f.summarisePull).toHaveBeenCalledTimes(1);
 });
 
@@ -115,12 +148,15 @@ it.each(["PR access", "Contents access", "Contents denied"] as const)(
     );
     const wording = { title: "Fixture", description: "" };
     try {
-      await vi.waitFor(() => {
-        expect(f.reads.some((path) => path.endsWith("/files"))).toBe(true);
-        expect(preview).toHaveBeenCalled();
-      });
-      if (protectedReview)
-        expect(preview).toHaveBeenCalledExactlyOnceWith(wording);
+      if (protectedReview) {
+        await vi.waitFor(() =>
+          expect(f.reads.some((path) => path.includes("/git/commits/"))).toBe(
+            true,
+          ),
+        );
+        expect(f.reads.some((path) => path.endsWith("/files"))).toBe(false);
+        expect(preview).not.toHaveBeenCalled();
+      }
       access.resolve();
       if (permission !== "Contents denied")
         await vi.waitFor(() =>

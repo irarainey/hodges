@@ -1,6 +1,6 @@
 import type {
   ChatDelta,
-  PullOpenPreview,
+  PullOpenUpdate,
   ReviewProgress,
 } from "@workspace/core/contracts";
 import { type PullPage, RepositoryError } from "@workspace/core/repositories";
@@ -22,7 +22,7 @@ export type RegisterRepositoryHandler = (
     input: unknown,
     sendProgress: (
       id: string,
-      progress: ReviewProgress | ChatDelta | PullPage | PullOpenPreview,
+      progress: ReviewProgress | ChatDelta | PullPage | PullOpenUpdate,
     ) => void,
   ) => Promise<unknown>,
 ) => void;

@@ -51,7 +51,7 @@ it("reconstructs older overview pills only from a matching complete set of local
     listTruncated: false,
   };
   const pills = () =>
-    cache.savedOverview(url, 1, current.queueStamp)?.report.coverage?.breakdown;
+    cache.openingReview(url, 1, current).coverage()?.breakdown;
   scope.set(url, "pr-details-v4", "1", { details: current });
   writer.savePull({ ...report, coverage });
   expect(pills()).toBeUndefined();
@@ -59,7 +59,8 @@ it("reconstructs older overview pills only from a matching complete set of local
   writer.savePull({ ...report, coverage });
   expect(pills()).toMatchObject({ risk: { low: 1 }, byKind: {} });
   expect(
-    cache.savedOverview(url, 1, "other")?.report.coverage?.breakdown,
+    cache.openingReview(url, 1, { ...current, queueStamp: "other" }).coverage()
+      ?.breakdown,
   ).toBeUndefined();
   scope.set(url, "pr-details-v4", "1", {
     details: {

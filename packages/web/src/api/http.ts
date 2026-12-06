@@ -4,7 +4,7 @@ import type {
   ChatDelta,
   Credentials,
   GitHubChallenge,
-  PullOpenPreview,
+  PullOpenUpdate,
   ReviewChatRequest,
   ReviewChatResult,
   ReviewedPullDetails,
@@ -171,7 +171,7 @@ export class HttpApiClient implements ApiClient {
     model?: string,
     length?: ReviewLength,
     signal?: AbortSignal,
-    onPreview?: (preview: PullOpenPreview) => void,
+    onPreview?: (preview: PullOpenUpdate) => void,
   ): Promise<ReviewedPullDetails> {
     return this.previewRead(
       new URLSearchParams({

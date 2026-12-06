@@ -3,7 +3,7 @@ import type {
   ChatDelta,
   Credentials,
   DesktopBridge,
-  PullOpenPreview,
+  PullOpenUpdate,
   RepositoryReply,
   ReviewChatRequest,
   ReviewLength,
@@ -155,7 +155,7 @@ export class IpcApiClient implements ApiClient {
     model?: string,
     length?: ReviewLength,
     signal: AbortSignal = new AbortController().signal,
-    onPreview?: (preview: PullOpenPreview) => void,
+    onPreview?: (preview: PullOpenUpdate) => void,
   ) {
     return this.previewRead(
       signal,

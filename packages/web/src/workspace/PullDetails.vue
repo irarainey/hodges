@@ -55,7 +55,7 @@ const walkthrough = computed(() => {
   if (trace && !overviewResult.value?.outdatedHead && details.value?.revision === trace.revision && details.value.headCommit === trace.head) return trace;
 });
 const savedOverview = computed(() => !details.value && !detailError.value && !overviewBusy.value ? description.value?.savedOverview : undefined);
-const overviewTabRating = computed(() => details.value ? selectedReview.value?.report?.level : savedOverview.value?.level);
+const overviewTabRating = computed(() => details.value ? selectedReview.value?.report?.level : !overviewBusy.value ? openingBadges.value?.reviewLevel ?? savedOverview.value?.level : undefined);
 const checkKey = computed(() => reviewableDescriptionKey(selectedReview.value, details.value?.descriptionKey));
 const reviewCounts = computed(() => summariseFileReviews(details.value?.files.items ?? [], fileReviews.value?.completed, details.value?.headCommit));
 const overviewCounts = computed(() => {
@@ -94,7 +94,8 @@ const reviewActivity = computed(() => reviewActivityLabel(
   selectedReview.value?.phase, fileActivity.value?.phase, commitReviews.value?.phase, terms.short,
 ));
 const awaitingFileResults = computed(() => selectedReview.value?.phase === "files");
-const commitRisk = computed(() => commitReviews.value?.current.report?.level);
+const commitRisk = computed(() => details.value ? commitReviews.value?.current.report?.level : openingBadges.value?.commitReviewLevel);
+const commitCount = computed(() => details.value ? { count: details.value.commits.items.length, truncated: details.value.commits.truncated } : openingBadges.value?.commitCount);
 const outdatedHead = computed(() => selected.value && queueAssessment(selectedQueueItem.value ?? selected.value, selectedReview.value, !!details.value).outdatedHead);
 const feedback = computed(() => selectedQueueItem.value ?? details.value ?? selected.value);
 const comments = computed(() => selectedQueueItem.value?.hasComments === undefined
@@ -102,11 +103,29 @@ const comments = computed(() => selectedQueueItem.value?.hasComments === undefin
 const api = useApiClient();
 const discussionNumber = computed(() => profile.ready && profile.settings.showInlineComments &&
   comments.value?.hasComments !== false && comments.value?.commentCount !== 0 ? selected.value?.number : undefined);
-const { comments: discussion, error: discussionError, reload: retryDiscussion } = useCommentRead(() => {
+const discussionVersion = computed(() => details.value?.version ?? selectedQueueItem.value?.version ?? selected.value?.version);
+const { comments: discussion, loading: discussionLoading, error: discussionError, reload: retryDiscussion } = useCommentRead(() => {
   const number = discussionNumber.value;
-  if (number !== undefined) return signal => api.getPullComments(repository, number, signal);
+  if (number !== undefined) return async signal => {
+    const reviews = pullReviews.value, version = discussionVersion.value, total = comments.value?.commentCount;
+    try {
+      const rows = await api.getPullComments(repository, number, signal);
+      if (!signal.aborted && version && total !== undefined)
+        reviews?.update(number, { discussionBadge: {version, total, count:rows.length} });
+      return rows;
+    } catch (error) {
+      if (!signal.aborted) reviews?.update(number, {discussionBadge: undefined});
+      throw error;
+    }
+  };
 }, () => comments.value?.commentCount);
-watch(() => discussion.value.length, count => {
+const discussionCount = computed(() => {
+  if (!discussionLoading.value) return discussion.value.length;
+  const saved = selectedReview.value?.discussionBadge;
+  return discussionNumber.value && !detailError.value && saved && saved.version === discussionVersion.value &&
+    saved.total === comments.value?.commentCount ? saved.count : discussion.value.length;
+});
+watch(discussionCount, count => {
   if (!count && tab.value === "comments") tab.value = "overview";
 });
 const fileGroups = computed(() => groupChangedFiles(details.value?.files.items ?? []));
@@ -198,18 +217,18 @@ watch(details, () => {
           </TabsTrigger>
           <TabsTrigger value="description">
             <ReviewProgress v-if="descriptionProgress" compact :queued="!checkingDescription" :label="descriptionProgress" /><FileText v-else /> Description
-            <span v-if="descriptionStatus && descriptionStatus !== 'Checking'" class="tab-risk inline-flex"><DescriptionStatusPill :status="descriptionStatus" /></span>
+            <span v-if="descriptionStatus" class="tab-risk inline-flex"><DescriptionStatusPill :status="descriptionStatus" /></span>
           </TabsTrigger>
           <TabsTrigger value="commits">
             <ReviewProgress v-if="commitReviews?.progressLabel" compact :queued="commitReviews.phase === 'queued'" :label="commitReviews.progressLabel" /><GitCommitHorizontal v-else /> Commits
-            <Badge v-if="details" as="span" variant="outline" class="min-w-7 border-muted-foreground/60 bg-background tabular-nums">
-              {{ details.commits.items.length }}{{ details.commits.truncated ? "+" : "" }}
+            <Badge v-if="commitCount" as="span" variant="outline" class="min-w-7 border-muted-foreground/60 bg-background tabular-nums">
+              {{ commitCount.count }}{{ commitCount.truncated ? "+" : "" }}
             </Badge>
             <RiskPill v-if="commitRisk" class="tab-risk" :level="commitRisk" title="Latest review of the current head commit" />
           </TabsTrigger>
-          <TabsTrigger v-if="discussion.length" value="comments">
+          <TabsTrigger v-if="discussionCount" value="comments">
             <MessageSquare aria-hidden="true" /> Comments
-            <Badge as="span" variant="outline" class="min-w-7 border-muted-foreground/60 bg-background tabular-nums">{{ discussion.length }}</Badge>
+            <Badge as="span" variant="outline" class="min-w-7 border-muted-foreground/60 bg-background tabular-nums">{{ discussionCount }}</Badge>
           </TabsTrigger>
         </TabsList>
         <div class="ml-auto flex items-center gap-1">
@@ -313,7 +332,7 @@ watch(details, () => {
           Some files are not shown here. Open the {{ terms.short }} on {{ providerName }} for the full list.
         </p>
       </TabsContent>
-      <TabsContent v-if="discussion.length" value="comments" class="section-body space-y-2">
+      <TabsContent v-if="discussionCount" value="comments" class="section-body space-y-2">
         <p class="muted text-sm">Comments on the {{ terms.short }} as a whole. For comments on a file, open <strong>Files</strong>.</p>
         <UserComments :comments="discussion" />
       </TabsContent>

@@ -1,6 +1,6 @@
 import {
   isReviewNarrative,
-  type PullOpenPreview,
+  type PullOpenUpdate,
   type ReviewedPullDetails,
 } from "@workspace/core/contracts";
 import { isGitObjectId } from "@workspace/core/repositories";
@@ -25,7 +25,13 @@ function checkPullDescription(value: unknown) {
   return { title: value.title, description: value.description };
 }
 
-export function checkPullOpenPreview(value: unknown): PullOpenPreview {
+export function checkPullOpenPreview(value: unknown): PullOpenUpdate {
+  if (record(value) && "tabBadges" in value) {
+    const badges = value.tabBadges;
+    if (!record(badges)) throw new Error("Invalid PR tab badges.");
+    checkTabBadges(badges);
+    return { tabBadges: badges };
+  }
   const wording = checkPullDescription(value);
   if (!record(value)) return wording;
   checkTabBadges(value);

@@ -25,6 +25,7 @@ it("reopens with the last displayed tab badges before the provider responds and 
         ...report,
         descriptionCheck: { key: "key", verdict: "Clear" as const },
       },
+      commits: [{ id: row.headCommit, report }],
     },
   };
   getDetails.mockResolvedValueOnce(saved);
@@ -34,6 +35,9 @@ it("reopens with the last displayed tab badges before the provider responds and 
   getDetails.mockReturnValueOnce(next.promise);
   const opening = controller.open(row);
   expect(controller.openingBadges.value).toMatchObject({
+    reviewLevel: "low",
+    commitReviewLevel: "low",
+    commitCount: { count: 0, truncated: false },
     changedFiles: { count: 1, truncated: false },
     fileReviewLevel: "low",
     descriptionStatus: "Clear",
@@ -52,6 +56,28 @@ it("reopens with the last displayed tab badges before the provider responds and 
   expect(controller.openingBadges.value).toBeUndefined();
 });
 
+it("displays the list rating immediately and replaces it with the host's badges before wording or details", async () => {
+  const { controller, getDetails } = launch();
+  const pending = deferred<ReviewedPullDetails>();
+  getDetails.mockReturnValueOnce(pending.promise);
+  const opening = controller.open({ ...pr, number: 8, reviewLevel: "risky" });
+  expect(controller.openingBadges.value?.reviewLevel).toBe("risky");
+  const show = getDetails.mock.lastCall?.[5];
+  const badges = {
+    reviewLevel: "low" as const,
+    commitReviewLevel: "risky" as const,
+    commitCount: { count: 3, truncated: false },
+  };
+  show?.({ tabBadges: badges });
+  expect(controller.openingBadges.value).toEqual(badges);
+  expect(controller.description.value).toBeUndefined();
+  show?.({ title: "Live title", description: "Live wording" });
+  expect(controller.openingBadges.value).toEqual(badges);
+  expect(controller.details.value).toBeUndefined();
+  pending.resolve(data("current"));
+  await opening;
+  expect(controller.openingBadges.value).toBeUndefined();
+});
 it("shows live wording before review data and ignores both stages of a superseded read", async () => {
   const { controller, getDetails, summarise } = launch();
   const first = deferred<ReviewedPullDetails>();

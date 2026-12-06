@@ -4,6 +4,14 @@ import { isGitObjectId } from "../repository/object-id";
 import { reviewMetadata } from "../review/reports/parse";
 import { digest } from "./profile";
 
+export function fileReportGroup(
+  number: number,
+  profile: string,
+  generation: string,
+) {
+  return JSON.stringify(["review-files", number, profile, generation]);
+}
+
 // Called only within one revision and review profile. An overview describes
 // the inputs it assessed, not the wording, timestamp or chat ID of a rerun.
 export function sameFileReviewInputs(

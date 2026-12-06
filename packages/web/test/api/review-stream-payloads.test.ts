@@ -108,6 +108,9 @@ describe("review stream payloads", () => {
     { fileReviewLevel: "unknown" },
     { changedFiles: { count: -1, truncated: false } },
     { descriptionStatus: "ok" },
+    { tabBadges: { commitReviewLevel: "unknown" } },
+    { tabBadges: { reviewLevel: -1 } },
+    { tabBadges: { commitCount: { count: 1 } } },
   ])(
     "rejects malformed tab badges before displaying a preview",
     async (badges) => {

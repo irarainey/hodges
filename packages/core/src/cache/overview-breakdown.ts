@@ -1,30 +1,27 @@
-import {
-  type CachedFileReport,
-  type PullReport,
-  usedFileContents,
-} from "../contracts/reports";
+import { type CachedFileReport, usedFileContents } from "../contracts/reports";
 import type { PullDetails } from "../pulls/context";
 import {
   countFileRating,
   emptyFileBreakdown,
 } from "../review/reports/file-breakdown";
 import { excludedFileCategory } from "../review/reports/risk";
+import type { SavedPull } from "./history";
 import { digest } from "./profile";
+import { fileReportGroup } from "./pull-evidence";
 import type { CacheScope } from "./sqlite-store";
 
-// Older reviews have no breakdown. Use their verified listing and generation,
-// never a partial set of retained files or history from another comparison.
-export function legacyOverviewBreakdown(
+// Reconstruct older breakdowns only when displaying the overview, not its tab badge.
+export function displayCoverage(
   store: CacheScope | undefined,
   url: string,
   number: number,
-  revision: string,
-  fileList: string | undefined,
-  generation: string,
+  head: { revision: { id: string }; fileList?: string; fileGeneration: string },
   profile: string,
-  reviewedHead: string | undefined,
-  coverage: NonNullable<PullReport["coverage"]>,
+  saved: SavedPull,
 ) {
+  const { coverage } = saved.report;
+  if (!coverage || coverage.breakdown) return coverage;
+  const { reviewedHead } = saved;
   const cached = store?.get<{ details: PullDetails }>(
     url,
     "pr-details-v4",
@@ -35,10 +32,10 @@ export function legacyOverviewBreakdown(
     !cached ||
     !reviewedHead ||
     cached.details.headCommit !== reviewedHead ||
-    cached.details.revision !== revision ||
-    digest(cached.details.files) !== fileList
+    cached.details.revision !== head.revision.id ||
+    digest(cached.details.files) !== head.fileList
   )
-    return;
+    return coverage;
   const paths = new Set(
     cached.details.files.items
       .filter((f) => !excludedFileCategory(f.path))
@@ -48,12 +45,12 @@ export function legacyOverviewBreakdown(
     paths.size !== coverage.listed ||
     cached.details.files.truncated !== coverage.listTruncated
   )
-    return;
+    return coverage;
   const breakdown = emptyFileBreakdown();
   let reviewed = 0;
   for (const { path, report } of store.values<CachedFileReport>(
     url,
-    JSON.stringify(["review-files", number, profile, generation]),
+    fileReportGroup(number, profile, head.fileGeneration),
   )) {
     if (!paths.delete(path)) continue;
     if (
@@ -61,9 +58,9 @@ export function legacyOverviewBreakdown(
       report.reviewedHead !== reviewedHead ||
       (!coverage.contextualFiles && usedFileContents(report))
     )
-      return;
+      return coverage;
     countFileRating(breakdown, report.level, report.findings);
     reviewed++;
   }
-  if (reviewed === coverage.reviewed) return breakdown;
+  return reviewed === coverage.reviewed ? { ...coverage, breakdown } : coverage;
 }

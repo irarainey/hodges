@@ -1,7 +1,4 @@
-import type {
-  PullOpenPreview,
-  ReviewedPullDetails,
-} from "@workspace/core/contracts";
+import type { ReviewedPullDetails } from "@workspace/core/contracts";
 import {
   outdatedReviewHead,
   type PullSummary,
@@ -29,8 +26,8 @@ import type { createPullQueue } from "../review/queue/pull-queue";
 import { rememberTabBadges } from "./tab-badges";
 import {
   invalidatedReview,
+  useOpeningPreview,
   useVisibleDetailRead,
-  wordingAfterFailure,
 } from "./visible-detail-read";
 
 type DetailIntent = "open" | "refresh" | "new-head" | "sync";
@@ -48,7 +45,7 @@ export function useSelectedPull(
   const selected = ref<PullSummary>();
   const selectedFile = ref<string>();
   const displayRead = useVisibleDetailRead(active);
-  const description = shallowRef<PullOpenPreview>();
+  const preview = useOpeningPreview();
   const details = shallowRef<ReviewedPullDetails>();
   const detailError = ref("");
   const fileReviews = shallowRef<ReturnType<typeof createFileReviews>>();
@@ -89,10 +86,11 @@ export function useSelectedPull(
       selected.value,
       details.value,
       fileReviews.value?.completed,
+      commitReviews.value?.current.report?.level,
     );
     ++detailVersion;
     displayRead.clear();
-    description.value = undefined;
+    preview.clear();
     retryLoad = undefined;
     selectedFile.value = undefined;
     if (!keepPullWork && selected.value) {
@@ -196,7 +194,7 @@ export function useSelectedPull(
       let restoreCommit: boolean;
       for (let attempt = 1; ; attempt++) {
         const keepDisplayed = intent === "sync" && !!previousDetails;
-        if (!keepDisplayed) description.value = undefined;
+        if (!keepDisplayed) preview.clear();
         const initial = reviews.states.get(number);
         const commit = commitsByPull.get(number)?.states;
         data = await api.getPullDetails(
@@ -206,7 +204,7 @@ export function useSelectedPull(
           length,
           signal,
           (value) => {
-            if (!signal.aborted && !keepDisplayed) description.value = value;
+            if (!signal.aborted && !keepDisplayed) preview.receive(value);
           },
         );
         if (signal.aborted) return;
@@ -259,7 +257,7 @@ export function useSelectedPull(
       )
         selectedFile.value = undefined;
       details.value = data;
-      description.value = { title: data.title, description: data.description };
+      preview.receive({ title: data.title, description: data.description });
       if (listed) pullQueue.value?.applyFeedback(listed, data);
       if (restoreCurrent) {
         const report = data.cached?.pull;
@@ -358,7 +356,7 @@ export function useSelectedPull(
       if (!signal.aborted) {
         if (intent === "sync") clearDetails(true);
         reviews.update(number, { tabBadges: undefined });
-        description.value = wordingAfterFailure(description.value, cause);
+        preview.failed(cause);
         retryLoad = () => load(pr, intent, manualFile);
         detailError.value =
           cause instanceof Error
@@ -381,7 +379,8 @@ export function useSelectedPull(
   return {
     selected,
     selectedFile,
-    description,
+    description: preview.description,
+    badgePreview: preview.badgePreview,
     details,
     detailError,
     fileReviews,

@@ -188,21 +188,19 @@ export async function loadSnapshot(
       source,
       listing: displayListing(ctx, source, objectCache, grant.url, number),
     }));
-    const [, result] = await Promise.all([
-      onPreview?.(wording, ctx, readSignal, source),
-      collectSnapshot(
-        ctx,
-        source,
-        wording,
-        readSignal,
-        grant.url,
-        number,
-        patchChars,
-        prepared,
-        cache,
-      ),
-    ]);
-    return result;
+    if (onPreview) await onPreview(wording, ctx, readSignal, source);
+    readSignal.throwIfAborted();
+    return await collectSnapshot(
+      ctx,
+      source,
+      wording,
+      readSignal,
+      grant.url,
+      number,
+      patchChars,
+      prepared,
+      cache,
+    );
   } catch (error) {
     stopReads.abort();
     throw error;

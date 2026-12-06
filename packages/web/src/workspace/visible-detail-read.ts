@@ -1,9 +1,13 @@
 import type {
   PullOpenPreview,
+  PullOpenUpdate,
   ReviewedPullDetails,
 } from "@workspace/core/contracts";
-import { RepositoryAccessError } from "@workspace/core/repositories";
-import { type ComputedRef, watch } from "vue";
+import {
+  type PullTabBadges,
+  RepositoryAccessError,
+} from "@workspace/core/repositories";
+import { type ComputedRef, shallowRef, watch } from "vue";
 import type { PullReviewState } from "../review/overview/pull-reviews";
 
 type DisplayRead = (signal: AbortSignal) => Promise<void>;
@@ -27,12 +31,29 @@ export function invalidatedReview(
   );
 }
 
-export function wordingAfterFailure(
-  preview: PullOpenPreview | undefined,
-  cause: unknown,
-) {
-  if (preview && !(cause instanceof RepositoryAccessError))
-    return { title: preview.title, description: preview.description };
+export function useOpeningPreview() {
+  const description = shallowRef<PullOpenPreview>();
+  const badgePreview = shallowRef<PullTabBadges>();
+  return {
+    description,
+    badgePreview,
+    receive(update: PullOpenUpdate) {
+      if ("tabBadges" in update) badgePreview.value = update.tabBadges;
+      else description.value = update;
+    },
+    clear() {
+      description.value = undefined;
+      badgePreview.value = undefined;
+    },
+    failed(cause: unknown) {
+      const wording = description.value;
+      badgePreview.value = undefined;
+      description.value =
+        wording && !(cause instanceof RepositoryAccessError)
+          ? { title: wording.title, description: wording.description }
+          : undefined;
+    },
+  };
 }
 
 // Keep the selected PR across repository switches, not its unfinished provider read.
