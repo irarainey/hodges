@@ -85,11 +85,11 @@ export async function openReviewedPull(
     signal,
     onPreview &&
       (async (wording, ctx, lifetime, pending) => {
-        const stamp = queueStamp(ctx.pr, ctx.github);
         const {
           source: { revision, after },
           listing,
         } = await pending;
+        const stamp = queueStamp(ctx.pr, ctx.github, revision);
         lifetime.throwIfAborted();
         const files = listing?.details?.files;
         const changedFiles = files

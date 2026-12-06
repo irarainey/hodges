@@ -4,7 +4,11 @@ import {
   type PullReport,
 } from "../../contracts/reports";
 import { RepositoryError } from "../../repository/errors";
-import { isGitObjectId, outdatedReviewHead } from "../../repository/object-id";
+import {
+  isComparisonRevision,
+  isGitObjectId,
+  outdatedReviewHead,
+} from "../../repository/object-id";
 import { queueRiskQualifier } from "../../review/reports/risk";
 
 export interface PullFeedback {
@@ -92,7 +96,11 @@ const azureListDescriptionLimit = 400;
 
 // Use metadata available on both list and detail responses. Azure truncates
 // descriptions in the list; opening the PR still checks the full review evidence.
-export function queueStamp(row: unknown, github: boolean): string | undefined {
+export function queueStamp(
+  row: unknown,
+  github: boolean,
+  revision?: string,
+): string | undefined {
   // Keep the five-field cache stamp. diff_refs is detail-only, so only
   // fileSource can certify the GitLab merge base, not the queue.
   if (!github && typeof field(row, "iid") === "number") {
@@ -109,12 +117,25 @@ export function queueStamp(row: unknown, github: boolean): string | undefined {
   }
   const commit = (key: string) =>
     field(field(row, key), github ? "sha" : "commitId");
-  const head = commit(github ? "head" : "lastMergeSourceCommit");
+  let head = commit(github ? "head" : "lastMergeSourceCommit");
+  let base = commit(github ? "base" : "lastMergeTargetCommit");
+  // An Azure detail read can confirm the iteration before lastMerge* exists.
+  // Never synthesize a revision for a list row or infer a missing target branch.
+  if (
+    !github &&
+    head == null &&
+    isComparisonRevision(revision) &&
+    typeof field(row, "targetRefName") === "string"
+  ) {
+    const [source, common]: [string, string] = JSON.parse(revision);
+    head = source;
+    base ??= common;
+  }
   if (typeof head !== "string" || !head) return;
   const body = field(row, github ? "body" : "description");
   return JSON.stringify([
     head,
-    commit(github ? "base" : "lastMergeTargetCommit"),
+    base,
     github ? field(field(row, "base"), "ref") : field(row, "targetRefName"),
     field(row, "title"),
     typeof body === "string"

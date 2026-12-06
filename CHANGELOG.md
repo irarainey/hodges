@@ -15,7 +15,8 @@
 
 ### Fixed
 
-- An Azure DevOps review and its conversation stay current when merge metadata catches up to the reviewed source iteration.
+- Opening other PRs while a review runs no longer prevents it from saving its result.
+- An Azure DevOps review and its conversation stay current when merge metadata arrives after the source iteration has been reviewed.
 - Commit descriptions now wrap to fit the panel instead of breaking mid-sentence at Markdown line breaks.
 
 ## 1.5.0

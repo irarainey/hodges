@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { CachedFileReport } from "../contracts/reports";
 import type { SavedPull } from "./history";
-import { retain } from "./retention";
+import { ReviewSlots, retain } from "./retention";
 
 export interface Entry {
   pull?: SavedPull;
@@ -26,6 +26,21 @@ export interface StoredHead {
 export interface Pull extends StoredHead {
   url: string;
   profiles: Map<string, Entry>;
+}
+
+export class PullSlots extends ReviewSlots<Pull> {
+  profile(key: string, pull: Pull, profile: string, entry: Entry) {
+    retain(pull.profiles, profile, entry, this.running(key) ? Infinity : 4);
+  }
+  finished(key: string) {
+    const profiles = this.get(key)?.profiles;
+    if (profiles)
+      for (const profile of profiles.keys()) {
+        if (profiles.size <= 4) break;
+        profiles.delete(profile);
+      }
+    this.trim();
+  }
 }
 
 export function remember(entry: Entry, file: CachedFileReport, order: number) {

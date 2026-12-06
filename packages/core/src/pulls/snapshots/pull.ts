@@ -5,7 +5,7 @@ import { recordReviewMetric } from "../../observability/review-metrics";
 import type { RepositoryGrant } from "../../repository/address";
 import { RepositoryError } from "../../repository/errors";
 import { isGitObjectId } from "../../repository/object-id";
-import { changedFiles, githubEvidencePage } from "../changed-files";
+import { changedFiles } from "../changed-files";
 import { commitTime } from "../commit-time";
 import {
   type CommitSummary,
@@ -20,6 +20,7 @@ import {
   text,
 } from "../context";
 import { withFileCommits } from "../file-commits";
+import { githubEvidencePage } from "../github-files";
 import { queueStamp } from "../list/item";
 import { collect, pages } from "../pagination";
 import { fileSource, sourceStamp, verifySource } from "../revision";
@@ -219,8 +220,8 @@ async function collectSnapshot(
   cache?: CacheScope,
 ) {
   const { github, pr } = ctx;
-  const stamp = queueStamp(pr, github);
   const { source, listing } = await sourceRead;
+  const stamp = queueStamp(pr, github, source.revision);
   readSignal.throwIfAborted();
   const evidence = comparisonEvidence(ctx, source, number);
   if (

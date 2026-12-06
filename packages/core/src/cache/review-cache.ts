@@ -32,8 +32,9 @@ export class ReviewCache {
   private readonly history: ReviewHistory;
   private readonly revisions: RevisionEntries;
   constructor(readonly sourceStore?: CacheScope) {
-    this.history = new ReviewHistory(sourceStore);
-    this.revisions = new RevisionEntries(this.history, sourceStore);
+    const active = (key: string) => this.running.has(key);
+    this.history = new ReviewHistory(sourceStore, active);
+    this.revisions = new RevisionEntries(this.history, sourceStore, active);
   }
   async runReview<T>(
     url: string,
@@ -60,7 +61,11 @@ export class ReviewCache {
       return await run(AbortSignal.any([signal, job.signal]));
     } finally {
       jobs.delete(job);
-      if (!jobs.size) this.running.delete(key);
+      if (!jobs.size) {
+        this.running.delete(key);
+        this.revisions.finished(key);
+        this.history.finished();
+      }
     }
   }
 

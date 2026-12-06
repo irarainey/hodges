@@ -168,8 +168,11 @@ it("reuses GitLab files and commits only after each page confirms its own valida
   expect(
     JSON.stringify(cache.values(grant.url, "mr-commit-page")),
   ).not.toContain("not-retained");
-  const evidence = JSON.stringify(cache.values(grant.url, "mr-diff-page-v2"));
-  expect(evidence).toContain("shifted-private-patch");
+  const evidence = JSON.stringify(cache.values(grant.url, "mr-diff-page-v3"));
+  expect(evidence).not.toContain("shifted-private-patch");
+  expect(cache.values(grant.url, "verified-patch-body-v1")).toEqual([
+    "+shifted-private-patch",
+  ]);
   expect(evidence).not.toContain("not-retained");
   denied = "diffs";
   await expect(open()).rejects.toThrow("HTTP 403");
@@ -224,13 +227,16 @@ it("revalidates large MR listings even if patch bodies were evicted, but never r
   );
   const [
     {
-      value: { bodyKey },
+      value: { bodyKeys },
     },
-  ] = scope.values<{ value: { bodyKey: string } }>(
+  ] = scope.values<{ value: { bodyKeys: string[] } }>(
     grant.url,
-    "mr-diff-page-v2",
+    "mr-diff-page-v3",
   );
-  scope.delete(grant.url, "mr-diff-bodies-v1", bodyKey);
+  expect(scope.get(grant.url, "verified-patch-body-v1", bodyKeys[0])).toBe(
+    diff,
+  );
+  scope.delete(grant.url, "verified-patch-body-v1", bodyKeys[0]);
   expect((await open()).details.files).toEqual(first.details.files);
   expect((await read()).entries[0].row.patch).toBe(
     diff.slice(0, reviewPatchChars + 1),

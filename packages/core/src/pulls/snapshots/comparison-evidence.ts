@@ -1,10 +1,13 @@
 import { RepositoryError } from "../../repository/errors";
 import { isGitObjectId } from "../../repository/object-id";
 import type { FileSummary, PullContext } from "../context";
+import type { GithubEvidencePage } from "../github-files";
 import { type FileSource, listingStamp } from "../revision";
 import type { ProviderFile } from "./patches";
 
 type PageLayout = { lengths: number[]; retained: number };
+type PageRange = { number: number; start: number; size: number; more: boolean };
+type LoadPage = (page: number) => Promise<GithubEvidencePage>;
 
 // Separate from display rows: only host-read, revision-verified provider
 // evidence can supply a file/whole-PR review. Missing rows may have expired.
@@ -44,6 +47,38 @@ export function comparisonEvidence(
       return matches(entry, file) ? entry : undefined;
     });
   }
+  function pageLayout(files: FileSummary[]) {
+    const layout = ctx.github && scope.get<PageLayout>(repository, pages, kind);
+    if (!layout) return;
+    let end = 0;
+    const ranges = layout.lengths.map((size, i) => {
+      const start = end;
+      end += size;
+      return {
+        number: i + 1,
+        start,
+        size,
+        more: i + 1 < layout.lengths.length,
+      };
+    });
+    if (end === files.length) return { ranges, retained: layout.retained };
+  }
+  async function checkedPage(
+    files: FileSummary[],
+    range: PageRange,
+    load: LoadPage,
+  ) {
+    const fresh = await load(range.number);
+    if (
+      fresh.more !== range.more ||
+      fresh.entries.length !== range.size ||
+      !fresh.entries.every((e, i) => matches(e, files[range.start + i]))
+    )
+      throw new RepositoryError(
+        "The PR changed during this read. Refresh and try again.",
+      );
+    return fresh;
+  }
   function save(entries: ProviderFile[], known?: (ProviderFile | undefined)[]) {
     let bytes = 0;
     let retained = 0;
@@ -68,56 +103,57 @@ export function comparisonEvidence(
   }
   return {
     one: (path: string) => scope.get<ProviderFile>(repository, kind, path),
-    all(files: FileSummary[]) {
-      const entries = matching(files);
-      if (entries.every((e) => e !== undefined)) return entries;
+    async readFilePage(
+      files: FileSummary[],
+      path: string,
+      load: LoadPage,
+      verify: () => Promise<void>,
+    ) {
+      const index = files.findIndex((file) => file.path === path);
+      if (index < 0) return;
+      const layout = pageLayout(files);
+      if (!layout) return;
+      const range = layout.ranges.find((r) => index < r.start + r.size);
+      if (!range) return;
+      const page = await checkedPage(files, range, load);
+      await verify();
+      if (range.start < layout.retained)
+        scope.transaction(() => {
+          for (const entry of page.entries.slice(
+            0,
+            layout.retained - range.start,
+          ))
+            if (!scope.has(repository, kind, entry.file.path))
+              scope.set(repository, kind, entry.file.path, entry);
+        });
+      return page;
     },
     async restore(
       files: FileSummary[],
-      load: (
-        page: number,
-      ) => Promise<{ entries: ProviderFile[]; more: boolean }>,
+      load: LoadPage,
       verify: () => Promise<void>,
+      verifyCacheHit = false,
     ) {
       const entries = matching(files);
-      if (entries.every((e) => e !== undefined)) return entries;
-      const layout =
-        ctx.github && scope.get<PageLayout>(repository, pages, kind);
-      if (
-        !layout ||
-        layout.lengths.reduce((n, size) => n + size, 0) !== files.length
-      )
-        return;
-      const { lengths, retained } = layout;
-      async function fillPage(pageNumber: number, start: number, size: number) {
-        const page = entries.slice(start, start + size);
+      if (entries.every((e) => e !== undefined)) {
+        if (verifyCacheHit) await verify();
+        return entries;
+      }
+      const layout = pageLayout(files);
+      if (!layout) return;
+      const { ranges, retained } = layout;
+      async function fillPage(range: PageRange) {
+        const page = entries.slice(range.start, range.start + range.size);
         if (
-          page.every((e): e is ProviderFile => e?.githubPage === pageNumber)
+          page.every((e): e is ProviderFile => e?.githubPage === range.number)
         ) {
           return page;
         }
-        const fresh = await load(pageNumber);
-        const expectMore = pageNumber < lengths.length;
-        if (
-          fresh.more !== expectMore ||
-          fresh.entries.length !== size ||
-          !fresh.entries.every((e, i) => matches(e, files[start + i]))
-        )
-          throw new RepositoryError(
-            "The PR changed during this read. Refresh and try again.",
-          );
-        return fresh.entries;
+        return (await checkedPage(files, range, load)).entries;
       }
       const restored: ProviderFile[] = [];
-      let end = 0;
-      for (let i = 0; i < lengths.length; i += 3) {
-        const batch = await Promise.all(
-          lengths.slice(i, i + 3).map((size, j) => {
-            const start = end;
-            end += size;
-            return fillPage(i + j + 1, start, size);
-          }),
-        );
+      for (let i = 0; i < ranges.length; i += 3) {
+        const batch = await Promise.all(ranges.slice(i, i + 3).map(fillPage));
         for (const page of batch) restored.push(...page);
       }
       // Refilled pages are mutable PR endpoints, unlike the stored evidence.

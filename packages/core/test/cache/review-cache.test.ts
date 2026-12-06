@@ -6,6 +6,7 @@ import { expect, it, onTestFinished } from "vitest";
 import { ReviewCache } from "../../src/cache/review-cache";
 import { SqliteStore } from "../../src/cache/sqlite-store";
 import type { PullDetails } from "../../src/pulls/details";
+import { queueStamp } from "../../src/pulls/list/item";
 import { descriptionKey } from "../../src/pulls/revision";
 import { fixtureScores } from "../fixtures/risk-scores";
 
@@ -241,68 +242,104 @@ it("ignores file commit links but still retires an overview when its rename sour
   ).toBe(true);
 });
 
-it("keeps an Azure review and chat current when merge metadata catches up to the reviewed iteration", () => {
+it("keeps active review writers through PR and profile eviction but not a revision change", async () => {
   const db = new SqliteStore(":memory:");
   onTestFinished(() => db.close());
   const scope = db.scope("signed-in");
-  const repo = "https://dev.azure.com/org/proj/_git/demo";
-  const head = "a".repeat(40),
-    base = "b".repeat(40),
-    old = "c".repeat(40);
-  const stamp = (mergeHead: string, target = "main", mergeBase = base) =>
-    JSON.stringify([mergeHead, mergeBase, target, details.title, ""]);
-  const initial = {
-    ...details,
-    headCommit: head,
-    revision: JSON.stringify([head, base]),
-    queueStamp: stamp(old),
-  };
-  const review = { ...report, chatId: "current-conversation" };
   const cache = new ReviewCache(scope);
-  const writer = cache.beginPull(repo, 1, initial);
-  writer.savePull(review);
-  cache.saveCommit(repo, 1, head, review, {
-    revision: initial.revision,
-    stamp: initial.queueStamp,
-  });
-  const caughtUp = { ...initial, queueStamp: stamp(head) };
-  expect(cache.rating(repo, 1, caughtUp.queueStamp)).toEqual(review);
-  const reopened = new ReviewCache(scope);
-  expect(reopened.openingReview(repo, 1, caughtUp).current).toBe(true);
-  expect(reopened.restoreDisplayed(repo, 1, caughtUp).cached).toMatchObject({
-    pull: review,
-    commits: [{ id: head, report: review }],
-  });
-  expect(
-    reopened.restore(repo, 1, caughtUp).cached?.pull?.previous,
-  ).toBeUndefined();
-  // An unconfirmed new merge tip must not detach the overview's generation.
-  const pending = stamp("d".repeat(40));
-  expect(reopened.rating(repo, 1, pending)).toBeUndefined();
-  const targetAdvanced = {
-    ...caughtUp,
-    queueStamp: stamp(head, "main", "e".repeat(40)),
-  };
-  expect(reopened.rating(repo, 1, targetAdvanced.queueStamp)).toBeUndefined();
-  expect(reopened.restore(repo, 1, targetAdvanced).cached?.pull).toEqual(
-    review,
+  await cache.runReview(
+    url,
+    1,
+    "pull",
+    false,
+    new AbortController().signal,
+    async () => {
+      const writer = cache.beginPull(url, 1, details);
+      for (let number = 2; number <= 26; number++)
+        cache.restoreDisplayed(url, number, details);
+      for (let i = 0; i < 5; i++)
+        cache.restoreDisplayed(url, 1, details, `profile-${i}`);
+      writer.savePull(report);
+      expect(
+        new ReviewCache(scope).restore(url, 1, details).cached?.pull,
+      ).toEqual(report);
+      cache.restore(url, 1, { ...details, revision: "next" });
+      expect(() => writer.savePull(report)).toThrow("changed during synthesis");
+    },
   );
-  expect(
-    new ReviewCache(scope).rating(repo, 1, targetAdvanced.queueStamp),
-  ).toEqual(review);
-  expect(
-    reopened.restore(repo, 1, {
-      ...caughtUp,
-      queueStamp: stamp(head, "release"),
-    }).cached?.pull,
-  ).toBeUndefined();
-  const next = {
-    ...initial,
-    headCommit: old,
-    revision: JSON.stringify([old, base]),
-  };
-  expect(cache.restoreDisplayed(repo, 1, next).cached?.outdatedHead).toBe(head);
 });
+
+it.each(["lagging", "absent"])(
+  "keeps an Azure review and chat current with %s merge metadata",
+  (mode) => {
+    const db = new SqliteStore(":memory:");
+    onTestFinished(() => db.close());
+    const scope = db.scope("signed-in");
+    const repo = "https://dev.azure.com/org/proj/_git/demo";
+    const head = "a".repeat(40),
+      base = "b".repeat(40),
+      old = "c".repeat(40);
+    const stamp = (mergeHead: string, target = "main", mergeBase = base) =>
+      JSON.stringify([mergeHead, mergeBase, target, details.title, ""]);
+    const revision = JSON.stringify([head, base]);
+    const pr = { title: details.title, targetRefName: "main" };
+    expect(queueStamp(pr, false)).toBeUndefined();
+    const initial = {
+      ...details,
+      headCommit: head,
+      revision,
+      queueStamp:
+        mode === "lagging" ? stamp(old) : queueStamp(pr, false, revision),
+    };
+    const review = { ...report, chatId: "current-conversation" };
+    const cache = new ReviewCache(scope);
+    const writer = cache.beginPull(repo, 1, initial);
+    writer.savePull(review);
+    cache.saveCommit(repo, 1, head, review, {
+      revision: initial.revision,
+      stamp: initial.queueStamp,
+    });
+    const caughtUp = { ...initial, queueStamp: stamp(head) };
+    expect(cache.rating(repo, 1, caughtUp.queueStamp)).toEqual(review);
+    const reopened = new ReviewCache(scope);
+    expect(reopened.openingReview(repo, 1, caughtUp).current).toBe(true);
+    expect(reopened.restoreDisplayed(repo, 1, caughtUp).cached).toMatchObject({
+      pull: review,
+      commits: [{ id: head, report: review }],
+    });
+    expect(
+      reopened.restore(repo, 1, caughtUp).cached?.pull?.previous,
+    ).toBeUndefined();
+    // An unconfirmed new merge tip must not detach the overview's generation.
+    const pending = stamp("d".repeat(40));
+    expect(reopened.rating(repo, 1, pending)).toBeUndefined();
+    const targetAdvanced = {
+      ...caughtUp,
+      queueStamp: stamp(head, "main", "e".repeat(40)),
+    };
+    expect(reopened.rating(repo, 1, targetAdvanced.queueStamp)).toBeUndefined();
+    expect(reopened.restore(repo, 1, targetAdvanced).cached?.pull).toEqual(
+      review,
+    );
+    expect(
+      new ReviewCache(scope).rating(repo, 1, targetAdvanced.queueStamp),
+    ).toEqual(review);
+    expect(
+      reopened.restore(repo, 1, {
+        ...caughtUp,
+        queueStamp: stamp(head, "release"),
+      }).cached?.pull,
+    ).toBeUndefined();
+    const next = {
+      ...initial,
+      headCommit: old,
+      revision: JSON.stringify([old, base]),
+    };
+    expect(cache.restoreDisplayed(repo, 1, next).cached?.outdatedHead).toBe(
+      head,
+    );
+  },
+);
 
 it("restores the overview and files after wording edits without returning the old verdict on the list or on reopen", () => {
   const db = new SqliteStore(":memory:");

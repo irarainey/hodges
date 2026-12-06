@@ -48,7 +48,7 @@ type Saved = {
   root: string;
   revision: string;
   origins: [string, string][];
-  unread?: string[];
+  noHistory?: string[];
 };
 
 // Optional display metadata must not turn a large PR into a history crawl.
@@ -93,7 +93,9 @@ export async function withFileCommits(
         ...files,
         items: files.items.map((file) => {
           const lastCommit = origins.get(file.path);
-          return lastCommit ? { ...file, lastCommit } : file;
+          return lastCommit && (lastCommit === head || members.has(lastCommit))
+            ? { ...file, lastCommit }
+            : file;
         }),
       },
     };
@@ -102,25 +104,22 @@ export async function withFileCommits(
     for (const { path } of files.items) origins.set(path, head);
     return display();
   }
-  if (!members.size) return details;
+  if (!members.size && !commits.truncated) return details;
   const kind = "file-commits-v1",
     key = String(number);
   const hit = cache?.get<Saved>(repository, kind, key);
   try {
     const resume = hit?.revision === revision && hit.root === ctx.root.href;
-    let pending = new Set(files.items.map((f) => f.path));
+    const pending = new Set(files.items.map((f) => f.path));
+    const noHistory = new Set<string>();
     if (resume) {
       // PR visibility alone does not certify access to repository history.
       if (hit.origins.length && !(await canRestore(ctx, head))) return details;
       signal.throwIfAborted();
-      for (const [path, id] of hit.origins) {
-        if (members.has(id) || id === head) {
-          origins.set(path, id);
-          pending.delete(path);
-        }
-      }
-      if (hit.unread)
-        pending = new Set(hit.unread.filter((path) => pending.has(path)));
+      for (const [path, id] of hit.origins)
+        if (pending.delete(path)) origins.set(path, id);
+      for (const path of hit.noHistory ?? [])
+        if (pending.delete(path)) noHistory.add(path);
       if (!pending.size) return display();
     }
     const visited = new Set<string>();
@@ -182,17 +181,20 @@ export async function withFileCommits(
         }),
       );
       for (const [j, id] of ids.entries()) {
-        if (id && (members.has(id) || id === head)) origins.set(batch[j], id);
+        // The last touch is immutable. Whether it is a visible PR member can
+        // change as a truncated listing fills in; check membership on display.
+        if (id) origins.set(batch[j], id);
+        else noHistory.add(batch[j]);
         pending.delete(batch[j]);
       }
     }
     signal.throwIfAborted();
-    if (cache && !commits.truncated && !files.truncated)
+    if (cache)
       cache.set(repository, kind, key, {
         root: ctx.root.href,
         revision,
         origins: [...origins],
-        unread: [...pending],
+        noHistory: [...noHistory],
       } satisfies Saved);
   } catch (error) {
     signal.throwIfAborted();

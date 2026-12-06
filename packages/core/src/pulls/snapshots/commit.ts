@@ -6,7 +6,7 @@ import type { RepositoryGrant } from "../../repository/address";
 import { RepositoryError } from "../../repository/errors";
 import { gitlabCommitUrl } from "../../repository/gitlab-urls";
 import { isGitObjectId } from "../../repository/object-id";
-import { azureComparison, githubFile } from "../changed-files";
+import { azureComparison } from "../changed-files";
 import { commitFileCounts } from "../commit-file-counts";
 import { githubCommitFailure, githubCommitPage } from "../commit-pages";
 import { azureCommitChanges, changedCommitPaths } from "../commit-paths";
@@ -19,6 +19,7 @@ import {
   pullContext,
   text,
 } from "../context";
+import { githubFile } from "../github-files";
 import { gitlabFiles, verifyGitlabCommitListing } from "../gitlab-diffs";
 import { queueStamp } from "../list/item";
 import { stampAtRevision } from "../list/review-stamp";
@@ -212,7 +213,11 @@ export async function readCommitSnapshot(
     const current = { ...ctx, pr: object((await ctx.read("")).data) };
     const now = await fileSource(current);
     const stamp = (pr: typeof ctx.pr) =>
-      stampAtRevision(grant.url, source.revision, queueStamp(pr, ctx.github));
+      stampAtRevision(
+        grant.url,
+        source.revision,
+        queueStamp(pr, ctx.github, source.revision),
+      );
     if (
       now.after !== source.after ||
       now.revision !== source.revision ||

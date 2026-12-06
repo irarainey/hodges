@@ -84,13 +84,8 @@ export async function validatedRead<T>(
   const more = hasMore(response.headers);
   const etag = response.headers.get("etag");
   if (value !== undefined && isEntityTag(etag)) {
-    let stored: T | undefined = value;
-    if (JSON.stringify(value).length > 512_000) {
-      stored = reduced?.compact(value);
-      if (stored !== undefined && JSON.stringify(stored).length > 512_000)
-        stored = undefined;
-    }
-    if (stored !== undefined) {
+    const stored = reduced ? reduced.compact(value) : value;
+    if (JSON.stringify(stored).length <= 512_000) {
       scope.set(repository, kind, key, {
         url: url.href,
         etag,

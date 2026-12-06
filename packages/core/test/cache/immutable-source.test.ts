@@ -3,9 +3,11 @@ import { SqliteStore } from "../../src/cache/sqlite-store";
 import { relatedFileText } from "../../src/diff/file-contents";
 import { reviewPatchChars } from "../../src/diff/preview";
 import { snapshotChange } from "../../src/diff/snapshot-change";
+import { fileLookup } from "../../src/pulls/changed-files";
 import { pullContext } from "../../src/pulls/context";
 import { readOpenPull } from "../../src/pulls/details";
 import { readPullPage } from "../../src/pulls/list/read-page";
+import { fileSource, listingStamp } from "../../src/pulls/revision";
 import { readPullSnapshot } from "../../src/pulls/snapshots/pull";
 
 const head = "a".repeat(40),
@@ -139,6 +141,7 @@ it("refills just missing GitHub evidence pages and verifies the revision before 
   const grant = { url: "https://github.com/org/repo", auth: "github" } as const;
   const filePages: number[] = [];
   const patch = `@@ -0,0 +1 @@\n+${"x".repeat(22_980)}`;
+  const selectedPatch = patch + "y".repeat(reviewPatchChars);
   let liveHead = head,
     move = false,
     rename = false;
@@ -163,7 +166,7 @@ it("refills just missing GitHub evidence pages and verifies the revision before 
       Array.from({ length: 100 }, (_, i) => ({
         filename: `${rename ? "other" : "file"}-${(page - 1) * 100 + i}`,
         status: "added",
-        patch,
+        patch: page === 4 && i === 99 ? selectedPatch : patch,
       })),
       { headers: page < 4 ? { link: '<unused>; rel="next"' } : undefined },
     );
@@ -185,12 +188,40 @@ it("refills just missing GitHub evidence pages and verifies the revision before 
   expect(next.entries.map((e) => e.file.path)).toEqual(
     first.entries.map((e) => e.file.path),
   );
-  expect(next.entries.every((e) => e.row.patch === patch)).toBe(true);
+  expect(next.entries.slice(0, -1).every((e) => e.row.patch === patch)).toBe(
+    true,
+  );
+  expect(next.entries.at(-1)?.row.patch).toBe(
+    selectedPatch.slice(0, reviewPatchChars + 1),
+  );
   expect(filePages.splice(0)).toEqual([4]);
+  const lookup = () =>
+    fileLookup(grant, credentials, 1, "file-399", signal, true, scope);
+  const selected = await lookup();
+  expect((await selected.locate(Infinity)).row.patch).toBe(selectedPatch);
+  expect(filePages.splice(0)).toEqual([4]);
+  expect(await selected.relatedEntries()).toHaveLength(400);
+  expect(filePages.splice(0)).toEqual([]);
+  const kind = JSON.stringify([
+    "comparison-file-v1",
+    1,
+    listingStamp(first.ctx, await fileSource(first.ctx)),
+  ]);
+  scope.delete(grant.url, kind, "file-101");
+  const restoreEvicted = async () =>
+    (
+      await fileLookup(grant, credentials, 1, "file-101", signal, true, scope)
+    ).locate();
+  await restoreEvicted();
+  await restoreEvicted();
+  expect(filePages.splice(0)).toEqual([2]);
   rename = true;
+  await expect((await lookup()).locate()).rejects.toThrow("PR changed");
   await expect(read()).rejects.toThrow("PR changed");
   rename = false;
   move = true;
+  await expect((await lookup()).locate()).rejects.toThrow("PR changed");
+  liveHead = head;
   await expect(read()).rejects.toThrow("PR changed");
 });
 

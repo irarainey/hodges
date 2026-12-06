@@ -4,6 +4,30 @@ import type { PullContext } from "../context";
 import type { ProviderFile } from "./patches";
 
 const kind = "verified-patch-body-v1";
+type Cache = NonNullable<PullContext["immutable"]>;
+
+export function storePatchBody(cache: Cache, hash: string, patch: string) {
+  cache.signal?.throwIfAborted();
+  if (!cache.scope.has(cache.repository, kind, hash))
+    cache.scope.set(
+      cache.repository,
+      kind,
+      hash,
+      patch,
+      undefined,
+      8 * 1024 * 1024,
+    );
+}
+
+export function readPatchBodies(cache: Cache, hashes: string[]) {
+  const bodies = cache.scope.values<string>(cache.repository, kind, hashes);
+  return new Map(
+    bodies.map((body) => [
+      createHash("sha256").update(body).digest("hex"),
+      body,
+    ]),
+  );
+}
 
 // The digest comes from a provider file entry, never from a renderer request.
 export function savePatchBody(
@@ -20,16 +44,7 @@ export function savePatchBody(
     typeof patch !== "string"
   )
     return;
-  cache.signal?.throwIfAborted();
-  if (!cache.scope.has(cache.repository, kind, hash))
-    cache.scope.set(
-      cache.repository,
-      kind,
-      hash,
-      patch,
-      undefined,
-      8 * 1024 * 1024,
-    );
+  storePatchBody(cache, hash, patch);
 }
 
 export function savedPatchBody(ctx: PullContext, entry: ProviderFile) {

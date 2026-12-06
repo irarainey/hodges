@@ -67,6 +67,7 @@ function fixture(provider: keyof typeof providers, onCommitRead?: () => void) {
   const state = {
     head,
     single: false,
+    truncated: false,
     linear: true,
     denied: false,
     split: false,
@@ -170,7 +171,7 @@ function fixture(provider: keyof typeof providers, onCommitRead?: () => void) {
           title: "Changes",
           changes_count: String(paths.length),
           changed_files: paths.length,
-          commits: state.single ? 1 : 2,
+          commits: state.truncated ? 251 : state.single ? 1 : 2,
           repository: { id: repoId },
           head: { sha: state.head },
           base: { sha: base },
@@ -368,6 +369,20 @@ it("keeps the file list usable when history is denied and retries after access i
   expect(reads).toEqual(["commit files"]);
   state.denied = false;
   expect((await open())[0].lastCommit).toBe(earlier);
+});
+
+it("resumes a truncated listing without attributing paths to unconfirmed commits", async () => {
+  const { state, open, reads } = fixture("github");
+  state.truncated = state.single = true;
+  for (const resolved of [11, 23, 35, 39]) {
+    const items = await open();
+    expect(items.filter((item) => item.lastCommit)).toHaveLength(resolved);
+    expect(items[0].lastCommit).toBeUndefined(); // Its last touch isn't listed yet.
+  }
+  reads.length = 0;
+  state.truncated = state.single = false;
+  expect((await open())[0].lastCommit).toBe(earlier);
+  expect(reads.filter((r) => r.startsWith("path:"))).toEqual([]);
 });
 
 it("does not turn a cancelled history read into a complete file list or cache it", async () => {

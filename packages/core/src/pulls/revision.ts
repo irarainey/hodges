@@ -150,6 +150,7 @@ export async function currentReviewWording(
       queueStamp(
         { ...pr, title: details.title, [body]: details.description },
         ctx.github,
+        details.revision,
       ),
     ) !== verified(details.queueStamp) ||
     (await fileSource({ ...ctx, pr })).revision !== details.revision
@@ -159,7 +160,7 @@ export async function currentReviewWording(
   return {
     title: text(pr.title, "pull.title"),
     description: text(pr[body] ?? "", "pull.description"),
-    queueStamp: queueStamp(pr, ctx.github),
+    queueStamp: queueStamp(pr, ctx.github, details.revision),
   };
 }
 

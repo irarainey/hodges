@@ -12,13 +12,17 @@ import {
   text,
 } from "./context";
 import { collect, hasNextPage } from "./pagination";
-import { savePatchBody } from "./snapshots/patch-bodies";
+import {
+  readPatchBodies,
+  savePatchBody,
+  storePatchBody,
+} from "./snapshots/patch-bodies";
 import type { ProviderFile } from "./snapshots/patches";
 
 type DiffPage = {
   items: ReturnType<typeof gitlabDiffRows>;
   total: string | null;
-  bodyKey?: string;
+  bodyKeys?: (string | null)[];
 };
 
 export async function gitlabDiffPage(
@@ -31,8 +35,8 @@ export async function gitlabDiffPage(
   if (!ctx.immutable) return ctx.read("/diffs", params);
   const url = new URL(`${ctx.root.href}/${ctx.pr.iid}/diffs`);
   url.search = new URLSearchParams(params).toString();
-  const { scope, repository, signal } = ctx.immutable;
-  const bodies = "mr-diff-bodies-v1";
+  const cache = ctx.immutable;
+  const { scope, repository, signal } = cache;
   const { value, more } = await validatedRead<DiffPage>(
     ctx,
     url,
@@ -41,44 +45,40 @@ export async function gitlabDiffPage(
       total: headers.get("x-total"),
     }),
     signal,
-    { scope, repository, kind: "mr-diff-page-v2", key: url.href },
+    { scope, repository, kind: "mr-diff-page-v3", key: url.href },
     {
       compact(page) {
-        const patches = page.items.map((file) =>
-          typeof file.diff === "string" ? file.diff : null,
+        const bodyKeys = scope.transaction(() =>
+          page.items.map(({ diff }) => {
+            if (typeof diff !== "string") return null;
+            const hash = createHash("sha256").update(diff).digest("hex");
+            storePatchBody(cache, hash, diff);
+            return hash;
+          }),
         );
-        const bodyKey = createHash("sha256")
-          .update(JSON.stringify(patches))
-          .digest("hex");
-        if (!scope.has(repository, bodies, bodyKey))
-          scope.set(
-            repository,
-            bodies,
-            bodyKey,
-            patches,
-            undefined,
-            8 * 1024 * 1024,
-          );
         return {
           ...page,
-          bodyKey,
+          bodyKeys,
           items: page.items.map(({ diff: _, ...file }) => file),
         };
       },
       restore(page) {
-        if (!page.bodyKey || listingOnly) return page;
-        const patches = scope.get<(string | null)[]>(
-          repository,
-          bodies,
-          page.bodyKey,
-        );
-        if (patches?.length === page.items.length)
-          return {
-            ...page,
-            items: page.items.map((file, i) =>
-              patches[i] === null ? file : { ...file, diff: patches[i] },
-            ),
-          };
+        if (listingOnly) return page;
+        const keys = page.bodyKeys;
+        if (!keys || keys.length !== page.items.length) return;
+        const hashes = keys.filter((key) => key !== null);
+        const patches = readPatchBodies(cache, hashes);
+        const items: DiffPage["items"] = [];
+        for (const [i, file] of page.items.entries()) {
+          const key = keys[i];
+          if (key === null) items.push(file);
+          else {
+            const diff = patches.get(key);
+            if (diff === undefined) return;
+            items.push({ ...file, diff });
+          }
+        }
+        return { ...page, items };
       },
     },
   );

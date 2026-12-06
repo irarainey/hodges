@@ -26,6 +26,7 @@ import {
   type Entry,
   invalidate,
   type Pull,
+  PullSlots,
   remember,
   type StoredHead,
 } from "./revision-state";
@@ -34,9 +35,15 @@ import type { CacheScope } from "./sqlite-store";
 export class RevisionEntries {
   constructor(
     private readonly history: ReviewHistory,
-    private readonly sourceStore?: CacheScope,
-  ) {}
-  private entries = new Map<string, Pull>();
+    private readonly sourceStore: CacheScope | undefined,
+    running: (key: string) => boolean,
+  ) {
+    this.entries = new PullSlots(running);
+  }
+  private readonly entries: PullSlots;
+  finished(key: string) {
+    this.entries.finished(key);
+  }
   clear() {
     this.entries.clear();
   }
@@ -267,7 +274,7 @@ export class RevisionEntries {
       pull.stamp = undefined;
       changed = true;
     }
-    retain(this.entries, key, pull, 24);
+    this.entries.touch(key, pull);
     if (details) {
       const stamp = stampAtRevision(url, revision, details.queueStamp);
       const { evidence, fileList } = pullEvidenceKeys({
@@ -303,7 +310,7 @@ export class RevisionEntries {
       wordingEpoch: 0,
       evictedOrder: 0,
     };
-    retain(pull.profiles, profile, entry, 4);
+    this.entries.profile(key, pull, profile, entry);
     if (outdatedReviewHead(entry.pull?.reviewedHead, details?.headCommit)) {
       // The overview's recorded source takes precedence over its cache slot.
       invalidate(pull, revision);

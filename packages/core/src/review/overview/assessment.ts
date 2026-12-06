@@ -143,7 +143,7 @@ export async function assessPull(
     cache?.reviewedTip(
       grant.url,
       number,
-      queueStamp(ctx.pr, ctx.github),
+      queueStamp(ctx.pr, ctx.github, read.prRevision),
       model,
       length,
       guidance,
@@ -366,7 +366,7 @@ export async function assessPull(
       read.isHead
         ? {
             revision: read.prRevision,
-            stamp: queueStamp(ctx.pr, ctx.github),
+            stamp: queueStamp(ctx.pr, ctx.github, read.prRevision),
             model,
             length,
             guidance,
