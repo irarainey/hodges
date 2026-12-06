@@ -33,7 +33,10 @@ const details: PullDetails = {
   files: { items: [{ path: file.path, status: "modified" }], truncated: false },
 };
 
-it("reconstructs older overview pills only from a matching complete set of local reviews", () => {
+// This in-memory check took 5.26s on Windows CI with the default 5s limit.
+it("reconstructs older overview pills only from a matching complete set of local reviews", {
+  timeout: process.platform === "win32" ? 15_000 : undefined,
+}, () => {
   const db = new SqliteStore(":memory:");
   onTestFinished(() => db.close());
   const scope = db.scope("signed-in");
@@ -431,10 +434,13 @@ it("reopens completed assessments beyond the memory window without trusting chan
       truncated: false,
     },
   };
-  let cache = new ReviewCache(db.scope("one"));
+  const scope = db.scope("one");
+  let cache = new ReviewCache(scope);
   const writer = cache.beginPull(url, 1, listed);
-  for (const { path } of listed.files.items)
-    writer.saveFile({ ...file, path, fingerprint: `hash:${path}` });
+  scope.transaction(() => {
+    for (const { path } of listed.files.items)
+      writer.saveFile({ ...file, path, fingerprint: `hash:${path}` });
+  });
   writer.savePull(report);
   cache.saveCommit(url, 1, sha, report, {
     revision: listed.revision,
