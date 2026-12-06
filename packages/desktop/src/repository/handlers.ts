@@ -120,6 +120,15 @@ export function registerRepositoryHandlers(
     session.remove,
   );
   handleRepository(
+    channels.clearReviewData,
+    "Could not clear local review data.",
+    async (input) => {
+      if (input !== undefined)
+        throw new RepositoryError("Invalid clear review data request.");
+      session.clearReviewData();
+    },
+  );
+  handleRepository(
     channels.listPullRequests,
     "Unable to load pull requests",
     async (input, send) => {

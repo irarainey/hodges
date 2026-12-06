@@ -254,8 +254,8 @@ export async function openReviewedPull(
       )
         delete restored.cached;
     }
-    signal.throwIfAborted();
   }
+  signal.throwIfAborted();
   chats?.restore(grant.url, number, restored);
   return { ...restored, ...feedback, snapshot };
 }

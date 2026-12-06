@@ -8,6 +8,8 @@ You can reopen a saved review or conversation without asking the model again. Ho
 
 Neither version encrypts saved reviews, conversations or cached source on disk. Protect the device, the server's data directory and any backups as you would the repository. Browser preferences belong to that browser, not to your GitHub account.
 
+To start fresh without signing out, choose [**Preferences → Diagnostics → Clear local review data…**](preferences.md#diagnostics). This clears review data for every repository on this desktop installation or in your current browser session. Refresh any other open browser tabs to discard their on-screen copies.
+
 ## Reconnect, remove a repository or sign out
 
 | Action                                                                                             | What changes                                                                                                                                                                                                  |

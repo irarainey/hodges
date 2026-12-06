@@ -129,9 +129,9 @@ it("tracks host file progress and ignores events arriving after cancellation", a
   expect(count()).toBeUndefined();
   expect(descriptionProgress()).toBe("Checking the MR title and description…");
   expect(descriptionProgress("edited")).toBeUndefined();
-  expect(currentDescriptionStatus(reviews.states.get(7), "original")).toBe(
-    "Checking",
-  );
+  expect(
+    currentDescriptionStatus(reviews.states.get(7), "original"),
+  ).toBeUndefined();
   expect(
     currentDescriptionStatus(reviews.states.get(7), "edited"),
   ).toBeUndefined();

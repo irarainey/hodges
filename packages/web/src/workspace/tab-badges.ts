@@ -23,9 +23,6 @@ export function rememberTabBadges(
   const state = reviews.states.get(pr.number);
   if (!state || state.phase || state.revision !== details.revision) return;
   const { files, version, headCommit, descriptionVersion } = details;
-  const status = details.description.trim()
-    ? currentDescriptionStatus(state, details.descriptionKey)
-    : undefined;
   reviews.update(pr.number, {
     tabBadges: {
       version,
@@ -40,7 +37,9 @@ export function rememberTabBadges(
       commitReviewLevel,
       fileReviewLevel: summariseFileReviews(files.items, completed, headCommit)
         .highest,
-      descriptionStatus: status === "Checking" ? undefined : status,
+      descriptionStatus: details.description.trim()
+        ? currentDescriptionStatus(state, details.descriptionKey)
+        : undefined,
     },
   });
 }

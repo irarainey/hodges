@@ -17,6 +17,35 @@ import { useWorkspaceProfile } from "../../src/preferences/workspace-profile";
 import { useWorkspace } from "../../src/workspace/workspace";
 import { data, deferred, launch, pr, repo, report } from "./fixture";
 
+it("closes old review panes and cancels outstanding work across repositories before clearing the host cache", async () => {
+  const { controller, prefs, api, mountRepository, summarise } = launch();
+  const workspace = useWorkspace();
+  const other = "https://github.com/example/second";
+  workspace.repositories = [repo, other];
+  prefs.autoSummarise = false;
+  await controller.open(pr);
+  const second = mountRepository(other);
+  const job = deferred<PullReviewResult>();
+  summarise.mockReturnValueOnce(job.promise);
+  const old = second.pullReviews.value;
+  const running = old?.review(pr.number);
+  const signal = summarise.mock.calls[0][2];
+  vi.spyOn(api, "clearReviewData").mockImplementation(async () => {
+    expect(signal.aborted).toBe(true);
+    expect(controller.selected.value).toBeUndefined();
+    expect(controller.pullReviews.value).toBeUndefined();
+    expect(second.pullReviews.value).toBeUndefined();
+  });
+  await workspace.clearReviewData();
+  job.resolve(report);
+  await running;
+  expect(second.pullReviews.value).toBeDefined();
+  expect(second.pullReviews.value?.states.size).toBe(0);
+  expect(controller.details.value).toBeUndefined();
+  expect(workspace.connectedRepositories).toEqual([repo, other]);
+  expect(summarise).toHaveBeenCalledTimes(1);
+});
+
 it("remembers collapsed file groups per PR until that PR starts another review", async () => {
   const { controller, prefs } = launch();
   prefs.autoSummarise = false;

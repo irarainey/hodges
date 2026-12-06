@@ -270,7 +270,7 @@ watch(details, () => {
             <div class="ml-auto flex min-w-0 items-center justify-end gap-1">
               <ReviewActionButton v-if="details && (checkingDescription || (hasDescription && checkKey))" :subject="checkingDescription && selectedReview?.files ? `whole ${terms.noun}` : 'title and description'" :busy="checkingDescription" :disabled="overviewBusy"
                 @click="checkingDescription ? cancelReview(selected.number) : checkKey && pullReviews?.review(selected.number, 'manual', { descriptionKey: checkKey })" />
-              <span v-if="!descriptionProgress && descriptionStatus && descriptionStatus !== 'Checking'" aria-live="polite">
+              <span v-if="!descriptionProgress && descriptionStatus" aria-live="polite">
                 <DescriptionStatusPill :status="descriptionStatus" />
               </span>
             </div>

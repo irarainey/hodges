@@ -7,11 +7,33 @@ import {
   clearWording,
   fileReport,
   fixture,
+  gate,
   repo,
   signal,
 } from "../fixtures/review-flow";
 
 afterEach(() => vi.restoreAllMocks());
+
+it("does not restore a review that finishes after clearing data, and reviews the same files afresh", async () => {
+  const file = gate();
+  const f = fixture(1, 80, async () => {
+    await file.promise;
+    return fileReport;
+  });
+  const running = f.client.summarisePull(repo, 1, signal());
+  const interrupted = expect(running).rejects.toThrow();
+  try {
+    await vi.waitFor(() => expect(f.summariseFile).toHaveBeenCalledOnce());
+    await f.client.clearReviewData();
+  } finally {
+    file.resolve();
+  }
+  await interrupted;
+  expect((await f.client.getPullDetails(repo, 1)).cached).toBeUndefined();
+  await f.client.summarisePull(repo, 1, signal());
+  expect(f.summariseFile).toHaveBeenCalledTimes(2);
+  expect((await f.client.getPullDetails(repo, 1)).cached?.pull).toBeDefined();
+});
 
 it("streams a finished file, not a failure, and restores the timeout notice with the review", async () => {
   const timeout = new DOMException("Deadline expired", "TimeoutError");

@@ -59,7 +59,7 @@ it("shows the new description verdict while the overview for a pushed commit is 
   ).toBe("Waiting for file reviews…");
   expect(status()).toBeUndefined();
   progress({ kind: "checking-description", revision: "b", key: "after" });
-  expect(status()).toBe("Checking");
+  expect(status()).toBeUndefined();
   const check = {
     key: "after",
     verdict: "Misleading" as const,
@@ -152,7 +152,7 @@ it("resumes only a missing description check on open and keeps the saved overvie
     resumeDescription: key,
   });
   const state = () => controller.pullReviews.value?.states.get(pr.number);
-  expect(currentDescriptionStatus(state(), key)).toBe("Checking");
+  expect(currentDescriptionStatus(state(), key)).toBeUndefined();
   expect(currentDescriptionCheck(state(), key)).toBeUndefined();
   expect(state()?.report).toEqual(saved);
   expect(controller.commitReviews.value?.current.report).toEqual(report);
@@ -242,7 +242,7 @@ it.each(["open", "refresh"] as const)(
     const reviews = controller.pullReviews.value;
     expect.assert(reviews);
     const state = () => reviews.states.get(pr.number);
-    expect(currentDescriptionStatus(state(), key)).toBe("Checking");
+    expect(currentDescriptionStatus(state(), key)).toBeUndefined();
     controller.cancelReview(pr.number);
     expect(summarise.mock.calls[0][2].aborted).toBe(true);
     const checked = {

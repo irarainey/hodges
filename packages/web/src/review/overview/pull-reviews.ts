@@ -86,7 +86,7 @@ export function currentDescriptionStatus(
     state?.phase === "description" &&
     state.checkingDescriptionKey === key
   )
-    return "Checking";
+    return;
   if (!state?.report && !state?.pendingDescriptionCheck) return;
   return descriptionCheckStatus(currentDescriptionCheck(state, key));
 }

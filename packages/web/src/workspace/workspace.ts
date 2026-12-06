@@ -91,6 +91,17 @@ export const useWorkspace = defineStore("workspace", () => {
     }
   }
   const selectedPull = ref<PullSummary>();
+  const clearingReviewData = ref(false);
+  async function clearReviewData() {
+    if (clearingReviewData.value)
+      throw new Error("Local review data is already being cleared.");
+    clearingReviewData.value = true;
+    try {
+      await api.clearReviewData();
+    } finally {
+      clearingReviewData.value = false;
+    }
+  }
   const zoom = useUiZoom();
   const narrow = useMediaQuery(() => `(max-width: ${760 * zoom.factor}px)`);
   const diffLayout = ref<"inline" | "split">();
@@ -130,6 +141,8 @@ export const useWorkspace = defineStore("workspace", () => {
     selectRepository,
     repositoryNotice,
     selectedPull,
+    clearingReviewData,
+    clearReviewData,
     narrow,
     diffLayout,
     queueCollapsed,

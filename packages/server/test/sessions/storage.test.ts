@@ -3,6 +3,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ReviewChatRequest } from "@workspace/core/contracts";
 import { afterEach, expect, it, vi } from "vitest";
+import { captureActivity } from "../../../core/test/fixtures/capture-activity";
+import { HttpApiClient } from "../../../web/src/api/http";
+import { serverActivity } from "../../src/observability/activity";
 import { Sessions } from "../../src/sessions/sessions";
 import {
   connect,
@@ -26,6 +29,82 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+});
+
+it("clears every repository in the signed-in cache, without touching preferences, grants or another session", async () => {
+  const f = fixture();
+  const records = captureActivity(serverActivity);
+  const key = f.sessions.create({ mode: "github", token: "private-token" });
+  const second = f.sessions.create({ mode: "github", token: "private-other" });
+  const own = f.sessions.get(key);
+  const other = f.sessions.get(second);
+  expect.assert(own?.scope && other?.scope);
+  const repos = [github, "https://github.com/private-team/private-project"];
+  for (const url of repos) {
+    own.setGrant({ url, auth: "github" });
+    own.scope.set(url, "cached-patch", "private-path", "+private-line");
+    own.reviews
+      .beginPull(url, 7, {
+        title: "Private",
+        description: "",
+        revision: "revision",
+        commits: { items: [], truncated: false },
+        files: { items: [], truncated: false },
+      })
+      .savePull(f.report);
+  }
+  other.scope.set(
+    github,
+    "cached-patch",
+    "private-path",
+    "private-other-patch",
+  );
+  f.sessions
+    .preferences("private-workspace")
+    .update({ changes: { autoSummarise: false } });
+  const path = "/api/repositories/cache";
+  const headers = { Cookie: `session=${key}` };
+  expect((await f.api.request(path, { method: "DELETE" })).status).toBe(401);
+  expect(
+    (
+      await f.api.request(path, {
+        method: "DELETE",
+        headers: { ...headers, Origin: "https://private-other.example" },
+      })
+    ).status,
+  ).toBe(403);
+  expect(own.scope.has(repos[1], "cached-patch", "private-path")).toBe(true);
+  const signal = own.sources.signal(github, own.lifetime.signal);
+  const client = new HttpApiClient(async (path, init) =>
+    f.api.request(String(path), { ...init, headers }),
+  );
+  await client.clearReviewData();
+  expect(signal.aborted).toBe(true);
+  for (const url of repos)
+    expect(own.reviews.displayRating(url, 7)).toBeUndefined();
+  expect(records).toContainEqual(
+    expect.objectContaining({
+      action: "clearReviewData",
+      outcome: "completed",
+      httpStatus: 204,
+    }),
+  );
+  expect(JSON.stringify(records)).not.toMatch(/private-|acme|github\.com/);
+  f.restart();
+  const restored = f.sessions.get(key);
+  expect.assert(restored?.scope);
+  expect(await restored.read()).toMatchObject({ mode: "github" });
+  for (const url of repos) {
+    expect(restored.grant(url)?.url).toBe(url);
+    expect(restored.scope.has(url, "cached-patch", "private-path")).toBe(false);
+    expect(restored.reviews.displayRating(url, 7)).toBeUndefined();
+  }
+  expect(
+    f.sessions.preferences("private-workspace").read()?.autoSummarise,
+  ).toBe(false);
+  expect(
+    f.sessions.get(second)?.scope?.get(github, "cached-patch", "private-path"),
+  ).toBe("private-other-patch");
 });
 
 it.runIf(process.platform === "win32").each(["directory", "key"] as const)(
