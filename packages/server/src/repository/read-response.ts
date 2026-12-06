@@ -3,6 +3,7 @@ import {
   PullDetailError,
   RepositoryAccessError,
   RepositoryError,
+  RepositoryRateLimitError,
   StaleFileDiffError,
 } from "@workspace/core/repositories";
 import type { Context } from "hono";
@@ -19,6 +20,11 @@ export function repositoryFailure(error: unknown, sessionEnded: AbortSignal) {
     return {
       status: 400 as const,
       body: { error: error.message, reconnect: true },
+    };
+  if (error instanceof RepositoryRateLimitError)
+    return {
+      status: 429 as const,
+      body: { error: error.message, retryAfterMs: error.retryAfterMs },
     };
   if (error instanceof StaleFileDiffError)
     return { status: 412 as const, body: { error: error.message } };

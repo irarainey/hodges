@@ -139,6 +139,7 @@ export type RepositoryReply<T> =
   | {
       error: string;
       reconnect?: true;
+      retryAfterMs?: number;
       staleFileDiff?: true;
       code?: typeof PullDetailError.code;
     };

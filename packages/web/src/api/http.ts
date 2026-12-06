@@ -29,14 +29,14 @@ import type {
 import { HttpDescriptionImages } from "./http-description-images";
 import { HttpError, httpFailure } from "./http-error";
 import { checkInlineComments, checkPullComments } from "./inline-comments";
-import { checkPullDetails, checkPullOpenPreview } from "./pull-details-payload";
-import { readRepositoryStream } from "./repository-stream";
 import {
+  checkPullDetails,
   checkPullFeedback,
+  checkPullOpenPreview,
   checkPullPage,
-  isReviewResult,
-  reviewScope,
-} from "./review-payload";
+} from "./pull-payload";
+import { readRepositoryStream } from "./repository-stream";
+import { isReviewResult, reviewScope } from "./review-payload";
 import {
   readChatStream,
   readConnectionStream,

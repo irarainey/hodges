@@ -188,6 +188,13 @@ function gitlabFile(
     },
     row: {
       submodule: row.a_mode === "160000" || row.b_mode === "160000",
+      ...(row.a_mode !== row.b_mode &&
+        typeof row.a_mode === "string" &&
+        /^[0-7]{6}$/.test(row.a_mode) &&
+        typeof row.b_mode === "string" &&
+        /^[0-7]{6}$/.test(row.b_mode) && {
+          modeChange: `old mode ${row.a_mode}\nnew mode ${row.b_mode}`,
+        }),
       ...(patch !== undefined &&
         patchChars !== undefined && {
           patch: patch.slice(0, patchChars + 1),

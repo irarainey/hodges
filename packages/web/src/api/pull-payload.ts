@@ -3,17 +3,119 @@ import {
   type PullOpenUpdate,
   type ReviewedPullDetails,
 } from "@workspace/core/contracts";
-import { isGitObjectId } from "@workspace/core/repositories";
-import { isRiskScores, overallRisk } from "@workspace/core/risk";
+import {
+  isGitObjectId,
+  isQueueDescriptionStatus,
+  isRetryDelay,
+  type PullPage,
+  type PullTabBadges,
+} from "@workspace/core/repositories";
+import {
+  isRiskScores,
+  overallRisk,
+  riskLevelLabels,
+} from "@workspace/core/risk";
 import {
   checkCachedReviews,
-  checkPullFeedback,
-  checkTabBadges,
   count,
   record,
   validReviewCoverage,
   validTime,
 } from "./review-payload";
+
+function checkTabBadges(
+  value: Record<string, unknown>,
+): asserts value is Record<string, unknown> & PullTabBadges {
+  for (const level of [
+    value.reviewLevel,
+    value.commitReviewLevel,
+    value.fileReviewLevel,
+  ])
+    if (
+      level !== undefined &&
+      (typeof level !== "string" || !Object.hasOwn(riskLevelLabels, level))
+    )
+      throw new Error("Invalid review rating.");
+  if (!validOptionalCount(value.commitCount))
+    throw new Error("Invalid PR commit count.");
+  if (!validOptionalCount(value.changedFiles))
+    throw new Error("Invalid PR file count.");
+  if (
+    value.descriptionStatus !== undefined &&
+    !isQueueDescriptionStatus(value.descriptionStatus)
+  )
+    throw new Error("Invalid PR description check status.");
+}
+
+function validOptionalCount(value: unknown) {
+  return (
+    value === undefined ||
+    (record(value) &&
+      count(value.count) &&
+      typeof value.truncated === "boolean")
+  );
+}
+
+export function checkPullFeedback<T>(value: T): T {
+  if (record(value)) checkTabBadges(value);
+  if (
+    record(value) &&
+    value.openedAt !== undefined &&
+    !validTime(value.openedAt)
+  )
+    throw new Error("Invalid PR opening time.");
+  if (
+    record(value) &&
+    ((value.updatedAt !== undefined && !validTime(value.updatedAt)) ||
+      (value.headCommittedAt !== undefined &&
+        !validTime(value.headCommittedAt)))
+  )
+    throw new Error("Invalid PR update time.");
+  if (
+    value !== null &&
+    (!record(value) ||
+      (value.version !== undefined && typeof value.version !== "string") ||
+      (value.outdatedHead !== undefined &&
+        !isGitObjectId(value.outdatedHead)) ||
+      (value.descriptionVersion !== undefined &&
+        typeof value.descriptionVersion !== "string") ||
+      (value.authoredByMe !== undefined &&
+        typeof value.authoredByMe !== "boolean") ||
+      (value.approvedByMe !== undefined &&
+        typeof value.approvedByMe !== "boolean") ||
+      (value.minimumApprovals !== undefined &&
+        (!count(value.minimumApprovals) || value.minimumApprovals < 1)) ||
+      (value.commentCount !== undefined && !count(value.commentCount)) ||
+      (value.approvalCount !== undefined && !count(value.approvalCount)) ||
+      (value.hasComments != null && typeof value.hasComments !== "boolean"))
+  )
+    throw new Error("Invalid PR comment or approval status.");
+  return value;
+}
+
+export function checkPullPage(page: PullPage) {
+  if (
+    !page ||
+    typeof page.more !== "boolean" ||
+    !Array.isArray(page.items) ||
+    (page.retryAfterMs !== undefined && !isRetryDelay(page.retryAfterMs))
+  )
+    throw new Error("Invalid PR page.");
+  for (const pr of page.items) {
+    if (
+      !pr ||
+      !Number.isSafeInteger(pr.number) ||
+      pr.number < 1 ||
+      typeof pr.title !== "string" ||
+      typeof pr.author !== "string" ||
+      typeof pr.source !== "string" ||
+      typeof pr.target !== "string"
+    )
+      throw new Error("Invalid PR list item.");
+    checkPullFeedback(pr);
+  }
+  return page;
+}
 
 function checkPullDescription(value: unknown) {
   if (

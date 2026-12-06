@@ -3,7 +3,7 @@ import { expect, it, onTestFinished } from "vitest";
 import { captureActivity } from "../../../../core/test/fixtures/capture-activity";
 import { fixtureScores } from "../../../../core/test/fixtures/risk-scores";
 import { webActivity } from "../../../src/api/activity";
-import { checkPullPage } from "../../../src/api/review-payload";
+import { checkPullPage } from "../../../src/api/pull-payload";
 import { queueAssessment } from "../../../src/review/queue/queue-assessments";
 import { pr, setup } from "./fixture";
 
@@ -14,6 +14,9 @@ it("preserves partial file counts but rejects malformed counts on a PR card", ()
     more: false,
   };
   expect(checkPullPage(page)).toEqual(page);
+  expect(() => checkPullPage({ ...page, retryAfterMs: -1 })).toThrow(
+    "Invalid PR page",
+  );
   expect(() =>
     checkPullPage({
       items: [{ ...item, changedFiles: { count: -1, truncated: false } }],

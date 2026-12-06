@@ -17,18 +17,23 @@ import {
   isDescriptionPreviewTag,
 } from "@workspace/core/description-markdown";
 import {
+  isRetryDelay,
   PullDetailError,
   type PullPage,
   RepositoryAccessError,
   type RepositoryInput,
+  RepositoryRateLimitError,
   StaleFileDiffError,
 } from "@workspace/core/repositories";
 import type { PreferenceUpdate } from "@workspace/core/workspace-preferences";
 import { checkInlineComments, checkPullComments } from "./inline-comments";
-import { checkPullDetails, checkPullOpenPreview } from "./pull-details-payload";
 import {
+  checkPullDetails,
   checkPullFeedback,
+  checkPullOpenPreview,
   checkPullPage,
+} from "./pull-payload";
+import {
   isReviewProgress,
   isReviewResult,
   reviewScope,
@@ -65,6 +70,8 @@ export class IpcApiClient implements ApiClient {
     const reply = await request;
     if ("value" in reply) return reply.value;
     if (reply.reconnect) throw new RepositoryAccessError(reply.error);
+    if (isRetryDelay(reply.retryAfterMs))
+      throw new RepositoryRateLimitError(reply.error, reply.retryAfterMs);
     if (reply.staleFileDiff) throw new StaleFileDiffError(reply.error);
     if (reply.code === PullDetailError.code) throw new PullDetailError();
     throw new Error(reply.error);

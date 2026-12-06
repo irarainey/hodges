@@ -75,6 +75,8 @@ export const pullPageSize = 30;
 export interface PullPage {
   items: PullSummary[];
   more: boolean;
+  /** Rows were listed, but the provider paused enrichment. Don't fetch the next page yet. */
+  retryAfterMs?: number;
 }
 
 export function validatePage(input: unknown) {

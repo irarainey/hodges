@@ -54,4 +54,5 @@ export {
   pullRequestUrl,
 } from "./links";
 export { isGitObjectId, outdatedReviewHead } from "./object-id";
+export { isRetryDelay, RepositoryRateLimitError } from "./rate-limit";
 export { sourceLineUrl } from "./source-line";

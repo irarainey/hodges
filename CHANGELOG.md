@@ -17,6 +17,8 @@
 
 ### Fixed
 
+- List refreshes pause on provider rate limits without clearing the list.
+- GitLab file renames with unchanged contents no longer block the MR overview.
 - PR cards show **Review** until the first completed overview, then **Review again**.
 - Opening a writable chat focuses the question box unless you've moved focus elsewhere.
 - **Automatically refresh the list** uses the same label for every provider.
