@@ -121,11 +121,13 @@ export function summariseSelection(
     if (excludedFileCategory(selection.path))
       throw new RepositoryError("This file type is excluded from review.");
     recordReviewFileList(1, 0, false);
+    const checkRead = cache?.guardRead(grant.url, number);
     const [{ selected, completePatch, change, verify }] = await Promise.all([
       readSelectedChange(job, selection.path, selection.fingerprint),
       warmReviewRuntime(job),
     ]);
     signal.throwIfAborted();
+    checkRead?.({ revision: change.revision });
     const save = cache?.fileWriter(
       grant.url,
       number,

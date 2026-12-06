@@ -68,6 +68,7 @@ export function restoreReviewChats(
   const cached = details.cached;
   if (!cached) return;
   const contexts = new Map<string, () => void>();
+  const linkedReports: ReviewReport[] = [];
   const bind = <T extends ReviewReport>(
     report: T,
     label: string,
@@ -111,7 +112,9 @@ export function restoreReviewChats(
           },
         });
       });
-    return { ...report, chatId: id };
+    const linked = { ...report, chatId: id };
+    linkedReports.push(linked);
+    return linked;
   };
   if (cached.pull)
     cached.pull = bind(
@@ -163,13 +166,13 @@ export function restoreReviewChats(
   let existing = transcripts(ids);
   if (existing.size < ids.length) {
     const missing = ids.filter((id) => !existing.has(id));
-    existing = store.transaction(() => {
+    store.transaction(() => {
       // Another host may have restored a missing transcript before the write lock.
       const restored = transcripts(missing);
       for (const id of missing) if (!restored.has(id)) contexts.get(id)?.();
-      // Creating contexts can also evict older ones under the payload budget.
-      return transcripts(ids);
     });
+    // Budget eviction runs at commit, after the transaction callback returns.
+    existing = transcripts(ids);
   }
   const discussed = store.existingKeys(
     url,
@@ -181,4 +184,7 @@ export function restoreReviewChats(
       ? { ...file, discussed: true }
       : file,
   );
+  if (existing.size < ids.length)
+    for (const report of linkedReports)
+      if (report.chatId && !existing.has(report.chatId)) delete report.chatId;
 }

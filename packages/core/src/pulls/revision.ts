@@ -188,7 +188,8 @@ export function sourceStamp(ctx: PullContext, source: FileSource) {
         source.iteration,
         queueStamp(pr, github),
         github ? pr.body : pr.description,
-        github ? pr.updated_at : gitlab ? pr.state : pr.status,
+        // GitHub updates its timestamp for discussion activity as well as code.
+        github ? undefined : gitlab ? pr.state : pr.status,
         pr.commits,
         gitlab ? pr.changes_count : pr.changed_files,
       ]),

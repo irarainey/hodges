@@ -3,6 +3,7 @@ import type { CachedFileReport } from "../contracts/reports";
 import type { PullDetails } from "../pulls/context";
 import { sameComparison, stampAtRevision } from "../pulls/list/review-stamp";
 import { descriptionKey } from "../pulls/revision";
+import { RepositoryError } from "../repository/errors";
 import type { SavedPull } from "./history";
 import { matchesLegacyFiles, pullEvidenceKeys } from "./pull-evidence";
 import { ReviewSlots, retain } from "./retention";
@@ -79,19 +80,27 @@ function comparisonInputs(url: string, details: PullDetails) {
 }
 
 // Capture values, not the mutable slot: another read or review can advance
-// the same slot while an open is waiting for provider feedback.
-export function detailReadGuard(url: string, load: () => Pull | undefined) {
+// the same slot while provider reads or model warmup are in flight.
+export function guardReviewRead(url: string, load: () => Pull | undefined) {
   const start = load();
   const generation = start?.pullGeneration,
     evidence = start?.evidence;
-  return (details: PullDetails) => {
+  return (source: Pick<PullDetails, "revision"> | PullDetails) => {
     const now = load();
-    return (
-      (generation === now?.pullGeneration && evidence === now?.evidence) ||
-      (!!now &&
-        now.revision.id === details.revision &&
-        (!now.evidence ||
-          now.evidence === comparisonInputs(url, details).evidence))
+    if (generation === now?.pullGeneration && evidence === now?.evidence)
+      return;
+    // A standalone file writer only binds its revision. An overview or open
+    // also replaces the evidence for that revision, including the wording.
+    if (
+      now &&
+      now.revision.id === source.revision &&
+      (!("files" in source) ||
+        !now.evidence ||
+        now.evidence === comparisonInputs(url, source).evidence)
+    )
+      return;
+    throw new RepositoryError(
+      "The PR changed during this read. Refresh and try again.",
     );
   };
 }

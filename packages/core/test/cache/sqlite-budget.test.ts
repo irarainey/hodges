@@ -8,9 +8,10 @@ import { SqliteStore } from "../../src/cache/sqlite-store";
 it("trims legacy scopes on startup and enforces the same budget across scope handles", () => {
   const dir = mkdtempSync(join(tmpdir(), "hodges-budget-"));
   const path = join(dir, "cache.sqlite");
-  new SqliteStore(path).close();
   const seed = new DatabaseSync(path);
-  // Exercise the existing byte index without writing hundreds of MiB to disk.
+  seed.exec(`CREATE TABLE cache(scope TEXT NOT NULL,repo TEXT NOT NULL,kind TEXT NOT NULL,key TEXT NOT NULL,value TEXT NOT NULL,bytes INTEGER NOT NULL,written INTEGER NOT NULL,expires INTEGER NOT NULL, PRIMARY KEY(scope,repo,kind,key));
+    PRAGMA user_version=3`);
+  // Exercise the upgrade using recorded sizes without writing hundreds of MiB.
   const insert = seed.prepare(
     "INSERT INTO cache(scope,repo,kind,key,value,bytes,written,expires) VALUES(?,'repo','kind',?,'null',?,?,?)",
   );
@@ -36,4 +37,55 @@ it("trims legacy scopes on startup and enforces the same budget across scope han
   expect(has("near", "old")).toBe(false);
   expect(has("near", "new")).toBe(true);
   expect(has("isolated", "old")).toBe(true);
+});
+
+it("keeps byte totals consistent through replacement, rollback, expiry and clearing", () => {
+  const dir = mkdtempSync(join(tmpdir(), "hodges-accounting-"));
+  const path = join(dir, "cache.sqlite");
+  const db = new SqliteStore(path);
+  const second = new SqliteStore(path);
+  const reader = new DatabaseSync(path);
+  onTestFinished(() => {
+    reader.close();
+    second.close();
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const checkTotals = () =>
+    expect(
+      reader
+        .prepare("SELECT scope,bytes FROM cache_scope_totals ORDER BY scope")
+        .all(),
+    ).toEqual(
+      reader
+        .prepare(
+          "SELECT scope,SUM(bytes) AS bytes FROM cache GROUP BY scope ORDER BY scope",
+        )
+        .all(),
+    );
+  const scope = db.scope("one");
+  scope.transaction(() => {
+    scope.set("repo", "kind", "current", "text");
+    scope.set("repo", "kind", "previous", "longer text");
+    scope.set("other", "kind", "expired", "expired", 0);
+    db.scope("two").set("repo", "kind", "key", "separate");
+  });
+  second.scope("one").set("repo", "kind", "current", "changed");
+  checkTotals();
+  scope.move("repo", "kind", "current", "previous");
+  expect(scope.get("repo", "kind", "previous")).toBe("changed");
+  checkTotals();
+  expect(() =>
+    scope.transaction(() => {
+      scope.clear();
+      scope.set("repo", "kind", "replacement", "uncommitted");
+      throw Error("rollback");
+    }),
+  ).toThrow("rollback");
+  checkTotals();
+  db.pruneExpired();
+  checkTotals();
+  scope.forget("repo");
+  db.scope("two").clear();
+  checkTotals();
 });

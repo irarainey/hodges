@@ -44,9 +44,9 @@ it("reopens authorized details and previews from disk, without restoring a revie
             number: 1,
             title: "Change",
             body: wording,
-            updated_at: wording
-              ? "2026-03-01T01:00:00Z"
-              : "2026-03-01T00:00:00Z",
+            updated_at: new Date(
+              Date.UTC(2026, 2, 1, 0, 0, comments),
+            ).toISOString(),
             comments,
             review_comments: 0,
             head: { sha: head },
@@ -60,10 +60,13 @@ it("reopens authorized details and previews from disk, without restoring a revie
           { headers: { etag } },
         );
       }
-      if (route === "files")
+      if (route === "files") {
+        // A comment lands during the cold listing, without changing its source.
+        if (comments === 1) comments++;
         return Response.json([
           { filename: "one", status: "added", patch: `+${base}` },
         ]);
+      }
       if (route === "commits")
         return Response.json([{ sha: head, commit: { message: "A change" } }]);
       if (route === "user") return Response.json({ id: 21 });
@@ -89,6 +92,7 @@ it("reopens authorized details and previews from disk, without restoring a revie
     expect(unchanged).toBe(1);
     expect(reopened.details).toEqual(first.details);
     expect(reopened.feedback.authoredByMe).toBe(true);
+    expect(reopened.feedback.commentCount).toBe(2);
     reads.length = 0;
     comments = 0;
     expect(await open()).toEqual({

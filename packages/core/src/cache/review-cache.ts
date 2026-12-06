@@ -109,8 +109,8 @@ export class ReviewCache {
     return current ?? this.history.previousRating(url, number);
   }
 
-  detailRead(url: string, number: number) {
-    return this.revisions.detailRead(url, number);
+  guardRead(url: string, number: number) {
+    return this.revisions.guardRead(url, number);
   }
   openingReview(
     url: string,

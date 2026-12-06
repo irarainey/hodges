@@ -20,8 +20,8 @@ import {
 } from "./pull-evidence";
 import { retain } from "./retention";
 import {
-  detailReadGuard,
   type Entry,
+  guardReviewRead,
   invalidate,
   type Pull,
   PullSlots,
@@ -40,8 +40,8 @@ export class RevisionEntries {
     this.entries = new PullSlots(running);
   }
   private readonly entries: PullSlots;
-  detailRead(url: string, number: number) {
-    return detailReadGuard(url, () => this.load(url, number));
+  guardRead(url: string, number: number) {
+    return guardReviewRead(url, () => this.load(url, number));
   }
   finished(key: string) {
     this.entries.finished(key);

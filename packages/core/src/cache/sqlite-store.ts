@@ -6,6 +6,7 @@ import {
   riskLevelsAscending,
 } from "../review/reports/risk";
 import { backfillFileReviewHeads } from "./file-head-upgrade";
+import { addScopeTotals } from "./scope-budget-upgrade";
 
 // Host-only. Neither credentials nor a caller-supplied URL are authority to
 // choose a scope: the host supplies it after resolving its own session/vault.
@@ -58,8 +59,9 @@ export class SqliteStore {
     }
     this.db = new DatabaseSync(path);
     try {
+      // Replacing an archive key must fire the displaced row's DELETE trigger.
       this.db.exec(
-        "PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA secure_delete=ON;",
+        "PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA secure_delete=ON; PRAGMA recursive_triggers=ON;",
       );
       const version = this.db
         .prepare("PRAGMA user_version")
@@ -101,9 +103,10 @@ export class SqliteStore {
           PRAGMA user_version=2;
           COMMIT;
         `);
-      } else if (version !== 2 && version !== 3)
+      } else if (version !== 2 && version !== 3 && version !== 4)
         throw new Error("Unsupported Hodges database version.");
       if (version === 1 || version === 2) backfillFileReviewHeads(this.db);
+      if (version !== 4) addScopeTotals(this.db);
       this.db.exec(`
         CREATE INDEX IF NOT EXISTS cache_file_rating ON cache(
           scope,repo,kind,(value ->> '$.report.reviewedHead') COLLATE NOCASE,
@@ -113,7 +116,7 @@ export class SqliteStore {
       `);
       this.pruneExpired();
       for (const { scope } of this.sql(
-        "SELECT scope FROM cache GROUP BY scope HAVING SUM(bytes)>?",
+        "SELECT scope FROM cache_scope_totals WHERE bytes>?",
       ).all(scopeBudget))
         this.trimScope(String(scope));
     } catch (error) {
@@ -143,14 +146,12 @@ export class SqliteStore {
     this.writtenScopes = new Set();
     try {
       const result = write(this.writtenScopes);
-      // Check the covering index once per modified scope, not per row in a
-      // batch. Only scopes over budget need expiry cleanup and oldest eviction.
+      // Only rank rows in scopes whose committed batch would exceed the limit.
       for (const scope of this.writtenScopes)
         if (
-          this.sql("SELECT SUM(bytes)>? AS over FROM cache WHERE scope=?").get(
-            scopeBudget,
-            scope,
-          )?.over === 1
+          this.sql(
+            "SELECT 1 FROM cache_scope_totals WHERE scope=? AND bytes>?",
+          ).get(scope, scopeBudget)
         ) {
           this.pruneExpired();
           this.trimScope(scope);

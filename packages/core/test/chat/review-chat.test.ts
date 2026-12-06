@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, assert, expect, it, onTestFinished, vi } from "vitest";
 import { ReviewCache } from "../../src/cache/review-cache";
 import { SqliteStore } from "../../src/cache/sqlite-store";
@@ -99,6 +100,50 @@ it("restores file discussion markers in batches without reading transcripts or r
   expect(exists).not.toHaveBeenCalled();
   expect(reads).not.toHaveBeenCalled();
   expect(writes).not.toHaveBeenCalled();
+});
+
+it("does not link a transcript evicted by the transaction that restores another chat", () => {
+  const path = join(tmpdir(), `hodges-chat-budget-${randomUUID()}.sqlite`);
+  const db = new SqliteStore(path);
+  onTestFinished(() => {
+    db.close();
+    for (const suffix of ["", "-wal", "-shm"])
+      rmSync(path + suffix, { force: true });
+  });
+  const scope = db.scope("signed-in");
+  scope.set(grant.url, chatKind(1), "old", {
+    turns: [{ question: "q", answer: "a".repeat(4096) }],
+  });
+  scope.set(grant.url, indexKind(1), "old", { id: "old" });
+  scope.set(grant.url, "filler", "one", null);
+  const seed = new DatabaseSync(path);
+  try {
+    // Fill the accounted budget without materialising a 128 MiB test payload.
+    seed.exec(
+      "UPDATE cache SET bytes=134217728-(SELECT SUM(bytes) FROM cache WHERE kind<>'filler') WHERE kind='filler'",
+    );
+  } finally {
+    seed.close();
+  }
+  const details: ReviewedPullDetails = {
+    title: "PR",
+    description: "",
+    commits: { items: [], truncated: false },
+    files: { items: [], truncated: false },
+    cached: {
+      files: ["old", "new"].map((id) => ({
+        path: `${id}.ts`,
+        fingerprint: id,
+        report: { ...report, findings: [], chatId: id },
+      })),
+    },
+  };
+  new ReviewChats(scope).restore(grant.url, 1, details);
+  expect(scope.has(grant.url, chatKind(1), "old")).toBe(false);
+  expect(scope.has(grant.url, indexKind(1), "old")).toBe(true);
+  expect(details.cached?.files[0].discussed).toBeUndefined();
+  expect(details.cached?.files[0].report.chatId).toBeUndefined();
+  expect(details.cached?.files[1].report.chatId).toBe("new");
 });
 
 it("resumes the last current transcript in one live PR read without listing history, and still checks Contents access", async () => {

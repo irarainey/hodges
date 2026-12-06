@@ -49,6 +49,7 @@ type Saved = {
   revision: string;
   origins: [string, string][];
   noHistory?: string[];
+  nextPath?: string;
 };
 
 // Optional display metadata must not turn a large PR into a history crawl.
@@ -170,7 +171,16 @@ export async function withFileCommits(
       visited.add(current.id);
       current = parent;
     }
-    const paths = [...pending].slice(0, remaining);
+    const unresolved = [...pending];
+    const start =
+      resume && hit.nextPath ? unresolved.indexOf(hit.nextPath) : -1;
+    // Rotate only unresolved paths so repeated failures can't exhaust every
+    // open's budget before later files get their first lookup.
+    const ordered =
+      start > 0
+        ? unresolved.slice(start).concat(unresolved.slice(0, start))
+        : unresolved;
+    const paths = ordered.slice(0, remaining);
     for (let i = 0; i < paths.length; i += 3) {
       signal.throwIfAborted();
       const batch = paths.slice(i, i + 3);
@@ -208,6 +218,7 @@ export async function withFileCommits(
         revision,
         origins: [...origins],
         noHistory: [...noHistory],
+        nextPath: ordered[paths.length],
       } satisfies Saved);
   } catch (error) {
     signal.throwIfAborted();
