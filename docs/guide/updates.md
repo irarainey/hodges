@@ -10,7 +10,7 @@ If the PR you're reading has closed or merged, its detail pane closes. If it's s
 
 Open **Commits** and choose **Review** on any commit row, or **Review again** if that commit already has a review. Each row shows the commit date and time in your local time zone when the provider supplies it. **HEAD** beside the short commit ID marks the latest commit. Only its current review supplies the rating on the **Commits** tab; reviewing an older commit won't change it.
 
-Select the short commit ID to open it on the repository website, or use the arrow to expand the commit in Hodges. **Files in this commit** lists the paths it changed without running a review. Once loaded, the count stays visible when you collapse the file list and when you return to the PR. It counts the paths the provider listed; the panel warns if files may be missing.
+Select the short commit ID to open it on the repository website, or use the arrow to expand the commit in Hodges. **Files in this commit** shows the saved file count or loads it automatically, even while the file list is collapsed. Expand the list to see the paths the provider reported. The panel warns if files may be missing. No review runs.
 
 A **Hodges says…** panel appears only if there's a review to show. The review compares the commit with its first parent, or with an empty tree if it's the repository's first commit. To see the effect of several commits together, use the PR **Overview**.
 
