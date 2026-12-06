@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { CachedFileReport } from "../contracts/reports";
+import type { PullDetails } from "../pulls/context";
+import { sameComparison, stampAtRevision } from "../pulls/list/review-stamp";
+import { descriptionKey } from "../pulls/revision";
 import type { SavedPull } from "./history";
+import { matchesLegacyFiles, pullEvidenceKeys } from "./pull-evidence";
 import { ReviewSlots, retain } from "./retention";
 
 export interface Entry {
@@ -10,6 +14,7 @@ export interface Entry {
   history: Map<string, CachedFileReport>;
   epoch: number;
   wordingEpoch: number;
+  listWordingHint?: string;
   evictedOrder: number;
 }
 
@@ -55,6 +60,7 @@ export function invalidate(pull: Pull, revision?: string) {
     pull.revision = { id: revision };
     pull.fileGeneration = randomUUID();
   }
+
   for (const entry of pull.profiles.values()) {
     entry.pull = undefined;
     entry.epoch++;
@@ -63,4 +69,38 @@ export function invalidate(pull: Pull, revision?: string) {
       entry.evictedOrder = 0;
     }
   }
+}
+
+export function updateEvidence(pull: Pull, details: PullDetails) {
+  const verified = (stamp?: string) =>
+    stampAtRevision(pull.url, pull.revision.id, stamp);
+  const stamp = verified(details.queueStamp);
+  const { evidence, fileList } = pullEvidenceKeys({
+    ...details,
+    queueStamp: stamp,
+  });
+  const key = descriptionKey(details);
+  if (
+    pull.evidence === evidence &&
+    pull.fileList === fileList &&
+    pull.stamp === details.queueStamp &&
+    pull.descriptionKey === key
+  )
+    return false;
+  if (pull.evidence !== evidence) {
+    if (
+      sameComparison(verified(pull.stamp), stamp) &&
+      (pull.fileList === fileList ||
+        (!pull.fileList &&
+          matchesLegacyFiles(details, pull.stamp, pull.evidence)))
+    ) {
+      // Only synthesis depends on changes to the wording alone.
+      for (const entry of pull.profiles.values()) entry.wordingEpoch++;
+    } else invalidate(pull);
+  }
+  pull.fileList = fileList;
+  pull.descriptionKey = key;
+  pull.evidence = evidence;
+  pull.stamp = details.queueStamp;
+  return true;
 }

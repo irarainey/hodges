@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, assert, expect, it, onTestFinished, vi } from "vitest";
 import { ReviewCache } from "../../src/cache/review-cache";
 import { SqliteStore } from "../../src/cache/sqlite-store";
+import { chatKind, indexKind } from "../../src/chat/conversation";
 import { ReviewChats } from "../../src/chat/review-chats";
 import type {
   AnalysisEngine,
@@ -50,6 +51,54 @@ const engine = {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
+});
+
+it("restores file discussion markers in batches without reading transcripts or reviving expired history", () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const scope = db.scope("signed-in");
+  const chats = new ReviewChats(scope);
+  const files = Array.from({ length: 1000 }, (_, i) => ({
+    path: `${i}.ts`,
+    fingerprint: `patch-${i}`,
+    report: { ...report, findings: [], chatId: `file-${i}` },
+  }));
+  const details: ReviewedPullDetails = {
+    title: "PR",
+    description: "",
+    commits: { items: [], truncated: false },
+    files: { items: [], truncated: false },
+    cached: { files },
+  };
+  scope.transaction(() => {
+    for (const [i, file] of files.entries()) {
+      const { chatId } = file.report;
+      scope.set(
+        grant.url,
+        chatKind(1),
+        chatId,
+        { turns: [] },
+        i === 1 ? 0 : undefined,
+      );
+      if (i !== 2) scope.set(grant.url, indexKind(1), chatId, { id: chatId });
+    }
+  });
+  const exists = vi.spyOn(scope, "has"),
+    reads = vi.spyOn(scope, "get"),
+    batches = vi.spyOn(scope, "existingKeys"),
+    writes = vi.spyOn(scope, "set");
+  chats.restore(grant.url, 1, details);
+  expect(details.cached?.files.filter((f) => f.discussed)).toHaveLength(998);
+  expect(details.cached?.files[1].discussed).toBeUndefined();
+  expect(details.cached?.files[2].discussed).toBeUndefined();
+  expect(writes).toHaveBeenCalledOnce();
+  writes.mockClear();
+  batches.mockClear();
+  chats.restore(grant.url, 1, details);
+  expect(batches).toHaveBeenCalledTimes(2);
+  expect(exists).not.toHaveBeenCalled();
+  expect(reads).not.toHaveBeenCalled();
+  expect(writes).not.toHaveBeenCalled();
 });
 
 it("resumes the last current transcript in one live PR read without listing history, and still checks Contents access", async () => {

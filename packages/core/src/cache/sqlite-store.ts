@@ -11,6 +11,7 @@ import { backfillFileReviewHeads } from "./file-head-upgrade";
 // choose a scope: the host supplies it after resolving its own session/vault.
 export interface CacheScope {
   has(repo: string, kind: string, key: string): boolean;
+  existingKeys(repo: string, kind: string, keys: string[]): Set<string>;
   get<T>(repo: string, kind: string, key: string): T | undefined;
   history<T>(repo: string, kindPrefix: string): { value: T; written: number }[];
   values<T>(repo: string, kind: string, keys?: string[]): T[];
@@ -157,6 +158,16 @@ export class SqliteStore {
           kind,
           key,
           Date.now(),
+        ),
+      existingKeys: (repo, kind, keys) =>
+        new Set(
+          keys.length
+            ? this.sql(
+                "SELECT key FROM cache WHERE scope=? AND repo=? AND kind=? AND key IN (SELECT value FROM json_each(?)) AND expires>?",
+              )
+                .all(id, repo, kind, JSON.stringify(keys), Date.now())
+                .map((row) => String(row.key))
+            : [],
         ),
       get: (repo, kind, key) => {
         const row = this.sql(

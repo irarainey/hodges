@@ -12,6 +12,7 @@
 
 - When you open a reviewed PR or MR, its tab bar shows available risk ratings and file and commit counts before the overview and lists load. The Description verdict stays visible while the saved review loads, even if your review settings have changed.
 - Repeat reviews reuse locally saved patches and pinned file contents. On large GitHub PRs, Hodges fetches only file pages missing from the cache. It still checks repository access and refreshes comments and approvals.
+- Reopening a reviewed PR loads file discussion markers together. Refreshing the open PR list preserves in-progress reviews, and Azure file counts use the same source commit as the displayed PR head.
 
 ### Fixed
 

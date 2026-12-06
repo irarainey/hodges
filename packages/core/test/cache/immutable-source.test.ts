@@ -225,60 +225,75 @@ it("refills just missing GitHub evidence pages and verifies the revision before 
   await expect(read()).rejects.toThrow("PR changed");
 });
 
-it("shares Azure's commit-pair file count between list and status refresh without reading the change pages again", async () => {
-  const scope = store();
-  const grant = {
-    url: "https://dev.azure.com/org/proj/_git/demo",
-    auth: "token",
-    token: "pat",
-  } as const;
-  const id = "00000000-0000-0000-0000-000000000001";
-  const row = {
-    pullRequestId: 1,
-    status: "active",
-    title: "Change",
-    repository: { id },
-    supportsIterations: false,
-    sourceRefName: "refs/heads/topic",
-    targetRefName: "refs/heads/main",
-    lastMergeSourceCommit: { commitId: head },
-    lastMergeTargetCommit: { commitId: base },
-  };
-  const sizes: string[] = [];
-  let denied = false;
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-    const { pathname, searchParams } = new URL(String(input));
-    if (pathname.endsWith("/demo")) return Response.json({ id });
-    if (pathname.endsWith("/pullrequests"))
-      return Response.json({ value: [row] });
-    if (pathname.endsWith("/1")) return Response.json(row);
-    if (searchParams.get("diffCommonCommit") === "true") {
-      const top = searchParams.get("$top");
-      expect.assert(top);
-      sizes.push(top);
-      if (denied) return new Response(null, { status: 403 });
-      return Response.json({
-        targetCommit: head,
-        commonCommit: base,
-        changes:
-          top === "0" ? [] : [{ changeType: "add", item: { path: "/one" } }],
-        allChangesIncluded: true,
-      });
-    }
-    if (pathname.endsWith("/diffs/commits"))
-      return Response.json({ aheadCount: 1, behindCount: 0 });
-    if (pathname.endsWith(`/commits/${head}`))
-      return Response.json({ commitId: head });
-    return Response.json({ value: [] });
-  });
-  const status = () =>
-    readOpenPull(grant, credentials, 1, signal, () => undefined, scope);
-  expect(
-    (await readPullPage(grant, credentials, 1, { signal, cache: scope }))
-      .items[0].changedFiles?.count,
-  ).toBe(1);
-  expect((await status())?.changedFiles?.count).toBe(1);
-  denied = true;
-  expect((await status())?.changedFiles).toBeUndefined();
-  expect(sizes).toEqual(["100", "0", "0"]);
-});
+it.each([false, true])(
+  "shares Azure's confirmed commit-pair file count across list and status (iterations: %s)",
+  async (iterations) => {
+    const scope = store();
+    const grant = {
+      url: "https://dev.azure.com/org/proj/_git/demo",
+      auth: "token",
+      token: "pat",
+    } as const;
+    const id = "00000000-0000-0000-0000-000000000001";
+    const row = {
+      pullRequestId: 1,
+      status: "active",
+      title: "Change",
+      repository: { id },
+      supportsIterations: iterations,
+      sourceRefName: "refs/heads/topic",
+      targetRefName: "refs/heads/main",
+      lastMergeSourceCommit: { commitId: iterations ? "c".repeat(40) : head },
+      lastMergeTargetCommit: { commitId: iterations ? "d".repeat(40) : base },
+    };
+    const sizes: string[] = [];
+    let denied = false;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const { pathname, searchParams } = new URL(String(input));
+      if (pathname.endsWith("/demo")) return Response.json({ id });
+      if (pathname.endsWith("/pullrequests"))
+        return Response.json({ value: [row] });
+      if (pathname.endsWith("/1")) return Response.json(row);
+      if (pathname.endsWith("/iterations"))
+        return Response.json({
+          value: [
+            {
+              id: 2,
+              sourceRefCommit: { commitId: head },
+              commonRefCommit: { commitId: base },
+            },
+          ],
+        });
+      if (searchParams.get("diffCommonCommit") === "true") {
+        expect(searchParams.get("targetVersion")).toBe(head);
+        expect(searchParams.get("baseVersion")).toBe(base);
+        const top = searchParams.get("$top");
+        expect.assert(top);
+        sizes.push(top);
+        if (denied) return new Response(null, { status: 403 });
+        return Response.json({
+          targetCommit: head,
+          commonCommit: base,
+          changes:
+            top === "0" ? [] : [{ changeType: "add", item: { path: "/one" } }],
+          allChangesIncluded: true,
+        });
+      }
+      if (pathname.endsWith("/diffs/commits"))
+        return Response.json({ aheadCount: 1, behindCount: 0 });
+      if (pathname.endsWith(`/commits/${head}`))
+        return Response.json({ commitId: head });
+      return Response.json({ value: [] });
+    });
+    const status = () =>
+      readOpenPull(grant, credentials, 1, signal, () => undefined, scope);
+    expect(
+      (await readPullPage(grant, credentials, 1, { signal, cache: scope }))
+        .items[0].changedFiles?.count,
+    ).toBe(1);
+    expect((await status())?.changedFiles?.count).toBe(1);
+    denied = true;
+    expect((await status())?.changedFiles).toBeUndefined();
+    expect(sizes).toEqual(["100", "0", "0"]);
+  },
+);

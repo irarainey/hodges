@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { expect, it, onTestFinished } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { ReviewCache } from "../../src/cache/review-cache";
 import { SqliteStore } from "../../src/cache/sqlite-store";
 import type { PullDetails } from "../../src/pulls/details";
@@ -220,6 +220,85 @@ it("rejects stale synthesis across metadata changes, even if metadata reverts", 
   cache.restore(url, 1, details);
   expect(() => old.savePull(report)).toThrow();
   expect(cache.restore(url, 1, details).cached).toBeUndefined();
+});
+
+it("keeps a confirmed review and its writer when an older list response arrives", () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const scope = db.scope("signed-in");
+  const cache = new ReviewCache(scope);
+  const pr = (tip: string, title = details.title) => ({
+    ...details,
+    headCommit: tip,
+    revision: JSON.stringify([tip, "base"]),
+    queueStamp: JSON.stringify([tip, "base", "main", title, ""]),
+  });
+  const current = pr("b".repeat(40)),
+    older = pr("a".repeat(40));
+  const writer = cache.beginPull(url, 1, current);
+  writer.saveFile(file);
+  writer.savePull(report);
+  const delayed = cache.displayRating(url, 1, older.queueStamp);
+  expect(delayed).toMatchObject({ previous: true });
+  expect(new ReviewCache(scope).openingReview(url, 1, current).current).toBe(
+    true,
+  );
+  cache.rating(url, 1, pr(current.headCommit, "Earlier wording").queueStamp);
+  expect(writer.wordingChanged()).toBe(true);
+  writer.savePull({ ...report, summary: "Current overview." });
+  expect(new ReviewCache(scope).restore(url, 1, current).cached).toMatchObject({
+    pull: { summary: "Current overview." },
+    files: [{ path: file.path }],
+  });
+  cache.restore(url, 1, older);
+  expect(() => writer.savePull(report)).toThrow("changed during synthesis");
+});
+
+it("renews the comparison with each saved result, not the other files, profiles or PRs", () => {
+  const db = new SqliteStore(":memory:");
+  const clock = vi.spyOn(Date, "now");
+  onTestFinished(() => {
+    clock.mockRestore();
+    db.close();
+  });
+  const scope = db.scope("desktop"),
+    warm = new ReviewCache(scope);
+  const pr = { ...details, headCommit: "a".repeat(40), queueStamp: "stamp" };
+  const day = 86_400_000;
+  clock.mockReturnValue(day);
+  const original = warm.beginPull(url, 1, pr);
+  original.saveFile(file);
+  original.savePull(report);
+  warm.beginPull(url, 1, pr, "other-model").savePull(report);
+  warm.beginPull(url, 2, pr).savePull(report);
+  warm.beginPull(url, 3, pr).saveFile(file);
+  clock.mockReturnValue(90 * day);
+  const recent = { ...report, summary: "Rechecked overview." };
+  warm.beginPull(url, 1, pr).savePull(recent);
+  warm.fileWriter(url, 3, pr.revision)(file);
+  clock.mockReturnValue(92 * day);
+  db.pruneExpired();
+  for (const cache of [warm, new ReviewCache(scope)]) {
+    expect(cache.restoreDisplayed(url, 1, pr).cached).toEqual({
+      pull: recent,
+      files: [],
+    });
+    expect(cache.rating(url, 1, pr.queueStamp, "other-model")).toBeUndefined();
+    expect(
+      cache.beginPull(url, 1, pr, "other-model").currentPull,
+    ).toBeUndefined();
+    const snapshot = cache.beginPull(url, 1, pr);
+    expect(snapshot.currentFile(file.path)).toBeUndefined();
+    expect(snapshot.reuseFile(file.path, file.fingerprint)).toBeUndefined();
+    expect(
+      cache
+        .reviewedTip(url, 1, pr.queueStamp)
+        ?.matchingFile(file.path, file.fingerprint),
+    ).toBeUndefined();
+    expect(cache.displayRating(url, 2, pr.queueStamp)).toBeUndefined();
+    expect(cache.restoreDisplayed(url, 2, pr).cached).toBeUndefined();
+    expect(cache.restore(url, 3, pr).cached?.files).toEqual([file]);
+  }
 });
 
 it("ignores file commit links but still retires an overview when its rename source changes", () => {
