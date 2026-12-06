@@ -189,9 +189,9 @@ defineExpose({ open });
           <h3 class="eyebrow">List refresh</h3>
           <label class="choice">
             <input v-model="draftRefresh" type="checkbox" aria-describedby="pull-refresh-help">
-            Automatically refresh open {{ short }}s
+            Automatically refresh the list
           </label>
-          <p id="pull-refresh-help" class="muted">Check only the selected repository, even in the background. If the {{ short }} you're reading has closed, its pane closes. If it has new commits, your automatic review settings apply.</p>
+          <p id="pull-refresh-help" class="muted">The same interval applies to every repository. Hodges checks only the selected repository, even in the background. If the request you're reading has closed, its pane closes. If it has new commits, your automatic review settings apply.</p>
           <label for="pull-refresh-minutes">Refresh interval</label>
           <select id="pull-refresh-minutes" v-model="draftMinutes" class="select-control" :disabled="!draftRefresh">
             <option v-for="minutes in pullRefreshIntervals" :key="minutes" :value="minutes">{{ minutes }} {{ minutes === 1 ? "minute" : "minutes" }}</option>

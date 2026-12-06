@@ -13,7 +13,7 @@ Under **Display**, choose a light or dark theme (dark is the default). **Show PR
 
 **Show user comments** is on by default. Turn it off to hide the **Comments** tab, file comment counts and [posted comments](first-review.md#read-user-comments). Hodges stops fetching comments for display. The overall PR comment count and Hodges' review notes are unaffected.
 
-Under **List refresh**, choose how often Hodges checks the selected repository: 1, 5, 10, 20 or 30 minutes (default 5). Turn off **Automatically refresh open PRs** to refresh by hand. You can keep the list up to date without starting model reviews.
+Under **List refresh**, choose how often Hodges checks the selected repository: 1, 5, 10, 20 or 30 minutes (default 5). The same interval applies whichever repository you select. Turn off **Automatically refresh the list** to refresh by hand. You can keep the list up to date without starting model reviews.
 
 To give the diff more room, drag the divider beside the list or conversation, or use **View → Hide PR list** (**Hide MR list** on GitLab). The same menu lets you show the list again. **View → Zoom in** and **Zoom out** resize the workspace; `Ctrl` + `0` resets zoom.
 
