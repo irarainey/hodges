@@ -30,9 +30,13 @@ The [user guide](USERGUIDE.md) walks you through signing in, connecting a reposi
 
 ## Why the name?
 
-During the Second World War, Britain's Air Raid Precautions (ARP) wardens each looked after a patch of streets. On a blackout patrol, a warden who spotted light escaping around a curtain could point out the exact window and explain why it mattered. The name is an affectionate nod to Warden Hodges in _Dad's Army_; this project has no connection to the programme or its rights holders.
+In the 1970s British sitcom _Dad's Army_, Hodges is a greengrocer who serves as an Air Raid Precautions (ARP) warden during the Second World War. A glimmer behind a curtain is enough for the whole street to hear him: “Put that light out!” His neighbours might prefer a quieter reminder, but a warden's job is to look out for everyone on the street.
 
-In a review, your patch is the change in front of you. A hundred renamed imports might need a sentence of explanation and no warning. One line that lets a failed save erase someone's draft deserves a closer look. Hodges shows you that line and explains the consequence. If it finds nothing worth flagging, it says so.
+In a code review, you're the warden and the codebase is your patch. Protecting it means understanding what a change does and what still needs to work as before. A coding agent can rewrite a save routine across a dozen files faster than you can follow what happens between them. You can read every diff, see nothing obviously wrong, and still not know the answer to the question that matters: if the save fails, does the person who pressed **Save** still have their draft?
+
+Hodges helps you trace that question from the button to the error handler and the test. If the draft is safe, understanding why may be all you need. If the test covers a successful save but not a failed one, you know where to spend the next few minutes of your review. Either way, the judgement stays with you.
+
+This project has no connection to _Dad's Army_ or its rights holders.
 
 ## Human-First Engineering
 
