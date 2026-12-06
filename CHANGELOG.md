@@ -4,21 +4,33 @@
 
 ### Added
 
-- **Preferences → Diagnostics → Clear local review data…** lets you start fresh across your repositories without signing out or losing your settings.
-- In **Files**, select the commit ID beside a filename to see the last commit that changed it. On large PRs, reopening the PR fills in more missing links.
-- Expand **Files in this commit** to see the paths it changed. Hodges saves the paths and file count locally for later visits.
+- **Preferences → Diagnostics → Clear local review data…** clears review data across repositories without signing you out or resetting preferences.
+- **Files** links each path to its last known commit. Reopening large PRs fills in missing links.
+- **Files in this commit** shows the file count and expands to list changed paths. Both are cached locally.
 
 ### Changed
 
-- When you open a reviewed PR or MR, its tab bar shows available risk ratings and file and commit counts before the overview and lists load. The Description verdict stays visible while the saved review loads, even if your review settings have changed.
-- Repeat reviews reuse locally saved patches and pinned file contents. On large GitHub PRs, Hodges fetches only file pages missing from the cache. It still checks repository access and refreshes comments and approvals.
-- Reopening a reviewed PR loads file discussion markers together. Refreshing the open PR list preserves in-progress reviews, and Azure file counts use the same source commit as the displayed PR head.
+- On reopening a review, tab ratings and counts appear before the lists load. The saved **Description** verdict stays visible during loading; rechecks show a spinner.
+- Repeat reviews reuse verified patches and file contents. Large GitHub PRs fetch only missing file pages.
+- Reopening a PR loads discussion markers in batches, not file by file.
+- PR cards group the ahead and behind counts at the right edge.
 
 ### Fixed
 
-- Opening other PRs while a review runs no longer prevents it from saving its result.
-- An Azure DevOps review and its conversation stay current when merge metadata arrives after the source iteration has been reviewed.
-- Commit descriptions now wrap to fit the panel instead of breaking mid-sentence at Markdown line breaks.
+- PR cards show **Review** until the first completed overview, then **Review again**.
+- Opening a writable chat focuses the question box unless you've moved focus elsewhere.
+- **Automatically refresh the list** uses the same label for every provider.
+- Commit descriptions wrap to the panel width instead of breaking mid-sentence.
+- Opening or refreshing PRs no longer prevents running reviews from saving. Late reads and reviews can't overwrite newer results.
+- Azure DevOps file counts match the displayed head commit. Delayed merge metadata no longer makes reviews or chats appear outdated.
+- New GitHub comments no longer interrupt PR loading, and pushes during loading can't mix revisions in large PRs.
+- GitHub PRs retry short file or commit lists, reject excess entries or repeated paths, and discard snapshots when counts shrink.
+- File list corrections retire stale ratings, even when only a rename's source path changed. GitHub previews no longer show removed paths.
+- Freshly saved reviews no longer expire early, and expired or evicted reviews aren't reused.
+- Restored and reused file reviews no longer link to missing conversations.
+- Saved GitHub line chats recheck **Contents: Read-only** access unless their lines came from a verified PR patch.
+- The review cache enforces its 128 MiB per-workspace limit across restarts and evicts old entries without a full scan.
+- Fixed an intermittent Windows CI timeout when testing cache restoration.
 
 ## 1.5.0
 
