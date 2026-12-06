@@ -6,6 +6,8 @@ Suppose a PR says “Keep the draft if a save fails.” The editor, storage code
 
 **To browse without sending code to a model**, turn off **Preferences → Review runs → Automatically review PRs and files** before opening the PR. Automatic reviews are on by default. With them off, you can still read the diff and choose **Review again** in the PR toolbar beside **Conversations** when you want a whole review.
 
+If failure handling is something you regularly review, you can [add instructions in **Review guidance**](preferences.md#personalise-reviews-with-additional-instructions) before the first review: “When a save fails, explain what the user sees and whether their work survives.”
+
 Choose your repository, then select a PR title to open it. If the list is long, use **Filter** to find a PR by number or part of its title. See [Find a pull request](pull-list.md) for the other filters, sort options and badges.
 
 ### What a review shares
