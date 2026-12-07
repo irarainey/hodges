@@ -53,7 +53,7 @@ Open [http://localhost:3000](http://localhost:3000). The port mapping limits acc
 
 ## Package a release
 
-Windows packages and Docker images use the `version` in the root [`package.json`](package.json). See [Windows packaging](docs/windows-packaging.md#build-the-windows-packages) to build a signed APPX or portable ZIP. Publishing a GitHub release or running **Build and Publish Docker Image** manually pushes both the version tag and `latest`. A GitHub release tag must match the version; a leading `v` is also accepted and preserved as an extra image tag.
+Windows packages and Docker images use the `version` in the root [`package.json`](package.json). See [Windows packaging](docs/windows-packaging.md#build-the-windows-packages) to build the unsigned Setup EXE, signed APPX and portable ZIP for the release assets. Publishing a GitHub release or running **Build and Publish Docker Image** manually pushes both the version tag and `latest`. A GitHub release tag must match the version; a leading `v` is also accepted and preserved as an extra image tag.
 
 ## How the app fits together
 

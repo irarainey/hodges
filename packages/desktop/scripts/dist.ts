@@ -1,10 +1,13 @@
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { cp } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
+import rootManifest from "../../../package.json" with { type: "json" };
 import { displayName, appName as name } from "../../core/src/config/app.ts";
 import manifest from "../package.json" with { type: "json" };
 import { windowsAppId } from "../src/window/windows-app-id.ts";
+import { writeWinGetManifests } from "./winget.ts";
 
 const { build } = createRequire(import.meta.url)(
   "electron-builder",
@@ -15,6 +18,23 @@ const mode = process.argv[2] ?? "local";
 if ((mode !== "local" && mode !== "zip") || process.argv.length > 3)
   throw new Error("Expected release mode: local or zip.");
 
+function findInnoCompiler() {
+  if (process.platform !== "win32" || process.arch !== "x64")
+    throw new Error("Build the Windows installer on Windows with x64 Node.");
+  const candidates = process.env.ISCC_PATH
+    ? [process.env.ISCC_PATH]
+    : [
+        process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, "Programs"),
+        process.env["ProgramFiles(x86)"],
+        process.env.ProgramFiles,
+      ].flatMap((dir) => (dir ? [join(dir, "Inno Setup 6", "ISCC.exe")] : []));
+  const compiler = candidates.find((path) => existsSync(path));
+  if (!compiler)
+    throw new Error("Install Inno Setup 6 or set ISCC_PATH to its ISCC.exe.");
+  return compiler;
+}
+
+const compiler = mode === "zip" ? undefined : findInnoCompiler();
 // Windows PowerShell must discover its own PKI modules, not inherit pwsh's.
 delete process.env.PSModulePath;
 const signing = JSON.parse(
@@ -79,3 +99,22 @@ await build({
   },
   publish: "never",
 });
+
+if (compiler) {
+  const setupName = `${displayName}-${rootManifest.version}-x64-setup`;
+  execFileSync(
+    compiler,
+    [
+      "/Q",
+      `/O${release}`,
+      `/F${setupName}`,
+      `/DAppSource=${join(release, "win-unpacked")}`,
+      `/DProduct=${displayName}`,
+      `/DProductVersion=${rootManifest.version}`,
+      `/DWindowsAppId=${windowsAppId}`,
+      join(import.meta.dirname, "installer.iss"),
+    ],
+    { stdio: "inherit" },
+  );
+  await writeWinGetManifests(release, `${setupName}.exe`);
+}
