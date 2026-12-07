@@ -12,7 +12,7 @@ $signTool = Get-ChildItem -LiteralPath $bin -Directory -ErrorAction SilentlyCont
     ForEach-Object { Join-Path $_.FullName "$hostArch\signtool.exe" } |
     Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
     Select-Object -First 1
-if (-not $signTool) { throw 'Install the Windows 10/11 SDK Signing Tools to build the local APPX or portable ZIP.' }
+if (-not $signTool) { throw 'Install the Windows 10/11 SDK Signing Tools to build the Windows packages.' }
 
 $subject = "CN=$Product Local"
 $now = Get-Date
