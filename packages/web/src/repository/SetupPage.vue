@@ -11,9 +11,8 @@ import { usePreferences } from "../preferences/preferences";
 import ReviewModelPicker from "../preferences/ReviewModelPicker.vue";
 import { useWorkspace } from "../workspace/workspace";
 import { repositoryProviders } from "./provider-presentation";
-import RemoveRepositoryButton from "./RemoveRepositoryButton.vue";
-import RepositoryLabel from "./RepositoryLabel.vue";
 import { useRepositoryAccess } from "./repository-access";
+import SavedRepositoryList from "./SavedRepositoryList.vue";
 
 const session = useSession();
 const workspace = useWorkspace();
@@ -60,7 +59,7 @@ onMounted(() => {
 const existing = workspace.repositories.find(
   (url) => url === route.query.repository,
 );
-const { url, address, service, separateToken, token, canReuse, needsToken, usesGitHubSignIn, selectSaved, grant } =
+const { url, address, service, separateToken, token, canReuse, needsToken, usesGitHubSignIn, selectSaved, grant, cancelUpdate, clearDraft } =
   useRepositoryAccess(existing ?? "", () => session.status?.mode === "github");
 const pending = ref(false);
 const repositoryError = ref("");
@@ -73,10 +72,33 @@ watch(url, () => {
 }, { flush: "sync" });
 const updatingAccess = computed(() => !!address.value.repo &&
   workspace.connectedRepositories.includes(address.value.repo.url));
-const savedRepositories = computed(() => {
-  const connected = new Set(workspace.connectedRepositories);
-  return workspace.repositories.map(url => ({ url, connected: connected.has(url) }));
-});
+const accessHelp = computed(() => [
+  service.value && needsToken.value ? repositoryProviders[service.value].tokenHelp : "",
+  updatingAccess.value ? "Update clears this repository’s saved reviews and chats." : "",
+].filter(Boolean).join(" "));
+async function closeUpdate() {
+  cancelUpdate();
+  if (route.query.repository) await router.replace({ query: { ...route.query, repository: undefined } });
+  await nextTick();
+  document.getElementById("repo-url")?.focus();
+}
+const savingOrder = ref(false);
+const busy = computed(() => pending.value || savingOrder.value || session.busy);
+const orderError = ref("");
+async function moveRepository(repo: string, target: string) {
+  if (busy.value) return;
+  savingOrder.value = true;
+  notice.value = "";
+  orderError.value = "";
+  try {
+    await workspace.moveRepository(repo, target);
+    notice.value = "Repository order saved.";
+  } catch (cause) {
+    orderError.value = cause instanceof Error ? cause.message : "Could not save the repository order.";
+  } finally {
+    savingOrder.value = false;
+  }
+}
 async function useSavedRepository(saved: string, method: "github" | "token") {
   selectSaved(saved, method);
   repositoryError.value = "";
@@ -99,8 +121,7 @@ async function connect() {
   pending.value = true;
   try {
     await workspace.connectRepository(grant());
-    token.value = "";
-    url.value = "";
+    clearDraft();
     notice.value = `Read access confirmed for ${repo.label}.`;
     await nextTick();
     savedMessage.value?.focus();
@@ -122,7 +143,7 @@ async function connect() {
   <ol class="steps" aria-label="Setup progress">
     <li v-for="(item, index) in steps" :key="item.key">
       <button type="button" :aria-current="item.key === step ? 'step' : undefined"
-        :disabled="item.key === step || !session.connected || pending || session.busy || (item.key === 'repositories' && step === 'connection')"
+        :disabled="item.key === step || !session.connected || busy || (item.key === 'repositories' && step === 'connection')"
         @click="chooseStep(item.key)">
         <span aria-hidden="true"><Check v-if="index + 1 < stepNumber" /><template v-else>{{ index + 1 }}</template></span>{{ item.label }}
       </button>
@@ -135,7 +156,9 @@ async function connect() {
       <p class="page-intro">Test your connection here. To switch accounts or model providers, sign out first.</p>
       <div class="form-card">
         <LinkedAccounts />
-        <Button v-if="session.connected" type="button" :disabled="session.busy" @click="chooseStep('model')">Continue to models <ArrowRight /></Button>
+      </div>
+      <div v-if="session.connected" class="setup-footer">
+        <Button type="button" :disabled="busy" @click="chooseStep('model')">Continue to models <ArrowRight /></Button>
       </div>
     </template>
   </template>
@@ -144,47 +167,34 @@ async function connect() {
     <p class="page-intro">
       Reviews send file changes and pull or merge request details to your model provider. A file review can include unchanged text from that file. To check a serious finding, Hodges may also send excerpts from related files.
     </p>
-    <p v-if="preferences.autoSummarise" class="page-intro">Automatic reviews are on. To browse without sending code, open Preferences (Ctrl + P) and turn off automatic reviews under Review runs before opening a pull or merge request.</p>
+    <p v-if="preferences.autoSummarise" class="page-intro">Automatic reviews are on. To browse without sending code, finish setup, then turn off automatic reviews in Preferences → Review runs before opening a pull or merge request.</p>
     <p v-else class="page-intro">Automatic reviews are off. Opening a pull or merge request won’t start a review.</p>
-    <form class="form-card" @submit.prevent="chooseStep('repositories')">
+    <form id="setup-models" class="form-card" @submit.prevent="chooseStep('repositories')">
       <ReviewModelPicker id="setup-review-model" v-model="draftModels" active>
         You can change these models later in Preferences → Models.
       </ReviewModelPicker>
-      <Button type="submit" :disabled="pending || session.busy">{{ pending ? "Saving model selection…" : "Continue to repositories" }} <ArrowRight /></Button>
     </form>
+    <div class="setup-footer">
+      <Button type="submit" form="setup-models" :disabled="busy">{{ pending ? "Saving model selection…" : "Continue to repositories" }} <ArrowRight /></Button>
+    </div>
   </template>
   <template v-else>
     <h1>{{ workspace.repositories.length ? "Manage repositories" : "Connect a repository" }}</h1>
     <p v-if="notice" ref="savedMessage" tabindex="-1" role="status" class="notice success">{{ notice }}</p>
-    <template v-if="workspace.repositories.length">
-      <h2 class="subheading">Saved repositories</h2>
-      <p class="text-sm text-muted-foreground">
-        Connect or update as many repositories as you need, then choose Open workspace.
-      </p>
-      <ul class="saved-list">
-        <li v-for="{ url: repo, connected } in savedRepositories" :key="repo">
-          <RepositoryLabel :url="repo" />
-          <span class="whitespace-nowrap text-xs" :class="connected ? 'positive' : 'text-muted-foreground'">{{ connected ? "Connected" : "Not connected" }}</span>
-          <div class="saved-repo-actions">
-            <Button v-if="!connected && usesGitHubSignIn(repo)" type="button" size="xs" variant="outline" :disabled="pending || session.busy" @click="useSavedRepository(repo, 'github')">Connect with GitHub</Button>
-            <Button type="button" size="xs" variant="outline" :disabled="pending || session.busy" @click="useSavedRepository(repo, 'token')">{{ connected ? "Update token" : "Enter token" }}</Button>
-          </div>
-          <RemoveRepositoryButton :url="repo" compact :disabled="pending" @removed="notice = `Removed ${$event} from the workspace.`" />
-        </li>
-      </ul>
-      <Button v-if="workspace.connectedRepositories.length" type="button" size="sm" :disabled="pending || session.busy" @click="router.push('/')">Open workspace <ArrowRight /></Button>
-    </template>
-    <p class="page-intro">
-      Enter the HTTPS URL of a GitHub or Azure DevOps repository, or a GitLab project
-      (for example, https://gitlab.com/group/subgroup/project). Hodges checks read access before saving it.
-    </p>
+    <p v-if="orderError" role="alert" class="notice">{{ orderError }}</p>
+    <SavedRepositoryList v-if="workspace.repositories.length" :disabled="busy" :uses-git-hub-sign-in="usesGitHubSignIn"
+      @connect="useSavedRepository" @move="moveRepository" @removed="notice = `Removed ${$event} from the workspace.`" />
     <form @submit.prevent="connect">
-      <fieldset class="form-card" :disabled="pending || session.busy">
+      <fieldset class="form-card" :disabled="busy">
         <legend class="sr-only">Repository access</legend>
-        <label for="repo-url"
-          >Repository URL
-          <Input id="repo-url" v-model.trim="url" type="url" required placeholder="https://" />
-        </label>
+        <div class="grid gap-1">
+          <label for="repo-url">Repository URL</label>
+          <Input id="repo-url" v-model.trim="url" type="url" required placeholder="https://" :aria-describedby="updatingAccess ? undefined : 'repo-url-help'" />
+          <p v-if="!updatingAccess" id="repo-url-help" class="text-[0.6875rem] leading-4 text-muted-foreground">
+            Enter the HTTPS URL of a GitHub or Azure DevOps repository, or a GitLab project
+            (for example, https://gitlab.com/group/subgroup/project). Hodges checks read access before saving it.
+          </p>
+        </div>
         <template v-if="canReuse">
           <aside v-if="!separateToken" class="guide">
             <strong>Install the Hodges GitHub App to use your GitHub sign-in</strong>
@@ -212,32 +222,32 @@ async function connect() {
             repository token</label
           >
         </template>
-        <p v-if="service === 'gitlab'" id="gitlab-token-help" class="muted">
-          Use a project token to limit access to this project, or a personal token to see your own approval status. Either token needs read_api access.
-        </p>
-        <label v-if="service && needsToken" for="repo-token"
-          >{{ repositoryProviders[service].token }}
+        <div v-if="needsToken || updatingAccess" class="grid gap-1">
+          <label v-if="service && needsToken" for="repo-token">{{ repositoryProviders[service].token }}</label>
           <Input
+            v-if="needsToken"
             id="repo-token"
             v-model.trim="token"
             type="password"
             required
             autocomplete="off"
-            :aria-describedby="service === 'gitlab' ? 'gitlab-token-help' : undefined"
+            aria-describedby="repo-access-help"
           />
-        </label>
+          <p id="repo-access-help" class="text-[0.6875rem] leading-4 text-muted-foreground">{{ accessHelp }}</p>
+        </div>
         <p v-if="repositoryError" ref="errorMessage" tabindex="-1" role="alert" class="notice">
           {{ repositoryError }}
         </p>
-        <p v-if="updatingAccess" class="muted">Updating access clears this repository’s saved reviews and chats. Other repositories are not affected.</p>
-        <Button
-          type="submit"
-          :variant="workspace.connectedRepositories.length ? 'outline' : 'default'"
-          ><FolderGit2 />{{
-            pending ? "Checking access…" : updatingAccess ? "Update access" : "Connect repository"
-          }}</Button
-        >
+        <div class="flex justify-end gap-2">
+          <Button v-if="updatingAccess" type="button" variant="outline" @click="closeUpdate">Cancel</Button>
+          <Button type="submit" :variant="workspace.connectedRepositories.length ? 'outline' : 'default'">
+            <FolderGit2 />{{ pending ? "Checking access…" : updatingAccess ? "Update" : "Connect repository" }}
+          </Button>
+        </div>
       </fieldset>
     </form>
+    <div v-if="workspace.connectedRepositories.length" class="setup-footer">
+      <Button type="button" :disabled="busy" @click="router.push('/')">Open workspace <ArrowRight /></Button>
+    </div>
   </template>
 </template>

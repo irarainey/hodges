@@ -1,6 +1,6 @@
 # Make reviews work for you
 
-Once you've connected a model account, press `Ctrl` + `P` to open **Preferences**. You can change settings on several tabs before choosing **Save** or **Cancel**. Account actions such as **Test connection** and **Sign out** don't wait for **Save**.
+From the workspace, press `Ctrl` + `P` to open **Preferences**. On desktop, you can also choose **File → Preferences…**. The File menu stays visible during setup, but Preferences is disabled until you open the workspace. You can change settings on several tabs before choosing **Save** or **Cancel**. Account actions such as **Test connection** and **Sign out** don't wait for **Save**.
 
 <a name="refresh-the-list-of-open-prs"></a>
 <a name="make-the-diff-easier-to-read"></a>

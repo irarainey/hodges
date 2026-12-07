@@ -4,6 +4,7 @@ import {
   validateGrant,
 } from "@workspace/core/repositories";
 import { computed, ref, watch } from "vue";
+import { webActivity } from "../app/interface-errors";
 
 // Keep the draft token in this form only. Changing addresses must discard it
 // even when both projects are on the same host.
@@ -58,6 +59,15 @@ export function useRepositoryAccess(
         : { url: url.value, auth: "github" },
     );
   }
+  function clearDraft() {
+    token.value = "";
+    separateToken.value = false;
+    url.value = "";
+  }
+  function cancelUpdate() {
+    clearDraft();
+    webActivity("cancelRepositoryUpdate")("completed");
+  }
   return {
     url,
     token,
@@ -69,5 +79,7 @@ export function useRepositoryAccess(
     usesGitHubSignIn,
     selectSaved,
     grant,
+    cancelUpdate,
+    clearDraft,
   };
 }

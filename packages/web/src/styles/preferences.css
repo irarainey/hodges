@@ -19,9 +19,6 @@
   width: min(100% - 2rem, var(--form-width));
   margin: clamp(1.5rem, 6vh, 4rem) auto;
 }
-.form-page:has(.saved-list) {
-  --form-width: 46rem;
-}
 .titlebar ~ .form-page {
   flex: 1;
   width: auto;

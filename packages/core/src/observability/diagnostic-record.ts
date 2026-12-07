@@ -52,6 +52,7 @@ const actions = {
   unhandledRejection: "unhandled interface promise rejection",
   closeStream: "close response stream",
   openSetup: "open setup",
+  cancelRepositoryUpdate: "cancel repository update",
   openWorkspace: "open workspace",
   filterPullQueue: "filter open PRs",
   sortPullList: "sort open PRs",

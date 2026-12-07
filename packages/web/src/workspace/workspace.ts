@@ -133,6 +133,9 @@ export const useWorkspace = defineStore("workspace", () => {
         session.status.connectedRepositories.filter((saved) => saved !== url);
     return profile.update({ repository: { action: "remove", url } });
   }
+  function moveRepository(url: string, target: string) {
+    return profile.update({ repository: { action: "move", url, target } });
+  }
   return {
     repositories,
     connectedRepositories,
@@ -149,6 +152,7 @@ export const useWorkspace = defineStore("workspace", () => {
     queueVisible,
     mobileQueueVisible,
     connectRepository,
+    moveRepository,
     forget,
     layoutNotice,
     readQueueWidth,

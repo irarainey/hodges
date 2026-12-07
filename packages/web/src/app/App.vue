@@ -62,9 +62,15 @@ watch(() => session.status, (status, previous) => {
   setupGeneration.value++;
   void router.replace(connectionStep);
 });
+const homeLayout = computed(() => {
+  if (route.path !== "/" || !session.status || !profile.ready) return;
+  if (session.status?.mode === "signed-out") return "welcome-shell";
+  if (workspace.connectedRepositories.length) return "workspace-shell";
+});
+const inWorkspace = computed(() => homeLayout.value === "workspace-shell");
 watch([preferences, () => route.query.preferences, () => profile.ready, () => session.status], ([dialog, section, ready, status]) => {
   if (!ready || !status || section !== "accounts") return;
-  if (!session.connected) {
+  if (!inWorkspace.value) {
     void router.replace(connectionStep);
     return;
   }
@@ -72,12 +78,6 @@ watch([preferences, () => route.query.preferences, () => profile.ready, () => se
   void dialog.open("accounts");
   void router.replace({ path: route.path, query: { ...route.query, preferences: undefined } });
 });
-const homeLayout = computed(() => {
-  if (route.path !== "/" || !session.status || !profile.ready) return;
-  if (session.status?.mode === "signed-out") return "welcome-shell";
-  if (workspace.connectedRepositories.length) return "workspace-shell";
-});
-const inWorkspace = computed(() => homeLayout.value === "workspace-shell");
 const themeKey = `${appName}.theme`;
 const theme = ref<"light" | "dark">("dark");
 const themeNotice = ref("");
@@ -194,7 +194,7 @@ onMounted(() => {
   </main>
   <footer class="status-bar">
     <div class="flex flex-wrap items-center">
-      <span>{{ modelNoun }}: <button type="button" class="status-model" :disabled="!profile.ready || !session.connected" aria-haspopup="dialog" :aria-label="`Change review ${modelNoun.toLowerCase()}: ${settings.modelLabel}`" :title="`Change review ${modelNoun.toLowerCase()}`" @click="preferences?.open('model')">{{ settings.modelLabel }}</button></span>
+      <span>{{ modelNoun }}: <button type="button" class="status-model" :disabled="!inWorkspace" aria-haspopup="dialog" :aria-label="`Change review ${modelNoun.toLowerCase()}: ${settings.modelLabel}`" :title="`Change review ${modelNoun.toLowerCase()}`" @click="preferences?.open('model')">{{ settings.modelLabel }}</button></span>
       <span id="pr-refresh-status" role="status" class="inline-flex flex-wrap"></span>
     </div>
     <fieldset v-if="zoom.percent !== 100" ref="zoomControls" class="status-zoom">
@@ -212,14 +212,14 @@ onMounted(() => {
       </TooltipProvider>
       <button type="button" aria-label="Zoom in" title="Zoom in (Ctrl + +)" :disabled="!zoom.canZoomIn" @click="zoom.zoomIn"><Plus aria-hidden="true" /></button>
     </fieldset>
-    <button v-if="profile.ready && session.connected" type="button" class="status-model" aria-haspopup="dialog"
+    <button v-if="profile.ready && session.connected" type="button" class="status-model" :disabled="!inWorkspace" aria-haspopup="dialog"
       :aria-label="`Open account preferences: ${connectionLabel}`" title="Open account preferences"
       @click="preferences?.open('accounts')">{{ connectionLabel }}</button>
     <RouterLink v-else-if="profile.ready && session.status && !session.busy" class="status-model" :to="connectionStep"
       :aria-label="`Open account setup: ${connectionLabel}`" title="Open account setup">{{ connectionLabel }}</RouterLink>
     <span v-else><span class="sr-only">Account connection: </span><strong>{{ connectionLabel }}</strong></span>
   </footer>
-  <ApplicationPreferences v-if="session.connected" ref="preferences" :theme="theme" :set-theme="setTheme" :theme-notice="themeNotice" />
+  <ApplicationPreferences v-if="inWorkspace" ref="preferences" :theme="theme" :set-theme="setTheme" :theme-notice="themeNotice" />
   <dialog ref="about" class="compact-dialog" aria-labelledby="about-title">
     <header class="preferences-header"><h2 id="about-title">About {{ displayName }}</h2></header>
     <div class="about-details">

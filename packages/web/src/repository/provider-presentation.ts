@@ -6,17 +6,24 @@ type Provider = ReturnType<typeof parseRepository>["provider"];
 export const repositoryProviders = {
   github: {
     name: "GitHub",
-    token: "GitHub fine-grained token (Pull requests: Read-only)",
+    token: "GitHub fine-grained token",
+    tokenHelp: "Requires Pull requests: Read-only.",
   },
   azure: {
     name: "Azure DevOps",
-    token: "Azure DevOps personal access token (Code: Read)",
+    token: "Azure DevOps personal access token",
+    tokenHelp: "Requires Code: Read.",
   },
   gitlab: {
     name: "GitLab",
-    token: "GitLab access token (read_api)",
+    token: "GitLab access token",
+    tokenHelp:
+      "Use read_api (project token for one project, personal for your approvals).",
   },
-} as const satisfies Record<Provider, { name: string; token: string }>;
+} as const satisfies Record<
+  Provider,
+  { name: string; token: string; tokenHelp: string }
+>;
 
 const pull = {
   noun: "pull request",

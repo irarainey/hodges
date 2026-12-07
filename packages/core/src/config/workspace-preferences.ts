@@ -12,6 +12,11 @@ import {
 } from "../review/models/policy";
 import { riskLevelLabels } from "../review/reports/risk";
 import { validatedConcurrency } from "../review/scheduler";
+import {
+  changeSavedRepository,
+  requireSavedRepository,
+  type SavedRepositoryChange,
+} from "./saved-repositories";
 
 export const modelProviders = [
   "github",
@@ -79,7 +84,7 @@ export type PreferenceChanges = Partial<
   repositoryFilters?: { url: string; tags: PullFilterTag[] };
   repositorySort?: { url: string; sort: PullSort };
   models?: Partial<Record<ModelProvider, string | null>>;
-  repository?: { action: "add" | "remove"; url: string };
+  repository?: SavedRepositoryChange;
 };
 export type PreferenceUpdate =
   | { changes: PreferenceChanges }
@@ -181,31 +186,11 @@ function apply(
   }
   if ("repository" in input) {
     const change = input.repository;
-    if (!record(change, ["action", "url"])) return invalid();
-    const url = parseRepository(change.url).url;
-    if (change.action === "add") {
-      if (!current.repositories.includes(url)) {
-        next.repositories = [url, ...current.repositories];
-        next.selectedRepository = url;
-      }
-    } else if (change.action === "remove") {
-      next.repositories = current.repositories.filter((item) => item !== url);
-      delete next.pullFilters[url];
-      delete next.pullSorts[url];
-    } else return invalid();
-    if (next.repositories.length > 512)
-      throw new RepositoryError("The workspace repository list is full.");
-  }
-  function workspaceRepository(repository: unknown) {
-    const url = parseRepository(repository).url;
-    if (!next.repositories.includes(url))
-      throw new RepositoryError(
-        "That repository is no longer in the workspace.",
-      );
-    return url;
+    if (!record(change, ["action", "url", "target"])) return invalid();
+    changeSavedRepository(next, change);
   }
   function setFilters(repository: unknown, tags: unknown) {
-    const url = workspaceRepository(repository);
+    const url = requireSavedRepository(next.repositories, repository);
     if (!Array.isArray(tags) || tags.length > 64)
       throw new RepositoryError("Use at most 64 filters per repository.");
     if (!tags.length) delete next.pullFilters[url];
@@ -252,7 +237,7 @@ function apply(
     setFilters(input.repositoryFilters.url, input.repositoryFilters.tags);
   }
   function setSort(repository: unknown, sort: unknown) {
-    const url = workspaceRepository(repository);
+    const url = requireSavedRepository(next.repositories, repository);
     if (!record(sort, ["field", "direction"])) return invalid();
     const { field, direction } = sort;
     if (
