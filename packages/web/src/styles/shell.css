@@ -5,10 +5,12 @@
   flex-direction: column;
 }
 #app:has(.workspace-shell),
+#app:has(.steps),
 #app:has(> .titlebar) {
   height: var(--ui-height);
 }
-:root:has(.titlebar) {
+:root:has(.titlebar),
+:root:has(.steps) {
   overflow: clip;
 }
 .titlebar ~ :is(.welcome-shell, .form-page) {
@@ -88,8 +90,7 @@
   background: color-mix(in srgb, var(--danger) 9%, var(--background));
 }
 .notice a,
-.guide a,
-.page-footer a {
+.guide a {
   color: var(--primary);
   text-decoration: underline;
   text-underline-offset: 0.18em;

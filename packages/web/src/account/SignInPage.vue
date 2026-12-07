@@ -13,6 +13,7 @@ import { providerNames, useSession } from "./session";
 const id = useId();
 const session = useSession();
 const { error } = storeToRefs(session);
+const showForm = computed(() => session.status?.mode === "signed-out" && !session.githubPending && !session.progress);
 onMounted(() => { error.value = ""; });
 const mode = ref<Credentials["mode"]>();
 const provider = ref<Extract<Credentials, { mode: "byok" }>["provider"] | "">("");
@@ -57,7 +58,7 @@ async function submit() {
   <h1>Connect an account</h1>
   <GitHubDeviceChallenge v-if="session.githubPending" />
   <LoadingStatus v-else-if="session.progress" class="notice">{{ session.progress }}</LoadingStatus>
-  <form v-else-if="session.status?.mode === 'signed-out'" @submit.prevent="submit">
+  <form v-else-if="showForm" :id="`${id}-sign-in`" @submit.prevent="submit">
     <p class="page-intro">
       Sign in with GitHub to use your Copilot plan, or connect directly to a model provider.
     </p>
@@ -108,10 +109,13 @@ async function submit() {
           /></label
         >
       </template>
-      <Button v-if="mode" type="submit">{{ mode === "byok" ? "Connect provider" : "Sign in" }} <ArrowRight /></Button>
     </fieldset>
   </form>
   <p v-else>Already signed in.</p>
   <p v-if="error" class="notice" role="alert">{{ error }}</p>
-  <p class="page-footer"><RouterLink to="/">Back</RouterLink></p>
+  <div class="setup-footer">
+    <RouterLink class="mr-auto text-sm text-primary underline" to="/">Back</RouterLink>
+    <Button v-if="showForm && mode"
+      type="submit" :form="`${id}-sign-in`">{{ mode === "byok" ? "Connect provider" : "Sign in" }} <ArrowRight /></Button>
+  </div>
 </template>

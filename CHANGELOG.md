@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.6.1
+
+### Added
+
+- **View → Manage repositories** opens repository setup from the browser or desktop workspace.
+- Drag [saved repositories](docs/guide/repository-access.md#open-the-workspace) or use the up and down arrows to reorder them. The workspace picker remembers that order and shows only connected repositories. Reordering doesn't change the active repository.
+
+### Changed
+
+- The **Connect repository** button now sits at the right of the access form, with URL guidance beneath the field. The primary action on each setup step sits just below the last form, aligned to the right.
+- Choose [**Update**](docs/guide/repository-access.md#replace-a-repository-token) beside a connected repository to replace its token. A single hint beneath the token field explains the required access and warns that updating clears that repository's saved reviews and chats. **Cancel** discards the draft and returns to the add-repository form without changing access.
+
 ## 1.6.0
 
 ### Added

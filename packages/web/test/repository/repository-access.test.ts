@@ -1,9 +1,30 @@
 import { expect, it } from "vitest";
+import { captureActivity } from "../../../core/test/fixtures/capture-activity";
+import { webActivity } from "../../src/app/interface-errors";
 import { useRepositoryAccess } from "../../src/repository/repository-access";
 
 const gitlab = "https://gitlab.com/group/subgroup/project";
 const github = "https://github.com/example/project";
 const azure = "https://dev.azure.com/org/proj/_git/repo";
+
+it("discards a cancelled token update and starts the next repository with a clean form", () => {
+  const records = captureActivity(webActivity);
+  const form = useRepositoryAccess("", () => true);
+  const url = "https://github.com/private-owner/private-project";
+  form.selectSaved(url, "token");
+  form.token.value = "private-draft-token";
+  form.cancelUpdate();
+  expect(form.url.value).toBe("");
+  expect(form.token.value).toBe("");
+  expect(form.needsToken.value).toBe(false);
+  form.url.value = github;
+  expect(form.grant()).toEqual({ url: github, auth: "github" });
+  expect(records.at(-1)).toMatchObject({
+    action: "cancelRepositoryUpdate",
+    outcome: "completed",
+  });
+  expect(JSON.stringify(records)).not.toContain("private-");
+});
 
 it("reconnects a GitLab subgroup project with its own token, never the active GitHub sign-in", () => {
   const form = useRepositoryAccess(github, () => true);

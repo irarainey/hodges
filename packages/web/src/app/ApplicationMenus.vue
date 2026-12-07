@@ -3,16 +3,14 @@ import { ExternalLink } from "@lucide/vue";
 import { useEventListener } from "@vueuse/core";
 import { displayName, userGuideUrl } from "@workspace/core/contracts";
 import { ref } from "vue";
-import { useSession } from "../account/session";
-import { useWorkspaceProfile } from "../preferences/workspace-profile";
+import { useRouter } from "vue-router";
 import { useWorkspace } from "../workspace/workspace";
 import { useUiZoom } from "./ui-zoom";
 
 const props = defineProps<{ desktop?: boolean; inWorkspace: boolean }>();
 const emit = defineEmits<{ preferences: []; about: []; quit: [] }>();
 const workspace = useWorkspace();
-const session = useSession();
-const profile = useWorkspaceProfile();
+const router = useRouter();
 const zoom = useUiZoom();
 const helpMenu = ref<HTMLElement>();
 
@@ -23,12 +21,12 @@ function openDocumentation() {
 useEventListener(window, "keydown", (event) => {
   if (!event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || event.isComposing) return;
   const key = event.key.toLowerCase();
-  if (!(key === "p" && profile.ready && session.connected) && !(key === "e" && props.desktop)) return;
+  if (!(key === "p" && (props.desktop || props.inWorkspace)) && !(key === "e" && props.desktop)) return;
   event.preventDefault();
   event.stopPropagation();
   if (event.repeat) return;
   if (key === "e") emit("quit");
-  else if (!document.querySelector("dialog[open]")) emit("preferences");
+  else if (props.inWorkspace && !document.querySelector("dialog[open]")) emit("preferences");
 }, { capture: true });
 
 function switchOpenMenu(event: PointerEvent) {
@@ -44,16 +42,18 @@ function switchOpenMenu(event: PointerEvent) {
 
 <template>
   <div class="application-menus" :class="{ 'browser-menus': !desktop }">
-    <template v-if="desktop && inWorkspace">
+    <template v-if="desktop">
       <button type="button" popovertarget="titlebar-file" @pointerenter="switchOpenMenu">File</button>
       <div id="titlebar-file" popover>
-        <button type="button" popovertarget="titlebar-file" popovertargetaction="hide" aria-keyshortcuts="Control+P" @click="emit('preferences')">Preferences… <span class="shortcut"><kbd>Ctrl</kbd> + <kbd>P</kbd></span></button>
+        <button type="button" popovertarget="titlebar-file" popovertargetaction="hide" aria-keyshortcuts="Control+P" :disabled="!inWorkspace" @click="emit('preferences')">Preferences… <span class="shortcut"><kbd>Ctrl</kbd> + <kbd>P</kbd></span></button>
         <hr>
         <button type="button" popovertarget="titlebar-file" popovertargetaction="hide" aria-keyshortcuts="Control+E" @click="emit('quit')">Exit <span class="shortcut"><kbd>Ctrl</kbd> + <kbd>E</kbd></span></button>
       </div>
     </template>
     <button type="button" popovertarget="application-view" @pointerenter="switchOpenMenu">View</button>
     <div id="application-view" popover>
+      <button v-if="inWorkspace" type="button" popovertarget="application-view" popovertargetaction="hide"
+        @click="router.push({ path: '/setup', query: { step: 'repositories' } })">Manage repositories</button>
       <button v-if="inWorkspace" type="button" popovertarget="application-view" popovertargetaction="hide" aria-controls="review-queue"
         @click="workspace.queueVisible = !workspace.queueVisible">{{ workspace.queueVisible ? "Hide" : "Show" }} {{ workspace.terms.short }} list</button>
       <hr v-if="inWorkspace">

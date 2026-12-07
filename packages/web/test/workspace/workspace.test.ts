@@ -1,3 +1,4 @@
+import type { ApiClient } from "@workspace/core/contracts";
 import { SqliteStore } from "@workspace/core/sqlite-store";
 import {
   defaultPreferences,
@@ -8,20 +9,76 @@ import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { createApp, effectScope } from "vue";
 import { captureActivity } from "../../../core/test/fixtures/capture-activity";
 import { useSession } from "../../src/account/session";
-import { webActivity } from "../../src/api/activity";
+import { loggedWebClient, webActivity } from "../../src/api/activity";
 import { HttpApiClient } from "../../src/api/http";
 import { apiKey } from "../../src/api/injection";
 import { useWorkspaceProfile } from "../../src/preferences/workspace-profile";
 import { usePullWorkspace } from "../../src/workspace/pull-workspace";
 import { queueWidth, useWorkspace } from "../../src/workspace/workspace";
 
-function launch(api = new HttpApiClient()) {
+function launch(api: ApiClient = new HttpApiClient()) {
   const pinia = createPinia();
   createApp({}).provide(apiKey, api).use(pinia);
   return useWorkspace(pinia);
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("persists moves in both directions and filters the picker without changing selection or granting access", async () => {
+  const [first, offline, last] = ["first", "offline", "last"].map(
+    (name) => `https://github.com/private-owner/${name}`,
+  );
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const saved = workspacePreferences(db.scope("profile"));
+  saved.update({
+    import: {
+      ...defaultPreferences(),
+      repositories: [first, offline, last],
+      selectedRepository: first,
+    },
+  });
+  vi.stubGlobal("localStorage", { removeItem: vi.fn() });
+  const api = new HttpApiClient();
+  vi.spyOn(api, "getPreferences").mockImplementation(async () => saved.read());
+  vi.spyOn(api, "updatePreferences").mockImplementation(async (update) =>
+    saved.update(update),
+  );
+  const records = captureActivity(webActivity);
+  async function reopen() {
+    const workspace = launch(loggedWebClient(api));
+    await useWorkspaceProfile().load();
+    useSession().status = {
+      mode: "github",
+      connectedRepositories: [first, last],
+    };
+    return workspace;
+  }
+  const workspace = await reopen();
+  await workspace.moveRepository(last, first);
+  expect(workspace.repositories).toEqual([last, first, offline]);
+  await workspace.moveRepository(first, offline);
+  const reopened = await reopen();
+  expect(reopened.repositories).toEqual([last, offline, first]);
+  expect(reopened.connectedRepositories).toEqual([last, first]);
+  expect(reopened.selectedRepository).toBe(first);
+  const absent = "https://github.com/private-owner/absent";
+  await expect(reopened.moveRepository(absent, first)).rejects.toThrow(
+    "no longer in the workspace",
+  );
+  await expect(reopened.moveRepository(first, absent)).rejects.toThrow(
+    "no longer in the workspace",
+  );
+  expect(saved.read()?.repositories).toEqual([last, offline, first]);
+  expect(
+    records
+      .filter(
+        (r) => r.action === "updatePreferences" && r.outcome !== "started",
+      )
+      .map((r) => r.outcome),
+  ).toEqual(["completed", "completed", "failed", "failed"]);
+  expect(JSON.stringify(records)).not.toContain("private-owner");
+});
 
 it("keeps saved addresses on sign-out but opens them only after the new account's access check succeeds", async () => {
   const github = "https://github.com/acme/first";

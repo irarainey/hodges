@@ -26,7 +26,7 @@ Retry **Connect repository**. You don't need write access or a different model a
 Use the project's address, for example `https://gitlab.com/group/subgroup/project`. Include all subgroups; a `.git` suffix is fine.
 
 1. In the project's **Settings → Access tokens**, create a [project access token](https://docs.gitlab.com/user/project/settings/project_access_tokens/) with the **Reporter** role, the `read_api` scope and a short expiry. `read_repository` alone doesn't cover merge requests. You don't need `api` or a write scope.
-2. In Hodges, paste it in **GitLab access token (read_api)** and choose **Connect repository**. If the check fails, verify the project path, role, scope and expiry.
+2. In Hodges, paste it in **GitLab access token** and choose **Connect repository**. If the check fails, verify the project path, role, scope and expiry.
 
 A project token limits access to one project, but it belongs to a bot. **My approval** checks the bot's vote, and new-comment alerts follow MRs authored by that account. If you need these features for your own MRs and votes, or can't create a project token, use a personal access token with `read_api` in the same field. Its permissions can extend beyond this project.
 
@@ -36,13 +36,17 @@ Use an address like `https://dev.azure.com/ORGANISATION/PROJECT/_git/REPOSITORY`
 
 1. In Azure DevOps, open **User settings → Personal access tokens → New Token**. Give it a name and short expiry. Select the organisation that holds the repository.
 2. Under **Scopes**, choose **Custom defined → Code → Read** (`vso.code`), then **Create**. This token is scoped to an organisation, not a single repository; your account's permissions still apply. Leave **Full access** and write permissions off.
-3. Copy the token into Hodges' **Azure DevOps personal access token (Code: Read)** field and choose **Connect repository**. If it fails, check the organisation, expiry and scope. If your organisation blocks PATs, ask an administrator about the policy rather than adding permissions.
+3. Copy the token into Hodges' **Azure DevOps personal access token** field and choose **Connect repository**. If it fails, check the organisation, expiry and scope. If your organisation blocks PATs, ask an administrator about the policy rather than adding permissions.
 
 <a name="once-connected"></a>
 
 ## Open the workspace
 
 Once a repository shows **Connected**, choose **Open workspace** to see its open requests. To connect more repositories first, stay on this screen.
+
+From the workspace, choose **View → Manage repositories** or the **+** beside the repository picker to return to this screen.
+
+To change the order in the workspace picker, drag a repository by its name in **Saved repositories**, or use its **Move up** and **Move down** buttons. Hodges saves the order for the next time you open the workspace. Only connected repositories appear in the picker.
 
 ### Open a saved repository
 
@@ -53,7 +57,7 @@ Signing out clears tokens, not addresses. After signing back in, choose **Contin
 
 ## Replace a repository token
 
-Choose **Manage repositories** (the **+** beside the repository picker), then **Update token** beside the repository. Enter the new token. **Copy any reviews or chats you want to keep before choosing Update access.** If the new token passes the access check, Hodges replaces the old connection and clears that repository's saved work. A failed check leaves the old connection in place.
+Choose **Manage repositories** (the **+** beside the repository picker), then **Update** beside the repository. Enter the new token. **Copy any reviews or chats you want to keep before choosing Update beneath the token field.** If the new token passes the access check, Hodges replaces the old connection and clears that repository's saved work. A failed check leaves the old connection in place. Choose **Cancel** to discard the draft token and return to the empty repository form without changing access.
 
 If several repositories use the same token, update each one before revoking the old token at [GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens), [GitLab](https://docs.gitlab.com/user/project/settings/project_access_tokens/) or [Azure DevOps](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate?view=azure-devops).
 
