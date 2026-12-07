@@ -10,7 +10,7 @@ Hodges reads pull requests on GitHub and Azure DevOps and merge requests on GitL
 
 [GitHub Copilot](docs/guide/setup.md) is the recommended way to review changes and ask follow-up questions, whether your repository is on GitHub, GitLab or Azure DevOps. You can also [use another model provider](docs/guide/setup.md#if-you-use-another-model-provider).
 
-**Hodges is read-only.** It can't post on your behalf, change code, approve or merge.
+![Hodges Overview](images/hodges-overview.png)
 
 ## Features
 
@@ -22,6 +22,7 @@ Hodges reads pull requests on GitHub and Azure DevOps and merge requests on GitL
 - **Find what to review next.** Switch between connected repositories, sort open requests by recent activity or time open, and [filter the list](docs/guide/pull-list.md) by author, risk or your own approval.
 - **Personalise your reviews.** Choose the model and review length. Add [review guidance](docs/guide/preferences.md#personalise-reviews-with-additional-instructions) to explain things at your level or focus on a concern such as security or performance.
 - **Get another perspective.** With [Rubberduck](docs/guide/models.md#get-a-second-opinion-with-rubberduck), up to three models review the same change independently. A lead model brings their assessments together for you to consider.
+- **Hodges is read-only.** It can't post on your behalf, change code, approve or merge.
 
 ## Getting started
 
