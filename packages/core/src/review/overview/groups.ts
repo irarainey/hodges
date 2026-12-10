@@ -1,7 +1,8 @@
 import { chunkStage } from "../files/chunk-stage";
 import { ReviewError, ReviewFormatError } from "../reports/errors";
 import type { FileFinding } from "../reports/file-findings";
-import { coversEveryInput, parseData } from "../reports/parse";
+import { coversEveryInput } from "../reports/input-coverage";
+import { parseData } from "../reports/parse";
 import { isReviewProse } from "../reports/prose";
 import type { SessionReviewSlots } from "../scheduler";
 import type { ChangeEvidence, DigestFinding, PullEvidence } from "./evidence";

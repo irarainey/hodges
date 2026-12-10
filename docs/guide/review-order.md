@@ -33,7 +33,7 @@ If a **Good** description helps explain the change, Hodges works the detail into
 
 If the full diffs don't fit in one request, Hodges uses summaries and findings. It can still include short excerpts for [walkthrough steps](first-review.md#walk-through-this-change). Unlike the description check, the overview must account for **every completed file review**. When even the summaries won't fit, the primary model reads them in groups. If a group fails, you see an error rather than an overview that silently leaves out files.
 
-A new API, its callers and its tests can share one paragraph, even if they were reviewed in different groups. The [overview word limit](preferences.md#review-style) grows with the change, not with the number of groups.
+A new API, its callers and its tests can share one explanation, even if they were reviewed in different groups. If the same PR also changes a default or adds a migration, look for a separate bullet explaining what that changes. The [review length](preferences.md#review-style) controls how much detail each outcome gets, not whether a low-risk change belongs in the overview.
 
 The coverage note tells you how many files were reviewed and whether any reviews failed, diffs were missing or the provider's list was incomplete. To repeat just the overview, see [Ask for a fresh explanation](updates.md#ask-for-a-fresh-explanation).
 

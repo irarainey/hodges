@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { ReviewBudget } from "../contracts/review-options";
 import { findingKindLabels } from "../review/reports/file-findings";
+import { directOverviewReceiptThreshold } from "../review/reports/input-coverage";
 import { type ReviewProfile, scorecards } from "../review/reports/risk";
 
 function readPrompt(name: string) {
@@ -55,6 +56,10 @@ export function formatReviewInstructions(
     .replaceAll("{{scores}}", JSON.stringify(scores))
     .replaceAll("{{findingKinds}}", Object.keys(findingKindLabels).join(", "))
     .replaceAll("{{reasonChars}}", String(reasonChars))
+    .replaceAll(
+      "{{directOverviewReceiptThreshold}}",
+      String(directOverviewReceiptThreshold),
+    )
     .replaceAll("{{length}}", length)
     .replaceAll(
       "{{summaryFormat}}",

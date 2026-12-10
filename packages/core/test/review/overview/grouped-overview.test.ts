@@ -6,6 +6,7 @@ import {
   type OverviewInput,
   parseOverviewNotes,
 } from "../../../src/review/overview/groups";
+import { synthesisePull } from "../../../src/review/overview/synthesis";
 import {
   ReviewError,
   ReviewFormatError,
@@ -82,6 +83,60 @@ const final = (evidence: PullEvidence): PullReport => ({
     "Direct evidence.",
 });
 afterEach(() => vi.restoreAllMocks());
+
+it.each(["patches", "digest"] as const)(
+  "requires even the lone low-risk change to be accounted for when all reviews fit as %s",
+  async (shape) => {
+    const shared = "Closing the view now cancels the read.";
+    const files = Array.from({ length: 8 }, (_, i) => ({
+      path: i === 7 ? "upgrade.ts" : `view-${i}.ts`,
+      status: "modified",
+      patch: shape === "patches" ? "+cancel" : "x".repeat(5000),
+      partial: false,
+      review: { summary: i === 7 ? unexpected : shared, scores, findings: [] },
+    }));
+    const report = await synthesisePull(
+      {
+        title: "",
+        description: "",
+        commits: { items: [], truncated: false },
+        files: { items: [], truncated: false },
+      },
+      [
+        files[0],
+        { path: "missing.ts", status: "added", unavailable: "No patch." },
+        ...files.slice(1),
+      ],
+      async (e) => {
+        expect(e.groupOutcomes).toBeUndefined();
+        expect(Boolean(e.coverage.digest)).toBe(shape === "digest");
+        const related = e.changes.flatMap(({ path }, i) =>
+          path.startsWith("view-") ? [i] : [],
+        );
+        const migration = e.changes.findIndex(
+          ({ path }) => path === "upgrade.ts",
+        );
+        const parse = (summary: string, outcomeRefs?: number[][]) =>
+          parsePullReport(
+            JSON.stringify({ summary, scores, outcomeRefs }),
+            reviewBudget("whole PR", "short", e),
+            e.profile,
+            e,
+          );
+        expect(() => parse(shared)).toThrow(ReviewFormatError);
+        expect(() => parse(shared, [related])).toThrow(ReviewFormatError);
+        const summary = `- ${shared}\n- ${unexpected}`;
+        expect(() => parse(summary, [[...related, migration]])).toThrow(
+          ReviewFormatError,
+        );
+        return parse(summary, [related, [migration]]);
+      },
+      signal(),
+    );
+    expect(report.summary).toContain(unexpected);
+    expect(report).not.toHaveProperty("outcomeRefs");
+  },
+);
 
 it("carries all 500 full reviews and a change past character 200 through multiple bounded rounds", async () => {
   repository();

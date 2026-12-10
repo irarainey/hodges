@@ -14,6 +14,7 @@ import {
 import {
   parsePullReport,
   ReviewFormatError,
+  UnsupportedAggregateRating,
 } from "../../../src/review/reports/parse";
 import { isRiskScores, overallRisk } from "../../../src/review/reports/risk";
 import { SessionReviewSlots } from "../../../src/review/scheduler";
@@ -654,6 +655,21 @@ const inflated: PullReport = {
     correctness: { score: 4, reason: "All records are deleted." },
   },
 };
+
+it("doesn't replace a broad direct overview with the strongest file when the combined score is unsupported", async () => {
+  const files = Array.from({ length: 10 }, (_, i) => ({
+    ...writer,
+    path: `caller-${i}.ts`,
+  }));
+  await expect(
+    synthesisePull(
+      details,
+      files,
+      async () => inflated,
+      new AbortController().signal,
+    ),
+  ).rejects.toBeInstanceOf(UnsupportedAggregateRating);
+});
 
 it.each(["whole PR", "commit"] as const)(
   "bounds an overstated %s by its own full file ratings, retaining supported reasons and rubric",

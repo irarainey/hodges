@@ -48,7 +48,7 @@ Lower the limit if you're short of memory or your provider is limiting requests.
 
 ## Review style
 
-**Review length** sets a word limit, not a target. Choose **Short** for the main effect, or **Long** if you're new to the code and want more context. Choosing a shorter explanation doesn't skip files.
+**Review length** sets a word limit, not a target. Choose **Short** for a concise explanation of each distinct change, or **Long** if you're new to the code and want more context. Choosing a shorter explanation doesn't skip files.
 
 | Length           | File | Small commit | Smallest PR | Largest PR |
 | ---------------- | ---: | -----------: | ----------: | ---------: |

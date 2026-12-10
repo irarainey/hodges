@@ -3,6 +3,7 @@ import { changedDiffLines, findingLines } from "../../diff/lines";
 import type { FindingCheck } from "../../diff/patch";
 import { recordHandledException } from "../../observability/host-diagnostics";
 import type { PullDetails } from "../../pulls/context";
+import { overviewReceiptSource } from "../reports/input-coverage";
 import {
   supportedAggregate,
   UnsupportedAggregateRating,
@@ -233,7 +234,7 @@ export async function synthesisePull(
   } catch (error) {
     signal.throwIfAborted();
     if (!(error instanceof UnsupportedAggregateRating)) throw error;
-    if (minimum || evidence.groupOutcomes) throw error;
+    if (minimum || overviewReceiptSource(evidence)) throw error;
     recordHandledException("overview-rating", error);
     if (reviewedTip && best && best.score > reviewedTip.score) {
       return {

@@ -14,6 +14,7 @@ import {
   readFinding,
   withinFileFindingLimit,
 } from "./file-findings";
+import { coversEveryInput, overviewReceiptSource } from "./input-coverage";
 import { isReviewProse } from "./prose";
 import {
   type FileReviewProfile,
@@ -179,25 +180,6 @@ function summaryFields(
   };
 }
 
-// Internal receipts link each group input to an outcome, and each final
-// outcome to the prose. One feature can account for many inputs.
-export function coversEveryInput(
-  refs: unknown,
-  count: number,
-): refs is number[][] {
-  if (!Array.isArray(refs)) return false;
-  const seen = new Set<number>();
-  for (const indexes of refs) {
-    if (!Array.isArray(indexes)) return false;
-    for (const index of indexes) {
-      if (!Number.isSafeInteger(index) || index < 0 || index >= count)
-        return false;
-      seen.add(index);
-    }
-  }
-  return seen.size === count;
-}
-
 export function parseBlockSummary(
   content: string,
   budget: ReviewBudget,
@@ -230,15 +212,19 @@ export function parsePullReport(
       readWalkthrough(walkthrough, evidence, report.summary);
     return trace ? { ...report, walkthrough: trace } : report;
   };
-  if (evidence?.groupOutcomes) {
+  const source = overviewReceiptSource(evidence);
+  if (source) {
     const { outcomeRefs, ...rest } = data;
     const fields = summaryFields(rest, budget, profile);
     if (
-      !coversEveryInput(outcomeRefs, evidence.groupOutcomes.length) ||
+      !coversEveryInput(outcomeRefs, source.inputs.length, (index) => {
+        const row = source.inputs[index];
+        return "review" in row || "summary" in row;
+      }) ||
       outcomeRefs.length !== fields.summary.split("\n").filter(Boolean).length
     )
       throw new ReviewFormatError(
-        "Include outcomeRefs: one array per nonblank summary line, in order. Cite the zero-based groupOutcomes indexes each line explains. Cover every outcome; combine related indexes rather than listing files.",
+        `Include outcomeRefs: one array per nonblank summary line, in order. Use zero-based positions in ${source.name}. Account for every completed review or grouped outcome in the prose. Add a short bullet for a missing independent effect; combine indexes only for the same effect.`,
       );
     return withWalkthrough(fields);
   }

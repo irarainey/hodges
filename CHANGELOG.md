@@ -7,6 +7,10 @@
 - Images in PR and MR comments and replies, including those on files and lines, now appear inline. They follow your [existing image preference](docs/guide/preferences.md#images-in-descriptions-and-comments): load as you scroll or choose **Show image**. When you reopen a comment, Hodges rechecks its cached preview.
 - The [Windows Setup wizard](docs/windows-packaging.md#install-with-the-setup-exe) opens with the Hodges logo and follows your Windows light or dark theme. Run the same version again to **Repair** or **Remove** the app without deleting your settings or saved reviews.
 
+### Changed
+
+- Large PR and MR [overviews](docs/guide/review-order.md) group related edits and give independent changes their own bullets, even when they add no risk. Choosing **Short** trims detail rather than dropping those changes.
+
 ## 1.6.1
 
 ### Added
