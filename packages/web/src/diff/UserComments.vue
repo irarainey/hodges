@@ -23,7 +23,7 @@ const markdownMarkup = /!\[|<img\s|<!--/i;
           <time class="text-xs text-muted-foreground" :datetime="comment.createdAt">{{ new Date(comment.createdAt).toLocaleString() }}</time>
           <span v-if="'side' in comment && comment.side" class="text-xs text-muted-foreground">{{ comment.side === "old" ? "Before" : "After" }} line {{ comment.line }}</span>
         </header>
-        <PullMarkdown v-if="markdownMarkup.test(comment.body)" class="cursor-text select-text" :text="comment.body" :comment="comment" />
+        <PullMarkdown v-if="markdownMarkup.test(comment.body)" class="cursor-text select-text" :text="comment.body" :comment="comment" reflow />
         <p v-else class="cursor-text whitespace-pre-wrap select-text">{{ comment.body }}</p>
       </article>
     </li>
