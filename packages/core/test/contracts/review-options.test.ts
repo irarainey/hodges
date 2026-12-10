@@ -22,10 +22,7 @@ it.each([
       const max = limits[scope];
       const { instruction } = reviewPrompt(scope, budget);
       expect(instruction).toContain(`summary: at most ${max} words`);
-      if (scope === "whole PR") {
-        expect(instruction).toContain("each material change");
-        expect(instruction).not.toContain("two connected paragraphs");
-      } else expect(instruction).toContain("two connected paragraphs");
+      expect(instruction).toContain("one flat '- ' bullet per distinct effect");
       expect(instruction).not.toContain("rationale");
       const parse = (value: unknown) =>
         scope === "file"
@@ -45,12 +42,7 @@ it.each([
         "First.\n\nSecond.\n\nThird.",
         "First.\n\n- One independent change.\n- Another change.",
       ]) {
-        if (scope === "whole PR")
-          expect(parse({ ...report, summary }).summary).toBe(summary);
-        else
-          expect(() => parse({ ...report, summary })).toThrow(
-            ReviewFormatError,
-          );
+        expect(parse({ ...report, summary }).summary).toBe(summary);
       }
       for (const patch of [
         { summary: " " },

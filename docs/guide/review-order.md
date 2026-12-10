@@ -2,6 +2,8 @@
 
 **Files first, then the description check, then the PR overview.** You can read each file review as it finishes. [Reviewing a single commit](updates.md#find-whats-new) is a separate step you start yourself.
 
+File, commit and PR reviews use prose when the edits have one effect. When there are several independent changes, look for a short opening followed by a bullet for each. The same applies to the description check: its bullets explain distinct ways the wording matches or differs from the reviewed changes.
+
 ## 1. Files: what changed here?
 
 Hodges looks at the changed files for this version of the PR. An automatic review can reuse a file review when the evidence and settings still match. When a file needs a new review, Hodges asks about the changed lines, using the updated file for context when available. Code, configuration and documentation have different [scorecards](risk.md); images, PDFs and data formats such as CSV are skipped.

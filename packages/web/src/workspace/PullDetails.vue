@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useApiClient } from "../api/injection";
 import CopyButton from "../content/CopyButton.vue";
+import MarkdownText from "../content/MarkdownText";
 import PullMarkdown from "../content/PullMarkdown.vue";
 import { providePullImages } from "../content/pull-image-context";
 import { useCommentRead } from "../diff/provider-comments";
@@ -281,7 +282,7 @@ watch(details, () => {
           <div v-else-if="(details && selectedReview?.descriptionError) || descriptionCheckMessage || verdictReason" class="report-body">
             <p v-if="details && selectedReview?.descriptionError" role="alert" class="notice">{{ selectedReview.descriptionError }}</p>
             <small v-if="descriptionCheckMessage" class="muted">{{ descriptionCheckMessage }}</small>
-            <p v-if="verdictReason" class="description-verdict">{{ verdictReason }}</p>
+            <MarkdownText v-if="verdictReason" :text="verdictReason" reflow />
           </div>
         </section>
         <section class="hodges-report" aria-labelledby="author-description-heading">

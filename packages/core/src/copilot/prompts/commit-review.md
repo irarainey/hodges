@@ -11,4 +11,4 @@ If commitMinimum is supplied, independently test its line finding against the co
 Otherwise highestFileScore caps the combined rating. If null, leave every area unscored. When present, reviewedTip describes the whole PR at this head. Do not attribute earlier changes to this commit; its rating also caps the commit unless commitMinimum is supplied.
 
 Return only JSON (add checkedPaths only for commitMinimum). To raise a Risky minimum to Dangerous, also cite the other changed file in checkedPaths and supply `"escalation":{"path":"other file","line":"+15"}`. Use a signed changed line from its supplied patch or anchored digest findings. Explain how that change makes the harm more severe; a filename alone is not evidence.
-{"summary":"First paragraph.\n\nSecond paragraph.","scores":{{scores}}}
+{"summary":"What this commit changes relative to its parent.","scores":{{scores}}}

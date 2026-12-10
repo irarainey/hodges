@@ -137,7 +137,7 @@ function fileBasedFallback(
   return {
     level: overallRisk(scores),
     scores,
-    summary: `The combined ${subject} assessment did not match the file evidence. This scorecard reflects the strongest reviewed file, ${path}.\n\nIts review reports: ${best.review.summary.replace(/\s+/gu, " ").trim()}`,
+    summary: `The combined ${subject} assessment did not match the file evidence. The scorecard and explanation below are from the strongest reviewed file, ${path}.\n\n${best.review.summary}`,
   };
 }
 
@@ -249,7 +249,7 @@ export async function synthesisePull(
             },
           ]),
         ) as RiskScores,
-        summary: `The commit-only assessment could not be reconciled with the ${riskLevelFor(reviewedTip.score)} rating of the reviewed PR tip. No separate commit rating is assigned.\n\nThe PR review reports: ${reviewedTip.summary.replace(/\s+/gu, " ")}`,
+        summary: `The commit-only assessment could not be reconciled with the ${riskLevelFor(reviewedTip.score)} rating of the reviewed PR tip. No separate commit rating is assigned. The explanation below is from the PR review.\n\n${reviewedTip.summary}`,
         ...(error.model && { model: error.model }),
         coverage: evidence.coverage,
       };

@@ -9,7 +9,7 @@
 
 ### Changed
 
-- Large PR and MR [overviews](docs/guide/review-order.md) group related edits and give independent changes their own bullets, even when they add no risk. Choosing **Short** trims detail rather than dropping those changes.
+- PR and MR [overviews, file reviews and commit reviews](docs/guide/review-order.md) group related edits and give independent changes their own bullets, even when they add no risk. Choosing **Short** trims detail rather than dropping those changes. Description checks use bullets when several distinct points explain the verdict.
 
 ## 1.6.1
 

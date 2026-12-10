@@ -113,8 +113,7 @@ export function narrative(value: unknown, budget: ReviewBudget) {
   const { max, chars } = budget.summary;
   const text =
     typeof value === "string" ? value.trim().replaceAll("\r\n", "\n") : "";
-  const overview = budget.scope === "whole PR";
-  const prose = overview ? text.replace(/^- /gm, "") : text;
+  const prose = text.replace(/^- /gm, "");
   requireProse(prose);
   if (
     !isReviewNarrative(text, budget.scope) ||
@@ -122,7 +121,7 @@ export function narrative(value: unknown, budget: ReviewBudget) {
     prose.split(/\s+/u, max + 1).length > max
   )
     throw new ReviewFormatError(
-      `${overview ? "Use plain paragraphs or flat '- ' bullets for distinct changes, without headings." : "Use two plain paragraphs separated by a blank line (\\n\\n in JSON), without headings or lists."} Keep the summary within ${max} words (${chars} characters) in total.`,
+      `Use plain paragraphs or flat '- ' bullets for distinct changes, without headings. Keep the summary within ${max} words (${chars} characters) in total.`,
     );
   return text;
 }
@@ -186,15 +185,16 @@ export function parseBlockSummary(
   count: number,
 ) {
   const { summary, blockRefs } = parseData(content);
+  const text = narrative(summary, budget);
   if (
     !coversEveryInput(blockRefs, count) ||
-    blockRefs.length !== 2 ||
+    blockRefs.length !== text.split("\n").filter(Boolean).length ||
     blockRefs.some((refs) => !refs.length)
   )
     throw new ReviewFormatError(
-      "Link both paragraphs to their supporting block summaries and cover every input.",
+      "Link every nonblank summary line to its supporting block summaries and cover every input.",
     );
-  return narrative(summary, budget);
+  return text;
 }
 
 export function parsePullReport(

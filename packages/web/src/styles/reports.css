@@ -89,8 +89,7 @@
   gap: 0.45rem;
   padding-top: 0.65rem;
 }
-.report-body .markdown-text,
-.report-body .description-verdict {
+.report-body .markdown-text {
   max-width: none;
   font-size: 0.8125rem;
   overflow-wrap: anywhere;

@@ -63,9 +63,7 @@ export function formatReviewInstructions(
     .replaceAll("{{length}}", length)
     .replaceAll(
       "{{summaryFormat}}",
-      scope === "whole PR"
-        ? "Use as many plain paragraphs as the change needs. Flat '- ' bullets are welcome for distinct changes. No headings or labels."
-        : "Write two connected paragraphs separated by a blank line (\\n\\n in JSON), without headings, labels or lists.",
+      "Use plain prose for one outcome. For several independent changes, follow a short opening with one flat '- ' bullet per distinct effect, including changes with no added risk. Explain related edits together. Shorten supporting detail rather than omitting an effect. No headings or labels.",
     )
     .replaceAll(
       "{{summaryBudget}}",
@@ -119,7 +117,7 @@ export function fileSummaryPrompt(budget: ReviewBudget) {
   return {
     instruction: `${assessmentBoundary}\n\n${pairProgrammer}\n\n${fileSummary.replace("{{words}}", String(budget.summary.max))}`,
     prompt: "Compare and combine these summaries from the same file:",
-    correctionPrompt: `Return a JSON object with summary (two plain paragraphs, at most ${budget.summary.max} words) and blockRefs (one array of supporting indexes per paragraph). Explain overlapping changes once and account for every input.`,
+    correctionPrompt: `Return a JSON object with summary (plain prose or flat '- ' bullets for independent effects, at most ${budget.summary.max} words) and blockRefs (one nonempty array of supporting indexes per nonblank line). Explain overlapping changes once and account for every input.`,
   };
 }
 

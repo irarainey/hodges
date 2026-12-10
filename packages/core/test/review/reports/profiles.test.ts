@@ -209,7 +209,6 @@ it("reviews configuration against its consumer and anchors serious findings to s
   const profile = fileReviewProfile("service.yaml");
   const { instruction } = reviewPrompt("file", budget, profile);
   expect(instruction).toContain("effective settings");
-  expect(instruction).toContain("two connected paragraphs");
   expect(instruction).not.toContain('"correctness"');
   const patch = "@@ -1 +1 @@\n-auth: required\n+auth: disabled";
   const report = {

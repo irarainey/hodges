@@ -25,12 +25,10 @@ function plainLine(text: string) {
 
 export function isReviewNarrative(
   value: unknown,
-  scope: ReviewBudget["scope"] = "file",
+  _scope?: ReviewBudget["scope"],
 ): value is string {
   if (typeof value !== "string") return false;
   const paragraphs = value.split("\n\n");
-  if (scope !== "whole PR")
-    return paragraphs.length === 2 && paragraphs.every(plainLine);
   return paragraphs.every((block) =>
     block
       .split("\n")
@@ -114,20 +112,36 @@ export function isDescriptionNote(value: unknown): value is string {
 }
 
 const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
+function descriptionReason(value: unknown): value is string {
+  if (
+    typeof value !== "string" ||
+    value.length > 640 ||
+    value.replace(/^- /gm, "").split(/\s+/u, 81).length > 80
+  )
+    return false;
+  return value.split(/\r?\n(?:\r?\n)?/u).every((line, index) => {
+    const bullet = line.startsWith("- ");
+    const text = bullet ? line.slice(2) : line;
+    return (
+      (index === 0 || bullet) &&
+      descriptionLine(text, 640) &&
+      /\p{L}/u.test(text) &&
+      [...sentences.segment(text)].length <= 2 &&
+      !descriptionVerdicts.some(
+        (verdict) =>
+          verdict.toLowerCase() === text.toLowerCase().replace(/[.!]$/u, ""),
+      )
+    );
+  });
+}
+
 export function isDescriptionExplanation(
   value: unknown,
 ): value is DescriptionExplanation {
   if (!value || typeof value !== "object" || !("reason" in value)) return false;
   const { reason } = value;
   return (
-    descriptionLine(reason, 640) &&
-    /\p{L}/u.test(reason) &&
-    reason.split(/\s+/u, 81).length <= 80 &&
-    [...sentences.segment(reason)].length <= 2 &&
-    !descriptionVerdicts.some(
-      (verdict) =>
-        verdict.toLowerCase() === reason.toLowerCase().replace(/[.!]$/u, ""),
-    ) &&
+    descriptionReason(reason) &&
     // Older saved explanations may still carry citations.
     (!("paths" in value) ||
       (Array.isArray(value.paths) &&

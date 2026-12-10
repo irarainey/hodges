@@ -39,8 +39,7 @@ const report = {
   scores,
 };
 const fileReport = {
-  summary:
-    "The example greeting in `review-guide.md` now welcomes readers.\n\nThe change is confined to the example text.",
+  summary: "The example greeting in `review-guide.md` now welcomes readers.",
   scores,
   findings: [],
 };
@@ -179,7 +178,7 @@ const provider = createServer(async (request, response) => {
         role: "assistant",
         content: JSON.stringify({
           ...fileReport,
-          summary: "Only one sentence.",
+          summary: "# Unsupported review heading",
         }),
       });
       frame(response, {}, "stop");

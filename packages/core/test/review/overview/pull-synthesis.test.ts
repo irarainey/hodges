@@ -671,6 +671,32 @@ it("doesn't replace a broad direct overview with the strongest file when the com
   ).rejects.toBeInstanceOf(UnsupportedAggregateRating);
 });
 
+it("preserves the source bullets when a commit shows a file or PR explanation instead of a combined assessment", async () => {
+  const fileSummary =
+    "- Writers return IDs.\n- Existing records receive IDs on startup.";
+  const tipSummary =
+    "- Callers now use IDs.\n- Operators can export records by ID.";
+  const file = {
+    ...writer,
+    review: { ...writer.review, summary: fileSummary },
+  };
+  for (const tip of [
+    undefined,
+    { ...review, scores: fixtureScores(0), summary: tipSummary },
+  ]) {
+    const result = await synthesisePull(
+      details,
+      [file],
+      async () => inflated,
+      new AbortController().signal,
+      "commit",
+      0,
+      tip,
+    );
+    expect(result.summary).toContain(`\n\n${tip ? tipSummary : fileSummary}`);
+  }
+});
+
 it.each(["whole PR", "commit"] as const)(
   "bounds an overstated %s by its own full file ratings, retaining supported reasons and rubric",
   async (scope) => {

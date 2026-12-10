@@ -155,7 +155,7 @@ One file assessment takes up to 48,000 UTF-8 bytes or 1,600 diff lines, whicheve
 
 For a larger patch, each block gets a short summary, area scores and findings checked against the original line numbers. To write one file explanation, the host [groups the block summaries](packages/core/src/review/files/block-summaries.ts) in source order. A group can hold up to 32 summaries and aims to stay within 24,000 UTF-8 bytes of JSON. Two long summaries can go together even if they exceed that target, so each pass can reduce the number left to combine.
 
-The [file summary prompt](packages/core/src/copilot/prompts/file-summary.md) asks the model to explain shared effects once and cite the inputs for each paragraph. The host checks that every summary was cited. Scores and line notes come from the assessed blocks, not from this prose.
+The [file summary prompt](packages/core/src/copilot/prompts/file-summary.md) asks the model to explain shared effects once and cite the inputs for each nonblank line, whether paragraph or bullet. The host checks that every summary was cited. Scores and line notes come from the assessed blocks, not from this prose.
 
 No completed file report is published until all blocks and their combined explanation succeed. Retry checkpoints belong to one session, repository, PR, revision, diff and set of review settings. A completed merge is reusable only with identical input summaries and lead model.
 

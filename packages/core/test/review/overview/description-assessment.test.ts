@@ -31,11 +31,38 @@ it("keeps a file-backed explanation separate from optional overview context", ()
   expect(parse(explanation)).toEqual({ verdict: "Misleading", explanation });
 });
 
+it("accepts independent verdict points as bullets without treating the overview note as a list", () => {
+  const reason =
+    "The wording only partly matches.\n\n- Failed saves keep the draft as described.\n- The user must start the next attempt.";
+  expect(parse({ reason })).toEqual({
+    verdict: "Misleading",
+    explanation: { reason },
+  });
+  expect(() =>
+    parseDescriptionAssessment(
+      JSON.stringify({
+        verdict: "Good description",
+        explanation: { reason },
+        note: "- First detail.\n- Another detail.",
+      }),
+      evidence,
+    ),
+  ).toThrow(ReviewFormatError);
+});
+
 it.each([
   undefined,
   { reason: "" },
   { reason: "Misleading" },
   { reason: evidence.description },
+  {
+    reason: `Two differences matter.\n\n- ${evidence.description}\n- The draft survives.`,
+  },
+  { reason: "Two differences matter.\n\n- git status" },
+  {
+    reason:
+      "Two differences matter.\n\n- A draft survives.\n  - Retries are manual.",
+  },
   { reason: `${"Word ".repeat(80)}word.` },
   {
     reason: "Drafts survive. Retries are manual. Storage is unavailable.",

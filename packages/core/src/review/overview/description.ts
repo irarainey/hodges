@@ -66,7 +66,7 @@ export function parseDescriptionAssessment(
       (verdict !== "Good description" || !isDescriptionNote(note)))
   )
     throw new ReviewFormatError(
-      "Return a verdict and an explanation object containing only a specific plain-text reason (one or two sentences, at most 80 words and 640 characters). Do not list reviewed files. Only Good description may add a separate context note of at most 240 characters.",
+      "Return a verdict and an explanation object containing only a reason. Use one or two sentences for one point, or a short opening and flat '- ' bullets for independent points. Keep the whole reason within 80 words and 640 characters. Do not list reviewed files. Only Good description may add a separate one-line context note of at most 240 characters.",
     );
   const words = (text: string) =>
     text
@@ -78,7 +78,13 @@ export function parseDescriptionAssessment(
     words(evidence.description ?? ""),
   ];
   if (
-    [explanation.reason, ...(note ? [note] : [])].some((text) => {
+    [
+      explanation.reason,
+      ...(explanation.reason.includes("\n")
+        ? explanation.reason.split(/\r?\n/u).filter(Boolean)
+        : []),
+      ...(note ? [note] : []),
+    ].some((text) => {
       const paraphrase = words(text);
       return sources.some(
         (source) =>
