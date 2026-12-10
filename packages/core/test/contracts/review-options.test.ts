@@ -22,10 +22,7 @@ it.each([
       const max = limits[scope];
       const { instruction } = reviewPrompt(scope, budget);
       expect(instruction).toContain(`summary: at most ${max} words`);
-      if (scope === "whole PR") {
-        expect(instruction).toContain("each material change");
-        expect(instruction).not.toContain("two connected paragraphs");
-      } else expect(instruction).toContain("two connected paragraphs");
+      expect(instruction).toContain("one level of nesting");
       expect(instruction).not.toContain("rationale");
       const parse = (value: unknown) =>
         scope === "file"
@@ -44,13 +41,9 @@ it.each([
         words(max),
         "First.\n\nSecond.\n\nThird.",
         "First.\n\n- One independent change.\n- Another change.",
+        `- ${words(max - 2)}\n  - Repair.\n  - Remove.`,
       ]) {
-        if (scope === "whole PR")
-          expect(parse({ ...report, summary }).summary).toBe(summary);
-        else
-          expect(() => parse({ ...report, summary })).toThrow(
-            ReviewFormatError,
-          );
+        expect(parse({ ...report, summary }).summary).toBe(summary);
       }
       for (const patch of [
         { summary: " " },
@@ -59,6 +52,10 @@ it.each([
         { summary: "# Heading\n\nSecond." },
         { summary: "First.\n\n- " },
         { summary: "First.\n\n- git status" },
+        { summary: "  - No parent feature." },
+        { summary: "- One feature.\n\nSeparate paragraph.\n  - Orphan." },
+        { summary: "- One feature.\n  - Child.\n    - Too deep." },
+        { summary: "- One feature.\n  - git status" },
         {
           summary:
             "The label changes.\n\nHere is the implementation: `print(1)`.",

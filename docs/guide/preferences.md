@@ -17,11 +17,13 @@ Under **List refresh**, choose how often Hodges checks the selected repository: 
 
 To give the diff more room, drag the divider beside the list or conversation, or use **View → Hide PR list** (**Hide MR list** on GitLab). The same menu lets you show the list again. **View → Zoom in** and **Zoom out** resize the workspace; `Ctrl` + `0` resets zoom.
 
-### Description images
+<a name="description-images"></a>
 
-Turn off **Automatically load images in PR descriptions** to load only the images you choose with **Show image**. Hodges can preview PNG, JPEG, GIF and WebP images up to 5 MiB each. A relative file path opens the image at the PR's head commit. Supported GitHub image links, GitLab project uploads and Azure DevOps PR attachments can also appear inline.
+### Images in descriptions and comments
 
-When you reopen a description, a preview from this session can appear while the status bar says **Checking cached images for updates…**. Hodges replaces it if the image changed, or removes it if it can't confirm access or load the image. Previews stay in memory, not on disk. Choose **Retry image** to try again, or **Open PR** (**Open MR** on GitLab) to view it on the provider's website.
+Turn off **Automatically load images in PR descriptions and comments** to load only the images you choose with **Show image**. The same setting applies to general discussion, file comments and replies. Hodges can preview PNG, JPEG, GIF and WebP images up to 5 MiB each. A relative file path opens the image at the PR's head commit. Supported GitHub image links, GitLab project uploads and Azure DevOps PR attachments can also appear inline.
+
+When you reopen a description or comment, a preview from this session can appear while the status bar says **Checking cached images for updates…**. Hodges replaces it if the image changed, or removes it if the image is no longer in that description or comment, or it can't confirm access. Previews stay in memory, not on disk. Choose **Retry image** to try again, or **Open PR** (**Open MR** on GitLab) to view it on the provider's website.
 
 <a name="choose-when-to-spend-a-model-call"></a>
 
@@ -46,7 +48,7 @@ Lower the limit if you're short of memory or your provider is limiting requests.
 
 ## Review style
 
-**Review length** sets a word limit, not a target. Choose **Short** for the main effect, or **Long** if you're new to the code and want more context. Choosing a shorter explanation doesn't skip files.
+**Review length** sets a word limit, not a target. Choose **Short** for a concise explanation of each distinct change, or **Long** if you're new to the code and want more context. Choosing a shorter explanation doesn't skip files.
 
 | Length           | File | Small commit | Smallest PR | Largest PR |
 | ---------------- | ---: | -----------: | ----------: | ---------: |

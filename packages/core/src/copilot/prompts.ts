@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { ReviewBudget } from "../contracts/review-options";
 import { findingKindLabels } from "../review/reports/file-findings";
+import { directOverviewReceiptThreshold } from "../review/reports/input-coverage";
 import { type ReviewProfile, scorecards } from "../review/reports/risk";
 
 function readPrompt(name: string) {
@@ -55,12 +56,14 @@ export function formatReviewInstructions(
     .replaceAll("{{scores}}", JSON.stringify(scores))
     .replaceAll("{{findingKinds}}", Object.keys(findingKindLabels).join(", "))
     .replaceAll("{{reasonChars}}", String(reasonChars))
+    .replaceAll(
+      "{{directOverviewReceiptThreshold}}",
+      String(directOverviewReceiptThreshold),
+    )
     .replaceAll("{{length}}", length)
     .replaceAll(
       "{{summaryFormat}}",
-      scope === "whole PR"
-        ? "Use as many plain paragraphs as the change needs. Flat '- ' bullets are welcome for distinct changes. No headings or labels."
-        : "Write two connected paragraphs separated by a blank line (\\n\\n in JSON), without headings, labels or lists.",
+      "Explain related edits together in plain prose. Use '- ' bullets when they help distinguish high-level changes. If one feature has several changes the reader needs to distinguish, state its overall effect in the parent bullet, then indent its child bullets by exactly two spaces ('  - '). Use at most one level of nesting. Don't unpack routine implementation or tests into sub-bullets. No headings or labels.",
     )
     .replaceAll(
       "{{summaryBudget}}",
@@ -114,7 +117,7 @@ export function fileSummaryPrompt(budget: ReviewBudget) {
   return {
     instruction: `${assessmentBoundary}\n\n${pairProgrammer}\n\n${fileSummary.replace("{{words}}", String(budget.summary.max))}`,
     prompt: "Compare and combine these summaries from the same file:",
-    correctionPrompt: `Return a JSON object with summary (two plain paragraphs, at most ${budget.summary.max} words) and blockRefs (one array of supporting indexes per paragraph). Explain overlapping changes once and account for every input.`,
+    correctionPrompt: `Return a JSON object with summary (plain prose or '- ' bullets, optionally with one level of '  - ' child bullets, at most ${budget.summary.max} words) and blockRefs (one nonempty array of supporting indexes per nonblank line, including child bullets). Combine related blocks into one explanation and cite them together. Account for every input without listing the blocks.`,
   };
 }
 

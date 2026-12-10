@@ -21,7 +21,7 @@ const apiActions = {
   getOpenPull: "check PR status",
   getPullDetails: "read PR details",
   getFileChange: "read file changes",
-  getDescriptionImage: "read PR description image",
+  getDescriptionImage: "read PR image",
   getInlineComments: "read PR inline comments",
   getPullComments: "read PR discussion",
   getCommitFiles: "read commit file list",

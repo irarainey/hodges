@@ -7,7 +7,7 @@ Score only what the patch changes. When context is "whole-file", postChangeFile 
 When context is "deleted", review the loss of the file, not the quality of its old implementation. Explain what it provided. Removed code no longer executes. Score 0 where the removal itself shows no adverse consequence; a possible unseen caller is not a reason to raise the score. Equally, do not claim the file was unused, all callers migrated, or a replacement exists. No repository-wide reference search was performed.
 
 Return only JSON:
-{"summary":"First paragraph.\n\nSecond paragraph.","scores":0,"findings":[]}
+{"summary":"What this file changes for a caller or reader.","scores":0,"findings":[]}
 
 Use scores:0 only if every area was assessed and none has added risk. Otherwise use all keys in {{scores}}. Use 0 for an OK area. For a score of 1, 2 or null, return an object with the actual score and a reason, e.g. {"score":2,"reason":"Specific consequence."}. For null, name the missing fact. For a serious score use the number 3 or 4; the finding supplies the reason.
 

@@ -2,6 +2,7 @@ import {
   type FileReport,
   isReviewNarrative,
   type PullReport,
+  withoutReviewBullets,
 } from "../../contracts/reports";
 import type { ReviewBudget } from "../../contracts/review-options";
 import { changedDiffLines, findingLines } from "../../diff/lines";
@@ -14,6 +15,7 @@ import {
   readFinding,
   withinFileFindingLimit,
 } from "./file-findings";
+import { coversEveryInput, overviewReceiptSource } from "./input-coverage";
 import { isReviewProse } from "./prose";
 import {
   type FileReviewProfile,
@@ -111,9 +113,13 @@ export function parseData(content: string): Record<string, unknown> {
 export function narrative(value: unknown, budget: ReviewBudget) {
   const { max, chars } = budget.summary;
   const text =
-    typeof value === "string" ? value.trim().replaceAll("\r\n", "\n") : "";
-  const overview = budget.scope === "whole PR";
-  const prose = overview ? text.replace(/^- /gm, "") : text;
+    typeof value === "string"
+      ? value
+          .replaceAll("\r\n", "\n")
+          .replace(/^(?:[ \t]*\n)+/u, "")
+          .trimEnd()
+      : "";
+  const prose = withoutReviewBullets(text);
   requireProse(prose);
   if (
     !isReviewNarrative(text, budget.scope) ||
@@ -121,7 +127,7 @@ export function narrative(value: unknown, budget: ReviewBudget) {
     prose.split(/\s+/u, max + 1).length > max
   )
     throw new ReviewFormatError(
-      `${overview ? "Use plain paragraphs or flat '- ' bullets for distinct changes, without headings." : "Use two plain paragraphs separated by a blank line (\\n\\n in JSON), without headings or lists."} Keep the summary within ${max} words (${chars} characters) in total.`,
+      `Use plain paragraphs or '- ' bullets for features, without headings. For related changes beneath a feature bullet, indent child bullets by exactly two spaces; do not nest further. Keep the summary within ${max} words (${chars} characters) in total.`,
     );
   return text;
 }
@@ -179,40 +185,22 @@ function summaryFields(
   };
 }
 
-// Internal receipts link each group input to an outcome, and each final
-// outcome to the prose. One feature can account for many inputs.
-export function coversEveryInput(
-  refs: unknown,
-  count: number,
-): refs is number[][] {
-  if (!Array.isArray(refs)) return false;
-  const seen = new Set<number>();
-  for (const indexes of refs) {
-    if (!Array.isArray(indexes)) return false;
-    for (const index of indexes) {
-      if (!Number.isSafeInteger(index) || index < 0 || index >= count)
-        return false;
-      seen.add(index);
-    }
-  }
-  return seen.size === count;
-}
-
 export function parseBlockSummary(
   content: string,
   budget: ReviewBudget,
   count: number,
 ) {
   const { summary, blockRefs } = parseData(content);
+  const text = narrative(summary, budget);
   if (
     !coversEveryInput(blockRefs, count) ||
-    blockRefs.length !== 2 ||
+    blockRefs.length !== text.split("\n").filter(Boolean).length ||
     blockRefs.some((refs) => !refs.length)
   )
     throw new ReviewFormatError(
-      "Link both paragraphs to their supporting block summaries and cover every input.",
+      "Link every nonblank summary line to its supporting block summaries and cover every input.",
     );
-  return narrative(summary, budget);
+  return text;
 }
 
 export function parsePullReport(
@@ -230,15 +218,19 @@ export function parsePullReport(
       readWalkthrough(walkthrough, evidence, report.summary);
     return trace ? { ...report, walkthrough: trace } : report;
   };
-  if (evidence?.groupOutcomes) {
+  const source = overviewReceiptSource(evidence);
+  if (source) {
     const { outcomeRefs, ...rest } = data;
     const fields = summaryFields(rest, budget, profile);
     if (
-      !coversEveryInput(outcomeRefs, evidence.groupOutcomes.length) ||
+      !coversEveryInput(outcomeRefs, source.inputs.length, (index) => {
+        const row = source.inputs[index];
+        return "review" in row || "summary" in row;
+      }) ||
       outcomeRefs.length !== fields.summary.split("\n").filter(Boolean).length
     )
       throw new ReviewFormatError(
-        "Include outcomeRefs: one array per nonblank summary line, in order. Cite the zero-based groupOutcomes indexes each line explains. Cover every outcome; combine related indexes rather than listing files.",
+        `Include outcomeRefs: one array per nonblank summary line, in order. Use zero-based positions in ${source.name}. Account for every completed review or grouped outcome. Cite related inputs together on the line explaining their shared change; only add prose if a high-level change is missing.`,
       );
     return withWalkthrough(fields);
   }

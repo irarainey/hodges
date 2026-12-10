@@ -4,6 +4,7 @@ import {
   findingKindLabels,
 } from "@workspace/core/contracts";
 import { changedDiffLines, findingLines } from "@workspace/core/diff-lines";
+import type { FilePatch } from "@workspace/core/file-change";
 import { scorecardAreas } from "@workspace/core/risk";
 
 export interface DiffAnnotation extends FileFinding {
@@ -13,10 +14,15 @@ export interface DiffAnnotation extends FileFinding {
   patchLines: number[];
   location: string;
   title: string;
+  copyText: string;
 }
 
 export function patchAnnotations(
-  patch: string,
+  {
+    patch,
+    path,
+    previousPath,
+  }: Pick<FilePatch, "patch" | "path" | "previousPath">,
   report?: FileReport,
 ): DiffAnnotation[] {
   if (!report?.findings.length) return [];
@@ -31,12 +37,21 @@ export function patchAnnotations(
     const first = lines[0];
     if (!first) continue;
     const range = startLine === endLine ? startLine : `${startLine}–${endLine}`;
+    const sourcePath = side === "before" ? (previousPath ?? path) : path;
+    const reference = `${sourcePath}:${startLine}${endLine === startLine ? "" : `-${endLine}`}`;
+    const context =
+      side === "after"
+        ? ""
+        : sourcePath === path
+          ? " (removed)"
+          : ` (removed; now ${path})`;
     notes.push({
       ...finding,
       hunk: first.hunk,
       patchLines: lines.map(({ patchIndex }) => patchIndex),
       location: `${side === "before" ? "Removed" : "After"} ${range}`,
       title: `${area.score === 4 ? "Dangerous" : "Risky"} · ${findingKindLabels[finding.kind]}`,
+      copyText: `${reference}${context}\n\n${finding.comment}`,
     });
   }
   return notes

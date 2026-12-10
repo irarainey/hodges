@@ -284,7 +284,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
             :aria-label="`Changes to ${file.path}`"
           >
             <UserComments :comments="unplaced" />
-            <ReportCard v-if="!excluded && (progressLabel || report || change?.kind === 'patch')" file
+            <ReportCard v-if="!excluded && (progressLabel || report || change?.kind === 'patch')" :file-path="file.path"
               :report="report" :outdated-head="outdatedHead" :can-review="change?.kind === 'patch' && canReview"
               :error="state?.kind === 'error' ? state.message : undefined"
               :busy="!!progressLabel" :progress-label="progressLabel" :action-in-row="actionInRow"

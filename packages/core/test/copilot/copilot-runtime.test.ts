@@ -900,13 +900,13 @@ it("requests short block reports and checks that merging overlapping summaries s
     scores: fixtureScores(0),
   });
   const summary =
-    "Writers preserve record IDs when retrying a save.\n\nA separate migration fills in IDs for old records.";
+    "Record IDs are more stable.\n\n- Writers preserve IDs when retrying a save.\n- A separate migration fills in IDs for old records.";
   const reply = (blockRefs: number[][]) => ({
     data: { content: JSON.stringify({ summary, blockRefs }) },
   });
   send
-    .mockResolvedValueOnce(reply([[0], [1]]))
-    .mockResolvedValueOnce(reply([[0, 1], [2]]));
+    .mockResolvedValueOnce(reply([[0], [1], [0]]))
+    .mockResolvedValueOnce(reply([[0, 2], [0, 1], [2]]));
   await expect(
     service.combineFileSummaries(
       credentials,

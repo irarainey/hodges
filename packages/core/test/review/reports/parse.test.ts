@@ -1,12 +1,25 @@
 import { expect, it } from "vitest";
 import { reviewBudget } from "../../../src/contracts/api";
 import {
+  parseBlockSummary,
   parseFileReport,
   parsePullReport,
   ReviewFormatError,
   reviewMetadata,
 } from "../../../src/review/reports/parse";
 import { fixtureScores } from "../../fixtures/risk-scores";
+
+it("accepts one shared effect across blocks, but not a bullet without its own supporting references", () => {
+  const budget = reviewBudget("file");
+  const parse = (summary: string, blockRefs: number[][]) =>
+    parseBlockSummary(JSON.stringify({ summary, blockRefs }), budget, 2);
+  const shared = "Retried saves preserve the record ID.";
+  expect(parse(shared, [[0, 1]])).toBe(shared);
+  const separate = `- ${shared}\n  - Old records also receive IDs when loaded.`;
+  expect(parse(separate, [[0], [1]])).toBe(separate);
+  for (const refs of [[[0, 1]], [[0, 1], []]])
+    expect(() => parse(separate, refs)).toThrow(ReviewFormatError);
+});
 
 it("accepts plain or JSON-fenced reviews but not other Markdown or commentary", () => {
   const budget = reviewBudget("whole PR");

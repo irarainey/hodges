@@ -16,6 +16,7 @@ const patch = [
   "-single",
   "+replacement",
 ].join("\n");
+const change = { patch, path: "src/policy/rules.ts" };
 
 function finding(
   side: FileFinding["side"],
@@ -46,7 +47,7 @@ function report(...findings: FileFinding[]): FileReport {
 
 it("anchors deleted ranges and added lines using source coordinates, even around incomplete blocks", () => {
   const notes = patchAnnotations(
-    patch,
+    { ...change, previousPath: "src/legacy/rules.ts" },
     report(
       finding("before", 20, 21),
       finding("after", 50),
@@ -66,11 +67,17 @@ it("anchors deleted ranges and added lines using source coordinates, even around
     2,
   ]);
   expect(notes[1].title).toBe("Risky · Access or disclosure");
+  expect(notes[0].copyText).toBe(
+    "src/legacy/rules.ts:20-21 (removed; now src/policy/rules.ts)\n\nCheck the new policy.",
+  );
+  expect(notes[2].copyText).toBe(
+    "src/policy/rules.ts:80\n\nCheck the new policy.",
+  );
 });
 
 it("does not annotate context, an unavailable range, the wrong side or a lower-risk area", () => {
   const notes = patchAnnotations(
-    patch,
+    change,
     report(
       finding("before", 19, 20),
       finding("after", 50, 51),
@@ -83,7 +90,7 @@ it("does not annotate context, an unavailable range, the wrong side or a lower-r
 
 it("numbers reachable notes in diff order across split and unified excerpts", () => {
   const notes = patchAnnotations(
-    patch,
+    change,
     report(
       finding("after", 80),
       finding("before", 19),
@@ -106,7 +113,7 @@ it("labels each comment by its own risk even when the file is dangerous", () => 
     { ...finding("after", 50), area: "correctness", kind: "loss" },
     { ...finding("after", 80), area: "performance" },
   );
-  const notes = patchAnnotations(patch, {
+  const notes = patchAnnotations(change, {
     ...mixed,
     level: "dangerous",
     scores: {

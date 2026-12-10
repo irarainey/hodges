@@ -192,11 +192,11 @@ describe("review stream payloads", () => {
     ).resolves.toEqual(pull);
     expect(progress).toHaveBeenCalledExactlyOnceWith(fileDone(file));
   });
-  it("streams a description check before the overview and preserves overview bullets on reopening, but not as a commit report", async () => {
+  it("preserves bullets in overview, file, commit and description reviews on the wire and on reopening", async () => {
     const overview = {
       ...pull,
       summary:
-        "Jobs can now resume.\n\n- Workers pick up interrupted jobs.\n- Operators can also export the job history.\n\nExport works for older jobs too.",
+        "Jobs can now resume.\n\n- Workers pick up interrupted jobs.\n- Operators can also export the job history.\n  - Export includes older jobs.\n  - Dates use the operator's time zone.",
     };
     const checking = {
       kind: "checking-description",
@@ -211,7 +211,22 @@ describe("review stream payloads", () => {
       ),
     ).resolves.toEqual(overview);
     expect(progress).toHaveBeenCalledWith(checking);
-    const cached = { pull: overview, files: [] };
+    const descriptionCheck = {
+      key: checking.key,
+      verdict: "Good description",
+      explanation: {
+        reason:
+          "The wording matches the export feature.\n\n- It identifies what the export includes.\n  - Older jobs are kept.\n  - Dates use local time.",
+      },
+    };
+    const fileReview = { ...file, summary: overview.summary };
+    await expect(read(event("done", fileReview), true)).resolves.toEqual(
+      fileReview,
+    );
+    const cached = {
+      pull: { ...overview, descriptionCheck },
+      files: [{ ...selection, report: fileReview }],
+    };
     const client = new HttpApiClient(async () =>
       Response.json({ ...details, cached }),
     );
@@ -221,7 +236,7 @@ describe("review stream payloads", () => {
       commit.summarisePull("repo", 1, new AbortController().signal, {
         commit: "a".repeat(40),
       }),
-    ).rejects.toThrow("Invalid review result");
+    ).resolves.toEqual(overview);
   });
   it("accepts four line notes when each supports a different serious area", async () => {
     const scores = fixtureScores(3);
@@ -433,9 +448,13 @@ describe("review stream payloads", () => {
       true,
     ],
     [
-      "single-paragraph file review",
+      "over-nested bullet in a file review",
       "done",
-      { ...file, summary: "Changes dispatch." },
+      {
+        ...file,
+        summary:
+          "Changes dispatch.\n\n- Routes jobs by type.\n  - Retries delayed jobs.\n    - Other changes.",
+      },
       true,
     ],
     ["incorrect PR label", "done", { ...pull, level: "dangerous" }, false],

@@ -49,7 +49,7 @@ export function registerDisplayReads(
   }
   handleRepository(
     channels.getDescriptionImage,
-    "Could not load the description image.",
+    "Could not load the image.",
     async (input) => {
       if (!input || typeof input !== "object" || !("key" in input))
         throw new RepositoryError("Invalid description image request.");
@@ -69,7 +69,7 @@ export function registerDisplayReads(
       return read(input, async ({ grant, credentials, signal }, number) => {
         if (!fresh && cache === "cached-first") {
           const hit = descriptionImages.cached(
-            descriptionImageSelection(grant.url, number, input.key),
+            descriptionImageSelection(grant.url, number, input.key).cacheKey,
           );
           if (hit) return { cached: hit.preview, tag: hit.tag };
         }

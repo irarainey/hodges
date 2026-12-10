@@ -2,6 +2,8 @@
 
 **Files first, then the description check, then the PR overview.** You can read each file review as it finishes. [Reviewing a single commit](updates.md#find-whats-new) is a separate step you start yourself.
 
+File, commit and PR reviews group edits by what changes for the reader. A paragraph can explain one feature across many files; bullets help separate different features or workflows. When a feature has several changes worth distinguishing, they can appear one level below its bullet. Description checks can use the same structure to explain a verdict, not to list every file that supports it.
+
 ## 1. Files: what changed here?
 
 Hodges looks at the changed files for this version of the PR. An automatic review can reuse a file review when the evidence and settings still match. When a file needs a new review, Hodges asks about the changed lines, using the updated file for context when available. Code, configuration and documentation have different [scorecards](risk.md); images, PDFs and data formats such as CSV are skipped.
@@ -33,7 +35,7 @@ If a **Good** description helps explain the change, Hodges works the detail into
 
 If the full diffs don't fit in one request, Hodges uses summaries and findings. It can still include short excerpts for [walkthrough steps](first-review.md#walk-through-this-change). Unlike the description check, the overview must account for **every completed file review**. When even the summaries won't fit, the primary model reads them in groups. If a group fails, you see an error rather than an overview that silently leaves out files.
 
-A new API, its callers and its tests can share one paragraph, even if they were reviewed in different groups. The [overview word limit](preferences.md#review-style) grows with the change, not with the number of groups.
+A new API, its callers and its tests can share one explanation, even if they were reviewed in different groups. If adopting that API requires a migration, the overview can mention it in the same point. An unrelated change to how operators restore backups still deserves its own explanation. The [review length](preferences.md#review-style) controls the depth of these explanations, not which high-level changes count.
 
 The coverage note tells you how many files were reviewed and whether any reviews failed, diffs were missing or the provider's list was incomplete. To repeat just the overview, see [Ask for a fresh explanation](updates.md#ask-for-a-fresh-explanation).
 

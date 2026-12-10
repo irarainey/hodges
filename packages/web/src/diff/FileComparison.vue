@@ -6,7 +6,7 @@ import { sourceDiffLines } from "@workspace/core/diff-lines";
 import type { FilePatch } from "@workspace/core/file-change";
 import { azureFileSelectionUrl, type DiffLineRange, parsePullRequestUrl, preparePullDiffLink } from "@workspace/core/repositories";
 import { excludedFileCategory } from "@workspace/core/risk";
-import { computed, ref, shallowRef, useTemplateRef, watch } from "vue";
+import { computed, ref, shallowReactive, shallowRef, useTemplateRef, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { webPullActivity } from "../api/activity";
 import { useRequestTerms } from "../repository/provider-presentation";
@@ -14,6 +14,7 @@ import { useWorkspace } from "../workspace/workspace";
 import { type DiffAnnotation, patchAnnotations } from "./annotations";
 import { bindCommentDrag, createDiffSelection, type SelectedRows } from "./comment-drag";
 import DiffNote from "./DiffNote.vue";
+import EditorCommentZones from "./EditorCommentZones.vue";
 import type { showUnifiedPatch } from "./editor/monaco";
 import { splitHunks } from "./hunks";
 import LineCommentMenu from "./LineCommentMenu.vue";
@@ -41,6 +42,7 @@ const menu = useTemplateRef<InstanceType<typeof LineCommentMenu>>("commentMenu")
 const coordinates = computed(() => sourceDiffLines(props.change.patch));
 const selectionNotice = ref("");
 const extended = ref(false);
+const commentZones = shallowReactive(new Map<HTMLElement, InlineComment[]>());
 const fullPatch = computed(() => props.change.patch + (props.change.extra ?? ""));
 const placed = computed(() => locateComments(
   extended.value && props.comments.length ? sourceDiffLines(fullPatch.value) : coordinates.value, props.comments,
@@ -55,7 +57,7 @@ watch(extendedHost, async (host, _, cleanup) => {
   extendedError.value = false;
   try {
     const { showUnifiedPatch } = await import("./editor/monaco");
-    if (active) extendedEditor.value = showUnifiedPatch(host, fullPatch.value);
+    if (active) extendedEditor.value = showUnifiedPatch(host, fullPatch.value, commentZones);
   } catch (error) {
     if (active) {
       diffActivity("renderExtendedDiff")("failed", undefined, error);
@@ -155,7 +157,7 @@ function unifiedMenu(event: MouseEvent) {
 }
 const parsed = computed(() => splitHunks(props.change.patch));
 const hasSplit = computed(() => parsed.value.some(block => block.hunk));
-const notes = computed(() => patchAnnotations(props.change.patch, props.report));
+const notes = computed(() => patchAnnotations(props.change, props.report));
 const outsideNotes = computed(() => props.report?.findings.filter(f => !notes.value.some(n =>
   n.side === f.side && n.startLine === f.startLine && n.endLine === f.endLine && n.comment === f.comment)) ?? []);
 const rows = computed(() => {
@@ -217,6 +219,7 @@ function goTo(id: number) {
 
 <template>
   <div ref="root" class="file-comparison">
+    <EditorCommentZones :zones="commentZones" />
     <LineCommentMenu ref="commentMenu" :pull="pullUrl" :link-for="linkFor" @explain="$emit('explain', $event)" />
     <details v-if="placed.outside.length" class="px-3 py-2 text-sm">
       <summary>User comments outside this excerpt ({{ placed.outside.length }})</summary>
@@ -288,6 +291,7 @@ function goTo(id: number) {
         :new-path="change.path"
         :notes="notes.filter(note => note.hunk === block.hunk?.id)"
         :comments="placed.hunks.get(block.hunk.id) ?? []"
+        :comment-zones="commentZones"
         @navigate="goTo"
         @comment-menu="openMenu"
         @open-line="openLine"

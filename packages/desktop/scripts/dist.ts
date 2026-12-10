@@ -7,7 +7,6 @@ import rootManifest from "../../../package.json" with { type: "json" };
 import { displayName, appName as name } from "../../core/src/config/app.ts";
 import manifest from "../package.json" with { type: "json" };
 import { windowsAppId } from "../src/window/windows-app-id.ts";
-import { writeWinGetManifests } from "./winget.ts";
 
 const { build } = createRequire(import.meta.url)(
   "electron-builder",
@@ -30,7 +29,9 @@ function findInnoCompiler() {
       ].flatMap((dir) => (dir ? [join(dir, "Inno Setup 6", "ISCC.exe")] : []));
   const compiler = candidates.find((path) => existsSync(path));
   if (!compiler)
-    throw new Error("Install Inno Setup 6 or set ISCC_PATH to its ISCC.exe.");
+    throw new Error(
+      "Install Inno Setup 6.6 or later in the 6.x series, or set ISCC_PATH to its ISCC.exe.",
+    );
   return compiler;
 }
 
@@ -116,5 +117,4 @@ if (compiler) {
     ],
     { stdio: "inherit" },
   );
-  await writeWinGetManifests(release, `${setupName}.exe`);
 }
