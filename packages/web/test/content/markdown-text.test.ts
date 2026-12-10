@@ -199,3 +199,61 @@ it("offers previews only for description image tokens, outside any enclosing lin
   expect(html).not.toMatch(/<img|width=|loading=/);
   expect(await render(text)).not.toContain("<button");
 });
+
+it.each([
+  "<!-- ai-pr-review:head=708d912c922624e0675c3ca99c4bc382787800be -->",
+  "<!-- hidden\n\n![Hidden](secret.png)\n\n## Hidden heading\n-->",
+  "<!-- hidden\n\n![Hidden](secret.png)",
+])(
+  "hides HTML metadata and images inside comment blocks: %s",
+  async (hidden) => {
+    const preview = vi.fn(({ alt }: { alt: string }) => h("button", alt));
+    const html = await renderToString(
+      h(
+        MarkdownText,
+        { text: `Visible text.\n\n${hidden}` },
+        {
+          descriptionImage: preview,
+        },
+      ),
+    );
+    expect(html).toContain("Visible text.");
+    expect(html).not.toMatch(
+      /ai-pr-review|708d912c|hidden|Hidden|secret\.png/i,
+    );
+    expect(preview).not.toHaveBeenCalled();
+  },
+);
+
+it("hides inline comments without swallowing following text or literal code examples", async () => {
+  const html = await renderToString(
+    h(
+      MarkdownText,
+      {
+        text: [
+          "Before <!-- hidden ![Secret](secret.png) --> after.",
+          "",
+          "<!-- hidden\n\nmetadata --> Kept text.",
+          "",
+          "`<!-- inline example -->`",
+          "",
+          "```html",
+          "<!-- fenced example -->",
+          "```",
+          "",
+          "\\<!-- escaped example -->",
+          "",
+          "<script>literal HTML</script>",
+        ].join("\n"),
+      },
+      { descriptionImage: () => h("button", "Unexpected image") },
+    ),
+  );
+  expect(html).toContain("Before  after.");
+  expect(html).toContain("Kept text.");
+  expect(html).toContain("<code>&lt;!-- inline example --&gt;</code>");
+  expect(html).toContain("<pre><code>&lt;!-- fenced example --&gt;");
+  expect(html).toContain("&lt;!-- escaped example --&gt;");
+  expect(html).toContain("&lt;script&gt;literal HTML&lt;/script&gt;");
+  expect(html).not.toMatch(/hidden|metadata|secret\.png|Unexpected image/);
+});

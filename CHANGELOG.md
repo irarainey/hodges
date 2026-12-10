@@ -14,6 +14,10 @@
 - PR and MR [overviews, file reviews and commit reviews](docs/guide/review-order.md) explain related edits as one high-level change, with optional sub-bullets for distinct changes within a feature. Choosing **Short** trims supporting detail rather than dropping unrelated changes. Description checks likewise group evidence that supports the same verdict reason.
 - Review explanations emphasise the behavioural difference and its consequence. Overviews keep each distinct risk concise while file notes explain the precise cause; specific unknowns stay beside the claims they limit. Test assertions aren't presented as passed tests. The guide links the [supporting research and its limits](docs/guide/review-order.md#why-explanations-take-this-shape).
 
+### Fixed
+
+- HTML comments such as automated-review markers stay hidden in PR and MR comments and replies. Images inside hidden comments are not loaded; comment syntax shown in code remains visible.
+
 ## 1.6.1
 
 ### Added

@@ -7,7 +7,7 @@ import { threadComments } from "./comment-threads";
 
 const props = defineProps<{ comments: (FileComment | PullComment)[] }>();
 const rows = computed(() => threadComments(props.comments));
-const imageMarkup = /!\[|<img\s/i;
+const markdownMarkup = /!\[|<img\s|<!--/i;
 </script>
 
 <template>
@@ -23,7 +23,7 @@ const imageMarkup = /!\[|<img\s/i;
           <time class="text-xs text-muted-foreground" :datetime="comment.createdAt">{{ new Date(comment.createdAt).toLocaleString() }}</time>
           <span v-if="'side' in comment && comment.side" class="text-xs text-muted-foreground">{{ comment.side === "old" ? "Before" : "After" }} line {{ comment.line }}</span>
         </header>
-        <PullMarkdown v-if="imageMarkup.test(comment.body)" class="cursor-text select-text" :text="comment.body" :comment="comment" />
+        <PullMarkdown v-if="markdownMarkup.test(comment.body)" class="cursor-text select-text" :text="comment.body" :comment="comment" />
         <p v-else class="cursor-text whitespace-pre-wrap select-text">{{ comment.body }}</p>
       </article>
     </li>
