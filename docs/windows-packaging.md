@@ -4,7 +4,7 @@
 
 Download only `Hodges-<version>-x64-setup.exe` from the intended [GitHub release](https://github.com/irarainey/hodges/releases) and run it. Setup installs Hodges for your Windows account and adds it to the Start menu. You don't need administrator rights or a certificate import. The installer is unsigned, so Windows may show an unknown-publisher warning and some organizations may block it.
 
-To update, close Hodges and run the newer Setup EXE. Run the **same version** again to choose **Repair** (restore the application files in their existing folder) or **Remove** (open the uninstaller for confirmation). You can also uninstall from **Settings → Apps → Installed apps → Hodges**. Neither option removes the credentials, settings or reviews in your user profile. Silent installs, including WinGet upgrades, do not show the maintenance choices.
+To update, close Hodges and run the newer Setup EXE. Run the **same version** again to choose **Repair** (restore the application files in their existing folder) or **Remove** (open the uninstaller for confirmation). You can also uninstall from **Settings → Apps → Installed apps → Hodges**. Neither option removes the credentials, settings or reviews in your user profile. Silent installs do not show the maintenance choices.
 
 ## Install the APPX from a release
 
@@ -52,11 +52,3 @@ python packages\desktop\scripts\build-windows-art.py
 Commit the regenerated `packages/desktop/resources` files with the logo. Normal builds use those files and don't require Python.
 
 The [signing script](../packages/desktop/scripts/local-signing.ps1) reuses a valid matching self-issued code-signing certificate with a private key in `Cert:\CurrentUser\My`. If none exists, it creates one with a non-exportable key. Only the public certificate is copied to `dist`. A build on a different machine may have the same publisher name but a different certificate. Before trusting your own build, verify the exported certificate's thumbprint against the build machine's certificate, then follow the [APPX installation steps](#install-the-appx-from-a-release).
-
-## Publish the installer to WinGet
-
-`bun run dist:win` also writes the `irarainey.Hodges` manifests to `dist\winget\<version>`. They tell WinGet to install the Setup EXE silently for the current user and verify its SHA-256 hash. The APPX and certificate aren't used by WinGet.
-
-1. Upload the **same Setup EXE** to the public GitHub release. The generated `InstallerUrl` assumes the tag is the version number. If the tag has a `v` prefix, update that URL in the `.installer.yaml` file to match the release asset.
-2. From the repository root, run `winget validate --manifest "dist\winget\<version>"`, replacing `<version>` with the release version. On a clean Windows test account with local manifests enabled, use `winget install --manifest "dist\winget\<version>" --silent` to test the published download.
-3. Submit the validated directory with [`wingetcreate submit "dist\winget\<version>"`](https://github.com/microsoft/winget-create/blob/main/doc/submit.md). Once the submission is accepted and indexed in the community catalog, users can run `winget install --id irarainey.Hodges --exact --source winget`.

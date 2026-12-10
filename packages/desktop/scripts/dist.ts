@@ -7,7 +7,6 @@ import rootManifest from "../../../package.json" with { type: "json" };
 import { displayName, appName as name } from "../../core/src/config/app.ts";
 import manifest from "../package.json" with { type: "json" };
 import { windowsAppId } from "../src/window/windows-app-id.ts";
-import { writeWinGetManifests } from "./winget.ts";
 
 const { build } = createRequire(import.meta.url)(
   "electron-builder",
@@ -118,5 +117,4 @@ if (compiler) {
     ],
     { stdio: "inherit" },
   );
-  await writeWinGetManifests(release, `${setupName}.exe`);
 }
