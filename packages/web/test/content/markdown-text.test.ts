@@ -90,7 +90,7 @@ it("places contextual actions after the right prose or nested bullet, not inside
     [5, 6],
   ]);
   expect(html).toMatch(
-    /<strong>Autosave<\/strong> uses the same handler\.(?:<!--[\s\S]*?-->)*<button>Inspect 3<\/button>(?:<!--[\s\S]*?-->)*<ul>/,
+    /<strong>Autosave<\/strong> uses the same handler\.(?:<!--(?:[^-]|-(?!->))*-->)*<button>Inspect 3<\/button>(?:<!--(?:[^-]|-(?!->))*-->)*<ul>/,
   );
   expect(html).toMatch(
     /&lt;script&gt;not executable&lt;\/script&gt;(?:<!--(?:[^-]|-(?!->))*-->)*<button>Inspect 4<\/button>(?:<!--(?:[^-]|-(?!->))*-->)*<\/li>/,
