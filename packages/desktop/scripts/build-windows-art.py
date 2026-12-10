@@ -33,6 +33,9 @@ def main():
   logo = logo.crop(bounds)
   APPX.mkdir(parents=True, exist_ok=True)
 
+  render(logo, (492, 942), 0.72).save(RESOURCES / "wizard-welcome.png")
+  render(logo, (192, 192), 0.80).save(RESOURCES / "wizard-header.png")
+
   for name, width, height, coverage in [
     ("StoreLogo", 256, 256, 0.72),
     ("Square44x44Logo", 44, 44, 0.72),

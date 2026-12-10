@@ -30,7 +30,9 @@ function findInnoCompiler() {
       ].flatMap((dir) => (dir ? [join(dir, "Inno Setup 6", "ISCC.exe")] : []));
   const compiler = candidates.find((path) => existsSync(path));
   if (!compiler)
-    throw new Error("Install Inno Setup 6 or set ISCC_PATH to its ISCC.exe.");
+    throw new Error(
+      "Install Inno Setup 6.6 or later in the 6.x series, or set ISCC_PATH to its ISCC.exe.",
+    );
   return compiler;
 }
 
