@@ -63,7 +63,7 @@ export function formatReviewInstructions(
     .replaceAll("{{length}}", length)
     .replaceAll(
       "{{summaryFormat}}",
-      "Use plain prose for one outcome. For several independent changes, follow a short opening with one flat '- ' bullet per distinct effect, including changes with no added risk. Explain related edits together. Shorten supporting detail rather than omitting an effect. No headings or labels.",
+      "Explain related edits together in plain prose. Use '- ' bullets when they help distinguish high-level changes. If one feature has several changes the reader needs to distinguish, state its overall effect in the parent bullet, then indent its child bullets by exactly two spaces ('  - '). Use at most one level of nesting. Don't unpack routine implementation or tests into sub-bullets. No headings or labels.",
     )
     .replaceAll(
       "{{summaryBudget}}",
@@ -117,7 +117,7 @@ export function fileSummaryPrompt(budget: ReviewBudget) {
   return {
     instruction: `${assessmentBoundary}\n\n${pairProgrammer}\n\n${fileSummary.replace("{{words}}", String(budget.summary.max))}`,
     prompt: "Compare and combine these summaries from the same file:",
-    correctionPrompt: `Return a JSON object with summary (plain prose or flat '- ' bullets for independent effects, at most ${budget.summary.max} words) and blockRefs (one nonempty array of supporting indexes per nonblank line). Explain overlapping changes once and account for every input.`,
+    correctionPrompt: `Return a JSON object with summary (plain prose or '- ' bullets, optionally with one level of '  - ' child bullets, at most ${budget.summary.max} words) and blockRefs (one nonempty array of supporting indexes per nonblank line, including child bullets). Combine related blocks into one explanation and cite them together. Account for every input without listing the blocks.`,
   };
 }
 

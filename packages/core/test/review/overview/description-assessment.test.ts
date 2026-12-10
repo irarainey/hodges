@@ -33,7 +33,7 @@ it("keeps a file-backed explanation separate from optional overview context", ()
 
 it("accepts independent verdict points as bullets without treating the overview note as a list", () => {
   const reason =
-    "The wording only partly matches.\n\n- Failed saves keep the draft as described.\n- The user must start the next attempt.";
+    "The wording only partly matches.\n\n- Recovery is manual.\n  - Failed saves keep the draft as described.\n  - The user must start the next attempt.";
   expect(parse({ reason })).toEqual({
     verdict: "Misleading",
     explanation: { reason },
@@ -61,8 +61,10 @@ it.each([
   { reason: "Two differences matter.\n\n- git status" },
   {
     reason:
-      "Two differences matter.\n\n- A draft survives.\n  - Retries are manual.",
+      "Two differences matter.\n\n- A draft survives.\n  - Retries are manual.\n    - Too deep.",
   },
+  { reason: "Two differences matter.\n  - Missing parent." },
+  { reason: "- Recovery is manual.\n  - git status" },
   { reason: `${"Word ".repeat(80)}word.` },
   {
     reason: "Drafts survive. Retries are manual. Storage is unavailable.",

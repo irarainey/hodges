@@ -15,7 +15,8 @@ it("accepts one shared effect across blocks, but not a bullet without its own su
     parseBlockSummary(JSON.stringify({ summary, blockRefs }), budget, 2);
   const shared = "Retried saves preserve the record ID.";
   expect(parse(shared, [[0, 1]])).toBe(shared);
-  const separate = `${shared}\n\n- Old records also receive IDs when loaded.`;
+  const separate = `- ${shared}\n  - Old records also receive IDs when loaded.`;
+  expect(parse(separate, [[0], [1]])).toBe(separate);
   for (const refs of [[[0, 1]], [[0, 1], []]])
     expect(() => parse(separate, refs)).toThrow(ReviewFormatError);
 });

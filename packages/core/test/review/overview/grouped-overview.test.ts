@@ -1,7 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import type { PullReport } from "../../../src/contracts/reports";
 import { reviewBudget } from "../../../src/contracts/review-options";
-import type { PullEvidence } from "../../../src/review/overview/evidence";
 import {
   type OverviewInput,
   parseOverviewNotes,
@@ -74,13 +72,6 @@ const file = async (_: unknown, change: { path: string }) => ({
   scores,
   findings: [],
   summary: summary(change.path),
-});
-const final = (evidence: PullEvidence): PullReport => ({
-  scores,
-  level: "ok",
-  summary:
-    evidence.groupOutcomes?.map((note) => note.summary).join("\n\n") ??
-    "Direct evidence.",
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -183,20 +174,24 @@ it("carries all 500 full reviews and a change past character 200 through multipl
         expect(Buffer.byteLength(JSON.stringify(e))).toBeLessThanOrEqual(
           32_000,
         );
-        const report = final(e);
         const notes = e.groupOutcomes ?? [];
-        const refs = notes.map((_, i) => [i]);
+        const cancellation = notes.flatMap((note, i) =>
+          note.summary.includes("cancellation") ? [i] : [],
+        );
+        const migration = notes.findIndex(
+          (note) => note.summary === unexpected,
+        );
+        expect(cancellation.length).toBeGreaterThan(1);
+        const summary = `- Closing the view stops pending reads.\n- ${unexpected}`;
         const parse = (outcomeRefs: number[][]) =>
           parsePullReport(
-            JSON.stringify({ summary: report.summary, scores, outcomeRefs }),
+            JSON.stringify({ summary, scores, outcomeRefs }),
             reviewBudget("whole PR", "medium", e),
             e.profile,
             e,
           );
-        expect(() =>
-          parse(refs.map((r, i) => (i === refs.length - 1 ? [] : r))),
-        ).toThrow(ReviewFormatError);
-        return parse(refs);
+        expect(() => parse([cancellation, []])).toThrow(ReviewFormatError);
+        return parse([cancellation, [migration]]);
       },
     },
     { ...request, signal: signal() },

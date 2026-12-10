@@ -9,7 +9,7 @@
 
 ### Changed
 
-- PR and MR [overviews, file reviews and commit reviews](docs/guide/review-order.md) group related edits and give independent changes their own bullets, even when they add no risk. Choosing **Short** trims detail rather than dropping those changes. Description checks use bullets when several distinct points explain the verdict.
+- PR and MR [overviews, file reviews and commit reviews](docs/guide/review-order.md) explain related edits as one high-level change, with optional sub-bullets for distinct changes within a feature. Choosing **Short** trims supporting detail rather than dropping unrelated changes. Description checks likewise group evidence that supports the same verdict reason.
 
 ## 1.6.1
 

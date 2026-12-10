@@ -2,6 +2,7 @@ import {
   type FileReport,
   isReviewNarrative,
   type PullReport,
+  withoutReviewBullets,
 } from "../../contracts/reports";
 import type { ReviewBudget } from "../../contracts/review-options";
 import { changedDiffLines, findingLines } from "../../diff/lines";
@@ -112,8 +113,13 @@ export function parseData(content: string): Record<string, unknown> {
 export function narrative(value: unknown, budget: ReviewBudget) {
   const { max, chars } = budget.summary;
   const text =
-    typeof value === "string" ? value.trim().replaceAll("\r\n", "\n") : "";
-  const prose = text.replace(/^- /gm, "");
+    typeof value === "string"
+      ? value
+          .replaceAll("\r\n", "\n")
+          .replace(/^(?:[ \t]*\n)+/u, "")
+          .trimEnd()
+      : "";
+  const prose = withoutReviewBullets(text);
   requireProse(prose);
   if (
     !isReviewNarrative(text, budget.scope) ||
@@ -121,7 +127,7 @@ export function narrative(value: unknown, budget: ReviewBudget) {
     prose.split(/\s+/u, max + 1).length > max
   )
     throw new ReviewFormatError(
-      `Use plain paragraphs or flat '- ' bullets for distinct changes, without headings. Keep the summary within ${max} words (${chars} characters) in total.`,
+      `Use plain paragraphs or '- ' bullets for features, without headings. For related changes beneath a feature bullet, indent child bullets by exactly two spaces; do not nest further. Keep the summary within ${max} words (${chars} characters) in total.`,
     );
   return text;
 }
@@ -224,7 +230,7 @@ export function parsePullReport(
       outcomeRefs.length !== fields.summary.split("\n").filter(Boolean).length
     )
       throw new ReviewFormatError(
-        `Include outcomeRefs: one array per nonblank summary line, in order. Use zero-based positions in ${source.name}. Account for every completed review or grouped outcome in the prose. Add a short bullet for a missing independent effect; combine indexes only for the same effect.`,
+        `Include outcomeRefs: one array per nonblank summary line, in order. Use zero-based positions in ${source.name}. Account for every completed review or grouped outcome. Cite related inputs together on the line explaining their shared change; only add prose if a high-level change is missing.`,
       );
     return withWalkthrough(fields);
   }

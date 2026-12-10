@@ -66,7 +66,7 @@ export function parseDescriptionAssessment(
       (verdict !== "Good description" || !isDescriptionNote(note)))
   )
     throw new ReviewFormatError(
-      "Return a verdict and an explanation object containing only a reason. Use one or two sentences for one point, or a short opening and flat '- ' bullets for independent points. Keep the whole reason within 80 words and 640 characters. Do not list reviewed files. Only Good description may add a separate one-line context note of at most 240 characters.",
+      "Return a verdict and an explanation object containing only a reason. Use one or two sentences or '- ' bullets. Related details may be child bullets indented by exactly two spaces below a parent bullet; don't nest further. Keep the whole reason within 80 words and 640 characters. Do not list reviewed files. Only Good description may add a separate one-line context note of at most 240 characters.",
     );
   const words = (text: string) =>
     text

@@ -23,17 +23,28 @@ function plainLine(text: string) {
   );
 }
 
+export function withoutReviewBullets(text: string) {
+  return text.replace(/^(?: {2})?- /gm, "");
+}
+
+function validReviewLines(
+  value: string,
+  accept: (text: string, bullet: boolean, index: number) => boolean,
+) {
+  let hasParent = false;
+  return value.split(/\r?\n(?:\r?\n)?/u).every((line, index) => {
+    const child = line.startsWith("  - ");
+    if (child && !hasParent) return false;
+    hasParent = child || line.startsWith("- ");
+    return accept(withoutReviewBullets(line), hasParent, index);
+  });
+}
+
 export function isReviewNarrative(
   value: unknown,
   _scope?: ReviewBudget["scope"],
 ): value is string {
-  if (typeof value !== "string") return false;
-  const paragraphs = value.split("\n\n");
-  return paragraphs.every((block) =>
-    block
-      .split("\n")
-      .every((line) => plainLine(line.startsWith("- ") ? line.slice(2) : line)),
-  );
+  return typeof value === "string" && validReviewLines(value, plainLine);
 }
 
 export interface PanelCoverage {
@@ -116,12 +127,10 @@ function descriptionReason(value: unknown): value is string {
   if (
     typeof value !== "string" ||
     value.length > 640 ||
-    value.replace(/^- /gm, "").split(/\s+/u, 81).length > 80
+    withoutReviewBullets(value).split(/\s+/u, 81).length > 80
   )
     return false;
-  return value.split(/\r?\n(?:\r?\n)?/u).every((line, index) => {
-    const bullet = line.startsWith("- ");
-    const text = bullet ? line.slice(2) : line;
+  return validReviewLines(value, (text, bullet, index) => {
     return (
       (index === 0 || bullet) &&
       descriptionLine(text, 640) &&

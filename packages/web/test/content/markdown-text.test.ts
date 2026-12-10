@@ -55,6 +55,16 @@ it("reflows review prose while preserving paragraphs and intentional Markdown br
   );
 });
 
+it("renders related changes inside their feature's list item", async () => {
+  const html = await render(
+    "- Installer maintenance.\n  - Repair restores files.\n  - Removal preserves settings.\n- Preview comment images.",
+    true,
+  );
+  expect(html).toContain(
+    "<ul><li>Installer maintenance.<ul><li>Repair restores files.</li><li>Removal preserves settings.</li></ul></li><li>Preview comment images.</li></ul>",
+  );
+});
+
 it("reflows all commit prose breaks without joining paragraphs, list items or code lines", async () => {
   const html = await render(
     "Subject\n\nOne\nwrapped  \nsentence\\\nends here.\n\n- First\n- Second\n\n```\none\ntwo\n```",

@@ -196,7 +196,7 @@ describe("review stream payloads", () => {
     const overview = {
       ...pull,
       summary:
-        "Jobs can now resume.\n\n- Workers pick up interrupted jobs.\n- Operators can also export the job history.\n\nExport works for older jobs too.",
+        "Jobs can now resume.\n\n- Workers pick up interrupted jobs.\n- Operators can also export the job history.\n  - Export includes older jobs.\n  - Dates use the operator's time zone.",
     };
     const checking = {
       kind: "checking-description",
@@ -216,7 +216,7 @@ describe("review stream payloads", () => {
       verdict: "Good description",
       explanation: {
         reason:
-          "The wording explains both changes.\n\n- It describes how workers recover jobs.\n- It identifies which history operators can export.",
+          "The wording matches the export feature.\n\n- It identifies what the export includes.\n  - Older jobs are kept.\n  - Dates use local time.",
       },
     };
     const fileReview = { ...file, summary: overview.summary };
@@ -448,12 +448,12 @@ describe("review stream payloads", () => {
       true,
     ],
     [
-      "nested bullet in a file review",
+      "over-nested bullet in a file review",
       "done",
       {
         ...file,
         summary:
-          "Changes dispatch.\n\n- Routes jobs by type.\n  - Other changes.",
+          "Changes dispatch.\n\n- Routes jobs by type.\n  - Retries delayed jobs.\n    - Other changes.",
       },
       true,
     ],
