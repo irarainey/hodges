@@ -93,7 +93,7 @@ it("places contextual actions after the right prose or nested bullet, not inside
     /<strong>Autosave<\/strong> uses the same handler\.(?:<!--[\s\S]*?-->)*<button>Inspect 3<\/button>(?:<!--[\s\S]*?-->)*<ul>/,
   );
   expect(html).toMatch(
-    /&lt;script&gt;not executable&lt;\/script&gt;(?:<!--[\s\S]*?-->)*<button>Inspect 4<\/button>(?:<!--[\s\S]*?-->)*<\/li>/,
+    /&lt;script&gt;not executable&lt;\/script&gt;(?:<!--(?:[^-]|-(?!->))*-->)*<button>Inspect 4<\/button>(?:<!--(?:[^-]|-(?!->))*-->)*<\/li>/,
   );
   expect(html).not.toContain("<script>");
   expect(html.match(/<button>/g)).toHaveLength(2);
