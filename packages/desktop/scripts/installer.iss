@@ -33,11 +33,23 @@ Name: "{userprograms}\{#Product}"; Filename: "{app}\{#Product}.exe"; AppUserMode
 [Code]
 const
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#WindowsAppId}_is1';
+  ElevatedSetupMessage = '{#Product} installs for your Windows account. Close Setup and open it again without using "Run as administrator".';
 
 var
   MaintenancePage: TInputOptionWizardPage;
   InstalledDir: String;
   UninstallerStarted: Boolean;
+
+function InitializeSetup: Boolean;
+begin
+  { Per-user install paths and the registered uninstaller must not be used with an elevated token. }
+  Result := not IsAdmin;
+  if not Result then begin
+    Log(ElevatedSetupMessage);
+    if not WizardSilent then
+      SuppressibleMsgBox(ElevatedSetupMessage, mbError, MB_OK, IDOK);
+  end;
+end;
 
 function FindSameVersionInstall(var Dir: String): Boolean;
 var

@@ -2,7 +2,7 @@
 
 ## Install with the Setup EXE
 
-Download only `Hodges-<version>-x64-setup.exe` from the intended [GitHub release](https://github.com/irarainey/hodges/releases) and run it. Setup installs Hodges for your Windows account and adds it to the Start menu. You don't need administrator rights or a certificate import. The installer is unsigned, so Windows may show an unknown-publisher warning and some organizations may block it.
+Download only `Hodges-<version>-x64-setup.exe` from the intended [GitHub release](https://github.com/irarainey/hodges/releases) and open it normally. Setup installs Hodges for your Windows account and adds it to the Start menu. No certificate import is needed. Setup refuses to run with administrator rights, including from an elevated terminal, so it never installs, repairs or launches the per-user uninstaller with those rights. Silent installs have the same restriction. The installer is unsigned, so Windows may show an unknown-publisher warning and some organizations may block it.
 
 To update, close Hodges and run the newer Setup EXE. Run the **same version** again to choose **Repair** (restore the application files in their existing folder) or **Remove** (open the uninstaller for confirmation). You can also uninstall from **Settings → Apps → Installed apps → Hodges**. Neither option removes the credentials, settings or reviews in your user profile. Silent installs do not show the maintenance choices.
 
