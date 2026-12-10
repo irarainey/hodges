@@ -30,7 +30,7 @@ beforeAll(async () => {
 });
 afterAll(async () => server?.close());
 
-it.each(["<!-- ai-pr-review:hidden-metadata -->", "![Diagram](chart.png)"])(
+it.each(["", "<!-- ai-pr-review:hidden-metadata -->", "![Diagram](chart.png)"])(
   "wraps comment Markdown naturally when it contains %s",
   async (markup) => {
     const comment: PullComment = {
