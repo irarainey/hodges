@@ -146,7 +146,13 @@ const provider = createServer(async (request, response) => {
       assert.match(evidence, /README\.md/);
       assert.match(evidence, /\+Welcome to the guide/);
       assert.match(evidence, /example greeting/);
-      frame(response, { role: "assistant", content: JSON.stringify(report) });
+      frame(response, {
+        role: "assistant",
+        content: JSON.stringify({
+          ...report,
+          outcomeRefs: [[0], [1, 2, 3, 4, 5, 6, 7], [0]],
+        }),
+      });
       frame(response, {}, "stop");
     } else if (calls === 4) {
       assert.equal(
