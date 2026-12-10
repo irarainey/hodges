@@ -22,7 +22,7 @@ In a completed PR **Overview**, **Files by risk rating** shows how many eligible
 
 In **Files**, Hodges lists the highest-risk files first within **Code**, **Tests**, **Configuration** and **Documentation**. A file you're reading stays in place as results arrive. Expand **Risk by area** above its diff to check a score against the changed lines. Images (including SVGs), PDFs and excluded data formats such as CSV appear separately. Hodges doesn't review those files or rate a PR made up only of them.
 
-For a **Risky** or **Dangerous** file finding, read the note beside the affected lines in the open diff. It explains what could break and when. A note on a deletion is about the effect of _losing_ those lines. Use the arrows on a note to move between findings, or the file toolbar arrows to visit another reviewed file. You can copy a note or summary; neither is posted to the PR.
+For a **Risky** or **Dangerous** file finding, read the note beside the affected lines in the open diff. It explains what could break and when. A note on a deletion is about the effect of _losing_ those lines. Use the arrows on a note to move between findings, or the file toolbar arrows to visit another reviewed file. Copying a note includes the full repository-relative path and source line or range; copying a file summary includes the path above the summary. Neither is posted to the PR.
 
 Before reporting a serious finding, Hodges checks the diff and up to three related excerpts for evidence against it. That's not a search of the whole repository. If the code doesn't support a serious finding, there needn't be a note.
 

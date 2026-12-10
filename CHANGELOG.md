@@ -9,6 +9,7 @@
 
 ### Changed
 
+- Copied file reviews include the full repository-relative path. Copied review notes also include the affected source line or range.
 - PR and MR [overviews, file reviews and commit reviews](docs/guide/review-order.md) explain related edits as one high-level change, with optional sub-bullets for distinct changes within a feature. Choosing **Short** trims supporting detail rather than dropping unrelated changes. Description checks likewise group evidence that supports the same verdict reason.
 
 ## 1.6.1

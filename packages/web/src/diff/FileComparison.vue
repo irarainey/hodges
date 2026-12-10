@@ -157,7 +157,7 @@ function unifiedMenu(event: MouseEvent) {
 }
 const parsed = computed(() => splitHunks(props.change.patch));
 const hasSplit = computed(() => parsed.value.some(block => block.hunk));
-const notes = computed(() => patchAnnotations(props.change.patch, props.report));
+const notes = computed(() => patchAnnotations(props.change, props.report));
 const outsideNotes = computed(() => props.report?.findings.filter(f => !notes.value.some(n =>
   n.side === f.side && n.startLine === f.startLine && n.endLine === f.endLine && n.comment === f.comment)) ?? []);
 const rows = computed(() => {
