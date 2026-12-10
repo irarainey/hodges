@@ -65,6 +65,42 @@ it("renders related changes inside their feature's list item", async () => {
   );
 });
 
+it("places contextual actions after the right prose or nested bullet, not inside formatting or untrusted HTML", async () => {
+  const text =
+    "Failed saves keep the draft.\nThe user can retry.\n\n- **Autosave** uses the same handler.\n  - <script>not executable</script>\n- An unrelated change.";
+  const ranges: number[][] = [];
+  const html = (
+    await renderToString(
+      h(
+        MarkdownText,
+        { text, reflow: true },
+        {
+          afterBlock: ({ start, end }: { start: number; end: number }) => {
+            ranges.push([start, end]);
+            return start === 3 || start === 4
+              ? h("button", `Inspect ${start}`)
+              : [];
+          },
+        },
+      ),
+    )
+  ).replace(/<!--.*?-->/g, "");
+  expect(ranges).toEqual([
+    [0, 2],
+    [3, 4],
+    [4, 5],
+    [5, 6],
+  ]);
+  expect(html).toContain(
+    "<strong>Autosave</strong> uses the same handler.<button>Inspect 3</button><ul>",
+  );
+  expect(html).toContain(
+    "&lt;script&gt;not executable&lt;/script&gt;<button>Inspect 4</button></li>",
+  );
+  expect(html).not.toContain("<script>");
+  expect(html.match(/<button>/g)).toHaveLength(2);
+});
+
 it("reflows all commit prose breaks without joining paragraphs, list items or code lines", async () => {
   const html = await render(
     "Subject\n\nOne\nwrapped  \nsentence\\\nends here.\n\n- First\n- Second\n\n```\none\ntwo\n```",

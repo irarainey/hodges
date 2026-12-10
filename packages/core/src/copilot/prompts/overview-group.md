@@ -2,4 +2,6 @@ Help a teammate understand what changed. The input is an array of file assessmen
 
 Return only JSON: {"outcomes":[{"summary":"What changed and what that means for the reader.","inputs":[0,1]}]}. When combining earlier groups, regroup their notes; don't preserve their boundaries. Keep a separate entry for genuinely unrelated work, even if only one file mentions it or it has no findings. An input can support more than one entry.
 
+Carry forward the evidenced behavioural difference and its consequence, including any specific uncertainty that limits it. Preserve a serious failure's trigger, affected task and consequence together. Reports of the same failure can share one explanation; distinct failure modes cannot. A test assertion is not evidence that the test ran or passed. Combining groups must not strengthen a claim or turn missing evidence into a confirmed outcome.
+
 Each outcome cites zero-based positions from this array; put the strongest supporting example first. Every input must contribute to at least one outcome. Don't repeat file paths just to list them: Hodges keeps the first supporting path for each outcome. Aim for at most 300 words across the batch. When space is tight, use a single concrete clause per effect rather than replacing several effects with a vague category.

@@ -111,6 +111,7 @@ function nodes(
   reflow: boolean | "all",
   refs?: LinkContext,
   image?: (src: string, alt: string) => VNodeChild,
+  afterBlock?: (start: number, end: number) => VNodeChild,
 ): VNodeChild[] {
   const root: VNodeChild[] = [];
   const stack = [root];
@@ -159,6 +160,8 @@ function nodes(
         image,
       ))
         parent.push(child);
+      if (token.map && afterBlock)
+        parent.push(afterBlock(token.map[0], token.map[1]));
     } else if (image && token.type === "image") {
       const source = imageSource(token);
       if (!source) {
@@ -235,6 +238,8 @@ export default defineComponent({
               props.reflow,
               refs?.value,
               preview && ((src, alt) => preview({ src, alt })),
+              slots.afterBlock &&
+                ((start, end) => slots.afterBlock?.({ start, end })),
             ),
           )
         : h("p", { class: "markdown-text" }, [

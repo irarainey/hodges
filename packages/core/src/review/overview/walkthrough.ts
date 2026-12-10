@@ -129,7 +129,7 @@ export function readWalkthrough(
   ) {
     const candidate = { ...value, ...evidence.comparison };
     if (
-      isWalkthrough(candidate) &&
+      isWalkthrough(candidate, summary) &&
       candidate.steps.every((s) => anchored(s, evidence)) &&
       !candidate.steps.every((s) => summary.includes(s.explanation))
     )

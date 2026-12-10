@@ -34,7 +34,9 @@ The overview starts with the main change. If the editor now keeps the draft, a n
 
 When the main behaviour can be traced across files, expand **Walk through this change** in the Overview. Choose any step to see its explanation beside the reviewed lines, then use **Next step** or **Previous step** without leaving the Overview. For the draft example you might follow the save handler into its failure branch, then open the assertion that checks whether the draft survived. A test assertion shows what the test checks, not that it passed.
 
-**Before** and **After** point to removed and added lines; **Unchanged context** points to a line present on both sides. For source outside the diff, the link opens the line at the reviewed commit. **Not verified** tells you what the review couldn't establish. Hodges hides the walkthrough if the commits being compared have changed or it can't point to enough reviewed lines. Stepping through it doesn't call the model again.
+An overview point can also offer **Inspect change**. It opens the supporting step in the same walkthrough, not another explanation. Choose **Return to overview point** to return keyboard focus to where you started. Not every point has a supported route through the supplied source, and older saved reviews may have no direct links. Opening evidence isn't recorded as having read or understood it.
+
+**Before** and **After** point to removed and added lines; **Unchanged context** points to a line present on both sides. For source outside the diff, the link opens the line at the reviewed commit. **Not verified** stays visible even when the walkthrough is collapsed. It names a specific limit of the evidence, not a confidence score. Hodges hides the walkthrough if the commits being compared have changed or it can't point to enough reviewed lines. Stepping through it doesn't call the model again.
 
 ### When a file is reviewed in blocks
 

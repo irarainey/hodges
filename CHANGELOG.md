@@ -6,11 +6,13 @@
 
 - Images in PR and MR comments and replies, including those on files and lines, now appear inline. They follow your [existing image preference](docs/guide/preferences.md#images-in-descriptions-and-comments): load as you scroll or choose **Show image**. When you reopen a comment, Hodges rechecks its cached preview.
 - The [Windows Setup wizard](docs/windows-packaging.md#install-with-the-setup-exe) opens with the Hodges logo and follows your Windows light or dark theme. Run the same version again to **Repair** or **Remove** the app without deleting your settings or saved reviews.
+- Overview points can offer [**Inspect change**](docs/guide/first-review.md#walk-through-this-change) to open supporting evidence in the existing walkthrough, with a way back to the point. Walkthrough evidence limits stay visible when its steps are collapsed.
 
 ### Changed
 
 - Copied file reviews include the full repository-relative path. Copied review notes also include the affected source line or range.
 - PR and MR [overviews, file reviews and commit reviews](docs/guide/review-order.md) explain related edits as one high-level change, with optional sub-bullets for distinct changes within a feature. Choosing **Short** trims supporting detail rather than dropping unrelated changes. Description checks likewise group evidence that supports the same verdict reason.
+- Review explanations emphasise the behavioural difference and its consequence. Overviews keep each distinct risk concise while file notes explain the precise cause; specific unknowns stay beside the claims they limit. Test assertions aren't presented as passed tests. The guide links the [supporting research and its limits](docs/guide/review-order.md#why-explanations-take-this-shape).
 
 ## 1.6.1
 

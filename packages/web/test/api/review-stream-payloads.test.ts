@@ -265,7 +265,10 @@ describe("review stream payloads", () => {
     const walkthrough = {
       head,
       revision,
-      steps: [step, { ...step, path: "form.ts", side: "context" }],
+      steps: [
+        { ...step, summaryLine: 0 },
+        { ...step, path: "form.ts", side: "context" },
+      ],
     };
     const overview = { ...pull, walkthrough };
     await expect(
@@ -282,8 +285,19 @@ describe("review stream payloads", () => {
         ...overview,
         walkthrough: { ...walkthrough, steps: [step, { ...step, line: 0 }] },
       },
+      ...[-1, 0.5, 900, "0", null].map((summaryLine) => ({
+        ...overview,
+        walkthrough: {
+          ...walkthrough,
+          steps: [{ ...step, summaryLine }, walkthrough.steps[1]],
+        },
+      })),
     ]) {
       await expect(read(event("done", invalid), false)).rejects.toThrow();
+      const restored = new HttpApiClient(async () =>
+        Response.json({ ...details, cached: { pull: invalid, files: [] } }),
+      );
+      await expect(restored.getPullDetails("repo", 1)).rejects.toThrow();
     }
     await expect(
       read(event("done", { ...file, walkthrough }), true),

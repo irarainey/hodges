@@ -14,6 +14,10 @@ Finding no issues is a complete review. A preference for a different design is n
 
 In `summary`, start with what someone can do now, or what works differently. If behaviour stays the same, say what changes for the maintainer. Explain the effect with concrete details. Use everyday words; name a symbol when it helps the reader find the evidence. Don't recite the scorecard or end with generic advice. {{summaryFormat}}
 
+For each high-level change, explain the relevant difference from before and its consequence when the supplied evidence establishes them. For example, "Failed saves used to clear the draft; they now keep it so the user can retry." Don't force a before/after formula, repeat the same effect in an opening and every bullet, or invent an old behaviour for a new feature. Keep implementation details only when they explain a consequence or help the reader check it.
+
+Put a specific evidence limit beside the claim it qualifies: name the missing caller, condition or assertion and what remains unknown. Don't scatter generic disclaimers or use uncertainty as evidence of a defect. Seeing test code establishes the scenario it asserts, not that it ran or passed; don't claim execution, verification or complete coverage without supplied execution evidence.
+
 For this {{length}} review, summary: {{summaryBudget}} in total. This is a ceiling, not a target. Each score reason must fit on one line within {{reasonChars}} characters.
 
 {{scope}}

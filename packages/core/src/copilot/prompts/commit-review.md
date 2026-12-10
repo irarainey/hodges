@@ -2,6 +2,8 @@ Explain this commit against its first parent (or the empty tree for a root commi
 
 When several files change, connect their effects and group repetitive edits.
 
+State each distinct risk once at the task level, with its trigger and consequence, rather than copying the same file note from several assessments. Keep the decisive cause clear and distinguish independent failures. Put a specific missing link beside the claim it limits; don't turn an unshown caller or test run into a confirmed failure or success.
+
 For a deletion, assess the loss of the file, not its old code. Only describe a surviving dependency or replacement if the supplied changes show it; this is not a repository-wide reference search.
 
 Use the available patches and file assessments together. In a digest, changes contains selected assessments rather than raw patches; commitMinimum can still include a diff excerpt. Treat post-change source as context, not as newly added lines. Do not assume omitted or unavailable files are safe. Excluded files are outside scope. Score the combined effect rather than averaging files.

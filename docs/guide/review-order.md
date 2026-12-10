@@ -4,6 +4,8 @@
 
 File, commit and PR reviews group edits by what changes for the reader. A paragraph can explain one feature across many files; bullets help separate different features or workflows. When a feature has several changes worth distinguishing, they can appear one level below its bullet. Description checks can use the same structure to explain a verdict, not to list every file that supports it.
 
+Explanations aim to show the relevant difference and its consequence, not just name the implementation: "Failed saves used to clear the draft; they now keep it so you can retry." A new feature doesn't need an invented "before". A specific unknown belongs beside the claim it limits, such as whether autosave uses the changed handler. Seeing a test assertion isn't evidence that it ran or passed.
+
 ## 1. Files: what changed here?
 
 Hodges looks at the changed files for this version of the PR. An automatic review can reuse a file review when the evidence and settings still match. When a file needs a new review, Hodges asks about the changed lines, using the updated file for context when available. Code, configuration and documentation have different [scorecards](risk.md); images, PDFs and data formats such as CSV are skipped.
@@ -39,6 +41,8 @@ A new API, its callers and its tests can share one explanation, even if they wer
 
 The coverage note tells you how many files were reviewed and whether any reviews failed, diffs were missing or the provider's list was incomplete. To repeat just the overview, see [Ask for a fresh explanation](updates.md#ask-for-a-fresh-explanation).
 
+The overview explains each distinct serious failure at task level: who is affected, when and what can go wrong. The [file note](risk.md#find-the-reason-behind-a-rating) gives its precise cause at the changed line and still makes sense when copied on its own. Related reports of the same failure needn't become several warnings; different failure modes must remain visible. **Inspect change**, where available, opens the supporting [walkthrough step](first-review.md#walk-through-this-change) without leaving the overview.
+
 **On GitLab**, Hodges needs a complete list of files and commits before it starts a whole-MR review. For example, GitLab may report `1000+` changed files without identifying them all. If GitLab leaves out a file's diff, Hodges tries to compare the old and new versions in the connected project. If the list is incomplete or an eligible file still has no reviewable diff, you won't get a new overall rating. You can still open listed files and read their individual reviews when available.
 
 ## How long will Hodges wait?
@@ -53,3 +57,14 @@ Each model assessment gets one initial attempt and up to three retries. Asking t
 | Connection test or model list | 15 seconds for the test; 10 seconds for the list | Twice as long on each retry      |
 
 [How Rubberduck changes the work](models.md#what-three-models-do-for-one-file) · [Control concurrent reviews](preferences.md#how-many-calls-run-at-once) · [Guide contents](../../USERGUIDE.md)
+
+## Why explanations take this shape
+
+These are research-informed design choices, not a claim that Hodges has measured a reduction in cognitive load:
+
+- **Explain behaviour, not an inventory.** [Bacchelli and Bird's study of modern code review](https://www.microsoft.com/en-us/research/publication/expectations-outcomes-and-challenges-of-modern-code-review/) found code and change understanding central to reviewing. Hodges asks what changes for a person and why it matters, rather than treating finding defects as the only useful outcome.
+- **Keep related changes together.** [Di Biase and colleagues' controlled experiment](https://doi.org/10.7717/peerj-cs.193), with 28 professionals and graduate students, found fewer wrongly reported issues and different context-seeking with coherent change decomposition, but no measured improvement in rationale understanding or defects found. It studied decomposing changes, not AI summaries; grouping an explanation is a design inference, not a replication.
+- **Keep the evidence close without expanding it by default.** [Recognition rather than recall](https://www.nngroup.com/articles/ten-usability-heuristics/) and [progressive disclosure](https://www.nngroup.com/articles/progressive-disclosure/) are usability guidance, not code-review experiments. Direct inspection links reduce the need to remember filenames across views. Supporting mechanics can stay collapsed; serious consequences and material evidence limits cannot.
+- **Make fluent explanations challengeable.** [Buçinca, Malaya and Gajos](https://doi.org/10.1145/3449287) found that explanations alone did not prevent overreliance in an AI-assisted decision task. Their interventions reduced overreliance but were less liked; it was not a code-review study. Hodges keeps source inspection and specific unknowns available without introducing forced checklists, confidence badges or new approval steps.
+
+To evaluate these choices, ask whether someone can explain the behavioural difference, identify the important failure conditions and find the decisive evidence without losing their place. Count missed risks and unnecessary repetition too. Faster approval or opening every file would not establish understanding.

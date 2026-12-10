@@ -20,7 +20,7 @@ import CommitList from "../review/commits/CommitList.vue";
 import ChangedFiles from "../review/files/ChangedFiles.vue";
 import { groupChangedFiles, nearbyPreviews, type RankedGroup, summariseFileReviews } from "../review/files/file-list";
 import DescriptionStatusPill from "../review/overview/DescriptionStatusPill.vue";
-import GuidedWalkthrough from "../review/overview/GuidedWalkthrough.vue";
+import OverviewExplanation from "../review/overview/OverviewExplanation.vue";
 import PullReviewSummary from "../review/overview/PullReviewSummary.vue";
 import { currentDescriptionCheck, currentDescriptionStatus, descriptionProgressLabel, missingDescriptionReason, reviewActivityLabel, reviewableDescriptionKey } from "../review/overview/pull-reviews";
 import ApprovalPill from "../review/queue/ApprovalPill.vue";
@@ -254,12 +254,12 @@ watch(details, () => {
           :progress-label="reviewActivity ?? (!details && !savedOverview ? `Loading ${terms.noun} details…` : undefined)"
           @chat="openChat" @summarise="pullReviews?.review(selected.number, 'manual', 'overview')" @cancel="cancelReview(selected.number)"
         >
-          <template v-if="overviewCounts || walkthrough" #default>
-            <GuidedWalkthrough v-if="walkthrough && fileReviews" :walkthrough="walkthrough" :repository="repository" :number="selected.number" :preview="fileReviews.preview" />
-            <template v-if="overviewCounts">
-              <hr class="border-border">
-              <PullReviewSummary :counts="overviewCounts" :truncated="details?.files.truncated ?? !!savedOverview?.coverage?.listTruncated" />
-            </template>
+          <template v-if="walkthrough && fileReviews" #summary="{ summary }">
+            <OverviewExplanation :summary="summary" :walkthrough="walkthrough" :repository="repository" :number="selected.number" :preview="fileReviews.preview" />
+          </template>
+          <template v-if="overviewCounts" #default>
+            <hr class="border-border">
+            <PullReviewSummary :counts="overviewCounts" :truncated="details?.files.truncated ?? !!savedOverview?.coverage?.listTruncated" />
           </template>
         </ReportCard>
       </TabsContent>

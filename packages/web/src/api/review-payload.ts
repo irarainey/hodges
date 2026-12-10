@@ -213,7 +213,7 @@ export function isReviewResult(
     validDescriptionCheck(value.descriptionCheck) &&
     (value.walkthrough === undefined ||
       (scope === "whole PR" &&
-        isWalkthrough(value.walkthrough) &&
+        isWalkthrough(value.walkthrough, value.summary) &&
         (value.revision === undefined ||
           value.walkthrough.revision === value.revision) &&
         (value.headCommit === undefined ||
