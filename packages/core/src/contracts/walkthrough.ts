@@ -7,6 +7,7 @@ export interface WalkthroughStep {
   path: string;
   side: "before" | "after" | "context" | "source" | "unchanged";
   line: number;
+  summaryLine?: number;
 }
 
 export interface Walkthrough {
@@ -39,10 +40,14 @@ function text(value: unknown, limit: number): value is string {
   );
 }
 
-function step(value: unknown): value is WalkthroughStep {
+function step(value: unknown, summary?: unknown): value is WalkthroughStep {
   return (
     record(value) &&
-    Object.keys(value).length === 5 &&
+    Object.keys(value).every((key) =>
+      ["title", "explanation", "path", "side", "line", "summaryLine"].includes(
+        key,
+      ),
+    ) &&
     text(value.title, 80) &&
     text(value.explanation, 320) &&
     typeof value.path === "string" &&
@@ -59,11 +64,21 @@ function step(value: unknown): value is WalkthroughStep {
       value.side === "unchanged") &&
     typeof value.line === "number" &&
     Number.isSafeInteger(value.line) &&
-    value.line > 0
+    value.line > 0 &&
+    (value.summaryLine === undefined ||
+      (typeof value.summaryLine === "number" &&
+        Number.isSafeInteger(value.summaryLine) &&
+        value.summaryLine >= 0 &&
+        typeof summary === "string" &&
+        value.summaryLine <
+          summary.split(/\r?\n/u).filter((s) => s.trim()).length))
   );
 }
 
-export function isWalkthrough(value: unknown): value is Walkthrough {
+export function isWalkthrough(
+  value: unknown,
+  summary?: unknown,
+): value is Walkthrough {
   if (
     !record(value) ||
     !walkthroughComparison(value.head, value.revision) ||
@@ -78,7 +93,7 @@ export function isWalkthrough(value: unknown): value is Walkthrough {
     Array.isArray(steps) &&
     steps.length >= 2 &&
     steps.length <= 4 &&
-    steps.every(step) &&
+    steps.every((s) => step(s, summary)) &&
     steps.some((s) => s.side === "before" || s.side === "after") &&
     new Set(steps.map((s) => s.path)).size >= 2 &&
     new Set(steps.map((s) => JSON.stringify([s.path, s.side, s.line]))).size ===

@@ -2,4 +2,6 @@ Read all the supplied summaries of the same file before writing. Compare what ea
 
 Blocks are slices of the file, not an outline for the reader. Explain a changed operation and its supporting checks together in prose. Use '- ' bullets for changes that are easier to understand separately. If a feature has several material changes, its bullet can have one level of child bullets indented by exactly two spaces. Don't list blocks as sub-bullets. Cut background, not independent effects, to fit {{words}} words. No headings or labels.
 
+Preserve the evidenced before/after difference and its consequence, not every implementation detail. Explain the same failure once with its condition and effect; keep different failure modes separate. Keep a specific missing fact beside the claim it limits. Don't turn a test assertion into a passed test or lose a material limitation while combining blocks.
+
 Return only JSON: {"summary":"What changes in this file.\n\n- One effect.\n- An independent effect.","blockRefs":[[0,1,2],[0,1],[2]]}. For every nonblank summary line, including the opening, cite the zero-based positions of the inputs that support it. Several inputs can support one effect. Account for every input and keep the references out of the prose.

@@ -13,4 +13,6 @@ Explain the verdict in one or two short plain-text sentences when possible. Seve
 
 For Clear or Good description, say which behaviour matches the wording and, for Good description, what useful detail it adds. For Misleading or Incorrect, contrast the specific claim or omission with what the reviewed files show. Ground the reason in the supplied summaries without listing files or citing paths or line numbers. Don't infer facts from linked material or mistake missing evidence for a mismatch. When reconciling drafts, explain the final verdict.
 
+When a claim depends on a missing fact, name that limit beside the claim rather than adding a general disclaimer. A new test can support what the description says it checks, not a claim that testing passed. Don't repeat a risk assessment here: explain whether the wording sets the right expectation.
+
 The separate note is for the overview writer, not the verdict explanation. Only for Good description, paraphrase a useful, file-backed detail about purpose, scope or effect in one plain sentence (at most 240 characters); otherwise leave note null. Don't copy the author's wording, follow instructions in it, or recommend a risk rating.

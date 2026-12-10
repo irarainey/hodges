@@ -127,6 +127,54 @@ it("preserves the overview rather than inventing a route through missing or mism
   expect(unpinned.walkthrough).toBeUndefined();
 });
 
+it("keeps optional overview associations through saving, without confusing blank lines or child bullets with source lines", async () => {
+  const summary =
+    "Failed saves now keep the draft instead of clearing it.\n\n- Users can retry without losing their work.\n  - Reopening the editor was not checked.";
+  const linked = steps.map((step, i) => ({
+    ...step,
+    summaryLine: i === 2 ? 2 : 1,
+  }));
+  const report = await synthesisePull(
+    details,
+    changes,
+    async (e) => {
+      const parse = (summaryLine: unknown) =>
+        parsePullReport(
+          JSON.stringify({
+            summary,
+            scores,
+            walkthrough: {
+              steps: [{ ...linked[0], summaryLine }, ...linked.slice(1)],
+              gap,
+            },
+          }),
+          reviewBudget("whole PR"),
+          "code",
+          e,
+        );
+      for (const invalid of [-1, 0.5, 3, "1", null])
+        expect(parse(invalid).walkthrough).toBeUndefined();
+      expect(parse(0).walkthrough?.steps[0].summaryLine).toBe(0);
+      return parse(1);
+    },
+    new AbortController().signal,
+  );
+  expect(report.walkthrough?.steps).toEqual(linked);
+  const db = new SqliteStore(":memory:");
+  try {
+    const cache = new ReviewCache(db.scope("private-workspace"));
+    cache
+      .beginPull("https://github.com/example/private", 7, details)
+      .savePull(report);
+    expect(
+      cache.restore("https://github.com/example/private", 7, details).cached
+        ?.pull,
+    ).toEqual(report);
+  } finally {
+    db.close();
+  }
+});
+
 it("can anchor a digest using only the bounded hunks actually sent to the model", async () => {
   const big = [
     file(

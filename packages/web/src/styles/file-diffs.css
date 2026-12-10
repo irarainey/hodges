@@ -237,6 +237,10 @@
   overflow-wrap: anywhere;
   white-space: normal;
 }
+.user-comment .markdown-text {
+  min-width: 0;
+  max-width: none;
+}
 .file-diff {
   display: grid;
   grid-template-columns: 1.5rem max-content max-content minmax(0, 1fr);

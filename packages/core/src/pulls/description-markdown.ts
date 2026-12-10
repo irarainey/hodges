@@ -9,6 +9,57 @@ export const descriptionMarkdown = new MarkdownIt({
 });
 export const descriptionImageByteLimit = 5 * 1024 * 1024;
 
+// Recognise comments without enabling HTML. Code spans and code blocks keep
+// their literal text, and hidden image markup never becomes an image token.
+descriptionMarkdown.inline.ruler.before(
+  "html_inline",
+  "hidden_comment",
+  (state, silent) => {
+    if (!state.src.startsWith("<!--", state.pos)) return false;
+    const end = state.src.indexOf("-->", state.pos + 4);
+    if (end < 0 || end + 3 > state.posMax) return false;
+    if (!silent) state.push("hidden_comment", "", 0).hidden = true;
+    state.pos = end + 3;
+    return true;
+  },
+);
+descriptionMarkdown.block.ruler.before(
+  "html_block",
+  "hidden_comment",
+  (state, startLine, endLine, silent) => {
+    const start = state.bMarks[startLine] + state.tShift[startLine];
+    if (
+      state.sCount[startLine] - state.blkIndent >= 4 ||
+      !state.src.startsWith("<!--", start)
+    )
+      return false;
+    if (silent) return true;
+    const end = state.src.indexOf("-->", start + 4);
+    let last = startLine;
+    while (last < endLine && (end < 0 || state.eMarks[last] < end + 3)) last++;
+    // Let the inline parser keep the surrounding paragraph on the same line.
+    if (
+      last === startLine &&
+      state.src.slice(end + 3, state.eMarks[last]).trim()
+    )
+      return false;
+    state.push("hidden_comment", "", 0).hidden = true;
+    state.line = Math.min(last + 1, endLine);
+    if (last < endLine) {
+      const remaining = state.src.slice(end + 3, state.eMarks[last]).trim();
+      if (remaining) {
+        state.push("paragraph_open", "p", 1);
+        const token = state.push("inline", "", 0);
+        token.content = remaining;
+        token.children = [];
+        state.push("paragraph_close", "p", -1);
+      }
+    }
+    return true;
+  },
+  { alt: ["paragraph", "reference", "blockquote"] },
+);
+
 // GitHub also pastes screenshots as <img> tags. Recognise that one inline
 // token, never render HTML or carry over event handlers, style or srcset.
 descriptionMarkdown.inline.ruler.before(

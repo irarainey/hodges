@@ -3,12 +3,24 @@ import {
   DescriptionImageCache,
   readDescriptionImage,
 } from "../../src/pulls/description-image";
-import { descriptionImageKey } from "../../src/pulls/description-markdown";
+import {
+  descriptionImageKey,
+  descriptionImageSources,
+} from "../../src/pulls/description-markdown";
 
 const repository = "https://github.com/example/project";
 const url = new URL("https://user-images.githubusercontent.com/1/chart.png");
 const signal = new AbortController().signal;
 const png = Buffer.from("89504e470d0a1a0a", "hex");
+
+it.each(["![Hidden](secret.png)", '<img src="secret.png" alt="Hidden">'])(
+  "does not authorise image markup inside hidden comments: %s",
+  (image) => {
+    const text = `Visible <!-- ${image} --> text.\n\n<!-- hidden\n\n${image}\n\n--> ![Visible](public.png)`;
+    expect([...descriptionImageSources(text).values()]).toEqual(["public.png"]);
+    expect(descriptionImageSources(`<!-- unfinished\n\n${image}`).size).toBe(0);
+  },
+);
 
 it("reads a relative Azure file-comment image at the iteration that supplied the comment", async () => {
   const grant = {
