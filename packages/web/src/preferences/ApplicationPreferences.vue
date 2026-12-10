@@ -179,7 +179,7 @@ defineExpose({ open });
           </fieldset>
           <label class="choice">
             <input v-model="draftLoadImages" type="checkbox">
-            Automatically load images in {{ short }} descriptions
+            Automatically load images in {{ short }} descriptions and comments
           </label>
           <label class="choice">
             <input v-model="draftComments" type="checkbox" aria-describedby="inline-comments-help">

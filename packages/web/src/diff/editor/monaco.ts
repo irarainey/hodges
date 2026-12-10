@@ -13,7 +13,7 @@ import type { createDiffSelection } from "../comment-drag";
 import type { DiffHunk, DiffSide } from "../hunks";
 import type { CommentMenuRequest } from "../line-comments";
 import { bindPaneComments } from "./comment-input";
-import { annotateSide, annotationZones, commentZone } from "./notes";
+import { annotateSide, annotationZones, type CommentZones } from "./notes";
 
 globalThis.MonacoEnvironment = { getWorker: () => new EditorWorker() };
 // Read-only diffs need JSON colours, not the language service or its worker.
@@ -43,7 +43,11 @@ function observeTheme() {
   });
   return observer;
 }
-export function showUnifiedPatch(host: HTMLElement, patch: string) {
+export function showUnifiedPatch(
+  host: HTMLElement,
+  patch: string,
+  commentZones: CommentZones,
+) {
   const view = editor.create(host, {
     value: patch,
     language: "plaintext",
@@ -66,9 +70,11 @@ export function showUnifiedPatch(host: HTMLElement, patch: string) {
       clear = rows.size
         ? annotationZones(
             view,
-            Array.from(rows, ([row, comments]) =>
-              commentZone(comments, row + 1),
-            ),
+            Array.from(rows, ([row, comments]) => ({
+              afterLineNumber: row + 1,
+              comments,
+            })),
+            commentZones,
           )
         : undefined;
     },
@@ -89,6 +95,7 @@ export function showHunk(
   commentLabel: string,
   onMenu: (request: CommentMenuRequest) => void,
   openLine: (location: DiffLineRange) => void,
+  commentZones: CommentZones,
 ) {
   const zoom = useUiZoom();
   const diff = editor.createDiffEditor(host, {
@@ -218,6 +225,7 @@ export function showHunk(
                 onSide,
                 userComments,
                 onNavigate,
+                commentZones,
               ),
             );
         }

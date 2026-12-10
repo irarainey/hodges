@@ -20,7 +20,7 @@ Manual and automatic reviews share the same kinds of evidence. If the material s
 
 Open **Description**. The lower panel shows what the author says the PR will do. You can read it while the files and commits load. If the author links to an issue or work item, open it separately; Hodges doesn't read the linked discussion.
 
-Screenshots load as you scroll toward them, unless you've chosen to [load images by hand](preferences.md#description-images). The description check reads the text, including image links, but doesn't send the images to the model.
+Screenshots load as you scroll toward them, unless you've chosen to [load images by hand](preferences.md#images-in-descriptions-and-comments). The description check reads the text, including image links, but doesn't send the images to the model.
 
 Above the author's text, **Hodges says…** explains the [description verdict](review-order.md#2-description-does-the-wording-match-the-files). Look for the distinction that matters in this example: retrying a save isn't the same as keeping the draft if every retry fails. The copy icon copies the explanation, not the author's text.
 
@@ -69,6 +69,8 @@ You don't need a review to read what other people wrote. Where to look depends o
 - **A file or line:** In **Files**, a speech bubble after the change type counts the comments and replies Hodges can show for that file. Expand the row. Whole-file comments appear above the diff; line comments sit beside the **Before** or **After** line. For a line beyond the preview, open **User comments outside this excerpt**.
 
 Each **User comment** has a speech bubble, the author's name and the posting time in your time zone. **Reply to** names the person being answered. If the original comment isn't visible, a known reply is labelled **Reply** and stands on its own. On GitHub, general PR comments appear as separate posts; replies to file comments can be nested.
+
+Screenshots in comments and replies follow the [same image preference](preferences.md#images-in-descriptions-and-comments) as the description. If automatic loading is off, choose **Show image** beside the screenshot you want to see.
 
 A warning triangle labelled **Hodges review note** is a finding from the model, not a posted comment. Hodges doesn't send posted comments to the model for reviews or [chat](questions.md), and they don't affect ratings.
 

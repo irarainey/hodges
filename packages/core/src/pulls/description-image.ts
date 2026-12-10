@@ -71,6 +71,7 @@ async function resolveSource(
   src: string,
   number: number,
   repository: string,
+  commentHead?: string,
 ): Promise<{
   url: URL;
   accept?: "application/octet-stream" | "application/vnd.github.raw+json";
@@ -112,7 +113,7 @@ async function resolveSource(
         accept: "application/octet-stream",
       };
     }
-    const { after } = await fileSource(ctx);
+    const after = commentHead ?? (await fileSource(ctx)).after;
     if (!isGitObjectId(after)) throw unavailable();
     return {
       url: gitlabRawFileUrl(ctx.root, parts.join("/"), after),
@@ -158,7 +159,7 @@ async function resolveSource(
   }
   // Resolve repository-relative images against the PR head, never a moving default branch.
   const parts = pathParts(src.split(/[?#]/, 1)[0]);
-  const { after } = await fileSource(ctx);
+  const after = commentHead ?? (await fileSource(ctx)).after;
   if (!isGitObjectId(after)) throw unavailable();
   if (ctx.github) {
     const url = githubContentsUrl(ctx.root, parts.join("/"), after);
@@ -180,21 +181,28 @@ export async function readDescriptionImage(
   cache: DescriptionImageCache,
   fresh = false,
 ) {
-  const selection = descriptionImageSelection(grant.url, number, key);
+  const {
+    cacheKey: selection,
+    scope,
+    commentId,
+    hash,
+  } = descriptionImageSelection(grant.url, number, key);
   const previous = cache.cached(selection);
   const signal = AbortSignal.any([lifetime, AbortSignal.timeout(20_000)]);
   try {
-    const { pr, root, sources } = await cache.descriptions.read(
-      grant,
-      credentials,
-      number,
-      signal,
-    );
+    const {
+      pr,
+      root,
+      head,
+      source: findSource,
+    } = await cache.sources.read(grant, credentials, number, signal, scope);
     signal.throwIfAborted();
-    const src = typeof key === "string" && sources.get(key);
+    const src = findSource(hash, commentId);
     if (!src)
       throw new RepositoryError(
-        "This image is no longer in the PR description. Refresh the PR.",
+        scope === "description"
+          ? "This image is no longer in the PR description. Refresh the PR."
+          : "This image is no longer in this comment. Refresh the PR.",
       );
     const ctx = {
       ...pullResources(
@@ -204,7 +212,7 @@ export async function readDescriptionImage(
       ),
       pr,
     };
-    const source = await resolveSource(ctx, src, number, grant.url);
+    const source = await resolveSource(ctx, src, number, grant.url, head);
     const { accept } = source;
     let url = source.url;
     for (let hop = 0; hop < 4; hop++) {

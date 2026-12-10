@@ -137,7 +137,10 @@ export function registerRepositoryRoutes(
             Number(number),
             image,
           );
-          if (session.descriptionImages.cached(selection)?.tag === clientTag) {
+          if (
+            session.descriptionImages.cached(selection.cacheKey)?.tag ===
+            clientTag
+          ) {
             signal.throwIfAborted();
             c.header("ETag", clientTag);
             return c.body(null, 204);

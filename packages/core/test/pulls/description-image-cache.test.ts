@@ -10,6 +10,72 @@ const url = new URL("https://user-images.githubusercontent.com/1/chart.png");
 const signal = new AbortController().signal;
 const png = Buffer.from("89504e470d0a1a0a", "hex");
 
+it("reads a relative Azure file-comment image at the iteration that supplied the comment", async () => {
+  const grant = {
+    url: "https://dev.azure.com/org/proj/_git/tool",
+    auth: "token",
+    token: "fixture",
+  } as const;
+  const id = "11111111-2222-3333-4444-555555555555";
+  const head = "b".repeat(40);
+  let latestHead = head;
+  const provider = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/repositories/tool"))
+        return Response.json({ id });
+      if (url.pathname.endsWith("/pullrequests/7"))
+        return Response.json({ pullRequestId: 7, repository: { id } });
+      if (url.pathname.endsWith("/iterations"))
+        return Response.json({
+          value: [
+            {
+              id: 3,
+              sourceRefCommit: { commitId: latestHead },
+              commonRefCommit: { commitId: "a".repeat(40) },
+            },
+          ],
+        });
+      if (url.pathname.endsWith("/threads")) {
+        latestHead = "c".repeat(40);
+        return Response.json({
+          value: [
+            {
+              id: 8,
+              threadContext: { filePath: "/view.ts" },
+              pullRequestThreadContext: {
+                iterationContext: { secondComparingIteration: 3 },
+              },
+              comments: [
+                {
+                  id: 1,
+                  commentType: "text",
+                  content: "![Diagram](chart.png)",
+                  author: { displayName: "Reader" },
+                  publishedDate: "2026-03-01T10:00:00Z",
+                },
+              ],
+            },
+          ],
+        });
+      }
+      expect(url.pathname).toMatch(/\/items$/);
+      expect(url.searchParams.get("versionDescriptor.version")).toBe(head);
+      return new Response(png);
+    });
+  onTestFinished(() => provider.mockRestore());
+  const result = await readDescriptionImage(
+    grant,
+    { mode: "github", token: "fixture" },
+    7,
+    `file/8:1/${descriptionImageKey("chart.png")}`,
+    signal,
+    new DescriptionImageCache(),
+  );
+  expect(result.preview).toMatch(/^data:image\/png/);
+});
+
 it("shares only overlapping live description reads and checks each remaining image independently", async () => {
   const cache = new DescriptionImageCache();
   const grant = { url: repository, auth: "token", token: "fixture" } as const;

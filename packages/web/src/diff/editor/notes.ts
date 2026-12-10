@@ -4,14 +4,8 @@ import { h, render, type VNode } from "vue";
 import type { DiffAnnotation } from "../annotations";
 import DiffNote from "../DiffNote.vue";
 import type { DiffSide } from "../hunks";
-import UserComments from "../UserComments.vue";
 
-export function commentZone(
-  comments: InlineComment[],
-  afterLineNumber: number,
-) {
-  return { afterLineNumber, content: h(UserComments, { comments }) };
-}
+export type CommentZones = Map<HTMLElement, InlineComment[]>;
 
 export function annotateSide(
   pane: editor.ICodeEditor,
@@ -19,6 +13,7 @@ export function annotateSide(
   notes: DiffAnnotation[],
   comments: InlineComment[],
   onNavigate: (id: number) => void,
+  commentZones: CommentZones,
 ) {
   const localLine = (source: number) => source - side.start + 1;
   const decorations = pane.createDecorationsCollection(
@@ -42,15 +37,20 @@ export function annotateSide(
     if (group) group.push(comment);
     else byLine.set(comment.line, [comment]);
   }
-  const clearZones = annotationZones(pane, [
-    ...notes.map((note) => ({
-      afterLineNumber: localLine(note.endLine),
-      content: h(DiffNote, { note, onNavigate }),
-    })),
-    ...Array.from(byLine, ([line, group]) =>
-      commentZone(group, localLine(line)),
-    ),
-  ]);
+  const clearZones = annotationZones(
+    pane,
+    [
+      ...notes.map((note) => ({
+        afterLineNumber: localLine(note.endLine),
+        content: h(DiffNote, { note, onNavigate }),
+      })),
+      ...Array.from(byLine, ([line, comments]) => ({
+        afterLineNumber: localLine(line),
+        comments,
+      })),
+    ],
+    commentZones,
+  );
   return () => {
     decorations.clear();
     clearZones();
@@ -59,20 +59,26 @@ export function annotateSide(
 
 export function annotationZones(
   pane: editor.ICodeEditor,
-  items: { afterLineNumber: number; content: VNode }[],
+  items: ({ afterLineNumber: number } & (
+    | { content: VNode }
+    | { comments: InlineComment[] }
+  ))[],
+  commentZones: CommentZones,
 ) {
-  const zones = items.map(({ afterLineNumber, content }) => {
+  const zones = items.map((item) => {
     // View zones reserve space but Monaco hides them from assistive technology.
     // Keep the selectable note next to the editor, outside its input handlers.
     const text = document.createElement("div");
     text.style.position = "absolute";
-    render(content, text);
     pane.getContainerDomNode().append(text);
+    // Teleport comments from the review pane so image controls retain its Vue context.
+    if ("comments" in item) commentZones.set(text, item.comments);
+    else render(item.content, text);
     return {
       id: "",
       text,
       zone: {
-        afterLineNumber,
+        afterLineNumber: item.afterLineNumber,
         heightInPx: 44,
         domNode: document.createElement("div"),
         onDomNodeTop(top: number) {
@@ -113,7 +119,7 @@ export function annotationZones(
       for (const { id } of zones) accessor.removeZone(id);
     });
     for (const { text } of zones) {
-      render(null, text);
+      if (!commentZones.delete(text)) render(null, text);
       text.remove();
     }
   };

@@ -4,7 +4,7 @@ import {
   type PullComment,
 } from "../../contracts/inline-comments";
 import type { RepositoryGrant } from "../../repository/address";
-import { isRecord, pullContext } from "../context";
+import { isRecord, type PullContext, pullContext } from "../context";
 import { commentPages } from "./pages";
 import { azureThreadComments, gitlabNote, positive } from "./posted";
 
@@ -75,25 +75,33 @@ export async function readPullComments(
   const signal = AbortSignal.any([lifetime, AbortSignal.timeout(30_000)]);
   try {
     const ctx = await pullContext(grant, credentials, number, signal);
-    const { collect, result } = commentPages<PullComment>(ctx, signal);
-    const url = (resource: string) =>
-      new URL(`${ctx.root.href}/${number}/${resource}`);
-    if (ctx.github) {
-      await collect(new URL(`issues/${number}/comments`, ctx.root), (rows) =>
-        githubComments(rows, false),
-      );
-      await collect(url("reviews"), (rows) => githubComments(rows, true));
-    } else if (ctx.gitlab) {
-      await collect(url("discussions"), gitlabDiscussions);
-    } else {
-      await collect(url("threads?api-version=7.1"), azureDiscussions);
-    }
-    signal.throwIfAborted();
-    return [...result.values()].sort(
-      (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt),
-    );
+    return await pullCommentsInContext(ctx, number, signal);
   } catch (error) {
     signal.throwIfAborted();
     throw error;
   }
+}
+
+export async function pullCommentsInContext(
+  ctx: PullContext,
+  number: number,
+  signal: AbortSignal,
+) {
+  const { collect, result } = commentPages<PullComment>(ctx, signal);
+  const url = (resource: string) =>
+    new URL(`${ctx.root.href}/${number}/${resource}`);
+  if (ctx.github) {
+    await collect(new URL(`issues/${number}/comments`, ctx.root), (rows) =>
+      githubComments(rows, false),
+    );
+    await collect(url("reviews"), (rows) => githubComments(rows, true));
+  } else if (ctx.gitlab) {
+    await collect(url("discussions"), gitlabDiscussions);
+  } else {
+    await collect(url("threads?api-version=7.1"), azureDiscussions);
+  }
+  signal.throwIfAborted();
+  return [...result.values()].sort(
+    (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt),
+  );
 }

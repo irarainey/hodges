@@ -8,8 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useApiClient } from "../api/injection";
 import CopyButton from "../content/CopyButton.vue";
-import DescriptionImage from "../content/DescriptionImage.vue";
-import MarkdownText from "../content/MarkdownText";
+import PullMarkdown from "../content/PullMarkdown.vue";
+import { providePullImages } from "../content/pull-image-context";
 import { useCommentRead } from "../diff/provider-comments";
 import UserComments from "../diff/UserComments.vue";
 import { useWorkspaceProfile } from "../preferences/workspace-profile";
@@ -64,7 +64,7 @@ const overviewCounts = computed(() => {
   if (coverage?.breakdown) return { ...coverage.breakdown, eligible: coverage.listed, reviewed: coverage.reviewed };
 });
 const hasDescription = computed(() => !!description.value?.description.trim());
-const cachedImageChecks = ref(0);
+const cachedImageChecks = providePullImages(repository, () => selected.value?.number);
 const descriptionStatus = computed(() => details.value
   ? hasDescription.value ? currentDescriptionStatus(selectedReview.value, details.value.descriptionKey) : undefined
   : !selectedReview.value?.phase ? openingBadges.value?.descriptionStatus : undefined);
@@ -289,11 +289,7 @@ watch(details, () => {
             <h3 id="author-description-heading" class="warden-label mb-0!"><FileText aria-hidden="true" class="size-4" /> Description</h3>
           </header>
           <div class="report-body">
-            <MarkdownText v-if="hasDescription" :text="description.description" reflow class="wrap-anywhere">
-              <template #descriptionImage="{ src, alt }">
-                <DescriptionImage :key="`${repository}:${selected.number}:${src}`" :source="src" :alt="alt" :repository="repository" :number="selected.number" @checking-cached="active => cachedImageChecks += active ? 1 : -1" />
-              </template>
-            </MarkdownText>
+            <PullMarkdown v-if="hasDescription" :text="description.description" reflow />
             <p v-else class="muted">No description provided.</p>
           </div>
         </section>

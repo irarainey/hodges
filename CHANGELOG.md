@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.2
+
+### Added
+
+- Images in PR and MR comments and replies, including those on files and lines, now appear inline. They follow your [existing image preference](docs/guide/preferences.md#images-in-descriptions-and-comments): load as you scroll or choose **Show image**. When you reopen a comment, Hodges rechecks its cached preview.
+
 ## 1.6.1
 
 ### Added

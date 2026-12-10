@@ -1,6 +1,7 @@
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex } from "@noble/hashes/utils";
 import MarkdownIt, { type Token } from "markdown-it";
+import type { PullComment } from "../contracts/inline-comments";
 
 export const descriptionMarkdown = new MarkdownIt({
   html: false,
@@ -45,6 +46,13 @@ descriptionMarkdown.inline.ruler.before(
 
 export function descriptionImageKey(src: string) {
   return bytesToHex(sha256(new TextEncoder().encode(src)));
+}
+
+export function pullImageKey(src: string, comment?: PullComment) {
+  const hash = descriptionImageKey(src);
+  return comment
+    ? `${"path" in comment ? "file" : "discussion"}/${comment.id}/${hash}`
+    : hash;
 }
 
 export function descriptionImageSources(text: string) {

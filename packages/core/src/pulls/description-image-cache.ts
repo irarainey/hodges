@@ -5,7 +5,7 @@ import { RepositoryError } from "../repository/errors";
 import { confirmsEntityTag, isEntityTag } from "../repository/reader";
 import { descriptionImageByteLimit } from "./description-markdown";
 import { DescriptionPreviewStore } from "./description-preview-store";
-import { LiveImageDescriptions } from "./live-image-descriptions";
+import { LiveImageSources } from "./live-image-sources";
 
 async function rasterPreview(response: Response, signal: AbortSignal) {
   const body = await boundedBody(response, descriptionImageByteLimit);
@@ -37,13 +37,23 @@ export function descriptionImageSelection(
   image: unknown,
 ) {
   validatePullNumber(number);
-  if (typeof image !== "string" || !/^[0-9a-f]{64}$/.test(image))
-    throw new RepositoryError("Invalid description image selection.");
-  return JSON.stringify([repository, number, image]);
+  const match =
+    typeof image === "string" &&
+    /^(?:(file|discussion)\/([a-zA-Z0-9:_-]{1,128})\/)?([0-9a-f]{64})$/.exec(
+      image,
+    );
+  if (!match) throw new RepositoryError("Invalid image selection.");
+  const [, scope, commentId, hash] = match;
+  return {
+    scope: scope === "file" || scope === "discussion" ? scope : "description",
+    commentId,
+    hash,
+    cacheKey: JSON.stringify([repository, number, image]),
+  } as const;
 }
 
 export class DescriptionImageCache {
-  readonly descriptions = new LiveImageDescriptions();
+  readonly sources = new LiveImageSources();
   private readonly entries = new DescriptionPreviewStore<{
     repository: string;
     etag: string;
@@ -53,7 +63,7 @@ export class DescriptionImageCache {
   }>();
 
   clear(repository?: string) {
-    this.descriptions.clear(repository);
+    this.sources.clear(repository);
     this.entries.clear(repository);
   }
 
