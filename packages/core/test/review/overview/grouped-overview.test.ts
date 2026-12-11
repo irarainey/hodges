@@ -182,7 +182,8 @@ it("carries all 500 full reviews and a change past character 200 through multipl
           (note) => note.summary === unexpected,
         );
         expect(cancellation.length).toBeGreaterThan(1);
-        const summary = `- Closing the view stops pending reads.\n- ${unexpected}`;
+        // The startup migration was in the last batch, but can lead the overview.
+        const summary = `- ${unexpected}\n- Closing the view stops pending reads.`;
         const parse = (outcomeRefs: number[][]) =>
           parsePullReport(
             JSON.stringify({ summary, scores, outcomeRefs }),
@@ -191,12 +192,12 @@ it("carries all 500 full reviews and a change past character 200 through multipl
             e,
           );
         expect(() => parse([cancellation, []])).toThrow(ReviewFormatError);
-        return parse([cancellation, [migration]]);
+        return parse([[migration], cancellation]);
       },
     },
     { ...request, signal: signal() },
   );
-  expect(result.summary).toContain(unexpected);
+  expect(result.summary.split("\n")[0]).toBe(`- ${unexpected}`);
   expect(seen.sort()).toEqual(paths);
   expect(leafSizes.some(({ count }) => count === 48)).toBe(true);
   expect(

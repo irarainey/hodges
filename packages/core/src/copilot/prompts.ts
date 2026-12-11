@@ -109,7 +109,8 @@ export const descriptionPrompt = {
 
 export const overviewGroupPrompt = {
   instruction: `${assessmentBoundary}\n\n${readPrompt("overview-group")}`,
-  prompt: "Explain the outcomes in this ordered array of review evidence:",
+  prompt:
+    "Explain the outcomes by impact. Use the original array indexes for citations:",
 };
 
 const fileSummary = readPrompt("file-summary");
