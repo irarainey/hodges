@@ -14,7 +14,7 @@ import { measureReview } from "../src/observability/review-metrics";
 
 assert(process.versions.bun, "Run this runtime compatibility probe with Bun.");
 const model = "smoke-model";
-const reviewModel = "smoke-review-model";
+const reviewModel = "gateway/smoke-review-model";
 const guidance = "Explain the reader's upgrade path.";
 const fileBudget = reviewBudget("file", "medium");
 const coverage = {

@@ -14,5 +14,5 @@ export function diagnosticHeader(host: "desktop" | "server") {
     : process.versions.bun
       ? `Bun ${process.versions.bun}`
       : `Node ${process.versions.node}`;
-  return `# Hodges ${manifest.version} | ${host} | ${platform} ${process.arch} | ${runtime} | Copilot SDK ${manifest.dependencies["@github/copilot-sdk"]}`;
+  return `# Hodges ${manifest.version} | ${host} | ${platform} ${process.arch} | ${runtime} | Copilot SDK ${manifest.dependencies["@microsoft/copilot-sdk"]}`;
 }

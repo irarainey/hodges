@@ -1,4 +1,4 @@
-import { defineTool } from "@github/copilot-sdk";
+import { defineTool } from "@microsoft/copilot-sdk";
 import type { Activity } from "../observability/activity-log";
 import {
   recordHandledException,
@@ -45,29 +45,49 @@ export function sessionTask<T>(task: AgentTask<T>): ClientTask<T> {
     recordReviewMetric("sdkSessions");
     const session = await client
       .createSession({
-        model,
+        model: credentials.mode === "byok" ? "hodges/selected" : model,
         ...(credentials.mode === "byok" && {
-          provider: {
-            type: credentials.provider,
-            baseUrl: credentials.baseUrl,
-            ...(credentials.apiKey && { apiKey: credentials.apiKey }),
-            maxOutputTokens: task.maxOutputTokens,
+          inference: {
+            providers: [
+              {
+                name: "hodges",
+                type: credentials.provider,
+                baseUrl: credentials.baseUrl,
+                ...(credentials.apiKey && { apiKey: credentials.apiKey }),
+              },
+            ],
+            models: [
+              {
+                provider: "hodges",
+                id: "selected",
+                modelId: model,
+                wireModel: model,
+                maxOutputTokens: task.maxOutputTokens,
+              },
+            ],
           },
         }),
-        availableTools: task.tool ? [`custom:${task.tool.name}`] : [],
-        excludedTools: ["builtin:*", "mcp:*"],
-        tools: task.tool ? [task.tool] : [],
-        toolSearch: { enabled: false },
-        onPermissionRequest: () => ({
-          kind: "denied-no-approval-rule-and-could-not-request-from-user",
-        }),
-        streaming: true,
+        github: {
+          telemetryEnabled: false,
+          ...(credentials.mode === "byok" && { capi: { enabled: false } }),
+        },
+        tools: {
+          availableTools: task.tool ? [`custom:${task.tool.name}`] : [],
+          excludedTools: ["builtin:*", "mcp:*"],
+          definitions: task.tool ? [task.tool] : [],
+          search: { enabled: false },
+        },
+        permissions: {
+          onRequest: () => ({
+            kind: "denied-no-approval-rule-and-could-not-request-from-user",
+          }),
+        },
+        events: { streaming: true },
         enableConfigDiscovery: false,
-        enableFileHooks: false,
-        enableSkills: false,
-        enableSessionTelemetry: false,
+        hooks: { enableRepositoryHooks: false },
+        skills: { enabled: false },
         workingDirectory: home,
-        infiniteSessions: { enabled: false },
+        state: { infiniteSessions: { enabled: false } },
         systemMessage: {
           mode: "replace",
           content: task.instruction,

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0
+
+### Changed
+
+- Desktop and hosted reviews now use Microsoft Copilot SDK v2. The runtime still runs in a separate process, and bring-your-own-key reviews use only your configured provider and selected model. No change to your connection settings is required.
+
 ## 1.6.2
 
 ### Added

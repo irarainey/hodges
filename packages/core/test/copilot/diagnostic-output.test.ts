@@ -24,7 +24,7 @@ it.each([false, true])(
     );
     const probe = `
     import { createRequire } from "node:module";
-    import { CopilotSession } from "@github/copilot-sdk";
+    import { CopilotSession } from "@microsoft/copilot-sdk";
     import { withCopilotRuntime } from "./src/copilot/runtime";
     import { activityLog, diagnosticConsole } from "./src/observability/activity-log";
     const log = activityLog("server", ${enabled ? "diagnosticConsole" : "undefined"});
@@ -33,9 +33,9 @@ it.each([false, true])(
     session._dispatchEvent({
       type: "mcp.oauth_required", data: { requestId: "private-request" }
     });
-    const sdkRequire = createRequire(require.resolve("@github/copilot-sdk"));
+    const sdkRequire = createRequire(require.resolve("@microsoft/copilot-sdk"));
     const { ResponseError } = sdkRequire("vscode-jsonrpc/node");
-    for (const Session of [CopilotSession, require("@github/copilot-sdk").CopilotSession]) {
+    for (const Session of [CopilotSession, require("@microsoft/copilot-sdk").CopilotSession]) {
       for (const type of ["permission.requested", "external_tool.requested"]) {
         const pending = new Session("private-session");
         pending.permissionHandler = () => ({kind: "user-not-available"});

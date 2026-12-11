@@ -8,4 +8,4 @@
 
 The [production trim](../../packages/core/scripts/trim-sdk-tools.ts) omits bundled search tools and browser/computer automation plugins from the pinned Windows and Linux x64 packages. Hodges supplies its own review evidence and disables built-in and MCP tools. Keep the native runtime, authentication libraries and notices. Other architectures and SDK versions keep the default tool payload until their packaged runtimes are verified.
 
-**Unrecorded.** What would justify migrating to another SDK.
+**V2 migration.** Move to the maintained `@microsoft/copilot-sdk` and its matching protocol-4 runtime. Explicitly spawn it over stdio rather than adopting the new in-process default: each job needs an isolated environment, and terminating a timed-out model must not stop the host or another review. For bring-your-own-key sessions, disable the Copilot model catalog and route only to the named provider; pass the selected deployment ID unchanged on the wire.

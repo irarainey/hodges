@@ -1,34 +1,9 @@
-import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 import type { PullComment } from "@workspace/core/contracts";
-import { createServer, type ViteDevServer } from "vite";
-import { afterAll, beforeAll, expect, it } from "vitest";
-import type { Component } from "vue";
-
-const require = createRequire(import.meta.url);
-const { createSSRApp, h }: typeof import("vue") = require("vue");
-const { renderToString }: typeof import("vue/server-renderer") =
-  require("vue/server-renderer");
-let server: ViteDevServer | undefined;
-let UserComments: Component;
-let providePullImages: typeof import("../../src/content/pull-image-context").providePullImages;
-
-beforeAll(async () => {
-  const root = fileURLToPath(new URL("../../", import.meta.url));
-  server = await createServer({
-    root,
-    configFile: fileURLToPath(new URL("../../vite.config.ts", import.meta.url)),
-    server: { middlewareMode: true, watch: null, hmr: false },
-    logLevel: "error",
-  });
-  ({ default: UserComments } = await server.ssrLoadModule(
-    "/src/diff/UserComments.vue",
-  ));
-  ({ providePullImages } = await server.ssrLoadModule(
-    "/src/content/pull-image-context.ts",
-  ));
-});
-afterAll(async () => server?.close());
+import { expect, it } from "vitest";
+import { createSSRApp, h } from "vue";
+import { renderToString } from "vue/server-renderer";
+import { providePullImages } from "../../src/content/pull-image-context";
+import UserComments from "../../src/diff/UserComments.vue";
 
 it.each(["", "<!-- ai-pr-review:hidden-metadata -->", "![Diagram](chart.png)"])(
   "wraps comment Markdown naturally when it contains %s",

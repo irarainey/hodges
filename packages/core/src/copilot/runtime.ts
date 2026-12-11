@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { CopilotClient, RuntimeConnection } from "@github/copilot-sdk";
+import { CopilotClient, RuntimeConnection } from "@microsoft/copilot-sdk";
 import { GitHubConnection } from "../auth/github-login";
 import { appName } from "../config/app";
 import { type Credentials, validateCredentials } from "../contracts/account";
@@ -142,9 +142,11 @@ function reviewRuntime(
     home = await mkdtemp(join(root, "session-"));
     lifetime.throwIfAborted();
     client = new CopilotClient({
-      connection: RuntimeConnection.forStdio({
+      runtime: RuntimeConnection.forSpawnedStdio({
         path: options.cliPath,
         env: runtimeEnv(home, localProxy),
+        baseDirectory: home,
+        workingDirectory: home,
       }),
       ...(localProxy && {
         network: {
@@ -155,11 +157,11 @@ function reviewRuntime(
         },
       }),
       mode: "empty",
-      baseDirectory: home,
-      workingDirectory: home,
-      useLoggedInUser: false,
-      ...(credentials.mode === "github" && { gitHubToken: credentials.token }),
-      logLevel: "none",
+      github: {
+        useLoggedInUser: false,
+        ...(credentials.mode === "github" && { token: credentials.token }),
+      },
+      observability: { logLevel: "none" },
     });
     const started = performance.now();
     recordReviewMetric("runtimeStarts");

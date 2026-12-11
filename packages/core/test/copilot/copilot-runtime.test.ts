@@ -1,7 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import { readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
-import type { CopilotClientOptions, SessionConfig } from "@github/copilot-sdk";
+import type {
+  CopilotClientOptions,
+  CreateSessionOptions,
+} from "@microsoft/copilot-sdk";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { GitHubConnection } from "../../src/auth/github-login";
 import { SqliteStore } from "../../src/cache/sqlite-store";
@@ -22,8 +25,8 @@ import { SessionReviewSlots } from "../../src/review/scheduler";
 import { summariseSelection } from "../../src/review/selection";
 import { fixtureScores } from "../fixtures/risk-scores";
 
-vi.mock("@github/copilot-sdk", async (loadOriginal) => ({
-  ...(await loadOriginal<typeof import("@github/copilot-sdk")>()),
+vi.mock("@microsoft/copilot-sdk", async (loadOriginal) => ({
+  ...(await loadOriginal<typeof import("@microsoft/copilot-sdk")>()),
   get CopilotClient() {
     return FakeClient;
   },
@@ -50,7 +53,7 @@ const send = vi.fn(async (_client: FakeClient, _prompt: string) => response);
 class FakeSession {
   constructor(
     client: FakeClient,
-    readonly config: SessionConfig,
+    readonly config: CreateSessionOptions,
   ) {
     this.sendAndWait = vi.fn((prompt: string, _timeoutMs: number) =>
       send(client, prompt),
@@ -74,7 +77,7 @@ class FakeClient {
     return [];
   });
   readonly listModels = listModels;
-  async createSession(config: SessionConfig) {
+  async createSession(config: CreateSessionOptions) {
     const session = new FakeSession(this, config);
     this.sessions.push(session);
     return session;
@@ -147,29 +150,64 @@ function mockPull(beforeHeader?: () => Promise<void>) {
       });
     }
 
-    it("starts a model runtime with the renewed access token, not the saved expired token", async () => {
-      const connection = new GitHubConnection({
-        mode: "github",
-        token: "expired",
-        refresh: {
-          token: "private-refresh",
-          clientId: "fixture",
-          accessExpiresAt: 1,
-        },
-      });
-      vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-        Response.json({
-          access_token: "renewed",
-          refresh_token: "next-refresh",
-        }),
-      );
-      await service.listReviewModels(connection, new AbortController().signal);
-      expect(clients[0]?.options.gitHubToken).toBe("renewed");
-      expect(JSON.stringify(clients[0]?.options)).not.toContain("refresh");
-    });
     throw Error("Unexpected fixture read");
   });
 }
+
+it("starts a model runtime with the renewed access token, not the saved expired token", async () => {
+  const connection = new GitHubConnection({
+    mode: "github",
+    token: "expired",
+    refresh: {
+      token: "private-refresh",
+      clientId: "fixture",
+      accessExpiresAt: 1,
+    },
+  });
+  vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+    Response.json({
+      access_token: "renewed",
+      refresh_token: "next-refresh",
+    }),
+  );
+  await service.listReviewModels(connection, new AbortController().signal);
+  expect(clients[0]?.options.github).toEqual({
+    token: "renewed",
+    useLoggedInUser: false,
+  });
+  expect(JSON.stringify(clients[0]?.options)).not.toContain("refresh");
+});
+
+it("routes a BYOK review only to the selected deployment, without a Copilot fallback", async () => {
+  const byok = {
+    mode: "byok",
+    provider: "azure",
+    baseUrl: "https://fixture.invalid",
+    apiKey: "fixture-key",
+    model: "default",
+  } as const;
+  const model = "team/deployment";
+  const report = await service.summariseFile(
+    byok,
+    patch,
+    new AbortController().signal,
+    model,
+  );
+  expect(report.model).toBe(model);
+  const client = clients[0];
+  expect(client.options.github).toEqual({ useLoggedInUser: false });
+  const session = client.sessions[0].config;
+  expect(session.github?.capi?.enabled).toBe(false);
+  const [provider] = session.inference?.providers ?? [];
+  const [selected] = session.inference?.models ?? [];
+  expect(provider).toMatchObject({
+    type: byok.provider,
+    baseUrl: byok.baseUrl,
+    apiKey: byok.apiKey,
+  });
+  expect(selected).toMatchObject({ provider: provider.name, wireModel: model });
+  expect(session.model).toBe(`${provider.name}/${selected.id}`);
+});
 
 it.each([
   { file: false, busy: false },
@@ -412,7 +450,7 @@ it.each([false, true])(
     expect(clients[0].sessions).toHaveLength(invalid ? 3 : 2);
     expect(clients[0].stop).toHaveBeenCalledOnce();
     expect(clients[0].sessions[1].config).toMatchObject({
-      availableTools: [],
+      tools: { availableTools: [] },
       systemMessage: {
         content: expect.stringContaining("Try to disprove each finding"),
       },
@@ -442,7 +480,7 @@ it("names an archive from only its opening question and a brief reply excerpt, w
   await expect(name()).resolves.toBe(title);
   expect(clients[0].sessions[0].config).toMatchObject({
     model: "chosen-model",
-    availableTools: [],
+    tools: { availableTools: [] },
   });
   expect(send.mock.lastCall?.[1]).toContain(opening.question);
   expect(send.mock.lastCall?.[1]).not.toContain("private-answer-tail");
@@ -498,8 +536,10 @@ it("keeps follow-ups tool-free and returns only a scope reminder for an unrelate
     .trimEnd();
   expect(session).toHaveBeenCalledWith(
     expect.objectContaining({
-      availableTools: [],
-      excludedTools: ["builtin:*", "mcp:*"],
+      tools: expect.objectContaining({
+        availableTools: [],
+        excludedTools: ["builtin:*", "mcp:*"],
+      }),
       enableConfigDiscovery: false,
       systemMessage: expect.objectContaining({
         mode: "replace",
@@ -514,7 +554,7 @@ it("keeps follow-ups tool-free and returns only a scope reminder for an unrelate
   );
   expect(session).toHaveBeenCalledWith(
     expect.objectContaining({
-      tools: [],
+      tools: expect.objectContaining({ definitions: [] }),
       systemMessage: expect.objectContaining({
         content: expect.not.stringContaining(guidance),
       }),
@@ -806,9 +846,11 @@ it("runs independent tool-free panel sessions under the shared limit, then recon
   }
   for (const s of sessions)
     expect(s.config).toMatchObject({
-      tools: [],
-      availableTools: [],
-      excludedTools: ["builtin:*", "mcp:*"],
+      tools: {
+        definitions: [],
+        availableTools: [],
+        excludedTools: ["builtin:*", "mcp:*"],
+      },
       enableConfigDiscovery: false,
     });
 });
@@ -1175,7 +1217,7 @@ it("aborting active sessions stops only their owning job; standalone and subsequ
   const other: Credentials = { mode: "github", token: "fixture-b" };
   const release = gate();
   send.mockImplementation(async (client) => {
-    if (client.options.gitHubToken === credentials.token)
+    if (client.options.github?.token === credentials.token)
       await new Promise<void>((_, reject) =>
         client.stopped.signal.addEventListener(
           "abort",
@@ -1202,7 +1244,7 @@ it("aborting active sessions stops only their owning job; standalone and subsequ
     a.abort(Error("cancelled"));
     await rejected;
     const cancelledClients = clients.filter(
-      (c) => c.options.gitHubToken === credentials.token,
+      (c) => c.options.github?.token === credentials.token,
     );
     expect(cancelledClients).toHaveLength(2);
     for (const client of cancelledClients) {
@@ -1223,7 +1265,12 @@ it("aborting active sessions stops only their owning job; standalone and subsequ
     review.summariseFile(other, patch, b.signal),
   );
   expect(clients).toHaveLength(7);
-  expect(new Set(clients.map((c) => c.options.workingDirectory)).size).toBe(7);
+  const homes = clients.map(({ options: { runtime } }) => {
+    expect.assert(runtime?.kind === "spawned-stdio");
+    expect(runtime.workingDirectory).toBe(runtime.baseDirectory);
+    return runtime.workingDirectory;
+  });
+  expect(new Set(homes).size).toBe(7);
   expect(await readdir(stateDirectory)).toEqual([]);
 });
 
