@@ -35,3 +35,22 @@ it("asks for impact-first ordering both within large-PR groups and across the fi
   );
   expect(overviewGroupPrompt.prompt).toContain("original array indexes");
 });
+
+it("directs long multi-topic PR overviews to use sections without forcing them on short or single-topic reviews", () => {
+  const { instruction } = reviewPrompt(
+    "whole PR",
+    reviewBudget("whole PR", "long"),
+  );
+  expect(instruction).toMatch(
+    /long overview covering distinct topics, use one level of '### ' subheadings/i,
+  );
+  expect(instruction).toMatch(
+    /skip headings when there is only one coherent topic or a short list/i,
+  );
+  expect(instruction).not.toContain("No headings or labels.");
+  for (const scope of ["file", "commit"] as const) {
+    expect(
+      reviewPrompt(scope, reviewBudget(scope, "long")).instruction,
+    ).toContain("No headings or labels.");
+  }
+});

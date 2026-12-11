@@ -24,6 +24,8 @@ The [provider reader](packages/core/src/repository/reader.ts) uses native `fetch
 | Inspect files, comments and images | A diff can need content that the list didn't include. Inline comments are fetched for the comparison, not per file; general discussion is separate. Overlapping image previews share the live description or comment-list read but fetch their own image bytes.                                                                                                                                                                                                  |
 | Review and chat                    | Reviews can reuse verified evidence, but display metadata alone isn't a patch. Rechecking mutable PR metadata after pagination prevents attaching results to the wrong comparison. Restoring protected source or chat evidence can require a separate access check.                                                                                                                                                                                              |
 
+For a wide Azure PR with a merge, [file attribution](packages/core/src/pulls/azure-file-history.ts) compares the remaining member commits' changed paths. A single match needs no ordering. When several commits touched a path, use confirmed ancestry or the provider's path history, never timestamps. An incomplete scan cannot establish a unique match.
+
 When a provider throttles a list read, in-flight requests may finish, but the reader starts no more work. The host returns any listed rows and the remaining cooldown. The repository's list controller keeps previously shown rows and resumes from page one after the cooldown; an unread page is not evidence that a request closed.
 
 ## Posted comments

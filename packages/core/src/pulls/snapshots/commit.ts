@@ -8,7 +8,11 @@ import { gitlabCommitUrl } from "../../repository/gitlab-urls";
 import { isGitObjectId } from "../../repository/object-id";
 import { azureComparison } from "../changed-files";
 import { commitFileCounts } from "../commit-file-counts";
-import { githubCommitFailure, githubCommitPage } from "../commit-pages";
+import {
+  azureCommitMetadata,
+  githubCommitFailure,
+  githubCommitPage,
+} from "../commit-pages";
 import { azureCommitChanges, changedCommitPaths } from "../commit-paths";
 import {
   type DetailList,
@@ -162,17 +166,7 @@ export async function readCommitSnapshot(
     stats = info.stats;
     verifyGitlabCommitListing(entries, stats, false);
   } else {
-    const meta = async () => {
-      const url = new URL(`commits/${sha}`, ctx.root);
-      url.searchParams.set("api-version", "7.1");
-      const row = object((await ctx.get(url)).data);
-      if (row.commitId !== sha) return invalid();
-      const parents = list(row.parents);
-      if (!parents.every(isGitObjectId)) return invalid();
-      return { message: text(row.comment), parents };
-    };
-    const info = await (ctx.immutable?.read(sha, "azure-metadata", meta) ??
-      meta());
+    const info = await azureCommitMetadata(ctx, sha);
     message = info.message;
     // Azure's first-parent merge diff isn't necessarily its commit changes list.
     canSavePaths = info.parents.length <= 1;

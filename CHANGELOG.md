@@ -5,9 +5,15 @@
 ### Changed
 
 - [PR and MR overviews](docs/guide/review-order.md#3-overview-how-do-the-edits-work-together) now lead with the change that matters most across the whole review, even when files are reviewed in batches. The order reflects how much a workflow changes and who is affected, not just risk scores or the number of lines changed.
+- Long, multi-topic overviews favour descriptive subheadings over a single dense list. Overview bullets have more space between them, including in saved reviews. Short or single-topic explanations need no headings.
 - Desktop and hosted reviews now use Microsoft Copilot SDK v2. The runtime still runs in a separate process, and bring-your-own-key reviews use only your configured provider and selected model. No change to your connection settings is required.
 - Reviews request completed answers instead of streaming unused text. Chat and the connection test still show text as it arrives. On large PRs, Hodges asks for structured overview groups and checks that every input is represented, even when the provider needs the text fallback.
 - Model retries respect provider cooldowns. If a cooldown exceeds the request deadline, Hodges reports that you can try again later instead of immediately retrying. [Opt-in diagnostics](docs/diagnostics.md#a-review-is-slow) now include reported token counts and provider time.
+
+### Fixed
+
+- On large Azure DevOps PRs, the Files tab can recover missing commit links across merges and keeps links confirmed before the upgrade. A deleted file with unavailable history no longer hides links for other files.
+- Source and target branch names in the details pane now stay on one line when there is room and wrap when the pane is too narrow.
 
 ## 1.6.2
 

@@ -16,7 +16,9 @@ function plainLine(text: string) {
   return (
     text.length > 0 &&
     text === text.trim() &&
-    !/[\r\n]|^(?:#{1,6}\s|[-+*](?:\s|$)|\d+[.)]\s|>|```|~~~)/u.test(text) &&
+    !/[\r\n]|^(?:#{1,6}(?:\s|$)|[-+*](?:\s|$)|\d+[.)]\s|>|```|~~~|=+$|-+$)/u.test(
+      text,
+    ) &&
     !/^(?:\*\*|__)?(?:what changed|why this rating|summary)(?:\*\*|__)?\s*(?::|$)/iu.test(
       text,
     )
@@ -42,9 +44,38 @@ function validReviewLines(
 
 export function isReviewNarrative(
   value: unknown,
-  _scope?: ReviewBudget["scope"],
+  scope?: ReviewBudget["scope"],
 ): value is string {
-  return typeof value === "string" && validReviewLines(value, plainLine);
+  if (typeof value !== "string") return false;
+  if (scope !== "whole PR" || !value.includes("### "))
+    return validReviewLines(value, plainLine);
+
+  const headings = new Set<string>();
+  let needsBody = false;
+  const valid = validReviewLines(value, (line, bullet, index) => {
+    if (!bullet && line.startsWith("### ")) {
+      const title = line.slice(4);
+      if (
+        index === 0 ||
+        value.startsWith("- ") ||
+        needsBody ||
+        !plainLine(title) ||
+        !/\p{L}/u.test(title) ||
+        !isReviewProse(title) ||
+        /^(?:overview|implementation|configuration|tests?|risks?)[:.]?$/iu.test(
+          title,
+        ) ||
+        headings.has(title.toLowerCase())
+      )
+        return false;
+      headings.add(title.toLowerCase());
+      needsBody = true;
+      return true;
+    }
+    needsBody = false;
+    return plainLine(line);
+  });
+  return valid && !needsBody && headings.size !== 1;
 }
 
 export interface PanelCoverage {

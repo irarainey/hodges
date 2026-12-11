@@ -266,11 +266,16 @@ describe("review stream payloads", () => {
       head,
       revision,
       steps: [
-        { ...step, summaryLine: 0 },
+        { ...step, summaryLine: 2 },
         { ...step, path: "form.ts", side: "context" },
       ],
     };
-    const overview = { ...pull, walkthrough };
+    const overview = {
+      ...pull,
+      walkthrough,
+      summary:
+        "Failed saves no longer lose work.\n\n### Drafts survive a failed save\nThe editor clears the draft only after saving.\n- Closing an unsaved draft still discards it.\n\n### Older drafts can be exported\nThe exporter now includes archived items.",
+    };
     await expect(
       read(event("done", { ...overview, headCommit: head, revision }), false),
     ).resolves.toMatchObject(overview);

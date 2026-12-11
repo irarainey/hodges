@@ -1,8 +1,40 @@
+import { isGitObjectId } from "../repository/object-id";
 import { azureFileEntries } from "./changed-files";
 import { githubCommitPage } from "./commit-pages";
-import { list, object, type PullContext, text } from "./context";
+import { invalid, list, object, type PullContext, text } from "./context";
 import { gitlabDiffPage } from "./gitlab-diffs";
 import { collect, hasNextPage } from "./pagination";
+
+export async function lastPathCommit(
+  ctx: PullContext,
+  head: string,
+  path: string,
+): Promise<string | null> {
+  const url = new URL(ctx.gitlab ? "repository/commits" : "commits", ctx.root);
+  if (ctx.github || ctx.gitlab) {
+    url.searchParams.set(ctx.github ? "sha" : "ref_name", head);
+    url.searchParams.set("path", path);
+    url.searchParams.set("per_page", "1");
+    if (ctx.gitlab) url.searchParams.set("order", "topo");
+  } else {
+    url.search = new URLSearchParams({
+      "api-version": "7.1",
+      "itemVersion.versionType": "commit",
+      "itemVersion.version": head,
+      itemPath: path,
+      excludeDeletes: "false",
+      $top: "1",
+    }).toString();
+  }
+  const { data } = await ctx.get(url);
+  const [first] = list(
+    ctx.github || ctx.gitlab ? data : object(data).value,
+    "commits",
+  );
+  if (first === undefined) return null;
+  const id = object(first)[ctx.github ? "sha" : ctx.gitlab ? "id" : "commitId"];
+  return isGitObjectId(id) ? id : invalid("commit.id");
+}
 
 export async function azureCommitChanges(
   ctx: PullContext,

@@ -1,7 +1,21 @@
 import { RepositoryAccessError, RepositoryError } from "../repository/errors";
 import { gitlabCommitUrl } from "../repository/gitlab-urls";
+import { isGitObjectId } from "../repository/object-id";
 import { invalid, list, object, type PullContext, text } from "./context";
 import { hasNextPage } from "./pagination";
+
+export function azureCommitMetadata(ctx: PullContext, sha: string) {
+  const load = async () => {
+    const url = new URL(`commits/${sha}`, ctx.root);
+    url.searchParams.set("api-version", "7.1");
+    const row = object((await ctx.get(url)).data);
+    if (row.commitId !== sha) return invalid("commit.id");
+    const parents = list(row.parents);
+    if (!parents.every(isGitObjectId)) return invalid("commit.id");
+    return { message: text(row.comment), parents };
+  };
+  return ctx.immutable?.read(sha, "azure-metadata", load) ?? load();
+}
 
 // Keep Git fields used by Hodges, not provider profiles, signatures, links or headers.
 function fields(row: Record<string, unknown>, keys: string[]) {

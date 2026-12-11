@@ -246,7 +246,7 @@ watch(details, () => {
         <ReviewProgress :label="`Loading ${tab}…`" />
       </TabsContent>
       <TabsContent v-if="details || !detailError" value="overview" class="section-body">
-        <ReportCard :key="selected.number"
+        <ReportCard :key="selected.number" class="overview-report"
           :outdated-head="outdatedHead"
           :review-subject="`${terms.short} overview`" :busy="selectedReview?.overviewOnly" :read-only="!details || !!selectedReview?.phase"
           :report="details ? overviewResult?.report : savedOverview"

@@ -63,7 +63,8 @@ export function formatReviewInstructions(
     .replaceAll("{{length}}", length)
     .replaceAll(
       "{{summaryFormat}}",
-      "Explain related edits together in plain prose. Use '- ' bullets when they help distinguish high-level changes. If one feature has several changes the reader needs to distinguish, state its overall effect in the parent bullet, then indent its child bullets by exactly two spaces ('  - '). Use at most one level of nesting. Don't unpack routine implementation or tests into sub-bullets. No headings or labels.",
+      "Explain related edits together in plain prose. Use '- ' bullets when they help distinguish high-level changes. If one feature has several changes the reader needs to distinguish, state its overall effect in the parent bullet, then indent its child bullets by exactly two spaces ('  - '). Use at most one level of nesting. Don't unpack routine implementation or tests into sub-bullets." +
+        (scope === "whole PR" ? "" : " No headings or labels."),
     )
     .replaceAll(
       "{{summaryBudget}}",

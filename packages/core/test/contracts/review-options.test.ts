@@ -89,6 +89,50 @@ it.each([
   },
 );
 
+it("accepts optional, populated peer sections only in a whole-PR overview", () => {
+  const lead = "Operators can recover interrupted jobs without starting over.";
+  const recovery = "### Jobs resume from the last checkpoint";
+  const exports = "### Auditors can export past runs";
+  const body =
+    "The worker reloads its saved position.\n- Jobs without a checkpoint still start over.";
+  const summary = [
+    lead,
+    recovery,
+    body,
+    exports,
+    "The export includes archived runs.",
+  ].join("\n\n");
+  const report = (summary: string) =>
+    JSON.stringify({ summary, scores: fixtureScores(0) });
+  const overview = (s: string) =>
+    parsePullReport(report(s), reviewBudget("whole PR")).summary;
+  expect(overview(summary)).toBe(summary);
+  expect(overview(lead)).toBe(lead);
+  for (const invalid of [
+    summary.slice(lead.length + 2),
+    summary.slice(0, summary.indexOf(exports)).trimEnd(),
+    summary.replace(body, ""),
+    summary.slice(0, summary.lastIndexOf("\n\n")),
+    summary.replace(exports, recovery),
+    summary.replace(exports, "#### Exporting runs"),
+    summary.replace(exports, "###"),
+    summary.replace(exports, "Exporting runs\n---"),
+    summary.replace(exports, "### Implementation"),
+    summary.replace(exports, "### git status"),
+  ])
+    expect(() => overview(invalid)).toThrow(ReviewFormatError);
+  expect(() =>
+    parsePullReport(report(summary), reviewBudget("commit")),
+  ).toThrow(ReviewFormatError);
+  expect(() =>
+    parseFileReport(
+      JSON.stringify({ summary, scores: 0, findings: [] }),
+      reviewBudget("file"),
+      "",
+    ),
+  ).toThrow(ReviewFormatError);
+});
+
 it.each(["short", "medium", "long"] as const)(
   "preserves %s commit thresholds and leaves file reviews unchanged",
   (length) => {
