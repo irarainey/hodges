@@ -35,7 +35,7 @@ const provider = createServer(async (request, response) => {
     };
     const { arm, fault } = trial;
     assert.equal(body.model, model);
-    assert.equal(body.stream, true);
+    assert(!body.stream);
     assert.equal(body.tools?.length ?? 0, 0);
     assert(
       JSON.stringify(body.messages).includes(
@@ -44,18 +44,6 @@ const provider = createServer(async (request, response) => {
       "Missing short file review budget",
     );
     trial.turns++;
-    response.writeHead(200, { "content-type": "text/event-stream" });
-    const frame = (delta: object, finish: string | null = null) => {
-      response.write(
-        `data: ${JSON.stringify({
-          id: `chatcmpl-${trial?.turns}`,
-          object: "chat.completion.chunk",
-          created: 1,
-          model,
-          choices: [{ index: 0, delta, finish_reason: finish }],
-        })}\n\n`,
-      );
-    };
     {
       const message = body.messages.find(
         (m) =>
@@ -110,13 +98,21 @@ const provider = createServer(async (request, response) => {
       if (fault === "wrong-line") rows[0].citedRow = rows[1].citedRow;
       if (fault === "swap-prose")
         [rows[0].report, rows[1].report] = [rows[1].report, rows[0].report];
-      frame({
+      const messageOut = {
         role: "assistant",
         content: JSON.stringify(arm === "batch" ? rows : rows[0].report),
-      });
-      frame({}, "stop");
+      };
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(
+        JSON.stringify({
+          id: `chatcmpl-${trial.turns}`,
+          object: "chat.completion",
+          created: 1,
+          model,
+          choices: [{ index: 0, message: messageOut, finish_reason: "stop" }],
+        }),
+      );
     }
-    response.end("data: [DONE]\n\n");
   } catch (error) {
     failure ??= error;
     if (!response.headersSent) response.writeHead(400);

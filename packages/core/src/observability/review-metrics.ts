@@ -19,6 +19,27 @@ export function recordReviewMetric(name: MetricName, value = 1) {
   if (data) data.counts[name] = (data.counts[name] ?? 0) + value;
 }
 
+// Runtime event callbacks can run outside the assessment's async context.
+export function modelUsageRecorder() {
+  const counts = active.getStore()?.counts;
+  if (!counts) return;
+  const add = (name: MetricName, value: number | undefined) => {
+    if (typeof value === "number" && Number.isFinite(value) && value >= 0)
+      counts[name] = (counts[name] ?? 0) + value;
+  };
+  return (usage: {
+    duration?: number;
+    inputTokens?: number;
+    outputTokens?: number;
+    cacheReadTokens?: number;
+  }) => {
+    add("providerDurationMs", usage.duration);
+    add("inputTokens", usage.inputTokens);
+    add("outputTokens", usage.outputTokens);
+    add("cacheReadTokens", usage.cacheReadTokens);
+  };
+}
+
 export function firstFileReady() {
   const data = active.getStore();
   if (data && data.counts.firstFileMs === undefined)

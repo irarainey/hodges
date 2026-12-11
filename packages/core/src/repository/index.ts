@@ -30,6 +30,7 @@ export {
   validateReviewModel,
   validateReviewModelProfile,
 } from "../review/models/policy";
+export { modelRequestDeadline } from "../review/models/request-deadline";
 export {
   parseRepository,
   type RepositoryGrant,

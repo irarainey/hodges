@@ -4,6 +4,7 @@ import { noteHostFailure } from "@workspace/core/host-diagnostics";
 import { ReviewError } from "@workspace/core/pull-report";
 import {
   chatRequestTimeoutMs,
+  modelRequestDeadline,
   parseRepository,
   RepositoryAccessError,
   RepositoryError,
@@ -75,12 +76,9 @@ export function registerChatRoute(
       const action =
         input && typeof input === "object" && "action" in input && input.action;
       const ask = action === "ask";
-      const signal = AbortSignal.any([
-        lifetime,
-        c.req.raw.signal,
-        disconnect.signal,
-        AbortSignal.timeout(ask ? chatRequestTimeoutMs : 90_000),
-      ]);
+      const signal = modelRequestDeadline(
+        ask ? chatRequestTimeoutMs : 90_000,
+      ).signal(lifetime, c.req.raw.signal, disconnect.signal);
       if (ask && reviewBusy(session))
         return c.json(
           { error: "All review slots are busy. Try again shortly." },

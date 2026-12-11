@@ -3,9 +3,11 @@ import {
   noteHostFailure,
   recordAccountContext,
 } from "@workspace/core/host-diagnostics";
+import { ModelRetryDeferredError } from "@workspace/core/pull-report";
 import {
   connectionRequestTimeoutMs,
   modelListRequestTimeoutMs,
+  modelRequestDeadline,
   RepositoryError,
 } from "@workspace/core/repositories";
 import {
@@ -50,11 +52,10 @@ export function registerModelRoutes(
         409,
       );
     session.listingModels = true;
-    const signal = AbortSignal.any([
+    const signal = modelRequestDeadline(modelListRequestTimeoutMs).signal(
       session.lifetime.signal,
       c.req.raw.signal,
-      AbortSignal.timeout(modelListRequestTimeoutMs),
-    ]);
+    );
     try {
       const models = await hostModelSlots.run(signal, () =>
         engine.listReviewModels(credentials, signal),
@@ -66,7 +67,9 @@ export function registerModelRoutes(
       return c.json(
         {
           error:
-            "Could not load review models. Check your connection and try again.",
+            error instanceof ModelRetryDeferredError
+              ? error.message
+              : "Could not load review models. Check your connection and try again.",
         },
         502,
       );
@@ -85,11 +88,10 @@ export function registerModelRoutes(
     return activityStream(c, async (stream) => {
       const disconnect = new AbortController();
       stream.onAbort(() => disconnect.abort());
-      const signal = AbortSignal.any([
+      const signal = modelRequestDeadline(connectionRequestTimeoutMs).signal(
         disconnect.signal,
         session.lifetime.signal,
-        AbortSignal.timeout(connectionRequestTimeoutMs),
-      ]);
+      );
       let pending = Promise.resolve();
       try {
         await hostModelSlots.run(signal, () =>
@@ -112,7 +114,9 @@ export function registerModelRoutes(
           await stream.writeSSE({
             event: "error",
             data: JSON.stringify(
-              "Connection test failed. Check your credentials and model.",
+              error instanceof ModelRetryDeferredError
+                ? error.message
+                : "Connection test failed. Check your credentials and model.",
             ),
           });
       } finally {

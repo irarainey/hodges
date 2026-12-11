@@ -2,6 +2,7 @@ import type { PanelCoverage } from "../../contracts/reports";
 import { recordHandledException } from "../../observability/host-diagnostics";
 import { recordReviewMetric } from "../../observability/review-metrics";
 import {
+  ModelRetryDeferredError,
   ReviewError,
   ReviewFormatError,
   ReviewTimeoutError,
@@ -60,9 +61,27 @@ export async function reviewWithModels<T>(
     const results: Attempt<T>[] = [];
     for (;;) {
       const attempts = await Promise.allSettled(
-        pending.map((i) =>
-          slots.run(signal, async (): Promise<Attempt<T>> => {
+        pending.map(async (i): Promise<Attempt<T>> => {
+          const previous = results[i];
+          if (previous && !previous.ok) {
+            try {
+              await waitForModelRetry(
+                budgets[i].used - 1,
+                signal,
+                previous.error,
+              );
+            } catch (error) {
+              if (error instanceof ModelRetryDeferredError)
+                return { ok: false, error };
+              throw error;
+            }
+          }
+          return slots.run(signal, async (): Promise<Attempt<T>> => {
             await start();
+            if (previous)
+              recordReviewMetric(
+                single ? "singleModelRetries" : "rubberduckRetries",
+              );
             try {
               return {
                 ok: true,
@@ -74,8 +93,8 @@ export async function reviewWithModels<T>(
               recordHandledException("model-attempt", error);
               return { ok: false, error };
             }
-          }),
-        ),
+          });
+        }),
       );
       signal.throwIfAborted();
       attempts.forEach((attempt, j) => {
@@ -101,14 +120,6 @@ export async function reviewWithModels<T>(
         );
       });
       if (!pending.length) return results;
-      recordReviewMetric(
-        single ? "singleModelRetries" : "rubberduckRetries",
-        pending.length,
-      );
-      await waitForModelRetry(
-        Math.max(...pending.map((i) => budgets[i].used)) - 1,
-        signal,
-      );
     }
   }
   const completed = await stage(models.length ? models : [undefined]);
@@ -127,6 +138,9 @@ export async function reviewWithModels<T>(
   );
   const [lead] = reviewers;
   if (!lead) {
+    for (const result of completed)
+      if (!result.ok && result.error instanceof ModelRetryDeferredError)
+        throw result.error;
     const first = completed[0];
     if (!first.ok && first.error instanceof ReviewError) throw first.error;
     throw new ReviewError(

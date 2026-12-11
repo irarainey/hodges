@@ -62,6 +62,26 @@ function frame(
   );
 }
 
+function complete(response: ServerResponse, result: object) {
+  response.writeHead(200, { "Content-Type": "application/json" });
+  response.end(
+    JSON.stringify({
+      id: `chatcmpl-smoke-${calls}`,
+      object: "chat.completion",
+      created: 1,
+      model: reviewModel,
+      choices: [
+        {
+          index: 0,
+          message: { role: "assistant", content: JSON.stringify(result) },
+          finish_reason: "stop",
+        },
+      ],
+      usage: { prompt_tokens: 17, completion_tokens: 10, total_tokens: 27 },
+    }),
+  );
+}
+
 // Only the provider is simulated. The service, SDK, spawned platform CLI,
 // JSON-RPC, tool dispatch, and assistant delta events are all real.
 const provider = createServer(async (request, response) => {
@@ -76,15 +96,21 @@ const provider = createServer(async (request, response) => {
     const body = JSON.parse(Buffer.concat(parts).toString()) as {
       model: string;
       stream: boolean;
+      response_format?: { type: string; json_schema?: { strict: boolean } };
       max_tokens?: number;
       max_completion_tokens?: number;
       tools?: { function: { name: string } }[];
       messages: { role: string; content: unknown }[];
     };
     assert.equal(body.model, calls < 2 ? model : reviewModel);
-    assert.equal(body.stream, true);
     const names = body.tools?.map((tool) => tool.function.name);
     calls++;
+    const streaming = calls <= 2 || calls === 9;
+    assert.equal(Boolean(body.stream), streaming);
+    if (calls === 8 || calls === 10) {
+      assert.equal(body.response_format?.type, "json_schema");
+      assert.equal(body.response_format?.json_schema?.strict, true);
+    } else assert.equal(body.response_format, undefined);
     assert.deepEqual(names ?? [], calls <= 2 ? ["get_pr_diff"] : []);
     assert.equal(
       body.messages.some(
@@ -99,7 +125,8 @@ const provider = createServer(async (request, response) => {
           m.role === "system" && JSON.stringify(m.content).includes(guidance),
       ),
     );
-    response.writeHead(200, { "Content-Type": "text/event-stream" });
+    if (streaming)
+      response.writeHead(200, { "Content-Type": "text/event-stream" });
     if (calls === 1) {
       frame(response, {
         role: "assistant",
@@ -145,14 +172,10 @@ const provider = createServer(async (request, response) => {
       assert.match(evidence, /README\.md/);
       assert.match(evidence, /\+Welcome to the guide/);
       assert.match(evidence, /example greeting/);
-      frame(response, {
-        role: "assistant",
-        content: JSON.stringify({
-          ...report,
-          outcomeRefs: [[0], [1, 2, 3, 4, 5, 6, 7], [0]],
-        }),
+      complete(response, {
+        ...report,
+        outcomeRefs: [[0], [1, 2, 3, 4, 5, 6, 7], [0]],
       });
-      frame(response, {}, "stop");
     } else if (calls === 4) {
       assert.equal(
         body.max_completion_tokens ?? body.max_tokens,
@@ -174,14 +197,10 @@ const provider = createServer(async (request, response) => {
         evidence,
         /Move the review guide|smoke-only|fingerprint/,
       );
-      frame(response, {
-        role: "assistant",
-        content: JSON.stringify({
-          ...fileReport,
-          summary: "# Unsupported review heading",
-        }),
+      complete(response, {
+        ...fileReport,
+        summary: "# Unsupported review heading",
       });
-      frame(response, {}, "stop");
     } else if (calls === 5) {
       const correction = JSON.stringify(body.messages.at(-1)?.content);
       assert.match(correction, /\bparagraphs\b/i);
@@ -189,73 +208,56 @@ const provider = createServer(async (request, response) => {
         correction,
         new RegExp(`\\b${fileBudget.summary.max} words\\b`),
       );
-      frame(response, {
-        role: "assistant",
-        content: JSON.stringify({
-          ...fileReport,
-          scores: 0,
-        }),
+      complete(response, {
+        ...fileReport,
+        scores: 0,
       });
-      frame(response, {}, "stop");
     } else if (calls === 6) {
       assert.match(
         JSON.stringify(body.messages.at(-1)?.content),
         /\+return false;/,
       );
-      frame(response, {
-        role: "assistant",
-        content: JSON.stringify({
-          summary:
-            "Disables saving for every draft.\n\nThe check now returns false without reading the draft's validity.",
-          scores: {
-            security: 0,
-            maintainability: 0,
-            performance: 0,
-            correctness: 3,
+      complete(response, {
+        summary:
+          "Disables saving for every draft.\n\nThe check now returns false without reading the draft's validity.",
+        scores: {
+          security: 0,
+          maintainability: 0,
+          performance: 0,
+          correctness: 3,
+        },
+        findings: [
+          {
+            area: "correctness",
+            kind: "failure",
+            line: "+27",
+            comment: "Even a valid draft cannot be saved.",
           },
-          findings: [
-            {
-              area: "correctness",
-              kind: "failure",
-              line: "+27",
-              comment: "Even a valid draft cannot be saved.",
-            },
-          ],
-        }),
+        ],
       });
-      frame(response, {}, "stop");
     } else if (calls === 7) {
       assert.match(JSON.stringify(body.messages), /Consumer compatibility/);
       assert.match(
         JSON.stringify(body.messages.at(-1)?.content),
         /deploy\.yaml/,
       );
-      frame(response, {
-        role: "assistant",
-        content: JSON.stringify({
-          summary:
-            "Jobs have longer to finish.\n\nThe timeout increases from thirty seconds to a minute before an unfinished job is stopped.",
-          scores: 0,
-          findings: [],
-        }),
+      complete(response, {
+        summary:
+          "Jobs have longer to finish.\n\nThe timeout increases from thirty seconds to a minute before an unfinished job is stopped.",
+        scores: 0,
+        findings: [],
       });
-      frame(response, {}, "stop");
     } else if (calls === 8) {
       assert.match(
         JSON.stringify(body.messages.at(-1)?.content),
         /chapter\.md/,
       );
-      frame(response, {
-        role: "assistant",
-        content: JSON.stringify({
-          outcomes: [
-            { summary: "Readers reach the renamed guide.", inputs: [1, 0] },
-          ],
-        }),
+      complete(response, {
+        outcomes: [
+          { summary: "Readers reach the renamed guide.", inputs: [1, 0] },
+        ],
       });
-      frame(response, {}, "stop");
-    } else {
-      assert.equal(calls, 9);
+    } else if (calls === 9) {
       assert.match(JSON.stringify(body.messages), /IN_SCOPE/);
       frame(response, {
         role: "assistant",
@@ -264,8 +266,27 @@ const provider = createServer(async (request, response) => {
       await delay(150);
       frame(response, { content: "The link follows its new name." });
       frame(response, {}, "stop");
+    } else if (calls === 10) {
+      response.writeHead(400, { "Content-Type": "application/json" });
+      response.end(
+        JSON.stringify({
+          error: {
+            type: "invalid_request_error",
+            param: "response_format",
+            code: "unsupported_value",
+            message: "This model does not support json_schema.",
+          },
+        }),
+      );
+    } else {
+      assert.equal(calls, 11);
+      complete(response, {
+        outcomes: [
+          { summary: "The link follows the renamed guide.", inputs: [0] },
+        ],
+      });
     }
-    response.end("data: [DONE]\n\n");
+    if (streaming) response.end("data: [DONE]\n\n");
   } catch (error) {
     providerFailure ??= error;
     if (!response.headersSent) response.writeHead(400);
@@ -436,6 +457,9 @@ try {
         assert.equal(metrics.runtimeStarts, 1);
         assert.equal(metrics.sdkSessions, 5);
         assert.equal(metrics.formatRetries, 1);
+        assert.equal(metrics.overviewSchemaSends, 1);
+        assert.equal(metrics.inputTokens, 6 * 17);
+        assert.equal(metrics.outputTokens, 6 * 10);
       },
     );
     const reply: string[] = [];
@@ -460,11 +484,24 @@ try {
       "The guide was renamed. The link follows its new name.",
     );
     assert.equal(answer, reply.join(""));
+    const notes = await service.combineOverviewGroup(
+      credentials,
+      [{ path: "private-chapter.md", summary: "Uses the new name in a link." }],
+      AbortSignal.timeout(60_000),
+      reviewModel,
+      guidance,
+    );
+    assert.deepEqual(notes, [
+      {
+        path: "private-chapter.md",
+        summary: "The link follows the renamed guide.",
+      },
+    ]);
     assert.deepEqual(
       recorded
         .filter((e) => e.action === "combineOverviewGroup")
         .map((e) => e.outcome),
-      ["started", "completed"],
+      ["started", "completed", "started", "completed"],
     );
     assert.doesNotMatch(
       JSON.stringify(recorded),
@@ -474,7 +511,7 @@ try {
     throw providerFailure ?? error;
   }
   assert.ifError(providerFailure);
-  assert.equal(calls, 9);
+  assert.equal(calls, 11);
   assert(
     chunks.length >= 2,
     "Expected incremental SDK text deltas, not a final-message fallback.",

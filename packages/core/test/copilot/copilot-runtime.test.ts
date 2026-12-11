@@ -18,8 +18,10 @@ import { CopilotService } from "../../src/copilot/service";
 import type { FilePatch } from "../../src/diff/file-change";
 import { boundedPatch } from "../../src/diff/preview";
 import { activityLog } from "../../src/observability/activity-log";
+import { measureReview } from "../../src/observability/review-metrics";
 import { PreparedPulls } from "../../src/pulls/details";
 import { StaleFileDiffError } from "../../src/repository/errors";
+import { ModelRetryBudget } from "../../src/review/models/retries";
 import { reviewWithModels } from "../../src/review/models/rubberduck";
 import { SessionReviewSlots } from "../../src/review/scheduler";
 import { summariseSelection } from "../../src/review/selection";
@@ -50,13 +52,16 @@ const clearResponse = {
 };
 const listModels = vi.fn(async () => []);
 const send = vi.fn(async (_client: FakeClient, _prompt: string) => response);
+const promptText = (message: string | { prompt: string }) =>
+  typeof message === "string" ? message : message.prompt;
 class FakeSession {
   constructor(
     client: FakeClient,
     readonly config: CreateSessionOptions,
   ) {
-    this.sendAndWait = vi.fn((prompt: string, _timeoutMs: number) =>
-      send(client, prompt),
+    this.sendAndWait = vi.fn(
+      (message: string | { prompt: string }, _timeoutMs: number) =>
+        send(client, promptText(message)),
     );
   }
   readonly sendAndWait;
@@ -824,7 +829,7 @@ it("runs independent tool-free panel sessions under the shared limit, then recon
   // independent sessions plus one reconciliation session.
   expect(sessions).toHaveLength(20);
   const finals = sessions.filter((s) =>
-    s.sendAndWait.mock.calls[0][0].includes(
+    promptText(s.sendAndWait.mock.calls[0][0]).includes(
       "Independent reviewer drafts (data):",
     ),
   );
@@ -832,7 +837,7 @@ it("runs independent tool-free panel sessions under the shared limit, then recon
   for (const s of finals) {
     expect(s.config.model).toBe("lead");
     const drafts = JSON.parse(
-      s.sendAndWait.mock.calls[0][0].split(
+      promptText(s.sendAndWait.mock.calls[0][0]).split(
         "Independent reviewer drafts (data):\n",
       )[1],
     );
@@ -1118,6 +1123,152 @@ it("backs off for model discovery and the probe, but never replays published pro
   ).rejects.toThrow("Connection reset");
   expect(onText.mock.calls.flat()).toEqual(["Partial reply"]);
   expect(deadlines.mock.calls.flat()).toEqual([15_000, 30_000]);
+});
+
+it("falls back only for a rejected overview schema, still corrects missing evidence and remembers the rejection within the runtime", async () => {
+  const group = [
+    { path: "private-file.ts", summary: "Explains the changed output." },
+  ];
+  const unsupported = Object.assign(Error("private-upstream"), {
+    data: {
+      statusCode: 400,
+      errorType: "query",
+      providerErrorParam: "response_format",
+      providerErrorCode: "unsupported_value",
+    },
+  });
+  const ok = {
+    data: {
+      content: JSON.stringify({
+        outcomes: [{ summary: "The output changes.", inputs: [0] }],
+      }),
+    },
+  };
+  send
+    .mockRejectedValueOnce(unsupported)
+    .mockResolvedValueOnce({
+      data: {
+        content: '{"outcomes":[{"summary":"Unsupported claim.","inputs":[8]}]}',
+      },
+    })
+    .mockResolvedValue(ok);
+  const signal = new AbortController().signal;
+  const metrics = vi.fn();
+  await measureReview(
+    () =>
+      service.withPullReview(credentials, signal, async (engine) => {
+        expect.assert(engine.combineOverviewGroup);
+        for (let i = 0; i < 2; i++)
+          await expect(
+            engine.combineOverviewGroup(credentials, group, signal),
+          ).resolves.toEqual([
+            { path: group[0].path, summary: "The output changes." },
+          ]);
+      }),
+    metrics,
+  );
+  const first = clients[0].sessions[0].sendAndWait.mock.calls;
+  expect(first[0][0]).toMatchObject({ responseSchema: { type: "object" } });
+  expect(first[1][0]).toEqual(expect.any(String));
+  expect(first[2][0]).toContain("Account for every input");
+  expect(clients[0].sessions[1].sendAndWait.mock.calls[0][0]).toEqual(
+    expect.any(String),
+  );
+  expect(metrics.mock.calls[0][0]).toMatchObject({
+    overviewSchemaSends: 1,
+    overviewTextSends: 3,
+    overviewSchemaFallbacks: 1,
+    overviewTextInvalid: 1,
+    formatRetries: 1,
+  });
+  const denied = Object.assign(Error("private"), {
+    data: {
+      statusCode: 400,
+      providerErrorParam: "model",
+      providerErrorCode: "unsupported_value",
+    },
+  });
+  send.mockRejectedValueOnce(denied);
+  await expect(
+    service.combineOverviewGroup(credentials, group, signal),
+  ).rejects.toBe(denied);
+  expect(clients[1].sessions[0].sendAndWait.mock.calls).toHaveLength(1);
+  expect(clients[1].sessions[0].sendAndWait.mock.calls[0][0]).toMatchObject({
+    responseSchema: { type: "object" },
+  });
+});
+
+it("logs only the reported numeric usage for this review, not the SDK event or its identifiers", async () => {
+  const sink = vi.fn();
+  send.mockImplementationOnce(async (client) => {
+    const usage = client.sessions[0].on.mock.calls.find(
+      ([name]) => name === "assistant.usage",
+    )?.[1];
+    expect.assert(usage);
+    usage({
+      id: "private-event",
+      data: {
+        inputTokens: 12,
+        outputTokens: 4,
+        cacheReadTokens: -1,
+        duration: 25,
+        providerCallId: "private-id",
+        model: "private-model",
+      },
+    });
+    usage({
+      data: {
+        inputTokens: 0,
+        outputTokens: 2,
+        duration: 5,
+        cacheReadTokens: NaN,
+        apiCallId: "private-call",
+      },
+    });
+    return response;
+  });
+  await measureReview(
+    () =>
+      service.summariseFile(credentials, patch, new AbortController().signal),
+    undefined,
+    activityLog("server", sink),
+  );
+  const counts = sink.mock.lastCall?.[0].metrics;
+  expect(counts).toMatchObject({
+    inputTokens: 12,
+    outputTokens: 6,
+    providerDurationMs: 30,
+  });
+  expect(counts).not.toHaveProperty("cacheReadTokens");
+  expect(JSON.stringify(sink.mock.calls)).not.toContain("private-");
+});
+
+it("spends the last available retry on schema fallback instead of starting another correction", async () => {
+  const budget = new ModelRetryBudget();
+  budget.takeRetry();
+  budget.takeRetry();
+  send
+    .mockRejectedValueOnce(
+      Object.assign(Error(), {
+        data: {
+          statusCode: 422,
+          errorType: "query",
+          message: "This model does not support structured outputs.",
+        },
+      }),
+    )
+    .mockResolvedValueOnce({ data: { content: "not JSON" } });
+  await expect(
+    budget.run(() =>
+      service.combineOverviewGroup(
+        credentials,
+        [{ path: "one.ts", summary: "Updates the output." }],
+        new AbortController().signal,
+      ),
+    ),
+  ).rejects.toThrow("Hodges couldn’t read");
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(budget.used).toBe(3);
 });
 
 it("gives an inflated synthesis one correction and keeps the supported cross-file explanation", async () => {

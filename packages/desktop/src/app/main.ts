@@ -12,6 +12,7 @@ import { currentPullKey } from "@workspace/core/host-diagnostics";
 import {
   connectionRequestTimeoutMs,
   isRepositoryPageUrl,
+  modelRequestDeadline,
 } from "@workspace/core/repositories";
 import { SqliteStore } from "@workspace/core/sqlite-store";
 import {
@@ -151,10 +152,9 @@ function installApi(
       )
         throw new Error("Invalid or busy");
       const controller = new AbortController();
-      const signal = AbortSignal.any([
+      const signal = modelRequestDeadline(connectionRequestTimeoutMs).signal(
         controller.signal,
-        AbortSignal.timeout(connectionRequestTimeoutMs),
-      ]);
+      );
       requests.connectionTest = { id, controller };
       try {
         const credentials = await vault.read();

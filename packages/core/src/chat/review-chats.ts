@@ -259,7 +259,7 @@ export class ReviewChats {
             );
           }
           onText?.(null);
-          await waitForModelRetry(budget.used - 1, signal);
+          await waitForModelRetry(budget.used - 1, signal, error);
         } finally {
           active = false;
         }
