@@ -12,6 +12,7 @@
 
 ### Fixed
 
+- **Conversations** opens the list instead of reopening the last file chat. File and selected-lines discussions get a short title in the background when you leave them; the file or line label stays visible in the list.
 - On large Azure DevOps PRs, the Files tab can recover missing commit links across merges and keeps links confirmed before the upgrade. A deleted file with unavailable history no longer hides links for other files.
 - Source and target branch names in the details pane now stay on one line when there is room and wrap when the pane is too narrow.
 

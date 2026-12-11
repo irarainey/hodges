@@ -101,11 +101,11 @@ The primary key indexes exact reads by scope, repository, kind and key. Count re
 
 ### Conversations
 
-Review buttons and line selections link to a stable conversation ID. **New conversation** clears the pane immediately; a new question waits only for the host to confirm the reset, not for a title. In one version-checked transaction, the host archives the previous turns under a read-only ID and clears the turns on the original ID. The review evidence stays in place. The archive initially uses the opening question as its title.
+Review buttons and line selections link to a stable conversation ID. **New conversation** clears the pane immediately; a new question waits only for the host to confirm the reset, not for a title. In one version-checked transaction, the host archives the previous turns under a read-only ID and clears the turns and title on the original ID. The review evidence stays in place. The archive keeps its title or initially uses the opening question.
 
 A GitHub line conversation can rely on PR-read permission alone only if the host recorded that the selected lines came from the provider's PR patch. For reconstructed patches and older line conversations with unknown provenance, the host checks Contents access at the original commit before returning saved turns or sending the evidence to a model.
 
-A separate, bounded host job names the opening exchange without resending the diff or later turns. It belongs to the repository grant and session, not the pane or HTTP request. It can update only an archive that still exists, never the active transcript. The last-opened ID belongs to the same repository, PR and host cache; reopening still checks review freshness and read access.
+A separate, bounded host job names the opening exchange without resending the diff or later turns. Leaving a file or selected-lines discussion also triggers this job without archiving it. The job belongs to the repository grant and session, not the pane, and only writes the title if the same transcript version still exists. Naming doesn't change its timestamp, interrupt a reply or select a chat. The toolbar opens the list; file-specific navigation can still resume a current thread after checking access.
 
 Deleting a conversation removes its transcript and history entry together. The host checks the stored archive flag inside that transaction: an outdated review may appear in history, but its original ID still belongs to the review and cannot be deleted this way.
 

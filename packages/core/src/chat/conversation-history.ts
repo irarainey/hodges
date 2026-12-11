@@ -127,6 +127,7 @@ function assertUnchanged(
     throw new RepositoryError(
       "This conversation changed. Reopen it before continuing.",
     );
+  return latest;
 }
 
 function save(
@@ -149,7 +150,8 @@ export function saveReply(
   turn: ReviewChatTurn,
 ) {
   return store.transaction(() => {
-    assertUnchanged(store, url, number, id, chat);
+    // A title can be saved while a follow-up is waiting for its answer.
+    chat.title = assertUnchanged(store, url, number, id, chat).title;
     chat.turns.push(turn);
     chat.updatedAt = Math.max(Date.now(), chat.updatedAt + 1);
     save(store, url, number, id, chat);
@@ -166,13 +168,52 @@ export interface ChatModelHost {
   ) => Promise<void>;
 }
 
+export async function updateConversationTitle(
+  store: CacheScope,
+  url: string,
+  number: number,
+  id: string,
+  chat: StoredChat,
+  { credentials, slots, runTitleJob }: ChatModelHost,
+  generateTitle: AnalysisEngine["titleConversation"],
+): Promise<ReviewChatResult> {
+  if (!runTitleJob)
+    throw new RepositoryError("Conversation titles are unavailable.");
+  let saved = false;
+  await runTitleJob(async (lifetime) => {
+    const title = await slots.run(lifetime, () =>
+      generateTitle(
+        credentials,
+        chat.turns[0],
+        lifetime,
+        chat.report ? chat.report.model : chat.model,
+      ),
+    );
+    lifetime.throwIfAborted();
+    store.transaction(() => {
+      const latest = store.get<StoredChat>(url, chatKind(number), id);
+      if (
+        !latest ||
+        latest.updatedAt !== chat.updatedAt ||
+        latest.archived !== chat.archived ||
+        latest.title !== chat.title ||
+        latest.turns.length !== chat.turns.length
+      )
+        return;
+      save(store, url, number, id, { ...latest, title });
+      saved = true;
+    });
+  });
+  return saved ? { namedId: id } : {};
+}
+
 export function restartConversation(
   store: CacheScope,
   url: string,
   number: number,
   id: string,
   chat: StoredChat,
-  { credentials, slots, activity, runTitleJob }: ChatModelHost,
+  host: ChatModelHost,
   generateTitle?: AnalysisEngine["titleConversation"],
 ) {
   const opening = chat.turns[0];
@@ -182,42 +223,36 @@ export function restartConversation(
   if (characters.length > conversationTitleLimit)
     characters.splice(conversationTitleLimit - 1, characters.length, "…");
   const archiveId = randomUUID();
+  const archive: StoredChat = {
+    ...chat,
+    archived: true,
+    title: chat.title ?? characters.join(""),
+  };
   const result = store.transaction(() => {
     assertUnchanged(store, url, number, id, chat);
     // Review buttons and line selections keep their stable link to the current
     // conversation. History gets a separate, read-only copy of the old turns.
-    save(store, url, number, archiveId, {
-      ...chat,
-      archived: true,
-      title: characters.join(""),
-    });
+    save(store, url, number, archiveId, archive);
     const fresh = {
       ...chat,
+      title: undefined,
       turns: [],
       updatedAt: Math.max(Date.now(), chat.updatedAt + 1),
     };
     save(store, url, number, id, fresh);
     return rememberConversation(store, url, number, view(id, fresh));
   });
-  if (runTitleJob && generateTitle) {
-    const finish = activity?.("updateArchiveTitle");
-    void runTitleJob(async (lifetime) => {
-      const title = await slots.run(lifetime, () =>
-        generateTitle(
-          credentials,
-          opening,
-          lifetime,
-          chat.report ? chat.report.model : chat.model,
-        ),
-      );
-      lifetime.throwIfAborted();
-      store.transaction(() => {
-        // The archive may have expired or been removed while the model ran.
-        const archive = store.get<StoredChat>(url, chatKind(number), archiveId);
-        if (archive?.archived)
-          save(store, url, number, archiveId, { ...archive, title });
-      });
-    }).then(
+  if (!chat.title && host.runTitleJob && generateTitle) {
+    const finish = host.activity?.("updateArchiveTitle");
+    void updateConversationTitle(
+      store,
+      url,
+      number,
+      archiveId,
+      archive,
+      host,
+      generateTitle,
+    ).then(
       () => finish?.("completed"),
       (error) => finish?.(failureOutcome(error), undefined, error),
     );

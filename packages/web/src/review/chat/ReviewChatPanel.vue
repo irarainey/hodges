@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ArrowLeft, ArrowUp, MessageSquarePlus, X } from "@lucide/vue";
-import { isReviewChatId, type LineChatSelection, maxResumeIds, type ReviewChatRequest, type ReviewChatResult, type ReviewChatSummary } from "@workspace/core/contracts";
+import { isReviewChatId, type LineChatSelection, type ReviewChatRequest, type ReviewChatResult, type ReviewChatSummary } from "@workspace/core/contracts";
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -11,9 +11,10 @@ import { usePreferences } from "../../preferences/preferences";
 import { useRequestTerms } from "../../repository/provider-presentation";
 import RepositoryLink from "../../repository/RepositoryLink.vue";
 import ConversationList from "./ConversationList.vue";
-import { type ChatTarget, conversationName, fileConversation, isCurrentConversation, resumeConversation } from "./chat-target";
+import { type ChatTarget, conversationName, fileConversation, isCurrentConversation } from "./chat-target";
+import type { fileConversationTitles } from "./file-conversation-titles";
 
-const props = defineProps<{ repository: string; pullNumber: number; target: ChatTarget; revision?: string; currentIds?: ReadonlySet<string>; noteDiscussion?: (id: string) => void }>();
+const props = defineProps<{ repository: string; pullNumber: number; target: ChatTarget; revision?: string; currentIds?: ReadonlySet<string>; titles: ReturnType<typeof fileConversationTitles>; noteDiscussion?: (id: string) => void }>();
 const emit = defineEmits<{ close: []; openHistory: [thread: ReviewChatSummary] }>();
 const api = useApiClient();
 const prefs = usePreferences();
@@ -53,7 +54,6 @@ const composerBusy = computed(() => !!sending.value || (!!busy.value && busy.val
 const error = ref("");
 const notice = ref("");
 let version = 0;
-let browseOnly = false;
 let listed = false;
 let lastId: string | undefined;
 let unconfirmed: Extract<ReviewChatRequest, { action: "ask" }> | undefined;
@@ -68,12 +68,10 @@ watch(composer, form => {
 });
 
 function followList() {
-  if (!listed || !props.currentIds || browseOnly) return;
+  if (!listed || !props.currentIds || !fileScope.value) return;
   listed = false;
-  if (fileScope.value?.file) {
-    const { file, reviewId } = fileScope.value;
-    id.value = fileConversation(threads.value, file, reviewId && props.currentIds.has(reviewId) ? reviewId : undefined, props.revision, lastId);
-  } else id.value = resumeConversation(threads.value, lastId, props.currentIds, props.revision);
+  const { file, reviewId } = fileScope.value;
+  id.value = fileConversation(threads.value, file, reviewId && props.currentIds.has(reviewId) ? reviewId : undefined, props.revision, lastId);
   if (id.value) return load();
 }
 
@@ -82,10 +80,12 @@ function nearLatest() {
   return !pane || pane.scrollHeight - pane.clientHeight - pane.scrollTop < 32;
 }
 
-async function request(action: ReviewChatRequest): Promise<void> {
+async function request(action: Exclude<ReviewChatRequest, { action: "nameFile" }>): Promise<void> {
   const run = ++version;
   const current = () => run === version;
   const noteDiscussion = props.noteDiscussion;
+  const { titles, pullNumber } = props;
+  const answering = action.action === "ask" ? thread.value : undefined;
   async function scrollToLatest() {
     await nextTick();
     if (current() && transcript.value) transcript.value.scrollTop = transcript.value.scrollHeight;
@@ -93,7 +93,7 @@ async function request(action: ReviewChatRequest): Promise<void> {
   busy.value = action.action === "ask" ? "sending" : action.action === "restart" ? "starting" : action.action === "deleteArchive" ? "deleting" : "loading";
   const previous = action.action === "restart" ? thread.value : undefined;
   if (previous) {
-    thread.value = { ...previous, turns: [] };
+    thread.value = { ...previous, title: undefined, turns: [] };
     question.value = "";
     void nextTick().then(() => { if (current()) focusChat(); });
   }
@@ -151,7 +151,10 @@ async function request(action: ReviewChatRequest): Promise<void> {
       throw new Error("The new conversation wasn't available.");
     // A reply may finish after the user closes chat or opens another thread.
     if (result.thread.turns.length && !result.thread.lineRevision) noteDiscussion?.(result.thread.id);
-    if (!current()) return;
+    if (!current()) {
+      if (action.action === "ask") titles.leave(pullNumber, result.thread);
+      return;
+    }
     const follow = action.action !== "ask" || nearLatest();
     thread.value = result.thread;
     partialReply.value = "";
@@ -180,7 +183,10 @@ async function request(action: ReviewChatRequest): Promise<void> {
     await nextTick();
     if (follow && current() && transcript.value) transcript.value.scrollTop = result.thread.turns.length ? transcript.value.scrollHeight : 0;
   } catch (cause) {
-    if (!current()) return;
+    if (!current()) {
+      if (answering) titles.leave(pullNumber, answering);
+      return;
+    }
     if (action.action === "ask") {
       unconfirmed = action;
       question.value = action.question;
@@ -203,14 +209,17 @@ function load() {
   if (initialLines.value) return request({ action: "lines", selection: initialLines.value, model: prefs.selectedModels[0] || undefined });
   const file = fileScope.value?.file, reviewId = fileScope.value?.reviewId;
   const ids = props.currentIds;
-  if (!browseOnly && ids && (file || ids.size <= maxResumeIds))
-    return request({ action: "resume", file, revision: props.revision, ids: file ? (reviewId && ids.has(reviewId) ? [reviewId] : []) : [...ids] });
+  if (ids && file)
+    return request({ action: "resume", file, revision: props.revision, ids: reviewId && ids.has(reviewId) ? [reviewId] : [] });
   return request({ action: "list" });
 }
-function open(reviewId?: string, lines?: LineChatSelection, scope?: typeof fileScope.value, browse = false) {
-  if (!scope || !version) void nextTick(focusChat);
+function leaveThread() {
+  if (busy.value !== "sending") props.titles.leave(props.pullNumber, thread.value);
+}
+function open(reviewId?: string, lines?: LineChatSelection, scope?: typeof fileScope.value) {
+  if (!version || reviewId || lines) void nextTick(focusChat);
   if (version && !scope && !fileScope.value && !lines && !initialLines.value && id.value === reviewId) return;
-  browseOnly = browse;
+  leaveThread();
   listed = false;
   fileScope.value = scope;
   initialLines.value = lines;
@@ -224,17 +233,22 @@ function open(reviewId?: string, lines?: LineChatSelection, scope?: typeof fileS
 async function backToList() {
   const previous = id.value;
   if (thread.value && !isCurrent(thread.value)) outdatedOpen.value = true;
-  await open(undefined, undefined, undefined, true);
+  await open();
   await nextTick();
-  if (previous && !id.value)
-    transcript.value?.querySelector<HTMLButtonElement>(`[data-chat-id="${CSS.escape(previous)}"]`)?.focus();
+  if (!id.value) {
+    const row = previous && transcript.value?.querySelector<HTMLButtonElement>(`[data-chat-id="${CSS.escape(previous)}"]`);
+    (row || heading.value)?.focus({ preventScroll: true });
+  }
 }
 watch(() => props.target, target => {
   outdatedOpen.value = false;
   return "file" in target ? open(undefined, undefined, target) : open(target.id, target.lines);
 }, { immediate: true });
 watch(() => props.currentIds, followList);
-onBeforeUnmount(() => { version++; });
+watch(() => props.titles.saved.value, saved => {
+  if (saved?.number === props.pullNumber && !id.value && !initialLines.value && !fileScope.value && busy.value !== "deleting") void load();
+});
+onBeforeUnmount(() => { leaveThread(); version++; });
 async function send() {
   const text = question.value.trim();
   if (!text || question.value.length > limit || composerBusy.value || error.value || !currentThread.value) return;

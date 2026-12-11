@@ -46,12 +46,8 @@ function showChat(target: ChatTarget) {
 function openChat(id?: string, lines?: LineChatSelection) {
   showChat({ id, lines });
 }
-function fileTarget(file: string | undefined): ChatTarget {
-  const report = file && fileReviews.value?.visibleFile(file)?.report;
-  return { file, reviewId: report && !report.previous ? report.chatId : undefined };
-}
 function toggleChat() {
-  if (!chatTarget.value) return showChat(tab.value === "files" && selectedFile.value ? fileTarget(selectedFile.value) : {});
+  if (!chatTarget.value) return showChat({});
   chatTarget.value = undefined;
   chatTrigger = null;
 }
@@ -77,9 +73,13 @@ watch(() => selected.value?.number, () => {
 });
 watch(selectedFile, file => {
   if (!chatTarget.value || tab.value !== "files") return;
-  chatTarget.value = fileTarget(file);
+  const report = file && fileReviews.value?.visibleFile(file)?.report;
+  chatTarget.value = file ? { file, reviewId: report && !report.previous ? report.chatId : undefined } : {};
   chatTrigger = null;
 }, { flush: "sync" });
+watch(tab, (_, previous) => {
+  if (previous === "files" && chatTarget.value) chatTarget.value = {};
+});
 const queue = ref<HTMLElement>();
 const queuePanel = useTemplateRef<InstanceType<typeof SplitterPanel>>("queuePanel");
 watch(() => workspace.queueCollapsed, collapsed => {
@@ -182,7 +182,7 @@ function openPull(pr: PullSummary, focusDetails = false) {
         <ResizableHandle v-show="chatTarget" :disabled="!chatTarget" with-handle class="workspace-grip"
           title="Resize conversations panel" aria-label="Resize conversations panel" />
         <ResizablePanel v-if="selected && chatTarget" id="review-conversation" :order="2" :default-size="stackedChat ? 48 : 36" :min-size="30" :max-size="60">
-          <ReviewChatPanel :target="chatTarget" :repository="repository" :pull-number="selected.number" :revision="details?.revision" :current-ids="currentChatIds" :note-discussion="fileReviews?.noteDiscussion" @open-history="openHistory" @close="restoreChatFocus" />
+          <ReviewChatPanel :key="selected.number" :target="chatTarget" :repository="repository" :pull-number="selected.number" :revision="details?.revision" :current-ids="currentChatIds" :titles="controller.chatTitles" :note-discussion="fileReviews?.noteDiscussion" @open-history="openHistory" @close="restoreChatFocus" />
         </ResizablePanel>
       </ResizablePanelGroup>
     </ResizablePanel>

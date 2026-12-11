@@ -62,7 +62,8 @@ export function restoreSummary(
 export function summary(id: string, chat: StoredChat): ReviewChatSummary {
   return {
     id,
-    ...(chat.archived && { archived: true, title: chat.title }),
+    ...(chat.archived && { archived: true }),
+    ...(chat.title && { title: chat.title }),
     label: chat.label,
     filePath: chat.filePath ?? chat.legacyFile?.path,
     updatedAt: chat.updatedAt,

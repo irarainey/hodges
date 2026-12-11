@@ -19,6 +19,7 @@ const pullActions = new Set<Activity>([
   "reviewOverview",
   "reviewChat",
   "restartConversation",
+  "nameFileConversation",
   "deleteArchive",
   "checkDescription",
   "queueManualPull",

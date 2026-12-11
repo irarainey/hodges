@@ -28,6 +28,24 @@ export interface ReviewChatSummary {
   updatedAt: number;
 }
 
+export function needsFileConversationTitle(
+  thread: Pick<
+    ReviewChatSummary,
+    "archived" | "title" | "label" | "filePath" | "lineRevision"
+  > & { turns: ReviewChatTurn[] },
+) {
+  return (
+    !thread.archived &&
+    !thread.title &&
+    thread.turns.length > 0 &&
+    !!(
+      thread.filePath ||
+      thread.lineRevision ||
+      thread.label.startsWith("File: ")
+    )
+  );
+}
+
 export interface LineChatSelection extends FileSelection {
   revision: string;
   // Unified ranges use patch row indices; split ranges use source line numbers.
@@ -42,6 +60,7 @@ export type ReviewChatRequest =
   | { action: "lines"; selection: LineChatSelection; model?: string }
   | { action: "read"; id: string }
   | { action: "deleteArchive"; id: string }
+  | { action: "nameFile"; id: string; expectedUpdatedAt: number }
   | { action: "restart"; id: string; expectedUpdatedAt: number }
   | {
       action: "ask";
@@ -55,6 +74,7 @@ export type ReviewChatRequest =
 export type ChatDelta = string | null;
 
 export interface ReviewChatResult {
+  namedId?: string;
   deletedId?: string;
   threads?: ReviewChatSummary[];
   lastId?: string;

@@ -4,7 +4,7 @@ import { github } from "../../fixtures/repository";
 import { fixture } from "./fixture";
 
 it("explains an authorized mixed selection without a file review and reopens its saved conversation", async () => {
-  const { browser, answer, provider } = fixture({
+  const { browser, answer, provider, titleConversation } = fixture({
     filename: "label.ts",
     previous_filename: "old-label.ts",
     status: "renamed",
@@ -60,9 +60,23 @@ it("explains an authorized mixed selection without a file review and reopens its
     },
   });
   expect((await prepare()).thread).toEqual(result.thread);
+  expect.assert(result.thread);
+  await client.reviewChat(github, 7, {
+    action: "nameFile",
+    id,
+    expectedUpdatedAt: result.thread.updatedAt,
+  });
+  expect(titleConversation.mock.calls[0]?.[3]).toBe("primary");
   expect(
     (await client.reviewChat(github, 7, { action: "list" })).threads,
-  ).toMatchObject([{ id, filePath: "label.ts", lineRevision: file.revision }]);
+  ).toMatchObject([
+    {
+      id,
+      filePath: "label.ts",
+      lineRevision: file.revision,
+      title: "Label wording changes",
+    },
+  ]);
   const before = await prepare({ side: "before", start: 8, end: 8 });
   expect(before.thread).toMatchObject({
     label: "old-label.ts · Before 8",

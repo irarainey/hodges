@@ -5,7 +5,7 @@ import type {
 
 export type ChatTarget =
   | { id?: string; lines?: LineChatSelection }
-  | { file: string | undefined; reviewId?: string };
+  | { file: string; reviewId?: string };
 
 export function conversationName(thread: ReviewChatSummary, current: boolean) {
   return (

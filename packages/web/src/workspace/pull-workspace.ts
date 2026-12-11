@@ -13,6 +13,7 @@ import { webPullActivity } from "../api/activity";
 import { useApiClient } from "../api/injection";
 import { usePreferences } from "../preferences/preferences";
 import { useWorkspaceProfile } from "../preferences/workspace-profile";
+import { fileConversationTitles } from "../review/chat/file-conversation-titles";
 import { createPullReviews } from "../review/overview/pull-reviews";
 import { createCommentUpdates } from "../review/queue/comment-updates";
 import { usePullListSort } from "../review/queue/list-sort";
@@ -328,6 +329,7 @@ export function usePullWorkspace(repository: string) {
   watch(() => preferences.autoSummarise, pane.setAutomatic, { flush: "sync" });
   return {
     repository,
+    chatTitles: fileConversationTitles(api, repository),
     selected,
     selectedFile,
     collapsedFileGroups,

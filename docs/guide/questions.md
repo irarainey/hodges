@@ -20,11 +20,13 @@ To keep a question or answer for your own notes, use the copy icon beside the sp
 
 **Conversations** opens your chats with Hodges. To read what people posted on the PR, see [Read user comments](first-review.md#read-user-comments) instead.
 
-The toolbar reopens the last chat you used for this PR, or the most recent current chat if the last one is out of date. In **Files**, an expanded file takes priority: Hodges looks for that file's chat, including questions about selected lines. Reading an earlier exchange doesn't call the model again.
+The toolbar opens the conversation list, even if a file is expanded. Choose a conversation to read it, or use **Ask Hodges** on a review to go straight to its chat. Reading an earlier exchange doesn't ask the model for another answer.
 
 Use the back arrow to browse other conversations. Selecting a file discussion also opens its file if it's still in the PR. If the file is gone, you can still read the transcript. The default name for the current PR chat is **Asking Hodges...**.
 
-Choose **New conversation** after a reply to start typing straight away with the same review or selected lines but none of the earlier messages. The previous transcript is saved in **Conversation history** under its opening question. In the background, Hodges asks the model for a short title using that question and a brief excerpt of the first reply. If no title comes back, the opening question stays. Reading history doesn't generate another title.
+When you close or leave a file or selected-lines chat after a reply, Hodges asks the model for a short title in the background. It uses the opening question and a brief excerpt of the first answer. You can keep working; the file or line label stays visible if naming fails.
+
+Choose **New conversation** after a reply to start typing straight away with the same review or selected lines but none of the earlier messages. The previous transcript keeps its title in **Conversation history**. If it has no title yet, Hodges uses the opening question until a short title is ready. Reading an archive doesn't generate another title.
 
 **Current conversations** accept follow-ups. Archived chats and chats tied to earlier reviews are read-only. Only archived transcripts have a trash button: deleting one is permanent, but doesn't change your review or current chat. Choose **Conversations** again to close the panel. If a review is waiting or running for this PR, the button can close the panel but can't reopen it until the review finishes.
 

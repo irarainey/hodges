@@ -100,9 +100,11 @@ export function loggedWebClient(api: ApiClient): ApiClient {
       wrap(
         args[2].action === "restart"
           ? "restartConversation"
-          : args[2].action === "deleteArchive"
-            ? "deleteArchive"
-            : "reviewChat",
+          : args[2].action === "nameFile"
+            ? "nameFileConversation"
+            : args[2].action === "deleteArchive"
+              ? "deleteArchive"
+              : "reviewChat",
         api.reviewChat,
       )(...args),
   };
