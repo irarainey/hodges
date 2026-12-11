@@ -31,7 +31,7 @@ Hodges skips the check if the description is empty or no file was reviewed. A fa
 
 ## 3. Overview: how do the edits work together?
 
-Hodges uses the file explanations and diffs to write the **Overview**. It explains how the changes work together rather than averaging the file ratings.
+Hodges uses the file explanations and diffs to write the **Overview**. It leads with the change that matters most: what people can do differently, how much their workflow changes and how far the effect reaches. A new recovery workflow comes before routine configuration cleanup, even if the cleanup touches more files. But if a single setting turns off recovery for everyone, that setting can come first. The order is not a ranking of file risk scores.
 
 If a **Good** description helps explain the change, Hodges works the detail into the overview in its own words. If the wording could give the wrong impression, **Description** explains why. The risk rating comes from the files, not the wording.
 
