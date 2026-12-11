@@ -28,7 +28,11 @@ For a PR review, start with `queue manual PR review` or `queue automatic PR revi
 
 Then look at `review execution`. Its clock starts on the host: `firstFileMs` is the time to the first file result, not the time since you clicked **Review again**. `totalMs` includes cleanup. `fileCacheHits` counts reused results; `fileAssessments` counts new assessments (a large file can have several); `sdkSends` counts requests to the model SDK. Calls can overlap, so don't add their durations.
 
+`providerDurationMs` sums the call durations reported by the model provider; parallel calls can make it longer than `totalMs`. `inputTokens`, `outputTokens` and `cacheReadTokens` sum only the usage fields the SDK reports. A missing field is unknown, not zero. These counts are not a bill.
+
 If all the files have finished but the overview hasn't, look for `combine PR review evidence`. On a large PR, several of these calls can run before `assess PR`. They combine completed reviews; they don't review the files again.
+
+For those groups, `overviewSchemaSends` and `overviewTextSends` count requests in each format, including corrections. `overviewSchemaInvalid` and `overviewTextInvalid` count answers Hodges rejected during validation. `overviewSchemaFallbacks` counts retries without a schema because the provider did not support it.
 
 The review entry also reports the selected models, recognised model names used, risk and finding counts, and the number of files listed and reviewed. Listed files include excluded formats; reviewed files include reused reviews. `fileListTruncated=1` means the provider's list was incomplete. A cancelled review may have only partial counts.
 

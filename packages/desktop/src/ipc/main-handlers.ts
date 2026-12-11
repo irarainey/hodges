@@ -2,7 +2,10 @@ import type { activityLog } from "@workspace/core/activity-log";
 import type { RepositoryReply } from "@workspace/core/contracts";
 import { GitHubLoginError } from "@workspace/core/github-login";
 import { noteHostFailure } from "@workspace/core/host-diagnostics";
-import { ReviewError } from "@workspace/core/pull-report";
+import {
+  ModelRetryDeferredError,
+  ReviewError,
+} from "@workspace/core/pull-report";
 import {
   PullDetailError,
   RepositoryAccessError,
@@ -33,7 +36,8 @@ export function trustedHandlers(
         return {
           desktopError: !allowed
             ? "Access denied"
-            : error instanceof GitHubLoginError
+            : error instanceof GitHubLoginError ||
+                error instanceof ModelRetryDeferredError
               ? error.message
               : errorMessage,
         };

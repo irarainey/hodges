@@ -73,7 +73,7 @@ Start with the [PR prompt](packages/core/src/copilot/prompts/pull-request.md) or
 
 ### Copilot runtime
 
-The [core adapter](packages/core/src/copilot/service.ts) uses `@github/copilot-sdk`, pinned in the [core manifest](packages/core/package.json). Upstream deprecated it in favour of `@microsoft/copilot-sdk`; don't silently substitute the successor. Keep the matching optional platform package installed: it contains the CLI runtime. No separate CLI login or download is needed.
+The [core adapter](packages/core/src/copilot/service.ts) uses `@microsoft/copilot-sdk`, pinned in the [core manifest](packages/core/package.json). Keep its matching optional platform package installed: it contains the runtime that Hodges starts as a separate process. No separate CLI login or download is needed. When upgrading, recheck the SDK patch: it keeps raw SDK and subprocess output out of application logs and makes failed tool or permission replies reject the waiting review.
 
 Bun runs the SDK on the web server and in Docker; Electron runs it in its Node main process. `bun run sdk:smoke` runs the real SDK and CLI against a simulated local provider. It tests a keyless connection, then reviews and chat with a test key. It doesn't use your account or contact a live model.
 

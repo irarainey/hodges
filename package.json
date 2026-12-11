@@ -1,5 +1,5 @@
 {
-  "version": "1.6.2",
+  "version": "1.7.0",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -30,7 +30,7 @@
     "vitest": "^4.0.0"
   },
   "patchedDependencies": {
-    "@github/copilot-sdk@1.0.34": "patches/@github%2Fcopilot-sdk@1.0.34.patch",
-    "@hono/node-server@2.1.11": "patches/@hono%2Fnode-server@2.1.11.patch"
+    "@hono/node-server@2.1.11": "patches/@hono%2Fnode-server@2.1.11.patch",
+    "@microsoft/copilot-sdk@2.0.11": "patches/@microsoft%2Fcopilot-sdk@2.0.11.patch"
   }
 }

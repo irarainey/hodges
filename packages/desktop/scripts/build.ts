@@ -37,7 +37,7 @@ for (const [entry, format, out] of [
         ? ["--sourcemap=inline"]
         : []),
       "--external=electron",
-      "--external=@github/copilot-sdk",
+      "--external=@microsoft/copilot-sdk",
     ],
     { cwd: dirname(resolve(out)), stdio: "inherit" },
   );

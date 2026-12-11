@@ -1,24 +1,24 @@
 diff --git a/dist/cjs/client.js b/dist/cjs/client.js
-index 52027ec4156332a24330a6a7e5d3638bd9839cf7..a6d5c27f9f6312844c5bad36efc784d4d5317491 100644
+index 0bb2f17c6fc369fb6424268114e5468e92406f58..3287cdcf3895da727503228c0a1e7b6f9cadbfcd 100644
 --- a/dist/cjs/client.js
 +++ b/dist/cjs/client.js
 @@ -1,4 +1,6 @@
  "use strict";
 +// Hodges reports failures at the operation boundary, never to the process console.
-+const console = { error() {} };
++const console = { error() {}, warn() {} };
  var __create = Object.create;
  var __defProp = Object.defineProperty;
  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-@@ -3185,6 +3187,7 @@ class CopilotClient {
+@@ -3761,6 +3763,7 @@ stderr: ${stderrOutput}` : "")
          );
        }
-       const stdioConfig = this.connectionConfig.kind === "stdio" ? ["pipe", "pipe", "pipe"] : ["ignore", "pipe", "pipe"];
+       const stdioConfig = this.connectionConfig.kind === "spawned-stdio" ? ["pipe", "pipe", "pipe"] : ["ignore", "pipe", "pipe"];
 +      if (this.options.logLevel === "none") stdioConfig[2] = "ignore";
        const isJsFile = this.resolvedCliPath.endsWith(".js");
        if (isJsFile) {
          this.cliProcess = (0, import_node_child_process.spawn)(getNodeExecPath(), [this.resolvedCliPath, ...args], {
 diff --git a/dist/cjs/session.js b/dist/cjs/session.js
-index 6b4c7e101a85db6484b46afd213e4806fee15e85..d4657a44ebc273a2bd4038ea9b60e96e386443ef 100644
+index 12edb5730fa0e9aa4af824839f14079f917ae01d..6944f4f2a6f9030c4feffcdbadf230c276be0c19 100644
 --- a/dist/cjs/session.js
 +++ b/dist/cjs/session.js
 @@ -1,4 +1,6 @@
@@ -28,7 +28,7 @@ index 6b4c7e101a85db6484b46afd213e4806fee15e85..d4657a44ebc273a2bd4038ea9b60e96e
  var __defProp = Object.defineProperty;
  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
  var __getOwnPropNames = Object.getOwnPropertyNames;
-@@ -1094,7 +1096,7 @@ class CopilotSession {
+@@ -1216,7 +1218,7 @@ class CopilotSession {
            traceparent,
            tracestate,
            event.agentId || void 0
@@ -37,7 +37,7 @@ index 6b4c7e101a85db6484b46afd213e4806fee15e85..d4657a44ebc273a2bd4038ea9b60e96e
        }
      } else if (event.type === "external_tool.completed") {
        const { requestId } = event.data;
-@@ -1124,7 +1126,7 @@ class CopilotSession {
+@@ -1246,7 +1248,7 @@ class CopilotSession {
            promptRequest,
            assistedApprovalAssessment,
            programToolCallId
@@ -46,19 +46,19 @@ index 6b4c7e101a85db6484b46afd213e4806fee15e85..d4657a44ebc273a2bd4038ea9b60e96e
        }
      } else if (event.type === "mcp.oauth_required") {
        const data = event.data;
-@@ -1175,6 +1177,11 @@ class CopilotSession {
+@@ -1306,6 +1308,11 @@ class CopilotSession {
      }
-     this.upsertOpenCanvas(data);
+     this.removeOpenCanvas(data.instanceId);
    }
 +  _failPendingCallback() {
 +    const error = new Error("SDK callback delivery failed");
 +    for (const fail of this.pendingResponseWaits) fail(error);
 +    for (const fail of this.pendingStructuredWaits) fail(error);
 +  }
-   removeOpenCanvasFromEvent(data) {
-     if (!data || typeof data !== "object" || typeof data.instanceId !== "string" || data.instanceId.length === 0) {
-       console.warn("failed to deserialize session.canvas.closed payload");
-@@ -1290,12 +1297,7 @@ class CopilotSession {
+   removeOpenCanvas(instanceId) {
+     this.openCanvasInstances = this.openCanvasInstances.filter(
+       (open) => open.instanceId !== instanceId
+@@ -1435,12 +1442,7 @@ class CopilotSession {
            return;
          } catch (rpcError) {
            const retryable = !claimed && attempt === 0 && !this.disconnected;
@@ -72,7 +72,7 @@ index 6b4c7e101a85db6484b46afd213e4806fee15e85..d4657a44ebc273a2bd4038ea9b60e96e
            console.error("External tool error delivery failed", {
              sessionId: this.sessionId,
              requestId,
-@@ -1354,18 +1356,12 @@ class CopilotSession {
+@@ -1500,18 +1502,12 @@ class CopilotSession {
          requestId,
          error
        });
@@ -97,26 +97,26 @@ index 6b4c7e101a85db6484b46afd213e4806fee15e85..d4657a44ebc273a2bd4038ea9b60e96e
    }
    /**
 diff --git a/dist/client.js b/dist/client.js
-index 5466f429867a61c5964d9f85f4e2d00e1a46e5ba..212d1f65c54fbfd9f461bc4d187a707c5132249b 100644
+index ffc2c60fd427cc1597945fef0a27b6af18fad70c..1c7f8a669e21b7d68a11a4a6cb8826076d64115c 100644
 --- a/dist/client.js
 +++ b/dist/client.js
 @@ -1,4 +1,6 @@
  import { AsyncLocalStorage } from "node:async_hooks";
 +// Hodges reports failures at the operation boundary, never to the process console.
-+const console = { error() {} };
++const console = { error() {}, warn() {} };
  import { spawn } from "node:child_process";
  import { randomUUID } from "node:crypto";
  import {
-@@ -3177,6 +3179,7 @@ class CopilotClient {
+@@ -3752,6 +3754,7 @@ stderr: ${stderrOutput}` : "")
          );
        }
-       const stdioConfig = this.connectionConfig.kind === "stdio" ? ["pipe", "pipe", "pipe"] : ["ignore", "pipe", "pipe"];
+       const stdioConfig = this.connectionConfig.kind === "spawned-stdio" ? ["pipe", "pipe", "pipe"] : ["ignore", "pipe", "pipe"];
 +      if (this.options.logLevel === "none") stdioConfig[2] = "ignore";
        const isJsFile = this.resolvedCliPath.endsWith(".js");
        if (isJsFile) {
          this.cliProcess = spawn(getNodeExecPath(), [this.resolvedCliPath, ...args], {
 diff --git a/dist/session.js b/dist/session.js
-index e9da648e34bf058560e28cf23cb7a3506acd0886..a03b704fe9644563a999e30f6da84ef7c6648ce2 100644
+index 3906f51bd6540e86cb159f21ab4fd870c586e810..53f426a2815a100a42a0ba3ddfe879e834ba1241 100644
 --- a/dist/session.js
 +++ b/dist/session.js
 @@ -1,4 +1,6 @@
@@ -126,7 +126,7 @@ index e9da648e34bf058560e28cf23cb7a3506acd0886..a03b704fe9644563a999e30f6da84ef7
  import {
    CancellationTokenSource,
    ConnectionError,
-@@ -1082,7 +1084,7 @@ class CopilotSession {
+@@ -1203,7 +1205,7 @@ class CopilotSession {
            traceparent,
            tracestate,
            event.agentId || void 0
@@ -135,7 +135,7 @@ index e9da648e34bf058560e28cf23cb7a3506acd0886..a03b704fe9644563a999e30f6da84ef7
        }
      } else if (event.type === "external_tool.completed") {
        const { requestId } = event.data;
-@@ -1112,7 +1114,7 @@ class CopilotSession {
+@@ -1233,7 +1235,7 @@ class CopilotSession {
            promptRequest,
            assistedApprovalAssessment,
            programToolCallId
@@ -144,19 +144,19 @@ index e9da648e34bf058560e28cf23cb7a3506acd0886..a03b704fe9644563a999e30f6da84ef7
        }
      } else if (event.type === "mcp.oauth_required") {
        const data = event.data;
-@@ -1163,6 +1165,11 @@ class CopilotSession {
+@@ -1293,6 +1295,11 @@ class CopilotSession {
      }
-     this.upsertOpenCanvas(data);
+     this.removeOpenCanvas(data.instanceId);
    }
 +  _failPendingCallback() {
 +    const error = new Error("SDK callback delivery failed");
 +    for (const fail of this.pendingResponseWaits) fail(error);
 +    for (const fail of this.pendingStructuredWaits) fail(error);
 +  }
-   removeOpenCanvasFromEvent(data) {
-     if (!data || typeof data !== "object" || typeof data.instanceId !== "string" || data.instanceId.length === 0) {
-       console.warn("failed to deserialize session.canvas.closed payload");
-@@ -1278,12 +1285,7 @@ class CopilotSession {
+   removeOpenCanvas(instanceId) {
+     this.openCanvasInstances = this.openCanvasInstances.filter(
+       (open) => open.instanceId !== instanceId
+@@ -1422,12 +1429,7 @@ class CopilotSession {
            return;
          } catch (rpcError) {
            const retryable = !claimed && attempt === 0 && !this.disconnected;
@@ -170,7 +170,7 @@ index e9da648e34bf058560e28cf23cb7a3506acd0886..a03b704fe9644563a999e30f6da84ef7
            console.error("External tool error delivery failed", {
              sessionId: this.sessionId,
              requestId,
-@@ -1342,18 +1344,12 @@ class CopilotSession {
+@@ -1487,18 +1489,12 @@ class CopilotSession {
          requestId,
          error
        });

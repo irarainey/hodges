@@ -48,7 +48,7 @@ async function setupCall<T>(
       )
         throw error;
       recordHandledException("model-attempt", error);
-      await waitForModelRetry(budget.used - 1, signal);
+      await waitForModelRetry(budget.used - 1, signal, error);
     }
   }
 }

@@ -1,4 +1,5 @@
 import { reviewRequestTimeout } from "./models/policy";
+import { setModelDeadline } from "./models/request-deadline";
 import { ReviewTimeoutError } from "./reports/parse";
 
 export interface ReviewLifetime {
@@ -17,15 +18,19 @@ export async function withReviewLifetime<T>(
   const controller = new AbortController();
   const signal = AbortSignal.any([parent, controller.signal]);
   const stop = (error: unknown) => controller.abort(error);
-  const timer = setTimeout(
-    () => stop(new ReviewTimeoutError()),
-    reviewRequestTimeout(model, file),
-  );
+  const timeoutMs = reviewRequestTimeout(model, file);
+  const timer = setTimeout(() => stop(new ReviewTimeoutError()), timeoutMs);
+  setModelDeadline(signal, timeoutMs);
   try {
     const result = await run({
       signal,
       stop,
-      blockCompleted: file ? () => timer.refresh() : undefined,
+      blockCompleted: file
+        ? () => {
+            timer.refresh();
+            setModelDeadline(signal, timeoutMs);
+          }
+        : undefined,
     });
     signal.throwIfAborted();
     return result;

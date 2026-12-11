@@ -56,6 +56,8 @@ Each model assessment gets one initial attempt and up to three retries. Asking t
 | Chat reply                    | 1 minute                                         | 2, 4 and 4 minutes               |
 | Connection test or model list | 15 seconds for the test; 10 seconds for the list | Twice as long on each retry      |
 
+If a model provider says when to retry after a rate limit or capacity shortage, Hodges waits at least that long. If the wait won't fit in the request, Hodges doesn't send another attempt. Rubberduck can still return a review from a model that succeeded.
+
 [How Rubberduck changes the work](models.md#what-three-models-do-for-one-file) · [Control concurrent reviews](preferences.md#how-many-calls-run-at-once) · [Guide contents](../../USERGUIDE.md)
 
 ## Why explanations take this shape

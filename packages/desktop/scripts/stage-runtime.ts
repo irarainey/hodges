@@ -70,9 +70,9 @@ async function stage(
     await stage(child, source, true);
 }
 
-await stage("@github/copilot-sdk", root);
+await stage("@microsoft/copilot-sdk", root);
 for (const required of [
-  `@github/copilot-sdk-win32-${process.arch}`,
+  `@microsoft/copilot-sdk-win32-${process.arch}`,
   `@koromix/koffi-win32-${process.arch}`,
 ]) {
   if (!staged.has(required))

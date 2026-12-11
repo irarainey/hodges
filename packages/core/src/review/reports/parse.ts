@@ -44,7 +44,11 @@ export function reviewMetadata<
   };
 }
 
-export { ReviewError, ReviewFormatError } from "./errors";
+export {
+  ModelRetryDeferredError,
+  ReviewError,
+  ReviewFormatError,
+} from "./errors";
 
 export class ReviewTimeoutError extends ReviewError {
   override name = "TimeoutError";

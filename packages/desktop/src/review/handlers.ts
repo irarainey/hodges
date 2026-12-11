@@ -6,6 +6,7 @@ import {
 } from "@workspace/core/contracts";
 import {
   chatRequestTimeoutMs,
+  modelRequestDeadline,
   RepositoryError,
   validatePullNumber,
   validateReviewLength,
@@ -77,7 +78,9 @@ export function registerReviewHandlers(
       const id = ask ? randomUUID() : undefined;
       requests.chatReads ??= new AbortController();
       const controller = id ? new AbortController() : requests.chatReads;
-      const timeout = AbortSignal.timeout(ask ? chatRequestTimeoutMs : 90_000);
+      const deadline = modelRequestDeadline(
+        ask ? chatRequestTimeoutMs : 90_000,
+      );
       if (id) requests.activeReviews.set(id, controller);
       try {
         const {
@@ -85,7 +88,7 @@ export function registerReviewHandlers(
           credentials,
           signal: lifetime,
         } = await savedRepository(input);
-        const signal = AbortSignal.any([lifetime, controller.signal, timeout]);
+        const signal = deadline.signal(lifetime, controller.signal);
         signal.throwIfAborted();
         const result = await reviewChats().request(
           engine,

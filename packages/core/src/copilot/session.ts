@@ -1,11 +1,20 @@
-import { defineTool } from "@github/copilot-sdk";
+import { type AssistantMessageEvent, defineTool } from "@microsoft/copilot-sdk";
 import type { Activity } from "../observability/activity-log";
 import {
   recordHandledException,
   recordUsedModel,
 } from "../observability/host-diagnostics";
-import { recordReviewMetric } from "../observability/review-metrics";
+import {
+  modelUsageRecorder,
+  recordReviewMetric,
+} from "../observability/review-metrics";
 import { ReviewFormatError } from "../review/reports/parse";
+import {
+  canRequestOverviewSchema,
+  overviewSchema,
+  rememberTextOnly,
+  unsupportedOverviewSchema,
+} from "./overview-format";
 import { reviewCorrection, withUserGuidance } from "./prompts";
 import type { ClientTask } from "./runtime";
 
@@ -45,29 +54,49 @@ export function sessionTask<T>(task: AgentTask<T>): ClientTask<T> {
     recordReviewMetric("sdkSessions");
     const session = await client
       .createSession({
-        model,
+        model: credentials.mode === "byok" ? "hodges/selected" : model,
         ...(credentials.mode === "byok" && {
-          provider: {
-            type: credentials.provider,
-            baseUrl: credentials.baseUrl,
-            ...(credentials.apiKey && { apiKey: credentials.apiKey }),
-            maxOutputTokens: task.maxOutputTokens,
+          inference: {
+            providers: [
+              {
+                name: "hodges",
+                type: credentials.provider,
+                baseUrl: credentials.baseUrl,
+                ...(credentials.apiKey && { apiKey: credentials.apiKey }),
+              },
+            ],
+            models: [
+              {
+                provider: "hodges",
+                id: "selected",
+                modelId: model,
+                wireModel: model,
+                maxOutputTokens: task.maxOutputTokens,
+              },
+            ],
           },
         }),
-        availableTools: task.tool ? [`custom:${task.tool.name}`] : [],
-        excludedTools: ["builtin:*", "mcp:*"],
-        tools: task.tool ? [task.tool] : [],
-        toolSearch: { enabled: false },
-        onPermissionRequest: () => ({
-          kind: "denied-no-approval-rule-and-could-not-request-from-user",
-        }),
-        streaming: true,
+        github: {
+          telemetryEnabled: false,
+          ...(credentials.mode === "byok" && { capi: { enabled: false } }),
+        },
+        tools: {
+          availableTools: task.tool ? [`custom:${task.tool.name}`] : [],
+          excludedTools: ["builtin:*", "mcp:*"],
+          definitions: task.tool ? [task.tool] : [],
+          search: { enabled: false },
+        },
+        permissions: {
+          onRequest: () => ({
+            kind: "denied-no-approval-rule-and-could-not-request-from-user",
+          }),
+        },
+        events: { streaming: Boolean(task.onText) },
         enableConfigDiscovery: false,
-        enableFileHooks: false,
-        enableSkills: false,
-        enableSessionTelemetry: false,
+        hooks: { enableRepositoryHooks: false },
+        skills: { enabled: false },
         workingDirectory: home,
-        infiniteSessions: { enabled: false },
+        state: { infiniteSessions: { enabled: false } },
         systemMessage: {
           mode: "replace",
           content: task.instruction,
@@ -81,12 +110,16 @@ export function sessionTask<T>(task: AgentTask<T>): ClientTask<T> {
     try {
       lifetime.throwIfAborted();
       let streamed = false;
-      session.on("assistant.message_delta", ({ data }) => {
-        if (task.onText && !lifetime.aborted && data.deltaContent) {
-          streamed = true;
-          task.onText(data.deltaContent);
-        }
-      });
+      const onText = task.onText;
+      if (onText)
+        session.on("assistant.message_delta", ({ data }) => {
+          if (!lifetime.aborted && data.deltaContent) {
+            streamed = true;
+            onText(data.deltaContent);
+          }
+        });
+      const usage = modelUsageRecorder();
+      if (usage) session.on("assistant.usage", ({ data }) => usage(data));
       session.on("assistant.turn_start", () => {
         turns++;
       });
@@ -96,12 +129,35 @@ export function sessionTask<T>(task: AgentTask<T>): ClientTask<T> {
         dispatches++;
       });
       let prompt = task.prompt;
-      for (let attempt = 0; ; attempt++) {
+      const grouping = task.action === "combineOverviewGroup";
+      let schema = grouping && canRequestOverviewSchema(client, model);
+      let corrected = false;
+      for (;;) {
+        const message = withUserGuidance(prompt, task.guidance);
         recordReviewMetric("sdkSends");
-        const result = await session.sendAndWait(
-          withUserGuidance(prompt, task.guidance),
-          timeoutMs,
-        );
+        if (grouping)
+          recordReviewMetric(
+            schema ? "overviewSchemaSends" : "overviewTextSends",
+          );
+        let result: AssistantMessageEvent | undefined;
+        try {
+          result = schema
+            ? await session.sendAndWait(
+                { prompt: message, responseSchema: overviewSchema },
+                timeoutMs,
+              )
+            : await session.sendAndWait(message, timeoutMs);
+        } catch (error) {
+          lifetime.throwIfAborted();
+          if (!schema || !unsupportedOverviewSchema(error)) throw error;
+          rememberTextOnly(client, model);
+          const next = await retryDeadline();
+          if (next === undefined) throw error;
+          timeoutMs = next;
+          schema = false;
+          recordReviewMetric("overviewSchemaFallbacks");
+          continue;
+        }
         lifetime.throwIfAborted();
         const usedModel =
           credentials.mode === "byok" ? model : (result?.data.model ?? model);
@@ -114,10 +170,16 @@ export function sessionTask<T>(task: AgentTask<T>): ClientTask<T> {
         try {
           return task.result(result?.data.content ?? "", usedModel);
         } catch (error) {
-          if (attempt || !(error instanceof ReviewFormatError)) throw error;
+          if (!(error instanceof ReviewFormatError)) throw error;
+          if (grouping)
+            recordReviewMetric(
+              schema ? "overviewSchemaInvalid" : "overviewTextInvalid",
+            );
+          if (corrected) throw error;
           const next = await retryDeadline();
           if (next === undefined) throw error;
           timeoutMs = next;
+          corrected = true;
           recordReviewMetric("formatRetries");
           recordHandledException("model-format", error);
           prompt =

@@ -5,6 +5,7 @@ import { readOpenPull } from "@workspace/core/pull-details";
 import { readPullPage } from "@workspace/core/pull-queue";
 import {
   modelListRequestTimeoutMs,
+  modelRequestDeadline,
   RepositoryError,
   validatePage,
   validatePullNumber,
@@ -92,10 +93,9 @@ export function registerRepositoryHandlers(
         );
       listingModels = true;
       try {
-        const signal = AbortSignal.any([
+        const signal = modelRequestDeadline(modelListRequestTimeoutMs).signal(
           session.signal,
-          AbortSignal.timeout(modelListRequestTimeoutMs),
-        ]);
+        );
         const credentials = await vault.read();
         if (!credentials)
           throw new RepositoryError("Sign in to list review models.");
