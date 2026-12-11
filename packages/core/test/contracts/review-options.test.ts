@@ -108,13 +108,19 @@ it("accepts optional, populated peer sections only in a whole-PR overview", () =
     parsePullReport(report(s), reviewBudget("whole PR")).summary;
   expect(overview(summary)).toBe(summary);
   expect(overview(lead)).toBe(lead);
+  expect(() =>
+    overview(summary.replace(exports, "#### Exporting runs")),
+  ).toThrow(
+    expect.objectContaining({
+      correction: expect.stringContaining("descriptive '### ' subheadings"),
+    }),
+  );
   for (const invalid of [
     summary.slice(lead.length + 2),
     summary.slice(0, summary.indexOf(exports)).trimEnd(),
     summary.replace(body, ""),
     summary.slice(0, summary.lastIndexOf("\n\n")),
     summary.replace(exports, recovery),
-    summary.replace(exports, "#### Exporting runs"),
     summary.replace(exports, "###"),
     summary.replace(exports, "Exporting runs\n---"),
     summary.replace(exports, "### Implementation"),

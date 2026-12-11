@@ -36,17 +36,18 @@ it("asks for impact-first ordering both within large-PR groups and across the fi
   expect(overviewGroupPrompt.prompt).toContain("original array indexes");
 });
 
-it("directs long multi-topic PR overviews to use sections without forcing them on short or single-topic reviews", () => {
+it("prefers descriptive sections even in short PR overviews but keeps simple changes unsectioned", () => {
   const { instruction } = reviewPrompt(
     "whole PR",
-    reviewBudget("whole PR", "long"),
+    reviewBudget("whole PR", "short"),
   );
   expect(instruction).toMatch(
-    /long overview covering distinct topics, use one level of '### ' subheadings/i,
+    /by default, organise the rest under descriptive '### ' subheadings in impact order/i,
   );
   expect(instruction).toMatch(
-    /skip headings when there is only one coherent topic or a short list/i,
+    /two or more questions a reader might return to, even in a short overview/i,
   );
+  expect(instruction).toMatch(/skip headings for a simple PR/i);
   expect(instruction).not.toContain("No headings or labels.");
   for (const scope of ["file", "commit"] as const) {
     expect(

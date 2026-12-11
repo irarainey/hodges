@@ -133,7 +133,7 @@ export function narrative(value: unknown, budget: ReviewBudget) {
     prose.split(/\s+/u, max + 1).length > max
   )
     throw new ReviewFormatError(
-      `Use plain paragraphs or '- ' bullets for features. ${budget.scope === "whole PR" ? "Prefer no headings. If separate topics need sections, open with a plain paragraph, then use '### ' for two or more distinct outcome headings, each followed by an explanation." : "Do not use headings."} For related changes beneath a feature bullet, indent child bullets by exactly two spaces; do not nest further. Keep the summary within ${max} words (${chars} characters) in total.`,
+      `Use plain paragraphs or '- ' bullets for features. ${budget.scope === "whole PR" ? "Open with a plain paragraph. For distinct topics, use two or more descriptive '### ' subheadings, each followed by its explanation. Leave a simple change unsectioned." : "Do not use headings."} For related changes beneath a feature bullet, indent child bullets by exactly two spaces; do not nest further. Keep the summary within ${max} words (${chars} characters) in total.`,
     );
   return text;
 }
