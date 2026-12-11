@@ -28,7 +28,9 @@ When you close or leave a file or selected-lines chat after a reply, Hodges asks
 
 Choose **New conversation** after a reply to start typing straight away with the same review or selected lines but none of the earlier messages. The previous transcript keeps its title in **Conversation history**. If it has no title yet, Hodges uses the opening question until a short title is ready. Reading an archive doesn't generate another title.
 
-**Current conversations** accept follow-ups. Archived chats and chats tied to earlier reviews are read-only. Only archived transcripts have a trash button: deleting one is permanent, but doesn't change your review or current chat. Choose **Conversations** again to close the panel. If a review is waiting or running for this PR, the button can close the panel but can't reopen it until the review finishes.
+**Current conversations** accept follow-ups. Opening a file can confirm that its saved review still matches the source commit and diff. You can then **Ask Hodges** about it even if your review settings have changed. If the evidence no longer matches, **View saved chat** lets you read the old exchange; choose **Review again** on the file to ask about the current change.
+
+Archived chats and chats tied to earlier reviews are read-only. Only archived transcripts have a trash button: deleting one is permanent, but doesn't change your review or current chat. Choose **Conversations** again to close the panel. If a review is waiting or running for this PR, the button can close the panel but can't reopen it until the review finishes.
 
 A follow-up sends your question, the saved review evidence and up to the last six question-and-answer pairs. If you need the model to consider an older detail, quote it in your question. [How long chats stay available](saved-work.md) depends on where you use Hodges.
 

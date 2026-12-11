@@ -16,11 +16,13 @@ const props = defineProps<{ filePath?: string; commit?: boolean; historical?: bo
 defineEmits<{ summarise: []; cancel: []; chat: [id: string] }>();
 const terms = useRequestTerms();
 const modelNames = usePreferences().useModelNames(() => props.report?.usedModels ?? (props.report?.model ? [props.report.model] : []));
+const savedFileChat = computed(() => !!props.filePath && props.historical);
 const chatHint = computed(() => {
   if (props.busy && !props.report) return "You can ask a question when the review finishes.";
   if (!props.report) return "A review is needed before you can ask a question.";
   if (!props.report.chatId) return "No conversation is available for this review.";
-  if (props.report.previous || props.outdatedHead || props.historical) return "Open this review’s saved conversation.";
+  if (savedFileChat.value) return "Read the saved conversation. Review the current file again to ask a new question.";
+  if ((!props.filePath && props.report.previous) || props.outdatedHead || props.historical) return "Open this review’s saved conversation.";
   return "Ask a question about this review.";
 });
 const reviewFooter = computed(() => {
@@ -81,7 +83,7 @@ function panelNote(panel: PanelCoverage, subject: string) {
       <span class="inline-flex" :title="chatHint">
         <Button type="button" size="xs" variant="quiet" aria-controls="review-chat-panel"
           :disabled="!report?.chatId" :aria-description="chatHint" @click="report?.chatId && $emit('chat', report.chatId)">
-          <MessageCircle aria-hidden="true" /> Ask Hodges
+          <MessageCircle aria-hidden="true" /> {{ savedFileChat ? "View saved chat" : "Ask Hodges" }}
         </Button>
       </span>
       <div class="ml-auto flex min-w-0 items-center justify-end gap-1">

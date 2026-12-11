@@ -69,10 +69,12 @@ watch(composer, form => {
 
 function followList() {
   if (!listed || !props.currentIds || !fileScope.value) return;
-  listed = false;
   const { file, reviewId } = fileScope.value;
   id.value = fileConversation(threads.value, file, reviewId && props.currentIds.has(reviewId) ? reviewId : undefined, props.revision, lastId);
-  if (id.value) return load();
+  if (id.value) {
+    listed = false;
+    return load();
+  }
 }
 
 function nearLatest() {

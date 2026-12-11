@@ -287,7 +287,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
           >
             <UserComments :comments="unplaced" />
             <ReportCard v-if="!excluded && (progressLabel || report || change?.kind === 'patch')" :file-path="file.path"
-              :report="report" :outdated-head="outdatedHead" :can-review="change?.kind === 'patch' && canReview"
+              :report="report" :outdated-head="outdatedHead" :historical="!!report?.chatId && reviews.currentChatId(file.path) !== report.chatId" :can-review="change?.kind === 'patch' && canReview"
               :error="state?.kind === 'error' ? state.message : undefined"
               :busy="!!progressLabel" :progress-label="progressLabel" :action-in-row="actionInRow"
               :waiting="state?.kind === 'queued'"

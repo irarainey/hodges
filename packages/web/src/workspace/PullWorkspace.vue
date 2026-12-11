@@ -73,8 +73,7 @@ watch(() => selected.value?.number, () => {
 });
 watch(selectedFile, file => {
   if (!chatTarget.value || tab.value !== "files") return;
-  const report = file && fileReviews.value?.visibleFile(file)?.report;
-  chatTarget.value = file ? { file, reviewId: report && !report.previous ? report.chatId : undefined } : {};
+  chatTarget.value = file ? { file, reviewId: fileReviews.value?.visibleFile(file)?.report.chatId } : {};
   chatTrigger = null;
 }, { flush: "sync" });
 watch(tab, (_, previous) => {

@@ -2,13 +2,17 @@ import type {
   ApiClient,
   CachedFileReport,
   FileReport,
+  ReviewedPullDetails,
   ReviewLength,
   ReviewOptions,
   ReviewProgress,
 } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
 import type { FileSummary } from "@workspace/core/pull-details";
-import { StaleFileDiffError } from "@workspace/core/repositories";
+import {
+  isGitObjectId,
+  StaleFileDiffError,
+} from "@workspace/core/repositories";
 import {
   excludedFileCategory,
   riskLevelsAscending,
@@ -37,7 +41,10 @@ export function createFileReviews(
   model?: MaybeRefOrGetter<string | undefined>,
   length?: ReviewLength,
   options?: () => ReviewOptions,
-  revision?: string,
+  {
+    revision,
+    headCommit,
+  }: Pick<ReviewedPullDetails, "revision" | "headCommit"> = {},
   autoReviewChanged?: (path: string) => boolean,
 ) {
   const states = shallowReactive(new Map<string, State>());
@@ -65,6 +72,20 @@ export function createFileReviews(
     };
   });
   const completed = shallowReactive(new Map(reports.map((r) => [r.path, r])));
+  const displayedPatches = shallowReactive(new Map<string, string>());
+  function currentChatId(path: string) {
+    const file = completed.get(path);
+    if (!file?.report.chatId) return;
+    // A settings change can retire a report from review reuse without changing
+    // the evidence for its conversation. A matching path alone isn't enough.
+    if (
+      !file.report.previous ||
+      (isGitObjectId(headCommit) &&
+        file.report.reviewedHead?.toLowerCase() === headCommit.toLowerCase() &&
+        displayedPatches.get(path) === file.fingerprint)
+    )
+      return file.report.chatId;
+  }
   function visibleFile(path: string) {
     if (jobs.get(path)?.automatic === false) return;
     return completed.get(path);
@@ -72,8 +93,8 @@ export function createFileReviews(
   const discussedChats = shallowReactive(new Set<string>());
   function discussionId(path: string) {
     const file = visibleFile(path);
-    if (!file || file.report.previous) return;
-    const id = file.report.chatId;
+    if (!file) return;
+    const id = currentChatId(path);
     if (id && (file.discussed || discussedChats.has(id))) return id;
   }
   function markPrevious(path: string) {
@@ -83,6 +104,10 @@ export function createFileReviews(
         ...cached,
         report: { ...cached.report, previous: true },
       });
+  }
+  function invalidateDiff(path: string) {
+    displayedPatches.delete(path);
+    markPrevious(path);
   }
   function rankFiles(
     files: readonly FileSummary[],
@@ -150,13 +175,13 @@ export function createFileReviews(
       const change = displayed ?? (await preview(path));
       job.signal.throwIfAborted();
       if (change.kind === "unavailable") {
-        markPrevious(path);
+        invalidateDiff(path);
         states.set(path, { kind: "unavailable", reason: change.reason });
         return;
       }
       const { fingerprint } = change;
       const saved = completed.get(path);
-      if (saved && saved.fingerprint !== fingerprint) markPrevious(path);
+      if (saved && saved.fingerprint !== fingerprint) invalidateDiff(path);
       const action = automatic ? "queueAutomaticFile" : "queueManualFile";
       const queued = { repository, number, signal: job.signal };
       const result = await queueSummary(action, queued, () => {
@@ -196,7 +221,7 @@ export function createFileReviews(
     } catch (error) {
       if (!job.signal.aborted) {
         forget(path);
-        if (error instanceof StaleFileDiffError) markPrevious(path);
+        if (error instanceof StaleFileDiffError) invalidateDiff(path);
         states.set(path, {
           kind: error instanceof StaleFileDiffError ? "stale" : "error",
           message:
@@ -219,6 +244,7 @@ export function createFileReviews(
     completed,
     restore(reports: readonly CachedFileReport[]) {
       clear();
+      displayedPatches.clear();
       completed.clear();
       for (const file of reports) completed.set(file.path, file);
     },
@@ -230,11 +256,12 @@ export function createFileReviews(
       } else if (event.kind === "file-error") {
         states.set(event.path, { kind: "error", message: event.message });
       } else if (event.kind === "file-unavailable") {
-        markPrevious(event.path);
+        invalidateDiff(event.path);
         states.set(event.path, { kind: "unavailable", reason: event.reason });
       }
     },
     visibleFile,
+    currentChatId,
     discussionId,
     noteDiscussion: (id: string) => {
       discussedChats.add(id);
@@ -242,6 +269,9 @@ export function createFileReviews(
     rankFiles,
     preview,
     displayed(change: FileChange) {
+      if (change.kind === "patch" && revision && change.revision === revision)
+        displayedPatches.set(change.path, change.fingerprint);
+      else displayedPatches.delete(change.path);
       if (change.kind === "unavailable")
         states.set(change.path, { kind: "unavailable", reason: change.reason });
       else if (states.get(change.path)?.kind === "unavailable")
@@ -263,6 +293,7 @@ export function createFileReviews(
     reset() {
       for (const path of jobs.keys()) cancel(path);
       completed.clear();
+      displayedPatches.clear();
       states.clear();
     },
     dispose,

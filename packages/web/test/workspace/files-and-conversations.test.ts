@@ -251,6 +251,60 @@ it("lists conversations by current review identity, not the file path or origina
   expect(controller.currentChatIds.value).toBeUndefined();
 });
 
+it("allows questions on a saved file review after checking its diff and source head", async () => {
+  const { controller, prefs, getDetails, summarise } = launch();
+  prefs.autoSummarise = false;
+  const head = "a".repeat(40);
+  const revision = JSON.stringify([head, "b".repeat(40)]);
+  const saved = {
+    path: "a.ts",
+    fingerprint: "saved-patch",
+    report: {
+      ...report,
+      findings: [],
+      chatId: "saved-chat",
+      reviewedHead: head,
+      previous: true as const,
+    },
+  };
+  getDetails.mockResolvedValue({
+    ...data(revision),
+    headCommit: head,
+    cached: { files: [saved] },
+  });
+  await controller.open(pr);
+  const files = controller.fileReviews.value;
+  assert.isDefined(files);
+  const change = {
+    path: saved.path,
+    kind: "patch" as const,
+    fingerprint: saved.fingerprint,
+    status: "added",
+    patch: "+added",
+    partial: false,
+    revision,
+  };
+  const id = saved.report.chatId;
+  files.displayed({ ...change, revision: "earlier-comparison" });
+  expect(controller.currentChatIds.value?.has(id)).toBe(false);
+  files.displayed(change);
+  expect(controller.currentChatIds.value?.has(id)).toBe(true);
+  files.noteDiscussion(id);
+  expect(files.discussionId(saved.path)).toBe(id);
+  expect(files.visibleFile(saved.path)?.report.previous).toBe(true);
+  expect(summarise).not.toHaveBeenCalled();
+
+  files.displayed({ ...change, fingerprint: "different-patch" });
+  expect(controller.currentChatIds.value?.has(id)).toBe(false);
+  expect(files.discussionId(saved.path)).toBeUndefined();
+  files.completed.set(saved.path, {
+    ...saved,
+    report: { ...saved.report, reviewedHead: "c".repeat(40) },
+  });
+  files.displayed(change);
+  expect(controller.currentChatIds.value?.has(id)).toBe(false);
+});
+
 it("clears previous file results on a fresh review and ignores stale progress after cancellation", async () => {
   const { controller, prefs, getDetails, summarise } = launch();
   prefs.autoSummarise = false;

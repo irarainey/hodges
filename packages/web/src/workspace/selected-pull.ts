@@ -318,7 +318,7 @@ export function useSelectedPull(
           reviewModel,
           length,
           () => ({ concurrency: preferences.concurrentReviews }),
-          data.revision,
+          data,
           (path) => {
             const state = reviews.states.get(number);
             return (

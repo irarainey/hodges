@@ -104,8 +104,12 @@ export function usePullWorkspace(repository: string) {
       include(pull.report);
     if (commitReviews.value?.head === data.headCommit)
       include(commitReviews.value?.current.report);
-    for (const file of fileReviews.value?.completed.values() ?? [])
-      include(file.report);
+    const files = fileReviews.value;
+    if (files)
+      for (const path of files.completed.keys()) {
+        const id = files.currentChatId(path);
+        if (id) ids.add(id);
+      }
     return ids;
   });
   function cancelReview(number: number) {
