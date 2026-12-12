@@ -91,10 +91,14 @@
 }
 .report-body .markdown-text {
   max-width: none;
-  font-size: 0.8125rem;
+  font-size: 0.84375rem;
   overflow-wrap: anywhere;
 }
 .overview-report .report-body > .markdown {
+  & > h3 {
+    font-size: 0.9375rem;
+    line-height: 1.4;
+  }
   & > h3:not(:first-child) {
     margin-block-start: 1rem;
   }
