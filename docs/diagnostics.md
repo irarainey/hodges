@@ -43,6 +43,8 @@ To track first-pass success, divide `fileFirstPassAccepted` by `fileFirstPassAtt
 
 If all the files have finished but the overview hasn't, look for `combine PR review evidence`. On a large PR, several of these calls can run before `assess PR`. They combine completed reviews; they don't review the files again.
 
+`overviewGroupMs` measures elapsed time checking whether grouping is needed and combining any groups. It counts overlapping calls once. `overviewWriteMs` measures the final assessment, including any wait for a model slot, retries or panel reconciliation. Compare these fields across similar runs rather than summing individual model call durations.
+
 For those groups, `overviewSchemaSends` and `overviewTextSends` count requests in each format, including corrections. `overviewSchemaInvalid` and `overviewTextInvalid` count answers Hodges rejected during validation. `overviewSchemaFallbacks` counts retries without a schema because the provider did not support it.
 
 The review entry also reports the selected models, recognised model names used, risk and finding counts, and the number of files listed and reviewed. Listed files include excluded formats; reviewed files include reused reviews. `fileListTruncated=1` means the provider's list was incomplete. A cancelled review may have only partial counts.

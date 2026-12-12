@@ -20,8 +20,11 @@ it("requires bare JSON in structured system prompts, not in text replies", () =>
     descriptionPrompt,
     overviewGroupPrompt,
     fileSummaryPrompt(reviewBudget("file")),
-  ])
+  ]) {
     expect(prompt.instruction).toContain(rule);
+    expect(prompt.instruction).toContain("`retryCount` or `Job<T>`");
+    expect(prompt.instruction).toContain("when no retries remain");
+  }
   for (const prompt of [connectionPrompt, chatPrompt, conversationTitlePrompt])
     expect(prompt.instruction).not.toContain(rule);
 });

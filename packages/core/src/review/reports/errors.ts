@@ -48,7 +48,7 @@ export const reviewFormatDescriptions = {
     "Explain the action without quoting a shell prompt or script header.",
   "unbalanced-backticks": "Pair the unmatched backtick or remove it.",
   "invalid-inline-identifier":
-    "Use backticks only for a simple identifier, not an expression or command.",
+    "Use backticks only for a simple name. Write labels as plain text and describe what an expression or command does.",
   "code-declaration": "Describe the declaration instead of writing it as code.",
   "code-statement": "Describe the statement's effect rather than quoting code.",
   "shell-command":

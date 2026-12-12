@@ -30,6 +30,8 @@ const metricNames = [
   "fileFirstPassAttempts",
   "fileFirstPassAccepted",
   "finalAssessments",
+  "overviewGroupMs",
+  "overviewWriteMs",
   "runtimeStarts",
   "runtimeStartMs",
   "runtimeStopMs",

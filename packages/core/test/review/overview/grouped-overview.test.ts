@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { reviewBudget } from "../../../src/contracts/review-options";
+import { overviewBatches } from "../../../src/review/overview/batches";
 import {
   type OverviewInput,
   parseOverviewNotes,
@@ -10,6 +11,7 @@ import {
   ReviewFormatError,
 } from "../../../src/review/reports/errors";
 import { parsePullReport } from "../../../src/review/reports/parse";
+import { SessionReviewSlots } from "../../../src/review/scheduler";
 import { summariseSelection } from "../../../src/review/selection";
 import { fixtureScores } from "../../fixtures/risk-scores";
 
@@ -74,6 +76,77 @@ const file = async (_: unknown, change: { path: string }) => ({
   summary: summary(change.path),
 });
 afterEach(() => vi.restoreAllMocks());
+
+it("balances a 132-file overview without adding a model call or changing its input order", () => {
+  const reviews = paths.slice(0, 132).map((path) => ({
+    path,
+    summary: "The updated handler keeps the last successful result.",
+  }));
+  const groups = overviewBatches(reviews);
+  expect(groups.map((group) => group.length)).toEqual([44, 44, 44]);
+  expect(groups.flat()).toEqual(reviews);
+
+  // The byte cap, not just file count, must hold for uneven escaped UTF-8 input.
+  reviews[35].summary = '"界'.repeat(8000);
+  const uneven = overviewBatches(reviews);
+  expect(uneven.flat()).toEqual(reviews);
+  expect(
+    uneven.every(
+      (group) =>
+        group.length <= 48 &&
+        Buffer.byteLength(JSON.stringify(group)) <= 48_000,
+    ),
+  ).toBe(true);
+});
+
+it("carries an already validated group through a merge without sending it to the model again", async () => {
+  const changes = paths.slice(0, 193).map((path) => ({
+    path,
+    status: "modified",
+    partial: false,
+    patch: "+retry",
+    review: { scores, summary: common, findings: [] },
+  }));
+  const leafPaths: string[] = [];
+  const merges: number[] = [];
+  await synthesisePull(
+    {
+      title: "",
+      description: "",
+      commits: { items: [], truncated: false },
+      files: { items: [], truncated: false },
+    },
+    changes,
+    async (evidence) => {
+      expect(evidence.groupOutcomes?.map((note) => note.path)).toEqual([
+        leafPaths[0],
+        leafPaths[4],
+      ]);
+      return { scores, summary: common, level: "ok" };
+    },
+    signal(),
+    "whole PR",
+    0,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    {
+      slots: new SessionReviewSlots(),
+      async combine(inputs) {
+        const path = inputs[0].path;
+        if ("severity" in inputs[0]) {
+          leafPaths.push(path);
+          return [{ path, summary: common.repeat(11) }];
+        }
+        merges.push(inputs.length);
+        return [{ path, summary: common }];
+      },
+    },
+  );
+  expect(leafPaths).toHaveLength(5);
+  expect(merges).toEqual([4]);
+});
 
 it.each(["patches", "digest"] as const)(
   "requires even the lone low-risk change to be accounted for when all reviews fit as %s",
@@ -216,6 +289,7 @@ it.each(["failed", "cancelled"] as const)(
     repository();
     const controller = new AbortController();
     const overview = vi.fn();
+    const metrics = vi.fn();
     const run = summariseSelection(
       {
         summariseFile: file,
@@ -225,12 +299,19 @@ it.each(["failed", "cancelled"] as const)(
         },
         summarisePull: overview,
       },
-      { ...request, signal: controller.signal, execution: { concurrency: 1 } },
+      {
+        ...request,
+        signal: controller.signal,
+        execution: { concurrency: 1, metrics },
+      },
     );
     await expect(run).rejects.toThrow(
       outcome === "cancelled" ? /abort/i : /Cannot combine/,
     );
     expect(overview).not.toHaveBeenCalled();
+    const counts = metrics.mock.calls[0][0];
+    expect(counts.overviewGroupMs).toBeGreaterThanOrEqual(0);
+    expect(counts).not.toHaveProperty("overviewWriteMs");
   },
 );
 

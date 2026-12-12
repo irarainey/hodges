@@ -2,6 +2,7 @@ import type { PullReport } from "../../contracts/reports";
 import { changedDiffLines, findingLines } from "../../diff/lines";
 import type { FindingCheck } from "../../diff/patch";
 import { recordHandledException } from "../../observability/host-diagnostics";
+import { timeOverviewPhase } from "../../observability/review-metrics";
 import type { PullDetails } from "../../pulls/context";
 import { overviewReceiptSource } from "../reports/input-coverage";
 import {
@@ -207,12 +208,14 @@ export async function synthesisePull(
     minimum,
     checkedContext ? { checkedContext, partial: false } : undefined,
   );
-  await coverOverview(
-    evidence,
-    changes,
-    maxPullEvidenceBytes - (context?.reserve ?? 0),
-    signal,
-    grouping,
+  await timeOverviewPhase("overviewGroupMs", () =>
+    coverOverview(
+      evidence,
+      changes,
+      maxPullEvidenceBytes - (context?.reserve ?? 0),
+      signal,
+      grouping,
+    ),
   );
   signal.throwIfAborted();
   context?.attach(evidence, maxPullEvidenceBytes);
@@ -225,7 +228,9 @@ export async function synthesisePull(
   );
   addWalkthroughPatches(evidence, changes, maxPullEvidenceBytes);
   try {
-    const report = await assess(evidence);
+    const report = await timeOverviewPhase("overviewWriteMs", () =>
+      assess(evidence),
+    );
     signal.throwIfAborted();
     return {
       ...supportedAggregate(report, ceiling, reviewedTip?.score, minimum),

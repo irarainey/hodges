@@ -43,6 +43,18 @@ export function recordReviewMetric(name: MetricName, value = 1) {
   if (data) data.counts[name] = (data.counts[name] ?? 0) + value;
 }
 
+export async function timeOverviewPhase<T>(
+  name: "overviewGroupMs" | "overviewWriteMs",
+  run: () => Promise<T>,
+) {
+  const start = performance.now();
+  try {
+    return await run();
+  } finally {
+    recordReviewMetric(name, performance.now() - start);
+  }
+}
+
 export function recordFileCacheMiss(
   candidateFound: boolean,
   resetForFresh = false,
