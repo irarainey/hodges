@@ -12,7 +12,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { activityLog, pullDiagnosticKey } from "@workspace/core/activity-log";
-import { currentPullKey } from "@workspace/core/host-diagnostics";
+import {
+  currentPullKey,
+  noteHostFailure,
+} from "@workspace/core/host-diagnostics";
+import { RepositoryError } from "@workspace/core/repositories";
 import { SqliteStore } from "@workspace/core/sqlite-store";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { channels } from "../../src/ipc/channels";
@@ -35,6 +39,38 @@ function fixture() {
   });
   return { root, directory, log, diagnostics, open };
 }
+
+it.each([
+  ["AbortError", "cancelled"],
+  ["TimeoutError", "timedOut"],
+  ["TypeError", "failed"],
+])(
+  "preserves %s when a repository handler returns a public error reply",
+  async (name, outcome) => {
+    const sink = vi.fn();
+    const reply = { error: "private-repository-message" };
+    const result = await loggedInvoke(
+      activityLog("desktop", sink),
+      channels.getFileChange,
+      true,
+      {},
+      async () => {
+        noteHostFailure(
+          new RepositoryError(reply.error, undefined, {
+            cause: Object.assign(new Error("private-cause"), { name }),
+          }),
+        );
+        return reply;
+      },
+    );
+    expect(result).toBe(reply);
+    expect(sink.mock.lastCall?.[0]).toMatchObject({
+      outcome,
+      context: { exception: "RepositoryError" },
+    });
+    expect(JSON.stringify(sink.mock.calls)).not.toContain("private-");
+  },
+);
 
 it("writes both desktop sources in order in one opt-in session file and stops immediately", async () => {
   const { root, directory, log, diagnostics, open } = fixture();

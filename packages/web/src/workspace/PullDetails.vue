@@ -107,19 +107,15 @@ const discussionNumber = computed(() => profile.ready && profile.settings.showIn
 const discussionVersion = computed(() => details.value?.version ?? selectedQueueItem.value?.version ?? selected.value?.version);
 const { comments: discussion, loading: discussionLoading, error: discussionError, reload: retryDiscussion } = useCommentRead(() => {
   const number = discussionNumber.value;
-  if (number !== undefined) return async signal => {
-    const reviews = pullReviews.value, version = discussionVersion.value, total = comments.value?.commentCount;
-    try {
-      const rows = await api.getPullComments(repository, number, signal);
-      if (!signal.aborted && version && total !== undefined)
-        reviews?.update(number, { discussionBadge: {version, total, count:rows.length} });
-      return rows;
-    } catch (error) {
-      if (!signal.aborted) reviews?.update(number, {discussionBadge: undefined});
-      throw error;
-    }
-  };
-}, () => comments.value?.commentCount);
+  if (number !== undefined) return signal => api.getPullComments(repository, number, signal);
+}, () => comments.value?.commentCount, () => discussionVersion.value);
+watch([discussionNumber, discussionVersion, () => comments.value?.commentCount, discussionLoading, discussionError, discussion],
+  ([number, version, total, loading, error, rows]) => {
+    if (number === undefined || loading) return;
+    if (error) pullReviews.value?.update(number, { discussionBadge: undefined });
+    else if (version && total !== undefined)
+      pullReviews.value?.update(number, { discussionBadge: { version, total, count: rows.length } });
+  }, { flush: "post" });
 const discussionCount = computed(() => {
   if (!discussionLoading.value) return discussion.value.length;
   const saved = selectedReview.value?.discussionBadge;

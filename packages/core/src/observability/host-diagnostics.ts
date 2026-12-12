@@ -264,6 +264,16 @@ export function noteHostFailure(error: unknown) {
   if (status !== undefined) failure.providerStatus = status;
 }
 
+// An IPC error reply no longer contains the original exception.
+export function notedFailureOutcome() {
+  const reason = active.getStore()?.reason;
+  return reason === "aborted"
+    ? "cancelled"
+    : reason === "timeout"
+      ? "timedOut"
+      : "failed";
+}
+
 type Recovery =
   | "feedback"
   | "branch-comparison"
@@ -290,12 +300,20 @@ export function recordHandledException(stage: Recovery, error: unknown) {
   const status = providerStatus(error);
   const key = `${stage}:${failureReason(error)}${status ? `:${status}` : ""}`;
   counts.set(key, (counts.get(key) ?? 0) + 1);
-  const { exception, field, rule, description, raisedAt, observedAt } =
-    exceptionDetails(error);
+  const {
+    exception,
+    field,
+    scoreArea,
+    rule,
+    description,
+    raisedAt,
+    observedAt,
+  } = exceptionDetails(error);
   scope.context.lastHandled = [
     stage,
     exception,
     field && `field:${field}`,
+    scoreArea && `scoreArea:${scoreArea}`,
     rule,
     description,
     raisedAt

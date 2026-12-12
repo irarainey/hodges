@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { reviewBudget } from "../../../src/contracts/api";
+import { exceptionDetails } from "../../../src/observability/exception-details";
 import {
   parseBlockSummary,
   parseFileReport,
@@ -197,6 +198,66 @@ it("requests the appropriate score format when a model returns a bare null", () 
         ),
       }),
     );
+  }
+});
+
+it("identifies the scorecard rule and only exposes known areas across retries", () => {
+  const scores = fixtureScores(0);
+  const { security, ...withoutSecurity } = scores;
+  const cases: [unknown, string, string?][] = [
+    [null, "scorecard-shape"],
+    [withoutSecurity, "scorecard-missing-area", "security"],
+    [{ ...scores, "private-extra": security }, "scorecard-extra-area"],
+    [{ ...scores, security: null }, "score-entry-shape", "security"],
+    [
+      { ...scores, security: { ...security, score: "private-score" } },
+      "score-value",
+      "security",
+    ],
+    [
+      { ...scores, security: { ...security, reason: " " } },
+      "score-reason-empty",
+      "security",
+    ],
+    [
+      { ...scores, security: { ...security, reason: "private-\nreason" } },
+      "score-reason-multiline",
+      "security",
+    ],
+    [
+      { ...scores, security: { ...security, reason: "x".repeat(161) } },
+      "score-reason-length",
+      "security",
+    ],
+  ];
+  for (const [invalid, rule, scoreArea] of cases) {
+    const read = () =>
+      parsePullReport(
+        JSON.stringify({
+          changeCount: 1,
+          summary: "Updates an example.",
+          scores: invalid,
+        }),
+        reviewBudget("whole PR"),
+      );
+    try {
+      read();
+    } catch (error) {
+      expect.assert(error instanceof ReviewFormatError);
+      const exhausted = new ReviewFormatError(error.correction, error.kind, {
+        retries: 3,
+        cause: error,
+      });
+      for (const failure of [error, exhausted]) {
+        const details = exceptionDetails(failure);
+        expect(details.rule).toBe(rule);
+        expect(details.scoreArea).toBe(scoreArea);
+        expect(JSON.stringify(details)).not.toContain("private-");
+        if (scoreArea) expect(failure.correction).toContain(scoreArea);
+      }
+      continue;
+    }
+    expect.fail("Invalid scorecard was accepted");
   }
 });
 

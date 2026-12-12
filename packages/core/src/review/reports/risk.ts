@@ -31,6 +31,14 @@ export type FileReviewProfile = Exclude<ReviewProfile, "mixed">;
 export type FileRiskArea = {
   [P in FileReviewProfile]: keyof Cards[P];
 }[FileReviewProfile];
+export type RiskArea = FileRiskArea | keyof Cards["mixed"];
+
+export function isRiskArea(value: unknown): value is RiskArea {
+  return (
+    typeof value === "string" &&
+    Object.values(scorecards).some((card) => Object.hasOwn(card, value))
+  );
+}
 
 export function excludedFileCategory(path: string) {
   if (/\.(?:jpe?g|png|gif|webp|svgz?|avif|bmp|ico|tiff?)$/iu.test(path))
@@ -140,22 +148,59 @@ export function isRiskScores(
   value: unknown,
   profile?: ReviewProfile,
 ): value is RiskScores {
-  if (!isRecord(value)) return false;
-  const riskAreas = Object.keys(scorecards[profile ?? profileFromKeys(value)]);
-  if (Object.keys(value).length !== riskAreas.length) return false;
-  return riskAreas.every((area) => {
-    const item = value[area];
-    if (!isRecord(item) || Object.keys(item).length !== 2) return false;
+  return !("rule" in readRiskScores(value, profile));
+}
+
+export function readRiskScores(
+  value: unknown,
+  profile?: ReviewProfile,
+  reasonChars = 240,
+):
+  | RiskScores
+  | {
+      rule:
+        | "scorecard-shape"
+        | "scorecard-missing-area"
+        | "scorecard-extra-area"
+        | "score-entry-shape"
+        | "score-value"
+        | "score-reason-empty"
+        | "score-reason-multiline"
+        | "score-reason-length";
+      scoreArea?: RiskArea;
+    } {
+  if (!isRecord(value)) return { rule: "scorecard-shape" };
+  const areas = Object.keys(
+    scorecards[profile ?? profileFromKeys(value)],
+  ) as RiskArea[];
+  for (const scoreArea of areas)
+    if (!Object.hasOwn(value, scoreArea))
+      return { rule: "scorecard-missing-area", scoreArea };
+  if (Object.keys(value).length !== areas.length)
+    return { rule: "scorecard-extra-area" };
+  for (const scoreArea of areas) {
+    const item = value[scoreArea];
+    if (
+      !isRecord(item) ||
+      !Object.hasOwn(item, "score") ||
+      !Object.hasOwn(item, "reason") ||
+      Object.keys(item).length !== 2
+    )
+      return { rule: "score-entry-shape", scoreArea };
     const { score, reason } = item;
-    return (
-      (score === null ||
-        (typeof score === "number" && Object.hasOwn(levels, score))) &&
-      typeof reason === "string" &&
-      !!reason.trim() &&
-      reason.length <= 240 &&
-      !/[\r\n]/u.test(reason)
-    );
-  });
+    if (
+      score !== null &&
+      !(typeof score === "number" && Object.hasOwn(levels, score))
+    )
+      return { rule: "score-value", scoreArea };
+    if (typeof reason !== "string" || !reason.trim())
+      return { rule: "score-reason-empty", scoreArea };
+    if (/[\r\n]/u.test(reason))
+      return { rule: "score-reason-multiline", scoreArea };
+    if (reason.length > Math.min(240, reasonChars))
+      return { rule: "score-reason-length", scoreArea };
+  }
+  return value as RiskScores;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

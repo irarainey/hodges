@@ -2,7 +2,12 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { FileReport } from "../contracts/reports";
 import type { ModelRetryBudget } from "../review/models/retries";
 import { findingKindLabels } from "../review/reports/file-findings";
-import { type activityLog, failureOutcome, type Outcome } from "./activity-log";
+import {
+  type Activity,
+  type activityLog,
+  failureOutcome,
+  type Outcome,
+} from "./activity-log";
 import type { DiagnosticMetrics, MetricName } from "./diagnostic-details";
 import {
   hostFinish,
@@ -69,7 +74,7 @@ export function recordFileCacheMiss(
 }
 
 // Runtime event callbacks can run outside the assessment's async context.
-export function modelUsageRecorder() {
+export function modelUsageRecorder(task: Activity | undefined) {
   const counts = active.getStore()?.counts;
   if (!counts) return;
   const add = (name: MetricName, value: number | undefined) => {
@@ -86,6 +91,11 @@ export function modelUsageRecorder() {
     add("inputTokens", usage.inputTokens);
     add("outputTokens", usage.outputTokens);
     add("cacheReadTokens", usage.cacheReadTokens);
+    if (task === "assessPull") {
+      add("overviewWriteInputTokens", usage.inputTokens);
+      add("overviewWriteOutputTokens", usage.outputTokens);
+      add("overviewWriteCacheReadTokens", usage.cacheReadTokens);
+    }
   };
 }
 

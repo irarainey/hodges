@@ -45,6 +45,8 @@ If all the files have finished but the overview hasn't, look for `combine PR rev
 
 `overviewGroupMs` measures elapsed time checking whether grouping is needed and combining any groups. It counts overlapping calls once. `overviewWriteMs` measures the final assessment, including any wait for a model slot, retries or panel reconciliation. Compare these fields across similar runs rather than summing individual model call durations.
 
+Compare `overviewWriteMs` with `overviewWriteInputTokens`, `overviewWriteOutputTokens` and `overviewWriteCacheReadTokens` to see how much text the final `assess PR` calls processed or produced. These are subsets of the review totals, including final-assessment retries but excluding file reviews and evidence grouping. An absent count means the SDK did not report it.
+
 For those groups, `overviewSchemaSends` and `overviewTextSends` count requests in each format, including corrections. `overviewSchemaInvalid` and `overviewTextInvalid` count answers Hodges rejected during validation. `overviewSchemaFallbacks` counts retries without a schema because the provider did not support it.
 
 The review entry also reports the selected models, recognised model names used, risk and finding counts, and the number of files listed and reviewed. Listed files include excluded formats; reviewed files include reused reviews. `fileListTruncated=1` means the provider's list was incomplete. A cancelled review may have only partial counts.
@@ -59,7 +61,7 @@ To see whether a failure recovered, find terminal `model attempt` lines with the
 
 On host errors, `exception` names a recognised exception class and `description` gives a known error message or a fixed explanation. `raisedAt` identifies a recognised Hodges file and line at the top of the stack. `observedAt` instead identifies where Hodges saw an error from elsewhere, not where the provider threw it. Unknown locations are omitted. Packaged Windows builds report a line in `runtime/main.mjs`; use the build version from the log header. `lastHandled` describes the most recent caught error alongside the counts, even when the overall action completed.
 
-For rejected review prose, `field` distinguishes `summary`, `score-reason` and `finding-comment`. For example, `field=score-reason rule=unbalanced-backticks` means a score explanation had an unmatched backtick, not that the JSON was unreadable. The log does not include the rejected text.
+For rejected review prose, `field` distinguishes `summary`, `score-reason` and `finding-comment`. For example, `field=score-reason rule=unbalanced-backticks` means a score explanation had an unmatched backtick, not that the JSON was unreadable. For scorecard errors, look for the rule and, when known, `scoreArea`: `scoreArea=correctness rule=score-reason-length` means the correctness reason was too long. `rule=scorecard-extra-area` means a key was unexpected; the log never prints that key or the rejected text.
 
 If you report a problem, share the relevant failure line rather than a network trace or a full transcript. Logs omit account identities, credentials, local installation paths, repository file paths, URLs, prompts, diffs, answers and raw exception text. Model names outside the list of recognised public names appear as `custom-or-unlisted`.
 

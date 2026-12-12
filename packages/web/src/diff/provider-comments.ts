@@ -41,13 +41,36 @@ export function useProviderComments(
 export function useCommentRead<T>(
   reader: () => ((signal: AbortSignal) => Promise<T[]>) | undefined,
   commentCount: () => number | undefined,
+  version: () => string | undefined = () => undefined,
 ) {
   const comments = shallowRef<T[]>([]);
   const loading = ref(false);
   const error = ref("");
   const retry = ref(0);
+  const request = computed(reader);
+  let total: number | undefined;
+  let stamp: string | undefined;
   watch(
-    [computed(reader), commentCount, retry],
+    [request, commentCount, version],
+    ([load, count, current], [previous]) => {
+      if (load !== previous) {
+        total = count;
+        stamp = current;
+        return;
+      }
+      // The first known count or version describes this read, not an update.
+      if (
+        (count !== undefined && total !== undefined && count !== total) ||
+        (current !== undefined && stamp !== undefined && current !== stamp)
+      )
+        retry.value++;
+      total = count ?? total;
+      stamp = current ?? stamp;
+    },
+    { immediate: true },
+  );
+  watch(
+    [request, retry],
     async ([load], [previous], cleanup) => {
       if (load !== previous) comments.value = [];
       error.value = "";

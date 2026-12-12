@@ -10,6 +10,7 @@ import {
   ReviewFormatError,
   reviewFormatDescriptions,
 } from "../review/reports/errors";
+import { isRiskArea, type RiskArea } from "../review/reports/risk";
 import { exceptionLocation } from "./exception-location";
 import { type FailureReason, failureReason } from "./failure";
 
@@ -89,6 +90,7 @@ export interface ExceptionDetails extends ReturnType<typeof exceptionLocation> {
   description?: string;
   rule?: keyof typeof reviewFormatDescriptions;
   field?: (typeof proseFields)[number];
+  scoreArea?: RiskArea;
 }
 
 export function exceptionDetails(error: unknown): ExceptionDetails {
@@ -108,6 +110,8 @@ export function exceptionDetails(error: unknown): ExceptionDetails {
     exception,
     ...(rule && { rule }),
     ...(field && { field }),
+    ...(error instanceof ReviewFormatError &&
+      isRiskArea(error.scoreArea) && { scoreArea: error.scoreArea }),
     description: rule
       ? reviewFormatDescriptions[rule]
       : (knownMessages.find((message) => message === error.message) ??

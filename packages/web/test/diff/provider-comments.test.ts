@@ -6,6 +6,7 @@ import { threadComments } from "../../src/diff/comment-threads";
 import {
   commentsByFile,
   locateComments,
+  useCommentRead,
   useProviderComments,
 } from "../../src/diff/provider-comments";
 import { deferred } from "../workspace/fixture";
@@ -19,6 +20,53 @@ const comment: InlineComment = {
   createdAt: "2026-03-19T13:00:00Z",
   body: "Private discussion, not review evidence.",
 };
+
+it("keeps a pending discussion read when metadata arrives, but replaces it on a real change", async () => {
+  const pending = deferred<string[]>();
+  const read = vi.fn((_pr: number, _signal: AbortSignal) => pending.promise);
+  const pull = ref(1),
+    count = ref<number>(),
+    version = ref<string>();
+  const scope = effectScope();
+  onTestFinished(() => scope.stop());
+  const state = scope.run(() =>
+    useCommentRead(
+      () => {
+        const number = pull.value;
+        return (signal) => read(number, signal);
+      },
+      () => count.value,
+      () => version.value,
+    ),
+  );
+  expect.assert(state);
+  count.value = 2;
+  await nextTick();
+  version.value = "v1";
+  await nextTick();
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(read.mock.calls[0][1].aborted).toBe(false);
+  version.value = "v2";
+  await nextTick();
+  expect(read.mock.calls[0][1].aborted).toBe(true);
+  expect(read).toHaveBeenCalledTimes(2);
+  count.value = 3;
+  await nextTick();
+  expect(read.mock.calls[1][1].aborted).toBe(true);
+  pull.value = 2;
+  count.value = undefined;
+  version.value = undefined;
+  await nextTick();
+  expect(read).toHaveBeenCalledTimes(4);
+  expect(read.mock.calls[2][1].aborted).toBe(true);
+  pending.resolve(["current"]);
+  await nextTick();
+  expect(state.comments.value).toEqual(["current"]);
+  count.value = 1;
+  version.value = "v3";
+  await nextTick();
+  expect(read).toHaveBeenCalledTimes(4);
+});
 
 it("keeps replies with their parent, even across intervening posts and out-of-order delivery", () => {
   const rows = threadComments([

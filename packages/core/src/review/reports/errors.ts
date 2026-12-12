@@ -1,3 +1,5 @@
+import type { RiskArea } from "./risk";
+
 /** Review failures with a safe, actionable message for either host. */
 export class ReviewError extends Error {}
 
@@ -30,7 +32,17 @@ export const reviewFormatDescriptions = {
   "invalid-json": "The model didn’t return valid JSON.",
   "invalid-fields": "The review object has missing or unexpected fields.",
   "missing-scorecard": "The review is missing its scorecard.",
-  "invalid-scorecard": "The review scorecard has invalid scores or reasons.",
+  "scorecard-shape": "The scorecard must be an object with the expected areas.",
+  "scorecard-missing-area": "A required scorecard area is missing.",
+  "scorecard-extra-area": "The scorecard contains an unexpected area.",
+  "score-entry-shape": "The scorecard entry does not use the expected format.",
+  "score-value": "The score must be an integer from 0 to 4, or null.",
+  "score-reason-empty": "The score reason must be nonempty text.",
+  "score-reason-multiline": "The score reason must be a single line.",
+  "score-reason-length": "The score reason exceeds the character limit.",
+  "score-document-limit": "Document clarity and completeness score at most 2.",
+  "score-finding-mismatch":
+    "A serious file score and its changed-line finding must match.",
   "invalid-summary":
     "The review explanation did not meet the prose or length requirements.",
   "summary-layout":
@@ -58,25 +70,33 @@ export const reviewFormatDescriptions = {
 export class ReviewFormatError extends ReviewError {
   readonly description: string;
   readonly field?: ProseField;
+  readonly scoreArea?: RiskArea;
 
   constructor(
     readonly correction: string,
     readonly kind: keyof typeof reviewFormatDescriptions = "review",
     options?:
       | { retries: number; cause: ReviewFormatError }
-      | { field: ProseField },
+      | { field?: ProseField; scoreArea?: RiskArea },
   ) {
     const exhausted = options && "retries" in options ? options : undefined;
     const field =
       options && "field" in options ? options.field : exhausted?.cause.field;
+    const scoreArea =
+      options && "scoreArea" in options
+        ? options.scoreArea
+        : exhausted?.cause.scoreArea;
     const detail = field
       ? `In the ${field.replace("-", " ")}: ${reviewFormatDescriptions[kind]}`
-      : reviewFormatDescriptions[kind];
+      : scoreArea
+        ? `In ${scoreArea}: ${reviewFormatDescriptions[kind]}`
+        : reviewFormatDescriptions[kind];
     const description = exhausted
       ? `${detail} Hodges used all ${exhausted.retries} automatic retries.`
       : detail;
     super(`${description} Try the review again.`, exhausted);
     this.description = description;
     this.field = field;
+    this.scoreArea = scoreArea;
   }
 }

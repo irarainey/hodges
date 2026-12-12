@@ -4,7 +4,11 @@ import { changedDiffLines, findingLines } from "../../diff/lines";
 import type { PullDetails } from "../../pulls/context";
 import type { PullEvidence } from "../overview/evidence";
 import { readWalkthrough } from "../overview/walkthrough";
-import { ReviewError, ReviewFormatError } from "./errors";
+import {
+  ReviewError,
+  ReviewFormatError,
+  reviewFormatDescriptions,
+} from "./errors";
 import {
   type FileFinding,
   readFinding,
@@ -16,11 +20,12 @@ import { narrative, requireProse } from "./narrative";
 import { overviewOpening } from "./overview-opening";
 import {
   type FileReviewProfile,
-  isRiskScores,
+  isRiskArea,
   overallRisk,
   overallRiskScore,
   type ReviewProfile,
   type RiskScore,
+  readRiskScores,
   riskLevelFor,
   scorecards,
 } from "./risk";
@@ -112,34 +117,31 @@ function summaryFields(
       `Return only ${fields.join(", ")}.`,
       Object.hasOwn(data, "scores") ? "invalid-fields" : "missing-scorecard",
     );
-  const scores = data.scores;
-  if (
-    !isRiskScores(scores, profile) ||
-    Object.values(scores).some(
-      ({ reason }) => reason.length > budget.reasonChars,
-    )
-  ) {
+  const scores = readRiskScores(data.scores, profile, budget.reasonChars);
+  if ("rule" in scores) {
     throw new ReviewFormatError(
-      `Use every area in the ${profile} scorecard. ${
+      `${scores.scoreArea ? `For ${scores.scoreArea}: ` : ""}${reviewFormatDescriptions[scores.rule]} Use every area in the ${profile} scorecard. ${
         budget.scope === "file"
           ? "Use the file template: 0 for OK; an object with score and reason for 1, 2 or null; 3 or 4 with a matching changed-line finding. Use scores:0 only for an all-OK file."
           : "Each area needs an object with score and reason, including scores of 0 (no added risk) or null (insufficient evidence)."
       } Reasons must be one line of at most ${budget.reasonChars} characters.`,
-      "invalid-scorecard",
+      scores.rule,
+      { scoreArea: scores.scoreArea },
     );
   }
-  if (
-    "clarity" in scores &&
-    [scores.clarity, scores.completeness].some(
-      ({ score }) => score !== null && score > 2,
-    )
-  )
-    throw new ReviewFormatError(
-      "Document clarity and completeness score at most 2. Reassess the reader's task and revise the summary, reasons and any findings. Only use a serious safety score if the resulting guidance itself creates a concrete harmful outcome.",
-      "invalid-scorecard",
-    );
-  for (const { reason } of Object.values(scores))
-    requireProse(reason, "score-reason");
+  if ("clarity" in scores) {
+    for (const scoreArea of ["clarity", "completeness"] as const) {
+      const { score } = scores[scoreArea];
+      if (score !== null && score > 2)
+        throw new ReviewFormatError(
+          `Reassess ${scoreArea}. Document clarity and completeness score at most 2. Reassess the reader's task and revise the summary, reasons and any findings. Only use a serious safety score if the resulting guidance itself creates a concrete harmful outcome.`,
+          "score-document-limit",
+          { scoreArea },
+        );
+    }
+  }
+  for (const [area, { reason }] of Object.entries(scores))
+    requireProse(reason, "score-reason", isRiskArea(area) ? area : undefined);
   return {
     summary: narrative(data.summary, budget),
     scores,
@@ -327,11 +329,18 @@ export function parseFileReport(
   )
     data.scores = Object.fromEntries(
       Object.entries(data.scores).map(([area, value]) => {
+        if (!Object.hasOwn(areas, area) || !isRiskArea(area))
+          throw new ReviewFormatError(
+            `Use only the areas of the ${profile} scorecard.`,
+            "scorecard-extra-area",
+          );
         const note = findings.find((f) => f.area === area);
         if (value === 3 || value === 4) {
           if (note) return [area, { score: value, reason: note.comment }];
           throw new ReviewFormatError(
             `Score ${value} in ${area} needs a finding on its changed line. Do not guess a line or consequence.`,
+            "score-finding-mismatch",
+            { scoreArea: area },
           );
         }
         if (
@@ -343,6 +352,8 @@ export function parseFileReport(
         )
           throw new ReviewFormatError(
             "For a serious file issue use the number 3 or 4 and a matching changed-line finding, not a separate reason.",
+            "score-finding-mismatch",
+            { scoreArea: area },
           );
         return [area, value === 0 ? ok : value];
       }),

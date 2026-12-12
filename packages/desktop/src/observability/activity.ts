@@ -6,6 +6,7 @@ import {
 } from "@workspace/core/activity-log";
 import {
   hostFinish,
+  notedFailureOutcome,
   withHostDiagnostics,
 } from "@workspace/core/host-diagnostics";
 import { channels, type InvokeChannel } from "../ipc/channels";
@@ -103,7 +104,7 @@ export async function loggedInvoke<T>(
         finish(
           "reconnect" in result && result.reconnect === true
             ? "denied"
-            : "failed",
+            : notedFailureOutcome(),
         );
       else if (channel === channels.chooseDiagnosticFolder && result === null)
         finish("cancelled");

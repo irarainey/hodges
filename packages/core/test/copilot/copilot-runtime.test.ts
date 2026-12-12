@@ -405,6 +405,7 @@ it("corrects the offending prose field privately and counts only first-pass file
   const lines = records.map((r) => diagnosticLine(r)).join("");
   expect(lines).toContain("rule=unbalanced-backticks");
   expect(lines).toContain("field=score-reason");
+  expect(lines).toContain("scoreArea=correctness");
   expect(lines).not.toMatch(/private-field|fixture-a|Job<T>/);
   expect(records.at(-1)?.metrics).toMatchObject({
     fileFirstPassAttempts: 2,
@@ -1520,7 +1521,40 @@ it("logs only the reported numeric usage for this review, not the SDK event or i
     providerDurationMs: 30,
   });
   expect(counts).not.toHaveProperty("cacheReadTokens");
+  expect(counts).not.toHaveProperty("overviewWriteInputTokens");
   expect(JSON.stringify(sink.mock.calls)).not.toContain("private-");
+});
+
+it("separates final overview tokens from the file and description calls in the same review", async () => {
+  mockPull();
+  const respond = send.getMockImplementation();
+  expect.assert(respond);
+  send.mockImplementation(async (client, prompt) => {
+    const usage = client.sessions
+      .at(-1)
+      ?.on.mock.calls.find(([name]) => name === "assistant.usage")?.[1];
+    expect.assert(usage);
+    usage({ data: { inputTokens: 10, outputTokens: 2, cacheReadTokens: 0 } });
+    return respond(client, prompt);
+  });
+  const sink = vi.fn();
+  await summariseSelection(service, {
+    grant: { url: "https://github.com/example/fixture", auth: "github" },
+    number: 1,
+    credentials,
+    signal: new AbortController().signal,
+    execution: { concurrency: 1, activity: activityLog("desktop", sink) },
+  });
+  const finished = sink.mock.calls
+    .map(([r]) => r)
+    .find((r) => r.action === "reviewExecution" && r.outcome === "completed");
+  expect(finished?.metrics).toMatchObject({
+    inputTokens: 50,
+    outputTokens: 10,
+    overviewWriteInputTokens: 10,
+    overviewWriteOutputTokens: 2,
+    overviewWriteCacheReadTokens: 0,
+  });
 });
 
 it("spends the last available retry on schema fallback instead of starting another correction", async () => {

@@ -197,6 +197,8 @@ it.each(["clarity", "completeness"])(
       for (const serious of [3, 4])
         expect(() => read(serious)).toThrow(
           expect.objectContaining({
+            kind: "score-document-limit",
+            scoreArea: area,
             correction: expect.stringContaining("at most 2"),
           }),
         );

@@ -124,7 +124,7 @@ export function sessionTask<T>(task: AgentTask<T>): ClientTask<T> {
             onText(data.deltaContent);
           }
         });
-      const usage = modelUsageRecorder();
+      const usage = modelUsageRecorder(task.action);
       if (usage) session.on("assistant.usage", ({ data }) => usage(data));
       session.on("assistant.turn_start", () => {
         turns++;

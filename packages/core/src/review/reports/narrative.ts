@@ -9,14 +9,19 @@ import {
   reviewFormatDescriptions,
 } from "./errors";
 import { reviewProseRule } from "./prose";
+import type { RiskArea } from "./risk";
 
-export function requireProse(text: string, field: ProseField) {
+export function requireProse(
+  text: string,
+  field: ProseField,
+  scoreArea?: RiskArea,
+) {
   const rule = reviewProseRule(text);
   if (rule)
     throw new ReviewFormatError(
-      `Correct the ${field.replace("-", " ")}: ${reviewFormatDescriptions[rule]} Leave the other supported fields unchanged.`,
+      `Correct the ${field.replace("-", " ")}${scoreArea ? ` for ${scoreArea}` : ""}: ${reviewFormatDescriptions[rule]} Leave the other supported fields unchanged.`,
       rule,
-      { field },
+      { field, scoreArea },
     );
 }
 
