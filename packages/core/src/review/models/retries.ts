@@ -58,12 +58,7 @@ function providerDelay(error: unknown) {
   const seconds = data.retryAfterSeconds;
   if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0)
     return;
-  const status =
-    "statusCode" in data
-      ? data.statusCode
-      : "status" in data
-        ? data.status
-        : undefined;
+  const status = modelFailureStatus(error);
   if (
     status === 429 ||
     status === 503 ||
@@ -77,6 +72,23 @@ function errorData(error: unknown) {
   return error && typeof error === "object" && "data" in error
     ? error.data
     : error;
+}
+
+export function modelFailureStatus(error: unknown) {
+  const data = errorData(error);
+  if (!data || typeof data !== "object") return;
+  const status =
+    "statusCode" in data
+      ? data.statusCode
+      : "status" in data
+        ? data.status
+        : undefined;
+  return typeof status === "number" &&
+    Number.isInteger(status) &&
+    status >= 100 &&
+    status <= 599
+    ? status
+    : undefined;
 }
 
 export function isReviewInterruption(error: unknown) {
@@ -109,12 +121,7 @@ export function reviewFailureKind(error: unknown) {
     ].some((kind) => kind === data.errorType)
   )
     return "permanent";
-  const status =
-    "statusCode" in data
-      ? data.statusCode
-      : "status" in data
-        ? data.status
-        : undefined;
+  const status = modelFailureStatus(error);
   if (
     status === 408 ||
     status === 504 ||

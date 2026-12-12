@@ -141,7 +141,7 @@ it("shows a recovery message only after the last unreadable response", async () 
   });
   const events: ReviewProgress[] = [];
   const message =
-    "The model returned a review Hodges couldn’t read. Try the review again.";
+    "The model returned JSON that doesn’t match the expected review format. Try the review again.";
   await expect(
     f.client.summarisePull(
       repo,
@@ -224,7 +224,7 @@ it("does not publish a rating based only on failed and unrated file assessments"
     return { ...fileReport, scores: fixtureScores(null), level: "unrated" };
   });
   await expect(f.client.summarisePull(repo, 1, signal())).rejects.toThrow(
-    "model returned a review",
+    "expected review format",
   );
   expect(f.summarisePull).not.toHaveBeenCalled();
   expect((await f.client.getPullDetails(repo, 1)).cached?.pull).toBeUndefined();

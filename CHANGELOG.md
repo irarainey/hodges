@@ -9,9 +9,12 @@
 - Desktop and hosted reviews now use Microsoft Copilot SDK v2. The runtime still runs in a separate process, and bring-your-own-key reviews use only your configured provider and selected model. No change to your connection settings is required.
 - Reviews request completed answers instead of streaming unused text. Chat and the connection test still show text as it arrives. On large PRs, Hodges asks for structured overview groups and checks that every input is represented, even when the provider needs the text fallback.
 - Model retries respect provider cooldowns. If a cooldown exceeds the request deadline, Hodges reports that you can try again later instead of immediately retrying. [Opt-in diagnostics](docs/diagnostics.md#a-review-is-slow) now include reported token counts and provider time.
+- [Diagnostic logs](docs/diagnostics.md#an-action-reports-an-error) distinguish a failed model call from a reply Hodges could not use. They include the retry number, a safe error description and, when available, the Hodges filename and line where the error was raised or observed. Raw exception text and model replies stay out of the log.
 
 ### Fixed
 
+- Hodges asks for JSON-only reviews and accepts valid reviews wrapped in backticks or Markdown code fences. If a review still fails validation, the alert distinguishes malformed JSON from valid JSON that does not match the review format.
+- Review errors in the list of open PRs and MRs no longer leave a blank status row above the alert.
 - **Conversations** opens the list instead of reopening the last file chat. File and selected-lines discussions get a short title in the background when you leave them; the file or line label stays visible in the list.
 - **Ask Hodges** accepts questions on a saved file review when the open diff and source commit still match. A change to review settings alone no longer makes that conversation read-only.
 - On large Azure DevOps PRs, the Files tab can recover missing commit links across merges and keeps links confirmed before the upgrade. A deleted file with unavailable history no longer hides links for other files.

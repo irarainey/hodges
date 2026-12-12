@@ -74,6 +74,7 @@ const actions = {
   cancelRequest: "cancel request",
   unknownRequest: "unrecognized request",
   startModelRuntime: "start model runtime",
+  modelAttempt: "model attempt",
   assessFile: "assess file",
   validateFinding: "check review finding",
   assessPull: "assess PR",

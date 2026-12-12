@@ -27,7 +27,11 @@ export type ClientTask<T> = (
   signal: AbortSignal,
   home: string,
   timeoutMs: number,
-  retryDeadline: () => Promise<number | undefined>,
+  attempt: {
+    retryDeadline: () => Promise<number | undefined>;
+    budget: ModelRetryBudget;
+    activity: RuntimeOptions["activity"];
+  },
 ) => Promise<T>;
 export type UseClient = <T>(task: ClientTask<T>) => Promise<T>;
 
@@ -237,7 +241,7 @@ function reviewRuntime(
         lifetime,
         ready.home,
         timeoutMs,
-        retryDeadline,
+        { retryDeadline, budget, activity: options.activity },
       );
       lifetime.throwIfAborted();
       return result;

@@ -16,6 +16,7 @@ import {
   withinFileFindingLimit,
 } from "./file-findings";
 import { coversEveryInput, overviewReceiptSource } from "./input-coverage";
+import { parseData } from "./json";
 import { isReviewProse } from "./prose";
 import {
   type FileReviewProfile,
@@ -49,6 +50,7 @@ export {
   ReviewError,
   ReviewFormatError,
 } from "./errors";
+export { parseData } from "./json";
 
 export class ReviewTimeoutError extends ReviewError {
   override name = "TimeoutError";
@@ -94,26 +96,6 @@ export function supportedAggregate(
   return { ...report, level: riskLevelFor(score) };
 }
 
-export function parseData(content: string): Record<string, unknown> {
-  let json = content.trim();
-  if (json.startsWith("```") && json.endsWith("\n```")) {
-    const newline = json.indexOf("\n");
-    const language = json.slice(3, newline).trimEnd();
-    if (!language || language.toLowerCase() === "json")
-      json = json.slice(newline + 1, -4);
-  }
-  let data: unknown;
-  try {
-    data = JSON.parse(json);
-  } catch (error) {
-    if (!(error instanceof SyntaxError)) throw error;
-    throw new ReviewFormatError("The model did not return a JSON review.");
-  }
-  if (!data || typeof data !== "object" || Array.isArray(data))
-    throw new ReviewFormatError("Return one JSON object.");
-  return { ...data };
-}
-
 export function narrative(value: unknown, budget: ReviewBudget) {
   const { max, chars } = budget.summary;
   const text =
@@ -134,6 +116,7 @@ export function narrative(value: unknown, budget: ReviewBudget) {
   )
     throw new ReviewFormatError(
       `Use plain paragraphs or '- ' bullets for features. ${budget.scope === "whole PR" ? "Open with a plain paragraph. For distinct topics, use two or more descriptive '### ' subheadings, each followed by its explanation. Leave a simple change unsectioned." : "Do not use headings."} For related changes beneath a feature bullet, indent child bullets by exactly two spaces; do not nest further. Keep the summary within ${max} words (${chars} characters) in total.`,
+      "invalid-summary",
     );
   return text;
 }
@@ -142,6 +125,7 @@ function requireProse(text: string) {
   if (!isReviewProse(text))
     throw new ReviewFormatError(
       "Explain the change in prose, not code, patches or commands.",
+      "invalid-summary",
     );
 }
 
@@ -158,7 +142,10 @@ function summaryFields(
     Object.keys(data).length !== fields.length ||
     !fields.every((key) => Object.hasOwn(data, key))
   )
-    throw new ReviewFormatError(`Return only ${fields.join(", ")}.`);
+    throw new ReviewFormatError(
+      `Return only ${fields.join(", ")}.`,
+      Object.hasOwn(data, "scores") ? "invalid-fields" : "missing-scorecard",
+    );
   const scores = data.scores;
   if (
     !isRiskScores(scores, profile) ||
@@ -172,6 +159,7 @@ function summaryFields(
           ? "Use the file template: 0 for OK; an object with score and reason for 1, 2 or null; 3 or 4 with a matching changed-line finding. Use scores:0 only for an all-OK file."
           : "Each area needs an object with score and reason, including scores of 0 (no added risk) or null (insufficient evidence)."
       } Reasons must be one line of at most ${budget.reasonChars} characters.`,
+      "invalid-scorecard",
     );
   }
   if (
@@ -182,6 +170,7 @@ function summaryFields(
   )
     throw new ReviewFormatError(
       "Document clarity and completeness score at most 2. Reassess the reader's task and revise the summary, reasons and any findings. Only use a serious safety score if the resulting guidance itself creates a concrete harmful outcome.",
+      "invalid-scorecard",
     );
   for (const { reason } of Object.values(scores)) requireProse(reason);
   return {
@@ -205,6 +194,7 @@ export function parseBlockSummary(
   )
     throw new ReviewFormatError(
       "Link every nonblank summary line to its supporting block summaries and cover every input.",
+      "missing-evidence",
     );
   return text;
 }
@@ -237,6 +227,7 @@ export function parsePullReport(
     )
       throw new ReviewFormatError(
         `Include outcomeRefs: one array per nonblank summary line, in order. Use zero-based positions in ${source.name}. Account for every completed review or grouped outcome. Cite related inputs together on the line explaining their shared change; only add prose if a high-level change is missing.`,
+        "missing-evidence",
       );
     return withWalkthrough(fields);
   }
@@ -317,6 +308,7 @@ export function parseFileReport(
   if (!Array.isArray(data.findings) || !withinFileFindingLimit(data.findings)) {
     throw new ReviewFormatError(
       "Return at most three distinct findings, or one per area if four different areas have serious findings.",
+      "invalid-finding",
     );
   }
   const findings: FileFinding[] = [];
@@ -326,11 +318,13 @@ export function parseFileReport(
     if (!finding)
       throw new ReviewFormatError(
         `Each finding needs area, kind, line and one explanation of at most ${budget.reasonChars} characters. For a faulty replacement use its added line (e.g. "+15") and comment. For a genuine loss use the removed line (e.g. "-18:19") and removal, explaining what now fails without it. Omit a finding about a problem the edit removed; revise its score too.`,
+        "invalid-finding",
       );
     requireProse(finding.comment);
     if (!findingLines(changed, finding).length)
       throw new ReviewFormatError(
         "Use the hunk header to locate changed lines on the added or removed side of one hunk. Omit the finding rather than guessing its location.",
+        "invalid-finding",
       );
     if (
       !findings.some(

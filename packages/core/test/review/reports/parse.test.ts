@@ -21,23 +21,40 @@ it("accepts one shared effect across blocks, but not a bullet without its own su
     expect(() => parse(separate, refs)).toThrow(ReviewFormatError);
 });
 
-it("accepts plain or JSON-fenced reviews but not other Markdown or commentary", () => {
+it("unwraps a single Markdown code span or JSON fence without stripping identifiers from the review", () => {
   const budget = reviewBudget("whole PR");
   const json = JSON.stringify({
     scores: fixtureScores(0),
-    summary: "Updates the fixture.\n\nOnly the label changes.",
+    summary: "Updates the `fixture` label.\n\nOnly the label changes.",
   });
   const plain = parsePullReport(json, budget);
-  for (const fence of ["```", "```JSON \t"])
-    expect(parsePullReport(`${fence}\r\n${json}\r\n\`\`\``, budget)).toEqual(
-      plain,
-    );
+  expect(plain.summary).toContain("`fixture`");
+  for (const wrapped of [
+    `\`\`\`\n${json}\n\`\`\``,
+    `\`\`\` JSON \t\r\n${json}\r\n  \`\`\``,
+    `~~~~json\n${json}\n~~~~`,
+    `\`${json}\``,
+    `\`\` ${json} \`\``,
+  ])
+    expect(parsePullReport(wrapped, budget)).toEqual(plain);
+});
+
+it("distinguishes malformed JSON from valid JSON that cannot be used as a review", () => {
+  const budget = reviewBudget("whole PR");
+  const json = JSON.stringify({ summary: "Updates the fixture." });
   for (const text of [
     `\`\`\`js\n${json}\n\`\`\``,
     `\`\`\`json\n${json}`,
     `\`\`\`json\n${json}\n\`\`\`\nMore text`,
+    `\`\`${json}\``,
+    `${json}\n${json}`,
+    '```json\n{"summary":\n```',
   ])
-    expect(() => parsePullReport(text, budget)).toThrow(ReviewFormatError);
+    expect(() => parsePullReport(text, budget)).toThrow(/valid JSON/);
+  for (const text of [json, `\`${json}\``, "[]", "null"])
+    expect(() => parsePullReport(text, budget)).toThrow(
+      /expected review format/,
+    );
 });
 
 it("bounds evidence, discloses omissions and never defaults an invalid response to low risk", () => {

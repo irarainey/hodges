@@ -17,7 +17,11 @@ import type {
 import { CopilotService } from "../../src/copilot/service";
 import type { FilePatch } from "../../src/diff/file-change";
 import { boundedPatch } from "../../src/diff/preview";
-import { activityLog } from "../../src/observability/activity-log";
+import {
+  type ActivityRecord,
+  activityLog,
+  diagnosticLine,
+} from "../../src/observability/activity-log";
 import { measureReview } from "../../src/observability/review-metrics";
 import { PreparedPulls } from "../../src/pulls/details";
 import { StaleFileDiffError } from "../../src/repository/errors";
@@ -439,8 +443,7 @@ it.each([false, true])(
       signal: new AbortController().signal,
       selection: { path: target.path, fingerprint: target.fingerprint },
     });
-    if (invalid)
-      await expect(job).rejects.toThrow(/review Hodges couldn’t read/);
+    if (invalid) await expect(job).rejects.toThrow(/didn’t return valid JSON/);
     else
       await expect(job).resolves.toMatchObject({
         level: "ok",
@@ -975,11 +978,26 @@ it("requests short block reports and checks that merging overlapping summaries s
 
 it("counts in-session format corrections and fresh sessions against the same three-retry cap", async () => {
   const deadlines = vi.spyOn(AbortSignal, "timeout");
-  const invalid = { data: { content: "Not a review" } };
+  const records: ActivityRecord[] = [];
+  const model = new CopilotService({
+    stateDirectory,
+    activity: activityLog("server", (r) => records.push(r)),
+  });
+  const invalid = { data: { content: "Not a review: private-model-output" } };
+  const providerError = Object.assign(
+    new Error(
+      "private-provider-message\n    at /private/packages/core/src/review/reports/parse.ts:424242:1",
+    ),
+    {
+      data: { statusCode: 503, errorType: "capacity", detail: "private-token" },
+    },
+  );
   send
     .mockResolvedValueOnce(invalid)
-    .mockResolvedValueOnce(invalid)
-    .mockRejectedValueOnce(Error("Provider unavailable"))
+    .mockResolvedValueOnce({
+      data: { content: '{"summary":"private-summary","findings":[]}' },
+    })
+    .mockRejectedValueOnce(providerError)
     .mockResolvedValueOnce(invalid);
   const signal = new AbortController().signal;
   await expect(
@@ -988,7 +1006,7 @@ it("counts in-session format corrections and fresh sessions against the same thr
       new SessionReviewSlots(),
       signal,
       (id, ...drafts) =>
-        service.summariseFile(
+        model.summariseFile(
           credentials,
           patch,
           signal,
@@ -999,8 +1017,36 @@ it("counts in-session format corrections and fresh sessions against the same thr
         ),
       { retryFileFormat: true },
     ),
-  ).rejects.toThrow("Hodges couldn’t read");
+  ).rejects.toThrow("didn’t return valid JSON");
   expect(send).toHaveBeenCalledTimes(4);
+  const failures = records.filter(
+    (r) => r.action === "modelAttempt" && r.outcome === "failed",
+  );
+  expect(failures.map((r) => r.context)).toMatchObject([
+    {
+      stage: "model-result",
+      retry: 0,
+      rule: "invalid-json",
+      raisedAt: expect.stringMatching(/review\/reports\/json\.ts:\d+$/),
+    },
+    {
+      stage: "model-result",
+      retry: 1,
+      rule: "missing-scorecard",
+      description: "The review is missing its scorecard.",
+    },
+    {
+      stage: "model-call",
+      retry: 2,
+      providerStatus: 503,
+      description: "The model provider is at capacity.",
+      observedAt: expect.stringMatching(/copilot\/session\.ts:\d+$/),
+    },
+    { stage: "model-result", retry: 3, rule: "invalid-json" },
+  ]);
+  expect(records.map((r) => diagnosticLine(r)).join("")).not.toMatch(
+    /private-|424242|fixture-a/,
+  );
   expect(
     clients.map((c) => c.sessions[0].sendAndWait.mock.calls.length),
   ).toEqual([2, 1, 1]);
@@ -1266,7 +1312,7 @@ it("spends the last available retry on schema fallback instead of starting anoth
         new AbortController().signal,
       ),
     ),
-  ).rejects.toThrow("Hodges couldn’t read");
+  ).rejects.toThrow("didn’t return valid JSON");
   expect(send).toHaveBeenCalledTimes(2);
   expect(budget.used).toBe(3);
 });

@@ -40,6 +40,10 @@ The review entry also reports the selected models, recognised model names used, 
 
 Read the final outcome. A review or chat can fail or be cancelled after HTTP reports success. The reverse can happen too: `handled=feedback:repository-access:403(2)` on a completed action means two optional reads were denied, not that the whole action failed. On a failed model list, `(tls)` points to a certificate or trust-store problem, not an empty list.
 
-If you report a problem, share the relevant failure line rather than a network trace or a full transcript. Logs omit account identities, credentials, paths, URLs, prompts, diffs, answers and raw exception text. Model names outside the list of recognised public names appear as `custom-or-unlisted`.
+For a failed **model attempt**, check `modelTask`, `stage` and `retry`. `stage=model-call` means the SDK call failed; `stage=model-result` means Hodges received a reply but could not use it. `retry=0` is the first attempt. A later successful correction does not erase the earlier failure. For example, `rule=invalid-json` means the reply could not be parsed, while `rule=missing-scorecard` means JSON was read but the scores were absent. `providerStatus`, when present, is the status reported by the model provider, not the status sent to your browser.
+
+On host errors, `exception` names a recognised exception class and `description` gives a known error message or a fixed explanation. `raisedAt` identifies a recognised Hodges file and line at the top of the stack. `observedAt` instead identifies where Hodges saw an error from elsewhere, not where the provider threw it. Unknown locations are omitted. Packaged Windows builds report a line in `runtime/main.mjs`; use the build version from the log header. `lastHandled` describes the most recent caught error alongside the counts, even when the overall action completed.
+
+If you report a problem, share the relevant failure line rather than a network trace or a full transcript. Logs omit account identities, credentials, local installation paths, repository file paths, URLs, prompts, diffs, answers and raw exception text. Model names outside the list of recognised public names appear as `custom-or-unlisted`.
 
 [Manage your saved work](guide/saved-work.md) · [Hosting and storage](local-data.md)

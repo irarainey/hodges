@@ -23,6 +23,8 @@ const reasons = [
   "authorization",
   "policy",
   "quota",
+  "rate_limit",
+  "capacity",
   "context_limit",
   "review-format",
   "review",
@@ -79,6 +81,8 @@ export function failureReason(cause: unknown, depth = 0): FailureReason {
       "authorization",
       "policy",
       "quota",
+      "rate_limit",
+      "capacity",
       "context_limit",
     ] as const)
       if (data.errorType === kind) return kind;

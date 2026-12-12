@@ -1,5 +1,6 @@
 import { diagnosticMetrics, rendererExitReason } from "./diagnostic-details";
 import type { Activity, ActivityRecord, Outcome } from "./diagnostic-record";
+import { exceptionDetails } from "./exception-details";
 import { type FailureReason, failureReason } from "./failure";
 
 export {
@@ -74,7 +75,14 @@ export function activityLog(
               ? failureReason(cause)
               : details?.reason,
         ...(source !== "web" &&
-          details?.context && { context: details.context }),
+          (details?.context || cause !== undefined) && {
+            context: {
+              ...(cause !== undefined &&
+                !details?.context?.description &&
+                exceptionDetails(cause)),
+              ...details?.context,
+            },
+          }),
         ...(action === "reviewExecution" &&
           source !== "web" &&
           details?.metrics && {

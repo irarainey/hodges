@@ -87,6 +87,11 @@
   color: var(--muted-foreground);
   font-size: 0.72rem;
 }
+.queue-assessment > .notice {
+  width: 100%;
+  margin: 0;
+  white-space: normal;
+}
 .queue-action-menu {
   z-index: 50;
   min-width: 9rem;

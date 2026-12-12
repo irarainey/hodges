@@ -9,7 +9,7 @@ import {
   RepositoryError,
 } from "../repository/errors";
 import { scorecardProfile, scorecards } from "../review/reports/risk";
-import type { FinishActivity } from "./activity-log";
+import type { Activity, FinishActivity } from "./activity-log";
 import { exceptionDetails } from "./exception-details";
 import { type FailureReason, failureReason } from "./failure";
 import { isPullDiagnosticKey } from "./pull-correlation";
@@ -73,6 +73,10 @@ export interface HostDiagnosticContext
   providerStatus?: number;
   providerOperation?: PullDetailError["providerOperation"];
   handled?: string;
+  lastHandled?: string;
+  stage?: "model-call" | "model-result";
+  retry?: number;
+  modelTask?: Activity;
   azureReviewerList?: "complete" | "partial" | "unavailable";
   azureViewerVote?:
     | "approved"
@@ -85,6 +89,7 @@ export interface HostDiagnosticContext
 type Scope = {
   pullKey?: string;
   context: HostDiagnosticContext;
+  failure?: HostDiagnosticContext;
   reason?: FailureReason;
   handled: Map<string, number>;
 };
@@ -224,17 +229,18 @@ export function noteHostFailure(error: unknown) {
   const scope = active.getStore();
   if (!scope) return;
   scope.reason = failureReason(error);
-  Object.assign(scope.context, exceptionDetails(error));
+  const failure: HostDiagnosticContext = exceptionDetails(error);
+  scope.failure = failure;
   if (error instanceof PullDetailError) {
     if (error.providerOperation)
-      scope.context.providerOperation = error.providerOperation;
-    scope.context.field = error.field;
-    if (error.expected) scope.context.expected = error.expected;
-    if (error.received) scope.context.received = error.received;
-    Object.assign(scope.context, error.azureChange);
+      failure.providerOperation = error.providerOperation;
+    failure.field = error.field;
+    if (error.expected) failure.expected = error.expected;
+    if (error.received) failure.received = error.received;
+    Object.assign(failure, error.azureChange);
   }
   const status = providerStatus(error);
-  if (status !== undefined) scope.context.providerStatus = status;
+  if (status !== undefined) failure.providerStatus = status;
 }
 
 type Recovery =
@@ -256,11 +262,25 @@ type Recovery =
   | "model-shutdown";
 
 export function recordHandledException(stage: Recovery, error: unknown) {
-  const counts = active.getStore()?.handled;
-  if (!counts) return;
+  const scope = active.getStore();
+  if (!scope) return;
+  const counts = scope.handled;
   const status = providerStatus(error);
   const key = `${stage}:${failureReason(error)}${status ? `:${status}` : ""}`;
   counts.set(key, (counts.get(key) ?? 0) + 1);
+  const { exception, rule, description, raisedAt, observedAt } =
+    exceptionDetails(error);
+  scope.context.lastHandled = [
+    stage,
+    exception,
+    rule,
+    description,
+    raisedAt
+      ? `raisedAt:${raisedAt}`
+      : observedAt && `observedAt:${observedAt}`,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 export function hostFinish(finish: FinishActivity): FinishActivity {
@@ -268,7 +288,7 @@ export function hostFinish(finish: FinishActivity): FinishActivity {
   if (!scope) return finish;
   return (outcome, status, cause, details) => {
     if (cause !== undefined) active.run(scope, () => noteHostFailure(cause));
-    const context = { ...scope.context };
+    const context = { ...scope.context, ...scope.failure };
     if (scope.handled.size)
       context.handled = [...scope.handled]
         .map(([key, count]) => `${key}(${count})`)

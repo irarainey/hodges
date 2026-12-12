@@ -70,6 +70,7 @@ it("reports review timing and work counts to the opted-in workspace without prov
   expect(lines).toContain("riskAreas=correctness");
   expect(lines).toContain("risk_incorrect=1");
   expect(lines).toContain("file-review:review-format(1)");
+  expect(lines).toContain("lastHandled=file-review ReviewFormatError review");
   expect(lines).toContain("read review snapshot: completed");
   expect(lines).toMatch(/modelCount=1 concurrencyLimit=2\b/);
   expect(lines).toMatch(

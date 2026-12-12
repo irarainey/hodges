@@ -98,6 +98,12 @@ it.each([true, false])(
     );
     expect(lines[1]).toContain("exception=PullDetailError");
     expect(lines[1]).toContain(
+      "description=The provider returned unexpected pull request details.",
+    );
+    expect(lines[1]).toMatch(
+      /raisedAt=packages\/core\/src\/pulls\/context\.ts:\d+/,
+    );
+    expect(lines[1]).toContain(
       `providerOperation=${supportsIterations ? "iteration-changes" : "commit-comparison"}`,
     );
     expect(lines[1]).toContain(

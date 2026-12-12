@@ -3,9 +3,28 @@ import { expect, it } from "vitest";
 import { reviewBudget } from "../../src/contracts/api";
 import {
   chatPrompt,
+  connectionPrompt,
+  conversationTitlePrompt,
+  descriptionPrompt,
+  fileSummaryPrompt,
   overviewGroupPrompt,
   reviewPrompt,
 } from "../../src/copilot/prompts";
+
+it("requires bare JSON in structured system prompts, not in text replies", () => {
+  const rule = "Return exactly one valid JSON value in the requested shape";
+  for (const prompt of [
+    ...(["file", "commit", "whole PR"] as const).map((scope) =>
+      reviewPrompt(scope, reviewBudget(scope)),
+    ),
+    descriptionPrompt,
+    overviewGroupPrompt,
+    fileSummaryPrompt(reviewBudget("file")),
+  ])
+    expect(prompt.instruction).toContain(rule);
+  for (const prompt of [connectionPrompt, chatPrompt, conversationTitlePrompt])
+    expect(prompt.instruction).not.toContain(rule);
+});
 
 it("uses the same pair-programmer guidance for file, commit and PR reviews and follow-up chat", () => {
   const guidance = readFileSync(

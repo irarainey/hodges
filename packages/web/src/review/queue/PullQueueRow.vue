@@ -85,7 +85,7 @@ const branchLabel = computed(() => {
       <span class="queue-count" aria-hidden="true"><ArrowUp />{{ pr.comparison?.ahead ?? "—" }}</span>
       <span class="queue-count" aria-hidden="true"><ArrowDown />{{ pr.comparison?.behind ?? "—" }}</span>
     </div>
-    <div :id="`queue-status-${pr.number}`" class="queue-assessment">
+    <div :id="`queue-status-${pr.number}`" class="queue-assessment" :class="{ 'flex-wrap': state?.error }">
       <Badge v-if="assessment.outdatedHead && !assessment.replacingOutdated" variant="outline" class="border-red-300 bg-red-100 text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
         :title="assessment.qualifier ?? 'This review is no longer current.'">
         <TriangleAlert aria-hidden="true" /><span class="sr-only">Review </span>Out of date
@@ -99,7 +99,7 @@ const branchLabel = computed(() => {
         <RiskPill :level="assessment.level" :qualifier="assessment.qualifier" />
       </span>
       <span v-else-if="!preview && !assessment.outdatedHead && !busy && !state?.error">{{ pr.partiallyReviewed || state?.partial ? "Partially reviewed" : "Not reviewed" }}</span>
+      <p v-if="state?.error" role="alert" class="notice">{{ state.error }}</p>
     </div>
-    <p v-if="state?.error" role="alert" class="notice">{{ state.error }}</p>
   </li>
 </template>

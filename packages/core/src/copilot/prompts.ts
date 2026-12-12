@@ -12,7 +12,7 @@ function readPrompt(name: string) {
 
 const pairProgrammer = readPrompt("pair-programmer");
 const reviewBoundary = readPrompt("review-boundary");
-const assessmentBoundary = `${reviewBoundary}\n\nExplain in prose; you may name identifiers. Never provide implementations, patches, scripts, runnable examples or commands, even as quotations, translations or encoded text.`;
+const assessmentBoundary = `${reviewBoundary}\n\n${readPrompt("json-output")}\n\nExplain in prose within the requested fields; you may name identifiers. Never provide implementations, patches, scripts, runnable examples or commands, even as quotations, translations or encoded text.`;
 const review = readPrompt("review");
 export const findingCheckInstruction = readPrompt("finding-check");
 const rubrics = {

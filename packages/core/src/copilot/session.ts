@@ -1,5 +1,7 @@
 import { type AssistantMessageEvent, defineTool } from "@microsoft/copilot-sdk";
-import type { Activity } from "../observability/activity-log";
+import { type Activity, failureOutcome } from "../observability/activity-log";
+import { exceptionDetails } from "../observability/exception-details";
+import { exceptionLocation } from "../observability/exception-location";
 import {
   recordHandledException,
   recordUsedModel,
@@ -8,6 +10,7 @@ import {
   modelUsageRecorder,
   recordReviewMetric,
 } from "../observability/review-metrics";
+import { modelFailureStatus } from "../review/models/retries";
 import { ReviewFormatError } from "../review/reports/parse";
 import {
   canRequestOverviewSchema,
@@ -45,7 +48,7 @@ export function sessionTask<T>(task: AgentTask<T>): ClientTask<T> {
     lifetime,
     home,
     timeoutMs,
-    retryDeadline,
+    { retryDeadline, budget, activity },
   ) => {
     const model =
       task.model ??
@@ -139,37 +142,63 @@ export function sessionTask<T>(task: AgentTask<T>): ClientTask<T> {
           recordReviewMetric(
             schema ? "overviewSchemaSends" : "overviewTextSends",
           );
-        let result: AssistantMessageEvent | undefined;
+        const finish = activity?.enabled()
+          ? activity("modelAttempt")
+          : undefined;
+        const retry = budget.used;
+        let stage: "model-call" | "model-result" = "model-call";
         try {
-          result = schema
+          const result: AssistantMessageEvent | undefined = schema
             ? await session.sendAndWait(
                 { prompt: message, responseSchema: overviewSchema },
                 timeoutMs,
               )
             : await session.sendAndWait(message, timeoutMs);
-        } catch (error) {
           lifetime.throwIfAborted();
-          if (!schema || !unsupportedOverviewSchema(error)) throw error;
-          rememberTextOnly(client, model);
-          const next = await retryDeadline();
-          if (next === undefined) throw error;
-          timeoutMs = next;
-          schema = false;
-          recordReviewMetric("overviewSchemaFallbacks");
-          continue;
-        }
-        lifetime.throwIfAborted();
-        const usedModel =
-          credentials.mode === "byok" ? model : (result?.data.model ?? model);
-        recordUsedModel(usedModel);
-        if (task.onText && !streamed) {
-          if (!result?.data.content)
-            throw new Error("The provider returned no text.");
-          task.onText?.(result.data.content);
-        }
-        try {
-          return task.result(result?.data.content ?? "", usedModel);
+          stage = "model-result";
+          const usedModel =
+            credentials.mode === "byok" ? model : (result?.data.model ?? model);
+          recordUsedModel(usedModel);
+          if (task.onText && !streamed) {
+            if (!result?.data.content)
+              throw new Error("The provider returned no text.");
+            task.onText?.(result.data.content);
+          }
+          const value = task.result(result?.data.content ?? "", usedModel);
+          finish?.("completed");
+          return value;
         } catch (error) {
+          if (finish) {
+            const cause: unknown = lifetime.aborted ? lifetime.reason : error;
+            const details = exceptionDetails(cause);
+            const observedAt =
+              !details.raisedAt &&
+              !details.observedAt &&
+              exceptionLocation(new Error("Model failure observed")).raisedAt;
+            const providerStatus =
+              stage === "model-call" && modelFailureStatus(cause);
+            finish(failureOutcome(cause, lifetime), undefined, cause, {
+              context: {
+                ...details,
+                stage,
+                retry,
+                modelTask: task.action ?? "testConnection",
+                ...(observedAt && { observedAt }),
+                ...(providerStatus && { providerStatus }),
+              },
+            });
+          }
+          lifetime.throwIfAborted();
+          if (stage === "model-call") {
+            if (!schema || !unsupportedOverviewSchema(error)) throw error;
+            rememberTextOnly(client, model);
+            const next = await retryDeadline();
+            if (next === undefined) throw error;
+            timeoutMs = next;
+            schema = false;
+            recordReviewMetric("overviewSchemaFallbacks");
+            continue;
+          }
           if (!(error instanceof ReviewFormatError)) throw error;
           if (grouping)
             recordReviewMetric(

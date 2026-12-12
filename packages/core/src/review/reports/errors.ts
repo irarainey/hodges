@@ -9,10 +9,27 @@ export class ModelRetryDeferredError extends ReviewError {
   }
 }
 
+export const reviewFormatDescriptions = {
+  review:
+    "The model returned JSON that doesn’t match the expected review format.",
+  "invalid-json": "The model didn’t return valid JSON.",
+  "invalid-fields": "The review object has missing or unexpected fields.",
+  "missing-scorecard": "The review is missing its scorecard.",
+  "invalid-scorecard": "The review scorecard has invalid scores or reasons.",
+  "invalid-summary":
+    "The review explanation did not meet the prose or length requirements.",
+  "invalid-finding":
+    "The review finding or its changed-line reference is invalid.",
+  "missing-evidence": "The review does not account for its required evidence.",
+} as const;
+
 export class ReviewFormatError extends ReviewError {
-  constructor(readonly correction: string) {
+  constructor(
+    readonly correction: string,
+    readonly kind: keyof typeof reviewFormatDescriptions = "review",
+  ) {
     super(
-      "The model returned a review Hodges couldn’t read. Try the review again.",
+      `${reviewFormatDescriptions[kind === "invalid-json" ? kind : "review"]} Try the review again.`,
     );
   }
 }

@@ -1,0 +1,3 @@
+Hodges parses your entire reply as JSON. Return exactly one valid JSON value in the requested shape: an object when the template shows an object, or an array when it asks for an array. Match the requested fields and types. Do not wrap the JSON in backticks or Markdown fences, or add an introduction, explanation or other text outside it.
+
+Use double quotes for keys and strings. Inside strings, escape double quotes and backslashes, and write line breaks as `\n`, not literal newlines. Do not include comments, trailing commas or placeholders. Before sending, check that the entire reply would pass `JSON.parse` and that all required fields are present.

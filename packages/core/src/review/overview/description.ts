@@ -5,7 +5,8 @@ import {
   isDescriptionVerdict,
 } from "../../contracts/reports";
 import type { PullDetails } from "../../pulls/context";
-import { parseData, ReviewFormatError, reviewMetadata } from "../reports/parse";
+import { parseData } from "../reports/json";
+import { ReviewFormatError, reviewMetadata } from "../reports/parse";
 import { type ChangeEvidence, pullEvidence } from "./evidence";
 
 export function descriptionEvidence(
