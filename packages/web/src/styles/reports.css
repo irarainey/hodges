@@ -89,9 +89,11 @@
   gap: 0.45rem;
   padding-top: 0.65rem;
 }
+:is(.report-body, .user-comment) .markdown-text {
+  font-size: 0.84375rem;
+}
 .report-body .markdown-text {
   max-width: none;
-  font-size: 0.84375rem;
   overflow-wrap: anywhere;
 }
 .overview-report .report-body > .markdown {
