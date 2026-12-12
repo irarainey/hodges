@@ -44,7 +44,7 @@ const connectionLabel = computed(() => {
   if (session.progress) return session.progress;
   if (!status) return "Connection unavailable";
   if (status.needsReconnect) return "GitHub: sign in again";
-  if (status.mode === "github") return `GitHub: ${status.login ? `@${status.login}` : "username unavailable"}`;
+  if (status.mode === "github") return `GitHub: ${status.login || "username unavailable"}`;
   if (status.mode === "byok") return `${status.provider ? providerNames[status.provider] : "Model provider"}: connected`;
   return "Signed out";
 });
