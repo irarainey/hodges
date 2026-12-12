@@ -12,7 +12,14 @@ it("names an overview rewrite separately from a whole review on a reviewed PR", 
   prefs.autoSummarise = false;
   getDetails.mockResolvedValueOnce({
     ...data("a"),
-    cached: { files: [], pull: report },
+    cached: {
+      files: [],
+      pull: {
+        ...report,
+        summary:
+          "There are 14 main changes to review.\n\nExports now include the last 14 days.",
+      },
+    },
   });
   await controller.open(pr);
   const app = createSSRApp({
@@ -22,6 +29,8 @@ it("names an overview rewrite separately from a whole review on a reviewed PR", 
     .provide(apiKey, api)
     .use(pinia);
   const html = await renderToString(app);
+  expect(html).toContain("There are fourteen main changes to review.");
+  expect(html).toContain("Exports now include the last 14 days.");
   expect(html).toContain('aria-label="Rewrite overview: PR overview"');
   expect(html).toContain(
     'aria-label="Review all files again: whole pull request"',

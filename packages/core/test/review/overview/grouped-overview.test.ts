@@ -271,7 +271,7 @@ it("carries all 500 full reviews and a change past character 200 through multipl
     { ...request, signal: signal() },
   );
   expect(result.summary.split("\n").slice(0, 3)).toEqual([
-    "There are 2 main changes to review.",
+    "There are two main changes to review.",
     "",
     `- ${unexpected}`,
   ]);

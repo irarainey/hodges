@@ -35,6 +35,7 @@ export {
   isFileFinding,
   withinFileFindingLimit,
 } from "../review/reports/file-findings";
+export { displayOverviewSummary } from "../review/reports/overview-opening";
 export {
   isWalkthrough,
   type Walkthrough,

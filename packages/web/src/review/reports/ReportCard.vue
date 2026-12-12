@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { MessageCircle } from "@lucide/vue";
-import type { PanelCoverage, ReviewReport } from "@workspace/core/contracts";
+import { displayOverviewSummary, type PanelCoverage, type ReviewReport } from "@workspace/core/contracts";
 import { computed } from "vue";
 import { Button } from "@/components/ui/button";
 import CopyButton from "../../content/CopyButton.vue";
@@ -15,6 +15,10 @@ import RiskPill from "./RiskPill.vue";
 const props = defineProps<{ filePath?: string; commit?: boolean; historical?: boolean; report?: ReviewReport; outdatedHead?: string; readOnly?: boolean; canReview?: boolean; actionInRow?: boolean; busy?: boolean; waiting?: boolean; error?: string; reviewSubject?: string; progressLabel?: string }>();
 defineEmits<{ summarise: []; cancel: []; chat: [id: string] }>();
 const terms = useRequestTerms();
+const summary = computed(() => {
+  const text = props.report?.summary ?? "";
+  return props.filePath || props.commit ? text : displayOverviewSummary(text);
+});
 const modelNames = usePreferences().useModelNames(() => props.report?.usedModels ?? (props.report?.model ? [props.report.model] : []));
 const savedFileChat = computed(() => !!props.filePath && props.historical);
 const chatHint = computed(() => {
@@ -84,7 +88,7 @@ function panelNote(panel: PanelCoverage, subject: string) {
   <section class="hodges-report" :class="{ 'file-report': filePath }" :aria-label="filePath ? 'Hodges file review' : commit ? 'Hodges commit review' : `Hodges ${terms.short} review`">
     <fieldset class="report-bar min-w-0" aria-label="Review actions">
       <strong class="warden-label"><img src="/favicon-32x32.png" width="22" height="22" alt=""> Hodges says…</strong>
-      <CopyButton v-if="report" :text="filePath ? `${filePath}\n\n${report.summary}` : report.summary" label="Copy review summary" />
+      <CopyButton v-if="report" :text="filePath ? `${filePath}\n\n${summary}` : summary" label="Copy review summary" />
       <span class="inline-flex" :title="chatHint">
         <Button type="button" size="xs" variant="quiet" aria-controls="review-chat-panel"
           :disabled="!report?.chatId" :aria-description="chatHint" @click="report?.chatId && $emit('chat', report.chatId)">
@@ -111,8 +115,8 @@ function panelNote(panel: PanelCoverage, subject: string) {
     <div v-if="report || $slots.default" class="report-body">
       <template v-if="report">
         <small v-if="report.previous && !outdatedHead">Saved review; the changes or review settings may differ now.</small>
-        <slot name="summary" :summary="report.summary">
-          <MarkdownText :text="report.summary" reflow />
+        <slot name="summary" :summary="summary">
+          <MarkdownText :text="summary" reflow />
         </slot>
       </template>
       <slot />

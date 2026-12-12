@@ -208,9 +208,18 @@ it("keeps the count alone above the change breakdown without repeating it in rec
       JSON.stringify({ changeCount, summary: text, scores: fixtureScores(0) }),
       reviewBudget("whole PR"),
     ).summary;
-  const expected = `There are 2 main changes to review.\n\n${summary}`;
+  const expected = `There are two main changes to review.\n\n${summary}`;
   expect(parse(2)).toBe(expected);
   expect(parse(2, expected)).toBe(expected);
+  expect(parse(14, expected)).toBe(
+    `There are fourteen main changes to review.\n\n${summary}`,
+  );
+  expect(parse(21, expected.replace("two", "2"))).toBe(
+    `There are twenty-one main changes to review.\n\n${summary}`,
+  );
+  expect(parse(114)).toBe(
+    `There are one hundred and fourteen main changes to review.\n\n${summary}`,
+  );
   for (const breakdown of [
     summary,
     "- Jobs resume.\n- Operators can export the log.",
