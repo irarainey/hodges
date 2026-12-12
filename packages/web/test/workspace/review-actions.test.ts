@@ -3,10 +3,61 @@ import { createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { apiKey } from "../../src/api/injection";
 import { useWorkspaceProfile } from "../../src/preferences/workspace-profile";
+import PullQueueRow from "../../src/review/queue/PullQueueRow.vue";
 import PullDetails from "../../src/workspace/PullDetails.vue";
 import { data, deferred, launch, pr, repo, report } from "./fixture";
 
 vi.mock("/favicon-32x32.png", () => ({ default: "favicon-32x32.png" }));
+
+it.each([
+  [{ state: { phase: "queued" } }, "Review queued"],
+  [
+    {
+      state: { phase: "files", fileCount: { checked: 5, total: 8, reused: 4 } },
+    },
+    "Reviewing files",
+  ],
+  [
+    {
+      state: {
+        phase: "running",
+        overviewGroups: { completed: 3, total: 3 },
+        writingSince: 0,
+      },
+    },
+    "Generating overview",
+  ],
+  [{ state: { phase: "description" } }, "Checking description"],
+  [{ commitPhase: "running" }, "Reviewing commit"],
+] as const)(
+  "shows only a spinner and a short progress label on the PR card: %j",
+  async (progress, label) => {
+    const { api, pinia } = launch();
+    const html = await renderToString(
+      createSSRApp({
+        render: () =>
+          h(PullQueueRow, {
+            pr,
+            repository: repo,
+            assessment: { replacingOutdated: false },
+            selected: false,
+            newComments: false,
+            refreshing: false,
+            refreshDisabled: false,
+            ...progress,
+          }),
+      })
+        .provide(apiKey, api)
+        .use(pinia),
+    );
+    expect(html).toContain(`title="${label}"`);
+    expect(html).toContain(`${label}…`);
+    expect(html).toContain("motion-safe:animate-spin");
+    expect(html).not.toMatch(
+      /role="timer"|groups ready|files checked|Not reviewed/,
+    );
+  },
+);
 
 it("names an overview rewrite separately from a whole review on a reviewed PR", async () => {
   const { controller, prefs, getDetails, api, pinia } = launch();
