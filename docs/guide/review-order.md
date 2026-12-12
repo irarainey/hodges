@@ -31,7 +31,7 @@ Hodges skips the check if the description is empty or no file was reviewed. A fa
 
 ## 3. Overview: how do the edits work together?
 
-Hodges uses the file explanations and diffs to write the **Overview**. It leads with the change that matters most: what people can do differently, how much their workflow changes and how far the effect reaches. A new recovery workflow comes before routine configuration cleanup, even if the cleanup touches more files. But if a single setting turns off recovery for everyone, that setting can come first. The order is not a ranking of file risk scores.
+Hodges uses the file explanations and diffs to write the **Overview**. When there are multiple meaningful changes, the opening paragraph gives only the count: “There are 3 main changes to review.” The breakdown below explains each change, most important first. A single-change overview opens directly with its effect. A new recovery workflow comes before routine configuration cleanup, even if the cleanup touches more files. But if a single setting turns off recovery for everyone, that setting can come first. The order is not a ranking of file risk scores.
 
 After the opening paragraph, expect descriptive subheadings when there are distinct questions you might come back to, even in a short overview. **Failed jobs resume at their last checkpoint** tells you where to look for recovery behaviour; a separate section might explain what operators can do if recovery fails. Bullets keep each supporting point with its important limitations. A simple change can stay a paragraph or a short list, even if it spans many files.
 

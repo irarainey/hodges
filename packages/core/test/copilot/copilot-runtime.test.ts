@@ -123,6 +123,7 @@ beforeEach(() => {
       ? {
           data: {
             content: JSON.stringify({
+              changeCount: 1,
               summary:
                 "Updates fixtures.\n\nThe examples now use the new label.",
               scores: fixtureScores(0),
@@ -1454,11 +1455,17 @@ it("gives an inflated synthesis one correction and keeps the supported cross-fil
     if (prompt.includes('"scope":"whole PR"'))
       return {
         data: {
-          content: JSON.stringify({ ...corrected, scores: fixtureScores(4) }),
+          content: JSON.stringify({
+            changeCount: 1,
+            ...corrected,
+            scores: fixtureScores(4),
+          }),
         },
       };
     if (prompt.includes("exceeds the strongest individual file rating (ok)"))
-      return { data: { content: JSON.stringify(corrected) } };
+      return {
+        data: { content: JSON.stringify({ changeCount: 1, ...corrected }) },
+      };
     return response;
   });
   const result = await summariseSelection(service, {

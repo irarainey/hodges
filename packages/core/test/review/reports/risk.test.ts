@@ -36,7 +36,7 @@ it.each([
       const report = { summary: `${paragraph}\n\n${paragraph}`, scores };
       expect(
         parsePullReport(
-          JSON.stringify(report),
+          JSON.stringify({ changeCount: 1, ...report }),
           reviewBudget("whole PR", "short"),
         ),
       ).toEqual({ ...report, level });

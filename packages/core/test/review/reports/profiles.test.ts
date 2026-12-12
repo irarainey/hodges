@@ -181,6 +181,7 @@ it.each(["clarity", "completeness"])(
     const aggregate = (score: number) =>
       parsePullReport(
         JSON.stringify({
+          changeCount: 1,
           summary,
           scores: Object.fromEntries(
             Object.keys(scores).map((key) => [

@@ -24,6 +24,7 @@ it("accepts one shared effect across blocks, but not a bullet without its own su
 it("unwraps a single Markdown code span or JSON fence without stripping identifiers from the review", () => {
   const budget = reviewBudget("whole PR");
   const json = JSON.stringify({
+    changeCount: 1,
     scores: fixtureScores(0),
     summary: "Updates the `fixture` label.\n\nOnly the label changes.",
   });
@@ -88,7 +89,10 @@ it("bounds evidence, discloses omissions and never defaults an invalid response 
       "The diff updates deployment settings.\n\nIt doesn't show which service reads those settings.",
   };
   expect(
-    parsePullReport(JSON.stringify(report), reviewBudget("whole PR", "short")),
+    parsePullReport(
+      JSON.stringify({ changeCount: 1, ...report }),
+      reviewBudget("whole PR", "short"),
+    ),
   ).toEqual({ ...report, level: "unrated" });
 });
 
@@ -116,7 +120,7 @@ it("rejects an incomplete or invalid scorecard and a model-selected level", () =
   ]) {
     expect(() =>
       parsePullReport(
-        JSON.stringify(payload),
+        JSON.stringify({ changeCount: 1, ...payload }),
         reviewBudget("whole PR", "short"),
       ),
     ).toThrow(ReviewFormatError);
@@ -133,7 +137,13 @@ it("requests the appropriate score format when a model returns a bare null", () 
     expect(() =>
       scope === "file"
         ? parseFileReport(JSON.stringify({ ...data, findings: [] }), budget, "")
-        : parsePullReport(JSON.stringify(data), budget),
+        : parsePullReport(
+            JSON.stringify({
+              ...(scope === "whole PR" && { changeCount: 1 }),
+              ...data,
+            }),
+            budget,
+          ),
     ).toThrow(
       expect.objectContaining({
         correction: expect.stringContaining(
@@ -144,4 +154,29 @@ it("requests the appropriate score format when a model returns a bare null", () 
       }),
     );
   }
+});
+
+it("keeps the count alone above the change breakdown without repeating it in reconciled drafts", () => {
+  const summary =
+    "### Jobs resume after a restart\n\nJobs resume at their checkpoint.\n\n### Operators can export the audit log\n\nThe export includes archived runs.";
+  const parse = (changeCount: unknown, text = summary) =>
+    parsePullReport(
+      JSON.stringify({ changeCount, summary: text, scores: fixtureScores(0) }),
+      reviewBudget("whole PR"),
+    ).summary;
+  const expected = `There are 2 main changes to review.\n\n${summary}`;
+  expect(parse(2)).toBe(expected);
+  expect(parse(2, expected)).toBe(expected);
+  for (const breakdown of [
+    summary,
+    "- Jobs resume.\n- Operators can export the log.",
+  ])
+    expect(() => parse(2, `Jobs and exports change.\n\n${breakdown}`)).toThrow(
+      ReviewFormatError,
+    );
+  const single =
+    "Jobs resume at their checkpoint.\n\nA test covers recovery after a restart.";
+  expect(parse(1, single)).toBe(single);
+  for (const invalid of [undefined, null, "2", -1, 1.5])
+    expect(() => parse(invalid)).toThrow(ReviewFormatError);
 });

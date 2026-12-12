@@ -109,7 +109,7 @@ it.each(["patches", "digest"] as const)(
         );
         const parse = (summary: string, outcomeRefs?: number[][]) =>
           parsePullReport(
-            JSON.stringify({ summary, scores, outcomeRefs }),
+            JSON.stringify({ changeCount: 2, summary, scores, outcomeRefs }),
             reviewBudget("whole PR", "short", e),
             e.profile,
             e,
@@ -186,7 +186,7 @@ it("carries all 500 full reviews and a change past character 200 through multipl
         const summary = `- ${unexpected}\n- Closing the view stops pending reads.`;
         const parse = (outcomeRefs: number[][]) =>
           parsePullReport(
-            JSON.stringify({ summary, scores, outcomeRefs }),
+            JSON.stringify({ changeCount: 2, summary, scores, outcomeRefs }),
             reviewBudget("whole PR", "medium", e),
             e.profile,
             e,
@@ -197,7 +197,11 @@ it("carries all 500 full reviews and a change past character 200 through multipl
     },
     { ...request, signal: signal() },
   );
-  expect(result.summary.split("\n")[0]).toBe(`- ${unexpected}`);
+  expect(result.summary.split("\n").slice(0, 3)).toEqual([
+    "There are 2 main changes to review.",
+    "",
+    `- ${unexpected}`,
+  ]);
   expect(seen.sort()).toEqual(paths);
   expect(leafSizes.some(({ count }) => count === 48)).toBe(true);
   expect(

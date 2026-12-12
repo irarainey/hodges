@@ -14,6 +14,7 @@ const sourceFiles = [
   "packages/core/src/repository/reader.ts",
   "packages/core/src/review/selection.ts",
   "packages/core/src/review/reports/json.ts",
+  "packages/core/src/review/reports/overview-opening.ts",
   "packages/core/src/review/reports/parse.ts",
   "packages/core/src/review/models/retries.ts",
   "packages/core/src/review/models/rubberduck.ts",

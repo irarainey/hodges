@@ -17,6 +17,7 @@ import {
 } from "./file-findings";
 import { coversEveryInput, overviewReceiptSource } from "./input-coverage";
 import { parseData } from "./json";
+import { overviewOpening } from "./overview-opening";
 import { isReviewProse } from "./prose";
 import {
   type FileReviewProfile,
@@ -115,7 +116,7 @@ export function narrative(value: unknown, budget: ReviewBudget) {
     prose.split(/\s+/u, max + 1).length > max
   )
     throw new ReviewFormatError(
-      `Use plain paragraphs or '- ' bullets for features. ${budget.scope === "whole PR" ? "Open with a plain paragraph. For distinct topics, use two or more descriptive '### ' subheadings, each followed by its explanation. Leave a simple change unsectioned." : "Do not use headings."} For related changes beneath a feature bullet, indent child bullets by exactly two spaces; do not nest further. Keep the summary within ${max} words (${chars} characters) in total.`,
+      `Use plain paragraphs or '- ' bullets for features. ${budget.scope === "whole PR" ? "For distinct topics, use two or more descriptive '### ' subheadings, each followed by its explanation. For multiple changes, start directly with the breakdown; for one change, open with a plain paragraph." : "Do not use headings."} For related changes beneath a feature bullet, indent child bullets by exactly two spaces; do not nest further. Keep the summary within ${max} words (${chars} characters) in total.`,
       "invalid-summary",
     );
   return text;
@@ -137,7 +138,9 @@ function summaryFields(
   const fields =
     budget.scope === "file"
       ? ["summary", "scores", "findings"]
-      : ["summary", "scores"];
+      : budget.scope === "whole PR"
+        ? ["changeCount", "summary", "scores"]
+        : ["summary", "scores"];
   if (
     Object.keys(data).length !== fields.length ||
     !fields.every((key) => Object.hasOwn(data, key))
@@ -206,12 +209,21 @@ export function parsePullReport(
   evidence?: PullEvidence,
 ): PullReport {
   const data = parseData(content);
+  const opening =
+    budget.scope === "whole PR"
+      ? overviewOpening(data.changeCount, data.summary)
+      : undefined;
+  if (opening) data.summary = opening.summary;
   const walkthrough = data.walkthrough;
   if (evidence?.scope === "whole PR") delete data.walkthrough;
   const withWalkthrough = (report: PullReport) => {
     const trace =
       evidence?.scope === "whole PR" &&
-      readWalkthrough(walkthrough, evidence, report.summary);
+      readWalkthrough(walkthrough, evidence, opening?.source ?? report.summary);
+    if (trace && opening?.addedLines)
+      for (const step of trace.steps)
+        if (step.summaryLine !== undefined)
+          step.summaryLine += opening.addedLines;
     return trace ? { ...report, walkthrough: trace } : report;
   };
   const source = overviewReceiptSource(evidence);
@@ -223,7 +235,8 @@ export function parsePullReport(
         const row = source.inputs[index];
         return "review" in row || "summary" in row;
       }) ||
-      outcomeRefs.length !== fields.summary.split("\n").filter(Boolean).length
+      outcomeRefs.length !==
+        (opening?.source ?? fields.summary).split("\n").filter(Boolean).length
     )
       throw new ReviewFormatError(
         `Include outcomeRefs: one array per nonblank summary line, in order. Use zero-based positions in ${source.name}. Account for every completed review or grouped outcome. Cite related inputs together on the line explaining their shared change; only add prose if a high-level change is missing.`,

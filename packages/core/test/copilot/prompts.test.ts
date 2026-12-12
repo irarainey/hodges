@@ -44,7 +44,10 @@ it("uses the same pair-programmer guidance for file, commit and PR reviews and f
 it("asks for impact-first ordering both within large-PR groups and across the final overview", () => {
   const final = reviewPrompt("whole PR", reviewBudget("whole PR", "short"));
   expect(final.instruction).toMatch(
-    /most consequential change in the opening/i,
+    /first descriptive '### ' heading or change bullet, most consequential first/i,
+  );
+  expect(final.instruction).toMatch(
+    /set changeCount to the number of distinct meaningful outcomes/i,
   );
   expect(final.instruction).toMatch(
     /across the whole PR before choosing the lead/i,
@@ -61,7 +64,7 @@ it("prefers descriptive sections even in short PR overviews but keeps simple cha
     reviewBudget("whole PR", "short"),
   );
   expect(instruction).toMatch(
-    /by default, organise the rest under descriptive '### ' subheadings in impact order/i,
+    /by default, organise the breakdown under descriptive '### ' subheadings in impact order/i,
   );
   expect(instruction).toMatch(
     /two or more questions a reader might return to, even in a short overview/i,

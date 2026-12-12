@@ -64,7 +64,7 @@ const steps = [
 const gap = "The assertion doesn't cover reopening the editor.";
 const model = (e: PullEvidence, walkthrough: unknown) =>
   parsePullReport(
-    JSON.stringify({ summary, scores, walkthrough }),
+    JSON.stringify({ changeCount: 1, summary, scores, walkthrough }),
     reviewBudget("whole PR"),
     "code",
     e,
@@ -138,10 +138,13 @@ it("keeps optional overview associations through saving, without confusing blank
     details,
     changes,
     async (e) => {
-      const parse = (summaryLine: unknown) =>
+      const parse = (summaryLine: unknown, multiple = false) =>
         parsePullReport(
           JSON.stringify({
-            summary,
+            changeCount: multiple ? 2 : 1,
+            summary: multiple
+              ? "- Failed saves keep the draft.\n  - Reopening the editor was not checked.\n- Jobs can be scheduled."
+              : summary,
             scores,
             walkthrough: {
               steps: [{ ...linked[0], summaryLine }, ...linked.slice(1)],
@@ -155,6 +158,10 @@ it("keeps optional overview associations through saving, without confusing blank
       for (const invalid of [-1, 0.5, 3, "1", null])
         expect(parse(invalid).walkthrough).toBeUndefined();
       expect(parse(0).walkthrough?.steps[0].summaryLine).toBe(0);
+      expect(
+        parse(0, true).walkthrough?.steps.map((s) => s.summaryLine),
+      ).toEqual([1, 2, 3]);
+      expect(parse(3, true).walkthrough).toBeUndefined();
       return parse(1);
     },
     new AbortController().signal,

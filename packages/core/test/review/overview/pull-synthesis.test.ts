@@ -284,7 +284,11 @@ it("sizes the overall narrative from reviewed changes before digest sampling, no
   expect(expanded.reviewedChangedLines).toBe(150);
   const baseLimit = reviewBudget("whole PR", "short").summary.max;
   const summary = `${Array(baseLimit).fill("changed").join(" ")}\n\nDetails.`;
-  const response = JSON.stringify({ scores: review.scores, summary });
+  const response = JSON.stringify({
+    changeCount: 1,
+    scores: review.scores,
+    summary,
+  });
   const parse = (evidence: PullEvidence) =>
     parsePullReport(response, reviewBudget("whole PR", "short", evidence));
   expect(() => parse(tiny)).toThrow(ReviewFormatError);

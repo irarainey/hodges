@@ -24,10 +24,16 @@ it.each([
       expect(instruction).toContain(`summary: at most ${max} words`);
       expect(instruction).toContain("one level of nesting");
       expect(instruction).not.toContain("rationale");
-      const parse = (value: unknown) =>
+      const parse = (value: object) =>
         scope === "file"
           ? parseFileReport(JSON.stringify(value), budget, "")
-          : parsePullReport(JSON.stringify(value), budget);
+          : parsePullReport(
+              JSON.stringify({
+                ...(scope === "whole PR" && { changeCount: 1 }),
+                ...value,
+              }),
+              budget,
+            );
       const report = {
         summary: `${words(Math.floor(max / 2))}\n\n${words(Math.ceil(max / 2))}`,
         scores: fixtureScores(0),
@@ -102,10 +108,10 @@ it("accepts optional, populated peer sections only in a whole-PR overview", () =
     exports,
     "The export includes archived runs.",
   ].join("\n\n");
-  const report = (summary: string) =>
-    JSON.stringify({ summary, scores: fixtureScores(0) });
+  const report = (summary: string, changeCount?: number) =>
+    JSON.stringify({ summary, scores: fixtureScores(0), changeCount });
   const overview = (s: string) =>
-    parsePullReport(report(s), reviewBudget("whole PR")).summary;
+    parsePullReport(report(s, 1), reviewBudget("whole PR")).summary;
   expect(overview(summary)).toBe(summary);
   expect(overview(lead)).toBe(lead);
   expect(() =>
