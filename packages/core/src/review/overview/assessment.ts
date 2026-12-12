@@ -282,7 +282,7 @@ export async function assessPull(
           );
       }
       const { value: report, ...panel } = await reviewWithModels<PullReport>(
-        models,
+        job.reviewers,
         slots,
         signal,
         (id, ...drafts) =>
@@ -312,7 +312,7 @@ export async function assessPull(
       slots,
       async combine(inputs) {
         const { value } = await reviewWithModels<OverviewNote[]>(
-          models.slice(0, 1),
+          (await job.reviewers()).models.slice(0, 1),
           slots,
           signal,
           (id, ..._drafts) =>

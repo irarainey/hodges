@@ -17,6 +17,7 @@
 
 ### Fixed
 
+- Reviews now name [unavailable GitHub Copilot models](docs/guide/models.md#if-a-model-doesnt-answer). Rubberduck continues with the remaining selected models. If none are available, Hodges explains how to change models or retry without losing your saved choices.
 - Hodges asks for JSON-only reviews and accepts valid reviews wrapped in backticks or Markdown code fences. If a review still fails validation, the alert distinguishes malformed JSON from valid JSON that does not match the review format.
 - Review errors in the list of open PRs and MRs no longer leave a blank status row above the alert.
 - **Conversations** opens the list instead of reopening the last file chat. File and selected-lines discussions get a short title in the background when you leave them; the file or line label stays visible in the list.

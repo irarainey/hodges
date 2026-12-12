@@ -1,6 +1,14 @@
 /** Review failures with a safe, actionable message for either host. */
 export class ReviewError extends Error {}
 
+export class ReviewModelsUnavailableError extends ReviewError {
+  constructor(models: readonly string[]) {
+    super(
+      `Currently unavailable on GitHub Copilot: ${models.join(", ")}. Choose another model in Preferences → Models or retry when access returns.`,
+    );
+  }
+}
+
 export class ModelRetryDeferredError extends ReviewError {
   constructor() {
     super(

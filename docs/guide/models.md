@@ -29,6 +29,10 @@ For a larger diff, Hodges [reviews the file in blocks](first-review.md#when-a-fi
 
 ### If a model doesn't answer
 
+GitHub Copilot's model list can change. When you review with a specific model, Hodges checks whether your account still has access. If a selected model is missing or disabled, the review names it and continues with the remaining models, in the order you chose. If none are available, Hodges stops rather than sending your review to a model you didn't select.
+
+Your saved choices stay in place. Retry the review after access returns, or open **Preferences → Models** to choose a replacement. **Refresh model list** checks what your account can use now. If the list itself can't load, Hodges still tries your selected models.
+
 Hodges can retry a temporary failure without asking models that answered to start over. If the primary model is unavailable, the first model in your list that returned a usable draft takes the lead. If only one draft is usable, or the lead can't combine the drafts, you see the lead's draft and a note explaining why. If no model returns a usable draft, the assessment fails.
 
 Changing models doesn't rewrite a saved overview or mark its risk out of date. To get a fresh assessment with your new selection, choose **Review again** in the PR toolbar. For a question about an existing review, choose **Ask Hodges** on that review instead.

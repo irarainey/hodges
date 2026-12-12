@@ -18,6 +18,7 @@ import { RepositoryError } from "../../repository/errors";
 import { outdatedReviewHead } from "../../repository/object-id";
 import type { ReviewJob } from "../job";
 import type { ChangeEvidence } from "../overview/evidence";
+import { ReviewModelsUnavailableError } from "../reports/errors";
 import { ReviewError } from "../reports/parse";
 import type { createFileAssessment } from "./assessment";
 import { fileChunks } from "./chunks";
@@ -146,7 +147,11 @@ export async function assessListedFiles(
         relatedFiles,
         () => progress({ kind: "file-start", path: change.path }),
       ).catch((error: unknown) => {
-        if (!(error instanceof ReviewError)) throw error;
+        if (
+          !(error instanceof ReviewError) ||
+          error instanceof ReviewModelsUnavailableError
+        )
+          throw error;
         recordHandledException("file-review", error);
         return error;
       });

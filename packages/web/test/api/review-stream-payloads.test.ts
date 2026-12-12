@@ -176,6 +176,28 @@ describe("review stream payloads", () => {
       progress,
     );
   }
+  it("preserves skipped model IDs and rejects coverage that names more missing models than possible", async () => {
+    const panelCoverage = {
+      used: 1,
+      selected: 2,
+      reason: "unavailable",
+      unavailableModels: ["retired"],
+    };
+    const partial = { ...file, panelCoverage };
+    await expect(read(event("done", partial), true)).resolves.toEqual(partial);
+    await expect(
+      read(
+        event("done", {
+          ...file,
+          panelCoverage: {
+            ...panelCoverage,
+            unavailableModels: ["retired", "extra"],
+          },
+        }),
+        true,
+      ),
+    ).rejects.toThrow(/invalid/i);
+  });
   it("preserves file findings in standalone results and in PR progress", async () => {
     await expect(read(event("done", file), true)).resolves.toEqual(file);
     const refreshed = { ...file, overviewCurrent: true };

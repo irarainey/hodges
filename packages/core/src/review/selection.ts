@@ -20,6 +20,7 @@ import { isGitObjectId } from "../repository/object-id";
 import { createFileAssessment } from "./files/assessment";
 import { type ReviewJob, type ReviewRequest, warmReviewRuntime } from "./job";
 import { type ReviewLifetime, withReviewLifetime } from "./lifetime";
+import { reviewModelSelection } from "./models/available";
 import { validateReviewModelProfile } from "./models/policy";
 import { assessPull } from "./overview/assessment";
 import { ReviewError, ReviewTimeoutError } from "./reports/parse";
@@ -90,6 +91,7 @@ export function summariseSelection(
       slots.setLimit(execution.concurrency);
     recordReviewMetric("concurrencyLimit", slots.capacity);
     recordReviewMetric("modelCount", models.length || 1);
+    const list = engine.availableModels?.bind(engine);
     const job = {
       ...request,
       execution,
@@ -99,6 +101,13 @@ export function summariseSelection(
       resume,
       slots,
       models,
+      reviewers: reviewModelSelection(
+        models,
+        signal,
+        credentials.mode === "github" && list
+          ? () => slots.run(signal, list)
+          : undefined,
+      ),
     };
     const files = createFileAssessment(job);
     if (selection === undefined) {

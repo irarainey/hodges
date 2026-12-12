@@ -81,6 +81,7 @@ export function isReviewNarrative(
 export interface PanelCoverage {
   used: number;
   selected: number;
+  unavailableModels?: string[];
   reason:
     | "timeout"
     | "unavailable"

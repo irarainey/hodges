@@ -54,7 +54,8 @@ const explanation = {
 const clearResponse = {
   data: { content: JSON.stringify({ verdict: "Clear", explanation }) },
 };
-const listModels = vi.fn(async () => []);
+type CatalogEntry = { id: string; name: string; policy?: { state: string } };
+const listModels = vi.fn(async (): Promise<CatalogEntry[]> => []);
 const send = vi.fn(async (_client: FakeClient, _prompt: string) => response);
 const promptText = (message: string | { prompt: string }) =>
   typeof message === "string" ? message : message.prompt;
@@ -788,8 +789,109 @@ it("keeps a single-model file's extended attempt alive when a concurrent file ti
   expect(await readdir(stateDirectory)).toEqual([]);
 });
 
+it("checks Copilot availability once per review, promotes the next reviewer, and reuses a returning primary", async () => {
+  mockPull();
+  const primary = { id: "lead", name: "Primary" };
+  const second = { id: "second", name: "Second" };
+  listModels
+    .mockResolvedValueOnce([
+      { ...primary, policy: { state: "disabled" } },
+      second,
+    ])
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([primary, second]);
+  const review = () =>
+    summariseSelection(service, {
+      grant: { url: "https://github.com/example/fixture", auth: "github" },
+      number: 1,
+      signal: new AbortController().signal,
+      credentials,
+      model: "lead,second",
+    });
+  const partial = {
+    used: 1,
+    selected: 2,
+    reason: "unavailable",
+    unavailableModels: ["lead"],
+  };
+  expect(await review()).toMatchObject({
+    model: "second",
+    usedModels: ["second"],
+    panelCoverage: partial,
+    fileReviews: expect.arrayContaining([
+      expect.objectContaining({
+        report: expect.objectContaining({ panelCoverage: partial }),
+      }),
+    ]),
+    descriptionCheck: { panelCoverage: partial },
+  });
+  expect(clients.flatMap((c) => c.sessions.map((s) => s.config.model))).toEqual(
+    Array(5).fill("second"),
+  );
+  await expect(review()).rejects.toThrow(
+    /unavailable on GitHub Copilot: lead, second.*Preferences/,
+  );
+  expect(send).toHaveBeenCalledTimes(5);
+  const restored = await review();
+  expect(restored).toMatchObject({
+    model: "lead",
+    usedModels: ["lead", "second"],
+  });
+  expect(restored).not.toHaveProperty("panelCoverage");
+  expect(listModels).toHaveBeenCalledTimes(3);
+});
+
+it("names an explicitly rejected reviewer even when the catalog still lists it", async () => {
+  mockPull();
+  listModels.mockResolvedValue(
+    ["lead", "peer"].map((id) => ({ id, name: id })),
+  );
+  const respond = send.getMockImplementation();
+  expect.assert(respond);
+  const rejected = Object.assign(new Error("private provider response"), {
+    data: { providerErrorCode: "model_not_supported", statusCode: 400 },
+  });
+  send.mockImplementation(async (client, prompt) => {
+    if (client.sessions.at(-1)?.config.model === "lead") throw rejected;
+    return respond(client, prompt);
+  });
+  const review = (model: string) =>
+    summariseSelection(service, {
+      grant: { url: "https://github.com/example/fixture", auth: "github" },
+      number: 1,
+      signal: new AbortController().signal,
+      credentials,
+      model,
+    });
+  expect(await review("lead,peer")).toMatchObject({
+    model: "peer",
+    panelCoverage: { used: 1, selected: 2, unavailableModels: ["lead"] },
+  });
+  await expect(review("lead")).rejects.toThrow(
+    /unavailable on GitHub Copilot: lead.*Preferences/,
+  );
+});
+
+it("still asks the selected model if Copilot's catalog cannot be loaded", async () => {
+  mockPull();
+  listModels.mockRejectedValueOnce(new Error("Catalog offline"));
+  const result = await summariseSelection(service, {
+    grant: { url: "https://github.com/example/fixture", auth: "github" },
+    number: 1,
+    signal: new AbortController().signal,
+    credentials,
+    model: "lead",
+  });
+  expect(result).toMatchObject({ model: "lead" });
+  expect(result).not.toHaveProperty("panelCoverage");
+  expect(listModels).toHaveBeenCalledOnce();
+});
+
 it("runs independent tool-free panel sessions under the shared limit, then reconciles on the lead", async () => {
   mockPull();
+  listModels.mockResolvedValueOnce(
+    ["lead", "second", "third"].map((id) => ({ id, name: id })),
+  );
   const release = gate();
   const respond = send.getMockImplementation();
   expect.assert(respond);

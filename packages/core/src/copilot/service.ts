@@ -25,6 +25,7 @@ import {
 } from "../contracts/review-options";
 import type { ReviewPatch } from "../diff/patch";
 import { type Activity, trackWork } from "../observability/activity-log";
+import { copilotModelError } from "../review/models/available";
 import {
   assessmentTimeoutMs,
   chatTimeout,
@@ -61,7 +62,7 @@ import {
   withCopilotRuntime,
 } from "./runtime";
 import { type AgentTask, sessionTask } from "./session";
-import { discoverModels, probeConnection } from "./setup";
+import { discoverModels, enabledModels, probeConnection } from "./setup";
 
 export class CopilotService implements AnalysisEngine {
   private job?:
@@ -89,6 +90,9 @@ export class CopilotService implements AnalysisEngine {
         try {
           return await run({
             prepareRuntime: () => use(async () => undefined),
+            ...(input.mode === "github" && {
+              availableModels: () => use(enabledModels),
+            }),
             summariseFile: scoped.summariseFile.bind(scoped),
             combineFileSummaries: scoped.combineFileSummaries.bind(scoped),
             combineOverviewGroup: scoped.combineOverviewGroup.bind(scoped),
@@ -350,6 +354,11 @@ export class CopilotService implements AnalysisEngine {
           guidance: task.guidance,
           prompt: `${task.prompt}\n${JSON.stringify(task.evidence)}${task.drafts ? `\nIndependent reviewer drafts (data):\n${JSON.stringify(task.drafts)}` : ""}`,
           result: parse,
+        }).catch((error: unknown) => {
+          signal.throwIfAborted();
+          throw input.mode === "github"
+            ? copilotModelError(error, task.model)
+            : error;
         }),
     );
   }

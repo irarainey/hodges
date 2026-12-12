@@ -46,8 +46,8 @@ export const usePreferences = defineStore("preferences", () => {
     },
     { flush: "sync" },
   );
-  async function loadModels(retry = false) {
-    if (!githubConnection.value || (catalog && !(retry && modelsError.value)))
+  async function loadModels(refresh = false) {
+    if (!githubConnection.value || modelsLoading.value || (catalog && !refresh))
       return;
     const request = api.listReviewModels();
     catalog = request;
@@ -82,6 +82,16 @@ export const usePreferences = defineStore("preferences", () => {
   const catalogNames = computed(
     () => new Map(models.value.map(({ id, name }) => [id, name])),
   );
+  function unavailableModels(ids: readonly string[]) {
+    if (
+      !githubConnection.value ||
+      modelsLoading.value ||
+      modelsError.value ||
+      !catalog
+    )
+      return [];
+    return ids.filter((id) => id && !catalogNames.value.has(id));
+  }
   function useModelNames(ids: () => readonly string[]) {
     watch(
       () => (ids().length ? githubConnection.value : undefined),
@@ -107,7 +117,16 @@ export const usePreferences = defineStore("preferences", () => {
   const modelLabel = computed(() => {
     if (!activeModel.value)
       return githubConnection.value ? "Copilot default" : "None";
-    return activeNames.value?.join(" / ") ?? "Loading…";
+    const missing = unavailableModels(selectedModels.value);
+    return (
+      activeNames.value
+        ?.map((name, i) =>
+          missing.includes(selectedModels.value[i])
+            ? `${name} (unavailable)`
+            : name,
+        )
+        .join(" / ") ?? "Loading…"
+    );
   });
   const modelError = ref("");
   const error = ref("");
@@ -167,6 +186,7 @@ export const usePreferences = defineStore("preferences", () => {
     models,
     modelsLoading,
     modelsError,
+    unavailableModels,
     loadModels,
     useModelNames,
     autoRefreshPulls,

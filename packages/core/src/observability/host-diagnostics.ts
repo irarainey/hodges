@@ -251,6 +251,7 @@ type Recovery =
   | "file-diff"
   | "restore-review"
   | "model-attempt"
+  | "model-catalog"
   | "model-format"
   | "model-warmup"
   | "description-check"

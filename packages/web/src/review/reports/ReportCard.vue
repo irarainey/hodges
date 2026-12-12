@@ -65,13 +65,18 @@ const reviewFooter = computed(() => {
   return sentences.join(" ");
 });
 function panelNote(panel: PanelCoverage, subject: string) {
+  const missing = panel.unavailableModels?.join(", ");
   const reason = {
     timeout: "A model timed out",
     unavailable: "Not all models returned a usable review",
     "reconciliation-timeout": "Combining the reviews timed out",
     "reconciliation-failed": "The reviews could not be combined",
   }[panel.reason];
-  return `${reason}. ${subject} used ${panel.used} of ${panel.selected} selected models.`;
+  const notes = [];
+  if (missing) notes.push(`Unavailable on GitHub Copilot for this review: ${missing}.`);
+  if (!missing || panel.reason !== "unavailable") notes.push(`${reason}.`);
+  notes.push(`${subject} used ${panel.used} of ${panel.selected} selected models.`);
+  return notes.join(" ");
 }
 </script>
 
@@ -115,7 +120,7 @@ function panelNote(panel: PanelCoverage, subject: string) {
         <RiskBreakdown :scores="report.scores" />
       </details>
       <small v-if="reviewFooter">{{ reviewFooter }}</small>
-      <small v-if="report?.panelCoverage" class="muted">{{ panelNote(report.panelCoverage, "This review") }}</small>
+      <small v-if="report?.panelCoverage" class="muted">{{ panelNote(report.panelCoverage, report.findings && report.reviewedChunks ? "At least one block" : "This review") }}</small>
       <small v-if="report && !report.findings && report.descriptionCheck?.panelCoverage" class="muted">{{ panelNote(report.descriptionCheck.panelCoverage, "The description check") }}</small>
     </div>
     <p v-if="report?.coverage?.failedReviews" class="muted text-xs" role="status">

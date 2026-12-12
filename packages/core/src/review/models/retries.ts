@@ -2,7 +2,10 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import { GitHubLoginError } from "../../auth/github-login";
 import { RepositoryError } from "../../repository/errors";
-import { ModelRetryDeferredError } from "../reports/errors";
+import {
+  ModelRetryDeferredError,
+  ReviewModelsUnavailableError,
+} from "../reports/errors";
 import { maxReviewRetries, modelRetryDelay } from "./policy";
 import { remainingModelTime } from "./request-deadline";
 
@@ -100,7 +103,11 @@ export function isReviewInterruption(error: unknown) {
 }
 
 export function reviewFailureKind(error: unknown) {
-  if (error instanceof ModelRetryDeferredError) return "permanent";
+  if (
+    error instanceof ModelRetryDeferredError ||
+    error instanceof ReviewModelsUnavailableError
+  )
+    return "permanent";
   if (
     error instanceof Error &&
     (error.name === "TimeoutError" ||

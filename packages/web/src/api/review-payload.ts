@@ -52,6 +52,13 @@ function validPanelCoverage(value: unknown) {
       value.used >= 1 &&
       value.used < value.selected &&
       value.selected <= 3 &&
+      (value.unavailableModels === undefined ||
+        (Array.isArray(value.unavailableModels) &&
+          value.unavailableModels.length > 0 &&
+          value.unavailableModels.length <= value.selected - value.used &&
+          value.unavailableModels.every(
+            (id) => typeof id === "string" && id.length > 0 && id.length <= 200,
+          ))) &&
       [
         "timeout",
         "unavailable",

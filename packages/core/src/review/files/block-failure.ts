@@ -1,5 +1,6 @@
 import { failureReason } from "../../observability/failure";
 import { isReviewInterruption, reviewFailureKind } from "../models/retries";
+import { ReviewModelsUnavailableError } from "../reports/errors";
 import { ModelRetryDeferredError, ReviewError } from "../reports/parse";
 
 export function blockFailure(
@@ -9,7 +10,11 @@ export function blockFailure(
   signal: AbortSignal,
 ) {
   signal.throwIfAborted();
-  if (isReviewInterruption(error)) return error;
+  if (
+    isReviewInterruption(error) ||
+    error instanceof ReviewModelsUnavailableError
+  )
+    return error;
   const reason = failureReason(error);
   const explanation =
     error instanceof ModelRetryDeferredError
