@@ -122,14 +122,14 @@ export function missingDescriptionReason(
   short = "PR",
 ) {
   if (state?.outdatedHead)
-    return `The ${short} has new commits. Choose Review again in the ${short} toolbar to check the title and description against them.`;
+    return `The ${short} has new commits. Review all files again from the ${short} toolbar to check the title and description against them.`;
   if (!key)
     return "The repository did not provide a revision for checking the title and description.";
   const check = state?.report?.descriptionCheck;
   if (check && check.key !== key)
     return "The title or description has changed since the last check.";
   if (state?.report?.previous)
-    return `This overview is from a previous review. Choose Review again in the ${short} toolbar to check the wording against the current changes and review settings.`;
+    return `This overview is from a previous review. Review all files again from the ${short} toolbar to check the wording against the current changes and review settings.`;
   if (state?.report?.coverage?.reviewed === 0)
     return "Not checked: no reviewed files to compare.";
   return "The current title and description have not been checked.";

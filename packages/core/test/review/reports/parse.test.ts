@@ -9,6 +9,50 @@ import {
 } from "../../../src/review/reports/parse";
 import { fixtureScores } from "../../fixtures/risk-scores";
 
+it("keeps generic type names in prose without accepting commands, blocks or expressions", () => {
+  const parse = (summary: string) =>
+    parseFileReport(
+      JSON.stringify({ summary, scores: 0, findings: [] }),
+      reviewBudget("file"),
+      "",
+    );
+  expect(parse("Workers now resume a `Job<T>` after a restart.").level).toBe(
+    "ok",
+  );
+  for (const [summary, kind] of [
+    ["Run: git status", "shell-command"],
+    ["```text\nprivate-value\n```", "code-fence"],
+    ["Invokes `Job<T>(input)`.", "invalid-inline-identifier"],
+    ["Uses `Job<script>`.", "script-tag"],
+  ])
+    expect(() => parse(summary)).toThrow(
+      expect.objectContaining({ field: "summary", kind }),
+    );
+  expect(() =>
+    parseFileReport(
+      JSON.stringify({
+        summary: "Updates the worker.",
+        scores: { ...fixtureScores(0), correctness: 3 },
+        findings: [
+          {
+            area: "correctness",
+            kind: "failure",
+            line: "+1",
+            comment: "Drops the `private-value.",
+          },
+        ],
+      }),
+      reviewBudget("file"),
+      "@@ -1 +1 @@\n-old\n+new",
+    ),
+  ).toThrow(
+    expect.objectContaining({
+      field: "finding-comment",
+      kind: "unbalanced-backticks",
+    }),
+  );
+});
+
 it("accepts one shared effect across blocks, but not a bullet without its own supporting references", () => {
   const budget = reviewBudget("file");
   const parse = (summary: string, blockRefs: number[][]) =>

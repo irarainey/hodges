@@ -35,6 +35,6 @@ Your saved choices stay in place. Retry the review after access returns, or open
 
 Hodges can retry a temporary failure without asking models that answered to start over. If the primary model is unavailable, the first model in your list that returned a usable draft takes the lead. If only one draft is usable, or the lead can't combine the drafts, you see the lead's draft and a note explaining why. If no model returns a usable draft, the assessment fails.
 
-Changing models doesn't rewrite a saved overview or mark its risk out of date. To get a fresh assessment with your new selection, choose **Review again** in the PR toolbar. For a question about an existing review, choose **Ask Hodges** on that review instead.
+Changing models doesn't rewrite a saved overview or mark its risk out of date. To get a fresh assessment with your new selection, choose **Review all files again** in the PR toolbar. For a question about an existing review, choose **Ask Hodges** on that review instead.
 
 **Next: [Connect a repository](repository-access.md)** · [Guide contents](../../USERGUIDE.md)

@@ -6,6 +6,7 @@ import {
   type ReviewedPullDetails,
 } from "../contracts/reports";
 import type { ReviewLength } from "../contracts/review-options";
+import { recordFileCacheMiss } from "../observability/review-metrics";
 import type { PullDetails } from "../pulls/context";
 import { descriptionKey } from "../pulls/revision";
 import { RepositoryError } from "../repository/errors";
@@ -235,6 +236,7 @@ export class ReviewCache {
     fresh = false,
     guidance?: string,
   ) {
+    let resetForFresh = false;
     if (fresh) {
       // Only a confirmed rerun of a completed head discards file reviews.
       // A failed or cancelled overview may have left valid file evidence.
@@ -247,6 +249,7 @@ export class ReviewCache {
         this.sourceStore?.clearReview(url, number);
         this.revisions.resetPull(url, number);
         this.history.resetPull(url, number);
+        resetForFresh = true;
       }
     }
     const slot = this.revisions.entry(
@@ -350,8 +353,10 @@ export class ReviewCache {
           hit.report.findingCheck ||
           hit.path !== path ||
           hit.report.context !== context
-        )
+        ) {
+          recordFileCacheMiss(!!current || hit?.path === path, resetForFresh);
           return;
+        }
         return saveFile(hit);
       },
       saveFile,

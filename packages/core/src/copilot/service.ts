@@ -325,6 +325,7 @@ export class CopilotService implements AnalysisEngine {
     signal: AbortSignal,
     task: {
       action?: Activity;
+      fileDraft?: boolean;
       model?: string;
       evidence: object;
       drafts?: readonly (PullReport | FileReport | DescriptionAssessment)[];
@@ -344,6 +345,7 @@ export class CopilotService implements AnalysisEngine {
       () =>
         this.runAgent(input, signal, {
           action: task.action,
+          fileDraft: task.fileDraft && !task.drafts,
           model: task.model,
           maxOutputTokens: task.maxOutputTokens,
           instruction: task.drafts

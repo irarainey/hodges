@@ -93,7 +93,7 @@ export async function assessPull(
   let { details } = read;
   if (execution.overviewOnly && !details.revision)
     throw new RepositoryError(
-      "Cannot verify saved file reviews for this PR. Use Review again in the PR toolbar to run a whole review.",
+      "Cannot verify saved file reviews for this PR. Use the PR toolbar to review all files.",
     );
   recordReviewMetric("commitsListed", sha ? 1 : details.commits.items.length);
   recordReviewMetric("commitListTruncated", Number(details.commits.truncated));

@@ -71,7 +71,7 @@ If you often ask the same follow-up, save it as **Review guidance** so you don't
 
 Guidance applies across your workspace until you edit or clear it and choose **Save**. Your model provider receives it with new reviews and chat requests, so keep secrets out of the text (up to 2,000 characters). It steers the explanation; it can't grant access or change the scoring rules.
 
-Saving guidance doesn't start a review or change existing explanations or ratings. To use it on a PR you've already reviewed, choose **Review again** in the PR toolbar.
+Saving guidance doesn't start a review or change existing explanations or ratings. To use it on a PR you've already reviewed, choose **Review all files again** in the PR toolbar.
 
 <a name="get-a-second-opinion"></a>
 

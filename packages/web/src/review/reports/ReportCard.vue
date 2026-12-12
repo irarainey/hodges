@@ -98,6 +98,7 @@ function panelNote(panel: PanelCoverage, subject: string) {
             :label="progressLabel" :title="progressLabel" :queued="waiting" />
           <ReviewProgress v-else-if="busy && (filePath || commit) && !progressLabel" compact :queued="waiting" />
           <ReviewActionButton v-if="busy || (!readOnly && (!filePath || canReview))" :busy="busy"
+            :idle-label="!commit && !filePath ? (report ? 'Rewrite overview' : 'Write overview') : undefined"
             :subject="reviewSubject ?? (commit ? 'latest commit' : `whole ${terms.noun}`)"
             @click="busy ? $emit('cancel') : $emit('summarise')" />
           <RiskPill v-if="report && !filePath" class="shrink-0" :level="report.level" :qualifier="outdatedHead ? 'Previous review' : undefined" />

@@ -3,10 +3,12 @@ import { type Activity, failureOutcome } from "../observability/activity-log";
 import { exceptionDetails } from "../observability/exception-details";
 import { exceptionLocation } from "../observability/exception-location";
 import {
+  type HostDiagnosticContext,
   recordHandledException,
   recordUsedModel,
 } from "../observability/host-diagnostics";
 import {
+  assessmentContext,
   modelUsageRecorder,
   recordReviewMetric,
 } from "../observability/review-metrics";
@@ -30,6 +32,7 @@ export const mockDiff = defineTool("get_pr_diff", {
 
 export interface AgentTask<T> {
   action?: Activity;
+  fileDraft?: boolean;
   model?: string;
   tool?: typeof mockDiff;
   guidance?: string;
@@ -135,6 +138,8 @@ export function sessionTask<T>(task: AgentTask<T>): ClientTask<T> {
       const grouping = task.action === "combineOverviewGroup";
       let schema = grouping && canRequestOverviewSchema(client, model);
       let corrected = false;
+      let attemptKind: NonNullable<HostDiagnosticContext["attemptKind"]> =
+        budget.used ? "fresh-session" : "initial";
       for (;;) {
         const message = withUserGuidance(prompt, task.guidance);
         recordReviewMetric("sdkSends");
@@ -146,6 +151,14 @@ export function sessionTask<T>(task: AgentTask<T>): ClientTask<T> {
           ? activity("modelAttempt")
           : undefined;
         const retry = budget.used;
+        const context = finish && {
+          ...assessmentContext(budget),
+          modelTask: task.action ?? "testConnection",
+          retry,
+          attemptKind,
+        };
+        const firstFilePass = task.fileDraft && retry === 0;
+        if (firstFilePass) recordReviewMetric("fileFirstPassAttempts");
         let stage: "model-call" | "model-result" = "model-call";
         try {
           const result: AssistantMessageEvent | undefined = schema
@@ -165,9 +178,11 @@ export function sessionTask<T>(task: AgentTask<T>): ClientTask<T> {
             task.onText?.(result.data.content);
           }
           const value = task.result(result?.data.content ?? "", usedModel);
-          finish?.("completed");
+          if (firstFilePass) recordReviewMetric("fileFirstPassAccepted");
+          finish?.("completed", undefined, undefined, { context });
           return value;
         } catch (error) {
+          if (firstFilePass) recordReviewMetric("fileFirstPassAccepted", 0);
           if (finish) {
             const cause: unknown = lifetime.aborted ? lifetime.reason : error;
             const details = exceptionDetails(cause);
@@ -179,10 +194,9 @@ export function sessionTask<T>(task: AgentTask<T>): ClientTask<T> {
               stage === "model-call" && modelFailureStatus(cause);
             finish(failureOutcome(cause, lifetime), undefined, cause, {
               context: {
+                ...context,
                 ...details,
                 stage,
-                retry,
-                modelTask: task.action ?? "testConnection",
                 ...(observedAt && { observedAt }),
                 ...(providerStatus && { providerStatus }),
               },
@@ -196,6 +210,7 @@ export function sessionTask<T>(task: AgentTask<T>): ClientTask<T> {
             if (next === undefined) throw error;
             timeoutMs = next;
             schema = false;
+            attemptKind = "schema-fallback";
             recordReviewMetric("overviewSchemaFallbacks");
             continue;
           }
@@ -209,14 +224,15 @@ export function sessionTask<T>(task: AgentTask<T>): ClientTask<T> {
           if (next === undefined) throw error;
           timeoutMs = next;
           corrected = true;
+          attemptKind = "format-correction";
           recordReviewMetric("formatRetries");
           recordHandledException("model-format", error);
-          prompt =
-            task.correctionPrompt ??
-            (task.action === "checkDescription" ||
-            task.action === "combineOverviewGroup"
+          prompt = task.correctionPrompt
+            ? `${error.correction} ${task.correctionPrompt}`
+            : task.action === "checkDescription" ||
+                task.action === "combineOverviewGroup"
               ? error.correction
-              : reviewCorrection(error.correction));
+              : reviewCorrection(error.correction);
         }
       }
     } finally {

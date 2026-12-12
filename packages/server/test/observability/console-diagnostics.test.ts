@@ -61,6 +61,8 @@ it("reports review timing and work counts to the opted-in workspace without prov
     /review execution: completed[^\n]*totalMs=\d+[^\n]*firstFileMs=\d+/,
   );
   expect(lines).toMatch(/fileAssessments=2\b/);
+  expect(lines).toContain("reviewScope=whole freshRequested=no");
+  expect(lines).toContain("fileCacheNotFound=2");
   expect(lines).toContain("provider=github");
   expect(lines).toContain("account=copilot");
   expect(lines).toContain("selectedModels=custom-or-unlisted");
@@ -94,8 +96,42 @@ it("reports review timing and work counts to the opted-in workspace without prov
   }
   expect(retry).toMatch(/filesReviewed=2 filesUnavailable=0 filesFailed=0\b/);
   expect(retry).toContain("fileCacheHits=1");
+  expect(retry).toContain("fileCacheNotFound=1");
   expect(retry).toContain("risk_incorrect=2");
   expect(lines + retry).not.toMatch(/private-|f[01]\.ts/);
+});
+
+it("distinguishes a fresh request from an actual cache reset and an overview rewrite", async () => {
+  const { out } = fixture();
+  const { client } = reviewFixture(2, 20);
+  await client.getPreferences();
+  await client.updatePreferences({ changes: { diagnosticLogging: true } });
+  const review = async (options: { fresh?: boolean; overviewOnly?: true }) => {
+    out.mockClear();
+    await client.summarisePull(
+      repo,
+      1,
+      signal(),
+      undefined,
+      undefined,
+      undefined,
+      options,
+    );
+    return out.mock.calls
+      .flat()
+      .map(String)
+      .find((line) => line.includes("review execution: completed"));
+  };
+  const first = await review({ fresh: true });
+  expect(first).toContain("reviewScope=whole freshRequested=yes");
+  expect(first).toContain("fileCacheNotFound=2");
+  expect(first).not.toContain("fileCacheBypassed=");
+  const rerun = await review({ fresh: true });
+  expect(rerun).toContain("fileCacheBypassed=2");
+  expect(rerun).not.toContain("fileCacheNotFound=");
+  const rewrite = await review({ overviewOnly: true });
+  expect(rewrite).toContain("reviewScope=overview-only freshRequested=no");
+  expect(rewrite).toContain("fileCacheHits=2");
 });
 
 it("stops logging an already-running stream when its workspace turns diagnostics off", async () => {

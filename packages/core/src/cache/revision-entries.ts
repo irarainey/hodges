@@ -5,6 +5,7 @@ import type {
   PullReport,
 } from "../contracts/reports";
 import type { ReviewLength } from "../contracts/review-options";
+import { recordFileCacheMiss } from "../observability/review-metrics";
 import type { PullDetails } from "../pulls/context";
 import { sameComparison, stampAtRevision } from "../pulls/list/review-stamp";
 import { RepositoryError } from "../repository/errors";
@@ -141,11 +142,13 @@ export class RevisionEntries {
               path,
             )
           : entry?.files.get(path)?.file;
-        return file?.fingerprint === fingerprint &&
+        if (
+          file?.fingerprint === fingerprint &&
           !file.report.findingCheck &&
           file.report.context === context
-          ? file
-          : undefined;
+        )
+          return file;
+        recordFileCacheMiss(!!file);
       },
     };
   }

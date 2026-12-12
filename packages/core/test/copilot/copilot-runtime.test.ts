@@ -360,6 +360,114 @@ it("sends literal .dockerignore patterns without inserting or stripping line-num
   );
 });
 
+it("corrects the offending prose field privately and counts only first-pass file drafts", async () => {
+  const records: ActivityRecord[] = [];
+  const log = activityLog("server", (r) => records.push(r));
+  const model = new CopilotService({ stateDirectory, activity: log });
+  const signal = new AbortController().signal;
+  const summary = "A `Job<T>` can now resume after a restart.";
+  const scores = fixtureScores(0);
+  const reply = (reason: string) => ({
+    data: {
+      content: JSON.stringify({
+        summary,
+        findings: [],
+        scores: {
+          ...scores,
+          correctness: { score: 1, reason },
+        },
+      }),
+    },
+  });
+  send
+    .mockResolvedValueOnce(reply("The `private-field was not checked."))
+    .mockResolvedValue(reply("The fallback can delay a pending job."));
+  await measureReview(
+    async () => {
+      const draft = await model.summariseFile(credentials, patch, signal);
+      expect(draft.summary).toBe(summary);
+      await model.summariseFile(credentials, patch, signal);
+      await model.summariseFile(
+        credentials,
+        patch,
+        signal,
+        undefined,
+        undefined,
+        undefined,
+        [draft],
+      );
+    },
+    undefined,
+    log,
+  );
+  expect(send).toHaveBeenCalledTimes(4);
+  expect(send.mock.calls[1][1]).toMatch(/score reason.*unmatched backtick/);
+  const lines = records.map((r) => diagnosticLine(r)).join("");
+  expect(lines).toContain("rule=unbalanced-backticks");
+  expect(lines).toContain("field=score-reason");
+  expect(lines).not.toMatch(/private-field|fixture-a|Job<T>/);
+  expect(records.at(-1)?.metrics).toMatchObject({
+    fileFirstPassAttempts: 2,
+    fileFirstPassAccepted: 1,
+    formatRetries: 1,
+  });
+});
+
+it("links a file's failed send, fresh session and successful correction amid other file assessments", async () => {
+  mockPull();
+  const records: ActivityRecord[] = [];
+  const log = activityLog("desktop", (record) => records.push(record));
+  const model = new CopilotService({ stateDirectory, activity: log });
+  const respond = send.getMockImplementation();
+  expect.assert(respond);
+  let firstFileSends = 0;
+  send.mockImplementation(async (client, prompt) => {
+    if (prompt.includes('"patch":"+one"')) {
+      firstFileSends++;
+      if (firstFileSends === 1) throw Error("private-upstream");
+      if (firstFileSends === 2) return { data: { content: "private-output" } };
+    }
+    return respond(client, prompt);
+  });
+  await summariseSelection(model, {
+    grant: { url: "https://github.com/example/fixture", auth: "github" },
+    number: 1,
+    credentials,
+    signal: new AbortController().signal,
+    execution: { activity: log, concurrency: 3 },
+  });
+  const run = records.find((r) => r.action === "reviewExecution")?.operation;
+  expect.assert(run);
+  const attempts = records.filter(
+    (r) => r.action === "modelAttempt" && r.outcome !== "started",
+  );
+  expect(attempts.every((r) => r.context?.reviewRun === run)).toBe(true);
+  const file = attempts.filter((r) => r.context?.fileOrdinal === 1);
+  expect(
+    file.map((r) => [r.outcome, r.context?.retry, r.context?.attemptKind]),
+  ).toEqual([
+    ["failed", 0, "initial"],
+    ["failed", 1, "fresh-session"],
+    ["completed", 2, "format-correction"],
+  ]);
+  const assessment = file[0].context?.assessment;
+  expect.assert(assessment);
+  expect(attempts.filter((r) => r.context?.assessment === assessment)).toEqual(
+    file,
+  );
+  expect(file.every((r) => r.context?.modelTask === "assessFile")).toBe(true);
+  expect(
+    new Set(
+      attempts
+        .filter((r) => r.context?.modelTask === "assessFile")
+        .map((r) => r.context?.assessment),
+    ).size,
+  ).toBe(3);
+  expect(records.map((r) => diagnosticLine(r)).join("")).not.toMatch(
+    /private-|one\.ts|fixture-a/,
+  );
+});
+
 it("reassesses a warning about superseded instructions instead of publishing it on the deleted line", async () => {
   const summary =
     "Requires a verified backup before the upgrade.\n\nReaders now check that they can recover their data.";

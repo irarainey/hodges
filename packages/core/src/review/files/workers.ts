@@ -7,8 +7,10 @@ import { snapshotChange } from "../../diff/snapshot-change";
 import { recordHandledException } from "../../observability/host-diagnostics";
 import {
   firstFileReady,
+  recordFileCacheMiss,
   recordReviewedFile,
   recordReviewMetric,
+  withReviewFile,
 } from "../../observability/review-metrics";
 import type { readCommitSnapshot } from "../../pulls/snapshots/commit";
 import { fullPatchReader } from "../../pulls/snapshots/full-patches";
@@ -92,7 +94,7 @@ export async function assessListedFiles(
     if (change.kind === "unavailable") {
       if (execution.overviewOnly && snapshot?.currentFile(change.path))
         throw new RepositoryError(
-          "A saved file review could not be verified. Use Review again in the PR toolbar to run a whole review.",
+          "A saved file review could not be verified. Use the PR toolbar to review all files.",
         );
       recordReviewMetric("filesUnavailable");
       changes[index] = { ...entry.file, unavailable: change.reason };
@@ -123,9 +125,11 @@ export async function assessListedFiles(
         file.fingerprint !== change.fingerprint ||
         file.report.context !== reviewContext(change))
     ) {
+      if (snapshot) recordFileCacheMiss(!!file);
+      else recordReviewMetric("fileCacheNotChecked");
       if (execution.overviewOnly)
         throw new RepositoryError(
-          "The overview needs current file reviews. Use Review again in the PR toolbar to run a whole review.",
+          "The overview needs current file reviews. Use the PR toolbar to review all files.",
         );
       changes[index] = {
         ...entry.file,
@@ -136,6 +140,7 @@ export async function assessListedFiles(
     }
     const reused = !!file;
     if (reused) recordReviewMetric("fileCacheHits");
+    else if (!snapshot && !tip) recordReviewMetric("fileCacheNotChecked");
     if (!file) {
       const report = await assessFile(
         change,
@@ -231,7 +236,7 @@ export async function assessListedFiles(
       signal.throwIfAborted();
       const index = next++;
       try {
-        await processEntry(index);
+        await withReviewFile(index + 1, () => processEntry(index));
       } catch (error) {
         signal.throwIfAborted();
         if (!changes[index]) recordReviewMetric("filesFailed");

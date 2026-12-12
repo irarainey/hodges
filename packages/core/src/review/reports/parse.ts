@@ -1,9 +1,4 @@
-import {
-  type FileReport,
-  isReviewNarrative,
-  type PullReport,
-  withoutReviewBullets,
-} from "../../contracts/reports";
+import type { FileReport, PullReport } from "../../contracts/reports";
 import type { ReviewBudget } from "../../contracts/review-options";
 import { changedDiffLines, findingLines } from "../../diff/lines";
 import type { PullDetails } from "../../pulls/context";
@@ -17,8 +12,8 @@ import {
 } from "./file-findings";
 import { coversEveryInput, overviewReceiptSource } from "./input-coverage";
 import { parseData } from "./json";
+import { narrative, requireProse } from "./narrative";
 import { overviewOpening } from "./overview-opening";
-import { isReviewProse } from "./prose";
 import {
   type FileReviewProfile,
   isRiskScores,
@@ -52,6 +47,7 @@ export {
   ReviewFormatError,
 } from "./errors";
 export { parseData } from "./json";
+export { narrative } from "./narrative";
 
 export class ReviewTimeoutError extends ReviewError {
   override name = "TimeoutError";
@@ -95,39 +91,6 @@ export function supportedAggregate(
   if (score !== null && (ceiling === null || score > ceiling))
     throw new UnsupportedAggregateRating(ceiling, report.model);
   return { ...report, level: riskLevelFor(score) };
-}
-
-export function narrative(value: unknown, budget: ReviewBudget) {
-  const { max, chars } = budget.summary;
-  const text =
-    typeof value === "string"
-      ? value
-          .replaceAll("\r\n", "\n")
-          .replace(/^(?:[ \t]*\n)+/u, "")
-          .trimEnd()
-      : "";
-  const prose = withoutReviewBullets(
-    budget.scope === "whole PR" ? text.replace(/^### /gm, "") : text,
-  );
-  requireProse(prose);
-  if (
-    !isReviewNarrative(text, budget.scope) ||
-    text.length > chars ||
-    prose.split(/\s+/u, max + 1).length > max
-  )
-    throw new ReviewFormatError(
-      `Use plain paragraphs or '- ' bullets for features. ${budget.scope === "whole PR" ? "For distinct topics, use two or more descriptive '### ' subheadings, each followed by its explanation. For multiple changes, start directly with the breakdown; for one change, open with a plain paragraph." : "Do not use headings."} For related changes beneath a feature bullet, indent child bullets by exactly two spaces; do not nest further. Keep the summary within ${max} words (${chars} characters) in total.`,
-      "invalid-summary",
-    );
-  return text;
-}
-
-function requireProse(text: string) {
-  if (!isReviewProse(text))
-    throw new ReviewFormatError(
-      "Explain the change in prose, not code, patches or commands.",
-      "invalid-summary",
-    );
 }
 
 function summaryFields(
@@ -175,7 +138,8 @@ function summaryFields(
       "Document clarity and completeness score at most 2. Reassess the reader's task and revise the summary, reasons and any findings. Only use a serious safety score if the resulting guidance itself creates a concrete harmful outcome.",
       "invalid-scorecard",
     );
-  for (const { reason } of Object.values(scores)) requireProse(reason);
+  for (const { reason } of Object.values(scores))
+    requireProse(reason, "score-reason");
   return {
     summary: narrative(data.summary, budget),
     scores,
@@ -333,7 +297,7 @@ export function parseFileReport(
         `Each finding needs area, kind, line and one explanation of at most ${budget.reasonChars} characters. For a faulty replacement use its added line (e.g. "+15") and comment. For a genuine loss use the removed line (e.g. "-18:19") and removal, explaining what now fails without it. Omit a finding about a problem the edit removed; revise its score too.`,
         "invalid-finding",
       );
-    requireProse(finding.comment);
+    requireProse(finding.comment, "finding-comment");
     if (!findingLines(changed, finding).length)
       throw new ReviewFormatError(
         "Use the hunk header to locate changed lines on the added or removed side of one hunk. Omit the finding rather than guessing its location.",

@@ -233,7 +233,7 @@ watch(details, () => {
           </TabsTrigger>
         </TabsList>
         <div class="ml-auto flex items-center gap-1">
-          <ReviewActionButton :subject="`whole ${terms.noun}`" :busy="!!selectedReview?.files" :disabled="(!details || !!selectedReview?.phase) && !selectedReview?.files"
+          <ReviewActionButton :subject="`whole ${terms.noun}`" :idle-label="overviewTabRating || outdatedHead ? 'Review all files again' : 'Review all files'" :busy="!!selectedReview?.files" :disabled="(!details || !!selectedReview?.phase) && !selectedReview?.files"
             @click="selectedReview?.files ? cancelReview(selected.number) : pullReviews?.review(selected.number)" />
           <Button type="button" size="xs" variant="quiet"
             aria-controls="review-chat-panel" aria-label="Conversations" :aria-expanded="chatOpen" :disabled="!chatOpen && (!details || !!reviewActivity)"

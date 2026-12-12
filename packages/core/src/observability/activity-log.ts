@@ -45,7 +45,10 @@ export function activityLog(
 ) {
   let sequence = 0;
   let generation = 0;
-  function begin(action: Activity, pullKey = currentPull?.()): FinishActivity {
+  function begin(
+    action: Activity,
+    pullKey = currentPull?.(),
+  ): FinishActivity & { readonly operation?: number } {
     const write = sink;
     if (!write) return ignore;
     const session = generation;
@@ -54,7 +57,7 @@ export function activityLog(
     const fixed = { source, action, operation, ...(pullKey && { pullKey }) };
     write({ ...fixed, outcome: "started" });
     let finished = false;
-    return (outcome, httpStatus, cause, details) => {
+    const finish: FinishActivity = (outcome, httpStatus, cause, details) => {
       if (finished || session !== generation) return;
       finished = true;
       write({
@@ -94,6 +97,7 @@ export function activityLog(
           }),
       });
     };
+    return Object.assign(finish, { operation });
   }
   return Object.assign(begin, {
     enabled: () => !!sink,

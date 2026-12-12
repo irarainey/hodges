@@ -51,7 +51,7 @@ function modelLabel(model: string) {
 }
 
 export interface HostDiagnosticContext
-  extends ReturnType<typeof exceptionDetails>,
+  extends Omit<ReturnType<typeof exceptionDetails>, "field">,
     Partial<ReturnType<typeof pullPillDetails>>,
     Partial<ReturnType<typeof pagePillCounts>>,
     Partial<NonNullable<PullDetailError["azureChange"]>> {
@@ -67,7 +67,7 @@ export interface HostDiagnosticContext
   usedModels?: string;
   riskLevel?: ReviewReport["level"];
   riskAreas?: string;
-  field?: PullDetailField;
+  field?: PullDetailField | ReturnType<typeof exceptionDetails>["field"];
   expected?: PullDetailError["expected"];
   received?: PullDetailError["received"];
   providerStatus?: number;
@@ -77,6 +77,16 @@ export interface HostDiagnosticContext
   stage?: "model-call" | "model-result";
   retry?: number;
   modelTask?: Activity;
+  reviewRun?: number;
+  assessment?: number;
+  fileOrdinal?: number;
+  attemptKind?:
+    | "initial"
+    | "format-correction"
+    | "fresh-session"
+    | "schema-fallback";
+  reviewScope?: "whole" | "overview-only" | "file" | "commit" | "description";
+  freshRequested?: "yes" | "no";
   azureReviewerList?: "complete" | "partial" | "unavailable";
   azureViewerVote?:
     | "approved"
@@ -158,6 +168,17 @@ export function recordSelectedModels(
       : credentials.mode === "byok"
         ? modelLabel(credentials.model)
         : "provider-default";
+}
+
+export function recordReviewRequest(
+  reviewScope: NonNullable<HostDiagnosticContext["reviewScope"]>,
+  fresh: boolean,
+) {
+  const context = active.getStore()?.context;
+  if (context) {
+    context.reviewScope = reviewScope;
+    context.freshRequested = fresh ? "yes" : "no";
+  }
 }
 
 export function recordPullPills(pull: Parameters<typeof pullPillDetails>[0]) {
@@ -269,11 +290,12 @@ export function recordHandledException(stage: Recovery, error: unknown) {
   const status = providerStatus(error);
   const key = `${stage}:${failureReason(error)}${status ? `:${status}` : ""}`;
   counts.set(key, (counts.get(key) ?? 0) + 1);
-  const { exception, rule, description, raisedAt, observedAt } =
+  const { exception, field, rule, description, raisedAt, observedAt } =
     exceptionDetails(error);
   scope.context.lastHandled = [
     stage,
     exception,
+    field && `field:${field}`,
     rule,
     description,
     raisedAt

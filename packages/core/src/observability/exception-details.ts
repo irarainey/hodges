@@ -5,6 +5,7 @@ import {
   StaleFileDiffError,
 } from "../repository/errors";
 import {
+  proseFields,
   ReviewError,
   ReviewFormatError,
   reviewFormatDescriptions,
@@ -87,6 +88,7 @@ export interface ExceptionDetails extends ReturnType<typeof exceptionLocation> {
   causeCode?: (typeof runtimeCodes)[number];
   description?: string;
   rule?: keyof typeof reviewFormatDescriptions;
+  field?: (typeof proseFields)[number];
 }
 
 export function exceptionDetails(error: unknown): ExceptionDetails {
@@ -98,9 +100,14 @@ export function exceptionDetails(error: unknown): ExceptionDetails {
     Object.hasOwn(reviewFormatDescriptions, error.kind)
       ? error.kind
       : undefined;
+  const field =
+    error instanceof ReviewFormatError
+      ? proseFields.find((allowed) => allowed === error.field)
+      : undefined;
   const details: ExceptionDetails = {
     exception,
     ...(rule && { rule }),
+    ...(field && { field }),
     description: rule
       ? reviewFormatDescriptions[rule]
       : (knownMessages.find((message) => message === error.message) ??
