@@ -22,7 +22,6 @@ const sourceFiles = [
   "packages/core/src/review/overview/assessment.ts",
   "packages/core/src/review/overview/description.ts",
   "packages/core/src/review/overview/groups.ts",
-  "packages/core/src/review/overview/walkthrough.ts",
   "packages/core/src/pulls/context.ts",
   "packages/core/src/pulls/snapshots/display-metadata.ts",
 ];

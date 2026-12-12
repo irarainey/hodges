@@ -47,7 +47,7 @@ it("uses the same pair-programmer guidance for file, commit and PR reviews and f
 it("asks for impact-first ordering both within large-PR groups and across the final overview", () => {
   const final = reviewPrompt("whole PR", reviewBudget("whole PR", "short"));
   expect(final.instruction).toMatch(
-    /first descriptive '### ' heading or change bullet, most consequential first/i,
+    /first descriptive '### ' heading, most consequential first/i,
   );
   expect(final.instruction).toMatch(
     /set changeCount to the number of distinct meaningful outcomes/i,
@@ -61,18 +61,17 @@ it("asks for impact-first ordering both within large-PR groups and across the fi
   expect(overviewGroupPrompt.prompt).toContain("original array indexes");
 });
 
-it("prefers descriptive sections even in short PR overviews but keeps simple changes unsectioned", () => {
+it("requires a section per outcome even in short multi-change overviews, not in file or commit reviews", () => {
   const { instruction } = reviewPrompt(
     "whole PR",
     reviewBudget("whole PR", "short"),
   );
   expect(instruction).toMatch(
-    /by default, organise the breakdown under descriptive '### ' subheadings in impact order/i,
+    /give each distinct outcome its own heading, even in a short review/i,
   );
   expect(instruction).toMatch(
-    /two or more questions a reader might return to, even in a short overview/i,
+    /for a single change, lead with its effect in a plain paragraph/i,
   );
-  expect(instruction).toMatch(/skip headings for a simple PR/i);
   expect(instruction).not.toContain("No headings or labels.");
   for (const scope of ["file", "commit"] as const) {
     expect(

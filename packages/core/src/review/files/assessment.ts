@@ -141,8 +141,6 @@ export function createFileAssessment({
       signal.throwIfAborted();
       if (sha && final.findings.length && checkedSources.length)
         checkedSourcesByFile.set(change.path, checkedSources);
-      else if (!sha && checkedSources.length && checkedSourcesByFile.size < 6)
-        checkedSourcesByFile.set(change.path, checkedSources);
     }
     const assessed = {
       ...final,

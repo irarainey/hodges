@@ -28,7 +28,7 @@ import { excludedFileCategory, overallRisk } from "../reports/risk";
 import { descriptionEvidence } from "./description";
 import { assessWording } from "./description-check";
 import { maxPullEvidenceBytes, type PullEvidence } from "./evidence";
-import type { OverviewNote } from "./groups";
+import { overviewGrouping } from "./groups";
 import { overviewContext } from "./source-context";
 import { synthesisePull } from "./synthesis";
 
@@ -264,7 +264,6 @@ export async function assessPull(
       ...(descriptionCheck && { descriptionCheck }),
     });
   let chatEvidence: PullEvidence | undefined;
-  const combineGroup = engine.combineOverviewGroup?.bind(engine);
   const assessment = await synthesisePull(
     details,
     changes,
@@ -308,20 +307,11 @@ export async function assessPull(
     descriptionCheck?.verdict === "Good description"
       ? descriptionCheck.note
       : undefined,
-    combineGroup && {
-      slots,
-      async combine(inputs) {
-        const { value } = await reviewWithModels<OverviewNote[]>(
-          (await job.reviewers()).models.slice(0, 1),
-          slots,
-          signal,
-          (id, ..._drafts) =>
-            combineGroup(credentials, inputs, signal, id, guidance),
-          { retryFileFormat: true },
-        );
-        return value;
-      },
-    },
+    overviewGrouping(
+      job,
+      execution.progress &&
+        ((groups) => progress({ kind: "synthesis", groups })),
+    ),
     snapshot?.expectedChangeCount,
   );
   signal.throwIfAborted();

@@ -1,4 +1,7 @@
+import type { BatchProgress } from "../../contracts/review-options";
 import { chunkStage } from "../files/chunk-stage";
+import type { ReviewJob } from "../job";
+import { reviewWithModels } from "../models/rubberduck";
 import { ReviewError, ReviewFormatError } from "../reports/errors";
 import type { FileFinding } from "../reports/file-findings";
 import { coversEveryInput } from "../reports/input-coverage";
@@ -15,6 +18,31 @@ export type FindingCounts = Partial<Record<FileFinding["kind"], number>>;
 export interface OverviewGrouping {
   slots: SessionReviewSlots;
   combine: (inputs: OverviewInput[]) => Promise<OverviewNote[]>;
+  progress?: (groups?: BatchProgress) => Promise<void>;
+}
+
+export function overviewGrouping(
+  job: ReviewJob,
+  progress: OverviewGrouping["progress"],
+): OverviewGrouping | undefined {
+  const { engine, slots, credentials, signal, guidance } = job;
+  if (!engine.combineOverviewGroup) return;
+  const combineGroup = engine.combineOverviewGroup.bind(engine);
+  return {
+    slots,
+    progress,
+    async combine(inputs) {
+      const { value } = await reviewWithModels<OverviewNote[]>(
+        (await job.reviewers()).models.slice(0, 1),
+        slots,
+        signal,
+        (id, ..._drafts) =>
+          combineGroup(credentials, inputs, signal, id, guidance),
+        { retryFileFormat: true },
+      );
+      return value;
+    },
+  };
 }
 
 const noteBytes = 4_800;
@@ -106,8 +134,21 @@ export async function coverOverview(
     return result;
   };
   const leaves = overviewBatches(inputs);
-  let notes = await chunkStage(leaves.length, grouping.slots, signal, (i) =>
-    combine(leaves[i]),
+  let completed = 0;
+  await grouping.progress?.({ completed, total: leaves.length });
+  let notes = await chunkStage(
+    leaves.length,
+    grouping.slots,
+    signal,
+    async (i) => {
+      const result = await combine(leaves[i]);
+      signal.throwIfAborted();
+      await grouping.progress?.({
+        completed: ++completed,
+        total: leaves.length,
+      });
+      return result;
+    },
   );
   // Pack whole child groups, then present every child outcome as an input.
   // Validated child groups are <= 4800 bytes, so each level can combine peers.
@@ -130,4 +171,5 @@ export async function coverOverview(
   // Keep the original file severity counts and anchored findings independent
   // of model-written notes. Repack direct examples in the remaining space.
   digest(evidence, changes, limit);
+  await grouping.progress?.();
 }

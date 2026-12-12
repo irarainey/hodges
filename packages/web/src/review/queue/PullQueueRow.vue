@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useRequestTerms } from "../../repository/provider-presentation";
 import RepositoryLink from "../../repository/RepositoryLink.vue";
+import { groupStatus } from "../overview/activity-label";
 import type { PullReviewState } from "../overview/pull-reviews";
 import RiskPill from "../reports/RiskPill.vue";
 import ApprovalPill from "./ApprovalPill.vue";
@@ -28,7 +29,7 @@ const activity = computed(() => {
   switch (props.state?.phase) {
     case "queued": return "Review queued";
     case "files": return "Reviewing files";
-    case "running": return "Generating overview";
+    case "running": return props.state.overviewGroups ? `Overview: ${groupStatus(props.state.overviewGroups)}` : "Generating overview";
     case "description": return "Checking description";
     default: return props.itemActivity;
   }

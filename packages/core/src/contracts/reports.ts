@@ -10,7 +10,6 @@ import type { FileFinding } from "../review/reports/file-findings";
 import { isReviewProse } from "../review/reports/prose";
 import type { RiskLevel, RiskScores } from "../review/reports/risk";
 import type { ReviewBudget } from "./review-options";
-import type { Walkthrough } from "./walkthrough";
 
 function plainLine(text: string) {
   return (
@@ -155,14 +154,14 @@ export function isDescriptionNote(value: unknown): value is string {
 }
 
 const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
-function descriptionReason(value: unknown): value is string {
+export function descriptionReasonProblem(value: unknown) {
+  if (typeof value !== "string") return "description-reason-format";
   if (
-    typeof value !== "string" ||
     value.length > 640 ||
     withoutReviewBullets(value).split(/\s+/u, 81).length > 80
   )
-    return false;
-  return validReviewLines(value, (text, bullet, index) => {
+    return "description-reason-length";
+  const valid = validReviewLines(value, (text, bullet, index) => {
     return (
       (index === 0 || bullet) &&
       descriptionLine(text, 640) &&
@@ -174,6 +173,7 @@ function descriptionReason(value: unknown): value is string {
       )
     );
   });
+  if (!valid) return "description-reason-format";
 }
 
 export function isDescriptionExplanation(
@@ -182,7 +182,7 @@ export function isDescriptionExplanation(
   if (!value || typeof value !== "object" || !("reason" in value)) return false;
   const { reason } = value;
   return (
-    descriptionReason(reason) &&
+    !descriptionReasonProblem(reason) &&
     // Older saved explanations may still carry citations.
     (!("paths" in value) ||
       (Array.isArray(value.paths) &&
@@ -208,7 +208,6 @@ export interface PullReport extends ReviewSummary {
   findings?: never;
   changeCount?: number;
   failedFilePaths?: string[];
-  walkthrough?: Walkthrough;
   descriptionCheck?: {
     key: string;
     verdict: DescriptionVerdict | null;

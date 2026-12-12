@@ -1,5 +1,6 @@
 import {
   type ApiClient,
+  type BatchProgress,
   type CachedFileReport,
   descriptionCheckStatus,
   type PullReport,
@@ -31,6 +32,7 @@ export interface PullReviewState {
   outdatedHead?: string;
   phase?: "files" | "queued" | "running" | "description";
   overviewOnly?: boolean;
+  overviewGroups?: BatchProgress;
   overviewError?: string;
   checkingDescriptionKey?: string;
   pendingDescriptionCheck?: PullReport["descriptionCheck"];
@@ -40,27 +42,6 @@ export interface PullReviewState {
   fileFailures?: FileReviewFailures;
   fileCount?: ReviewCount;
   error?: string;
-}
-
-type ItemReviewPhase = "queued" | "running";
-const activityList = new Intl.ListFormat("en", { type: "conjunction" });
-
-export function reviewActivityLabel(
-  pull: PullReviewState["phase"],
-  file?: ItemReviewPhase,
-  commit?: ItemReviewPhase,
-  short = "PR",
-) {
-  const actions: string[] = [];
-  if (pull === "queued") actions.push(`waiting to start the ${short} review`);
-  if (pull === "files" || file === "running") actions.push("reviewing files");
-  else if (file === "queued") actions.push("waiting to review files");
-  if (pull === "running") actions.push("generating an overview");
-  if (commit === "running") actions.push("reviewing a commit");
-  else if (commit === "queued") actions.push("waiting to review a commit");
-  if (pull === "description")
-    actions.push(`checking the ${short} title and description`);
-  if (actions.length) return `Hodges is ${activityList.format(actions)}…`;
 }
 
 export function currentDescriptionCheck(
@@ -187,6 +168,7 @@ export function createPullReviews(
     jobs.delete(number);
     update(number, {
       phase: undefined,
+      overviewGroups: undefined,
       overviewOnly: undefined,
       pendingDescriptionCheck: undefined,
       files: undefined,
@@ -266,10 +248,18 @@ export function createPullReviews(
             ...(resumeDescription && { resumeDescription }),
             ...(overviewOnly && { overviewOnly: true }),
           },
-          scope !== "whole"
+          resumeDescription
             ? undefined
             : (event) => {
                 if (request.signal.aborted) return;
+                if (overviewOnly) {
+                  if (
+                    event.kind === "synthesis" &&
+                    matchesRevision(number, event.revision)
+                  )
+                    update(number, { overviewGroups: event.groups });
+                  return;
+                }
                 if (listed && event.revision !== listed.revision) return;
                 if (event.kind === "files-listed") listed = event;
                 if (!matchesRevision(number, event.revision)) {
@@ -286,8 +276,11 @@ export function createPullReviews(
                 } else if (event.kind === "synthesis") {
                   update(number, {
                     phase: "running",
+                    overviewGroups: event.groups,
                     fileCount: undefined,
-                    pendingDescriptionCheck: event.descriptionCheck,
+                    ...(event.descriptionCheck && {
+                      pendingDescriptionCheck: event.descriptionCheck,
+                    }),
                   });
                 } else if (event.kind === "checking-description") {
                   update(number, {
@@ -358,6 +351,7 @@ export function createPullReviews(
         jobs.delete(number);
         update(number, {
           phase: undefined,
+          overviewGroups: undefined,
           overviewOnly: undefined,
           pendingDescriptionCheck: undefined,
           files: undefined,

@@ -5,12 +5,12 @@ import type {
 } from "@workspace/core/contracts";
 import { expect, it, vi } from "vitest";
 import { fixtureScores } from "../../../../core/test/fixtures/risk-scores";
+import { reviewActivityLabel } from "../../../src/review/overview/activity-label";
 import {
   createPullReviews,
   currentDescriptionStatus,
   descriptionProgressLabel,
   missingDescriptionReason,
-  reviewActivityLabel,
 } from "../../../src/review/overview/pull-reviews";
 
 const report: PullReport = {
@@ -144,7 +144,24 @@ it("tracks host file progress and ignores events arriving after cancellation", a
   expect(currentDescriptionStatus(reviews.states.get(7), "original")).toBe(
     "Clear",
   );
+  progress({
+    kind: "synthesis",
+    groups: { completed: 1, total: 3 },
+  });
+  const grouping = reviews.states.get(7);
+  expect(currentDescriptionStatus(grouping, "original")).toBe("Clear");
+  expect(
+    reviewActivityLabel(
+      grouping?.phase,
+      undefined,
+      undefined,
+      "PR",
+      grouping?.overviewGroups,
+    ),
+  ).toContain("1 of 3 groups ready");
+  expect(grouping?.report).toBeUndefined();
   reviews.cancel(7);
+  expect(reviews.states.get(7)?.overviewGroups).toBeUndefined();
   expect(descriptionProgress()).toBeUndefined();
   expect(reviews.states.get(7)?.report).toBeUndefined();
   expect(

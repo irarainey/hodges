@@ -284,7 +284,7 @@ it("asks to shorten just the overlong file reason without copying its text", () 
 
 it("keeps the count alone above the change breakdown without repeating it in reconciled drafts", () => {
   const summary =
-    "### Jobs resume after a restart\n\nJobs resume at their checkpoint.\n\n### Operators can export the audit log\n\nThe export includes archived runs.";
+    "### Jobs resume after a restart\n\n- Jobs resume at their checkpoint.\n  - Runs without a checkpoint start over.\n\n### Operators can export the audit log\n\n- The export includes archived runs.";
   const parse = (changeCount: unknown, text = summary) =>
     parsePullReport(
       JSON.stringify({ changeCount, summary: text, scores: fixtureScores(0) }),
@@ -292,6 +292,9 @@ it("keeps the count alone above the change breakdown without repeating it in rec
     ).summary;
   const expected = `There are two main changes to review.\n\n${summary}`;
   expect(parse(2)).toBe(expected);
+  expect(parse(2, summary.replace("- The export", "The export"))).toBe(
+    expected,
+  );
   expect(parse(2, expected)).toBe(expected);
   expect(parse(2, expected.replace("two", "2"))).toBe(expected);
   expect(() => parse(1, expected)).toThrow(
@@ -307,12 +310,20 @@ it("keeps the count alone above the change breakdown without repeating it in rec
   ] as const) {
     const body = Array.from(
       { length: n },
-      (_, i) => `- Update item ${i + 1}.`,
+      (_, i) => `### Update ${i + 1}\n- Readers see it.`,
     ).join("\n");
     expect(parse(n, body)).toBe(
       `There are ${words} main changes to review.\n\n${body}`,
     );
   }
+  expect(() =>
+    parse(2, "- Jobs resume.\n- Operators can export the log."),
+  ).toThrow(
+    expect.objectContaining({
+      kind: "summary-layout",
+      correction: expect.stringContaining("'### ' subheading"),
+    }),
+  );
   for (const breakdown of [
     summary,
     "- Jobs resume.\n- Operators can export the log.",

@@ -36,11 +36,6 @@ export {
   withinFileFindingLimit,
 } from "../review/reports/file-findings";
 export { displayOverviewSummary } from "../review/reports/overview-opening";
-export {
-  isWalkthrough,
-  type Walkthrough,
-  type WalkthroughStep,
-} from "./walkthrough";
 
 export const userGuideUrl =
   "https://github.com/irarainey/hodges/blob/main/USERGUIDE.md";
@@ -308,6 +303,7 @@ export {
   usedFileContents,
 } from "./reports";
 export {
+  type BatchProgress,
   defaultReviewConcurrency,
   defaultReviewLength,
   type PullReviewResult,

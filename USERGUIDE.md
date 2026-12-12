@@ -18,7 +18,7 @@ Hodges helps you understand what changed in the code and what that means for som
 ### Use the workspace
 
 - [Find a pull request](docs/guide/pull-list.md). Filter or sort the list, read the badges and open one of your PRs when new comments arrive.
-- <a name="open-a-pull-request"></a><a name="read-the-results"></a><a name="overview-understand-the-change"></a>[Understand your first PR](docs/guide/first-review.md). [Walk through a change across files](docs/guide/first-review.md#walk-through-this-change), then inspect the diff or [read comments](docs/guide/first-review.md#read-user-comments).
+- <a name="open-a-pull-request"></a><a name="read-the-results"></a><a name="overview-understand-the-change"></a>[Understand your first PR](docs/guide/first-review.md), [follow a change into the diff](docs/guide/first-review.md#follow-one-behaviour-into-the-diff) or [read comments](docs/guide/first-review.md#read-user-comments).
 - [Personalise reviews with additional instructions](docs/guide/preferences.md#personalise-reviews-with-additional-instructions). Use **Review guidance** to tell Hodges what you already know or ask it to focus on security, performance or API compatibility.
 - [See how a review runs](docs/guide/review-order.md). Read individual file results while the PR review runs and see when the overview is ready.
 - <a name="files-follow-a-finding-to-the-diff"></a><a name="interpret-a-rating"></a><a name="where-the-score-comes-from"></a>[Read risk ratings and line notes](docs/guide/risk.md). Use **Files by risk rating** and **Hodges review notes** to decide which changes to inspect.

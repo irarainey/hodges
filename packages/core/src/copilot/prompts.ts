@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 import type { ReviewBudget } from "../contracts/review-options";
 import type { Activity } from "../observability/activity-log";
+import type { PullEvidence } from "../review/overview/evidence";
 import { findingKindLabels } from "../review/reports/file-findings";
 import { directOverviewReceiptThreshold } from "../review/reports/input-coverage";
+import { overviewBodyWords } from "../review/reports/overview-opening";
 import { type ReviewProfile, scorecards } from "../review/reports/risk";
 
 function readPrompt(name: string) {
@@ -64,8 +66,9 @@ export function formatReviewInstructions(
     .replaceAll("{{length}}", length)
     .replaceAll(
       "{{summaryFormat}}",
-      "Explain related edits together in plain prose. Use '- ' bullets when they help distinguish high-level changes. If one feature has several changes the reader needs to distinguish, state its overall effect in the parent bullet, then indent its child bullets by exactly two spaces ('  - '). Use at most one level of nesting. Don't unpack routine implementation or tests into sub-bullets." +
-        (scope === "whole PR" ? "" : " No headings or labels."),
+      scope === "whole PR"
+        ? "Use bullets for supporting details within a change. Use at most one level of nesting; indent child bullets by two spaces."
+        : "Explain related edits together in plain prose. Use '- ' bullets when they help distinguish high-level changes. If one feature has several changes the reader needs to distinguish, state its overall effect in the parent bullet, then indent its child bullets by exactly two spaces ('  - '). Use at most one level of nesting. Don't unpack routine implementation or tests into sub-bullets. No headings or labels.",
     )
     .replaceAll(
       "{{summaryBudget}}",
@@ -85,6 +88,24 @@ export function reviewPrompt(
       profile,
     ),
     prompt: request,
+  };
+}
+
+export function pullReviewPrompt(
+  { scope, profile, expectedChangeCount }: PullEvidence,
+  budget: ReviewBudget,
+) {
+  const task = reviewPrompt(scope, budget, profile);
+  if (scope === "commit") return task;
+  const max = overviewBodyWords(budget.summary.max, expectedChangeCount);
+  const target = Math.floor(max * 0.8);
+  const allocation =
+    expectedChangeCount !== undefined && expectedChangeCount > 1
+      ? `Across ${expectedChangeCount} outcomes that averages ${Math.max(1, Math.floor(target / expectedChangeCount))} words per outcome, not a quota.`
+      : "Divide that target among the distinct outcomes, not the files.";
+  return {
+    ...task,
+    prompt: `Budget for your summary text: at most ${max} words including headings. Aim for ${target} or fewer. ${allocation} For multiple changes, keep one descriptive '### ' subheading per change, with concise '- ' bullets underneath. Shorten the bullets, not the structure or material caveats.\n${request}`,
   };
 }
 
@@ -134,21 +155,14 @@ function overviewInputSizes(evidence: object, json: string) {
   const evidenceBytes = Buffer.byteLength(json);
   const groupedBytes = bytes(fields.groupOutcomes);
   const changeBytes = bytes(fields.changes);
-  const sourceBytes =
-    bytes(fields.postChangeFiles) + bytes(fields.unchangedSources);
-  const walkthroughBytes = bytes(fields.walkthroughPatches);
+  const sourceBytes = bytes(fields.postChangeFiles);
   return {
     overviewWriteEvidenceBytes: evidenceBytes,
     overviewWriteGroupedBytes: groupedBytes,
     overviewWriteChangeBytes: changeBytes,
     overviewWriteSourceBytes: sourceBytes,
-    overviewWriteWalkthroughBytes: walkthroughBytes,
     overviewWriteMetadataBytes:
-      evidenceBytes -
-      groupedBytes -
-      changeBytes -
-      sourceBytes -
-      walkthroughBytes,
+      evidenceBytes - groupedBytes - changeBytes - sourceBytes,
   };
 }
 

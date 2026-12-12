@@ -31,6 +31,17 @@ export const reviewFormatDescriptions = {
     "The model returned JSON that doesn’t match the expected review format.",
   "invalid-json": "The model didn’t return valid JSON.",
   "invalid-fields": "The review object has missing or unexpected fields.",
+  "description-verdict": "The description verdict is missing or unrecognised.",
+  "description-explanation":
+    "The description explanation must contain only a text reason.",
+  "description-reason-format":
+    "The verdict reason did not meet the prose or layout requirements.",
+  "description-reason-length":
+    "The verdict reason exceeded its word or character limit.",
+  "description-note":
+    "The context note is invalid for this verdict or exceeds its one-line format.",
+  "description-copied-wording":
+    "The description assessment copied the supplied wording.",
   "missing-scorecard": "The review is missing its scorecard.",
   "scorecard-shape": "The scorecard must be an object with the expected areas.",
   "scorecard-missing-area": "A required scorecard area is missing.",
@@ -100,5 +111,20 @@ export class ReviewFormatError extends ReviewError {
     this.description = description;
     this.field = field;
     this.scoreArea = scoreArea;
+  }
+}
+
+export class SummaryLengthError extends ReviewFormatError {
+  constructor(
+    readonly actualWords: number,
+    readonly allowedWords: number,
+    chars: number,
+    overChars: boolean,
+  ) {
+    super(
+      `Shorten only the summary to at most ${allowedWords} words and ${chars} characters. The current summary is ${actualWords} words including any supplied opening. Keep its distinct outcomes and the other supported fields.`,
+      overChars ? "summary-character-limit" : "summary-word-limit",
+      { field: "summary" },
+    );
   }
 }

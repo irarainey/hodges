@@ -7,6 +7,7 @@ import {
   type ProseField,
   ReviewFormatError,
   reviewFormatDescriptions,
+  SummaryLengthError,
 } from "./errors";
 import { reviewProseRule } from "./prose";
 import type { RiskArea } from "./risk";
@@ -25,6 +26,21 @@ export function requireProse(
     );
 }
 
+// Add missing list markers only to validated section bodies. Keep any existing
+// lead-in, lists and nesting without changing the lines used for outcomeRefs.
+function withSectionBullets(text: string) {
+  return text
+    .split(/(?=^### )/mu)
+    .map((section, part) => {
+      if (!part || /^- /mu.test(section)) return section;
+      return section
+        .split("\n")
+        .map((line, i) => (i && line ? `- ${line}` : line))
+        .join("\n");
+    })
+    .join("");
+}
+
 export function narrative(value: unknown, budget: ReviewBudget) {
   const { max, chars } = budget.summary;
   const text =
@@ -40,15 +56,18 @@ export function narrative(value: unknown, budget: ReviewBudget) {
   requireProse(prose, "summary");
   if (!isReviewNarrative(text, budget.scope))
     throw new ReviewFormatError(
-      `Use plain paragraphs or '- ' bullets for features. ${budget.scope === "whole PR" ? "For distinct topics, use two or more descriptive '### ' subheadings, each followed by its explanation. For multiple changes, start directly with the breakdown; for one change, open with a plain paragraph." : "Do not use headings."} For related changes beneath a feature bullet, indent child bullets by exactly two spaces; do not nest further. Keep the summary within ${max} words (${chars} characters) in total.`,
+      `Use plain paragraphs or '- ' bullets for features. ${budget.scope === "whole PR" ? "For distinct topics, use two or more descriptive '### ' subheadings, each followed by supporting '- ' bullets. For multiple changes, start directly with the breakdown; for one change, open with a plain paragraph." : "Do not use headings."} For related changes beneath a feature bullet, indent child bullets by exactly two spaces; do not nest further. Keep the summary within ${max} words (${chars} characters) in total.`,
       "summary-layout",
       { field: "summary" },
     );
-  if (text.length > chars || prose.split(/\s+/u, max + 1).length > max)
-    throw new ReviewFormatError(
-      `Shorten only the summary to at most ${max} words and ${chars} characters. Keep its distinct outcomes and the other supported fields.`,
-      text.length > chars ? "summary-character-limit" : "summary-word-limit",
-      { field: "summary" },
-    );
-  return text;
+  const breaks = /\s+/gu;
+  let words = 1;
+  while (breaks.test(prose)) words++;
+  const summary =
+    budget.scope === "whole PR" && text.includes("\n### ")
+      ? withSectionBullets(text)
+      : text;
+  if (summary.length > chars || words > max)
+    throw new SummaryLengthError(words, max, chars, summary.length > chars);
+  return summary;
 }

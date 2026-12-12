@@ -61,8 +61,6 @@ const actions = {
   toggleFileGroup: "toggle file group",
   toggleCommitFiles: "toggle commit file list",
   showMoreFiles: "show more files",
-  toggleWalkthrough: "toggle PR walkthrough",
-  inspectWalkthroughStep: "inspect walkthrough step",
   openDocumentation: "open documentation",
   openProviderPage: "open provider page",
   handOffLink: "hand off external link",

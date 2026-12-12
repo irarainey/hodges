@@ -9,6 +9,7 @@ import {
   ReviewError,
   ReviewFormatError,
   reviewFormatDescriptions,
+  SummaryLengthError,
 } from "../review/reports/errors";
 import { isRiskArea, type RiskArea } from "../review/reports/risk";
 import { exceptionLocation } from "./exception-location";
@@ -91,6 +92,8 @@ export interface ExceptionDetails extends ReturnType<typeof exceptionLocation> {
   rule?: keyof typeof reviewFormatDescriptions;
   field?: (typeof proseFields)[number];
   scoreArea?: RiskArea;
+  actualWords?: number;
+  allowedWords?: number;
 }
 
 export function exceptionDetails(error: unknown): ExceptionDetails {
@@ -110,6 +113,14 @@ export function exceptionDetails(error: unknown): ExceptionDetails {
     exception,
     ...(rule && { rule }),
     ...(field && { field }),
+    ...(error instanceof SummaryLengthError &&
+      Number.isSafeInteger(error.actualWords) &&
+      error.actualWords >= 0 &&
+      Number.isSafeInteger(error.allowedWords) &&
+      error.allowedWords >= 0 && {
+        actualWords: error.actualWords,
+        allowedWords: error.allowedWords,
+      }),
     ...(error instanceof ReviewFormatError &&
       isRiskArea(error.scoreArea) && { scoreArea: error.scoreArea }),
     description: rule

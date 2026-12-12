@@ -379,7 +379,24 @@ it("keeps the selected file and saved results when an overview-only review is ca
     overviewOnly: true,
     files: undefined,
   });
+  const progress = summarise.mock.lastCall?.[7];
+  assert.isDefined(progress);
+  progress({
+    kind: "synthesis",
+    revision: "a",
+    groups: { completed: 2, total: 5 },
+  });
+  expect(reviews.states.get(pr.number)).toMatchObject({
+    report,
+    overviewGroups: { completed: 2, total: 5 },
+  });
   controller.cancelReview(pr.number);
+  progress({
+    kind: "synthesis",
+    revision: "a",
+    groups: { completed: 3, total: 5 },
+  });
+  expect(reviews.states.get(pr.number)?.overviewGroups).toBeUndefined();
   expect(summarise.mock.lastCall?.[2].aborted).toBe(true);
   host.resolve({ ...report, summary: "Cancelled result." });
   await pending;

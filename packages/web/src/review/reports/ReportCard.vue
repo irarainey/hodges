@@ -115,9 +115,7 @@ function panelNote(panel: PanelCoverage, subject: string) {
     <div v-if="report || $slots.default" class="report-body">
       <template v-if="report">
         <small v-if="report.previous && !outdatedHead">Saved review; the changes or review settings may differ now.</small>
-        <slot name="summary" :summary="summary">
-          <MarkdownText :text="summary" reflow />
-        </slot>
+        <MarkdownText :text="summary" reflow />
       </template>
       <slot />
       <details v-if="report && !(report.coverage?.excludedFiles && !report.coverage.listed)">

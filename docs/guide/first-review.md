@@ -30,14 +30,6 @@ Open **Overview** and look under **Hodges says…**. You can often read a saved 
 
 The overview starts with the main change. If the editor now keeps the draft, a new test for a failed save helps explain that behaviour. An independent change, such as a new default retry limit, gets its own explanation. To inspect a file the overview doesn't name, open **Files**. [Files by risk rating and Hodges review notes](risk.md#find-the-reason-behind-a-rating) can help you choose where to look first.
 
-### Walk through this change
-
-When the main behaviour can be traced across files, expand **Walk through this change** in the Overview. Choose any step to see its explanation beside the reviewed lines, then use **Next step** or **Previous step** without leaving the Overview. For the draft example you might follow the save handler into its failure branch, then open the assertion that checks whether the draft survived. A test assertion shows what the test checks, not that it passed.
-
-An overview point can also offer **Inspect change**. It opens the supporting step in the same walkthrough, not another explanation. Choose **Return to overview point** to return keyboard focus to where you started. Not every point has a supported route through the supplied source, and older saved reviews may have no direct links. Opening evidence isn't recorded as having read or understood it.
-
-**Before** and **After** point to removed and added lines; **Unchanged context** points to a line present on both sides. For source outside the diff, the link opens the line at the reviewed commit. **Not verified** stays visible even when the walkthrough is collapsed. It names a specific limit of the evidence, not a confidence score. Hodges hides the walkthrough if the commits being compared have changed or it can't point to enough reviewed lines. Stepping through it doesn't call the model again.
-
 ### When a file is reviewed in blocks
 
 If one file's diff is too large for a single request, Hodges reviews it in blocks. **Blocks reviewed: 3 of 8** means three parts of that file have finished. At **Combining file review…**, Hodges compares their explanations. If two blocks describe the same change to the save handler, it can explain that change once. The scores and line notes come from the block reviews, not from this final wording.

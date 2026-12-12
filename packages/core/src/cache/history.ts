@@ -22,6 +22,13 @@ export interface SavedPull {
   report: PullReport;
 }
 
+// Drop retired step data on read, without invalidating the saved assessment.
+export function readSavedPull(saved: SavedPull | undefined) {
+  if (!saved || !("walkthrough" in saved.report)) return saved;
+  const { walkthrough: _, ...report } = saved.report;
+  return { ...saved, report };
+}
+
 type CurrentCommit = CommitAuditEntry & {
   revision?: string;
   stamp?: string;
@@ -89,11 +96,11 @@ export class ReviewHistory {
   }
 
   lastPull(url: string, number: number) {
-    return (
+    return readSavedPull(
       this.sourceStore?.latest<SavedPull>(url, [
         "review-pull",
         `[${number},`,
-      ])[0] ?? this.display.get(JSON.stringify([url, number]))?.pull
+      ])[0] ?? this.display.get(JSON.stringify([url, number]))?.pull,
     );
   }
 

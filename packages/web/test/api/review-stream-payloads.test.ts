@@ -85,6 +85,24 @@ describe("review stream payloads", () => {
       expect(shown).toHaveBeenCalledExactlyOnceWith(preview);
     },
   );
+  it("delivers validated overview group counts but never accepts progress as a final review", async () => {
+    const progress = vi.fn();
+    const batch = { kind: "synthesis", groups: { completed: 2, total: 3 } };
+    await expect(
+      read(event("progress", batch), false, progress),
+    ).rejects.toThrow(/before completion/);
+    expect(progress).toHaveBeenCalledWith(batch);
+    progress.mockClear();
+    await expect(
+      read(
+        event("progress", { ...batch, groups: { completed: 4, total: 3 } }) +
+          event("done", pull),
+        false,
+        progress,
+      ),
+    ).rejects.toThrow();
+    expect(progress).not.toHaveBeenCalled();
+  });
   it("rejects a saved overview whose rating contradicts its scores before showing it", async () => {
     const preview = {
       title: "PR",
@@ -274,7 +292,7 @@ describe("review stream payloads", () => {
     };
     await expect(read(event("done", four), true)).resolves.toEqual(four);
   });
-  it("accepts a pinned walkthrough in live and restored PRs but rejects malformed or misplaced steps", async () => {
+  it("keeps older PR overviews readable without interpreting their retired walkthrough field", async () => {
     const head = "b".repeat(40);
     const revision = JSON.stringify([head, "a".repeat(40)]);
     const step = {
@@ -306,26 +324,6 @@ describe("review stream payloads", () => {
       Response.json({ ...details, cached }),
     );
     expect((await client.getPullDetails("repo", 1)).cached).toEqual(cached);
-    for (const invalid of [
-      { ...overview, revision: "changed" },
-      {
-        ...overview,
-        walkthrough: { ...walkthrough, steps: [step, { ...step, line: 0 }] },
-      },
-      ...[-1, 0.5, 900, "0", null].map((summaryLine) => ({
-        ...overview,
-        walkthrough: {
-          ...walkthrough,
-          steps: [{ ...step, summaryLine }, walkthrough.steps[1]],
-        },
-      })),
-    ]) {
-      await expect(read(event("done", invalid), false)).rejects.toThrow();
-      const restored = new HttpApiClient(async () =>
-        Response.json({ ...details, cached: { pull: invalid, files: [] } }),
-      );
-      await expect(restored.getPullDetails("repo", 1)).rejects.toThrow();
-    }
     await expect(
       read(event("done", { ...file, walkthrough }), true),
     ).rejects.toThrow();

@@ -113,7 +113,9 @@ it("accepts optional, populated peer sections only in a whole-PR overview", () =
     JSON.stringify({ summary, scores: fixtureScores(0), changeCount });
   const overview = (s: string) =>
     parsePullReport(report(s, 1), reviewBudget("whole PR")).summary;
-  expect(overview(summary)).toBe(summary);
+  expect(overview(summary)).toBe(
+    summary.replace("The export includes", "- The export includes"),
+  );
   expect(overview(lead)).toBe(lead);
   expect(() =>
     overview(summary.replace(exports, "#### Exporting runs")),

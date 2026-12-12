@@ -3,7 +3,6 @@ import type { ReviewBudget } from "../../contracts/review-options";
 import { changedDiffLines, findingLines } from "../../diff/lines";
 import type { PullDetails } from "../../pulls/context";
 import type { PullEvidence } from "../overview/evidence";
-import { readWalkthrough } from "../overview/walkthrough";
 import {
   ReviewError,
   ReviewFormatError,
@@ -190,20 +189,10 @@ export function parsePullReport(
         )
       : undefined;
   if (opening) data.summary = opening.summary;
-  const walkthrough = data.walkthrough;
-  if (evidence?.scope === "whole PR") delete data.walkthrough;
-  const withWalkthrough = (report: PullReport) => {
-    if (budget.scope === "whole PR" && typeof data.changeCount === "number")
-      report.changeCount = data.changeCount;
-    const trace =
-      evidence?.scope === "whole PR" &&
-      readWalkthrough(walkthrough, evidence, opening?.source ?? report.summary);
-    if (trace && opening?.addedLines)
-      for (const step of trace.steps)
-        if (step.summaryLine !== undefined)
-          step.summaryLine += opening.addedLines;
-    return trace ? { ...report, walkthrough: trace } : report;
-  };
+  const count =
+    budget.scope === "whole PR" && typeof data.changeCount === "number"
+      ? { changeCount: data.changeCount }
+      : {};
   const source = overviewReceiptSource(evidence);
   if (source) {
     const { outcomeRefs, ...rest } = data;
@@ -220,10 +209,10 @@ export function parsePullReport(
         `Include outcomeRefs: one array per nonblank summary line, in order. Use zero-based positions in ${source.name}. Account for every completed review or grouped outcome. Cite related inputs together on the line explaining their shared change; only add prose if a high-level change is missing.`,
         "missing-evidence",
       );
-    return withWalkthrough(fields);
+    return { ...fields, ...count };
   }
   const minimum = evidence?.commitMinimum;
-  if (!minimum) return withWalkthrough(summaryFields(data, budget, profile));
+  if (!minimum) return { ...summaryFields(data, budget, profile), ...count };
   const { checkedPaths, escalation, ...rest } = data;
   const fields = summaryFields(rest, budget, profile);
   const reviewed = new Set(

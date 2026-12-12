@@ -2,9 +2,9 @@ import {
   completeFileReviewCoverage,
   type PullReport,
 } from "../contracts/reports";
-import { walkthroughComparison } from "../contracts/walkthrough";
 import type { PullDetails } from "../pulls/context";
 import { RepositoryError } from "../repository/errors";
+import { isComparisonAtHead } from "../repository/object-id";
 import { digest } from "./profile";
 
 export type SavedOverviewCount = { comparison: string; count: number };
@@ -17,7 +17,7 @@ export function overviewCountSlot(
 ) {
   if (
     details.files.truncated ||
-    !walkthroughComparison(details.headCommit, details.revision)
+    !isComparisonAtHead(details.revision, details.headCommit)
   )
     return;
   const files = details.files.items

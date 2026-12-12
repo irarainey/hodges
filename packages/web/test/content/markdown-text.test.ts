@@ -65,38 +65,14 @@ it("renders related changes inside their feature's list item", async () => {
   );
 });
 
-it("places contextual actions after the right prose or nested bullet, not inside formatting or untrusted HTML", async () => {
-  const text =
-    "Failed saves keep the draft.\nThe user can retry.\n\n- **Autosave** uses the same handler.\n  - <script>not executable</script>\n- An unrelated change.";
-  const ranges: number[][] = [];
-  const html = await renderToString(
-    h(
-      MarkdownText,
-      { text, reflow: true },
-      {
-        afterBlock: ({ start, end }: { start: number; end: number }) => {
-          ranges.push([start, end]);
-          return start === 3 || start === 4
-            ? h("button", `Inspect ${start}`)
-            : [];
-        },
-      },
-    ),
+it("renders each overview heading with its supporting bullets", async () => {
+  const html = await render(
+    "There are two main changes to review.\n\n### Drafts survive a failed save\n- Users can retry.\n  - Unsaved drafts still expire.\n\n### Operators can export drafts\n- Archived items are included.",
+    true,
   );
-  expect(ranges).toEqual([
-    [0, 2],
-    [3, 4],
-    [4, 5],
-    [5, 6],
-  ]);
-  expect(html).toMatch(
-    /<strong>Autosave<\/strong> uses the same handler\.(?:<!--(?:[^-]|-(?!->))*-->)*<button>Inspect 3<\/button>(?:<!--(?:[^-]|-(?!->))*-->)*<ul>/,
+  expect(html).toContain(
+    "<h3>Drafts survive a failed save</h3><ul><li>Users can retry.<ul><li>Unsaved drafts still expire.</li></ul></li></ul><h3>Operators can export drafts</h3><ul><li>Archived items are included.</li></ul>",
   );
-  expect(html).toMatch(
-    /&lt;script&gt;not executable&lt;\/script&gt;(?:<!--(?:[^-]|-(?!->))*-->)*<button>Inspect 4<\/button>(?:<!--(?:[^-]|-(?!->))*-->)*<\/li>/,
-  );
-  expect(html).not.toContain("<script>");
-  expect(html.match(/<button>/g)).toHaveLength(2);
 });
 
 it("reflows all commit prose breaks without joining paragraphs, list items or code lines", async () => {

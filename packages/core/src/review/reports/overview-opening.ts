@@ -35,6 +35,17 @@ function countNotice(count: number) {
   return `There are ${inWords(count)} main changes to review.`;
 }
 
+export function overviewBodyWords(max: number, count?: number) {
+  // On a first review the model chooses the count. Reserve a multiword opening.
+  const opening =
+    count === undefined
+      ? 14
+      : count < 2
+        ? 0
+        : countNotice(count).split(" ").length;
+  return max - opening;
+}
+
 export function displayOverviewSummary(summary: string) {
   return summary.replace(
     /^There are (\d+) main changes to review\.(?=\s|$)/u,
@@ -75,8 +86,7 @@ export function overviewOpening(
     .replaceAll("\r\n", "\n")
     .replace(/^(?:[ \t]*\n)+/u, "")
     .trimEnd();
-  // A reconciliation may echo an already formatted draft. Its line references
-  // include the notice only if the notice occupied a line of its own.
+  // A reconciliation may echo an already formatted draft.
   const copied = copiedNotice.exec(source);
   if (count < 2) {
     if (copied)
@@ -90,23 +100,20 @@ export function overviewOpening(
   const body = copied
     ? (separate ? "" : (copied[1] ?? "")) + source.slice(copied[0].length)
     : source;
-  const hasPreface = /^### /mu.test(body)
-    ? !body.startsWith("### ")
-    : /^- /mu.test(body) && !body.startsWith("- ");
-  if (!body.trim() || hasPreface)
+  if (!body.startsWith("### "))
     throw new ReviewFormatError(
-      "Start directly with the first change heading or bullet. Move any unique introductory detail into its change instead of previewing the breakdown; Hodges supplies the count.",
-      "invalid-summary",
+      "Start directly with a descriptive '### ' subheading for the first change. Give every change its own subheading with supporting '- ' bullets beneath it; don't use a flat list or a recap. Hodges supplies the opening count.",
+      "summary-layout",
+      { field: "summary" },
     );
   const headings = body.match(/^### /gmu)?.length ?? 0;
-  if ((headings || body.match(/^- /gmu)?.length || 0) !== count)
+  if (headings !== count)
     throw new ReviewFormatError(
-      `Explain each of the ${count} meaningful changes under its own heading, or as its own top-level bullet without headings. Keep supporting details with their change. Make changeCount agree with the breakdown.`,
+      `Explain each of the ${count} meaningful changes under its own descriptive '### ' subheading. Keep supporting details with their change. Make changeCount agree with the breakdown.`,
       "overview-change-count",
     );
   return {
     summary: `${countNotice(count)}\n\n${body}`,
     source,
-    addedLines: separate ? 0 : 1,
   };
 }

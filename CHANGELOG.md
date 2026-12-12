@@ -4,27 +4,24 @@
 
 ### Changed
 
-- [Repository setup](docs/guide/repository-access.md#replace-a-repository-token) can check one new token against other saved repositories on the same provider when you choose **Check and update all**. Reconnecting with GitHub sign-in also checks disconnected repositories under the same GitHub owner.
-- [PR and MR overviews](docs/guide/review-order.md#3-overview-how-do-the-edits-work-together) now lead with the change that matters most across the whole review, even when files are reviewed in batches. The order reflects how much a workflow changes and who is affected, not just risk scores or the number of lines changed.
-- Overviews favour descriptive subheadings whenever there are distinct topics to revisit, even in short reviews. Simple changes can stay a paragraph or a short list. Overview bullets have more space between them, including in saved reviews.
-- Reviews, user comments and replies share the same slightly larger body text. Overview subheadings are smaller.
-- Large files can now review [up to four blocks in parallel](docs/guide/preferences.md#how-many-calls-run-at-once) as slots become free. Waiting calls go first. An extra block starts only when all its models can run with at least one slot left for other work. The final review stays in source order.
-- The status bar shows the connected GitHub username without a leading `@`.
-- Desktop and hosted reviews now use Microsoft Copilot SDK v2. The runtime still runs in a separate process, and bring-your-own-key reviews use only your configured provider and selected model. No change to your connection settings is required.
-- Reviews request completed answers instead of streaming unused text. Chat and the connection test still show text as it arrives. On large PRs, Hodges asks for structured overview groups and checks that every input is represented, even when the provider needs the text fallback.
-- Model retries respect provider cooldowns. If a cooldown exceeds the request deadline, Hodges reports that you can try again later instead of immediately retrying. [Opt-in diagnostics](docs/diagnostics.md#a-review-is-slow) now include reported token counts and provider time.
-- [Diagnostic logs](docs/diagnostics.md#an-action-reports-an-error) distinguish a failed model call from a reply Hodges could not use. They include the retry number, a safe error description and, when available, the Hodges filename and line where the error was raised or observed. Raw exception text and model replies stay out of the log.
+- When a PR or MR has several changes, its [overview](docs/guide/review-order.md#3-overview-how-do-the-edits-work-together) spells out the count and gives each change a subheading, most important first. Bullets break down the details. A single change can stay a paragraph.
+- Large overviews show progress as Hodges combines groups of file reviews and send fewer repeated examples to the model.
+- Removed guided walkthroughs from overviews. To inspect the changes behind an explanation, open the diff in **Files**.
+- [Large files](docs/guide/preferences.md#how-many-calls-run-at-once) can be reviewed in up to four parts at once. The result stays in source order.
+- [Repository setup](docs/guide/repository-access.md#replace-a-repository-token) lets you update a token across saved repositories on the same provider. GitHub sign-in also rechecks disconnected repositories under the same owner.
+- Reviews and comments use larger text, and overview bullets have more space between them. The status bar shows your GitHub username without `@`.
+- Desktop and hosted reviews use Copilot SDK v2 without changes to your settings. When a provider asks Hodges to wait, reviews respect that delay.
+- [Opt-in diagnostics](docs/diagnostics.md#an-action-reports-an-error) show where reviews slow down, fail or need a formatting retry, without logging raw errors or model replies.
 
 ### Fixed
 
-- The Files list keeps the **Review failed** label on the affected file when you reopen or refresh the PR. A successful retry clears it, and failures from an older revision do not label a newer diff.
-- Reviews now name [unavailable GitHub Copilot models](docs/guide/models.md#if-a-model-doesnt-answer). Rubberduck continues with the remaining selected models. If none are available, Hodges explains how to change models or retry without losing your saved choices.
-- Hodges asks for JSON-only reviews and accepts valid reviews wrapped in backticks or Markdown code fences. If a review still fails validation, the alert distinguishes malformed JSON from valid JSON that does not match the review format.
-- Review errors in the list of open PRs and MRs no longer leave a blank status row above the alert.
-- **Conversations** opens the list instead of reopening the last file chat. File and selected-lines discussions get a short title in the background when you leave them; the file or line label stays visible in the list.
-- **Ask Hodges** accepts questions on a saved file review when the open diff and source commit still match. A change to review settings alone no longer makes that conversation read-only.
-- On large Azure DevOps PRs, the Files tab can recover missing commit links across merges and keeps links confirmed before the upgrade. A deleted file with unavailable history no longer hides links for other files.
-- Source and target branch names in the details pane now stay on one line when there is room and wrap when the pane is too narrow.
+- Rerunning a complete overview keeps the same change count when the source, target and file list are unchanged.
+- Hodges accepts valid review JSON wrapped in backticks and explains when a reply is unreadable or has the wrong format. Error alerts no longer leave a blank row above them.
+- **Review failed** stays on the affected file after a refresh, but clears after a successful retry or a new revision.
+- Reviews name [unavailable Copilot models](docs/guide/models.md#if-a-model-doesnt-answer). Rubberduck continues with the remaining models when possible.
+- **Conversations** opens the chat list and gives file discussions short titles. Changing review settings no longer locks a chat if its diff and source commit still match.
+- The **Files** tab recovers missing commit links on large Azure DevOps PRs, even when another file's history is unavailable.
+- Branch names stay on one line in the details pane when there is room.
 
 ## 1.6.2
 
@@ -32,7 +29,7 @@
 
 - Images in PR and MR comments and replies, including those on files and lines, now appear inline. They follow your [existing image preference](docs/guide/preferences.md#images-in-descriptions-and-comments): load as you scroll or choose **Show image**. When you reopen a comment, Hodges rechecks its cached preview.
 - The [Windows Setup wizard](docs/windows-packaging.md#install-with-the-setup-exe) opens with the Hodges logo and follows your Windows light or dark theme. Run the same version again to **Repair** or **Remove** the app without deleting your settings or saved reviews.
-- Overview points can offer [**Inspect change**](docs/guide/first-review.md#walk-through-this-change) to open supporting evidence in the existing walkthrough, with a way back to the point. Walkthrough evidence limits stay visible when its steps are collapsed.
+- Overview points can offer **Inspect change** to open supporting evidence in the existing walkthrough, with a way back to the point. Walkthrough evidence limits stay visible when its steps are collapsed.
 
 ### Changed
 
@@ -95,7 +92,7 @@
 
 ### Added
 
-- When the main change spans files, the Overview can offer [**Walk through this change**](docs/guide/first-review.md#walk-through-this-change). Follow a short sequence from caller to implementation or test, jump to the reviewed lines, and see what the evidence couldn't establish. The walkthrough is saved with the reviewed comparison.
+- When the main change spans files, the Overview can offer **Walk through this change**. Follow a short sequence from caller to implementation or test, jump to the reviewed lines, and see what the evidence couldn't establish. The walkthrough is saved with the reviewed comparison.
 - On the **Description** tab, **Hodges says…** explains why the title and description match the changes or where they differ. You can copy the explanation. While the review runs, a spinner shows whether Hodges is waiting for file reviews or checking the wording. The author's description stays readable in its own panel below.
 - Read [posted comments](docs/guide/first-review.md#read-user-comments) with the author's name, posting time and threaded replies. Open **Comments** for general discussion or **Files** for comments on a particular change. Comments are shown by default, never sent to the model, and can be hidden in **Preferences → Workspace**.
 - Review [GitLab merge requests](docs/guide/repository-access.md#gitlab) in the browser or desktop app, including projects in subgroups. **Comment on MR** opens the first selected line on GitLab without posting anything.

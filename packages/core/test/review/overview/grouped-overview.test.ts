@@ -189,11 +189,11 @@ it.each(["patches", "digest"] as const)(
           );
         expect(() => parse(shared)).toThrow(ReviewFormatError);
         expect(() => parse(shared, [related])).toThrow(ReviewFormatError);
-        const summary = `- ${shared}\n- ${unexpected}`;
+        const summary = `### Reads stop on close\n${shared}\n### Workspaces migrate on startup\n${unexpected}`;
         expect(() => parse(summary, [[...related, migration]])).toThrow(
           ReviewFormatError,
         );
-        return parse(summary, [related, [migration]]);
+        return parse(summary, [related, related, [migration], [migration]]);
       },
       signal(),
     );
@@ -206,6 +206,7 @@ it("carries all 500 full reviews and a change past character 200 through multipl
   repository();
   const seen: string[] = [];
   const leafSizes: { count: number; bytes: number }[] = [];
+  const groups: (number | undefined)[] = [];
   let mergeCalls = 0;
   const result = await summariseSelection(
     {
@@ -244,6 +245,11 @@ it("carries all 500 full reviews and a change past character 200 through multipl
           summary: unexpected,
         });
         expect(e).not.toHaveProperty("title");
+        expect(e).not.toHaveProperty("walkthroughPatches");
+        expect(e).not.toHaveProperty("comparison");
+        expect(Buffer.byteLength(JSON.stringify(e.changes))).toBeLessThan(
+          6_010,
+        );
         expect(Buffer.byteLength(JSON.stringify(e))).toBeLessThanOrEqual(
           32_000,
         );
@@ -256,7 +262,7 @@ it("carries all 500 full reviews and a change past character 200 through multipl
         );
         expect(cancellation.length).toBeGreaterThan(1);
         // The startup migration was in the last batch, but can lead the overview.
-        const summary = `- ${unexpected}\n- Closing the view stops pending reads.`;
+        const summary = `### Workspaces migrate on startup\n${unexpected}\n### Reads stop on close\nClosing the view stops pending reads.`;
         const parse = (outcomeRefs: number[][]) =>
           parsePullReport(
             JSON.stringify({ changeCount: 2, summary, scores, outcomeRefs }),
@@ -265,15 +271,23 @@ it("carries all 500 full reviews and a change past character 200 through multipl
             e,
           );
         expect(() => parse([cancellation, []])).toThrow(ReviewFormatError);
-        return parse([[migration], cancellation]);
+        return parse([[migration], [migration], cancellation, cancellation]);
       },
     },
-    { ...request, signal: signal() },
+    {
+      ...request,
+      signal: signal(),
+      execution: {
+        progress: async (event) => {
+          if (event.kind === "synthesis") groups.push(event.groups?.completed);
+        },
+      },
+    },
   );
   expect(result.summary.split("\n").slice(0, 3)).toEqual([
     "There are two main changes to review.",
     "",
-    `- ${unexpected}`,
+    "### Workspaces migrate on startup",
   ]);
   expect(seen.sort()).toEqual(paths);
   expect(leafSizes.some(({ count }) => count === 48)).toBe(true);
@@ -281,6 +295,11 @@ it("carries all 500 full reviews and a change past character 200 through multipl
     leafSizes.some(({ count, bytes }) => count < 48 && bytes > 24_000),
   ).toBe(true);
   expect(mergeCalls).toBeGreaterThan(0);
+  expect(groups).toEqual([
+    undefined,
+    ...Array.from({ length: leafSizes.length + 1 }, (_, i) => i),
+    undefined,
+  ]);
 });
 
 it.each(["failed", "cancelled"] as const)(

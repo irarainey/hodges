@@ -54,7 +54,7 @@ import {
   evidenceMessage,
   fileSummaryPrompt,
   overviewGroupPrompt,
-  reviewPrompt,
+  pullReviewPrompt,
   rubberduckInstruction,
 } from "./prompts";
 import {
@@ -149,15 +149,12 @@ export class CopilotService implements AnalysisEngine {
       signal,
       {
         model,
-        ...reviewPrompt(evidence.scope, budget, evidence.profile),
+        ...pullReviewPrompt(evidence, budget),
         action: evidence.scope === "commit" ? "assessCommit" : "assessPull",
         drafts,
         guidance,
-        maxOutputTokens:
-          budget.maxOutputTokens + (evidence.comparison ? 600 : 0),
-        evidence: evidence.comparison
-          ? { ...evidence, comparison: true }
-          : evidence,
+        maxOutputTokens: budget.maxOutputTokens,
+        evidence,
       },
       (content, model) =>
         supportedAggregate(

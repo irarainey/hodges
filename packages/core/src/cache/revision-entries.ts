@@ -11,7 +11,7 @@ import { sameComparison, stampAtRevision } from "../pulls/list/review-stamp";
 import { RepositoryError } from "../repository/errors";
 import { outdatedReviewHead } from "../repository/object-id";
 import { highestReviewLevel } from "../review/reports/risk";
-import type { ReviewHistory } from "./history";
+import { type ReviewHistory, readSavedPull, type SavedPull } from "./history";
 import { displayCoverage } from "./overview-breakdown";
 import { profileKey } from "./profile";
 import {
@@ -175,10 +175,12 @@ export class RevisionEntries {
 
   private savedPull(pull: Pull, number: number, profile: string) {
     if (!this.sourceStore) return pull.profiles.get(profile)?.pull;
-    return this.sourceStore.get<NonNullable<Entry["pull"]>>(
-      pull.url,
-      "review-pull",
-      JSON.stringify([number, profile, pull.pullGeneration]),
+    return readSavedPull(
+      this.sourceStore.get<SavedPull>(
+        pull.url,
+        "review-pull",
+        JSON.stringify([number, profile, pull.pullGeneration]),
+      ),
     );
   }
 

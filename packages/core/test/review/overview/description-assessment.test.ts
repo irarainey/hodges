@@ -1,5 +1,9 @@
 import { expect, it } from "vitest";
 import {
+  activityLog,
+  diagnosticLine,
+} from "../../../src/observability/activity-log";
+import {
   type DescriptionEvidence,
   parseDescriptionAssessment,
 } from "../../../src/review/overview/description";
@@ -30,6 +34,51 @@ it("keeps a file-backed explanation separate from optional overview context", ()
   const explanation = { reason };
   expect(parse(explanation)).toEqual({ verdict: "Misleading", explanation });
 });
+
+it.each([
+  [{ extra: "private-deployment" }, "invalid-fields"],
+  [{ verdict: "private-deployment" }, "description-verdict"],
+  [
+    { explanation: { reason, paths: ["private-deployment"] } },
+    "description-explanation",
+  ],
+  [
+    { explanation: { reason: "A private-deployment. Second. Third." } },
+    "description-reason-format",
+  ],
+  [
+    { explanation: { reason: "private-deployment ".repeat(81) } },
+    "description-reason-length",
+  ],
+  [{ note: "private-deployment" }, "description-note"],
+  [
+    { explanation: { reason: evidence.description } },
+    "description-copied-wording",
+  ],
+] as const)(
+  "logs the specific description rule without quoting the rejected field",
+  (override, rule) => {
+    const lines: string[] = [];
+    const finish = activityLog("desktop", (entry) =>
+      lines.push(diagnosticLine(entry)),
+    )("modelAttempt");
+    try {
+      parseDescriptionAssessment(
+        JSON.stringify({
+          verdict: "Clear",
+          explanation: { reason },
+          ...override,
+        }),
+        evidence,
+      );
+    } catch (error) {
+      finish("failed", undefined, error);
+    }
+    expect(lines.at(-1)).toContain(`rule=${rule}`);
+    expect(lines.join("")).not.toContain("private-deployment");
+    expect(lines.join("")).not.toContain(evidence.description);
+  },
+);
 
 it("accepts independent verdict points as bullets without treating the overview note as a list", () => {
   const reason =

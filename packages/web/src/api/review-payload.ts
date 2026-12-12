@@ -8,7 +8,6 @@ import {
   isFileFinding,
   isReviewChatId,
   isReviewNarrative,
-  isWalkthrough,
   type PullReport,
   type ReviewBudget,
   type ReviewProgress,
@@ -231,13 +230,7 @@ export function isReviewResult(
         new Set(value.failedFilePaths).size ===
           value.failedFilePaths.length)) &&
     validDescriptionCheck(value.descriptionCheck) &&
-    (value.walkthrough === undefined ||
-      (scope === "whole PR" &&
-        isWalkthrough(value.walkthrough, value.summary) &&
-        (value.revision === undefined ||
-          value.walkthrough.revision === value.revision) &&
-        (value.headCommit === undefined ||
-          value.walkthrough.head === value.headCommit))) &&
+    (scope === "whole PR" || !("walkthrough" in value)) &&
     (value.coverage === undefined ||
       validReviewCoverage(value.coverage, scope)) &&
     (value.revision === undefined || typeof value.revision === "string") &&
@@ -290,11 +283,23 @@ function isDescriptionKey(key: unknown) {
   return typeof key === "string" && /^[a-f0-9]{64}$/.test(key);
 }
 
+function validBatchProgress(value: unknown) {
+  return (
+    value === undefined ||
+    (record(value) &&
+      count(value.completed) &&
+      count(value.total) &&
+      value.total > 0 &&
+      value.completed <= value.total)
+  );
+}
+
 export function isReviewProgress(value: unknown): value is ReviewProgress {
   return (
     record(value) &&
     (value.revision === undefined || typeof value.revision === "string") &&
     ((value.kind === "synthesis" &&
+      validBatchProgress(value.groups) &&
       validDescriptionCheck(value.descriptionCheck)) ||
       (value.kind === "checking-description" && isDescriptionKey(value.key)) ||
       (value.kind === "files-listed" &&
@@ -307,13 +312,7 @@ export function isReviewProgress(value: unknown): value is ReviewProgress {
       (value.kind === "file-error" &&
         typeof value.path === "string" &&
         typeof value.message === "string") ||
-      (((value.kind === "file-start" &&
-        (value.chunk === undefined ||
-          (record(value.chunk) &&
-            count(value.chunk.completed) &&
-            count(value.chunk.total) &&
-            value.chunk.total > 0 &&
-            value.chunk.completed <= value.chunk.total))) ||
+      (((value.kind === "file-start" && validBatchProgress(value.chunk)) ||
         (value.kind === "file-unavailable" &&
           (value.reason === undefined || typeof value.reason === "string"))) &&
         typeof value.path === "string"))

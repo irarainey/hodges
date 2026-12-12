@@ -1544,13 +1544,18 @@ it("corrects a fluctuating change count on a fresh review after reopening the ca
         summary:
           changeCount === 1
             ? "Updates the fixture."
-            : "- Jobs resume.\n- Drafts can be exported.",
+            : "### Jobs resume\nWorkers reload their checkpoints.\n### Drafts can be exported\nThe download includes saved drafts.",
       }),
     },
   });
   send.mockImplementation(async (client, prompt) => {
-    if (prompt.includes('"scope":"whole PR"'))
-      return reply(prompt.includes('"expectedChangeCount":2') ? 1 : 2);
+    if (prompt.includes('"scope":"whole PR"')) {
+      const pinned = prompt.includes('"expectedChangeCount":2');
+      expect(prompt).toContain("Budget for your summary text:");
+      expect(prompt).toContain("one descriptive '### ' subheading per change");
+      if (pinned) expect(prompt).toContain("Across 2 outcomes");
+      return reply(pinned ? 1 : 2);
+    }
     if (
       prompt.includes("The same reviewed comparison has 2 meaningful changes")
     )
@@ -1635,12 +1640,9 @@ it("measures grouped evidence within the final input, without counting it again 
       },
     ],
     postChangeFiles: [{ path: "private-file.ts", text: "private café" }],
-    unchangedSources: [{ path: "private-helper.ts", text: "private helper" }],
-    walkthroughPatches: [{ path: "private-file.ts", patch: "+private café" }],
     groupOutcomes,
     reviewedChangedLines: 3,
     highestFileScore: 0,
-    comparison: { head: "private-head", revision: "private-revision" },
     coverage: { listed: 1, reviewed: 1, listTruncated: false, partialDiffs: 0 },
   };
   const report = {
@@ -1677,16 +1679,14 @@ it("measures grouped evidence within the final input, without counting it again 
   );
   const system = clients[0].sessions[0].config.systemMessage;
   expect.assert(system?.mode === "replace");
-  const payload = JSON.stringify({ ...evidence, comparison: true });
+  const payload = JSON.stringify(evidence);
   const [first, correction] = send.mock.calls.map(([, message]) => message);
   expect(first).toContain(payload);
   expect(correction).not.toContain(groupOutcomes[0].path);
   const size = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
   const grouped = size(groupOutcomes),
     changes = size(evidence.changes);
-  const sources =
-    size(evidence.postChangeFiles) + size(evidence.unchangedSources);
-  const patches = size(evidence.walkthroughPatches);
+  const sources = size(evidence.postChangeFiles);
   expect(sink.mock.lastCall?.[0].metrics).toMatchObject({
     sdkSends: 2,
     overviewWriteInstructionBytes: Buffer.byteLength(system.content),
@@ -1694,9 +1694,8 @@ it("measures grouped evidence within the final input, without counting it again 
     overviewWriteGroupedBytes: grouped,
     overviewWriteChangeBytes: changes,
     overviewWriteSourceBytes: sources,
-    overviewWriteWalkthroughBytes: patches,
     overviewWriteMetadataBytes:
-      Buffer.byteLength(payload) - grouped - changes - sources - patches,
+      Buffer.byteLength(payload) - grouped - changes - sources,
     overviewWriteOtherBytes:
       Buffer.byteLength(first) -
       Buffer.byteLength(payload) +

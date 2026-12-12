@@ -37,7 +37,6 @@ const metricNames = [
   "overviewWriteGroupedBytes",
   "overviewWriteChangeBytes",
   "overviewWriteSourceBytes",
-  "overviewWriteWalkthroughBytes",
   "overviewWriteMetadataBytes",
   "overviewChangeCount",
   "overviewWriteOtherBytes",
