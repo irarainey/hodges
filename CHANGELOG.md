@@ -17,6 +17,7 @@
 
 ### Fixed
 
+- The Files list keeps the **Review failed** label on the affected file when you reopen or refresh the PR. A successful retry clears it, and failures from an older revision do not label a newer diff.
 - Reviews now name [unavailable GitHub Copilot models](docs/guide/models.md#if-a-model-doesnt-answer). Rubberduck continues with the remaining selected models. If none are available, Hodges explains how to change models or retry without losing your saved choices.
 - Hodges asks for JSON-only reviews and accepts valid reviews wrapped in backticks or Markdown code fences. If a review still fails validation, the alert distinguishes malformed JSON from valid JSON that does not match the review format.
 - Review errors in the list of open PRs and MRs no longer leave a blank status row above the alert.

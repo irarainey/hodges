@@ -190,6 +190,10 @@ it("keeps reviewing after an exhausted file-format retry and reuses only success
   ]);
   expect(events.filter((e) => e.kind === "file-done")).toHaveLength(3);
   expect(f.summariseFile).toHaveBeenCalledTimes(7);
+  expect(result).toMatchObject({ failedFilePaths: ["f1.ts"] });
+  expect(
+    (await f.client.getPullDetails(repo, 1)).cached?.pull?.failedFilePaths,
+  ).toEqual(["f1.ts"]);
   expect(result.coverage).toMatchObject({
     listed: 4,
     reviewed: 3,
@@ -205,6 +209,7 @@ it("keeps reviewing after an exhausted file-format retry and reuses only success
   const retried = await f.client.summarisePull(repo, 1, signal());
   expect(retried.coverage?.reviewed).toBe(4);
   expect(retried.coverage?.failedReviews).toBeUndefined();
+  expect(retried).not.toHaveProperty("failedFilePaths");
   expect(f.summariseFile.mock.calls.map(([, change]) => change.path)).toEqual([
     "f0.ts",
     "f1.ts",

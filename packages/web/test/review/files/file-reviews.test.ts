@@ -27,8 +27,8 @@ it("reviews requested files but does not send unavailable or unreadable diffs to
     "second",
   ]);
   expect(reviews.completed.get("first")?.report).toEqual(report);
-  expect(reviews.states.get("binary")?.kind).toBe("unavailable");
-  expect(reviews.states.get("broken")?.kind).toBe("error");
+  expect(reviews.stateFor("binary")?.kind).toBe("unavailable");
+  expect(reviews.stateFor("broken")?.kind).toBe("error");
   await reviews.preview("second");
   expect(client.getFileChange).toHaveBeenCalledTimes(4);
 });
@@ -146,7 +146,7 @@ it("restores the saved result immediately when cancelled before the diff is read
   const cached = { path: "first", fingerprint: "first", report };
   const reviews = createFileReviews(client, "repo", 1, [cached], vi.fn());
   const pending = reviews.review(cached.path);
-  expect(reviews.states.get(cached.path)?.kind).toBe("queued");
+  expect(reviews.stateFor(cached.path)?.kind).toBe("queued");
   expect(reviews.visibleFile(cached.path)).toBeUndefined();
   reviews.cancel(cached.path);
   expect(reviews.visibleFile(cached.path)).toEqual(cached);
@@ -191,7 +191,7 @@ it("keeps a restarted row ranked without displaying its old report and cancels o
       [cached.path, true],
       ["other.ts", false],
     ]);
-    expect(reviews.states.has(cached.path)).toBe(false);
+    expect(reviews.stateFor(cached.path)).toBeUndefined();
     expect(reviews.rankFiles(files)[0].report).toEqual(cached.report);
   } finally {
     finish(report);
@@ -269,12 +269,12 @@ it("hides a saved file review while retrying, restores it on failure and replace
   const displayed = await reviews.preview("first");
   client.summarisePull.mockRejectedValueOnce(new Error("Model unavailable"));
   const refreshing = reviews.review("first", displayed);
-  expect(reviews.states.get("first")?.kind).toBe("running");
+  expect(reviews.stateFor("first")?.kind).toBe("running");
   expect(reviews.visibleFile("first")).toBeUndefined();
   expect(reviews.discussionId("first")).toBeUndefined();
   expect(reviews.completed.get("second")).toEqual(cached[1]);
   await refreshing;
-  expect(reviews.states.get("first")).toEqual({
+  expect(reviews.stateFor("first")).toEqual({
     kind: "error",
     message: "Model unavailable",
   });
@@ -298,7 +298,7 @@ it("hides a saved file review while retrying, restores it on failure and replace
       "long",
     ]),
   );
-  expect(reviews.states.has("first")).toBe(false);
+  expect(reviews.stateFor("first")).toBeUndefined();
   expect(reviews.completed.get("first")?.report).toEqual(updated);
   expect(reviews.completed.get("second")).toEqual(cached[1]);
 });

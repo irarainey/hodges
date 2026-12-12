@@ -11,6 +11,7 @@ import {
 import { type MaybeRefOrGetter, shallowReactive, toValue } from "vue";
 import { queueSummary } from "../../api/summary-queue";
 import type { SavedTabBadges } from "../../workspace/tab-badges";
+import { FileReviewFailures } from "../files/file-failures";
 
 export interface ReviewCount {
   checked: number;
@@ -36,6 +37,7 @@ export interface PullReviewState {
   descriptionError?: string;
   // Present for the lifetime of a whole-PR review, even before its first file.
   files?: Map<string, ReviewProgress>;
+  fileFailures?: FileReviewFailures;
   fileCount?: ReviewCount;
   error?: string;
 }
@@ -166,6 +168,13 @@ export function createPullReviews(
   function update(number: number, patch: PullReviewState) {
     states.set(number, { ...states.get(number), ...patch });
   }
+  function fileFailuresFor(number: number) {
+    const saved = states.get(number)?.fileFailures;
+    if (saved) return saved;
+    const failures = new FileReviewFailures();
+    update(number, { fileFailures: failures });
+    return failures;
+  }
   function loadPage(keep?: number) {
     for (const number of states.keys()) {
       if (number !== keep && !jobs.has(number)) states.delete(number);
@@ -212,6 +221,8 @@ export function createPullReviews(
       !previous?.error &&
       (!previous?.partial || !!previous.report);
     jobs.set(number, { request, automatic: trigger === "automatic" });
+    const failures = scope === "whole" ? fileFailuresFor(number) : undefined;
+    if (fresh) failures?.clear();
     const files = shallowReactive(new Map<string, ReviewProgress>());
     update(number, {
       phase: resumeDescription ? "description" : "queued",
@@ -289,6 +300,7 @@ export function createPullReviews(
                   const path =
                     event.kind === "file-done" ? event.file.path : event.path;
                   files.set(path, event);
+                  if (event.revision) failures?.progressed(event);
                   if (event.kind === "file-done")
                     update(number, { partial: true });
                   if (event.kind !== "file-start") {
@@ -361,5 +373,14 @@ export function createPullReviews(
   function dispose() {
     for (const number of jobs.keys()) cancel(number);
   }
-  return { states, update, loadPage, review, cancel, cancelAutomatic, dispose };
+  return {
+    states,
+    update,
+    fileFailuresFor,
+    loadPage,
+    review,
+    cancel,
+    cancelAutomatic,
+    dispose,
+  };
 }

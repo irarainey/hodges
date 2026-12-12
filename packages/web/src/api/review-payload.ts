@@ -101,6 +101,7 @@ function fileReport(value: unknown): value is FileReport {
   return (
     !(
       "coverage" in value ||
+      "failedFilePaths" in value ||
       "descriptionCheck" in value ||
       "walkthrough" in value ||
       "revision" in value ||
@@ -217,6 +218,16 @@ export function isReviewResult(
   return (
     report(value, scope) &&
     !("findings" in value) &&
+    (value.failedFilePaths === undefined ||
+      (scope === "whole PR" &&
+        Array.isArray(value.failedFilePaths) &&
+        record(value.coverage) &&
+        value.failedFilePaths.length === value.coverage.failedReviews &&
+        value.failedFilePaths.every(
+          (path) => typeof path === "string" && path.length > 0,
+        ) &&
+        new Set(value.failedFilePaths).size ===
+          value.failedFilePaths.length)) &&
     validDescriptionCheck(value.descriptionCheck) &&
     (value.walkthrough === undefined ||
       (scope === "whole PR" &&

@@ -251,6 +251,8 @@ export function usePullWorkspace(repository: string) {
           }
           reviews.cancel(number);
           reviews.states.delete(number);
+          if (current && change === "Updated" && running?.fileFailures)
+            reviews.update(number, { fileFailures: running.fileFailures });
           commitsByPull.get(number)?.reset();
           if (!current) commitsByPull.delete(number);
           if (selected.value?.number !== number) return;

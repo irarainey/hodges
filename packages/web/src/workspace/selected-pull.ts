@@ -287,6 +287,10 @@ export function useSelectedPull(
           live.revision === data.revision &&
           !live.report?.previous);
       if (keepFileWork) fileReviews.value?.restore(data.cached?.files ?? []);
+      const failures = data.revision
+        ? reviews.fileFailuresFor(number)
+        : undefined;
+      if (restoreFiles) failures?.restore(data);
       if (cachedModel && model === reviewModel.value)
         session.reviewModel = cachedModel;
       if (data.commits.items.length || data.headCommit) {
@@ -328,6 +332,7 @@ export function useSelectedPull(
               autoReviewEnabled(state)
             );
           },
+          failures,
         );
         fileReviews.value = files;
       }

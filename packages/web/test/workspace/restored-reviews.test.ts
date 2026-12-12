@@ -6,6 +6,87 @@ import { assert, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import { data, deferred, launch, pr, report } from "./fixture";
 
+it("labels a file that failed before its PR was opened, then clears the label on a successful retry", async () => {
+  const { controller, prefs, summarise } = launch();
+  prefs.autoSummarise = false;
+  const reviews = controller.pullReviews.value;
+  assert.isDefined(reviews);
+  summarise.mockImplementationOnce(
+    async (
+      _repo,
+      _pr,
+      _signal,
+      _selection,
+      _model,
+      _length,
+      _options,
+      progress,
+    ) => {
+      progress?.({ kind: "files-listed", revision: "a", total: 1 });
+      progress?.({
+        kind: "file-error",
+        revision: "a",
+        path: "a.ts",
+        message: "Model timed out.",
+      });
+      throw new Error("Review failed.");
+    },
+  );
+  await reviews.review(pr.number);
+  await controller.open(pr);
+  const state = () => controller.fileReviews.value?.stateFor("a.ts");
+  expect(state()).toEqual({ kind: "error", message: "Model timed out." });
+  await controller.refreshDetails();
+  expect(state()?.kind).toBe("error");
+  const patch = {
+    path: "a.ts",
+    kind: "patch",
+    status: "added",
+    partial: false,
+    fingerprint: "a",
+    patch: "+a",
+  } as const;
+  summarise.mockRejectedValueOnce(new Error("Model unavailable."));
+  await controller.fileReviews.value?.review("a.ts", patch);
+  await controller.refreshDetails();
+  expect(state()).toEqual({ kind: "error", message: "Model unavailable." });
+  summarise.mockResolvedValueOnce({ ...report, findings: [] });
+  await controller.fileReviews.value?.review("a.ts", patch);
+  await controller.refreshDetails();
+  expect(state()).toBeUndefined();
+});
+
+it("restores only the failed paths from a saved partial overview and drops labels on a new revision", async () => {
+  const { controller, prefs, getDetails } = launch();
+  prefs.autoSummarise = false;
+  const failed = {
+    ...report,
+    failedFilePaths: ["a.ts"],
+    coverage: {
+      listed: 2,
+      reviewed: 0,
+      failedReviews: 1,
+      partialDiffs: 0,
+      listTruncated: false,
+    },
+  };
+  getDetails.mockResolvedValueOnce({
+    ...data("a"),
+    cached: { files: [], pull: failed },
+  });
+  await controller.open(pr);
+  expect(controller.fileReviews.value?.stateFor("a.ts")?.kind).toBe("error");
+  expect(
+    controller.fileReviews.value?.stateFor("unreviewed.ts"),
+  ).toBeUndefined();
+  getDetails.mockResolvedValueOnce({
+    ...data("b"),
+    cached: { files: [], pull: { ...failed, previous: true } },
+  });
+  await controller.refreshDetails();
+  expect(controller.fileReviews.value?.stateFor("a.ts")).toBeUndefined();
+});
+
 it("withholds progress and results for a newer revision until matching details are loaded", async () => {
   const { controller, getDetails, summarise } = launch();
   const finished = deferred<PullReviewResult>();

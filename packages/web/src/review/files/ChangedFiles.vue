@@ -111,7 +111,7 @@ const visibleGroups = computed(() => {
       const report = cached;
       const progress = props.hostFiles?.get(file.path);
       const host = progress?.revision === props.revision ? progress : undefined;
-      const local = props.reviews.states.get(file.path);
+      const local = props.reviews.stateFor(file.path);
       const reviewingPrFile = host?.kind === "file-start" && local?.kind !== "running" && local?.kind !== "queued";
       const state = reviewingPrFile ? { kind: "running" as const, chunk: host.chunk }
         : local ?? (host?.kind === "file-unavailable" ? { kind: "unavailable" as const, reason: host.reason } : undefined);

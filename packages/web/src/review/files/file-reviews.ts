@@ -19,6 +19,7 @@ import {
 } from "@workspace/core/risk";
 import { computed, type MaybeRefOrGetter, shallowReactive, toValue } from "vue";
 import { queueSummary } from "../../api/summary-queue";
+import { FileReviewFailures } from "./file-failures";
 import { createFilePreviews } from "./file-previews";
 
 type State =
@@ -46,8 +47,16 @@ export function createFileReviews(
     headCommit,
   }: Pick<ReviewedPullDetails, "revision" | "headCommit"> = {},
   autoReviewChanged?: (path: string) => boolean,
+  sharedFailures?: FileReviewFailures,
 ) {
+  const failures = sharedFailures ?? new FileReviewFailures();
   const states = shallowReactive(new Map<string, State>());
+  function stateFor(path: string): State | undefined {
+    const local = states.get(path);
+    if (local) return local;
+    const message = failures.get(path, revision);
+    if (message !== undefined) return { kind: "error", message };
+  }
   const jobs = shallowReactive(
     new Map<
       string,
@@ -175,6 +184,7 @@ export function createFileReviews(
       const change = displayed ?? (await preview(path));
       job.signal.throwIfAborted();
       if (change.kind === "unavailable") {
+        failures.remove(path, revision);
         invalidateDiff(path);
         states.set(path, { kind: "unavailable", reason: change.reason });
         return;
@@ -216,19 +226,26 @@ export function createFileReviews(
           ? report
           : { ...report, previous: true as const };
       completed.set(path, { path, report: displayedReport, fingerprint });
+      failures.remove(path, revision);
       states.delete(path);
       onReport(displayedReport, overviewCurrent === true);
     } catch (error) {
       if (!job.signal.aborted) {
         forget(path);
-        if (error instanceof StaleFileDiffError) invalidateDiff(path);
-        states.set(path, {
-          kind: error instanceof StaleFileDiffError ? "stale" : "error",
-          message:
+        if (error instanceof StaleFileDiffError) {
+          invalidateDiff(path);
+          failures.remove(path, revision);
+          states.set(path, { kind: "stale", message: error.message });
+        } else {
+          failures.set(
+            path,
+            revision,
             error instanceof Error
               ? error.message
               : "Could not review this file.",
-        });
+          );
+          states.delete(path);
+        }
       }
     }
   }
@@ -239,7 +256,7 @@ export function createFileReviews(
   }
   return {
     pullNumber: number,
-    states,
+    stateFor,
     activity,
     completed,
     restore(reports: readonly CachedFileReport[]) {
@@ -250,11 +267,12 @@ export function createFileReviews(
     },
     progressed(event: ReviewProgress) {
       if (event.revision !== revision) return;
+      if (!sharedFailures) failures.progressed(event);
       if (event.kind === "file-done") {
         completed.set(event.file.path, event.file);
         states.delete(event.file.path);
       } else if (event.kind === "file-error") {
-        states.set(event.path, { kind: "error", message: event.message });
+        if (!jobs.has(event.path)) states.delete(event.path);
       } else if (event.kind === "file-unavailable") {
         invalidateDiff(event.path);
         states.set(event.path, { kind: "unavailable", reason: event.reason });
@@ -295,6 +313,7 @@ export function createFileReviews(
       completed.clear();
       displayedPatches.clear();
       states.clear();
+      failures.clear();
     },
     dispose,
   };

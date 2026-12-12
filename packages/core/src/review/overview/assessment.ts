@@ -338,6 +338,7 @@ export async function assessPull(
   if (descriptionCheck) assessment.descriptionCheck = descriptionCheck;
   if (!sha && assessment.coverage) {
     const breakdown = emptyFileBreakdown();
+    const failed: string[] = [];
     for (const change of changes)
       if ("review" in change)
         countFileRating(
@@ -345,6 +346,8 @@ export async function assessPull(
           overallRisk(change.review.scores),
           change.review.findings,
         );
+      else if ("reviewFailed" in change) failed.push(change.path);
+    if (failed.length) assessment.failedFilePaths = failed;
     assessment.coverage = { ...assessment.coverage, breakdown };
   }
   const report = chats

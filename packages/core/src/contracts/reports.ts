@@ -206,6 +206,7 @@ export function isDescriptionVerdict(
 
 export interface PullReport extends ReviewSummary {
   findings?: never;
+  failedFilePaths?: string[];
   walkthrough?: Walkthrough;
   descriptionCheck?: {
     key: string;
