@@ -6,6 +6,9 @@
 
 - [PR and MR overviews](docs/guide/review-order.md#3-overview-how-do-the-edits-work-together) now lead with the change that matters most across the whole review, even when files are reviewed in batches. The order reflects how much a workflow changes and who is affected, not just risk scores or the number of lines changed.
 - Overviews favour descriptive subheadings whenever there are distinct topics to revisit, even in short reviews. Simple changes can stay a paragraph or a short list. Overview bullets have more space between them, including in saved reviews.
+- Review body text is slightly larger, and overview subheadings are smaller.
+- Large files can now review [up to four blocks in parallel](docs/guide/preferences.md#how-many-calls-run-at-once) as slots become free. Waiting calls go first. An extra block starts only when all its models can run with at least one slot left for other work. The final review stays in source order.
+- The status bar shows the connected GitHub username without a leading `@`.
 - Desktop and hosted reviews now use Microsoft Copilot SDK v2. The runtime still runs in a separate process, and bring-your-own-key reviews use only your configured provider and selected model. No change to your connection settings is required.
 - Reviews request completed answers instead of streaming unused text. Chat and the connection test still show text as it arrives. On large PRs, Hodges asks for structured overview groups and checks that every input is represented, even when the provider needs the text fallback.
 - Model retries respect provider cooldowns. If a cooldown exceeds the request deadline, Hodges reports that you can try again later instead of immediately retrying. [Opt-in diagnostics](docs/diagnostics.md#a-review-is-slow) now include reported token counts and provider time.

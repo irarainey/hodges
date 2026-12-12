@@ -208,7 +208,7 @@ it("drains active chunks after cancellation without publishing a partial rating 
     {
       ...request,
       signal: controller.signal,
-      execution: { progress, concurrency: 2 },
+      execution: { progress, concurrency: 3 },
     },
   );
   const rejected = expect(reviewing).rejects.toMatchObject({
@@ -322,7 +322,7 @@ it.each([1, 8])(
       summary: "1,2,3,4,5,6,7,8",
     });
     expect(progress).toEqual([0, 1, 2, 3]);
-    expect([peak, mergePeak]).toEqual([Math.min(limit, 2), 1]);
+    expect([peak, mergePeak]).toEqual([Math.min(limit, 3), 1]);
     expect(validated).toBe(3);
     // Read each page once to locate the target, then once for related entries.
     expect(pages).toEqual([2, 2, 2]);

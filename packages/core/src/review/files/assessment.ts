@@ -232,30 +232,36 @@ export function createFileAssessment({
     let failedBlock: number | undefined;
     await notify();
     try {
-      await chunkStage(pending.length, slots, signal, async (i) => {
-        const index = pending[i];
-        const result = await assessPart(
-          { ...change, ...parts[index], partial: true },
-          ctx,
-          head,
-          entries,
-        ).catch((error: unknown) => {
-          failedBlock ??= index + 1;
-          throw error;
-        });
-        const report = result.assessed;
-        reports[index] = report;
-        if (result.checkedSources)
-          findingSources.set(report, result.checkedSources);
-        signal.throwIfAborted();
-        // Revalidate related sources on retry rather than reusing evidence
-        // obtained with a permission the grant may no longer have.
-        if (!result.checkedSources?.length)
-          checkpoint?.reports.set(index, report);
-        completed++;
-        blockCompleted?.();
-        await notify();
-      });
+      await chunkStage(
+        pending.length,
+        slots,
+        signal,
+        async (i) => {
+          const index = pending[i];
+          const result = await assessPart(
+            { ...change, ...parts[index], partial: true },
+            ctx,
+            head,
+            entries,
+          ).catch((error: unknown) => {
+            failedBlock ??= index + 1;
+            throw error;
+          });
+          const report = result.assessed;
+          reports[index] = report;
+          if (result.checkedSources)
+            findingSources.set(report, result.checkedSources);
+          signal.throwIfAborted();
+          // Revalidate related sources on retry rather than reusing evidence
+          // obtained with a permission the grant may no longer have.
+          if (!result.checkedSources?.length)
+            checkpoint?.reports.set(index, report);
+          completed++;
+          blockCompleted?.();
+          await notify();
+        },
+        models.length || 1,
+      );
     } catch (error) {
       if (!failedBlock) throw error;
       throw blockFailure(

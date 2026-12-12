@@ -163,7 +163,7 @@ The [file summary prompt](packages/core/src/copilot/prompts/file-summary.md) ask
 
 No completed file report is published until all blocks and their combined explanation succeed. Retry checkpoints belong to one session, repository, PR, revision, diff and set of review settings. A completed merge is reusable only with identical input summaries and lead model.
 
-When model slots are free, a file can assess two blocks, or combine two independent summary groups at the same level, concurrently. The two-lane limit keeps one large file from queuing all its blocks ahead of other work. Each model call still acquires the normal session and host permits; results are combined in source order. A failed stage stops admitting blocks and waits for work already started before returning.
+The [block stage](packages/core/src/review/files/chunk-stage.ts) admits one block normally. It can assess up to four blocks, or combine up to four independent summary groups at the same level, concurrently. After queued calls get their permits, a stage with work left can start another block without waiting for its current block to finish. The cap bounds how much work one file starts; an extra block must fit its whole model panel and leave at least one session and host slot free for other calls. Blocks do not reserve permits between model calls. Results are combined in source order. A failed stage stops admitting blocks and waits for work already started before returning.
 
 ## Model runtimes and scheduling
 
