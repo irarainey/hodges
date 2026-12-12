@@ -181,6 +181,7 @@ it.each(["clarity", "completeness"])(
     const aggregate = (score: number) =>
       parsePullReport(
         JSON.stringify({
+          changeCount: 1,
           summary,
           scores: Object.fromEntries(
             Object.keys(scores).map((key) => [
@@ -196,6 +197,8 @@ it.each(["clarity", "completeness"])(
       for (const serious of [3, 4])
         expect(() => read(serious)).toThrow(
           expect.objectContaining({
+            kind: "score-document-limit",
+            scoreArea: area,
             correction: expect.stringContaining("at most 2"),
           }),
         );

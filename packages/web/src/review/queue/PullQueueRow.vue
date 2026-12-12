@@ -7,6 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useRequestTerms } from "../../repository/provider-presentation";
 import RepositoryLink from "../../repository/RepositoryLink.vue";
+import { pullActivity } from "../overview/activity-label";
+import OverviewElapsed from "../overview/OverviewElapsed.vue";
 import type { PullReviewState } from "../overview/pull-reviews";
 import RiskPill from "../reports/RiskPill.vue";
 import ApprovalPill from "./ApprovalPill.vue";
@@ -25,13 +27,8 @@ const fileLabel = computed(() => {
   return `${files.truncated ? "At least " : ""}${files.count} changed ${files.count === 1 ? "file" : "files"}`;
 });
 const activity = computed(() => {
-  switch (props.state?.phase) {
-    case "queued": return "Review queued";
-    case "files": return "Reviewing files";
-    case "running": return "Generating overview";
-    case "description": return "Checking description";
-    default: return props.itemActivity;
-  }
+  const label = pullActivity(props.state, terms.short);
+  return label ? label[0].toUpperCase() + label.slice(1) : props.itemActivity;
 });
 const branchLabel = computed(() => {
   const { source, target, comparison } = props.pr;
@@ -54,7 +51,7 @@ const branchLabel = computed(() => {
         <DropdownMenuPortal>
           <DropdownMenuContent align="end" :side-offset="4" class="queue-action-menu">
             <DropdownMenuItem v-if="busy" @select="emit('cancel')"><X />Cancel review</DropdownMenuItem>
-            <DropdownMenuItem v-else @select="emit('review')"><RefreshCw />{{ assessment.level || assessment.outdatedHead ? "Review again" : "Review" }}</DropdownMenuItem>
+            <DropdownMenuItem v-else @select="emit('review')"><RefreshCw />{{ assessment.level || assessment.outdatedHead ? "Review all files again" : "Review" }}</DropdownMenuItem>
             <DropdownMenuItem :disabled="refreshDisabled" @select="emit('refresh')"><RefreshCw />Refresh {{ terms.short }}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenuPortal>
@@ -85,7 +82,7 @@ const branchLabel = computed(() => {
       <span class="queue-count" aria-hidden="true"><ArrowUp />{{ pr.comparison?.ahead ?? "—" }}</span>
       <span class="queue-count" aria-hidden="true"><ArrowDown />{{ pr.comparison?.behind ?? "—" }}</span>
     </div>
-    <div :id="`queue-status-${pr.number}`" class="queue-assessment">
+    <div :id="`queue-status-${pr.number}`" class="queue-assessment" :class="{ 'flex-wrap': state?.error }">
       <Badge v-if="assessment.outdatedHead && !assessment.replacingOutdated" variant="outline" class="border-red-300 bg-red-100 text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
         :title="assessment.qualifier ?? 'This review is no longer current.'">
         <TriangleAlert aria-hidden="true" /><span class="sr-only">Review </span>Out of date
@@ -94,12 +91,13 @@ const branchLabel = computed(() => {
       <span v-if="activity" role="status" class="inline-flex min-w-0 items-center gap-1" :title="activity">
         <LoaderCircle aria-hidden="true" class="size-3 shrink-0 motion-safe:animate-spin" /><span class="truncate">{{ activity }}…</span>
       </span>
+      <OverviewElapsed v-if="state?.writingSince !== undefined" :since="state.writingSince" />
       <span v-if="assessment.level" class="ml-auto inline-flex shrink-0 items-center gap-1">
         <span class="queue-risk-caption">{{ assessment.outdatedHead ? "Previous risk" : "Overview risk" }}</span>
         <RiskPill :level="assessment.level" :qualifier="assessment.qualifier" />
       </span>
       <span v-else-if="!preview && !assessment.outdatedHead && !busy && !state?.error">{{ pr.partiallyReviewed || state?.partial ? "Partially reviewed" : "Not reviewed" }}</span>
+      <p v-if="state?.error" role="alert" class="notice">{{ state.error }}</p>
     </div>
-    <p v-if="state?.error" role="alert" class="notice">{{ state.error }}</p>
   </li>
 </template>

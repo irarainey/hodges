@@ -13,6 +13,7 @@ const models = defineModel<string[]>({ required: true });
 const preferences = usePreferences();
 const session = useSession();
 const groups = computed(() => groupModels(preferences.models));
+const missing = computed(() => preferences.unavailableModels(models.value));
 const sections = computed(() => {
   const fields = models.value.map((model, index) => ({ model, index }));
   return [
@@ -25,12 +26,17 @@ function select(index: number, value: string) {
   models.value = models.value.map((id, i) => i === index ? value : id);
 }
 watch([() => props.active, () => preferences.githubConnection], ([active, github]) => {
-  if (active && github) void preferences.loadModels();
+  if (active && github) void preferences.loadModels(true);
 }, { immediate: true });
 </script>
 
 <template>
   <LoadingStatus v-if="preferences.modelsLoading" class="notice">Loading available Copilot models…</LoadingStatus>
+  <p v-if="missing.length" role="status" class="notice">
+    Currently unavailable on GitHub Copilot: {{ missing.join(", ") }}.
+    {{ models.some(id => id && !missing.includes(id)) ? "Reviews can continue with your other selected models." : "Choose another model, use Copilot default, or retry when access returns." }}
+    Your saved choices haven't changed.
+  </p>
   <fieldset v-for="section in sections" :key="section.title" class="min-w-0 space-y-2" :class="{ 'border-t pt-2': section.extras }">
     <legend class="eyebrow pr-2">{{ section.title }}</legend>
     <p v-if="section.extras" :id="section.helpId" class="muted">
@@ -59,5 +65,6 @@ watch([() => props.active, () => preferences.githubConnection], ([active, github
   <p class="muted"><slot /></p>
   <p v-if="preferences.modelsError" role="alert" class="notice">{{ preferences.modelsError }} <Button type="button" size="sm" variant="ghost" @click="preferences.loadModels(true)">Retry loading models</Button></p>
   <p v-else-if="session.status?.mode === 'github' && !preferences.modelsLoading && !preferences.models.length" class="muted">No additional models are available for this account.</p>
+  <Button v-if="preferences.githubConnection && !preferences.modelsError" type="button" size="sm" variant="outline" :disabled="preferences.modelsLoading" @click="preferences.loadModels(true)">Refresh model list</Button>
   <p v-if="preferences.modelError" role="alert" class="notice">{{ preferences.modelError }}</p>
 </template>

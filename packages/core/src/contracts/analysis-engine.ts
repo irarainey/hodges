@@ -19,7 +19,10 @@ export type PullAssessments = Pick<
   | "checkDescription"
   | "combineFileSummaries"
   | "combineOverviewGroup"
-> & { prepareRuntime?(): Promise<void> };
+> & {
+  prepareRuntime?(): Promise<void>;
+  availableModels?(): Promise<ReviewModel[]>;
+};
 
 export interface AnalysisEngine {
   combineOverviewGroup?(

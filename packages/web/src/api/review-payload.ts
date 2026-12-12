@@ -8,7 +8,6 @@ import {
   isFileFinding,
   isReviewChatId,
   isReviewNarrative,
-  isWalkthrough,
   type PullReport,
   type ReviewBudget,
   type ReviewProgress,
@@ -52,6 +51,13 @@ function validPanelCoverage(value: unknown) {
       value.used >= 1 &&
       value.used < value.selected &&
       value.selected <= 3 &&
+      (value.unavailableModels === undefined ||
+        (Array.isArray(value.unavailableModels) &&
+          value.unavailableModels.length > 0 &&
+          value.unavailableModels.length <= value.selected - value.used &&
+          value.unavailableModels.every(
+            (id) => typeof id === "string" && id.length > 0 && id.length <= 200,
+          ))) &&
       [
         "timeout",
         "unavailable",
@@ -94,6 +100,7 @@ function fileReport(value: unknown): value is FileReport {
   return (
     !(
       "coverage" in value ||
+      "failedFilePaths" in value ||
       "descriptionCheck" in value ||
       "walkthrough" in value ||
       "revision" in value ||
@@ -210,14 +217,20 @@ export function isReviewResult(
   return (
     report(value, scope) &&
     !("findings" in value) &&
-    validDescriptionCheck(value.descriptionCheck) &&
-    (value.walkthrough === undefined ||
+    (value.changeCount === undefined ||
+      (scope === "whole PR" && count(value.changeCount))) &&
+    (value.failedFilePaths === undefined ||
       (scope === "whole PR" &&
-        isWalkthrough(value.walkthrough, value.summary) &&
-        (value.revision === undefined ||
-          value.walkthrough.revision === value.revision) &&
-        (value.headCommit === undefined ||
-          value.walkthrough.head === value.headCommit))) &&
+        Array.isArray(value.failedFilePaths) &&
+        record(value.coverage) &&
+        value.failedFilePaths.length === value.coverage.failedReviews &&
+        value.failedFilePaths.every(
+          (path) => typeof path === "string" && path.length > 0,
+        ) &&
+        new Set(value.failedFilePaths).size ===
+          value.failedFilePaths.length)) &&
+    validDescriptionCheck(value.descriptionCheck) &&
+    (scope === "whole PR" || !("walkthrough" in value)) &&
     (value.coverage === undefined ||
       validReviewCoverage(value.coverage, scope)) &&
     (value.revision === undefined || typeof value.revision === "string") &&
@@ -270,11 +283,25 @@ function isDescriptionKey(key: unknown) {
   return typeof key === "string" && /^[a-f0-9]{64}$/.test(key);
 }
 
+function validBatchProgress(value: unknown) {
+  return (
+    value === undefined ||
+    (record(value) &&
+      count(value.completed) &&
+      count(value.total) &&
+      value.total > 0 &&
+      value.completed <= value.total)
+  );
+}
+
 export function isReviewProgress(value: unknown): value is ReviewProgress {
   return (
     record(value) &&
     (value.revision === undefined || typeof value.revision === "string") &&
     ((value.kind === "synthesis" &&
+      (value.writing === undefined ||
+        (value.writing === true && value.groups === undefined)) &&
+      validBatchProgress(value.groups) &&
       validDescriptionCheck(value.descriptionCheck)) ||
       (value.kind === "checking-description" && isDescriptionKey(value.key)) ||
       (value.kind === "files-listed" &&
@@ -287,13 +314,7 @@ export function isReviewProgress(value: unknown): value is ReviewProgress {
       (value.kind === "file-error" &&
         typeof value.path === "string" &&
         typeof value.message === "string") ||
-      (((value.kind === "file-start" &&
-        (value.chunk === undefined ||
-          (record(value.chunk) &&
-            count(value.chunk.completed) &&
-            count(value.chunk.total) &&
-            value.chunk.total > 0 &&
-            value.chunk.completed <= value.chunk.total))) ||
+      (((value.kind === "file-start" && validBatchProgress(value.chunk)) ||
         (value.kind === "file-unavailable" &&
           (value.reason === undefined || typeof value.reason === "string"))) &&
         typeof value.path === "string"))

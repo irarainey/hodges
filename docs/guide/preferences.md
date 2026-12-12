@@ -40,7 +40,7 @@ Neither switch starts a separate commit review.
 
 ### How many calls run at once
 
-**Concurrent reviews** limits how many model assessments can run at once (1–12, default 8). Manual and automatic reviews share that limit. Hodges can work on two blocks of a large file at once. With Rubberduck, each block can go to several models, and each model needs its own slot. If you have three models and two slots, the third model waits for a slot to open.
+**Concurrent reviews** limits how many model assessments can run at once (1–12, default 8). Manual and automatic reviews share that limit. A large file starts with one block and can work on up to four at once. Waiting calls go first. Hodges starts an extra block only if there are enough free slots for all its models plus one slot for other work. For example, with three slots and one model, a file can review two blocks in parallel. With Rubberduck, if even the first block has more models than slots, its models take turns.
 
 Lower the limit if you're short of memory or your provider is limiting requests. Calls already running can finish. Raising the limit lets waiting work start sooner. The limit spreads calls out; it doesn't reduce their number. To make fewer calls, use fewer models or start reviews manually.
 
@@ -71,7 +71,7 @@ If you often ask the same follow-up, save it as **Review guidance** so you don't
 
 Guidance applies across your workspace until you edit or clear it and choose **Save**. Your model provider receives it with new reviews and chat requests, so keep secrets out of the text (up to 2,000 characters). It steers the explanation; it can't grant access or change the scoring rules.
 
-Saving guidance doesn't start a review or change existing explanations or ratings. To use it on a PR you've already reviewed, choose **Review again** in the PR toolbar.
+Saving guidance doesn't start a review or change existing explanations or ratings. To use it on a PR you've already reviewed, choose **Review all files again** in the PR toolbar.
 
 <a name="get-a-second-opinion"></a>
 

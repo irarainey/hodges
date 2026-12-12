@@ -5,12 +5,14 @@ import type {
   PullReport,
 } from "../contracts/reports";
 import type { ReviewLength } from "../contracts/review-options";
+import { recordFileCacheMiss } from "../observability/review-metrics";
 import type { PullDetails } from "../pulls/context";
 import { sameComparison, stampAtRevision } from "../pulls/list/review-stamp";
 import { RepositoryError } from "../repository/errors";
 import { outdatedReviewHead } from "../repository/object-id";
 import { highestReviewLevel } from "../review/reports/risk";
-import type { ReviewHistory } from "./history";
+import { fileReviewHistory } from "./file-review-history";
+import { type ReviewHistory, readSavedPull, type SavedPull } from "./history";
 import { displayCoverage } from "./overview-breakdown";
 import { profileKey } from "./profile";
 import {
@@ -141,11 +143,13 @@ export class RevisionEntries {
               path,
             )
           : entry?.files.get(path)?.file;
-        return file?.fingerprint === fingerprint &&
+        if (
+          file?.fingerprint === fingerprint &&
           !file.report.findingCheck &&
           file.report.context === context
-          ? file
-          : undefined;
+        )
+          return file;
+        recordFileCacheMiss(!!file);
       },
     };
   }
@@ -172,10 +176,12 @@ export class RevisionEntries {
 
   private savedPull(pull: Pull, number: number, profile: string) {
     if (!this.sourceStore) return pull.profiles.get(profile)?.pull;
-    return this.sourceStore.get<NonNullable<Entry["pull"]>>(
-      pull.url,
-      "review-pull",
-      JSON.stringify([number, profile, pull.pullGeneration]),
+    return readSavedPull(
+      this.sourceStore.get<SavedPull>(
+        pull.url,
+        "review-pull",
+        JSON.stringify([number, profile, pull.pullGeneration]),
+      ),
     );
   }
 
@@ -286,7 +292,13 @@ export class RevisionEntries {
     const head = pull.revision;
     const store = this.sourceStore;
     const current = fileReportGroup(number, profile, pull.fileGeneration);
-    const history = JSON.stringify(["review-history", number, profile]);
+    const history = fileReviewHistory(
+      store,
+      pull,
+      number,
+      profileKey(model, length, guidance, "file"),
+      profile,
+    );
     const pullKey = () =>
       JSON.stringify([number, profile, pull.pullGeneration]);
     // Retire the aggregate from evidence reuse without destroying its last
@@ -305,8 +317,12 @@ export class RevisionEntries {
         : entry.files.get(path)?.file;
     const wordingEpoch = entry.wordingEpoch;
     const listWordingHint = entry.listWordingHint;
+    const count = details && this.history.overviewCount(url, number, details);
     return {
       entry,
+      get expectedChangeCount() {
+        return count?.current();
+      },
       wordingChanged: () =>
         entry.wordingEpoch !== wordingEpoch ||
         (entry.listWordingHint !== undefined &&
@@ -317,16 +333,15 @@ export class RevisionEntries {
           : Array.from(entry.files.values(), ({ file }) => file),
       currentFile,
       historicalFile: (fingerprint: string) =>
-        store
-          ? store.get<CachedFileReport>(url, history, fingerprint)
-          : entry.history.get(fingerprint),
+        store ? history.get(fingerprint) : entry.history.get(fingerprint),
+      missReason: history.missReason,
       saveFile(file: CachedFileReport, order: number) {
         const previous = currentFile(file.path);
         const equivalent = sameFileReviewInputs(previous, file);
         store?.transaction(() => {
           if (!equivalent) archivePull();
           store.set(url, current, file.path, file);
-          store.set(url, history, file.fingerprint, file);
+          store.set(url, history.kind, file.fingerprint, file);
           renewHead();
         });
         if (!equivalent) {
@@ -360,11 +375,15 @@ export class RevisionEntries {
           report,
         };
         store?.transaction(() => {
+          count?.save(report);
           store.set(url, "review-pull", pullKey(), saved);
           renewHead();
         });
+        if (memory) {
+          count?.save(report);
+          memory.pull = saved;
+        }
         entry.pull = saved;
-        if (memory) memory.pull = saved;
         entry.epoch++;
       },
       active: () =>

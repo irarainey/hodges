@@ -13,6 +13,7 @@ import { webPullActivity } from "../api/activity";
 import { useApiClient } from "../api/injection";
 import { usePreferences } from "../preferences/preferences";
 import { useWorkspaceProfile } from "../preferences/workspace-profile";
+import { fileConversationTitles } from "../review/chat/file-conversation-titles";
 import { createPullReviews } from "../review/overview/pull-reviews";
 import { createCommentUpdates } from "../review/queue/comment-updates";
 import { usePullListSort } from "../review/queue/list-sort";
@@ -103,8 +104,12 @@ export function usePullWorkspace(repository: string) {
       include(pull.report);
     if (commitReviews.value?.head === data.headCommit)
       include(commitReviews.value?.current.report);
-    for (const file of fileReviews.value?.completed.values() ?? [])
-      include(file.report);
+    const files = fileReviews.value;
+    if (files)
+      for (const path of files.completed.keys()) {
+        const id = files.currentChatId(path);
+        if (id) ids.add(id);
+      }
     return ids;
   });
   function cancelReview(number: number) {
@@ -246,6 +251,8 @@ export function usePullWorkspace(repository: string) {
           }
           reviews.cancel(number);
           reviews.states.delete(number);
+          if (current && change === "Updated" && running?.fileFailures)
+            reviews.update(number, { fileFailures: running.fileFailures });
           commitsByPull.get(number)?.reset();
           if (!current) commitsByPull.delete(number);
           if (selected.value?.number !== number) return;
@@ -328,6 +335,7 @@ export function usePullWorkspace(repository: string) {
   watch(() => preferences.autoSummarise, pane.setAutomatic, { flush: "sync" });
   return {
     repository,
+    chatTitles: fileConversationTitles(api, repository),
     selected,
     selectedFile,
     collapsedFileGroups,

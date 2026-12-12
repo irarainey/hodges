@@ -20,6 +20,20 @@ export function validatedConcurrency(value: unknown) {
 
 let hostRunning = 0;
 const waiting = new Set<() => boolean>();
+const spareListeners = new Set<() => void>();
+let spareCheckPending = false;
+
+// Give queued permits and runnable ordinary workers first choice. A release
+// in another session can also free a host permit for a waiting block stage.
+function notifySpareCapacity() {
+  if (!spareListeners.size || spareCheckPending) return;
+  spareCheckPending = true;
+  setImmediate(() => {
+    spareCheckPending = false;
+    for (const check of spareListeners) check();
+  });
+}
+
 function drain() {
   for (const start of waiting) {
     if (hostRunning >= reviewConcurrency) break;
@@ -43,11 +57,20 @@ export class SessionReviewSlots {
     );
   }
 
+  onSpareCapacity(check: () => void) {
+    spareListeners.add(check);
+    notifySpareCapacity();
+    return () => spareListeners.delete(check);
+  }
+
   setLimit(limit: number) {
     const previous = this.limit;
     this.limit = validatedConcurrency(limit);
     drain();
-    if (this.limit > previous) for (const wake of this.increases) wake();
+    if (this.limit > previous) {
+      for (const wake of this.increases) wake();
+      notifySpareCapacity();
+    }
   }
 
   async runFileWorkers(
@@ -117,6 +140,7 @@ export class SessionReviewSlots {
       this.running--;
       hostRunning--;
       drain();
+      notifySpareCapacity();
     }
   }
 }

@@ -7,6 +7,7 @@ import type {
 } from "@microsoft/copilot-sdk";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { GitHubConnection } from "../../src/auth/github-login";
+import { ReviewCache } from "../../src/cache/review-cache";
 import { SqliteStore } from "../../src/cache/sqlite-store";
 import { ReviewChats } from "../../src/chat/review-chats";
 import type {
@@ -17,12 +18,17 @@ import type {
 import { CopilotService } from "../../src/copilot/service";
 import type { FilePatch } from "../../src/diff/file-change";
 import { boundedPatch } from "../../src/diff/preview";
-import { activityLog } from "../../src/observability/activity-log";
+import {
+  type ActivityRecord,
+  activityLog,
+  diagnosticLine,
+} from "../../src/observability/activity-log";
 import { measureReview } from "../../src/observability/review-metrics";
 import { PreparedPulls } from "../../src/pulls/details";
 import { StaleFileDiffError } from "../../src/repository/errors";
 import { ModelRetryBudget } from "../../src/review/models/retries";
 import { reviewWithModels } from "../../src/review/models/rubberduck";
+import type { PullEvidence } from "../../src/review/overview/evidence";
 import { SessionReviewSlots } from "../../src/review/scheduler";
 import { summariseSelection } from "../../src/review/selection";
 import { fixtureScores } from "../fixtures/risk-scores";
@@ -50,7 +56,8 @@ const explanation = {
 const clearResponse = {
   data: { content: JSON.stringify({ verdict: "Clear", explanation }) },
 };
-const listModels = vi.fn(async () => []);
+type CatalogEntry = { id: string; name: string; policy?: { state: string } };
+const listModels = vi.fn(async (): Promise<CatalogEntry[]> => []);
 const send = vi.fn(async (_client: FakeClient, _prompt: string) => response);
 const promptText = (message: string | { prompt: string }) =>
   typeof message === "string" ? message : message.prompt;
@@ -118,6 +125,7 @@ beforeEach(() => {
       ? {
           data: {
             content: JSON.stringify({
+              changeCount: 1,
               summary:
                 "Updates fixtures.\n\nThe examples now use the new label.",
               scores: fixtureScores(0),
@@ -132,7 +140,11 @@ afterEach(async () => {
   await rm(stateDirectory, { recursive: true, force: true });
 });
 
-function mockPull(beforeHeader?: () => Promise<void>) {
+function mockPull(
+  beforeHeader?: () => Promise<void>,
+  head = "tip",
+  base = "base",
+) {
   vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
     const url = new URL(String(address));
     if (url.pathname.endsWith("/files"))
@@ -150,8 +162,8 @@ function mockPull(beforeHeader?: () => Promise<void>) {
         number: 1,
         title: "Fixture",
         body: "Update the labels in the example files.",
-        head: { sha: "tip" },
-        base: { sha: "base", ref: "main" },
+        head: { sha: head },
+        base: { sha: base, ref: "main" },
       });
     }
 
@@ -304,6 +316,29 @@ it("closes a warmed file runtime without sending evidence if the displayed diff 
   expect(await readdir(stateDirectory)).toEqual([]);
 });
 
+it("recovers a selected file on the last retry after malformed JSON and an incomplete scorecard", async () => {
+  mockPull();
+  const invalid = { data: { content: '{"summary":' } };
+  send
+    .mockResolvedValueOnce(invalid)
+    .mockResolvedValueOnce({ data: { content: '{"findings":[]}' } })
+    .mockResolvedValueOnce(invalid)
+    .mockResolvedValueOnce(response);
+  const file = boundedPatch({ path: "one.ts", status: "modified" }, "+one");
+  await expect(
+    summariseSelection(service, {
+      grant: { url: "https://github.com/example/fixture", auth: "github" },
+      number: 1,
+      signal: new AbortController().signal,
+      credentials,
+      selection: { path: file.path, fingerprint: file.fingerprint },
+    }),
+  ).resolves.toMatchObject({ level: "ok", findings: [] });
+  expect(
+    clients[0].sessions.map((s) => s.sendAndWait.mock.calls.length),
+  ).toEqual([2, 2]);
+});
+
 it("sends literal .dockerignore patterns without inserting or stripping line-number prefixes", async () => {
   const diff =
     "@@ -7 +7,4 @@\n **/*.log\n+**/session.key\n+**/hodges.sqlite*\n+8: literal-pattern";
@@ -328,6 +363,115 @@ it("sends literal .dockerignore patterns without inserting or stripping line-num
   expect(send.mock.calls[0][1]).toContain(`"patch":${JSON.stringify(diff)}`);
   expect(send.mock.calls[0][1]).toContain(
     `"postChangeFile":${JSON.stringify(fileContext)}`,
+  );
+});
+
+it("corrects the offending prose field privately and counts only first-pass file drafts", async () => {
+  const records: ActivityRecord[] = [];
+  const log = activityLog("server", (r) => records.push(r));
+  const model = new CopilotService({ stateDirectory, activity: log });
+  const signal = new AbortController().signal;
+  const summary = "A `Job<T>` can now resume after a restart.";
+  const scores = fixtureScores(0);
+  const reply = (reason: string) => ({
+    data: {
+      content: JSON.stringify({
+        summary,
+        findings: [],
+        scores: {
+          ...scores,
+          correctness: { score: 1, reason },
+        },
+      }),
+    },
+  });
+  send
+    .mockResolvedValueOnce(reply("The `private-field was not checked."))
+    .mockResolvedValue(reply("The fallback can delay a pending job."));
+  await measureReview(
+    async () => {
+      const draft = await model.summariseFile(credentials, patch, signal);
+      expect(draft.summary).toBe(summary);
+      await model.summariseFile(credentials, patch, signal);
+      await model.summariseFile(
+        credentials,
+        patch,
+        signal,
+        undefined,
+        undefined,
+        undefined,
+        [draft],
+      );
+    },
+    undefined,
+    log,
+  );
+  expect(send).toHaveBeenCalledTimes(4);
+  expect(send.mock.calls[1][1]).toMatch(/score reason.*unmatched backtick/);
+  const lines = records.map((r) => diagnosticLine(r)).join("");
+  expect(lines).toContain("rule=unbalanced-backticks");
+  expect(lines).toContain("field=score-reason");
+  expect(lines).toContain("scoreArea=correctness");
+  expect(lines).not.toMatch(/private-field|fixture-a|Job<T>/);
+  expect(records.at(-1)?.metrics).toMatchObject({
+    fileFirstPassAttempts: 2,
+    fileFirstPassAccepted: 1,
+    formatRetries: 1,
+  });
+});
+
+it("links a file's failed send, fresh session and successful correction amid other file assessments", async () => {
+  mockPull();
+  const records: ActivityRecord[] = [];
+  const log = activityLog("desktop", (record) => records.push(record));
+  const model = new CopilotService({ stateDirectory, activity: log });
+  const respond = send.getMockImplementation();
+  expect.assert(respond);
+  let firstFileSends = 0;
+  send.mockImplementation(async (client, prompt) => {
+    if (prompt.includes('"patch":"+one"')) {
+      firstFileSends++;
+      if (firstFileSends === 1) throw Error("private-upstream");
+      if (firstFileSends === 2) return { data: { content: "private-output" } };
+    }
+    return respond(client, prompt);
+  });
+  await summariseSelection(model, {
+    grant: { url: "https://github.com/example/fixture", auth: "github" },
+    number: 1,
+    credentials,
+    signal: new AbortController().signal,
+    execution: { activity: log, concurrency: 3 },
+  });
+  const run = records.find((r) => r.action === "reviewExecution")?.operation;
+  expect.assert(run);
+  const attempts = records.filter(
+    (r) => r.action === "modelAttempt" && r.outcome !== "started",
+  );
+  expect(attempts.every((r) => r.context?.reviewRun === run)).toBe(true);
+  const file = attempts.filter((r) => r.context?.fileOrdinal === 1);
+  expect(
+    file.map((r) => [r.outcome, r.context?.retry, r.context?.attemptKind]),
+  ).toEqual([
+    ["failed", 0, "initial"],
+    ["failed", 1, "fresh-session"],
+    ["completed", 2, "format-correction"],
+  ]);
+  const assessment = file[0].context?.assessment;
+  expect.assert(assessment);
+  expect(attempts.filter((r) => r.context?.assessment === assessment)).toEqual(
+    file,
+  );
+  expect(file.every((r) => r.context?.modelTask === "assessFile")).toBe(true);
+  expect(
+    new Set(
+      attempts
+        .filter((r) => r.context?.modelTask === "assessFile")
+        .map((r) => r.context?.assessment),
+    ).size,
+  ).toBe(3);
+  expect(records.map((r) => diagnosticLine(r)).join("")).not.toMatch(
+    /private-|one\.ts|fixture-a/,
   );
 });
 
@@ -439,8 +583,7 @@ it.each([false, true])(
       signal: new AbortController().signal,
       selection: { path: target.path, fingerprint: target.fingerprint },
     });
-    if (invalid)
-      await expect(job).rejects.toThrow(/review Hodges couldn’t read/);
+    if (invalid) await expect(job).rejects.toThrow(/didn’t return valid JSON/);
     else
       await expect(job).resolves.toMatchObject({
         level: "ok",
@@ -785,8 +928,109 @@ it("keeps a single-model file's extended attempt alive when a concurrent file ti
   expect(await readdir(stateDirectory)).toEqual([]);
 });
 
+it("checks Copilot availability once per review, promotes the next reviewer, and reuses a returning primary", async () => {
+  mockPull();
+  const primary = { id: "lead", name: "Primary" };
+  const second = { id: "second", name: "Second" };
+  listModels
+    .mockResolvedValueOnce([
+      { ...primary, policy: { state: "disabled" } },
+      second,
+    ])
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([primary, second]);
+  const review = () =>
+    summariseSelection(service, {
+      grant: { url: "https://github.com/example/fixture", auth: "github" },
+      number: 1,
+      signal: new AbortController().signal,
+      credentials,
+      model: "lead,second",
+    });
+  const partial = {
+    used: 1,
+    selected: 2,
+    reason: "unavailable",
+    unavailableModels: ["lead"],
+  };
+  expect(await review()).toMatchObject({
+    model: "second",
+    usedModels: ["second"],
+    panelCoverage: partial,
+    fileReviews: expect.arrayContaining([
+      expect.objectContaining({
+        report: expect.objectContaining({ panelCoverage: partial }),
+      }),
+    ]),
+    descriptionCheck: { panelCoverage: partial },
+  });
+  expect(clients.flatMap((c) => c.sessions.map((s) => s.config.model))).toEqual(
+    Array(5).fill("second"),
+  );
+  await expect(review()).rejects.toThrow(
+    /unavailable on GitHub Copilot: lead, second.*Preferences/,
+  );
+  expect(send).toHaveBeenCalledTimes(5);
+  const restored = await review();
+  expect(restored).toMatchObject({
+    model: "lead",
+    usedModels: ["lead", "second"],
+  });
+  expect(restored).not.toHaveProperty("panelCoverage");
+  expect(listModels).toHaveBeenCalledTimes(3);
+});
+
+it("names an explicitly rejected reviewer even when the catalog still lists it", async () => {
+  mockPull();
+  listModels.mockResolvedValue(
+    ["lead", "peer"].map((id) => ({ id, name: id })),
+  );
+  const respond = send.getMockImplementation();
+  expect.assert(respond);
+  const rejected = Object.assign(new Error("private provider response"), {
+    data: { providerErrorCode: "model_not_supported", statusCode: 400 },
+  });
+  send.mockImplementation(async (client, prompt) => {
+    if (client.sessions.at(-1)?.config.model === "lead") throw rejected;
+    return respond(client, prompt);
+  });
+  const review = (model: string) =>
+    summariseSelection(service, {
+      grant: { url: "https://github.com/example/fixture", auth: "github" },
+      number: 1,
+      signal: new AbortController().signal,
+      credentials,
+      model,
+    });
+  expect(await review("lead,peer")).toMatchObject({
+    model: "peer",
+    panelCoverage: { used: 1, selected: 2, unavailableModels: ["lead"] },
+  });
+  await expect(review("lead")).rejects.toThrow(
+    /unavailable on GitHub Copilot: lead.*Preferences/,
+  );
+});
+
+it("still asks the selected model if Copilot's catalog cannot be loaded", async () => {
+  mockPull();
+  listModels.mockRejectedValueOnce(new Error("Catalog offline"));
+  const result = await summariseSelection(service, {
+    grant: { url: "https://github.com/example/fixture", auth: "github" },
+    number: 1,
+    signal: new AbortController().signal,
+    credentials,
+    model: "lead",
+  });
+  expect(result).toMatchObject({ model: "lead" });
+  expect(result).not.toHaveProperty("panelCoverage");
+  expect(listModels).toHaveBeenCalledOnce();
+});
+
 it("runs independent tool-free panel sessions under the shared limit, then reconciles on the lead", async () => {
   mockPull();
+  listModels.mockResolvedValueOnce(
+    ["lead", "second", "third"].map((id) => ({ id, name: id })),
+  );
   const release = gate();
   const respond = send.getMockImplementation();
   expect.assert(respond);
@@ -975,11 +1219,26 @@ it("requests short block reports and checks that merging overlapping summaries s
 
 it("counts in-session format corrections and fresh sessions against the same three-retry cap", async () => {
   const deadlines = vi.spyOn(AbortSignal, "timeout");
-  const invalid = { data: { content: "Not a review" } };
+  const records: ActivityRecord[] = [];
+  const model = new CopilotService({
+    stateDirectory,
+    activity: activityLog("server", (r) => records.push(r)),
+  });
+  const invalid = { data: { content: "Not a review: private-model-output" } };
+  const providerError = Object.assign(
+    new Error(
+      "private-provider-message\n    at /private/packages/core/src/review/reports/parse.ts:424242:1",
+    ),
+    {
+      data: { statusCode: 503, errorType: "capacity", detail: "private-token" },
+    },
+  );
   send
     .mockResolvedValueOnce(invalid)
-    .mockResolvedValueOnce(invalid)
-    .mockRejectedValueOnce(Error("Provider unavailable"))
+    .mockResolvedValueOnce({
+      data: { content: '{"summary":"private-summary","findings":[]}' },
+    })
+    .mockRejectedValueOnce(providerError)
     .mockResolvedValueOnce(invalid);
   const signal = new AbortController().signal;
   await expect(
@@ -988,7 +1247,7 @@ it("counts in-session format corrections and fresh sessions against the same thr
       new SessionReviewSlots(),
       signal,
       (id, ...drafts) =>
-        service.summariseFile(
+        model.summariseFile(
           credentials,
           patch,
           signal,
@@ -999,8 +1258,36 @@ it("counts in-session format corrections and fresh sessions against the same thr
         ),
       { retryFileFormat: true },
     ),
-  ).rejects.toThrow("Hodges couldn’t read");
+  ).rejects.toThrow("didn’t return valid JSON");
   expect(send).toHaveBeenCalledTimes(4);
+  const failures = records.filter(
+    (r) => r.action === "modelAttempt" && r.outcome === "failed",
+  );
+  expect(failures.map((r) => r.context)).toMatchObject([
+    {
+      stage: "model-result",
+      retry: 0,
+      rule: "invalid-json",
+      raisedAt: expect.stringMatching(/review\/reports\/json\.ts:\d+$/),
+    },
+    {
+      stage: "model-result",
+      retry: 1,
+      rule: "missing-scorecard",
+      description: "The review is missing its scorecard.",
+    },
+    {
+      stage: "model-call",
+      retry: 2,
+      providerStatus: 503,
+      description: "The model provider is at capacity.",
+      observedAt: expect.stringMatching(/copilot\/session\.ts:\d+$/),
+    },
+    { stage: "model-result", retry: 3, rule: "invalid-json" },
+  ]);
+  expect(records.map((r) => diagnosticLine(r)).join("")).not.toMatch(
+    /private-|424242|fixture-a/,
+  );
   expect(
     clients.map((c) => c.sessions[0].sendAndWait.mock.calls.length),
   ).toEqual([2, 1, 1]);
@@ -1240,6 +1527,180 @@ it("logs only the reported numeric usage for this review, not the SDK event or i
     providerDurationMs: 30,
   });
   expect(counts).not.toHaveProperty("cacheReadTokens");
+  expect(counts).not.toHaveProperty("overviewWriteInputTokens");
+  expect(counts).not.toHaveProperty("overviewWriteEvidenceBytes");
+  expect(JSON.stringify(sink.mock.calls)).not.toContain("private-");
+});
+
+it("corrects a fluctuating change count on a fresh review after reopening the cache", async () => {
+  mockPull(undefined, "a".repeat(40), "b".repeat(40));
+  const respond = send.getMockImplementation();
+  expect.assert(respond);
+  const reply = (changeCount: number) => ({
+    data: {
+      content: JSON.stringify({
+        changeCount,
+        scores: fixtureScores(0),
+        summary:
+          changeCount === 1
+            ? "Updates the fixture."
+            : "### Jobs resume\nWorkers reload their checkpoints.\n### Drafts can be exported\nThe download includes saved drafts.",
+      }),
+    },
+  });
+  send.mockImplementation(async (client, prompt) => {
+    if (prompt.includes('"scope":"whole PR"')) {
+      const pinned = prompt.includes('"expectedChangeCount":2');
+      expect(prompt).toContain("Budget for your summary text:");
+      expect(prompt).toContain("one descriptive '### ' subheading per change");
+      if (pinned) expect(prompt).toContain("Across 2 outcomes");
+      return reply(pinned ? 1 : 2);
+    }
+    if (
+      prompt.includes("The same reviewed comparison has 2 meaningful changes")
+    )
+      return reply(2);
+    return respond(client, prompt);
+  });
+  const db = new SqliteStore(":memory:");
+  try {
+    const request = (fresh: boolean) =>
+      summariseSelection(service, {
+        grant: { url: "https://github.com/example/fixture", auth: "github" },
+        number: 1,
+        signal: new AbortController().signal,
+        credentials,
+        cache: new ReviewCache(db.scope("private-workspace")),
+        execution: { fresh },
+      });
+    expect(await request(false)).toMatchObject({ changeCount: 2 });
+    const overview = await request(true);
+    expect(overview).toMatchObject({
+      changeCount: 2,
+      summary: expect.stringMatching(/^There are two main changes to review\./),
+    });
+    expect(
+      send.mock.calls.some(([, prompt]) =>
+        prompt.includes(
+          "The same reviewed comparison has 2 meaningful changes",
+        ),
+      ),
+    ).toBe(true);
+  } finally {
+    db.close();
+  }
+});
+
+it("separates final overview tokens from the file and description calls in the same review", async () => {
+  mockPull();
+  const respond = send.getMockImplementation();
+  expect.assert(respond);
+  send.mockImplementation(async (client, prompt) => {
+    const usage = client.sessions
+      .at(-1)
+      ?.on.mock.calls.find(([name]) => name === "assistant.usage")?.[1];
+    expect.assert(usage);
+    usage({ data: { inputTokens: 10, outputTokens: 2, cacheReadTokens: 0 } });
+    return respond(client, prompt);
+  });
+  const sink = vi.fn();
+  await summariseSelection(service, {
+    grant: { url: "https://github.com/example/fixture", auth: "github" },
+    number: 1,
+    credentials,
+    signal: new AbortController().signal,
+    execution: { concurrency: 1, activity: activityLog("desktop", sink) },
+  });
+  const finished = sink.mock.calls
+    .map(([r]) => r)
+    .find((r) => r.action === "reviewExecution" && r.outcome === "completed");
+  expect(finished?.metrics).toMatchObject({
+    inputTokens: 50,
+    outputTokens: 10,
+    overviewWriteInputTokens: 10,
+    overviewWriteOutputTokens: 2,
+    overviewWriteCacheReadTokens: 0,
+  });
+});
+
+it("measures grouped evidence within the final input, without counting it again on correction or logging its contents", async () => {
+  const groupOutcomes = [
+    { path: "private-file.ts", summary: "A private café now opens earlier." },
+  ];
+  const evidence: PullEvidence = {
+    scope: "whole PR",
+    partial: false,
+    profile: "code",
+    changes: [
+      {
+        path: "private-file.ts",
+        status: "added",
+        severity: "ok",
+        summary: "Private example.",
+      },
+    ],
+    postChangeFiles: [{ path: "private-file.ts", text: "private café" }],
+    groupOutcomes,
+    reviewedChangedLines: 3,
+    highestFileScore: 0,
+    coverage: { listed: 1, reviewed: 1, listTruncated: false, partialDiffs: 0 },
+  };
+  const report = {
+    level: "ok",
+    scores: fixtureScores(0),
+    summary: groupOutcomes[0].summary,
+  } as const;
+  send
+    .mockResolvedValueOnce({ data: { content: "private-invalid" } })
+    .mockResolvedValueOnce({
+      data: {
+        content: JSON.stringify({
+          changeCount: 1,
+          summary: report.summary,
+          scores: report.scores,
+          outcomeRefs: [[0]],
+        }),
+      },
+    });
+  const sink = vi.fn();
+  await measureReview(
+    () =>
+      service.summarisePull(
+        credentials,
+        evidence,
+        new AbortController().signal,
+        undefined,
+        undefined,
+        "private-guidance",
+        [report],
+      ),
+    undefined,
+    activityLog("desktop", sink),
+  );
+  const system = clients[0].sessions[0].config.systemMessage;
+  expect.assert(system?.mode === "replace");
+  const payload = JSON.stringify(evidence);
+  const [first, correction] = send.mock.calls.map(([, message]) => message);
+  expect(first).toContain(payload);
+  expect(correction).not.toContain(groupOutcomes[0].path);
+  const size = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+  const grouped = size(groupOutcomes),
+    changes = size(evidence.changes);
+  const sources = size(evidence.postChangeFiles);
+  expect(sink.mock.lastCall?.[0].metrics).toMatchObject({
+    sdkSends: 2,
+    overviewWriteInstructionBytes: Buffer.byteLength(system.content),
+    overviewWriteEvidenceBytes: Buffer.byteLength(payload),
+    overviewWriteGroupedBytes: grouped,
+    overviewWriteChangeBytes: changes,
+    overviewWriteSourceBytes: sources,
+    overviewWriteMetadataBytes:
+      Buffer.byteLength(payload) - grouped - changes - sources,
+    overviewWriteOtherBytes:
+      Buffer.byteLength(first) -
+      Buffer.byteLength(payload) +
+      Buffer.byteLength(correction),
+  });
   expect(JSON.stringify(sink.mock.calls)).not.toContain("private-");
 });
 
@@ -1266,7 +1727,7 @@ it("spends the last available retry on schema fallback instead of starting anoth
         new AbortController().signal,
       ),
     ),
-  ).rejects.toThrow("Hodges couldn’t read");
+  ).rejects.toThrow("didn’t return valid JSON");
   expect(send).toHaveBeenCalledTimes(2);
   expect(budget.used).toBe(3);
 });
@@ -1283,11 +1744,17 @@ it("gives an inflated synthesis one correction and keeps the supported cross-fil
     if (prompt.includes('"scope":"whole PR"'))
       return {
         data: {
-          content: JSON.stringify({ ...corrected, scores: fixtureScores(4) }),
+          content: JSON.stringify({
+            changeCount: 1,
+            ...corrected,
+            scores: fixtureScores(4),
+          }),
         },
       };
     if (prompt.includes("exceeds the strongest individual file rating (ok)"))
-      return { data: { content: JSON.stringify(corrected) } };
+      return {
+        data: { content: JSON.stringify({ changeCount: 1, ...corrected }) },
+      };
     return response;
   });
   const result = await summariseSelection(service, {

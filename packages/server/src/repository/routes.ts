@@ -12,6 +12,7 @@ import {
 import { readCommitFiles, readOpenPull } from "@workspace/core/pull-details";
 import { readPullPage } from "@workspace/core/pull-queue";
 import {
+  checkExpectedAccess,
   parseRepository,
   RepositoryError,
   validateGrant,
@@ -71,6 +72,7 @@ export function registerRepositoryRoutes(
           return c.json({ error: "Invalid repository settings." }, 400);
         }
         const grant = validateGrant(input);
+        checkExpectedAccess(input, session.grant(grant.url));
         await session.connect(grant, (signal) =>
           readPullPage(grant, credentials, 1, { signal, compare: false }),
         );

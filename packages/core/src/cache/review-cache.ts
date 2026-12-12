@@ -10,6 +10,7 @@ import type { PullDetails } from "../pulls/context";
 import { descriptionKey } from "../pulls/revision";
 import { RepositoryError } from "../repository/errors";
 import { ChunkCheckpoints } from "./chunk-checkpoints";
+import { reusableHistory } from "./file-review-history";
 import { displayedCommit, ReviewHistory } from "./history";
 import { openingReview } from "./opening-review";
 import { profileKey } from "./profile";
@@ -235,6 +236,7 @@ export class ReviewCache {
     fresh = false,
     guidance?: string,
   ) {
+    let resetForFresh = false;
     if (fresh) {
       // Only a confirmed rerun of a completed head discards file reviews.
       // A failed or cancelled overview may have left valid file evidence.
@@ -247,6 +249,7 @@ export class ReviewCache {
         this.sourceStore?.clearReview(url, number);
         this.revisions.resetPull(url, number);
         this.history.resetPull(url, number);
+        resetForFresh = true;
       }
     }
     const slot = this.revisions.entry(
@@ -313,6 +316,7 @@ export class ReviewCache {
       assertCurrent,
       wordingChanged: () => slot?.wordingChanged() === true,
       currentPull: entry?.pull?.report,
+      expectedChangeCount: slot?.expectedChangeCount,
       currentFile(path: string) {
         assertCurrent();
         return currentFile(path);
@@ -345,14 +349,15 @@ export class ReviewCache {
         }
         const hit =
           slot?.historicalFile(fingerprint) ?? candidates.get(fingerprint);
-        if (
-          !hit ||
-          hit.report.findingCheck ||
-          hit.path !== path ||
-          hit.report.context !== context
-        )
-          return;
-        return saveFile(hit);
+        const reusable = reusableHistory(
+          path,
+          context,
+          current,
+          hit,
+          resetForFresh,
+          slot?.missReason,
+        );
+        return reusable && saveFile(reusable);
       },
       saveFile,
       savePull(report: PullReport) {

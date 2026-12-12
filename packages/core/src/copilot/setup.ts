@@ -1,3 +1,4 @@
+import type { CopilotClient } from "@microsoft/copilot-sdk";
 import type { Credentials } from "../contracts/account";
 import { recordHandledException } from "../observability/host-diagnostics";
 import {
@@ -79,6 +80,16 @@ export function probeConnection(
   );
 }
 
+export async function enabledModels(client: CopilotClient) {
+  return (await client.listModels())
+    .filter(({ policy }) => !policy || policy.state === "enabled")
+    .map(({ id, name, provider }) => ({
+      id,
+      name,
+      ...(provider?.label && { provider: provider.label }),
+    }));
+}
+
 export function discoverModels(
   options: RuntimeOptions,
   input: Credentials,
@@ -89,13 +100,6 @@ export function discoverModels(
     input,
     signal,
     modelListAttemptTimeoutMs,
-    async (client) =>
-      (await client.listModels())
-        .filter(({ policy }) => !policy || policy.state === "enabled")
-        .map(({ id, name, provider }) => ({
-          id,
-          name,
-          ...(provider?.label && { provider: provider.label }),
-        })),
+    enabledModels,
   );
 }

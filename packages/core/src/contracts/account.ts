@@ -13,6 +13,7 @@ export type AuthStatus = {
   githubInstallationUrl?: string;
   login?: string;
   connectedRepositories?: string[];
+  tokenRepositories?: string[];
   needsReconnect?: true;
   provider?: Extract<Credentials, { mode: "byok" }>["provider"];
   model?: string;

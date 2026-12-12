@@ -4,6 +4,7 @@ import type {
 } from "../contracts/analysis-engine";
 import { snapshotChange } from "../diff/snapshot-change";
 import {
+  recordReviewRequest,
   recordReviewResult,
   recordSelectedModels,
 } from "../observability/host-diagnostics";
@@ -13,6 +14,7 @@ import {
   recordReviewedFile,
   recordReviewFileList,
   recordReviewMetric,
+  withReviewFile,
 } from "../observability/review-metrics";
 import { isChangedFilePath, selectedFile } from "../pulls/changed-files";
 import { RepositoryError, StaleFileDiffError } from "../repository/errors";
@@ -20,6 +22,7 @@ import { isGitObjectId } from "../repository/object-id";
 import { createFileAssessment } from "./files/assessment";
 import { type ReviewJob, type ReviewRequest, warmReviewRuntime } from "./job";
 import { type ReviewLifetime, withReviewLifetime } from "./lifetime";
+import { reviewModelSelection } from "./models/available";
 import { validateReviewModelProfile } from "./models/policy";
 import { assessPull } from "./overview/assessment";
 import { ReviewError, ReviewTimeoutError } from "./reports/parse";
@@ -90,6 +93,7 @@ export function summariseSelection(
       slots.setLimit(execution.concurrency);
     recordReviewMetric("concurrencyLimit", slots.capacity);
     recordReviewMetric("modelCount", models.length || 1);
+    const list = engine.availableModels?.bind(engine);
     const job = {
       ...request,
       execution,
@@ -99,6 +103,13 @@ export function summariseSelection(
       resume,
       slots,
       models,
+      reviewers: reviewModelSelection(
+        models,
+        signal,
+        credentials.mode === "github" && list
+          ? () => slots.run(signal, list)
+          : undefined,
+      ),
     };
     const files = createFileAssessment(job);
     if (selection === undefined) {
@@ -141,16 +152,19 @@ export function summariseSelection(
       selected.ctx.github && tip && typeof tip === "object" && "sha" in tip
         ? tip.sha
         : selected.entry.after;
-    const report = await assessFile(
-      change,
-      completePatch,
-      selected.revision,
-      selected.ctx,
-      typeof head === "string" ? head : undefined,
-      selected.relatedEntries,
-      undefined,
-      undefined,
-      verify,
+    recordReviewMetric("fileCacheNotChecked");
+    const report = await withReviewFile(1, () =>
+      assessFile(
+        change,
+        completePatch,
+        selected.revision,
+        selected.ctx,
+        typeof head === "string" ? head : undefined,
+        selected.relatedEntries,
+        undefined,
+        undefined,
+        verify,
+      ),
     );
     signal.throwIfAborted();
     const overviewCurrent = save?.({
@@ -167,11 +181,28 @@ export function summariseSelection(
   }
   const fresh =
     execution.fresh === true && !resume && !sha && selection === undefined;
+  const scope = execution.overviewOnly
+    ? "overview"
+    : resume
+      ? "description"
+      : sha
+        ? "commit"
+        : selection === undefined
+          ? "pull"
+          : "file";
   const execute = (signal: AbortSignal) => {
     if (selection === undefined && !resume && !execution.overviewOnly)
       cache?.clearCurrentCommit(grant.url, number, sha);
     return measureReview(
       () => {
+        recordReviewRequest(
+          scope === "pull"
+            ? "whole"
+            : scope === "overview"
+              ? "overview-only"
+              : scope,
+          execution.fresh === true,
+        );
         recordSelectedModels(models, credentials);
         return withReviewLifetime(
           signal,
@@ -194,22 +225,7 @@ export function summariseSelection(
     );
   };
   const result = cache
-    ? cache.runReview(
-        grant.url,
-        number,
-        execution.overviewOnly
-          ? "overview"
-          : resume
-            ? "description"
-            : sha
-              ? "commit"
-              : selection === undefined
-                ? "pull"
-                : "file",
-        fresh,
-        signal,
-        execute,
-      )
+    ? cache.runReview(grant.url, number, scope, fresh, signal, execute)
     : execute(signal);
   return result.catch((error: unknown) => {
     if (

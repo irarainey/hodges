@@ -200,9 +200,19 @@ export function digest(
   if (evidence.scope === "whole PR" && seriousFiles)
     counts.omittedSeriousFiles = seriousFiles;
   const append = appendWithinBudget(evidence, limit);
+  // Every grouped file already contributed its explanation. Bound the second
+  // copy of routine examples; serious findings still get the remaining space.
+  let routineBytes = evidence.groupOutcomes ? 6_000 : Infinity;
   const included = new Set<DigestFinding>();
   function include(row: DigestFinding) {
-    if (!included.has(row) && append(row)) {
+    if (included.has(row)) return;
+    const bytes =
+      Number.isFinite(routineBytes) &&
+      (row.severity === "ok" || row.severity === "low")
+        ? jsonBytes(row) + 1
+        : 0;
+    if (bytes <= routineBytes && append(row)) {
+      routineBytes -= bytes;
       included.add(row);
       counts.omittedFileDetails--;
       if (
@@ -221,7 +231,11 @@ export function digest(
   if (!counts.omittedSeriousFiles) delete counts.omittedSeriousFiles;
   // When the patches, rather than the file explanations, forced a digest,
   // give the overview the complete summaries without displacing any finding.
-  if (evidence.scope === "whole PR" && !counts.omittedFileDetails) {
+  if (
+    evidence.scope === "whole PR" &&
+    !evidence.groupOutcomes &&
+    !counts.omittedFileDetails
+  ) {
     let remaining = limit - jsonBytes(evidence);
     for (const { row, summary } of files) {
       if (!summary || row.summary === summary) continue;

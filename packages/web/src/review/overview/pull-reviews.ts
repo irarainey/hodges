@@ -1,5 +1,6 @@
 import {
   type ApiClient,
+  type BatchProgress,
   type CachedFileReport,
   descriptionCheckStatus,
   type PullReport,
@@ -11,11 +12,13 @@ import {
 import { type MaybeRefOrGetter, shallowReactive, toValue } from "vue";
 import { queueSummary } from "../../api/summary-queue";
 import type { SavedTabBadges } from "../../workspace/tab-badges";
+import { FileReviewFailures } from "../files/file-failures";
 
 export interface ReviewCount {
   checked: number;
   total: number;
   reused?: number;
+  reviewed?: number;
 }
 
 export interface PullReviewState {
@@ -30,35 +33,17 @@ export interface PullReviewState {
   outdatedHead?: string;
   phase?: "files" | "queued" | "running" | "description";
   overviewOnly?: boolean;
+  overviewGroups?: BatchProgress;
+  writingSince?: number;
   overviewError?: string;
   checkingDescriptionKey?: string;
   pendingDescriptionCheck?: PullReport["descriptionCheck"];
   descriptionError?: string;
   // Present for the lifetime of a whole-PR review, even before its first file.
   files?: Map<string, ReviewProgress>;
+  fileFailures?: FileReviewFailures;
   fileCount?: ReviewCount;
   error?: string;
-}
-
-type ItemReviewPhase = "queued" | "running";
-const activityList = new Intl.ListFormat("en", { type: "conjunction" });
-
-export function reviewActivityLabel(
-  pull: PullReviewState["phase"],
-  file?: ItemReviewPhase,
-  commit?: ItemReviewPhase,
-  short = "PR",
-) {
-  const actions: string[] = [];
-  if (pull === "queued") actions.push(`waiting to start the ${short} review`);
-  if (pull === "files" || file === "running") actions.push("reviewing files");
-  else if (file === "queued") actions.push("waiting to review files");
-  if (pull === "running") actions.push("generating an overview");
-  if (commit === "running") actions.push("reviewing a commit");
-  else if (commit === "queued") actions.push("waiting to review a commit");
-  if (pull === "description")
-    actions.push(`checking the ${short} title and description`);
-  if (actions.length) return `Hodges is ${activityList.format(actions)}…`;
 }
 
 export function currentDescriptionCheck(
@@ -120,14 +105,14 @@ export function missingDescriptionReason(
   short = "PR",
 ) {
   if (state?.outdatedHead)
-    return `The ${short} has new commits. Choose Review again in the ${short} toolbar to check the title and description against them.`;
+    return `The ${short} has new commits. Review all files again from the ${short} toolbar to check the title and description against them.`;
   if (!key)
     return "The repository did not provide a revision for checking the title and description.";
   const check = state?.report?.descriptionCheck;
   if (check && check.key !== key)
     return "The title or description has changed since the last check.";
   if (state?.report?.previous)
-    return `This overview is from a previous review. Choose Review again in the ${short} toolbar to check the wording against the current changes and review settings.`;
+    return `This overview is from a previous review. Review all files again from the ${short} toolbar to check the wording against the current changes and review settings.`;
   if (state?.report?.coverage?.reviewed === 0)
     return "Not checked: no reviewed files to compare.";
   return "The current title and description have not been checked.";
@@ -166,6 +151,13 @@ export function createPullReviews(
   function update(number: number, patch: PullReviewState) {
     states.set(number, { ...states.get(number), ...patch });
   }
+  function fileFailuresFor(number: number) {
+    const saved = states.get(number)?.fileFailures;
+    if (saved) return saved;
+    const failures = new FileReviewFailures();
+    update(number, { fileFailures: failures });
+    return failures;
+  }
   function loadPage(keep?: number) {
     for (const number of states.keys()) {
       if (number !== keep && !jobs.has(number)) states.delete(number);
@@ -178,6 +170,8 @@ export function createPullReviews(
     jobs.delete(number);
     update(number, {
       phase: undefined,
+      overviewGroups: undefined,
+      writingSince: undefined,
       overviewOnly: undefined,
       pendingDescriptionCheck: undefined,
       files: undefined,
@@ -212,6 +206,8 @@ export function createPullReviews(
       !previous?.error &&
       (!previous?.partial || !!previous.report);
     jobs.set(number, { request, automatic: trigger === "automatic" });
+    const failures = scope === "whole" ? fileFailuresFor(number) : undefined;
+    if (fresh) failures?.clear();
     const files = shallowReactive(new Map<string, ReviewProgress>());
     update(number, {
       phase: resumeDescription ? "description" : "queued",
@@ -255,10 +251,11 @@ export function createPullReviews(
             ...(resumeDescription && { resumeDescription }),
             ...(overviewOnly && { overviewOnly: true }),
           },
-          scope !== "whole"
+          resumeDescription
             ? undefined
             : (event) => {
                 if (request.signal.aborted) return;
+                if (overviewOnly && event.kind !== "synthesis") return;
                 if (listed && event.revision !== listed.revision) return;
                 if (event.kind === "files-listed") listed = event;
                 if (!matchesRevision(number, event.revision)) {
@@ -275,20 +272,26 @@ export function createPullReviews(
                 } else if (event.kind === "synthesis") {
                   update(number, {
                     phase: "running",
-                    fileCount: undefined,
-                    pendingDescriptionCheck: event.descriptionCheck,
+                    ...(event.groups && { overviewGroups: event.groups }),
+                    ...(event.writing && {
+                      writingSince:
+                        states.get(number)?.writingSince ?? Date.now(),
+                    }),
+                    ...(event.descriptionCheck && {
+                      pendingDescriptionCheck: event.descriptionCheck,
+                    }),
                   });
                 } else if (event.kind === "checking-description") {
                   update(number, {
                     phase: "description",
                     checkingDescriptionKey: event.key,
                     revision: event.revision,
-                    fileCount: undefined,
                   });
                 } else {
                   const path =
                     event.kind === "file-done" ? event.file.path : event.path;
                   files.set(path, event);
+                  if (event.revision) failures?.progressed(event);
                   if (event.kind === "file-done")
                     update(number, { partial: true });
                   if (event.kind !== "file-start") {
@@ -302,11 +305,15 @@ export function createPullReviews(
                             event.reused && {
                               reused: (count.reused ?? 0) + 1,
                             }),
+                          ...(event.kind === "file-done" &&
+                            !event.reused && {
+                              reviewed: (count.reviewed ?? 0) + 1,
+                            }),
                         },
                       });
                   }
                 }
-                progressed?.(number, event);
+                if (!overviewOnly) progressed?.(number, event);
               },
         );
       });
@@ -346,6 +353,8 @@ export function createPullReviews(
         jobs.delete(number);
         update(number, {
           phase: undefined,
+          overviewGroups: undefined,
+          writingSince: undefined,
           overviewOnly: undefined,
           pendingDescriptionCheck: undefined,
           files: undefined,
@@ -361,5 +370,14 @@ export function createPullReviews(
   function dispose() {
     for (const number of jobs.keys()) cancel(number);
   }
-  return { states, update, loadPage, review, cancel, cancelAutomatic, dispose };
+  return {
+    states,
+    update,
+    fileFailuresFor,
+    loadPage,
+    review,
+    cancel,
+    cancelAutomatic,
+    dispose,
+  };
 }

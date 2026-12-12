@@ -1,11 +1,12 @@
 import {
   type DescriptionAssessment,
-  isDescriptionExplanation,
+  descriptionReasonProblem,
   isDescriptionNote,
   isDescriptionVerdict,
 } from "../../contracts/reports";
 import type { PullDetails } from "../../pulls/context";
-import { parseData, ReviewFormatError, reviewMetadata } from "../reports/parse";
+import { parseData } from "../reports/json";
+import { ReviewFormatError, reviewMetadata } from "../reports/parse";
 import { type ChangeEvidence, pullEvidence } from "./evidence";
 
 export function descriptionEvidence(
@@ -58,15 +59,42 @@ export function parseDescriptionAssessment(
   if (
     Object.keys(data).some(
       (key) => !["verdict", "explanation", "note"].includes(key),
-    ) ||
-    !isDescriptionVerdict(verdict) ||
-    !isDescriptionExplanation(explanation) ||
-    Object.keys(explanation).length !== 1 ||
-    (note != null &&
-      (verdict !== "Good description" || !isDescriptionNote(note)))
+    )
   )
     throw new ReviewFormatError(
-      "Return a verdict and an explanation object containing only a reason. Use one or two sentences or '- ' bullets. Related details may be child bullets indented by exactly two spaces below a parent bullet; don't nest further. Keep the whole reason within 80 words and 640 characters. Do not list reviewed files. Only Good description may add a separate one-line context note of at most 240 characters.",
+      "Return only verdict, explanation, and the optional note.",
+      "invalid-fields",
+    );
+  if (!isDescriptionVerdict(verdict))
+    throw new ReviewFormatError(
+      "Set verdict to Clear, Good description, Misleading, or Incorrect.",
+      "description-verdict",
+    );
+  if (
+    !explanation ||
+    typeof explanation !== "object" ||
+    !("reason" in explanation) ||
+    Object.keys(explanation).length !== 1 ||
+    typeof explanation.reason !== "string"
+  )
+    throw new ReviewFormatError(
+      "Return explanation as an object containing only a text reason.",
+      "description-explanation",
+    );
+  const { reason } = explanation;
+  const problem = descriptionReasonProblem(reason);
+  if (problem)
+    throw new ReviewFormatError(
+      "Use one or two sentences or '- ' bullets explaining the verdict. Indent a child bullet by two spaces below a parent. Keep the entire reason within 80 words and 640 characters; don't repeat the verdict or list reviewed files.",
+      problem,
+    );
+  if (
+    note != null &&
+    (verdict !== "Good description" || !isDescriptionNote(note))
+  )
+    throw new ReviewFormatError(
+      "Only Good description may add a one-line context note of at most 240 characters; otherwise omit it.",
+      "description-note",
     );
   const words = (text: string) =>
     text
@@ -79,10 +107,8 @@ export function parseDescriptionAssessment(
   ];
   if (
     [
-      explanation.reason,
-      ...(explanation.reason.includes("\n")
-        ? explanation.reason.split(/\r?\n/u).filter(Boolean)
-        : []),
+      reason,
+      ...(reason.includes("\n") ? reason.split(/\r?\n/u).filter(Boolean) : []),
       ...(note ? [note] : []),
     ].some((text) => {
       const paraphrase = words(text);
@@ -95,10 +121,11 @@ export function parseDescriptionAssessment(
   )
     throw new ReviewFormatError(
       "Paraphrase the file-backed context or mismatch; do not copy the title or description.",
+      "description-copied-wording",
     );
   return {
     verdict,
-    explanation: { reason: explanation.reason },
+    explanation: { reason },
     ...(note && { note }),
   };
 }

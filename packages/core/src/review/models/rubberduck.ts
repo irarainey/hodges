@@ -1,6 +1,7 @@
 import type { PanelCoverage } from "../../contracts/reports";
 import { recordHandledException } from "../../observability/host-diagnostics";
 import { recordReviewMetric } from "../../observability/review-metrics";
+import { ReviewModelsUnavailableError } from "../reports/errors";
 import {
   ModelRetryDeferredError,
   ReviewError,
@@ -8,6 +9,7 @@ import {
   ReviewTimeoutError,
 } from "../reports/parse";
 import type { SessionReviewSlots } from "../scheduler";
+import type { Reviewers } from "./available";
 import {
   isReviewInterruption,
   ModelRetryBudget,
@@ -19,7 +21,7 @@ type Attempt<T> = { ok: true; value: T } | { ok: false; error: unknown };
 
 /** Run independent reviews, then ask the lead to reconcile the validated drafts. */
 export async function reviewWithModels<T>(
-  models: readonly string[],
+  selection: readonly string[] | Reviewers,
   slots: SessionReviewSlots,
   signal: AbortSignal,
   assess: (
@@ -36,6 +38,24 @@ export async function reviewWithModels<T>(
     retryFileFormat?: boolean;
   } = {},
 ): Promise<{ value: T; panelCoverage?: PanelCoverage; usedModels?: string[] }> {
+  const { models, unavailable: skipped } =
+    typeof selection === "function"
+      ? await selection()
+      : { models: selection, unavailable: [] };
+  const selected = models.length + skipped.length;
+  const unavailable = [...skipped];
+  function coverage(used: number, reason: PanelCoverage["reason"]) {
+    return used < selected
+      ? {
+          panelCoverage: {
+            used,
+            selected,
+            reason,
+            ...(unavailable.length && { unavailableModels: unavailable }),
+          },
+        }
+      : {};
+  }
   function contributors(results: { draft: T; model?: string }[]) {
     if (!reportModel) return {};
     const ids = results.flatMap(
@@ -114,23 +134,48 @@ export async function reviewWithModels<T>(
         )
           return false;
         const kind = reviewFailureKind(r.error);
-        return (
-          (kind === "transient" || (kind === "timeout" && !hasDraft)) &&
-          budgets[i].takeRetry()
-        );
+        if (kind !== "transient" && !(kind === "timeout" && !hasDraft))
+          return false;
+        if (budgets[i].takeRetry()) return true;
+        if (retryFileFormat && r.error instanceof ReviewFormatError)
+          results[i] = {
+            ok: false,
+            error: new ReviewFormatError(r.error.correction, r.error.kind, {
+              retries: budgets[i].used,
+              cause: r.error,
+            }),
+          };
+        return false;
       });
       if (!pending.length) return results;
     }
   }
   const completed = await stage(models.length ? models : [undefined]);
+  for (const [i, result] of completed.entries()) {
+    if (
+      !result.ok &&
+      result.error instanceof ReviewModelsUnavailableError &&
+      models[i]
+    )
+      unavailable.push(models[i]);
+  }
+  if (unavailable.length && completed.every((result) => !result.ok)) {
+    if (unavailable.length === selected)
+      throw new ReviewModelsUnavailableError(unavailable);
+    throw new ReviewError(
+      `Currently unavailable on GitHub Copilot: ${unavailable.join(", ")}. The remaining models did not return a usable review. Retry or choose another model in Preferences → Models.`,
+    );
+  }
   if (completed.every((r) => !r.ok && reviewFailureKind(r.error) === "timeout"))
     throw new ReviewTimeoutError();
   if (single) {
     const [result] = completed;
     if (!result.ok) throw result.error;
+    if (unavailable.length) recordReviewMetric("rubberduckPartialPanels");
     return {
       value: result.value,
       ...contributors([{ draft: result.value, model: models[0] }]),
+      ...coverage(1, "unavailable"),
     };
   }
   const reviewers = completed.flatMap((result, i) =>
@@ -147,7 +192,7 @@ export async function reviewWithModels<T>(
       "None of the selected models returned a usable review. Retry or check the models in Preferences.",
     );
   }
-  if (reviewers.length < models.length)
+  if (reviewers.length < selected)
     recordReviewMetric("rubberduckPartialPanels");
   let reason: PanelCoverage["reason"] = completed.some(
     (r) => !r.ok && reviewFailureKind(r.error) === "timeout",
@@ -166,13 +211,7 @@ export async function reviewWithModels<T>(
           ...reviewers,
           { draft: final.value, model: lead.model },
         ]),
-        ...(reviewers.length < models.length && {
-          panelCoverage: {
-            used: reviewers.length,
-            selected: models.length,
-            reason,
-          },
-        }),
+        ...coverage(reviewers.length, reason),
       };
     recordReviewMetric("rubberduckReconciliationFallbacks");
     reason =
@@ -183,6 +222,6 @@ export async function reviewWithModels<T>(
   return {
     value: lead.draft,
     ...contributors([lead]),
-    panelCoverage: { used: 1, selected: models.length, reason },
+    ...coverage(1, reason),
   };
 }

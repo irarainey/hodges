@@ -1,12 +1,17 @@
 import type { CacheScope } from "../cache/sqlite-store";
 import type { AnalysisEngine } from "../contracts/analysis-engine";
-import type { ChatDelta, ReviewChatResult } from "../contracts/chat";
+import {
+  type ChatDelta,
+  needsFileConversationTitle,
+  type ReviewChatResult,
+} from "../contracts/chat";
 import type {
   CachedFileReport,
   ReviewedPullDetails,
   ReviewReport,
 } from "../contracts/reports";
 import { snapshotChange } from "../diff/snapshot-change";
+import { trackWork } from "../observability/activity-log";
 import { recordHandledException } from "../observability/host-diagnostics";
 import { fileLookup } from "../pulls/changed-files";
 import { pullContext } from "../pulls/context";
@@ -36,6 +41,7 @@ import {
   rememberConversation,
   restartConversation,
   saveReply,
+  updateConversationTitle,
 } from "./conversation-history";
 import { confirmGithubLineAccess, openLineThread } from "./line-thread";
 import { request } from "./request";
@@ -43,6 +49,7 @@ import { captureReviewChat, restoreReviewChats } from "./review-contexts";
 
 export class ReviewChats {
   private readonly pending = new Set<string>();
+  private readonly pendingTitles = new Set<string>();
   constructor(private readonly store: CacheScope) {}
 
   capture<T extends ReviewReport>(
@@ -140,6 +147,39 @@ export class ReviewChats {
       return rememberConversation(this.store, url, number, view(op.id, chat));
     if (op.action === "deleteArchive")
       return deleteArchive(this.store, url, number, op.id);
+    if (op.action === "nameFile") {
+      if (
+        chat.updatedAt !== op.expectedUpdatedAt ||
+        !needsFileConversationTitle(chat)
+      )
+        return {};
+      const key = JSON.stringify([url, number, op.id, chat.updatedAt]);
+      if (this.pendingTitles.has(key)) return {};
+      const generate = engine.titleConversation?.bind(engine);
+      if (!generate)
+        throw new RepositoryError("Conversation titles are unavailable.");
+      const id = op.id;
+      this.pendingTitles.add(key);
+      try {
+        return await trackWork(
+          host.activity,
+          "nameFileConversation",
+          signal,
+          () =>
+            updateConversationTitle(
+              this.store,
+              url,
+              number,
+              id,
+              chat,
+              host,
+              generate,
+            ),
+        );
+      } finally {
+        this.pendingTitles.delete(key);
+      }
+    }
     if (chat.archived)
       throw new RepositoryError("Archived conversations are read-only.");
     if (

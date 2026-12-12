@@ -4,22 +4,27 @@ import { recordHandledException } from "../../observability/host-diagnostics";
 import type { ReviewJob } from "../job";
 import { isReviewInterruption, reviewFailureKind } from "../models/retries";
 import { reviewWithModels } from "../models/rubberduck";
+import { ReviewModelsUnavailableError } from "../reports/errors";
 import type { DescriptionEvidence } from "./description";
 
 export async function assessWording(
-  { models, slots, signal, credentials, guidance }: ReviewJob,
+  { reviewers, slots, signal, credentials, guidance }: ReviewJob,
   check: NonNullable<AnalysisEngine["checkDescription"]>,
   evidence: DescriptionEvidence,
 ) {
   const { value, ...status } = await reviewWithModels<DescriptionAssessment>(
-    models,
+    reviewers,
     slots,
     signal,
     (id, ...drafts) =>
       check(credentials, evidence, signal, id, guidance, ...drafts),
   ).catch((error: unknown) => {
     signal.throwIfAborted();
-    if (isReviewInterruption(error)) throw error;
+    if (
+      isReviewInterruption(error) ||
+      error instanceof ReviewModelsUnavailableError
+    )
+      throw error;
     recordHandledException("description-check", error);
     return {
       value: { verdict: null },

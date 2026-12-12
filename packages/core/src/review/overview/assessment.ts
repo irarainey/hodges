@@ -28,7 +28,7 @@ import { excludedFileCategory, overallRisk } from "../reports/risk";
 import { descriptionEvidence } from "./description";
 import { assessWording } from "./description-check";
 import { maxPullEvidenceBytes, type PullEvidence } from "./evidence";
-import type { OverviewNote } from "./groups";
+import { overviewGrouping } from "./groups";
 import { overviewContext } from "./source-context";
 import { synthesisePull } from "./synthesis";
 
@@ -93,7 +93,7 @@ export async function assessPull(
   let { details } = read;
   if (execution.overviewOnly && !details.revision)
     throw new RepositoryError(
-      "Cannot verify saved file reviews for this PR. Use Review again in the PR toolbar to run a whole review.",
+      "Cannot verify saved file reviews for this PR. Use the PR toolbar to review all files.",
     );
   recordReviewMetric("commitsListed", sha ? 1 : details.commits.items.length);
   recordReviewMetric("commitListTruncated", Number(details.commits.truncated));
@@ -264,7 +264,6 @@ export async function assessPull(
       ...(descriptionCheck && { descriptionCheck }),
     });
   let chatEvidence: PullEvidence | undefined;
-  const combineGroup = engine.combineOverviewGroup?.bind(engine);
   const assessment = await synthesisePull(
     details,
     changes,
@@ -282,7 +281,7 @@ export async function assessPull(
           );
       }
       const { value: report, ...panel } = await reviewWithModels<PullReport>(
-        models,
+        job.reviewers,
         slots,
         signal,
         (id, ...drafts) =>
@@ -295,7 +294,13 @@ export async function assessPull(
             guidance,
             ...drafts,
           ),
-        { reportModel: (draft) => draft.model },
+        {
+          reportModel: (draft) => draft.model,
+          onStart:
+            !sha && execution.progress
+              ? () => progress({ kind: "synthesis", writing: true })
+              : undefined,
+        },
       );
       return { ...report, ...panel };
     },
@@ -308,20 +313,12 @@ export async function assessPull(
     descriptionCheck?.verdict === "Good description"
       ? descriptionCheck.note
       : undefined,
-    combineGroup && {
-      slots,
-      async combine(inputs) {
-        const { value } = await reviewWithModels<OverviewNote[]>(
-          models.slice(0, 1),
-          slots,
-          signal,
-          (id, ..._drafts) =>
-            combineGroup(credentials, inputs, signal, id, guidance),
-          { retryFileFormat: true },
-        );
-        return value;
-      },
-    },
+    overviewGrouping(
+      job,
+      execution.progress &&
+        ((groups) => progress({ kind: "synthesis", groups })),
+    ),
+    snapshot?.expectedChangeCount,
   );
   signal.throwIfAborted();
   if (assessment.coverage && reusedFiles)
@@ -338,6 +335,7 @@ export async function assessPull(
   if (descriptionCheck) assessment.descriptionCheck = descriptionCheck;
   if (!sha && assessment.coverage) {
     const breakdown = emptyFileBreakdown();
+    const failed: string[] = [];
     for (const change of changes)
       if ("review" in change)
         countFileRating(
@@ -345,6 +343,8 @@ export async function assessPull(
           overallRisk(change.review.scores),
           change.review.findings,
         );
+      else if ("reviewFailed" in change) failed.push(change.path);
+    if (failed.length) assessment.failedFilePaths = failed;
     assessment.coverage = { ...assessment.coverage, breakdown };
   }
   const report = chats
@@ -378,6 +378,8 @@ export async function assessPull(
         : undefined,
     );
   snapshot?.savePull(report);
+  if (report.changeCount !== undefined)
+    recordReviewMetric("overviewChangeCount", report.changeCount);
   // Streaming callers already received every file report.
   return {
     ...report,

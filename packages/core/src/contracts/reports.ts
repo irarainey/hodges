@@ -10,13 +10,14 @@ import type { FileFinding } from "../review/reports/file-findings";
 import { isReviewProse } from "../review/reports/prose";
 import type { RiskLevel, RiskScores } from "../review/reports/risk";
 import type { ReviewBudget } from "./review-options";
-import type { Walkthrough } from "./walkthrough";
 
 function plainLine(text: string) {
   return (
     text.length > 0 &&
     text === text.trim() &&
-    !/[\r\n]|^(?:#{1,6}\s|[-+*](?:\s|$)|\d+[.)]\s|>|```|~~~)/u.test(text) &&
+    !/[\r\n]|^(?:#{1,6}(?:\s|$)|[-+*](?:\s|$)|\d+[.)]\s|>|```|~~~|=+$|-+$)/u.test(
+      text,
+    ) &&
     !/^(?:\*\*|__)?(?:what changed|why this rating|summary)(?:\*\*|__)?\s*(?::|$)/iu.test(
       text,
     )
@@ -42,14 +43,44 @@ function validReviewLines(
 
 export function isReviewNarrative(
   value: unknown,
-  _scope?: ReviewBudget["scope"],
+  scope?: ReviewBudget["scope"],
 ): value is string {
-  return typeof value === "string" && validReviewLines(value, plainLine);
+  if (typeof value !== "string") return false;
+  if (scope !== "whole PR" || !value.includes("### "))
+    return validReviewLines(value, plainLine);
+
+  const headings = new Set<string>();
+  let needsBody = false;
+  const valid = validReviewLines(value, (line, bullet, index) => {
+    if (!bullet && line.startsWith("### ")) {
+      const title = line.slice(4);
+      if (
+        index === 0 ||
+        value.startsWith("- ") ||
+        needsBody ||
+        !plainLine(title) ||
+        !/\p{L}/u.test(title) ||
+        !isReviewProse(title) ||
+        /^(?:overview|implementation|configuration|tests?|risks?)[:.]?$/iu.test(
+          title,
+        ) ||
+        headings.has(title.toLowerCase())
+      )
+        return false;
+      headings.add(title.toLowerCase());
+      needsBody = true;
+      return true;
+    }
+    needsBody = false;
+    return plainLine(line);
+  });
+  return valid && !needsBody && headings.size !== 1;
 }
 
 export interface PanelCoverage {
   used: number;
   selected: number;
+  unavailableModels?: string[];
   reason:
     | "timeout"
     | "unavailable"
@@ -123,14 +154,14 @@ export function isDescriptionNote(value: unknown): value is string {
 }
 
 const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
-function descriptionReason(value: unknown): value is string {
+export function descriptionReasonProblem(value: unknown) {
+  if (typeof value !== "string") return "description-reason-format";
   if (
-    typeof value !== "string" ||
     value.length > 640 ||
     withoutReviewBullets(value).split(/\s+/u, 81).length > 80
   )
-    return false;
-  return validReviewLines(value, (text, bullet, index) => {
+    return "description-reason-length";
+  const valid = validReviewLines(value, (text, bullet, index) => {
     return (
       (index === 0 || bullet) &&
       descriptionLine(text, 640) &&
@@ -142,6 +173,7 @@ function descriptionReason(value: unknown): value is string {
       )
     );
   });
+  if (!valid) return "description-reason-format";
 }
 
 export function isDescriptionExplanation(
@@ -150,7 +182,7 @@ export function isDescriptionExplanation(
   if (!value || typeof value !== "object" || !("reason" in value)) return false;
   const { reason } = value;
   return (
-    descriptionReason(reason) &&
+    !descriptionReasonProblem(reason) &&
     // Older saved explanations may still carry citations.
     (!("paths" in value) ||
       (Array.isArray(value.paths) &&
@@ -174,7 +206,8 @@ export function isDescriptionVerdict(
 
 export interface PullReport extends ReviewSummary {
   findings?: never;
-  walkthrough?: Walkthrough;
+  changeCount?: number;
+  failedFilePaths?: string[];
   descriptionCheck?: {
     key: string;
     verdict: DescriptionVerdict | null;
@@ -204,6 +237,15 @@ export interface PullReport extends ReviewSummary {
       omittedSeriousFiles?: number;
     };
   };
+}
+
+export function completeFileReviewCoverage(coverage?: PullReport["coverage"]) {
+  // An overview may get a patch excerpt even when every block was reviewed.
+  return (
+    !!coverage &&
+    !coverage.listTruncated &&
+    coverage.reviewed === coverage.listed
+  );
 }
 
 export type ReviewReport = FileReport | PullReport;

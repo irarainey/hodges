@@ -53,13 +53,14 @@ To change the order in the workspace picker, drag a repository by its name in **
 Signing out clears tokens, not addresses. After signing back in, choose **Continue to repositories** in the **Models** step. Your previous addresses are under **Saved repositories**.
 
 1. If you're signed in with GitHub and the repository is on GitHub, choose **Connect with GitHub** to check access with that sign-in. Otherwise, or if you prefer a separate token, choose **Enter token**. Hodges fills in the URL; paste the repository token and choose **Connect repository**.
-2. Repeat for as many repositories as you need, then choose **Open workspace**. Only connected repositories appear in the workspace picker. The others stay in Setup, even if an access check failed.
+2. **Connect with GitHub** also checks other disconnected repositories saved under the same GitHub user or organisation. A repository the GitHub App can't read stays disconnected. Existing connections, including those using separate tokens, are left alone.
+3. Choose **Open workspace**. Only connected repositories appear in the workspace picker. The others stay in Setup, even if an access check failed.
 
 ## Replace a repository token
 
 Choose **Manage repositories** (the **+** beside the repository picker), then **Update** beside the repository. Enter the new token. **Copy any reviews or chats you want to keep before choosing Update beneath the token field.** If the new token passes the access check, Hodges replaces the old connection and clears that repository's saved work. A failed check leaves the old connection in place. Choose **Cancel** to discard the draft token and return to the empty repository form without changing access.
 
-If several repositories use the same token, update each one before revoking the old token at [GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens), [GitLab](https://docs.gitlab.com/user/project/settings/project_access_tokens/) or [Azure DevOps](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate?view=azure-devops).
+If other saved repositories on that provider are disconnected or use a separate token, Hodges lists them before submitting the token. Choose **Only this repository**, or **Check and update all** to try the same token for the listed repositories. Hodges checks the repository you chose first. If it succeeds, Hodges checks the others individually. Each successful update clears that repository's saved reviews and chats; a failed check leaves its access and saved work unchanged. Check the results before revoking the old token at [GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens), [GitLab](https://docs.gitlab.com/user/project/settings/project_access_tokens/) or [Azure DevOps](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate?view=azure-devops).
 
 Enter repository tokens only in the repository token field, not in a URL or the model API-key field. Keep tokens out of logs, issues and chat. **If a token leaks, revoke it at the provider immediately.** Removing a repository from Hodges doesn't revoke the token.
 

@@ -19,10 +19,11 @@ import RepositoryLink from "../repository/RepositoryLink.vue";
 import CommitList from "../review/commits/CommitList.vue";
 import ChangedFiles from "../review/files/ChangedFiles.vue";
 import { groupChangedFiles, nearbyPreviews, type RankedGroup, summariseFileReviews } from "../review/files/file-list";
+import { pullActivity, reviewActivityLabel } from "../review/overview/activity-label";
 import DescriptionStatusPill from "../review/overview/DescriptionStatusPill.vue";
-import OverviewExplanation from "../review/overview/OverviewExplanation.vue";
+import OverviewElapsed from "../review/overview/OverviewElapsed.vue";
 import PullReviewSummary from "../review/overview/PullReviewSummary.vue";
-import { currentDescriptionCheck, currentDescriptionStatus, descriptionProgressLabel, missingDescriptionReason, reviewActivityLabel, reviewableDescriptionKey } from "../review/overview/pull-reviews";
+import { currentDescriptionCheck, currentDescriptionStatus, descriptionProgressLabel, missingDescriptionReason, reviewableDescriptionKey } from "../review/overview/pull-reviews";
 import ApprovalPill from "../review/queue/ApprovalPill.vue";
 import PullStatusBadges from "../review/queue/PullStatusBadges.vue";
 import PullTimestamp from "../review/queue/PullTimestamp";
@@ -51,10 +52,6 @@ const selectedQueueItem = computed(() => pullQueue.value?.items.value.find(pr =>
 const checkingDescription = computed(() => selectedReview.value?.phase === "description");
 const overviewBusy = computed(() => !!selectedReview.value?.phase && !checkingDescription.value);
 const overviewResult = computed(() => overviewBusy.value ? undefined : selectedReview.value);
-const walkthrough = computed(() => {
-  const trace = overviewResult.value?.report?.walkthrough;
-  if (trace && !overviewResult.value?.outdatedHead && details.value?.revision === trace.revision && details.value.headCommit === trace.head) return trace;
-});
 const savedOverview = computed(() => !details.value && !detailError.value && !overviewBusy.value ? description.value?.savedOverview : undefined);
 const overviewTabRating = computed(() => details.value ? selectedReview.value?.report?.level : !overviewBusy.value ? openingBadges.value?.reviewLevel ?? savedOverview.value?.level : undefined);
 const checkKey = computed(() => reviewableDescriptionKey(selectedReview.value, details.value?.descriptionKey));
@@ -72,7 +69,7 @@ const descriptionStatus = computed(() => details.value
 const descriptionProgress = computed(() => hasDescription.value ? descriptionProgressLabel(selectedReview.value, details.value?.descriptionKey, terms.short) : undefined);
 const changedFileCount = computed(() => details.value ? { count: details.value.files.items.length, truncated: details.value.files.truncated } : openingBadges.value?.changedFiles);
 const fileTabCount = computed(() => {
-  const progress = selectedReview.value?.fileCount;
+  const progress = selectedReview.value?.phase === "files" && selectedReview.value.fileCount;
   if (progress) return `${progress.checked}/${progress.total}`;
   const files = changedFileCount.value;
   return files && `${files.count}${files.truncated ? "+" : ""}`;
@@ -92,7 +89,7 @@ const descriptionCheckMessage = computed(() => {
 });
 const fileActivity = computed(() => fileReviews.value?.activity.value);
 const reviewActivity = computed(() => reviewActivityLabel(
-  selectedReview.value?.phase, fileActivity.value?.phase, commitReviews.value?.phase, terms.short,
+  selectedReview.value, fileActivity.value?.phase, commitReviews.value?.phase, terms.short,
 ));
 const awaitingFileResults = computed(() => selectedReview.value?.phase === "files");
 const commitRisk = computed(() => details.value ? commitReviews.value?.current.report?.level : openingBadges.value?.commitReviewLevel);
@@ -107,19 +104,15 @@ const discussionNumber = computed(() => profile.ready && profile.settings.showIn
 const discussionVersion = computed(() => details.value?.version ?? selectedQueueItem.value?.version ?? selected.value?.version);
 const { comments: discussion, loading: discussionLoading, error: discussionError, reload: retryDiscussion } = useCommentRead(() => {
   const number = discussionNumber.value;
-  if (number !== undefined) return async signal => {
-    const reviews = pullReviews.value, version = discussionVersion.value, total = comments.value?.commentCount;
-    try {
-      const rows = await api.getPullComments(repository, number, signal);
-      if (!signal.aborted && version && total !== undefined)
-        reviews?.update(number, { discussionBadge: {version, total, count:rows.length} });
-      return rows;
-    } catch (error) {
-      if (!signal.aborted) reviews?.update(number, {discussionBadge: undefined});
-      throw error;
-    }
-  };
-}, () => comments.value?.commentCount);
+  if (number !== undefined) return signal => api.getPullComments(repository, number, signal);
+}, () => comments.value?.commentCount, () => discussionVersion.value);
+watch([discussionNumber, discussionVersion, () => comments.value?.commentCount, discussionLoading, discussionError, discussion],
+  ([number, version, total, loading, error, rows]) => {
+    if (number === undefined || loading) return;
+    if (error) pullReviews.value?.update(number, { discussionBadge: undefined });
+    else if (version && total !== undefined)
+      pullReviews.value?.update(number, { discussionBadge: { version, total, count: rows.length } });
+  }, { flush: "post" });
 const discussionCount = computed(() => {
   if (!discussionLoading.value) return discussion.value.length;
   const saved = selectedReview.value?.discussionBadge;
@@ -208,7 +201,7 @@ watch(details, () => {
       <div class="flex w-full flex-wrap items-center gap-1 rounded-lg bg-muted p-0.75 pr-2">
         <TabsList :aria-label="`${terms.title} sections`" class="section-tabs h-auto min-w-0 max-w-full flex-wrap items-stretch p-0">
           <TabsTrigger value="overview">
-            <ReviewProgress v-if="selectedReview?.phase === 'running'" compact :label="`Generating ${terms.short} overview…`" /><Layers v-else /> Overview
+            <ReviewProgress v-if="selectedReview?.phase === 'running'" compact :label="pullActivity(selectedReview, terms.short)" /><Layers v-else /> Overview
             <RiskPill v-if="overviewTabRating" class="tab-risk" :level="overviewTabRating" :title="`Last completed ${terms.short} review`" />
           </TabsTrigger>
           <TabsTrigger value="files">
@@ -233,7 +226,7 @@ watch(details, () => {
           </TabsTrigger>
         </TabsList>
         <div class="ml-auto flex items-center gap-1">
-          <ReviewActionButton :subject="`whole ${terms.noun}`" :busy="!!selectedReview?.files" :disabled="(!details || !!selectedReview?.phase) && !selectedReview?.files"
+          <ReviewActionButton :subject="`whole ${terms.noun}`" :idle-label="overviewTabRating || outdatedHead ? 'Review all files again' : 'Review all files'" :busy="!!selectedReview?.files" :disabled="(!details || !!selectedReview?.phase) && !selectedReview?.files"
             @click="selectedReview?.files ? cancelReview(selected.number) : pullReviews?.review(selected.number)" />
           <Button type="button" size="xs" variant="quiet"
             aria-controls="review-chat-panel" aria-label="Conversations" :aria-expanded="chatOpen" :disabled="!chatOpen && (!details || !!reviewActivity)"
@@ -246,7 +239,7 @@ watch(details, () => {
         <ReviewProgress :label="`Loading ${tab}…`" />
       </TabsContent>
       <TabsContent v-if="details || !detailError" value="overview" class="section-body">
-        <ReportCard :key="selected.number"
+        <ReportCard :key="selected.number" class="overview-report"
           :outdated-head="outdatedHead"
           :review-subject="`${terms.short} overview`" :busy="selectedReview?.overviewOnly" :read-only="!details || !!selectedReview?.phase"
           :report="details ? overviewResult?.report : savedOverview"
@@ -254,8 +247,8 @@ watch(details, () => {
           :progress-label="reviewActivity ?? (!details && !savedOverview ? `Loading ${terms.noun} details…` : undefined)"
           @chat="openChat" @summarise="pullReviews?.review(selected.number, 'manual', 'overview')" @cancel="cancelReview(selected.number)"
         >
-          <template v-if="walkthrough && fileReviews" #summary="{ summary }">
-            <OverviewExplanation :summary="summary" :walkthrough="walkthrough" :repository="repository" :number="selected.number" :preview="fileReviews.preview" />
+          <template v-if="selectedReview?.writingSince !== undefined" #progress-detail>
+            <OverviewElapsed :since="selectedReview.writingSince" />
           </template>
           <template v-if="overviewCounts" #default>
             <hr class="border-border">

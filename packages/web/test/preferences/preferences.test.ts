@@ -279,7 +279,7 @@ it("uses the picker names for the status bar and review credits without opening 
   session.reviewModel = catalog[0].id;
   expect(prefs.modelLabel).toBe(catalog[0].name);
   profile.settings.models.github = "no-longer-listed";
-  expect(prefs.modelLabel).toBe("no-longer-listed");
+  expect(prefs.modelLabel).toBe("no-longer-listed (unavailable)");
   session.status = { mode: "byok", provider: "azure", model: catalog[0].id };
   expect(prefs.modelLabel).toBe(catalog[0].id);
   expect(credits.value).toEqual([catalog[1].id, catalog[0].id]);
@@ -301,6 +301,30 @@ it("resolves a saved report's contributors independently of the current selectio
   expect(names.value).toEqual(["Saved Model", "retired-model"]);
   expect(prefs.modelLabel).toBe("Copilot default");
   expect(list).toHaveBeenCalledTimes(2);
+});
+
+it("refreshes availability without changing the saved panel or treating a failed lookup as a removal", async () => {
+  const api = new HttpApiClient();
+  const primary = { id: "lead", name: "Primary" };
+  const second = { id: "second", name: "Second" };
+  vi.spyOn(api, "listReviewModels")
+    .mockResolvedValueOnce([second])
+    .mockRejectedValueOnce(new Error("Catalog offline"))
+    .mockResolvedValueOnce([primary, second]);
+  const { prefs, profile, session } = launch(api);
+  profile.settings.models.github = "lead,second";
+  session.status = { mode: "github" };
+  await vi.waitFor(() =>
+    expect(prefs.modelLabel).toBe("lead (unavailable) / Second"),
+  );
+  expect(prefs.unavailableModels(prefs.selectedModels)).toEqual(["lead"]);
+  await prefs.loadModels(true);
+  expect(prefs.modelsError).toBe("Catalog offline");
+  expect(prefs.unavailableModels(prefs.selectedModels)).toEqual([]);
+  await prefs.loadModels(true);
+  expect(prefs.unavailableModels(prefs.selectedModels)).toEqual([]);
+  expect(prefs.modelLabel).toBe("Primary / Second");
+  expect(prefs.reviewModel).toBe("lead,second");
 });
 
 it("does not enable the workspace when a legacy opt-out cannot be read", async () => {

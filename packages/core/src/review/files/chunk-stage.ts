@@ -1,40 +1,53 @@
 import type { SessionReviewSlots } from "../scheduler";
 
-// Each model call acquires its own permits (including panel/validation calls).
-// Don't hold a permit around a chunk, or queue an entire file ahead of its peers.
+const maxActiveBlocks = 4;
+
 export async function chunkStage<T>(
   count: number,
   slots: SessionReviewSlots,
   signal: AbortSignal,
   run: (index: number) => Promise<T>,
+  modelsPerBlock = 1,
 ): Promise<T[]> {
   const results: T[] = [];
   let next = 0;
+  let active = 0;
   let failure: { error: unknown } | undefined;
-  const active = new Set<Promise<void>>();
-  for (;;) {
-    while (
-      !failure &&
-      !signal.aborted &&
-      next < count &&
-      active.size < 2 &&
-      (!active.size || (slots.capacity > 1 && slots.available > 0))
-    ) {
-      const index = next++;
-      const task = run(index)
-        .then(
-          (result) => {
-            results[index] = result;
-          },
-          (error: unknown) => {
-            failure ??= { error };
-          },
-        )
-        .finally(() => active.delete(task));
-      active.add(task);
+  const pending = () => !failure && !signal.aborted && next < count;
+  let onCompletion: (() => void) | undefined;
+  async function assess(index: number) {
+    active++;
+    try {
+      results[index] = await run(index);
+    } catch (error) {
+      failure ??= { error };
+    } finally {
+      active--;
+      onCompletion?.();
     }
-    if (!active.size) break;
-    await Promise.race(active);
+  }
+  function startSpareBlocks() {
+    // Each block submits its own model calls. Don't take an outer permit or
+    // queue a panel that would occupy the last session or host slot.
+    while (
+      pending() &&
+      active < maxActiveBlocks &&
+      (active + 1) * modelsPerBlock < slots.capacity &&
+      slots.available > modelsPerBlock
+    )
+      void assess(next++);
+  }
+  for (;;) {
+    if (!active && pending()) void assess(next++);
+    if (!active) break;
+    const unsubscribe =
+      pending() && active < maxActiveBlocks
+        ? slots.onSpareCapacity(startSpareBlocks)
+        : undefined;
+    await new Promise<void>((resolve) => {
+      onCompletion = resolve;
+    });
+    unsubscribe?.();
   }
   signal.throwIfAborted();
   if (failure) throw failure.error;

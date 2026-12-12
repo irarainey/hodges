@@ -89,8 +89,26 @@
   gap: 0.45rem;
   padding-top: 0.65rem;
 }
+:is(.report-body, .user-comment) .markdown-text {
+  font-size: 0.84375rem;
+}
 .report-body .markdown-text {
   max-width: none;
-  font-size: 0.8125rem;
   overflow-wrap: anywhere;
+}
+.overview-report .report-body > .markdown {
+  & > h3 {
+    font-size: 0.9375rem;
+    line-height: 1.4;
+  }
+  & > h3:not(:first-child) {
+    margin-block-start: 1rem;
+  }
+  & > :is(ul, ol) > li + li {
+    margin-block-start: 0.5rem;
+  }
+  & li > :is(ul, ol),
+  & li li + li {
+    margin-block-start: 0.25rem;
+  }
 }

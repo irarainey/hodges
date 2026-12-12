@@ -4,7 +4,7 @@ Suppose a PR says “Keep the draft if a save fails.” The editor, storage code
 
 ## Before you open the PR
 
-**To browse without sending code to a model**, turn off **Preferences → Review runs → Automatically review PRs and files** before opening the PR. Automatic reviews are on by default. With them off, you can still read the diff and choose **Review again** in the PR toolbar beside **Conversations** when you want a whole review.
+**To browse without sending code to a model**, turn off **Preferences → Review runs → Automatically review PRs and files** before opening the PR. Automatic reviews are on by default. With them off, you can still read the diff and choose **Review all files** in the PR toolbar beside **Conversations** when you want a whole review.
 
 If failure handling is something you regularly review, you can [add instructions in **Review guidance**](preferences.md#personalise-reviews-with-additional-instructions) before the first review: “When a save fails, explain what the user sees and whether their work survives.”
 
@@ -29,14 +29,6 @@ Above the author's text, **Hodges says…** explains the [description verdict](r
 Open **Overview** and look under **Hodges says…**. You can often read a saved overview while the files and commits load. It describes the commit Hodges reviewed. If a refresh finds new commits, your [automatic review settings](preferences.md#review-runs) decide whether Hodges starts another review. While it runs, you can read finished explanations in **Files** or choose **Cancel review** in the PR toolbar.
 
 The overview starts with the main change. If the editor now keeps the draft, a new test for a failed save helps explain that behaviour. An independent change, such as a new default retry limit, gets its own explanation. To inspect a file the overview doesn't name, open **Files**. [Files by risk rating and Hodges review notes](risk.md#find-the-reason-behind-a-rating) can help you choose where to look first.
-
-### Walk through this change
-
-When the main behaviour can be traced across files, expand **Walk through this change** in the Overview. Choose any step to see its explanation beside the reviewed lines, then use **Next step** or **Previous step** without leaving the Overview. For the draft example you might follow the save handler into its failure branch, then open the assertion that checks whether the draft survived. A test assertion shows what the test checks, not that it passed.
-
-An overview point can also offer **Inspect change**. It opens the supporting step in the same walkthrough, not another explanation. Choose **Return to overview point** to return keyboard focus to where you started. Not every point has a supported route through the supplied source, and older saved reviews may have no direct links. Opening evidence isn't recorded as having read or understood it.
-
-**Before** and **After** point to removed and added lines; **Unchanged context** points to a line present on both sides. For source outside the diff, the link opens the line at the reviewed commit. **Not verified** stays visible even when the walkthrough is collapsed. It names a specific limit of the evidence, not a confidence score. Hodges hides the walkthrough if the commits being compared have changed or it can't point to enough reviewed lines. Stepping through it doesn't call the model again.
 
 ### When a file is reviewed in blocks
 

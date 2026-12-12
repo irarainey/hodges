@@ -9,6 +9,14 @@ export function isComparisonRevision(value: unknown): value is string {
   );
 }
 
+export function isComparisonAtHead(revision: unknown, head: unknown) {
+  return (
+    isGitObjectId(head) &&
+    isComparisonRevision(revision) &&
+    revision.toLowerCase().startsWith(`["${head.toLowerCase()}",`)
+  );
+}
+
 export function outdatedReviewHead(reviewed: unknown, current: unknown) {
   return isGitObjectId(reviewed) &&
     isGitObjectId(current) &&

@@ -1,5 +1,6 @@
 import { diagnosticMetrics, rendererExitReason } from "./diagnostic-details";
 import type { Activity, ActivityRecord, Outcome } from "./diagnostic-record";
+import { exceptionDetails } from "./exception-details";
 import { type FailureReason, failureReason } from "./failure";
 
 export {
@@ -22,7 +23,9 @@ export type FinishActivity = (
     reason?: FailureReason;
   },
 ) => void;
-export type LogSink = (record: ActivityRecord) => void;
+export type LogSink = ((record: ActivityRecord) => void) & {
+  enabled?: () => boolean;
+};
 const ignore: FinishActivity = () => {};
 
 export function failureOutcome(error: unknown, signal?: AbortSignal): Outcome {
@@ -44,7 +47,10 @@ export function activityLog(
 ) {
   let sequence = 0;
   let generation = 0;
-  function begin(action: Activity, pullKey = currentPull?.()): FinishActivity {
+  function begin(
+    action: Activity,
+    pullKey = currentPull?.(),
+  ): FinishActivity & { readonly operation?: number } {
     const write = sink;
     if (!write) return ignore;
     const session = generation;
@@ -53,7 +59,7 @@ export function activityLog(
     const fixed = { source, action, operation, ...(pullKey && { pullKey }) };
     write({ ...fixed, outcome: "started" });
     let finished = false;
-    return (outcome, httpStatus, cause, details) => {
+    const finish: FinishActivity = (outcome, httpStatus, cause, details) => {
       if (finished || session !== generation) return;
       finished = true;
       write({
@@ -74,7 +80,14 @@ export function activityLog(
               ? failureReason(cause)
               : details?.reason,
         ...(source !== "web" &&
-          details?.context && { context: details.context }),
+          (details?.context || cause !== undefined) && {
+            context: {
+              ...(cause !== undefined &&
+                !details?.context?.description &&
+                exceptionDetails(cause)),
+              ...details?.context,
+            },
+          }),
         ...(action === "reviewExecution" &&
           source !== "web" &&
           details?.metrics && {
@@ -86,9 +99,10 @@ export function activityLog(
           }),
       });
     };
+    return Object.assign(finish, { operation });
   }
   return Object.assign(begin, {
-    enabled: () => !!sink,
+    enabled: () => !!sink && (sink.enabled?.() ?? true),
     setSink(write?: LogSink) {
       const previous = sink;
       if (write !== previous) generation++;

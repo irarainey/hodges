@@ -35,7 +35,7 @@ const scores = {
 } as const;
 const report = {
   summary:
-    "The review guide has a new name.\n\n- The README and chapter links point to the renamed guide.\n- The example greeting now welcomes readers.",
+    "### The review guide has a new name\n- The README and chapter links point to the renamed guide.\n### The greeting identifies the guide\n- The example now welcomes readers to the guide.",
   scores,
 };
 const fileReport = {
@@ -174,7 +174,8 @@ const provider = createServer(async (request, response) => {
       assert.match(evidence, /example greeting/);
       complete(response, {
         ...report,
-        outcomeRefs: [[0], [1, 2, 3, 4, 5, 6, 7], [0]],
+        changeCount: 2,
+        outcomeRefs: [[0], [1, 2, 3, 4, 5, 6, 7], [0], [0]],
       });
     } else if (calls === 4) {
       assert.equal(
@@ -360,7 +361,13 @@ try {
               "short",
               guidance,
             ),
-            { ...report, level: "ok", model: reviewModel },
+            {
+              ...report,
+              summary: `There are two main changes to review.\n\n${report.summary}`,
+              changeCount: 2,
+              level: "ok",
+              model: reviewModel,
+            },
           );
           const clean = await assessments.summariseFile(
             credentials,

@@ -24,10 +24,16 @@ it.each([
       expect(instruction).toContain(`summary: at most ${max} words`);
       expect(instruction).toContain("one level of nesting");
       expect(instruction).not.toContain("rationale");
-      const parse = (value: unknown) =>
+      const parse = (value: object) =>
         scope === "file"
           ? parseFileReport(JSON.stringify(value), budget, "")
-          : parsePullReport(JSON.stringify(value), budget);
+          : parsePullReport(
+              JSON.stringify({
+                ...(scope === "whole PR" && { changeCount: 1 }),
+                ...value,
+              }),
+              budget,
+            );
       const report = {
         summary: `${words(Math.floor(max / 2))}\n\n${words(Math.ceil(max / 2))}`,
         scores: fixtureScores(0),
@@ -35,6 +41,7 @@ it.each([
       };
       expect(parse(report)).toEqual({
         ...report,
+        ...(scope === "whole PR" && { changeCount: 1 }),
         level: "ok",
       });
       for (const summary of [
@@ -88,6 +95,58 @@ it.each([
     }
   },
 );
+
+it("accepts optional, populated peer sections only in a whole-PR overview", () => {
+  const lead = "Operators can recover interrupted jobs without starting over.";
+  const recovery = "### Jobs resume from the last checkpoint";
+  const exports = "### Auditors can export past runs";
+  const body =
+    "The worker reloads its saved position.\n- Jobs without a checkpoint still start over.";
+  const summary = [
+    lead,
+    recovery,
+    body,
+    exports,
+    "The export includes archived runs.",
+  ].join("\n\n");
+  const report = (summary: string, changeCount?: number) =>
+    JSON.stringify({ summary, scores: fixtureScores(0), changeCount });
+  const overview = (s: string) =>
+    parsePullReport(report(s, 1), reviewBudget("whole PR")).summary;
+  expect(overview(summary)).toBe(
+    summary.replace("The export includes", "- The export includes"),
+  );
+  expect(overview(lead)).toBe(lead);
+  expect(() =>
+    overview(summary.replace(exports, "#### Exporting runs")),
+  ).toThrow(
+    expect.objectContaining({
+      correction: expect.stringContaining("descriptive '### ' subheadings"),
+    }),
+  );
+  for (const invalid of [
+    summary.slice(lead.length + 2),
+    summary.slice(0, summary.indexOf(exports)).trimEnd(),
+    summary.replace(body, ""),
+    summary.slice(0, summary.lastIndexOf("\n\n")),
+    summary.replace(exports, recovery),
+    summary.replace(exports, "###"),
+    summary.replace(exports, "Exporting runs\n---"),
+    summary.replace(exports, "### Implementation"),
+    summary.replace(exports, "### git status"),
+  ])
+    expect(() => overview(invalid)).toThrow(ReviewFormatError);
+  expect(() =>
+    parsePullReport(report(summary), reviewBudget("commit")),
+  ).toThrow(ReviewFormatError);
+  expect(() =>
+    parseFileReport(
+      JSON.stringify({ summary, scores: 0, findings: [] }),
+      reviewBudget("file"),
+      "",
+    ),
+  ).toThrow(ReviewFormatError);
+});
 
 it.each(["short", "medium", "long"] as const)(
   "preserves %s commit thresholds and leaves file reviews unchanged",

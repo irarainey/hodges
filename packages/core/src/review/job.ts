@@ -12,6 +12,7 @@ import { recordHandledException } from "../observability/host-diagnostics";
 import type { PreparedPulls } from "../pulls/snapshots/prepared-pulls";
 import type { RepositoryGrant } from "../repository/address";
 import type { ReviewLifetime } from "./lifetime";
+import type { Reviewers } from "./models/available";
 import { isReviewInterruption, reviewFailureKind } from "./models/retries";
 import type { SessionReviewSlots } from "./scheduler";
 
@@ -45,6 +46,7 @@ export interface ReviewJob
   sha?: string;
   resume?: string;
   models: string[];
+  reviewers: Reviewers;
   execution: ReviewExecution;
   slots: SessionReviewSlots;
 }

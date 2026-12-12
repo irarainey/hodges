@@ -85,6 +85,36 @@ describe("review stream payloads", () => {
       expect(shown).toHaveBeenCalledExactlyOnceWith(preview);
     },
   );
+  it("delivers validated overview group counts but never accepts progress as a final review", async () => {
+    const progress = vi.fn();
+    const batch = { kind: "synthesis", groups: { completed: 2, total: 3 } };
+    await expect(
+      read(event("progress", batch), false, progress),
+    ).rejects.toThrow(/before completion/);
+    expect(progress).toHaveBeenCalledWith(batch);
+    progress.mockClear();
+    await expect(
+      read(
+        event("progress", { ...batch, groups: { completed: 4, total: 3 } }) +
+          event("done", pull),
+        false,
+        progress,
+      ),
+    ).rejects.toThrow();
+    expect(progress).not.toHaveBeenCalled();
+    const writing = { kind: "synthesis", writing: true };
+    await expect(
+      read(event("progress", writing) + event("done", pull), false, progress),
+    ).resolves.toEqual(pull);
+    expect(progress).toHaveBeenCalledWith(writing);
+    for (const invalid of [
+      { ...batch, writing: true },
+      { ...writing, writing: "yes" },
+    ])
+      await expect(
+        read(event("progress", invalid) + event("done", pull), false, progress),
+      ).rejects.toThrow();
+  });
   it("rejects a saved overview whose rating contradicts its scores before showing it", async () => {
     const preview = {
       title: "PR",
@@ -176,6 +206,28 @@ describe("review stream payloads", () => {
       progress,
     );
   }
+  it("preserves skipped model IDs and rejects coverage that names more missing models than possible", async () => {
+    const panelCoverage = {
+      used: 1,
+      selected: 2,
+      reason: "unavailable",
+      unavailableModels: ["retired"],
+    };
+    const partial = { ...file, panelCoverage };
+    await expect(read(event("done", partial), true)).resolves.toEqual(partial);
+    await expect(
+      read(
+        event("done", {
+          ...file,
+          panelCoverage: {
+            ...panelCoverage,
+            unavailableModels: ["retired", "extra"],
+          },
+        }),
+        true,
+      ),
+    ).rejects.toThrow(/invalid/i);
+  });
   it("preserves file findings in standalone results and in PR progress", async () => {
     await expect(read(event("done", file), true)).resolves.toEqual(file);
     const refreshed = { ...file, overviewCurrent: true };
@@ -252,7 +304,7 @@ describe("review stream payloads", () => {
     };
     await expect(read(event("done", four), true)).resolves.toEqual(four);
   });
-  it("accepts a pinned walkthrough in live and restored PRs but rejects malformed or misplaced steps", async () => {
+  it("keeps older PR overviews readable without interpreting their retired walkthrough field", async () => {
     const head = "b".repeat(40);
     const revision = JSON.stringify([head, "a".repeat(40)]);
     const step = {
@@ -266,11 +318,16 @@ describe("review stream payloads", () => {
       head,
       revision,
       steps: [
-        { ...step, summaryLine: 0 },
+        { ...step, summaryLine: 2 },
         { ...step, path: "form.ts", side: "context" },
       ],
     };
-    const overview = { ...pull, walkthrough };
+    const overview = {
+      ...pull,
+      walkthrough,
+      summary:
+        "Failed saves no longer lose work.\n\n### Drafts survive a failed save\nThe editor clears the draft only after saving.\n- Closing an unsaved draft still discards it.\n\n### Older drafts can be exported\nThe exporter now includes archived items.",
+    };
     await expect(
       read(event("done", { ...overview, headCommit: head, revision }), false),
     ).resolves.toMatchObject(overview);
@@ -279,26 +336,6 @@ describe("review stream payloads", () => {
       Response.json({ ...details, cached }),
     );
     expect((await client.getPullDetails("repo", 1)).cached).toEqual(cached);
-    for (const invalid of [
-      { ...overview, revision: "changed" },
-      {
-        ...overview,
-        walkthrough: { ...walkthrough, steps: [step, { ...step, line: 0 }] },
-      },
-      ...[-1, 0.5, 900, "0", null].map((summaryLine) => ({
-        ...overview,
-        walkthrough: {
-          ...walkthrough,
-          steps: [{ ...step, summaryLine }, walkthrough.steps[1]],
-        },
-      })),
-    ]) {
-      await expect(read(event("done", invalid), false)).rejects.toThrow();
-      const restored = new HttpApiClient(async () =>
-        Response.json({ ...details, cached: { pull: invalid, files: [] } }),
-      );
-      await expect(restored.getPullDetails("repo", 1)).rejects.toThrow();
-    }
     await expect(
       read(event("done", { ...file, walkthrough }), true),
     ).rejects.toThrow();

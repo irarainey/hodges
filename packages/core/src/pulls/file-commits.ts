@@ -3,54 +3,12 @@ import { recordHandledException } from "../observability/host-diagnostics";
 import { confirmCommitRead } from "../repository/commit-access";
 import { RepositoryAccessError, RepositoryError } from "../repository/errors";
 import { isComparisonRevision, isGitObjectId } from "../repository/object-id";
+import { azureFileOrigins } from "./azure-file-history";
 import { commitFileCounts } from "./commit-file-counts";
-import { changedCommitPaths } from "./commit-paths";
-import {
-  invalid,
-  list,
-  object,
-  type PullContext,
-  type PullDetails,
-} from "./context";
-
-async function lastPathCommit(
-  ctx: PullContext,
-  head: string,
-  path: string,
-): Promise<string | null> {
-  const url = new URL(ctx.gitlab ? "repository/commits" : "commits", ctx.root);
-  if (ctx.github || ctx.gitlab) {
-    url.searchParams.set(ctx.github ? "sha" : "ref_name", head);
-    url.searchParams.set("path", path);
-    url.searchParams.set("per_page", "1");
-    if (ctx.gitlab) url.searchParams.set("order", "topo");
-  } else {
-    url.search = new URLSearchParams({
-      "api-version": "7.1",
-      "itemVersion.versionType": "commit",
-      "itemVersion.version": head,
-      itemPath: path,
-      excludeDeletes: "false",
-      $top: "1",
-    }).toString();
-  }
-  const { data } = await ctx.get(url);
-  const [first] = list(
-    ctx.github || ctx.gitlab ? data : object(data).value,
-    "commits",
-  );
-  if (first === undefined) return null;
-  const id = object(first)[ctx.github ? "sha" : ctx.gitlab ? "id" : "commitId"];
-  return isGitObjectId(id) ? id : invalid("commit.id");
-}
-
-type Saved = {
-  root: string;
-  revision: string;
-  origins: [string, string][];
-  noHistory?: string[];
-  nextPath?: string;
-};
+import { azureCommitMetadata } from "./commit-pages";
+import { changedCommitPaths, lastPathCommit } from "./commit-paths";
+import type { CommitSummary, PullContext, PullDetails } from "./context";
+import { fileCommitCache } from "./file-commit-cache";
 
 function stopsHistory(error: RepositoryError) {
   return (
@@ -59,38 +17,9 @@ function stopsHistory(error: RepositoryError) {
   );
 }
 
-function sameSource(a: Saved | undefined, b: Saved | undefined) {
-  return a?.revision === b?.revision && a?.root === b?.root;
-}
-
-function saveProgress(
-  cache: CacheScope,
-  repository: string,
-  key: string,
-  initial: Saved | undefined,
-  next: Saved,
-) {
-  cache.transaction(() => {
-    const latest = cache.get<Saved>(repository, kind, key);
-    if (latest && sameSource(latest, next)) {
-      const origins = new Map([...next.origins, ...latest.origins]);
-      next.origins = [...origins];
-      next.noHistory = [
-        ...new Set([...(next.noHistory ?? []), ...(latest.noHistory ?? [])]),
-      ].filter((path) => !origins.has(path));
-      if (latest.nextPath !== initial?.nextPath)
-        next.nextPath = latest.nextPath;
-    } else if (!sameSource(latest, initial)) {
-      // Another open replaced or cleared this PR's comparison while we read.
-      return;
-    }
-    cache.set(repository, kind, key, next);
-  });
-}
-
 // Optional display metadata must not turn a large PR into a history crawl.
 const maxOriginReads = 12;
-const kind = "file-commits-v1";
+const maxBulkReads = 24;
 
 export type HistoryAccess = (
   ctx: PullContext,
@@ -143,31 +72,89 @@ export async function withFileCommits(
     return display();
   }
   if (!members.size && !commits.truncated) return details;
-  const key = String(number);
-  const hit = cache?.get<Saved>(repository, kind, key);
+  const azure = !ctx.github && !ctx.gitlab;
+  const saved = fileCommitCache(
+    cache,
+    repository,
+    number,
+    azure,
+    ctx.root.href,
+    revision,
+  );
+  const { hit, legacy } = saved;
+  const bulk =
+    azure &&
+    !hit?.checkedBulkHistory &&
+    !commits.truncated &&
+    members.size === commits.items.length &&
+    members.has(head) &&
+    members.size <= maxBulkReads &&
+    files.items.length > maxOriginReads;
   try {
-    const resume = hit?.revision === revision && hit.root === ctx.root.href;
     const pending = new Set(files.items.map((f) => f.path));
     const noHistory = new Set<string>();
-    if (resume) {
+    if (hit || legacy) {
       // PR visibility alone does not certify access to repository history.
-      if (hit.origins.length && !(await canRestore(ctx, head))) return details;
+      if (
+        (hit?.origins.length || legacy?.origins.length) &&
+        !(await canRestore(ctx, head))
+      )
+        return details;
       signal.throwIfAborted();
-      for (const [path, id] of hit.origins)
+      for (const [path, id] of [
+        ...(hit?.origins ?? []),
+        ...(legacy?.origins ?? []),
+      ])
         if (pending.delete(path)) origins.set(path, id);
-      for (const path of hit.noHistory ?? [])
+      for (const path of bulk ? [] : (hit?.noHistory ?? []))
         if (pending.delete(path)) noHistory.add(path);
       if (!pending.size) return display();
     }
     const visited = new Set<string>();
-    let remaining = maxOriginReads;
+    // A wide Azure PR can need both parents and changed paths for each commit.
+    // Give those shared reads their own allowance; never scale per-file reads.
+    let remaining =
+      maxOriginReads + (bulk ? Math.min(2 * members.size, maxBulkReads) : 0);
     const takeRead = () => {
       signal.throwIfAborted();
       if (!remaining) return false;
       remaining--;
       return true;
     };
-    let current = resume ? undefined : members.get(head);
+    const parents = new Map<string, string | undefined>();
+    let listingFailed = false;
+    const recoverListing = (error: unknown) => {
+      signal.throwIfAborted();
+      if (!(error instanceof RepositoryError) || stopsHistory(error))
+        throw error;
+      recordHandledException("pull-metadata", error);
+      listingFailed = true;
+      return undefined;
+    };
+    async function singleParent(commit: CommitSummary, reserve: number) {
+      if (commit.soleParent || !azure) return commit.soleParent;
+      if (parents.has(commit.id)) return parents.get(commit.id);
+      if (remaining <= reserve || !takeRead()) return;
+      const meta = await azureCommitMetadata(ctx, commit.id);
+      const id = meta.parents.length === 1 ? meta.parents[0] : undefined;
+      parents.set(commit.id, id);
+      return id;
+    }
+    const readStep = async (commit: CommitSummary) => {
+      const id =
+        commit.soleParent ||
+        (pending.size > Math.min(remaining, maxOriginReads)
+          ? await singleParent(commit, 1)
+          : undefined);
+      const parent = id && members.get(id);
+      if (!parent) return;
+      const changes = await changedCommitPaths(ctx, commit.id, {
+        wanted: pending,
+        takeRead,
+      });
+      return { parent, changes };
+    };
+    let current = !hit || bulk ? members.get(head) : undefined;
     while (current && !commits.truncated && !visited.has(current.id)) {
       signal.throwIfAborted();
       if (visited.size + 1 === commits.items.length) {
@@ -177,24 +164,12 @@ export async function withFileCommits(
       }
       // Walk a proven linear suffix, never infer ancestry from timestamps.
       // One commit listing can identify hundreds of files in the same read.
-      const parent = current.soleParent && members.get(current.soleParent);
-      if (
-        !parent ||
-        pending.size <= commits.items.length - visited.size - 1 ||
-        !remaining
-      )
+      if (pending.size <= commits.items.length - visited.size - 1 || !remaining)
         break;
-      const changes = await changedCommitPaths(ctx, current.id, {
-        wanted: pending,
-        takeRead,
-      }).catch((error: unknown) => {
-        signal.throwIfAborted();
-        if (!(error instanceof RepositoryError) || stopsHistory(error))
-          throw error;
-        recordHandledException("pull-metadata", error);
-      });
+      const step = await readStep(current).catch(recoverListing);
       signal.throwIfAborted();
-      if (!changes) break;
+      if (!step) break;
+      const { changes, parent } = step;
       if (changes.listedPaths) {
         const count = cache
           ? commitFileCounts(cache, repository, number, ctx.root).saveFiles(
@@ -213,16 +188,34 @@ export async function withFileCommits(
       visited.add(current.id);
       current = parent;
     }
+    const unvisited = [...members.values()].filter((c) => !visited.has(c.id));
+    if (
+      bulk &&
+      !listingFailed &&
+      pending.size > Math.max(maxOriginReads, unvisited.length) &&
+      unvisited.length <= remaining
+    ) {
+      const found = await azureFileOrigins(
+        ctx,
+        unvisited,
+        pending,
+        takeRead,
+        (c) => singleParent(c, maxOriginReads).catch(recoverListing),
+        maxOriginReads,
+      ).catch(recoverListing);
+      if (found)
+        for (const [path, id] of found)
+          if (pending.delete(path)) origins.set(path, id);
+    }
     const unresolved = [...pending];
-    const start =
-      resume && hit.nextPath ? unresolved.indexOf(hit.nextPath) : -1;
+    const start = hit?.nextPath ? unresolved.indexOf(hit.nextPath) : -1;
     // Rotate only unresolved paths so repeated failures can't exhaust every
     // open's budget before later files get their first lookup.
     const ordered =
       start > 0
         ? unresolved.slice(start).concat(unresolved.slice(0, start))
         : unresolved;
-    const paths = ordered.slice(0, remaining);
+    const paths = ordered.slice(0, Math.min(remaining, maxOriginReads));
     let nextPath = ordered[paths.length];
     for (let i = 0; i < paths.length; i += 3) {
       signal.throwIfAborted();
@@ -241,7 +234,10 @@ export async function withFileCommits(
             signal.throwIfAborted();
             if (!(error instanceof RepositoryError)) throw error;
             recordHandledException("pull-metadata", error);
-            if (stopsHistory(error)) stopped = true;
+            // Azure can return 404 for a deleted path while the other paths
+            // and the repository itself are still readable.
+            if (stopsHistory(error) && !(azure && error.status === 404))
+              stopped = true;
             // A failed lookup isn't evidence of an empty history. Retry on open.
             return undefined;
           }
@@ -262,14 +258,13 @@ export async function withFileCommits(
       }
     }
     signal.throwIfAborted();
-    if (cache)
-      saveProgress(cache, repository, key, hit, {
-        root: ctx.root.href,
-        revision,
-        origins: [...origins],
-        noHistory: [...noHistory],
-        nextPath,
-      });
+    saved.save({
+      checkedBulkHistory:
+        hit?.checkedBulkHistory || (bulk && !listingFailed) || undefined,
+      origins: [...origins],
+      noHistory: [...noHistory],
+      nextPath,
+    });
   } catch (error) {
     signal.throwIfAborted();
     if (!(error instanceof RepositoryError)) throw error;

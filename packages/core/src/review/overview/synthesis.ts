@@ -2,6 +2,7 @@ import type { PullReport } from "../../contracts/reports";
 import { changedDiffLines, findingLines } from "../../diff/lines";
 import type { FindingCheck } from "../../diff/patch";
 import { recordHandledException } from "../../observability/host-diagnostics";
+import { timeOverviewPhase } from "../../observability/review-metrics";
 import type { PullDetails } from "../../pulls/context";
 import { overviewReceiptSource } from "../reports/input-coverage";
 import {
@@ -24,10 +25,9 @@ import {
   type PullEvidence,
   pullEvidence,
 } from "./evidence";
-import { displayPath, excerpt } from "./evidence-digest";
+import { displayPath, excerpt, jsonBytes } from "./evidence-digest";
 import { coverOverview, type OverviewGrouping } from "./groups";
 import { overviewContext } from "./source-context";
-import { addUnchangedSources, addWalkthroughPatches } from "./walkthrough";
 
 type RatedFile = {
   path: string;
@@ -153,6 +153,7 @@ export async function synthesisePull(
   checkedSources?: ReadonlyMap<string, FindingCheck["related"]>,
   checkedContext?: string,
   grouping?: OverviewGrouping,
+  expectedChangeCount?: number,
 ): Promise<PullReport> {
   signal.throwIfAborted();
   if (excludedFiles && !changes.length) {
@@ -206,26 +207,28 @@ export async function synthesisePull(
     reviewedTip,
     minimum,
     checkedContext ? { checkedContext, partial: false } : undefined,
+    expectedChangeCount,
   );
-  await coverOverview(
-    evidence,
-    changes,
-    maxPullEvidenceBytes - (context?.reserve ?? 0),
-    signal,
-    grouping,
+  await timeOverviewPhase("overviewGroupMs", () =>
+    coverOverview(
+      evidence,
+      changes,
+      maxPullEvidenceBytes - (context?.reserve ?? 0),
+      signal,
+      grouping,
+    ),
   );
   signal.throwIfAborted();
-  context?.attach(evidence, maxPullEvidenceBytes);
-  addUnchangedSources(
+  context?.attach(
     evidence,
-    details,
-    changes,
-    checkedSources,
-    maxPullEvidenceBytes,
+    scope === "whole PR"
+      ? Math.min(maxPullEvidenceBytes, jsonBytes(evidence) + context.reserve)
+      : maxPullEvidenceBytes,
   );
-  addWalkthroughPatches(evidence, changes, maxPullEvidenceBytes);
   try {
-    const report = await assess(evidence);
+    const report = await timeOverviewPhase("overviewWriteMs", () =>
+      assess(evidence),
+    );
     signal.throwIfAborted();
     return {
       ...supportedAggregate(report, ceiling, reviewedTip?.score, minimum),
@@ -234,7 +237,12 @@ export async function synthesisePull(
   } catch (error) {
     signal.throwIfAborted();
     if (!(error instanceof UnsupportedAggregateRating)) throw error;
-    if (minimum || overviewReceiptSource(evidence)) throw error;
+    if (
+      minimum ||
+      overviewReceiptSource(evidence) ||
+      evidence.expectedChangeCount !== undefined
+    )
+      throw error;
     recordHandledException("overview-rating", error);
     if (reviewedTip && best && best.score > reviewedTip.score) {
       return {

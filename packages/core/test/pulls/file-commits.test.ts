@@ -73,6 +73,7 @@ function fixture(
     single: false,
     truncated: false,
     linear: true,
+    omitListedParents: false,
     denied: false,
     commitPageUnavailable: false,
     unavailablePaths: new Set<string>(),
@@ -131,6 +132,18 @@ function fixture(
           name === transient ? "rename" : name === paths[1] ? "delete" : "edit",
         ...(name === transient && { originalPath: "/private-old.ts" }),
       });
+      if (azure && pathname.endsWith(`/commits/${earlier}/changes`)) {
+        reads.push("earlier files");
+        return Response.json({ changes: paths.map(azureFile) });
+      }
+      if (azure && pathname.endsWith(`/commits/${earlier}`)) {
+        reads.push("earlier metadata");
+        return Response.json({
+          commitId: earlier,
+          comment: "Change files",
+          parents: [base],
+        });
+      }
       if (
         pathname.endsWith(`/commits/${state.head}/changes`) ||
         pathname.endsWith(`/commits/${state.head}/diff`) ||
@@ -204,7 +217,11 @@ function fixture(
               comment: "change",
               message: "change",
               commit: { message: "change" },
-              parents: state.linear ? [github ? { sha: parent } : parent] : [],
+              parents: state.omitListedParents
+                ? undefined
+                : state.linear
+                  ? [github ? { sha: parent } : parent]
+                  : [],
               parent_ids: state.linear ? [parent] : [],
             };
           },
@@ -347,6 +364,46 @@ it.each(["github", "azure", "gitlab"] as const)(
     expect(reads).toContain("commit files");
   },
 );
+
+it("links all files on the first open when Azure omits parents from a linear PR's commit list", async () => {
+  const { open, state, reads } = fixture("azure");
+  state.omitListedParents = true;
+  expect((await open()).map((file) => file.lastCommit)).toEqual([
+    earlier,
+    ...paths.slice(1).map(() => head),
+  ]);
+  expect(reads).toEqual(["access", "commit files"]);
+});
+
+it("does not infer a linear Azure history when the commit itself has two parents", async () => {
+  const { open, state, reads } = fixture("azure", undefined, async (path) =>
+    path === `/${paths[1]}`
+      ? Response.json({ value: [{ commitId: earlier }] })
+      : undefined,
+  );
+  state.omitListedParents = true;
+  state.linear = false;
+  const files = await open();
+  expect(reads[0]).toBe("access");
+  expect(files[0].lastCommit).toBe(earlier);
+  expect(files[1].lastCommit).toBe(earlier);
+  expect(reads.filter((read) => read.startsWith("path:"))).toHaveLength(12);
+  expect(files.filter((file) => file.lastCommit)).toHaveLength(13);
+  expect(files.at(-1)?.lastCommit).toBeUndefined();
+  expect((await open()).filter((file) => file.lastCommit)).toHaveLength(25);
+});
+
+it("keeps resolving other Azure paths after a deleted file's history returns 404", async () => {
+  const { open, state, displayPath } = fixture("azure");
+  state.linear = false;
+  state.unavailablePaths.add(displayPath(paths[1]));
+  const files = await open();
+  expect(files[1].lastCommit).toBeUndefined();
+  expect(files[10].lastCommit).toBe(head);
+  state.unavailablePaths.clear();
+  for (let i = 0; i < 4; i++) await open();
+  expect((await open())[1].lastCommit).toBe(head);
+});
 
 it("adds no reads for a single-commit PR and bounds ambiguous history without guessing", async () => {
   const { state, reads, open } = fixture("github");

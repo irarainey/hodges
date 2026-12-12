@@ -15,6 +15,7 @@ export function fileAssessment(change: ReviewPatch, length?: ReviewLength) {
   return {
     task: {
       ...prompt,
+      fileDraft: !check,
       action: check ? ("validateFinding" as const) : ("assessFile" as const),
       ...(check && {
         instruction: `${prompt.instruction}\n\n${findingCheckInstruction}`,

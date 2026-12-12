@@ -1,10 +1,14 @@
+import type { BatchProgress } from "../../contracts/review-options";
 import { chunkStage } from "../files/chunk-stage";
+import type { ReviewJob } from "../job";
+import { reviewWithModels } from "../models/rubberduck";
 import { ReviewError, ReviewFormatError } from "../reports/errors";
 import type { FileFinding } from "../reports/file-findings";
 import { coversEveryInput } from "../reports/input-coverage";
-import { parseData } from "../reports/parse";
+import { parseData } from "../reports/json";
 import { isReviewProse } from "../reports/prose";
 import type { SessionReviewSlots } from "../scheduler";
+import { batchBytes, overviewBatches } from "./batches";
 import type { ChangeEvidence, DigestFinding, PullEvidence } from "./evidence";
 import { digest, digestRow, displayPath, jsonBytes } from "./evidence-digest";
 
@@ -14,9 +18,33 @@ export type FindingCounts = Partial<Record<FileFinding["kind"], number>>;
 export interface OverviewGrouping {
   slots: SessionReviewSlots;
   combine: (inputs: OverviewInput[]) => Promise<OverviewNote[]>;
+  progress?: (groups: BatchProgress) => Promise<void>;
 }
 
-const batchBytes = 48_000;
+export function overviewGrouping(
+  job: ReviewJob,
+  progress: OverviewGrouping["progress"],
+): OverviewGrouping | undefined {
+  const { engine, slots, credentials, signal, guidance } = job;
+  if (!engine.combineOverviewGroup) return;
+  const combineGroup = engine.combineOverviewGroup.bind(engine);
+  return {
+    slots,
+    progress,
+    async combine(inputs) {
+      const { value } = await reviewWithModels<OverviewNote[]>(
+        (await job.reviewers()).models.slice(0, 1),
+        slots,
+        signal,
+        (id, ..._drafts) =>
+          combineGroup(credentials, inputs, signal, id, guidance),
+        { retryFileFormat: true },
+      );
+      return value;
+    },
+  };
+}
+
 const noteBytes = 4_800;
 const finalNoteBytes = 14_000;
 
@@ -51,29 +79,6 @@ export function parseOverviewNotes(text: string, inputs: OverviewInput[]) {
       "Shorten the outcome summaries. Keep distinct effects and their input indexes; the combined notes including representative paths must fit in 4800 UTF-8 bytes.",
     );
   return notes;
-}
-
-function batches<T>(items: T[], maxItems: number) {
-  const groups: T[][] = [];
-  let group: T[] = [];
-  let bytes = 2;
-  for (const item of items) {
-    const size = jsonBytes(item);
-    if (size + 2 > batchBytes)
-      throw new ReviewError("One overview input exceeds the group size limit.");
-    if (
-      group.length &&
-      (group.length === maxItems || bytes + size + 1 > batchBytes)
-    ) {
-      groups.push(group);
-      group = [];
-      bytes = 2;
-    }
-    bytes += size + Number(group.length > 0);
-    group.push(item);
-  }
-  if (group.length) groups.push(group);
-  return groups;
 }
 
 function fileInputs(row: OverviewInput): OverviewInput[] {
@@ -120,22 +125,44 @@ export async function coverOverview(
       findings[f.kind] = (findings[f.kind] ?? 0) + 1;
     return fileInputs({ ...digestRow(c), summary: c.review.summary });
   });
-  const leaves = batches(inputs, 48);
-  const stage = (groups: OverviewInput[][]) =>
-    chunkStage(groups.length, grouping.slots, signal, async (i) => {
-      const result = await grouping.combine(groups[i]);
-      if (!result.length || jsonBytes(result) > noteBytes)
-        throw new ReviewError(
-          "The overview group returned empty or oversized notes. Retry the overview.",
-        );
+  const combine = async (group: OverviewInput[]) => {
+    const result = await grouping.combine(group);
+    if (!result.length || jsonBytes(result) > noteBytes)
+      throw new ReviewError(
+        "The overview group returned empty or oversized notes. Retry the overview.",
+      );
+    return result;
+  };
+  const leaves = overviewBatches(inputs);
+  let completed = 0;
+  await grouping.progress?.({ completed, total: leaves.length });
+  let notes = await chunkStage(
+    leaves.length,
+    grouping.slots,
+    signal,
+    async (i) => {
+      const result = await combine(leaves[i]);
+      signal.throwIfAborted();
+      await grouping.progress?.({
+        completed: ++completed,
+        total: leaves.length,
+      });
       return result;
-    });
-  let notes = await stage(leaves);
+    },
+  );
   // Pack whole child groups, then present every child outcome as an input.
   // Validated child groups are <= 4800 bytes, so each level can combine peers.
   while (jsonBytes(notes.flat()) > finalNoteBytes) {
-    const parents = batches(notes, 4);
-    notes = await stage(parents.map((children) => children.flat()));
+    const level = notes;
+    notes = await chunkStage(
+      Math.ceil(level.length / 4),
+      grouping.slots,
+      signal,
+      async (i) => {
+        const children = level.slice(i * 4, (i + 1) * 4);
+        return children.length === 1 ? children[0] : combine(children.flat());
+      },
+    );
   }
   signal.throwIfAborted();
   evidence.groupOutcomes = notes.flat();

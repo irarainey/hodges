@@ -159,8 +159,14 @@ export async function authStatus(
 ): Promise<AuthStatus> {
   recordAccountContext(credentials);
   if (!credentials) return { mode: "signed-out" };
+  const tokenRepositories = grants.flatMap((grant) =>
+    grant.auth === "token" ? [grant.url] : [],
+  );
   const repositories = grants.length
-    ? { connectedRepositories: grants.map(({ url }) => url) }
+    ? {
+        connectedRepositories: grants.map(({ url }) => url),
+        ...(tokenRepositories.length && { tokenRepositories }),
+      }
     : {};
   if (credentials.mode === "byok")
     return {

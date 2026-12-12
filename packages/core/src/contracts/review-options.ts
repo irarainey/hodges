@@ -63,17 +63,24 @@ export function reviewBudget(
 
 export type ReviewBudget = ReturnType<typeof reviewBudget>;
 
+export type BatchProgress = { completed: number; total: number };
+
 export type ReviewProgress = { revision?: string } & (
   | { kind: "files-listed"; total: number }
   | {
       kind: "file-start";
       path: string;
-      chunk?: { completed: number; total: number };
+      chunk?: BatchProgress;
     }
   | { kind: "file-unavailable"; path: string; reason?: string }
   | { kind: "file-error"; path: string; message: string }
   | { kind: "file-done"; file: CachedFileReport; reused?: true }
-  | { kind: "synthesis"; descriptionCheck?: PullReport["descriptionCheck"] }
+  | {
+      kind: "synthesis";
+      descriptionCheck?: PullReport["descriptionCheck"];
+      groups?: BatchProgress;
+      writing?: true;
+    }
   | {
       kind: "checking-description";
       key: string;

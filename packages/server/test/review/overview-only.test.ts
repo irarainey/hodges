@@ -77,12 +77,22 @@ it("regenerates only the overview, keeping files, commit and matching descriptio
 });
 
 it("directs the user to the toolbar instead of reviewing missing or outdated files", async () => {
+  const logs = captureActivity(serverActivity);
   const f = fixture(2, 80);
   const overview = () =>
     f.client.summarisePull(repo, 1, signal(), undefined, undefined, undefined, {
       overviewOnly: true,
     });
-  await expect(overview()).rejects.toThrow("Review again in the PR toolbar");
+  await expect(overview()).rejects.toThrow(
+    "Use the PR toolbar to review all files",
+  );
+  expect(
+    logs.filter((r) => r.action === "reviewExecution").at(-1),
+  ).toMatchObject({
+    outcome: "failed",
+    context: { reviewScope: "overview-only", freshRequested: "no" },
+    metrics: { fileCacheNotFound: expect.any(Number), fileCacheHits: 0 },
+  });
   expect(f.summariseFile).not.toHaveBeenCalled();
   expect(f.summarisePull).not.toHaveBeenCalled();
   await f.client.summarisePull(repo, 1, signal());
@@ -102,12 +112,20 @@ it("directs the user to the toolbar instead of reviewing missing or outdated fil
     },
     async () => {
       await expect(overview()).rejects.toThrow(
-        "Review again in the PR toolbar",
+        "Use the PR toolbar to review all files",
       );
+      expect(
+        logs.filter((r) => r.action === "reviewExecution").at(-1)?.metrics,
+      ).toMatchObject({
+        fileCacheHits: 0,
+        fileCacheMismatch: expect.any(Number),
+      });
     },
   );
   f.push();
-  await expect(overview()).rejects.toThrow("Review again in the PR toolbar");
+  await expect(overview()).rejects.toThrow(
+    "Use the PR toolbar to review all files",
+  );
   expect(f.summariseFile).toHaveBeenCalledTimes(2);
   expect(f.summarisePull).toHaveBeenCalledOnce();
 });

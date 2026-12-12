@@ -35,11 +35,7 @@ export {
   isFileFinding,
   withinFileFindingLimit,
 } from "../review/reports/file-findings";
-export {
-  isWalkthrough,
-  type Walkthrough,
-  type WalkthroughStep,
-} from "./walkthrough";
+export { displayOverviewSummary } from "../review/reports/overview-opening";
 
 export const userGuideUrl =
   "https://github.com/irarainey/hodges/blob/main/USERGUIDE.md";
@@ -261,6 +257,7 @@ export {
   isReviewChatId,
   type LineChatSelection,
   maxResumeIds,
+  needsFileConversationTitle,
   type ReviewChatInput,
   type ReviewChatRequest,
   type ReviewChatResult,
@@ -306,6 +303,7 @@ export {
   usedFileContents,
 } from "./reports";
 export {
+  type BatchProgress,
   defaultReviewConcurrency,
   defaultReviewLength,
   type PullReviewResult,

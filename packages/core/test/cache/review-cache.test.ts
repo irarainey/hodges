@@ -3,8 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it, onTestFinished, vi } from "vitest";
+import { profileKey } from "../../src/cache/profile";
 import { ReviewCache } from "../../src/cache/review-cache";
 import { SqliteStore } from "../../src/cache/sqlite-store";
+import { measureReview } from "../../src/observability/review-metrics";
 import { PreparedPulls, type PullDetails } from "../../src/pulls/details";
 import { queueStamp } from "../../src/pulls/list/item";
 import { descriptionKey } from "../../src/pulls/revision";
@@ -34,6 +36,71 @@ const details: PullDetails = {
   commits: { items: [], truncated: false },
   files: { items: [{ path: file.path, status: "modified" }], truncated: false },
 };
+
+it("restores both current and previous overviews without their legacy walkthrough", () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const scope = db.scope("workspace");
+  const legacy = { ...report, walkthrough: { steps: [{ path: "old.ts" }] } };
+  new ReviewCache(scope).beginPull(url, 1, details).savePull(legacy);
+  const cache = new ReviewCache(scope);
+  expect(cache.restore(url, 1, details).cached?.pull).toEqual(report);
+  expect(
+    cache.restoreDisplayed(url, 1, { ...details, revision: "next" }).cached
+      ?.pull,
+  ).toEqual({ ...report, previous: true });
+});
+
+it.each(["memory", "sqlite"])(
+  "keeps the count across fresh attempts, not across changed comparisons or cleared data (%s)",
+  (storage) => {
+    const db = new SqliteStore(":memory:");
+    onTestFinished(() => db.close());
+    const cache = new ReviewCache(
+      storage === "sqlite" ? db.scope("workspace") : undefined,
+    );
+    const head = "a".repeat(40);
+    const pr = {
+      ...details,
+      headCommit: head,
+      revision: JSON.stringify([head, "b".repeat(40)]),
+    };
+    const complete = {
+      ...report,
+      changeCount: 2,
+      coverage: {
+        listed: 1,
+        reviewed: 1,
+        partialDiffs: 1,
+        listTruncated: false,
+      },
+    };
+    const start = () => cache.beginPull(url, 1, pr, undefined, undefined, true);
+    start().savePull(complete);
+    const retry = start();
+    expect(retry.expectedChangeCount).toBe(2);
+    retry.savePull({
+      ...complete,
+      changeCount: 1,
+      coverage: { ...complete.coverage, reviewed: 0 },
+    });
+    expect(start().expectedChangeCount).toBe(2);
+    expect(() => start().savePull({ ...complete, changeCount: 3 })).toThrow(
+      /different change count/,
+    );
+    for (const other of [
+      { ...pr, revision: JSON.stringify([head, "c".repeat(40)]) },
+      { ...pr, files: { ...pr.files, items: [] } },
+      { ...pr, files: { ...pr.files, truncated: true } },
+    ])
+      expect(
+        cache.beginPull(url, 1, other).expectedChangeCount,
+      ).toBeUndefined();
+    expect(cache.beginPull(url, 2, pr).expectedChangeCount).toBeUndefined();
+    cache.forget(url);
+    expect(start().expectedChangeCount).toBeUndefined();
+  },
+);
 
 it.each(["unchanged", "new head", "new wording"])(
   "protects the active review when a delayed detail read finishes: %s",
@@ -165,6 +232,29 @@ it("drops the former aggregate immediately if the provider disproves a current f
   expect(retry.reuseFile(file.path, "new patch")).toBeUndefined();
   slow(file);
   expect(cache.restore(url, 1, details).cached).toBeUndefined();
+});
+
+it("promotes exactly compatible legacy file history but not a different prompt profile", async () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const scope = db.scope("workspace");
+  const legacy = JSON.stringify(["review-history", 1, profileKey("lead")]);
+  scope.set(url, legacy, file.fingerprint, file);
+  const lookup = (model: string, revision: string) =>
+    new ReviewCache(scope)
+      .beginPull(url, 1, { ...details, revision }, model)
+      .reuseFile(file.path, file.fingerprint);
+  const metrics = vi.fn();
+  await measureReview(
+    async () => expect(lookup("other", "first")).toBeUndefined(),
+    metrics,
+  );
+  expect(metrics.mock.lastCall?.[0]).toMatchObject({
+    fileCacheOtherProfile: 1,
+  });
+  expect(lookup("lead", "second")).toEqual(file);
+  scope.delete(url, legacy, file.fingerprint);
+  expect(lookup("lead", "third")).toEqual(file);
 });
 
 it("does not promote a dismissed finding when the file is unchanged but its caller may have changed", () => {

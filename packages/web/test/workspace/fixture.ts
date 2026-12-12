@@ -90,6 +90,7 @@ export function launch(list?: HttpApiClient["listPullRequests"]) {
   }
   return {
     controller: mountRepository(repo),
+    pinia,
     mountRepository,
     prefs,
     session,

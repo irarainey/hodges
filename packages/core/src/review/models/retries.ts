@@ -2,7 +2,10 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import { GitHubLoginError } from "../../auth/github-login";
 import { RepositoryError } from "../../repository/errors";
-import { ModelRetryDeferredError } from "../reports/errors";
+import {
+  ModelRetryDeferredError,
+  ReviewModelsUnavailableError,
+} from "../reports/errors";
 import { maxReviewRetries, modelRetryDelay } from "./policy";
 import { remainingModelTime } from "./request-deadline";
 
@@ -58,12 +61,7 @@ function providerDelay(error: unknown) {
   const seconds = data.retryAfterSeconds;
   if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0)
     return;
-  const status =
-    "statusCode" in data
-      ? data.statusCode
-      : "status" in data
-        ? data.status
-        : undefined;
+  const status = modelFailureStatus(error);
   if (
     status === 429 ||
     status === 503 ||
@@ -79,6 +77,23 @@ function errorData(error: unknown) {
     : error;
 }
 
+export function modelFailureStatus(error: unknown) {
+  const data = errorData(error);
+  if (!data || typeof data !== "object") return;
+  const status =
+    "statusCode" in data
+      ? data.statusCode
+      : "status" in data
+        ? data.status
+        : undefined;
+  return typeof status === "number" &&
+    Number.isInteger(status) &&
+    status >= 100 &&
+    status <= 599
+    ? status
+    : undefined;
+}
+
 export function isReviewInterruption(error: unknown) {
   return (
     error instanceof RepositoryError ||
@@ -88,7 +103,11 @@ export function isReviewInterruption(error: unknown) {
 }
 
 export function reviewFailureKind(error: unknown) {
-  if (error instanceof ModelRetryDeferredError) return "permanent";
+  if (
+    error instanceof ModelRetryDeferredError ||
+    error instanceof ReviewModelsUnavailableError
+  )
+    return "permanent";
   if (
     error instanceof Error &&
     (error.name === "TimeoutError" ||
@@ -109,12 +128,7 @@ export function reviewFailureKind(error: unknown) {
     ].some((kind) => kind === data.errorType)
   )
     return "permanent";
-  const status =
-    "statusCode" in data
-      ? data.statusCode
-      : "status" in data
-        ? data.status
-        : undefined;
+  const status = modelFailureStatus(error);
   if (
     status === 408 ||
     status === 504 ||

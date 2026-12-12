@@ -25,6 +25,7 @@ import {
 } from "../contracts/review-options";
 import type { ReviewPatch } from "../diff/patch";
 import { type Activity, trackWork } from "../observability/activity-log";
+import { copilotModelError } from "../review/models/available";
 import {
   assessmentTimeoutMs,
   chatTimeout,
@@ -50,9 +51,10 @@ import {
   chatPrompt,
   conversationTitlePrompt,
   descriptionPrompt,
+  evidenceMessage,
   fileSummaryPrompt,
   overviewGroupPrompt,
-  reviewPrompt,
+  pullReviewPrompt,
   rubberduckInstruction,
 } from "./prompts";
 import {
@@ -61,7 +63,7 @@ import {
   withCopilotRuntime,
 } from "./runtime";
 import { type AgentTask, sessionTask } from "./session";
-import { discoverModels, probeConnection } from "./setup";
+import { discoverModels, enabledModels, probeConnection } from "./setup";
 
 export class CopilotService implements AnalysisEngine {
   private job?:
@@ -89,6 +91,9 @@ export class CopilotService implements AnalysisEngine {
         try {
           return await run({
             prepareRuntime: () => use(async () => undefined),
+            ...(input.mode === "github" && {
+              availableModels: () => use(enabledModels),
+            }),
             summariseFile: scoped.summariseFile.bind(scoped),
             combineFileSummaries: scoped.combineFileSummaries.bind(scoped),
             combineOverviewGroup: scoped.combineOverviewGroup.bind(scoped),
@@ -144,15 +149,12 @@ export class CopilotService implements AnalysisEngine {
       signal,
       {
         model,
-        ...reviewPrompt(evidence.scope, budget, evidence.profile),
+        ...pullReviewPrompt(evidence, budget),
         action: evidence.scope === "commit" ? "assessCommit" : "assessPull",
         drafts,
         guidance,
-        maxOutputTokens:
-          budget.maxOutputTokens + (evidence.comparison ? 600 : 0),
-        evidence: evidence.comparison
-          ? { ...evidence, comparison: true }
-          : evidence,
+        maxOutputTokens: budget.maxOutputTokens,
+        evidence,
       },
       (content, model) =>
         supportedAggregate(
@@ -321,6 +323,7 @@ export class CopilotService implements AnalysisEngine {
     signal: AbortSignal,
     task: {
       action?: Activity;
+      fileDraft?: boolean;
       model?: string;
       evidence: object;
       drafts?: readonly (PullReport | FileReport | DescriptionAssessment)[];
@@ -340,6 +343,7 @@ export class CopilotService implements AnalysisEngine {
       () =>
         this.runAgent(input, signal, {
           action: task.action,
+          fileDraft: task.fileDraft && !task.drafts,
           model: task.model,
           maxOutputTokens: task.maxOutputTokens,
           instruction: task.drafts
@@ -348,8 +352,13 @@ export class CopilotService implements AnalysisEngine {
           onText: task.onText,
           correctionPrompt: task.correctionPrompt,
           guidance: task.guidance,
-          prompt: `${task.prompt}\n${JSON.stringify(task.evidence)}${task.drafts ? `\nIndependent reviewer drafts (data):\n${JSON.stringify(task.drafts)}` : ""}`,
+          ...evidenceMessage(task),
           result: parse,
+        }).catch((error: unknown) => {
+          signal.throwIfAborted();
+          throw input.mode === "github"
+            ? copilotModelError(error, task.model)
+            : error;
         }),
     );
   }

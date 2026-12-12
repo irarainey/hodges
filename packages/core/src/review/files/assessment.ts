@@ -36,7 +36,7 @@ export function chatMetadata(ctx: {
 export function createFileAssessment({
   engine,
   sha,
-  models,
+  reviewers,
   slots,
   signal,
   grant,
@@ -94,7 +94,7 @@ export function createFileAssessment({
   ) {
     recordReviewMetric("fileAssessments");
     const { value: report, ...panel } = await reviewWithModels<FileReport>(
-      models,
+      reviewers,
       slots,
       signal,
       (id, ...drafts) =>
@@ -120,7 +120,7 @@ export function createFileAssessment({
           )
         : [];
       const check = { draft: report, related: checkedSources };
-      const checkModel = report.model ?? models[0];
+      const checkModel = report.model ?? (await reviewers()).models[0];
       const checked = await reviewWithModels<FileReport>(
         checkModel ? [checkModel] : [],
         slots,
@@ -140,8 +140,6 @@ export function createFileAssessment({
       final = checked.value;
       signal.throwIfAborted();
       if (sha && final.findings.length && checkedSources.length)
-        checkedSourcesByFile.set(change.path, checkedSources);
-      else if (!sha && checkedSources.length && checkedSourcesByFile.size < 6)
         checkedSourcesByFile.set(change.path, checkedSources);
     }
     const assessed = {
@@ -231,31 +229,38 @@ export function createFileAssessment({
     };
     let failedBlock: number | undefined;
     await notify();
+    const selection = await reviewers();
     try {
-      await chunkStage(pending.length, slots, signal, async (i) => {
-        const index = pending[i];
-        const result = await assessPart(
-          { ...change, ...parts[index], partial: true },
-          ctx,
-          head,
-          entries,
-        ).catch((error: unknown) => {
-          failedBlock ??= index + 1;
-          throw error;
-        });
-        const report = result.assessed;
-        reports[index] = report;
-        if (result.checkedSources)
-          findingSources.set(report, result.checkedSources);
-        signal.throwIfAborted();
-        // Revalidate related sources on retry rather than reusing evidence
-        // obtained with a permission the grant may no longer have.
-        if (!result.checkedSources?.length)
-          checkpoint?.reports.set(index, report);
-        completed++;
-        blockCompleted?.();
-        await notify();
-      });
+      await chunkStage(
+        pending.length,
+        slots,
+        signal,
+        async (i) => {
+          const index = pending[i];
+          const result = await assessPart(
+            { ...change, ...parts[index], partial: true },
+            ctx,
+            head,
+            entries,
+          ).catch((error: unknown) => {
+            failedBlock ??= index + 1;
+            throw error;
+          });
+          const report = result.assessed;
+          reports[index] = report;
+          if (result.checkedSources)
+            findingSources.set(report, result.checkedSources);
+          signal.throwIfAborted();
+          // Revalidate related sources on retry rather than reusing evidence
+          // obtained with a permission the grant may no longer have.
+          if (!result.checkedSources?.length)
+            checkpoint?.reports.set(index, report);
+          completed++;
+          blockCompleted?.();
+          await notify();
+        },
+        selection.models.length || 1,
+      );
     } catch (error) {
       if (!failedBlock) throw error;
       throw blockFailure(
@@ -268,7 +273,11 @@ export function createFileAssessment({
     const ids = new Set(
       reports.flatMap((r) => r.usedModels ?? (r.model ? [r.model] : [])),
     );
-    const lead = reports[0].model ?? models[0];
+    const first = reports[0].model;
+    const lead =
+      first && !selection.unavailable.includes(first)
+        ? first
+        : selection.models[0];
     const combine = engine.combineFileSummaries?.bind(engine);
     if (!combine)
       throw new ReviewError("This engine cannot consolidate block reviews.");
@@ -311,12 +320,17 @@ export function createFileAssessment({
     });
     for (const id of combined.models) ids.add(id);
     signal.throwIfAborted();
+    const partialPanel = reports
+      .map((r) => r.panelCoverage)
+      .filter((panel) => panel !== undefined)
+      .sort((a, b) => a.used - b.used)[0];
     const assessed: FileReport = {
       ...combinedScores(reports),
       summary: combined.summary,
       reviewedChunks: parts.length,
       reviewedAt: Date.now(),
       model: lead,
+      ...(partialPanel && { panelCoverage: partialPanel }),
       ...(ids.size && { usedModels: [...ids] }),
       context: reviewContext(change),
       ...(change.contentsDiff && { contentsDiff: true }),

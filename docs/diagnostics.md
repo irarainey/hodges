@@ -26,11 +26,32 @@ For **PR discussion unavailable** (**MR discussion unavailable** on GitLab), loo
 
 For a PR review, start with `queue manual PR review` or `queue automatic PR review`. A `completed` queue entry means the request got a turn, not that the review finished. `read review snapshot` measures the time spent fetching or checking the changes.
 
-Then look at `review execution`. Its clock starts on the host: `firstFileMs` is the time to the first file result, not the time since you clicked **Review again**. `totalMs` includes cleanup. `fileCacheHits` counts reused results; `fileAssessments` counts new assessments (a large file can have several); `sdkSends` counts requests to the model SDK. Calls can overlap, so don't add their durations.
+Then look at `review execution`. Its clock starts on the host: `firstFileMs` is the time to the first file result, not the time since you clicked the review button. `totalMs` includes cleanup. `fileCacheHits` counts reused results; `fileAssessments` counts new assessments (a large file can have several); `sdkSends` counts requests to the model SDK. Calls can overlap, so don't add their durations.
+
+If `fileCacheHits=0`, check `reviewScope` and `freshRequested`. `reviewScope=overview-only` means Hodges must reuse current file reviews or stop; `whole` means it can review files. A fresh request isn't proof that Hodges discarded saved work: it resets the file cache only for a rerun of an already reviewed head. The following counts explain individual file decisions without naming the files:
+
+- `fileCacheBypassed`: the lookup missed after the requested reset.
+- `fileCacheNotFound`: the lookup found no candidate for that file with the current review settings. This doesn't rule out older reviews saved for display.
+- `fileCacheMismatch`: a candidate was found but didn't match the required inputs or wasn't eligible for reuse.
+- `fileCacheNotChecked`: the review didn't use a file cache for this file, for example when explicitly reviewing a single file.
+
+Excluded files and unreadable patches don't imply a cache miss. An interrupted review reports only decisions it reached.
+
+On a whole-PR run, `fileCacheNoHistory` means there was no retained file history for that path. `fileCacheOtherProfile` means none of its history could confirm the current review settings and prompt instructions. `fileCacheEvidenceChanged` means the patch or review context didn't match, and `fileCacheCheckRequired` means a previous finding needs checking again. These counts explain misses above; don't add them to the miss total. A new commit can trigger a whole-PR update that verifies every eligible file but reuses unchanged reviews. Only `reviewScope=commit` refers to a review of that commit's own changes.
+
+To track first-pass success, divide `fileFirstPassAccepted` by `fileFirstPassAttempts` across comparable runs. These count initial SDK sends for individual file or block drafts, once per reviewer. Cached results, corrections, fresh-session retries, finding checks and combining drafts or blocks don't count. An overview-only run has no file drafts and no rate.
 
 `providerDurationMs` sums the call durations reported by the model provider; parallel calls can make it longer than `totalMs`. `inputTokens`, `outputTokens` and `cacheReadTokens` sum only the usage fields the SDK reports. A missing field is unknown, not zero. These counts are not a bill.
 
 If all the files have finished but the overview hasn't, look for `combine PR review evidence`. On a large PR, several of these calls can run before `assess PR`. They combine completed reviews; they don't review the files again.
+
+`overviewGroupMs` measures elapsed time checking whether grouping is needed and combining any groups. It counts overlapping calls once. `overviewWriteMs` measures the final assessment, including any wait for a model slot, retries or panel reconciliation. Compare these fields across similar runs rather than summing individual model call durations.
+
+Compare `overviewWriteMs` with `overviewWriteInputTokens`, `overviewWriteOutputTokens` and `overviewWriteCacheReadTokens` to see how much text the final `assess PR` calls processed or produced. These are subsets of the review totals, including final-assessment retries but excluding file reviews and evidence grouping. An absent count means the SDK did not report it.
+
+To see what Hodges sent for the final overview, compare `overviewWriteInstructionBytes` (system instructions), `overviewWriteEvidenceBytes` (the evidence JSON) and `overviewWriteOtherBytes` (the rest of the messages, including optional guidance, reviewer drafts and corrections). `overviewWriteGroupedBytes` measures the grouped outcomes **within** the evidence; don't add it to the total. These UTF-8 byte counts include each fresh session, but don't count the original evidence again when a session receives a correction. They measure Hodges input, not provider tokens or time spent generating the answer. No prompt or evidence text is logged.
+
+The evidence total splits into `overviewWriteGroupedBytes`, `overviewWriteChangeBytes` (file examples, including any raw diffs), `overviewWriteSourceBytes` (post-change source), and `overviewWriteMetadataBytes` (everything else, including JSON field names and separators). `overviewChangeCount` is the accepted number of meaningful changes, not the number of files or findings.
 
 For those groups, `overviewSchemaSends` and `overviewTextSends` count requests in each format, including corrections. `overviewSchemaInvalid` and `overviewTextInvalid` count answers Hodges rejected during validation. `overviewSchemaFallbacks` counts retries without a schema because the provider did not support it.
 
@@ -40,6 +61,16 @@ The review entry also reports the selected models, recognised model names used, 
 
 Read the final outcome. A review or chat can fail or be cancelled after HTTP reports success. The reverse can happen too: `handled=feedback:repository-access:403(2)` on a completed action means two optional reads were denied, not that the whole action failed. On a failed model list, `(tls)` points to a certificate or trust-store problem, not an empty list.
 
-If you report a problem, share the relevant failure line rather than a network trace or a full transcript. Logs omit account identities, credentials, paths, URLs, prompts, diffs, answers and raw exception text. Model names outside the list of recognised public names appear as `custom-or-unlisted`.
+For a failed **model attempt**, check `modelTask`, `stage` and `retry`. `stage=model-call` means the SDK call failed; `stage=model-result` means Hodges received a reply but could not use it. `retry=0` is the first attempt. A later successful correction does not erase the earlier failure. For example, `rule=invalid-json` means the reply could not be parsed, while `rule=missing-scorecard` means JSON was read but the scores were absent. `providerStatus`, when present, is the status reported by the model provider, not the status sent to your browser.
+
+To see whether a failure recovered, find terminal `model attempt` lines with the same `reviewRun` and `assessment`. `reviewRun` is the host's `#` number for `review execution`; assessment numbers start again for each run. Each reviewer and reconciliation has its own assessment. For example, a failed `retry=0 attemptKind=initial` followed by a completed `retry=1 attemptKind=format-correction` means the same session corrected the response. `fresh-session` means Hodges started a new session; `schema-fallback` means it retried without a response schema. For file work, `fileOrdinal` is the one-based position among eligible files in that run, not a filename or a persistent ID.
+
+On host errors, `exception` names a recognised exception class and `description` gives a known error message or a fixed explanation. `raisedAt` identifies a recognised Hodges file and line at the top of the stack. `observedAt` instead identifies where Hodges saw an error from elsewhere, not where the provider threw it. Unknown locations are omitted. Packaged Windows builds report a line in `runtime/main.mjs`; use the build version from the log header. `lastHandled` describes the most recent caught error alongside the counts, even when the overall action completed.
+
+For rejected review prose, `field` distinguishes `summary`, `score-reason` and `finding-comment`. For example, `field=score-reason rule=unbalanced-backticks` means a score explanation had an unmatched backtick, not that the JSON was unreadable. For scorecard errors, look for the rule and, when known, `scoreArea`: `scoreArea=correctness rule=score-reason-length` means the correctness reason was too long. `rule=scorecard-extra-area` means a key was unexpected; the log never prints that key or the rejected text.
+
+For `summary-word-limit`, compare `actualWords` with `allowedWords`. Both refer to the displayed summary, including Hodges' opening when present. The writer gets a separate budget for its own text, with room for headings and a target below the maximum. Description checks distinguish an unrecognised verdict, a malformed explanation, a reason that's too long or poorly formatted, an invalid note, and copied wording without logging any of the text.
+
+If you report a problem, share the relevant failure line rather than a network trace or a full transcript. Logs omit account identities, credentials, local installation paths, repository file paths, URLs, prompts, diffs, answers and raw exception text. Model names outside the list of recognised public names appear as `custom-or-unlisted`.
 
 [Manage your saved work](guide/saved-work.md) · [Hosting and storage](local-data.md)

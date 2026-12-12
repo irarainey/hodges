@@ -24,20 +24,20 @@ Suppose today's push changes only the editor's timeout handler. Open the editor 
 
 ## Ask for a fresh explanation
 
-In the PR list, the card's **…** menu says **Review** until the PR has a completed overview. After that it says **Review again**, even if the overview is out of date.
+In the PR list, the card's **…** menu says **Review** until the PR has a completed overview. After that it says **Review all files again**, even if the overview is out of date.
 
-Several buttons say **Review again**. Where you choose it determines what runs:
+Choose the action that matches what you want to update:
 
-| Where                                       | What runs                                                                                                                                                                          |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| PR toolbar, beside **Conversations**        | Repeats a completed whole review on the same commit: files first, then the description check if applicable, then the overview.                                                     |
-| **Description** tab, under **Hodges says…** | With a current overview and matching file reviews, rechecks just the title and description. It doesn't change the saved overview or its risk rating.                               |
-| **Overview** tab, under **Hodges says…**    | Rewrites the overview from matching file reviews. It can reuse a useful detail from a current **Good** description check. If a file review is missing, use the PR toolbar instead. |
-| A row in **Files**                          | Reviews only that file. You don't need to open the diff first.                                                                                                                     |
-| A row in **Commits**                        | Reviews that commit against its first parent, not the whole PR.                                                                                                                    |
+| Where                                        | What runs                                                                                                                                                                                 |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Review all files again** in the PR toolbar | Repeats a completed whole review on the same commit: files first, then the description check if applicable, then the overview.                                                            |
+| **Description** tab, under **Hodges says…**  | With a current overview and matching file reviews, rechecks just the title and description. It doesn't change the saved overview or its risk rating.                                      |
+| **Rewrite overview** on the **Overview** tab | Rewrites only the overview, using matching file reviews. It can reuse a useful detail from a current **Good** description check. If a file review is missing, use the PR toolbar instead. |
+| A row in **Files**                           | Reviews only that file. You don't need to open the diff first.                                                                                                                            |
+| A row in **Commits**                         | Reviews that commit against its first parent, not the whole PR.                                                                                                                           |
 
 An open file stays in place and shows progress. If you cancel its re-review or it fails, the last saved file review reappears. **Cancel review** stops a standalone file review, or the whole PR if that's what started the work. The button's tooltip tells you which.
 
-A file review doesn't start another PR overview, even with automatic reviews on. If the file evidence or models change on the same commit, the overview still shows its saved rating. Choose **Review again** on **Overview** when you want it to use the latest file reviews. Only a change to the PR's source commit marks the rating **Previous risk**.
+A file review doesn't start another PR overview, even with automatic reviews on. If the file evidence or models change on the same commit, the overview still shows its saved rating. Choose **Rewrite overview** when you want it to use the latest file reviews. Only a change to the PR's source commit marks the rating **Previous risk**.
 
 [Adjust your review preferences](preferences.md) · [Guide contents](../../USERGUIDE.md)
