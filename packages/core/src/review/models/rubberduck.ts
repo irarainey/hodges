@@ -134,10 +134,18 @@ export async function reviewWithModels<T>(
         )
           return false;
         const kind = reviewFailureKind(r.error);
-        return (
-          (kind === "transient" || (kind === "timeout" && !hasDraft)) &&
-          budgets[i].takeRetry()
-        );
+        if (kind !== "transient" && !(kind === "timeout" && !hasDraft))
+          return false;
+        if (budgets[i].takeRetry()) return true;
+        if (retryFileFormat && r.error instanceof ReviewFormatError)
+          results[i] = {
+            ok: false,
+            error: new ReviewFormatError(r.error.correction, r.error.kind, {
+              retries: budgets[i].used,
+              cause: r.error,
+            }),
+          };
+        return false;
       });
       if (!pending.length) return results;
     }

@@ -51,10 +51,12 @@ it("distinguishes malformed JSON from valid JSON that cannot be used as a review
     '```json\n{"summary":\n```',
   ])
     expect(() => parsePullReport(text, budget)).toThrow(/valid JSON/);
-  for (const text of [json, `\`${json}\``, "[]", "null"])
+  for (const text of [json, `\`${json}\``])
     expect(() => parsePullReport(text, budget)).toThrow(
-      /expected review format/,
+      /missing its scorecard/,
     );
+  for (const text of ["[]", "null"])
+    expect(() => parsePullReport(text, budget)).toThrow(/unexpected fields/);
 });
 
 it("bounds evidence, discloses omissions and never defaults an invalid response to low risk", () => {

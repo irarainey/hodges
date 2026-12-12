@@ -32,12 +32,17 @@ export const reviewFormatDescriptions = {
 } as const;
 
 export class ReviewFormatError extends ReviewError {
+  readonly description: string;
+
   constructor(
     readonly correction: string,
     readonly kind: keyof typeof reviewFormatDescriptions = "review",
+    exhausted?: { retries: number; cause: ReviewFormatError },
   ) {
-    super(
-      `${reviewFormatDescriptions[kind === "invalid-json" ? kind : "review"]} Try the review again.`,
-    );
+    const description = exhausted
+      ? `${reviewFormatDescriptions[kind]} Hodges used all ${exhausted.retries} automatic retries.`
+      : reviewFormatDescriptions[kind];
+    super(`${description} Try the review again.`, exhausted);
+    this.description = description;
   }
 }

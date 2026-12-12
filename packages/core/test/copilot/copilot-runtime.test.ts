@@ -309,6 +309,29 @@ it("closes a warmed file runtime without sending evidence if the displayed diff 
   expect(await readdir(stateDirectory)).toEqual([]);
 });
 
+it("recovers a selected file on the last retry after malformed JSON and an incomplete scorecard", async () => {
+  mockPull();
+  const invalid = { data: { content: '{"summary":' } };
+  send
+    .mockResolvedValueOnce(invalid)
+    .mockResolvedValueOnce({ data: { content: '{"findings":[]}' } })
+    .mockResolvedValueOnce(invalid)
+    .mockResolvedValueOnce(response);
+  const file = boundedPatch({ path: "one.ts", status: "modified" }, "+one");
+  await expect(
+    summariseSelection(service, {
+      grant: { url: "https://github.com/example/fixture", auth: "github" },
+      number: 1,
+      signal: new AbortController().signal,
+      credentials,
+      selection: { path: file.path, fingerprint: file.fingerprint },
+    }),
+  ).resolves.toMatchObject({ level: "ok", findings: [] });
+  expect(
+    clients[0].sessions.map((s) => s.sendAndWait.mock.calls.length),
+  ).toEqual([2, 2]);
+});
+
 it("sends literal .dockerignore patterns without inserting or stripping line-number prefixes", async () => {
   const diff =
     "@@ -7 +7,4 @@\n **/*.log\n+**/session.key\n+**/hodges.sqlite*\n+8: literal-pattern";

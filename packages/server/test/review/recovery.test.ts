@@ -137,11 +137,11 @@ it("publishes only the finished file when the last retry returns a readable revi
 
 it("shows a recovery message only after the last unreadable response", async () => {
   const f = fixture(1, 80, async () => {
-    throw new ReviewFormatError("Return only summary, scores and findings.");
+    throw new ReviewFormatError("Private correction.", "missing-scorecard");
   });
   const events: ReviewProgress[] = [];
   const message =
-    "The model returned JSON that doesn’t match the expected review format. Try the review again.";
+    "The review is missing its scorecard. Hodges used all 3 automatic retries. Try the review again.";
   await expect(
     f.client.summarisePull(
       repo,
