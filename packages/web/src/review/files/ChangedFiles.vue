@@ -6,6 +6,7 @@ import type { FileChange } from "@workspace/core/file-change";
 import type { FileSummary } from "@workspace/core/pull-details";
 import { outdatedReviewHead, StaleFileDiffError } from "@workspace/core/repositories";
 import { excludedFileCategory } from "@workspace/core/risk";
+import type { FileRiskFilter } from "@workspace/core/workspace-preferences";
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,6 +24,7 @@ import ReportCard from "../reports/ReportCard.vue";
 import ReviewActionButton from "../reports/ReviewActionButton.vue";
 import ReviewProgress from "../reports/ReviewProgress.vue";
 import RiskPill from "../reports/RiskPill.vue";
+import FileGroupHeading from "./FileGroupHeading.vue";
 import FileTypeIcon from "./FileTypeIcon";
 import { adjacentFileReviews, fileListWindow, type RankedGroup } from "./file-list";
 import type { createFileReviews } from "./file-reviews";
@@ -32,6 +34,7 @@ const props = defineProps<{
   repository: string;
   files: FileSummary[];
   rankedGroups: RankedGroup[];
+  riskFilter: FileRiskFilter;
   reviews: ReturnType<typeof createFileReviews>;
   hostFiles?: Map<string, HostProgress>;
   preparing?: boolean;
@@ -69,7 +72,7 @@ const matchingDiff = computed(() => change.value?.kind === "patch" && change.val
 const unplaced = computed(() => error.value || (change.value && !matchingDiff.value) ? fileComments.value : fileComments.value.filter(c => !c.side));
 const batchSize = 50;
 const visibleCount = ref(batchSize);
-watch(() => props.pullUrl, () => { visibleCount.value = batchSize; });
+watch([() => props.pullUrl, () => props.riskFilter], () => { visibleCount.value = batchSize; });
 const fileWindow = computed(() => fileListWindow(props.rankedGroups, collapsedGroups.value, visibleCount.value, selected.value));
 const moreFiles = useTemplateRef<HTMLElement>("moreFiles");
 function revealMore() {
@@ -229,14 +232,12 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
 
 <template>
   <div ref="fileGroups" class="file-groups">
-    <template v-for="group in visibleGroups" :key="group.label">
-      <h3 class="col-span-full not-first:mt-4">
-        <button type="button" class="flex w-full items-center gap-2 text-left" :aria-expanded="!group.collapsed" @click="toggleGroup(group)">
-          <ChevronRight class="size-4" :class="{ 'rotate-90': !group.collapsed }" aria-hidden="true" />
-          {{ group.label }}
-          <Badge variant="secondary">{{ group.ranked.length }}<span class="sr-only"> {{ group.ranked.length === 1 ? "file" : "files" }}</span></Badge>
-        </button>
-      </h3>
+    <div v-if="files.length" class="file-list-toolbar col-span-full flex flex-wrap-reverse items-center gap-x-2">
+      <FileGroupHeading v-if="visibleGroups[0]" :group="visibleGroups[0]" class="mt-auto grow" @toggle="toggleGroup(visibleGroups[0])" />
+      <slot name="filter" />
+    </div>
+    <template v-for="(group, index) in visibleGroups" :key="group.label">
+      <FileGroupHeading v-if="index > 0" :group="group" class="col-span-full mt-4" @toggle="toggleGroup(group)" />
       <TransitionGroup v-if="!group.collapsed" tag="ul" name="file-rank" class="change-list file-list" :aria-label="group.label">
         <li v-for="{ file, excluded, state, report, outdatedHead, reviewingPrFile, canReview, discussionId, progressLabel, actionInRow } in group.rows" :key="file.path" :class="{ 'file-open': selected === file.path }">
           <div class="file-header change-toggle" :class="{ 'is-open': selected === file.path, 'file-header-cancel-last': progressLabel && !report }">

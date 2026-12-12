@@ -31,38 +31,42 @@ function inWords(count: number): string {
   throw new RangeError("Expected a non-negative integer change count.");
 }
 
-function countNotice(count: number) {
-  return `There are ${inWords(count)} main changes to review.`;
+function countNotice(words: string, request: "PR" | "MR" = "PR") {
+  return `There are ${words} main changes implemented in this ${request}.`;
 }
 
 export function overviewBodyWords(max: number, count?: number) {
   // On a first review the model chooses the count. Reserve a multiword opening.
   const opening =
     count === undefined
-      ? 14
+      ? 16
       : count < 2
         ? 0
-        : countNotice(count).split(" ").length;
+        : countNotice(inWords(count)).split(" ").length;
   return max - opening;
 }
 
-export function displayOverviewSummary(summary: string) {
-  return summary.replace(
-    /^There are (\d+) main changes to review\.(?=\s|$)/u,
-    (notice, digits: string) => {
-      const count = Number(digits);
-      return Number.isSafeInteger(count) && count >= 2
-        ? countNotice(count)
-        : notice;
-    },
-  );
-}
-
 const word = `(?:${[...units, ...tens, ...scales.map(([, name]) => name), "and"].join("|")})`;
+// Saved reviews and reconciliation drafts may still have the earlier opening.
+const countedSentence = `There are (\\d+|${word}(?:[ -]${word})*) main changes (?:to review|implemented in this (?:PR|MR))\\.`;
+const savedNotice = new RegExp(`^${countedSentence}(?=\\s|$)`, "u");
 const copiedNotice = new RegExp(
-  `^(- )?There are (?:\\d+|${word}(?:[ -]${word})*) main changes to review\\.([ \\t]*\\n+|[ \\t]+|$)`,
+  `^(- )?${countedSentence}([ \\t]*\\n+|[ \\t]+|$)`,
   "u",
 );
+
+export function displayOverviewSummary(
+  summary: string,
+  request: "PR" | "MR" = "PR",
+) {
+  return summary.replace(savedNotice, (notice, words: string) => {
+    if (!/^\d/u.test(words)) return countNotice(words, request);
+    const count = Number(words);
+    return Number.isSafeInteger(count) && count >= 2
+      ? countNotice(inWords(count), request)
+      : notice;
+  });
+}
 
 export function overviewOpening(
   count: unknown,
@@ -96,7 +100,7 @@ export function overviewOpening(
       );
     return;
   }
-  const separate = copied?.[2].includes("\n") ?? false;
+  const separate = copied?.[3].includes("\n") ?? false;
   const body = copied
     ? (separate ? "" : (copied[1] ?? "")) + source.slice(copied[0].length)
     : source;
@@ -113,7 +117,7 @@ export function overviewOpening(
       "overview-change-count",
     );
   return {
-    summary: `${countNotice(count)}\n\n${body}`,
+    summary: `${countNotice(inWords(count))}\n\n${body}`,
     source,
   };
 }

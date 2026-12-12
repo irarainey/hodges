@@ -154,6 +154,71 @@ it("restores each repository's filters and sort after switching and reopening, a
   });
 });
 
+it("persists file risk choices by repository and PR and reports save failures without changing the filter", async () => {
+  const otherRepo = "https://github.com/private-example/private-other";
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const storage = () => workspacePreferences(db.scope("profile"));
+  for (const url of [repo, otherRepo])
+    storage().update({ changes: { repository: { action: "add", url } } });
+  async function reopen() {
+    const app = launch();
+    vi.spyOn(app.api, "getPreferences").mockImplementation(async () =>
+      storage().read(),
+    );
+    const put = vi
+      .spyOn(app.api, "updatePreferences")
+      .mockImplementation(async (input) => storage().update(input));
+    await useWorkspaceProfile().load();
+    app.prefs.autoSummarise = false;
+    return { ...app, put };
+  }
+  const { controller, put, mountRepository } = await reopen();
+  await controller.open(pr);
+  const first = controller.fileRiskFilter;
+  const logs = captureActivity(webActivity);
+  await first.save("medium+");
+  await controller.open({ ...pr, number: pr.number + 1 });
+  expect(first.selection.value).toBe("all");
+  await first.save("low");
+  const other = mountRepository(otherRepo);
+  await other.open(pr);
+  expect(other.fileRiskFilter.selection.value).toBe("all");
+  put.mockRejectedValueOnce(new Error("private-save-failure"));
+  await other.fileRiskFilter.save("risky");
+  expect(other.fileRiskFilter.error.value).toContain("private-save-failure");
+  expect(other.fileRiskFilter.selection.value).toBe("all");
+  const events = logs.filter((event) => event.action === "filterFilesByRisk");
+  expect(events.map((event) => event.outcome)).toEqual([
+    "started",
+    "completed",
+    "started",
+    "completed",
+    "started",
+    "failed",
+  ]);
+  expect(JSON.stringify(events)).not.toMatch(/private-|https:|medium|risky/);
+
+  const reopened = (await reopen()).controller;
+  await reopened.open(pr);
+  expect(reopened.fileRiskFilter.selection.value).toBe("medium+");
+  await reopened.fileRiskFilter.save("all");
+  expect(storage().read()?.fileRiskFilters).toEqual([
+    { url: repo, number: pr.number + 1, filter: "low" },
+  ]);
+  expect(() =>
+    storage().update({
+      changes: {
+        fileRiskFilter: { url: repo, number: pr.number, filter: "unrated+" },
+      },
+    }),
+  ).toThrow("Invalid file risk filter");
+  storage().update({
+    changes: { repository: { action: "remove", url: repo } },
+  });
+  expect(storage().read()?.fileRiskFilters).toEqual([]);
+});
+
 it.each(["automatic", "manual"])(
   "keeps the %s PR review on its own row when another PR is opened",
   async (trigger) => {

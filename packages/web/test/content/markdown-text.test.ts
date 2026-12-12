@@ -67,7 +67,7 @@ it("renders related changes inside their feature's list item", async () => {
 
 it("renders each overview heading with its supporting bullets", async () => {
   const html = await render(
-    "There are two main changes to review.\n\n### Drafts survive a failed save\n- Users can retry.\n  - Unsaved drafts still expire.\n\n### Operators can export drafts\n- Archived items are included.",
+    "There are two main changes implemented in this PR.\n\n### Drafts survive a failed save\n- Users can retry.\n  - Unsaved drafts still expire.\n\n### Operators can export drafts\n- Archived items are included.",
     true,
   );
   expect(html).toContain(

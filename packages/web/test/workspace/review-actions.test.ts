@@ -2,8 +2,9 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { apiKey } from "../../src/api/injection";
+import { useWorkspaceProfile } from "../../src/preferences/workspace-profile";
 import PullDetails from "../../src/workspace/PullDetails.vue";
-import { data, deferred, launch, pr, report } from "./fixture";
+import { data, deferred, launch, pr, repo, report } from "./fixture";
 
 vi.mock("/favicon-32x32.png", () => ({ default: "favicon-32x32.png" }));
 
@@ -30,7 +31,9 @@ it("names an overview rewrite separately from a whole review on a reviewed PR", 
     .provide(apiKey, api)
     .use(pinia);
   const html = await renderToString(app);
-  expect(html).toContain("There are fourteen main changes to review.");
+  expect(html).toContain(
+    "There are fourteen main changes implemented in this PR.",
+  );
   expect(html).toContain("Exports now include the last 14 days.");
   expect(html).toContain('aria-label="Rewrite overview: PR overview"');
   expect(html).toContain(
@@ -82,4 +85,65 @@ it("shows elapsed writing time on an overview rewrite, not while groups are stil
     await pending;
   }
   expect(await render()).not.toContain('role="timer"');
+});
+
+it("renders matching files and group counts without changing the Files tab total", async () => {
+  const { controller, prefs, getDetails, api, pinia } = launch();
+  prefs.autoSummarise = false;
+  const files = ["low.ts", "medium.md", "high.md"].map((path) => ({
+    path,
+    status: "modified",
+  }));
+  getDetails.mockResolvedValue({
+    ...data("a"),
+    files: { items: files, truncated: false },
+    cached: {
+      files: files.map(({ path }, i) => ({
+        path,
+        fingerprint: path,
+        report: {
+          ...report,
+          findings: [],
+          level: (["low", "medium", "risky"] as const)[i],
+        },
+      })),
+    },
+  });
+  await controller.open(pr);
+  const profile = useWorkspaceProfile(pinia);
+  profile.settings.fileRiskFilters = [
+    { url: repo, number: pr.number, filter: "medium+" },
+  ];
+  const render = () =>
+    renderToString(
+      createSSRApp({
+        render: () =>
+          h(PullDetails, { controller, chatOpen: false, tab: "files" }),
+      })
+        .provide(apiKey, api)
+        .use(pinia),
+    );
+  const html = await render();
+  expect(html).toContain('aria-label="Risk match type"');
+  expect(html).toContain('aria-label="Risk level"');
+  expect(html).toMatch(/value="minimum" selected[^>]*>At least/);
+  expect(html).toMatch(/value="medium\+" selected[^>]*>Medium/);
+  const form = html.match(
+    /<form\b[^>]*aria-label="File risk filter"[^>]*>[\s\S]*?<\/form>/,
+  )?.[0];
+  expect(form?.replace(/<[^>]*>/g, "").trim()).toMatch(
+    /^Matching files:\s*2 of 3\s*Exactly/,
+  );
+  expect(html).toContain("medium.md");
+  expect(html).toContain("high.md");
+  expect(html).not.toContain("low.ts");
+  expect(html).not.toContain('aria-label="Code"');
+  profile.settings.fileRiskFilters[0].filter = "dangerous";
+  const empty = await render();
+  expect(empty).not.toContain("No files match this risk filter.");
+  expect(empty.replace(/<[^>]*>/g, "")).toMatch(
+    /Matching files:\s*0 of 3\s*Exactly/,
+  );
+  expect(empty).toContain('aria-label="File risk filter"');
+  expect(empty).toContain("All files");
 });

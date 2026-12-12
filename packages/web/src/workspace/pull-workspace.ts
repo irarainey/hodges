@@ -14,6 +14,7 @@ import { useApiClient } from "../api/injection";
 import { usePreferences } from "../preferences/preferences";
 import { useWorkspaceProfile } from "../preferences/workspace-profile";
 import { fileConversationTitles } from "../review/chat/file-conversation-titles";
+import { useFileRiskFilter } from "../review/files/file-risk-filter";
 import { createPullReviews } from "../review/overview/pull-reviews";
 import { createCommentUpdates } from "../review/queue/comment-updates";
 import { usePullListSort } from "../review/queue/list-sort";
@@ -54,6 +55,10 @@ export function usePullWorkspace(repository: string) {
       : undefined,
   );
   const commentUpdates = createCommentUpdates(() => openPull.value);
+  const fileRiskFilter = useFileRiskFilter(
+    repository,
+    () => selected.value?.number,
+  );
   watch(
     openPull,
     (number) => {
@@ -339,6 +344,7 @@ export function usePullWorkspace(repository: string) {
     selected,
     selectedFile,
     collapsedFileGroups,
+    fileRiskFilter,
     details,
     description: pane.description,
     openingBadges: computed(() => {
