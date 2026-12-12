@@ -4,6 +4,7 @@ import { fixtureScores } from "../../../../core/test/fixtures/risk-scores";
 import {
   adjacentFileReviews,
   fileListWindow,
+  filterFilesByRisk,
   groupChangedFiles,
   nearbyPreviews,
   summariseFileReviews,
@@ -59,6 +60,37 @@ it("counts files and diff notes separately using only current reviews for the se
     reviewed: 0,
     byKind: {},
   });
+});
+
+it("filters by the displayed rating before windowing, without treating unrated or excluded files as low risk", () => {
+  const row = (path: string, level?: FileReport["level"]) => ({
+    file: { path, status: "added" },
+    report: level && { ...report, level },
+  });
+  const groups = [
+    {
+      label: "Code",
+      ranked: [
+        row("a.ts", "dangerous"),
+        row("b.ts", "risky"),
+        row("c.ts", "low"),
+        row("d.ts", "unrated"),
+        row("e.ts"),
+      ],
+    },
+    { label: "Images", ranked: [row("icon.svg", "risky")] },
+    { label: "Tests", ranked: [row("a.test.ts", "medium")] },
+  ];
+  const paths = (filter: Parameters<typeof filterFilesByRisk>[1]) =>
+    filterFilesByRisk(groups, filter).flatMap((g) =>
+      g.ranked.map((r) => r.file.path),
+    );
+  expect(paths("risky")).toEqual(["b.ts"]);
+  expect(paths("medium+")).toEqual(["a.ts", "b.ts", "a.test.ts"]);
+  expect(paths("unreviewed")).toEqual(["e.ts", "icon.svg"]);
+  expect(paths("unrated")).toEqual(["d.ts"]);
+  expect(filterFilesByRisk(groups, "ok")).toEqual([]);
+  expect(filterFilesByRisk(groups, "all")).toBe(groups);
 });
 
 it("groups by review profile in reading order without losing files or showing empty groups", () => {

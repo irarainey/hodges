@@ -7,8 +7,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useRequestTerms } from "../../repository/provider-presentation";
 import RepositoryLink from "../../repository/RepositoryLink.vue";
-import { pullActivity } from "../overview/activity-label";
-import OverviewElapsed from "../overview/OverviewElapsed.vue";
 import type { PullReviewState } from "../overview/pull-reviews";
 import RiskPill from "../reports/RiskPill.vue";
 import ApprovalPill from "./ApprovalPill.vue";
@@ -16,7 +14,8 @@ import PullTimestamp from "./PullTimestamp";
 import { commentCountLabel } from "./pull-queue";
 import type { queueAssessment } from "./queue-assessments";
 
-const props = defineProps<{ repository: string; pr: PullSummary; assessment: ReturnType<typeof queueAssessment>; selected: boolean; state?: PullReviewState; itemActivity?: string; change?: string; newComments: boolean; refreshing: boolean; refreshDisabled: boolean; preview?: boolean }>();
+type ItemPhase = "queued" | "running";
+const props = defineProps<{ repository: string; pr: PullSummary; assessment: ReturnType<typeof queueAssessment>; selected: boolean; state?: PullReviewState; commitPhase?: ItemPhase; filePhase?: ItemPhase; change?: string; newComments: boolean; refreshing: boolean; refreshDisabled: boolean; preview?: boolean }>();
 const emit = defineEmits<{ open: []; refresh: []; review: []; cancel: [] }>();
 const busy = computed(() => !!props.state?.phase);
 const terms = useRequestTerms();
@@ -27,8 +26,14 @@ const fileLabel = computed(() => {
   return `${files.truncated ? "At least " : ""}${files.count} changed ${files.count === 1 ? "file" : "files"}`;
 });
 const activity = computed(() => {
-  const label = pullActivity(props.state, terms.short);
-  return label ? label[0].toUpperCase() + label.slice(1) : props.itemActivity;
+  switch (props.state?.phase) {
+    case "queued": return "Review queued";
+    case "files": return "Reviewing files";
+    case "running": return "Generating overview";
+    case "description": return "Checking description";
+  }
+  if (props.commitPhase) return props.commitPhase === "queued" ? "Commit review queued" : "Reviewing commit";
+  if (props.filePhase) return props.filePhase === "queued" ? "File review queued" : "Reviewing files";
 });
 const branchLabel = computed(() => {
   const { source, target, comparison } = props.pr;
@@ -91,12 +96,11 @@ const branchLabel = computed(() => {
       <span v-if="activity" role="status" class="inline-flex min-w-0 items-center gap-1" :title="activity">
         <LoaderCircle aria-hidden="true" class="size-3 shrink-0 motion-safe:animate-spin" /><span class="truncate">{{ activity }}…</span>
       </span>
-      <OverviewElapsed v-if="state?.writingSince !== undefined" :since="state.writingSince" />
       <span v-if="assessment.level" class="ml-auto inline-flex shrink-0 items-center gap-1">
         <span class="queue-risk-caption">{{ assessment.outdatedHead ? "Previous risk" : "Overview risk" }}</span>
         <RiskPill :level="assessment.level" :qualifier="assessment.qualifier" />
       </span>
-      <span v-else-if="!preview && !assessment.outdatedHead && !busy && !state?.error">{{ pr.partiallyReviewed || state?.partial ? "Partially reviewed" : "Not reviewed" }}</span>
+      <span v-else-if="!preview && !assessment.outdatedHead && !activity && !state?.error">{{ pr.partiallyReviewed || state?.partial ? "Partially reviewed" : "Not reviewed" }}</span>
       <p v-if="state?.error" role="alert" class="notice">{{ state.error }}</p>
     </div>
   </li>

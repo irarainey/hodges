@@ -57,6 +57,7 @@ const actions = {
   reconnectGitHubRepositories: "reconnect GitHub repositories",
   openWorkspace: "open workspace",
   filterPullQueue: "filter open PRs",
+  filterFilesByRisk: "filter files by risk",
   sortPullList: "sort open PRs",
   toggleFileGroup: "toggle file group",
   toggleCommitFiles: "toggle commit file list",

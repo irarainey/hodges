@@ -286,7 +286,7 @@ it("carries all 500 full reviews and a change past character 200 through multipl
     },
   );
   expect(result.summary.split("\n").slice(0, 3)).toEqual([
-    "There are two main changes to review.",
+    "There are two main changes implemented in this PR.",
     "",
     "### Workspaces migrate on startup",
   ]);

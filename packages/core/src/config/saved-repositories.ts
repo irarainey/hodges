@@ -35,6 +35,9 @@ export function changeSavedRepository(
   } else if (change.action === "remove" && !("target" in change)) {
     next.repositories = repositories.filter((item) => item !== url);
     delete next.pullFilters[url];
+    next.fileRiskFilters = next.fileRiskFilters.filter(
+      (filter) => filter.url !== url,
+    );
     delete next.pullSorts[url];
   } else throw new RepositoryError("Invalid workspace preferences.");
 }

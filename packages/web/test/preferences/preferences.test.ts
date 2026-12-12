@@ -57,6 +57,7 @@ it("imports device preferences only once, does not drop them on failure, and pre
   expect(profile.ready).toBe(true);
   expect(profile.settings).toEqual({
     diagnosticLogging: false,
+    fileRiskFilters: [],
     pullFilters: {},
     pullSorts: {},
     autoRefreshPulls: true,
@@ -132,6 +133,7 @@ it("defaults head and description rechecks on for existing preferences without o
     autoReviewNewHead: _,
     autoReviewDescription: _description,
     pullFilters: _filters,
+    fileRiskFilters: _fileFilters,
     pullSorts: _sorts,
     reviewGuidance: _guidance,
     ...old
@@ -144,6 +146,7 @@ it("defaults head and description rechecks on for existing preferences without o
   const prefs = workspacePreferences(scope);
   expect(prefs.read()).not.toHaveProperty("autoReviewCommits");
   expect(prefs.read()).toMatchObject({
+    fileRiskFilters: [],
     pullSorts: {},
     autoRefreshPulls: true,
     pullTimestamp: "opened",

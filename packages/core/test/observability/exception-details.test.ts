@@ -21,7 +21,7 @@ it("budgets the model's breakdown separately from the counted opening and logs o
     coverage: { listed: 1, reviewed: 1, partialDiffs: 0, listTruncated: false },
   };
   const budget = reviewBudget("whole PR", "short", evidence);
-  const opening = "There are two main changes to review.";
+  const opening = "There are two main changes implemented in this PR.";
   const words = budget.summary.max - opening.split(" ").length;
   expect(pullReviewPrompt(evidence, budget).prompt).toContain(
     `at most ${words} words including headings`,

@@ -13,10 +13,17 @@ import {
 import { riskLevelLabels } from "../review/reports/risk";
 import { validatedConcurrency } from "../review/scheduler";
 import {
+  type PullFileFilter,
+  readFileRiskFilters,
+  updateFileRiskFilters,
+} from "./file-risk-filters";
+import {
   changeSavedRepository,
   requireSavedRepository,
   type SavedRepositoryChange,
 } from "./saved-repositories";
+
+export { type FileRiskFilter, fileRiskOptions } from "./file-risk-filters";
 
 export const modelProviders = [
   "github",
@@ -59,6 +66,7 @@ export interface WorkspacePreferences {
   diagnosticLogging: boolean;
   repositories: string[];
   pullFilters: Record<string, PullFilterTag[]>;
+  fileRiskFilters: PullFileFilter[];
   pullSorts: Record<string, PullSort>;
   selectedRepository: string | null;
   models: Partial<Record<ModelProvider, string>>;
@@ -78,10 +86,11 @@ export interface WorkspacePreferences {
 export type PreferenceChanges = Partial<
   Omit<
     WorkspacePreferences,
-    "models" | "repositories" | "pullFilters" | "pullSorts"
+    "models" | "repositories" | "pullFilters" | "pullSorts" | "fileRiskFilters"
   >
 > & {
   repositoryFilters?: { url: string; tags: PullFilterTag[] };
+  fileRiskFilter?: PullFileFilter;
   repositorySort?: { url: string; sort: PullSort };
   models?: Partial<Record<ModelProvider, string | null>>;
   repository?: SavedRepositoryChange;
@@ -95,6 +104,7 @@ export function defaultPreferences(): WorkspacePreferences {
     diagnosticLogging: false,
     repositories: [],
     pullFilters: {},
+    fileRiskFilters: [],
     pullSorts: {},
     selectedRepository: null,
     models: {},
@@ -147,29 +157,19 @@ function apply(
       importing ? "repositories" : "repository",
       importing ? "pullFilters" : "repositoryFilters",
       importing ? "pullSorts" : "repositorySort",
+      importing ? "fileRiskFilters" : "fileRiskFilter",
     ])
   )
     return invalid();
-  if (
-    importing &&
-    !Object.keys(current).every(
-      (key) =>
-        key === "diagnosticLogging" ||
-        key === "autoReviewNewHead" ||
-        key === "autoReviewDescription" ||
-        key === "autoRefreshPulls" ||
-        key === "pullTimestamp" ||
-        key === "pullOpenedFormat" ||
-        key === "autoLoadDescriptionImages" ||
-        key === "showInlineComments" ||
-        key === "pullRefreshMinutes" ||
-        key === "reviewGuidance" ||
-        key === "pullFilters" ||
-        key === "pullSorts" ||
-        key === "selectedRepository" ||
-        Object.hasOwn(input, key),
-    )
-  )
+  // Later preferences have defaults so profiles written by older hosts still load.
+  const requiredOnImport = [
+    "repositories",
+    "models",
+    "reviewLength",
+    "concurrentReviews",
+    "autoSummarise",
+  ];
+  if (importing && !requiredOnImport.every((key) => Object.hasOwn(input, key)))
     return invalid();
   const next = {
     ...current,
@@ -236,6 +236,17 @@ function apply(
     if (!record(input.repositoryFilters, ["url", "tags"])) return invalid();
     setFilters(input.repositoryFilters.url, input.repositoryFilters.tags);
   }
+  if ("fileRiskFilters" in input)
+    next.fileRiskFilters = readFileRiskFilters(
+      input.fileRiskFilters,
+      next.repositories,
+    );
+  if ("fileRiskFilter" in input)
+    next.fileRiskFilters = updateFileRiskFilters(
+      next.fileRiskFilters,
+      input.fileRiskFilter,
+      next.repositories,
+    );
   function setSort(repository: unknown, sort: unknown) {
     const url = requireSavedRepository(next.repositories, repository);
     if (!record(sort, ["field", "direction"])) return invalid();

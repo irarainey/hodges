@@ -17,7 +17,7 @@ defineEmits<{ summarise: []; cancel: []; chat: [id: string] }>();
 const terms = useRequestTerms();
 const summary = computed(() => {
   const text = props.report?.summary ?? "";
-  return props.filePath || props.commit ? text : displayOverviewSummary(text);
+  return props.filePath || props.commit ? text : displayOverviewSummary(text, terms.short);
 });
 const modelNames = usePreferences().useModelNames(() => props.report?.usedModels ?? (props.report?.model ? [props.report.model] : []));
 const savedFileChat = computed(() => !!props.filePath && props.historical);

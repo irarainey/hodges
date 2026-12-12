@@ -2,6 +2,10 @@
 
 ## 1.7.0
 
+### Added
+
+- On the **Files** tab, choose **Exactly** or **At least**, select a risk level, then click **Filter**. Hodges remembers the filter separately for each PR or MR.
+
 ### Changed
 
 - When a PR or MR has several changes, its [overview](docs/guide/review-order.md#3-overview-how-do-the-edits-work-together) spells out the count and gives each change a subheading, most important first. Bullets break down the details. A single change can stay a paragraph.

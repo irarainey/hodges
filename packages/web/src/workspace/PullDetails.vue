@@ -18,7 +18,8 @@ import { repositoryProviders, useRequestTerms } from "../repository/provider-pre
 import RepositoryLink from "../repository/RepositoryLink.vue";
 import CommitList from "../review/commits/CommitList.vue";
 import ChangedFiles from "../review/files/ChangedFiles.vue";
-import { groupChangedFiles, nearbyPreviews, type RankedGroup, summariseFileReviews } from "../review/files/file-list";
+import FileRiskFilter from "../review/files/FileRiskFilter.vue";
+import { filterFilesByRisk, groupChangedFiles, nearbyPreviews, type RankedGroup, summariseFileReviews } from "../review/files/file-list";
 import { pullActivity, reviewActivityLabel } from "../review/overview/activity-label";
 import DescriptionStatusPill from "../review/overview/DescriptionStatusPill.vue";
 import OverviewElapsed from "../review/overview/OverviewElapsed.vue";
@@ -123,6 +124,7 @@ watch(discussionCount, count => {
   if (!count && tab.value === "comments") tab.value = "overview";
 });
 const fileGroups = computed(() => groupChangedFiles(details.value?.files.items ?? []));
+const { selection: riskFilter, save: saveRiskFilter, disabled: filterDisabled, error: filterError } = props.controller.fileRiskFilter;
 const rankedGroups = computed<RankedGroup[]>((previous) => {
   const reviews = fileReviews.value;
   return reviews ? fileGroups.value.map(({ label, files }) => ({
@@ -130,8 +132,14 @@ const rankedGroups = computed<RankedGroup[]>((previous) => {
     ranked: reviews.rankFiles(files, selectedFile.value, previous?.find(group => group.label === label)?.ranked),
   })) : [];
 });
-watch([fileReviews, () => tab.value === "files" ? nearbyPreviews(rankedGroups.value.flatMap(group =>
-  collapsedFileGroups.value.includes(group.label) ? [] : group.ranked), selectedFile.value) : []],
+const matchingGroups = computed(() => filterFilesByRisk(rankedGroups.value, riskFilter.value));
+const matchCount = computed(() => matchingGroups.value.reduce((sum, group) => sum + group.ranked.length, 0));
+const visibleFile = computed({
+  get: () => riskFilter.value === "all" || matchingGroups.value.some(group => group.ranked.some(({file}) => file.path === selectedFile.value)) ? selectedFile.value : undefined,
+  set: (path: string | undefined) => { selectedFile.value = path; },
+});
+watch([fileReviews, () => tab.value === "files" ? nearbyPreviews(matchingGroups.value.flatMap(group =>
+  collapsedFileGroups.value.includes(group.label) ? [] : group.ranked), visibleFile.value) : []],
   ([reviews, paths]) => reviews?.preload(paths), { flush: "post", immediate: true });
 onScopeDispose(() => fileReviews.value?.preload([]));
 const selectedCommit = ref<string>();
@@ -298,15 +306,20 @@ watch(details, () => {
         </p>
       </TabsContent>
       <TabsContent v-if="details" value="files" class="section-body">
+        <p v-if="filterError" role="alert" class="notice">{{ filterError }}</p>
+        <p v-if="riskFilter !== 'all' && selectedFile && !visibleFile" class="muted text-xs">
+          Filter by Exactly → All files to show the selected file.
+        </p>
         <ChangedFiles
           v-if="fileReviews"
           :repository="repository"
           :pull-url="pullRequestUrl(repository, selected.number)"
-          v-model:selected="selectedFile"
+          v-model:selected="visibleFile"
           v-model:collapsed-groups="collapsedFileGroups"
           :reviews="fileReviews"
           :files="details.files.items"
-          :ranked-groups="rankedGroups"
+          :ranked-groups="matchingGroups"
+          :risk-filter="riskFilter"
           :host-files="selectedReview?.files"
           :preparing="awaitingFileResults || (!!selectedReview?.files && selectedReview.phase === 'queued')"
           :revision="details.revision"
@@ -316,7 +329,12 @@ watch(details, () => {
           @explain="openChat(undefined, $event)"
           @cancel-pr="cancelReview(selected.number)"
           @refresh="refreshDetails"
-        />
+        >
+          <template #filter>
+            <FileRiskFilter :key="selected.number" :filter="riskFilter" :disabled="filterDisabled"
+              :match-count="matchCount" :total="details.files.items.length" @apply="saveRiskFilter" />
+          </template>
+        </ChangedFiles>
         <p v-else-if="!details.files.truncated">No changed files.</p>
         <p v-if="details.files.truncated" class="notice">
           Some files are not shown here. Open the {{ terms.short }} on {{ providerName }} for the full list.

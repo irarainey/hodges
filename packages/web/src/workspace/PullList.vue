@@ -127,7 +127,7 @@ function goToPage(index: number) {
           :preview="pullQueue.isPreview(pr.number)"
           :selected="selected?.number === pr.number" :state="pullReviews?.states.get(pr.number)"
           :change="pullQueue.badges.value.get(pr.number)" :refreshing="refreshing === pr.number" :refresh-disabled="refreshing !== undefined"
-          :item-activity="commitsByPull.get(pr.number)?.progressLabel ?? (fileReviews?.pullNumber === pr.number && fileActivity ? 'Reviewing files' : undefined)"
+          :commit-phase="commitsByPull.get(pr.number)?.phase" :file-phase="fileReviews?.pullNumber === pr.number ? fileActivity?.phase : undefined"
           @open="emit('open', pr)" @refresh="pullQueue.refresh(pr.number)" @review="pullReviews?.review(pr.number)" @cancel="cancelReview(pr.number)" />
       </ul>
       <div v-if="pageCount > 1" class="pagination">

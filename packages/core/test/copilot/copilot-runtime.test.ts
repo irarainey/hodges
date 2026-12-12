@@ -1577,7 +1577,9 @@ it("corrects a fluctuating change count on a fresh review after reopening the ca
     const overview = await request(true);
     expect(overview).toMatchObject({
       changeCount: 2,
-      summary: expect.stringMatching(/^There are two main changes to review\./),
+      summary: expect.stringMatching(
+        /^There are two main changes implemented in this PR\./,
+      ),
     });
     expect(
       send.mock.calls.some(([, prompt]) =>

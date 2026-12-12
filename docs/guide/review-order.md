@@ -12,6 +12,8 @@ Hodges looks at the changed files for this version of the PR. An automatic revie
 
 The number on **Files** normally tells you how many changed files the provider listed. While Hodges checks files, it shows progress instead, such as **3/8**. That means three checks finished, not three new reviews: a result can be reused, a diff can be unavailable or a review can fail. The overview shows how many file reviews were reused and how many were written this run. Open **Files** to read each result as it arrives.
 
+Beside the first file group, choose **Exactly** or **At least**, pick a risk level, then select **Filter**. For example, **At least** **Medium** shows Medium, Risky and Dangerous files. With **Exactly**, you can also choose **Not rated** for reviews without a rating, **Not reviewed** for files without a displayed review, or **All files** to clear the filter. Hodges remembers the applied filter for this PR only. Filtering doesn't skip files during review or change the overview.
+
 Before showing a line note about a serious problem, Hodges checks the claim again. A changed caller or test can supply evidence that the file alone doesn't show.
 
 ## 2. Description: does the wording match the files?
@@ -31,7 +33,7 @@ Hodges skips the check if the description is empty or no file was reviewed. A fa
 
 ## 3. Overview: how do the edits work together?
 
-Hodges uses the file explanations and diffs to write the **Overview**. When there are multiple meaningful changes, the opening paragraph gives only the count: “There are three main changes to review.” The breakdown below explains each change, most important first. A single-change overview opens directly with its effect. A new recovery workflow comes before routine configuration cleanup, even if the cleanup touches more files. But if a single setting turns off recovery for everyone, that setting can come first. The order is not a ranking of file risk scores.
+Hodges uses the file explanations and diffs to write the **Overview**. When there are multiple meaningful changes, the opening paragraph gives only the count: “There are three main changes implemented in this PR.” The breakdown below explains each change, most important first. A single-change overview opens directly with its effect. A new recovery workflow comes before routine configuration cleanup, even if the cleanup touches more files. But if a single setting turns off recovery for everyone, that setting can come first. The order is not a ranking of file risk scores.
 
 Once a complete overview is saved, a rerun of the same verified source and target comparison with the same file list keeps its change count. The explanations and ratings are still reassessed. A new comparison can have a different count; an incomplete review doesn't establish or replace the saved count. Clearing saved review data clears it too.
 

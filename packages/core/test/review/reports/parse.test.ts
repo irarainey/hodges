@@ -1,5 +1,8 @@
 import { expect, it } from "vitest";
-import { reviewBudget } from "../../../src/contracts/api";
+import {
+  displayOverviewSummary,
+  reviewBudget,
+} from "../../../src/contracts/api";
 import { exceptionDetails } from "../../../src/observability/exception-details";
 import {
   parseBlockSummary,
@@ -290,13 +293,19 @@ it("keeps the count alone above the change breakdown without repeating it in rec
       JSON.stringify({ changeCount, summary: text, scores: fixtureScores(0) }),
       reviewBudget("whole PR"),
     ).summary;
-  const expected = `There are two main changes to review.\n\n${summary}`;
+  const expected = `There are two main changes implemented in this PR.\n\n${summary}`;
   expect(parse(2)).toBe(expected);
   expect(parse(2, summary.replace("- The export", "The export"))).toBe(
     expected,
   );
   expect(parse(2, expected)).toBe(expected);
   expect(parse(2, expected.replace("two", "2"))).toBe(expected);
+  const saved = `There are two main changes to review.\n\n${summary}`;
+  expect(parse(2, saved)).toBe(expected);
+  expect(displayOverviewSummary(saved)).toBe(expected);
+  expect(displayOverviewSummary(expected, "MR")).toBe(
+    `There are two main changes implemented in this MR.\n\n${summary}`,
+  );
   expect(() => parse(1, expected)).toThrow(
     expect.objectContaining({ kind: "overview-change-count" }),
   );
@@ -313,7 +322,7 @@ it("keeps the count alone above the change breakdown without repeating it in rec
       (_, i) => `### Update ${i + 1}\n- Readers see it.`,
     ).join("\n");
     expect(parse(n, body)).toBe(
-      `There are ${words} main changes to review.\n\n${body}`,
+      `There are ${words} main changes implemented in this PR.\n\n${body}`,
     );
   }
   expect(() =>

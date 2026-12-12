@@ -363,7 +363,7 @@ try {
             ),
             {
               ...report,
-              summary: `There are two main changes to review.\n\n${report.summary}`,
+              summary: `There are two main changes implemented in this PR.\n\n${report.summary}`,
               changeCount: 2,
               level: "ok",
               model: reviewModel,

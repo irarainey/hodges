@@ -13,10 +13,34 @@ import {
   highestReviewLevel,
   riskLevelsAscending,
 } from "@workspace/core/risk";
+import type { FileRiskFilter } from "@workspace/core/workspace-preferences";
 import { isTestPath } from "./test-path";
 
 type ReviewRow = { file: FileSummary; report?: FileReport };
 export type RankedGroup = { label: string; ranked: ReviewRow[] };
+
+export function filterFilesByRisk(
+  groups: RankedGroup[],
+  filter: FileRiskFilter,
+): RankedGroup[] {
+  if (filter === "all") return groups;
+  const minimum = riskLevelsAscending.findIndex(
+    (level) => filter === `${level}+`,
+  );
+  return groups.flatMap(({ label, ranked }) => {
+    const matches = ranked.filter(({ file, report }) => {
+      const level = excludedFileCategory(file.path) ? undefined : report?.level;
+      if (!level) return filter === "unreviewed";
+      return (
+        level === filter ||
+        (minimum >= 0 &&
+          level !== "unrated" &&
+          riskLevelsAscending.indexOf(level) >= minimum)
+      );
+    });
+    return matches.length ? [{ label, ranked: matches }] : [];
+  });
+}
 
 export function fileListWindow(
   groups: RankedGroup[],
