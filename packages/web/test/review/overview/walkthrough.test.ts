@@ -46,30 +46,31 @@ const diff = (path: string): FileChange => ({
 it("renders outcome headings as peers and keeps Inspect change beside the supported bullet", async () => {
   const summary =
     "Failed saves no longer lose work.\n\n### Drafts survive a failed save\nThe editor keeps its working copy.\n- A retry uses the same draft.\n\n### Older drafts can be exported\nArchived items are now included.";
-  const html = (
-    await renderToString(
-      h(OverviewExplanation, {
-        summary,
-        walkthrough: {
-          ...trace,
-          steps: trace.steps.map((step, i) =>
-            i === 1 ? { ...step, summaryLine: 3 } : step,
-          ),
-        },
-        repository: "https://github.com/example/project",
-        number: 1,
-        preview: vi.fn(),
-      }),
-    )
-  ).replace(/<!--.*?-->/g, "");
-  expect(html).toContain(
-    "<h3>Drafts survive a failed save</h3><p>The editor keeps its working copy.</p>",
+  const html = await renderToString(
+    h(OverviewExplanation, {
+      summary,
+      walkthrough: {
+        ...trace,
+        steps: trace.steps.map((step, i) =>
+          i === 1 ? { ...step, summaryLine: 3 } : step,
+        ),
+      },
+      repository: "https://github.com/example/project",
+      number: 1,
+      preview: vi.fn(),
+    }),
   );
+  const sections = html.matchAll(
+    /<h3>([^<]+)(?:<!--[^>]*-->)*<\/h3><p>([^<]+)/g,
+  );
+  expect(
+    Array.from(sections, ([, heading, paragraph]) => [heading, paragraph]),
+  ).toEqual([
+    ["Drafts survive a failed save", "The editor keeps its working copy."],
+    ["Older drafts can be exported", "Archived items are now included."],
+  ]);
   expect(html).toMatch(
-    /<li>A retry uses the same draft\.<button[^>]*>Inspect change.*?Keep the draft.*?<\/button><\/li>/s,
-  );
-  expect(html).toContain(
-    "<h3>Older drafts can be exported</h3><p>Archived items are now included.</p>",
+    /<li>A retry uses the same draft\.(?:<!--[^>]*-->)*<button\b[^>]*>Inspect change<span[^>]*>: Keep the draft<\/span><\/button>(?:<!--[^>]*-->)*<\/li>/,
   );
 });
 
