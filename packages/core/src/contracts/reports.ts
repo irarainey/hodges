@@ -206,6 +206,7 @@ export function isDescriptionVerdict(
 
 export interface PullReport extends ReviewSummary {
   findings?: never;
+  changeCount?: number;
   failedFilePaths?: string[];
   walkthrough?: Walkthrough;
   descriptionCheck?: {
@@ -237,6 +238,15 @@ export interface PullReport extends ReviewSummary {
       omittedSeriousFiles?: number;
     };
   };
+}
+
+export function completeFileReviewCoverage(coverage?: PullReport["coverage"]) {
+  // An overview may get a patch excerpt even when every block was reviewed.
+  return (
+    !!coverage &&
+    !coverage.listTruncated &&
+    coverage.reviewed === coverage.listed
+  );
 }
 
 export type ReviewReport = FileReport | PullReport;

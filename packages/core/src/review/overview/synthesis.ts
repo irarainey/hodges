@@ -154,6 +154,7 @@ export async function synthesisePull(
   checkedSources?: ReadonlyMap<string, FindingCheck["related"]>,
   checkedContext?: string,
   grouping?: OverviewGrouping,
+  expectedChangeCount?: number,
 ): Promise<PullReport> {
   signal.throwIfAborted();
   if (excludedFiles && !changes.length) {
@@ -207,6 +208,7 @@ export async function synthesisePull(
     reviewedTip,
     minimum,
     checkedContext ? { checkedContext, partial: false } : undefined,
+    expectedChangeCount,
   );
   await timeOverviewPhase("overviewGroupMs", () =>
     coverOverview(
@@ -239,7 +241,12 @@ export async function synthesisePull(
   } catch (error) {
     signal.throwIfAborted();
     if (!(error instanceof UnsupportedAggregateRating)) throw error;
-    if (minimum || overviewReceiptSource(evidence)) throw error;
+    if (
+      minimum ||
+      overviewReceiptSource(evidence) ||
+      evidence.expectedChangeCount !== undefined
+    )
+      throw error;
     recordHandledException("overview-rating", error);
     if (reviewedTip && best && best.score > reviewedTip.score) {
       return {

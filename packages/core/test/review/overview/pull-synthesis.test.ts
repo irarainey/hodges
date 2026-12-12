@@ -56,6 +56,7 @@ async function synthesise(
   pr = details,
   sources?: ReadonlyMap<string, string>,
   scope: PullEvidence["scope"] = "whole PR",
+  expectedChangeCount?: number,
 ) {
   const assess = vi.fn(async (e: PullEvidence) => ({
     ...review,
@@ -78,6 +79,7 @@ async function synthesise(
         { path: first.path, summary: "Combined fixture." },
       ],
     },
+    expectedChangeCount,
   );
   expect(assess).toHaveBeenCalledOnce();
   const evidence = assess.mock.calls[0][0];
@@ -87,6 +89,22 @@ async function synthesise(
   expect(report.coverage).toEqual(evidence.coverage);
   return evidence;
 }
+
+it("keeps the count with a reviewed patch excerpt but not with a missing file review", async () => {
+  const head = "a".repeat(40);
+  const pr = {
+    ...details,
+    headCommit: head,
+    revision: JSON.stringify([head, "b".repeat(40)]),
+  };
+  const excerpt = { ...writer, partial: true };
+  const evidence = (changes: ChangeEvidence[]) =>
+    synthesise(changes, pr, undefined, "whole PR", 2);
+  expect((await evidence([excerpt])).expectedChangeCount).toBe(2);
+  expect(
+    (await evidence([excerpt, missing])).expectedChangeCount,
+  ).toBeUndefined();
+});
 
 it("provides available raw patches and original assessments when the entire payload fits", async () => {
   const failed = {

@@ -1,4 +1,5 @@
 import {
+  completeFileReviewCoverage,
   type FileReport,
   type PullReport,
   usedFileContents,
@@ -60,6 +61,7 @@ export type DigestFinding = FileSummary & {
 };
 
 export interface PullEvidence {
+  expectedChangeCount?: number;
   title?: string;
   description?: string;
   checkedContext?: string;
@@ -104,6 +106,7 @@ export function pullEvidence(
     PullEvidence,
     "title" | "description" | "checkedContext" | "partial"
   > = scope === "commit" ? reviewMetadata(details) : { partial: false },
+  expectedChangeCount?: number,
 ) {
   const failed = changes.filter((change) => "reviewFailed" in change).length;
   const contextualFiles = changes.filter(
@@ -129,6 +132,9 @@ export function pullEvidence(
     walkthroughComparison(details.headCommit, details.revision);
   const evidence: PullEvidence = {
     ...metadata,
+    ...(comparison &&
+      completeFileReviewCoverage(coverage) &&
+      expectedChangeCount !== undefined && { expectedChangeCount }),
     ...(comparison && { comparison }),
     highestFileScore,
     ...(commitMinimum && { commitMinimum }),

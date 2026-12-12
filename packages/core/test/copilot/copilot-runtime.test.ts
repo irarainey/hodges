@@ -7,6 +7,7 @@ import type {
 } from "@microsoft/copilot-sdk";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { GitHubConnection } from "../../src/auth/github-login";
+import { ReviewCache } from "../../src/cache/review-cache";
 import { SqliteStore } from "../../src/cache/sqlite-store";
 import { ReviewChats } from "../../src/chat/review-chats";
 import type {
@@ -27,6 +28,7 @@ import { PreparedPulls } from "../../src/pulls/details";
 import { StaleFileDiffError } from "../../src/repository/errors";
 import { ModelRetryBudget } from "../../src/review/models/retries";
 import { reviewWithModels } from "../../src/review/models/rubberduck";
+import type { PullEvidence } from "../../src/review/overview/evidence";
 import { SessionReviewSlots } from "../../src/review/scheduler";
 import { summariseSelection } from "../../src/review/selection";
 import { fixtureScores } from "../fixtures/risk-scores";
@@ -138,7 +140,11 @@ afterEach(async () => {
   await rm(stateDirectory, { recursive: true, force: true });
 });
 
-function mockPull(beforeHeader?: () => Promise<void>) {
+function mockPull(
+  beforeHeader?: () => Promise<void>,
+  head = "tip",
+  base = "base",
+) {
   vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
     const url = new URL(String(address));
     if (url.pathname.endsWith("/files"))
@@ -156,8 +162,8 @@ function mockPull(beforeHeader?: () => Promise<void>) {
         number: 1,
         title: "Fixture",
         body: "Update the labels in the example files.",
-        head: { sha: "tip" },
-        base: { sha: "base", ref: "main" },
+        head: { sha: head },
+        base: { sha: base, ref: "main" },
       });
     }
 
@@ -1522,7 +1528,62 @@ it("logs only the reported numeric usage for this review, not the SDK event or i
   });
   expect(counts).not.toHaveProperty("cacheReadTokens");
   expect(counts).not.toHaveProperty("overviewWriteInputTokens");
+  expect(counts).not.toHaveProperty("overviewWriteEvidenceBytes");
   expect(JSON.stringify(sink.mock.calls)).not.toContain("private-");
+});
+
+it("corrects a fluctuating change count on a fresh review after reopening the cache", async () => {
+  mockPull(undefined, "a".repeat(40), "b".repeat(40));
+  const respond = send.getMockImplementation();
+  expect.assert(respond);
+  const reply = (changeCount: number) => ({
+    data: {
+      content: JSON.stringify({
+        changeCount,
+        scores: fixtureScores(0),
+        summary:
+          changeCount === 1
+            ? "Updates the fixture."
+            : "- Jobs resume.\n- Drafts can be exported.",
+      }),
+    },
+  });
+  send.mockImplementation(async (client, prompt) => {
+    if (prompt.includes('"scope":"whole PR"'))
+      return reply(prompt.includes('"expectedChangeCount":2') ? 1 : 2);
+    if (
+      prompt.includes("The same reviewed comparison has 2 meaningful changes")
+    )
+      return reply(2);
+    return respond(client, prompt);
+  });
+  const db = new SqliteStore(":memory:");
+  try {
+    const request = (fresh: boolean) =>
+      summariseSelection(service, {
+        grant: { url: "https://github.com/example/fixture", auth: "github" },
+        number: 1,
+        signal: new AbortController().signal,
+        credentials,
+        cache: new ReviewCache(db.scope("private-workspace")),
+        execution: { fresh },
+      });
+    expect(await request(false)).toMatchObject({ changeCount: 2 });
+    const overview = await request(true);
+    expect(overview).toMatchObject({
+      changeCount: 2,
+      summary: expect.stringMatching(/^There are two main changes to review\./),
+    });
+    expect(
+      send.mock.calls.some(([, prompt]) =>
+        prompt.includes(
+          "The same reviewed comparison has 2 meaningful changes",
+        ),
+      ),
+    ).toBe(true);
+  } finally {
+    db.close();
+  }
 });
 
 it("separates final overview tokens from the file and description calls in the same review", async () => {
@@ -1555,6 +1616,93 @@ it("separates final overview tokens from the file and description calls in the s
     overviewWriteOutputTokens: 2,
     overviewWriteCacheReadTokens: 0,
   });
+});
+
+it("measures grouped evidence within the final input, without counting it again on correction or logging its contents", async () => {
+  const groupOutcomes = [
+    { path: "private-file.ts", summary: "A private café now opens earlier." },
+  ];
+  const evidence: PullEvidence = {
+    scope: "whole PR",
+    partial: false,
+    profile: "code",
+    changes: [
+      {
+        path: "private-file.ts",
+        status: "added",
+        severity: "ok",
+        summary: "Private example.",
+      },
+    ],
+    postChangeFiles: [{ path: "private-file.ts", text: "private café" }],
+    unchangedSources: [{ path: "private-helper.ts", text: "private helper" }],
+    walkthroughPatches: [{ path: "private-file.ts", patch: "+private café" }],
+    groupOutcomes,
+    reviewedChangedLines: 3,
+    highestFileScore: 0,
+    comparison: { head: "private-head", revision: "private-revision" },
+    coverage: { listed: 1, reviewed: 1, listTruncated: false, partialDiffs: 0 },
+  };
+  const report = {
+    level: "ok",
+    scores: fixtureScores(0),
+    summary: groupOutcomes[0].summary,
+  } as const;
+  send
+    .mockResolvedValueOnce({ data: { content: "private-invalid" } })
+    .mockResolvedValueOnce({
+      data: {
+        content: JSON.stringify({
+          changeCount: 1,
+          summary: report.summary,
+          scores: report.scores,
+          outcomeRefs: [[0]],
+        }),
+      },
+    });
+  const sink = vi.fn();
+  await measureReview(
+    () =>
+      service.summarisePull(
+        credentials,
+        evidence,
+        new AbortController().signal,
+        undefined,
+        undefined,
+        "private-guidance",
+        [report],
+      ),
+    undefined,
+    activityLog("desktop", sink),
+  );
+  const system = clients[0].sessions[0].config.systemMessage;
+  expect.assert(system?.mode === "replace");
+  const payload = JSON.stringify({ ...evidence, comparison: true });
+  const [first, correction] = send.mock.calls.map(([, message]) => message);
+  expect(first).toContain(payload);
+  expect(correction).not.toContain(groupOutcomes[0].path);
+  const size = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+  const grouped = size(groupOutcomes),
+    changes = size(evidence.changes);
+  const sources =
+    size(evidence.postChangeFiles) + size(evidence.unchangedSources);
+  const patches = size(evidence.walkthroughPatches);
+  expect(sink.mock.lastCall?.[0].metrics).toMatchObject({
+    sdkSends: 2,
+    overviewWriteInstructionBytes: Buffer.byteLength(system.content),
+    overviewWriteEvidenceBytes: Buffer.byteLength(payload),
+    overviewWriteGroupedBytes: grouped,
+    overviewWriteChangeBytes: changes,
+    overviewWriteSourceBytes: sources,
+    overviewWriteWalkthroughBytes: patches,
+    overviewWriteMetadataBytes:
+      Buffer.byteLength(payload) - grouped - changes - sources - patches,
+    overviewWriteOtherBytes:
+      Buffer.byteLength(first) -
+      Buffer.byteLength(payload) +
+      Buffer.byteLength(correction),
+  });
+  expect(JSON.stringify(sink.mock.calls)).not.toContain("private-");
 });
 
 it("spends the last available retry on schema fallback instead of starting another correction", async () => {

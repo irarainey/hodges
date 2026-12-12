@@ -322,6 +322,7 @@ export async function assessPull(
         return value;
       },
     },
+    snapshot?.expectedChangeCount,
   );
   signal.throwIfAborted();
   if (assessment.coverage && reusedFiles)
@@ -381,6 +382,8 @@ export async function assessPull(
         : undefined,
     );
   snapshot?.savePull(report);
+  if (report.changeCount !== undefined)
+    recordReviewMetric("overviewChangeCount", report.changeCount);
   // Streaming callers already received every file report.
   return {
     ...report,

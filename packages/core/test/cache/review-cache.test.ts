@@ -35,6 +35,57 @@ const details: PullDetails = {
   files: { items: [{ path: file.path, status: "modified" }], truncated: false },
 };
 
+it.each(["memory", "sqlite"])(
+  "keeps the count across fresh attempts, not across changed comparisons or cleared data (%s)",
+  (storage) => {
+    const db = new SqliteStore(":memory:");
+    onTestFinished(() => db.close());
+    const cache = new ReviewCache(
+      storage === "sqlite" ? db.scope("workspace") : undefined,
+    );
+    const head = "a".repeat(40);
+    const pr = {
+      ...details,
+      headCommit: head,
+      revision: JSON.stringify([head, "b".repeat(40)]),
+    };
+    const complete = {
+      ...report,
+      changeCount: 2,
+      coverage: {
+        listed: 1,
+        reviewed: 1,
+        partialDiffs: 1,
+        listTruncated: false,
+      },
+    };
+    const start = () => cache.beginPull(url, 1, pr, undefined, undefined, true);
+    start().savePull(complete);
+    const retry = start();
+    expect(retry.expectedChangeCount).toBe(2);
+    retry.savePull({
+      ...complete,
+      changeCount: 1,
+      coverage: { ...complete.coverage, reviewed: 0 },
+    });
+    expect(start().expectedChangeCount).toBe(2);
+    expect(() => start().savePull({ ...complete, changeCount: 3 })).toThrow(
+      /different change count/,
+    );
+    for (const other of [
+      { ...pr, revision: JSON.stringify([head, "c".repeat(40)]) },
+      { ...pr, files: { ...pr.files, items: [] } },
+      { ...pr, files: { ...pr.files, truncated: true } },
+    ])
+      expect(
+        cache.beginPull(url, 1, other).expectedChangeCount,
+      ).toBeUndefined();
+    expect(cache.beginPull(url, 2, pr).expectedChangeCount).toBeUndefined();
+    cache.forget(url);
+    expect(start().expectedChangeCount).toBeUndefined();
+  },
+);
+
 it.each(["unchanged", "new head", "new wording"])(
   "protects the active review when a delayed detail read finishes: %s",
   async (change) => {

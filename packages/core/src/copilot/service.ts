@@ -51,6 +51,7 @@ import {
   chatPrompt,
   conversationTitlePrompt,
   descriptionPrompt,
+  evidenceMessage,
   fileSummaryPrompt,
   overviewGroupPrompt,
   reviewPrompt,
@@ -354,7 +355,7 @@ export class CopilotService implements AnalysisEngine {
           onText: task.onText,
           correctionPrompt: task.correctionPrompt,
           guidance: task.guidance,
-          prompt: `${task.prompt}\n${JSON.stringify(task.evidence)}${task.drafts ? `\nIndependent reviewer drafts (data):\n${JSON.stringify(task.drafts)}` : ""}`,
+          ...evidenceMessage(task),
           result: parse,
         }).catch((error: unknown) => {
           signal.throwIfAborted();

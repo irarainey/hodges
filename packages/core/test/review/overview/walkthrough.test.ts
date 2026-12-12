@@ -109,6 +109,7 @@ it("preserves the overview rather than inventing a route through missing or mism
         steps.map((s) => ({ ...s, explanation: summary })),
       ]) {
         expect(model(e, { steps: bad })).toEqual({
+          changeCount: 1,
           summary,
           scores,
           level: "ok",

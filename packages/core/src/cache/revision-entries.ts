@@ -308,8 +308,12 @@ export class RevisionEntries {
         : entry.files.get(path)?.file;
     const wordingEpoch = entry.wordingEpoch;
     const listWordingHint = entry.listWordingHint;
+    const count = details && this.history.overviewCount(url, number, details);
     return {
       entry,
+      get expectedChangeCount() {
+        return count?.current();
+      },
       wordingChanged: () =>
         entry.wordingEpoch !== wordingEpoch ||
         (entry.listWordingHint !== undefined &&
@@ -363,11 +367,15 @@ export class RevisionEntries {
           report,
         };
         store?.transaction(() => {
+          count?.save(report);
           store.set(url, "review-pull", pullKey(), saved);
           renewHead();
         });
+        if (memory) {
+          count?.save(report);
+          memory.pull = saved;
+        }
         entry.pull = saved;
-        if (memory) memory.pull = saved;
         entry.epoch++;
       },
       active: () =>

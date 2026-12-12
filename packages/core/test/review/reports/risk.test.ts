@@ -39,7 +39,7 @@ it.each([
           JSON.stringify({ changeCount: 1, ...report }),
           reviewBudget("whole PR", "short"),
         ),
-      ).toEqual({ ...report, level });
+      ).toEqual({ ...report, level, changeCount: 1 });
     }
   },
 );

@@ -20,7 +20,11 @@ import {
   rememberTextOnly,
   unsupportedOverviewSchema,
 } from "./overview-format";
-import { reviewCorrection, withUserGuidance } from "./prompts";
+import {
+  type evidenceMessage,
+  reviewCorrection,
+  withUserGuidance,
+} from "./prompts";
 import type { ClientTask } from "./runtime";
 
 export const mockDiff = defineTool("get_pr_diff", {
@@ -39,6 +43,7 @@ export interface AgentTask<T> {
   maxOutputTokens?: number;
   instruction: string;
   prompt: string;
+  overviewInput?: ReturnType<typeof evidenceMessage>["overviewInput"];
   correctionPrompt?: string;
   onText?: (text: string) => void;
   result: (content: string, model?: string) => T;
@@ -142,6 +147,23 @@ export function sessionTask<T>(task: AgentTask<T>): ClientTask<T> {
         budget.used ? "fresh-session" : "initial";
       for (;;) {
         const message = withUserGuidance(prompt, task.guidance);
+        if (task.overviewInput) {
+          if (!corrected) {
+            recordReviewMetric(
+              "overviewWriteInstructionBytes",
+              Buffer.byteLength(task.instruction),
+            );
+            for (const name of Object.keys(
+              task.overviewInput,
+            ) as (keyof typeof task.overviewInput)[])
+              recordReviewMetric(name, task.overviewInput[name]);
+          }
+          recordReviewMetric(
+            "overviewWriteOtherBytes",
+            Buffer.byteLength(message) -
+              (corrected ? 0 : task.overviewInput.overviewWriteEvidenceBytes),
+          );
+        }
         recordReviewMetric("sdkSends");
         if (grouping)
           recordReviewMetric(

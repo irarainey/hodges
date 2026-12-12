@@ -52,6 +52,8 @@ export const reviewFormatDescriptions = {
   "invalid-finding":
     "The review finding or its changed-line reference is invalid.",
   "missing-evidence": "The review does not account for its required evidence.",
+  "overview-change-count":
+    "The overview count does not match the reviewed change grouping.",
   "code-fence":
     "Describe the effect in prose instead of using a fenced code block.",
   "script-tag": "Describe the script's effect without including a script tag.",

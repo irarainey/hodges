@@ -41,6 +41,7 @@ it.each([
       };
       expect(parse(report)).toEqual({
         ...report,
+        ...(scope === "whole PR" && { changeCount: 1 }),
         level: "ok",
       });
       for (const summary of [

@@ -138,7 +138,7 @@ it("bounds evidence, discloses omissions and never defaults an invalid response 
       JSON.stringify({ changeCount: 1, ...report }),
       reviewBudget("whole PR", "short"),
     ),
-  ).toEqual({ ...report, level: "unrated" });
+  ).toEqual({ ...report, level: "unrated", changeCount: 1 });
 });
 
 it("rejects an incomplete or invalid scorecard and a model-selected level", () => {
@@ -261,6 +261,27 @@ it("identifies the scorecard rule and only exposes known areas across retries", 
   }
 });
 
+it("asks to shorten just the overlong file reason without copying its text", () => {
+  const budget = reviewBudget("file");
+  const payload = JSON.stringify({
+    summary: "A failed save blocks export.",
+    findings: [],
+    scores: {
+      ...fixtureScores(0),
+      correctness: { score: 2, reason: "private explanation ".repeat(7) },
+    },
+  });
+  expect(() => parseFileReport(payload, budget, "")).toThrow(
+    expect.objectContaining({
+      kind: "score-reason-length",
+      scoreArea: "correctness",
+      correction: expect.stringContaining(
+        `Shorten only the correctness reason to one line of at most ${budget.reasonChars} characters`,
+      ),
+    }),
+  );
+});
+
 it("keeps the count alone above the change breakdown without repeating it in reconciled drafts", () => {
   const summary =
     "### Jobs resume after a restart\n\nJobs resume at their checkpoint.\n\n### Operators can export the audit log\n\nThe export includes archived runs.";
@@ -272,15 +293,26 @@ it("keeps the count alone above the change breakdown without repeating it in rec
   const expected = `There are two main changes to review.\n\n${summary}`;
   expect(parse(2)).toBe(expected);
   expect(parse(2, expected)).toBe(expected);
-  expect(parse(14, expected)).toBe(
-    `There are fourteen main changes to review.\n\n${summary}`,
+  expect(parse(2, expected.replace("two", "2"))).toBe(expected);
+  expect(() => parse(1, expected)).toThrow(
+    expect.objectContaining({ kind: "overview-change-count" }),
   );
-  expect(parse(21, expected.replace("two", "2"))).toBe(
-    `There are twenty-one main changes to review.\n\n${summary}`,
+  expect(() => parse(14, expected)).toThrow(
+    expect.objectContaining({ kind: "overview-change-count" }),
   );
-  expect(parse(114)).toBe(
-    `There are one hundred and fourteen main changes to review.\n\n${summary}`,
-  );
+  for (const [n, words] of [
+    [14, "fourteen"],
+    [21, "twenty-one"],
+    [114, "one hundred and fourteen"],
+  ] as const) {
+    const body = Array.from(
+      { length: n },
+      (_, i) => `- Update item ${i + 1}.`,
+    ).join("\n");
+    expect(parse(n, body)).toBe(
+      `There are ${words} main changes to review.\n\n${body}`,
+    );
+  }
   for (const breakdown of [
     summary,
     "- Jobs resume.\n- Operators can export the log.",

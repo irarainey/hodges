@@ -53,7 +53,11 @@ const copiedNotice = new RegExp(
   "u",
 );
 
-export function overviewOpening(count: unknown, summary: unknown) {
+export function overviewOpening(
+  count: unknown,
+  summary: unknown,
+  expected?: number,
+) {
   // The field validator reports missing fields together with the required shape.
   if (count === undefined) return;
   if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0)
@@ -61,9 +65,12 @@ export function overviewOpening(count: unknown, summary: unknown) {
       "Set changeCount to the number of distinct outcomes explained in the overview, not the number of files.",
       "invalid-fields",
     );
-  if (count < 2 || typeof summary !== "string") return;
-
-  const notice = countNotice(count);
+  if (expected !== undefined && count !== expected)
+    throw new ReviewFormatError(
+      `The same reviewed comparison has ${expected} meaningful changes. Use that grouping for changeCount and the explanation, not a count of individual edits or findings. Do not invent changes.`,
+      "overview-change-count",
+    );
+  if (typeof summary !== "string") return;
   const source = summary
     .replaceAll("\r\n", "\n")
     .replace(/^(?:[ \t]*\n)+/u, "")
@@ -71,6 +78,14 @@ export function overviewOpening(count: unknown, summary: unknown) {
   // A reconciliation may echo an already formatted draft. Its line references
   // include the notice only if the notice occupied a line of its own.
   const copied = copiedNotice.exec(source);
+  if (count < 2) {
+    if (copied)
+      throw new ReviewFormatError(
+        "Remove the multiple-change opening. Open directly with the effect when changeCount is one, or explain why there is no meaningful change when it is zero.",
+        "overview-change-count",
+      );
+    return;
+  }
   const separate = copied?.[2].includes("\n") ?? false;
   const body = copied
     ? (separate ? "" : (copied[1] ?? "")) + source.slice(copied[0].length)
@@ -83,8 +98,14 @@ export function overviewOpening(count: unknown, summary: unknown) {
       "Start directly with the first change heading or bullet. Move any unique introductory detail into its change instead of previewing the breakdown; Hodges supplies the count.",
       "invalid-summary",
     );
+  const headings = body.match(/^### /gmu)?.length ?? 0;
+  if ((headings || body.match(/^- /gmu)?.length || 0) !== count)
+    throw new ReviewFormatError(
+      `Explain each of the ${count} meaningful changes under its own heading, or as its own top-level bullet without headings. Keep supporting details with their change. Make changeCount agree with the breakdown.`,
+      "overview-change-count",
+    );
   return {
-    summary: `${notice}\n\n${body}`,
+    summary: `${countNotice(count)}\n\n${body}`,
     source,
     addedLines: separate ? 0 : 1,
   };

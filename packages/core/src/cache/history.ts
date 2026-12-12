@@ -10,6 +10,7 @@ import type { PullDetails } from "../pulls/context";
 import { sameComparison, stampAtRevision } from "../pulls/list/review-stamp";
 import { outdatedReviewHead } from "../repository/object-id";
 import { excludedFileCategory } from "../review/reports/risk";
+import { overviewCountSlot, type SavedOverviewCount } from "./overview-count";
 import { profileKey } from "./profile";
 import { ReviewSlots, retain } from "./retention";
 import type { CacheScope } from "./sqlite-store";
@@ -46,6 +47,7 @@ export class ReviewHistory {
   private readonly display: ReviewSlots<{
     url: string;
     pull?: SavedPull;
+    overviewCount?: SavedOverviewCount;
     files: Map<string, CachedFileReport>;
     currentCommit?: CurrentCommit;
     audit: Map<string, CommitAuditEntry>;
@@ -68,9 +70,13 @@ export class ReviewHistory {
   }
   resetPull(url: string, number: number) {
     const key = JSON.stringify([url, number]);
-    const audit = this.display.get(key)?.audit;
+    const previous = this.display.get(key);
     this.display.delete(key);
-    if (audit) this.memoryDisplay(url, number).audit = audit;
+    if (previous) {
+      const next = this.memoryDisplay(url, number);
+      next.audit = previous.audit;
+      next.overviewCount = previous.overviewCount;
+    }
   }
   memoryDisplay(url: string, number: number) {
     const key = JSON.stringify([url, number]);
@@ -88,6 +94,21 @@ export class ReviewHistory {
         "review-pull",
         `[${number},`,
       ])[0] ?? this.display.get(JSON.stringify([url, number]))?.pull
+    );
+  }
+
+  overviewCount(url: string, number: number, details: PullDetails) {
+    const store = this.sourceStore;
+    return overviewCountSlot(
+      details,
+      () =>
+        store
+          ? store.get<SavedOverviewCount>(url, "overview-count", String(number))
+          : this.display.get(JSON.stringify([url, number]))?.overviewCount,
+      (value) => {
+        if (store) store.set(url, "overview-count", String(number), value);
+        else this.memoryDisplay(url, number).overviewCount = value;
+      },
     );
   }
 

@@ -316,6 +316,7 @@ export class ReviewCache {
       assertCurrent,
       wordingChanged: () => slot?.wordingChanged() === true,
       currentPull: entry?.pull?.report,
+      expectedChangeCount: slot?.expectedChangeCount,
       currentFile(path: string) {
         assertCurrent();
         return currentFile(path);

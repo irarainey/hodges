@@ -218,6 +218,8 @@ export function isReviewResult(
   return (
     report(value, scope) &&
     !("findings" in value) &&
+    (value.changeCount === undefined ||
+      (scope === "whole PR" && count(value.changeCount))) &&
     (value.failedFilePaths === undefined ||
       (scope === "whole PR" &&
         Array.isArray(value.failedFilePaths) &&

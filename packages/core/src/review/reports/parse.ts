@@ -119,6 +119,12 @@ function summaryFields(
     );
   const scores = readRiskScores(data.scores, profile, budget.reasonChars);
   if ("rule" in scores) {
+    if (scores.rule === "score-reason-length")
+      throw new ReviewFormatError(
+        `Shorten only the ${scores.scoreArea} reason to one line of at most ${budget.reasonChars} characters including spaces. Keep the specific consequence or missing fact and leave the other fields unchanged.`,
+        scores.rule,
+        { scoreArea: scores.scoreArea },
+      );
     throw new ReviewFormatError(
       `${scores.scoreArea ? `For ${scores.scoreArea}: ` : ""}${reviewFormatDescriptions[scores.rule]} Use every area in the ${profile} scorecard. ${
         budget.scope === "file"
@@ -177,12 +183,18 @@ export function parsePullReport(
   const data = parseData(content);
   const opening =
     budget.scope === "whole PR"
-      ? overviewOpening(data.changeCount, data.summary)
+      ? overviewOpening(
+          data.changeCount,
+          data.summary,
+          evidence?.expectedChangeCount,
+        )
       : undefined;
   if (opening) data.summary = opening.summary;
   const walkthrough = data.walkthrough;
   if (evidence?.scope === "whole PR") delete data.walkthrough;
   const withWalkthrough = (report: PullReport) => {
+    if (budget.scope === "whole PR" && typeof data.changeCount === "number")
+      report.changeCount = data.changeCount;
     const trace =
       evidence?.scope === "whole PR" &&
       readWalkthrough(walkthrough, evidence, opening?.source ?? report.summary);
