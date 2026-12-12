@@ -24,6 +24,12 @@ Hodges reads pull requests on GitHub and Azure DevOps and merge requests on GitL
 - **Get another perspective.** With [Rubberduck](docs/guide/models.md#get-a-second-opinion-with-rubberduck), up to three models review the same change independently. A lead model brings their assessments together for you to consider.
 - **Hodges is read-only.** It can't post on your behalf, change code, approve or merge.
 
+## How research shapes a review
+
+Hodges' reviews are based on research into [how developers understand code changes](https://www.microsoft.com/en-us/research/publication/expectations-outcomes-and-challenges-of-modern-code-review/) and [how they review related edits](https://doi.org/10.7717/peerj-cs.193). Hodges reviews the files first, then explains what the edits do together. For example, instead of listing a new button, its code and its tests, the review can tell you: “If an upload fails, you can retry without choosing the file again.”
+
+[Research on AI advice](https://doi.org/10.1145/3449287) shows that people can trust an explanation even when it's wrong. That's why Hodges points you back to the diff, where you can check the claim yourself. These studies guided the design; they didn't test Hodges. [Read more about the research](docs/guide/review-order.md#why-explanations-take-this-shape).
+
 ## Getting started
 
 **[Start with the Hodges user guide](USERGUIDE.md).** It takes you from installation and sign-in to connecting a repository and [reviewing your first change](docs/guide/first-review.md).
