@@ -174,17 +174,21 @@ it("renders matching files and group counts without changing the Files tab total
         .provide(apiKey, api)
         .use(pinia),
     );
+  function expectFilterCount(html: string, count: string) {
+    const form = html.match(
+      /<form\b[^>]*aria-label="File risk filter"[^>]*>([\s\S]*?)<\/form>/,
+    )?.[1];
+    expect.assert(form);
+    const [label, firstDropdown] = form.split("<select", 2);
+    expect(label).toContain("Matching files:");
+    expect(label).toContain(count);
+    expect(firstDropdown).toContain('aria-label="Risk match type"');
+  }
   const html = await render();
-  expect(html).toContain('aria-label="Risk match type"');
+  expectFilterCount(html, "2 of 3");
   expect(html).toContain('aria-label="Risk level"');
   expect(html).toMatch(/value="minimum" selected[^>]*>At least/);
   expect(html).toMatch(/value="medium\+" selected[^>]*>Medium/);
-  const form = html.match(
-    /<form\b[^>]*aria-label="File risk filter"[^>]*>[\s\S]*?<\/form>/,
-  )?.[0];
-  expect(form?.replace(/<[^>]*>/g, "").trim()).toMatch(
-    /^Matching files:\s*2 of 3\s*Exactly/,
-  );
   expect(html).toContain("medium.md");
   expect(html).toContain("high.md");
   expect(html).not.toContain("low.ts");
@@ -192,9 +196,6 @@ it("renders matching files and group counts without changing the Files tab total
   profile.settings.fileRiskFilters[0].filter = "dangerous";
   const empty = await render();
   expect(empty).not.toContain("No files match this risk filter.");
-  expect(empty.replace(/<[^>]*>/g, "")).toMatch(
-    /Matching files:\s*0 of 3\s*Exactly/,
-  );
-  expect(empty).toContain('aria-label="File risk filter"');
+  expectFilterCount(empty, "0 of 3");
   expect(empty).toContain("All files");
 });
