@@ -6,6 +6,7 @@ import {
 } from "@workspace/core/pull-details";
 import { readPullPage } from "@workspace/core/pull-queue";
 import {
+  checkExpectedAccess,
   parseRepository,
   RepositoryAccessError,
   RepositoryError,
@@ -81,9 +82,16 @@ export function createRepositorySession(
       grant.url,
       sourceLifetime.signal,
       async (signal) => {
-        const credentials = await vault.read();
-        if (!credentials) throw new RepositoryError("Sign in first.");
-        await readPullPage(grant, credentials, 1, { signal, compare: false });
+        const profile = await vault.profile();
+        if (!profile) throw new RepositoryError("Sign in first.");
+        checkExpectedAccess(
+          input,
+          profile.repositories.find(({ url }) => url === grant.url),
+        );
+        await readPullPage(grant, profile.credentials, 1, {
+          signal,
+          compare: false,
+        });
       },
       async () => {
         await vault.saveRepository(grant);

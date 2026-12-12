@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ArrowRight, Check, ExternalLink, FolderGit2 } from "@lucide/vue";
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { parseRepository } from "@workspace/core/repositories";
+import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,10 +10,11 @@ import SignInPage from "../account/SignInPage.vue";
 import { useSession } from "../account/session";
 import { usePreferences } from "../preferences/preferences";
 import ReviewModelPicker from "../preferences/ReviewModelPicker.vue";
-import { useWorkspace } from "../workspace/workspace";
+import { type RepositoryTarget, useWorkspace } from "../workspace/workspace";
 import { repositoryProviders } from "./provider-presentation";
 import { useRepositoryAccess } from "./repository-access";
 import SavedRepositoryList from "./SavedRepositoryList.vue";
+import TokenReuseDialog from "./TokenReuseDialog.vue";
 
 const session = useSession();
 const workspace = useWorkspace();
@@ -66,6 +68,14 @@ const repositoryError = ref("");
 const errorMessage = ref<HTMLElement>();
 const notice = ref("");
 const savedMessage = ref<HTMLElement>();
+const tokenReuse = ref<InstanceType<typeof TokenReuseDialog>>();
+const lifetime = new AbortController();
+onScopeDispose(() => lifetime.abort());
+watch([url, token], () => tokenReuse.value?.close(), { flush: "sync" });
+watch([step, () => session.status], () => {
+  token.value = "";
+  tokenReuse.value?.close();
+}, { flush: "sync" });
 watch(url, () => {
   repositoryError.value = "";
   notice.value = "";
@@ -109,7 +119,19 @@ async function useSavedRepository(saved: string, method: "github" | "token") {
     document.getElementById("repo-token")?.focus();
   }
 }
-async function connect() {
+function submitRepository() {
+  if (busy.value) return;
+  const repo = address.value.repo;
+  if (repo && needsToken.value) {
+    const others = workspace.relatedRepositories({ url: repo.url, auth: "token" });
+    if (others.length) {
+      tokenReuse.value?.open(others);
+      return;
+    }
+  }
+  void connect();
+}
+async function connect(alsoUpdate: RepositoryTarget[] = []) {
   if (pending.value) return;
   repositoryError.value = "";
   notice.value = "";
@@ -120,11 +142,14 @@ async function connect() {
   }
   pending.value = true;
   try {
-    await workspace.connectRepository(grant());
+    const { updated, failed } = await workspace.connectRepository(grant(), alsoUpdate, lifetime.signal);
     clearDraft();
-    notice.value = `Read access confirmed for ${repo.label}.`;
+    notice.value = updated.length === 1 ? `Read access confirmed for ${repo.label}.`
+      : `Read access confirmed for ${updated.length} repositories, including ${repo.label}.`;
+    if (failed.length) repositoryError.value = failed.map(({ url, message }) =>
+      `${parseRepository(url).label}: ${message}`).join("\n");
     await nextTick();
-    savedMessage.value?.focus();
+    (failed.length ? errorMessage : savedMessage).value?.focus();
   } catch (cause) {
     repositoryError.value =
       cause instanceof Error
@@ -184,7 +209,8 @@ async function connect() {
     <p v-if="orderError" role="alert" class="notice">{{ orderError }}</p>
     <SavedRepositoryList v-if="workspace.repositories.length" :disabled="busy" :uses-git-hub-sign-in="usesGitHubSignIn"
       @connect="useSavedRepository" @move="moveRepository" @removed="notice = `Removed ${$event} from the workspace.`" />
-    <form @submit.prevent="connect">
+    <TokenReuseDialog ref="tokenReuse" @choose="connect" />
+    <form @submit.prevent="submitRepository">
       <fieldset class="form-card" :disabled="busy">
         <legend class="sr-only">Repository access</legend>
         <div class="grid gap-1">
@@ -235,7 +261,7 @@ async function connect() {
           />
           <p id="repo-access-help" class="text-[0.6875rem] leading-4 text-muted-foreground">{{ accessHelp }}</p>
         </div>
-        <p v-if="repositoryError" ref="errorMessage" tabindex="-1" role="alert" class="notice">
+        <p v-if="repositoryError" ref="errorMessage" tabindex="-1" role="alert" class="notice whitespace-pre-line">
           {{ repositoryError }}
         </p>
         <div class="flex justify-end gap-2">

@@ -316,7 +316,10 @@ it("does not restore a removed repository when an earlier connection check finis
     (channel, _, handle) => handlers.set(channel, handle),
     {
       read: async () => ({ mode: "github", token: "fixture" }),
-      profile: vi.fn(),
+      profile: async () => ({
+        credentials: { mode: "github", token: "fixture" },
+        repositories: [],
+      }),
       saveRepository,
       removeRepository,
     },

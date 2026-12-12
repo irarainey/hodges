@@ -53,6 +53,9 @@ function drop(event: DragEvent, target: string) {
   <p v-if="rows.length > 1" class="text-sm text-muted-foreground">
     Drag a repository or use the arrows to change its position in the workspace picker.
   </p>
+  <p v-if="rows.length > 1 && rows.some(row => !row.connected && usesGitHubSignIn(row.url))" class="text-sm text-muted-foreground">
+    Connect with GitHub also checks disconnected repositories saved under the same GitHub owner.
+  </p>
   <ul class="saved-list" aria-labelledby="saved-repositories-heading">
     <li v-for="({ url, label, connected }, index) in rows" :key="url"
       :class="{ 'drop-above': over === url && index < fromIndex, 'drop-below': over === url && index > fromIndex }"

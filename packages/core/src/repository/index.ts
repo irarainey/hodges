@@ -32,6 +32,7 @@ export {
 } from "../review/models/policy";
 export { modelRequestDeadline } from "../review/models/request-deadline";
 export {
+  checkExpectedAccess,
   parseRepository,
   type RepositoryGrant,
   type RepositoryInput,

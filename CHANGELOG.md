@@ -4,6 +4,7 @@
 
 ### Changed
 
+- [Repository setup](docs/guide/repository-access.md#replace-a-repository-token) can check one new token against other saved repositories on the same provider when you choose **Check and update all**. Reconnecting with GitHub sign-in also checks disconnected repositories under the same GitHub owner.
 - [PR and MR overviews](docs/guide/review-order.md#3-overview-how-do-the-edits-work-together) now lead with the change that matters most across the whole review, even when files are reviewed in batches. The order reflects how much a workflow changes and who is affected, not just risk scores or the number of lines changed.
 - Overviews favour descriptive subheadings whenever there are distinct topics to revisit, even in short reviews. Simple changes can stay a paragraph or a short list. Overview bullets have more space between them, including in saved reviews.
 - Reviews, user comments and replies share the same slightly larger body text. Overview subheadings are smaller.

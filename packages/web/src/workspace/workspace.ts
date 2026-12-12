@@ -1,8 +1,9 @@
 import { useMediaQuery } from "@vueuse/core";
 import { appName } from "@workspace/core/contracts";
-import type {
-  PullSummary,
-  RepositoryInput,
+import {
+  type PullSummary,
+  parseRepository,
+  type RepositoryInput,
 } from "@workspace/core/repositories";
 import { defineStore } from "pinia";
 import { computed, ref, toRef } from "vue";
@@ -14,6 +15,9 @@ import { useWorkspaceProfile } from "../preferences/workspace-profile";
 import { requestTerms } from "../repository/provider-presentation";
 
 export const queueWidth = { min: 21, max: 43, initial: 25 } as const;
+export type RepositoryTarget = Required<
+  Pick<RepositoryInput, "url" | "expectedAccess">
+>;
 
 function validQueueWidth(value: unknown): value is number {
   return (
@@ -115,19 +119,113 @@ export const useWorkspace = defineStore("workspace", () => {
       else queueCollapsed.value = !visible;
     },
   });
-  async function connectRepository(input: RepositoryInput) {
+  function relatedRepositories(input: Pick<RepositoryInput, "url" | "auth">) {
+    const repo = parseRepository(input.url);
+    const connected = new Set(session.status?.connectedRepositories);
+    const tokens = new Set(session.status?.tokenRepositories);
+    if (input.auth === "github" && !repositories.value.includes(repo.url))
+      return [];
+    return repositories.value
+      .filter((url) => {
+        if (url === repo.url) return false;
+        const other = parseRepository(url);
+        if (other.provider !== repo.provider) return false;
+        if (input.auth === "token")
+          return !connected.has(url) || tokens.has(url);
+        return (
+          !connected.has(url) &&
+          other.provider === "github" &&
+          other.label.split("/")[0] === repo.label.split("/")[0]
+        );
+      })
+      .map(
+        (url): RepositoryTarget => ({
+          url,
+          expectedAccess: connected.has(url) ? "token" : "disconnected",
+        }),
+      );
+  }
+  async function connectRepository(
+    input: RepositoryInput,
+    alsoUpdate: readonly RepositoryTarget[] = [],
+    signal?: AbortSignal,
+  ) {
     const status = session.status;
     if (!status || !session.connected)
       throw new Error("Connect a model account first.");
-    const url = await api.connectRepository(input);
-    if (session.status !== status)
-      throw new Error("The account changed. Check repository access again.");
-    status.connectedRepositories = [
-      ...new Set([...(status.connectedRepositories ?? []), url]),
-    ];
-    await profile.update({ repository: { action: "add", url } });
+    function checkSession() {
+      if (session.status !== status || session.busy || !session.connected)
+        throw new Error("The account changed. Check repository access again.");
+    }
+    const save = async (grant: RepositoryInput) => {
+      checkSession();
+      const url = await api.connectRepository(grant);
+      checkSession();
+      status.connectedRepositories = [
+        ...new Set([...(status.connectedRepositories ?? []), url]),
+      ];
+      const tokens = new Set(status.tokenRepositories);
+      if (grant.auth === "token") tokens.add(url);
+      else tokens.delete(url);
+      status.tokenRepositories = [...tokens];
+      return url;
+    };
+    const updated: string[] = [];
+    const failed: { url: string; message: string }[] = [];
+    const eligible = relatedRepositories(input);
+    const targets = input.auth === "github" ? eligible : alsoUpdate;
+    const finish = targets.length
+      ? webActivity(
+          input.auth === "github"
+            ? "reconnectGitHubRepositories"
+            : "reuseRepositoryToken",
+        )
+      : undefined;
+    try {
+      const url = await save(input);
+      updated.push(url);
+      await profile.update({ repository: { action: "add", url } });
+      for (const target of targets) {
+        signal?.throwIfAborted();
+        checkSession();
+        // Don't add new targets or replace a connection that is no longer eligible.
+        if (
+          !repositories.value.includes(target.url) ||
+          !eligible.some(
+            ({ url, expectedAccess }) =>
+              url === target.url && expectedAccess === target.expectedAccess,
+          )
+        ) {
+          failed.push({
+            url: target.url,
+            message: "No longer eligible for this update.",
+          });
+          continue;
+        }
+        try {
+          updated.push(await save({ ...input, ...target }));
+        } catch (error) {
+          checkSession();
+          failed.push({
+            url: target.url,
+            message:
+              error instanceof Error
+                ? error.message
+                : "Could not update repository access.",
+          });
+        }
+      }
+      finish?.(failed.length ? "failed" : "completed");
+      return { updated, failed };
+    } catch (error) {
+      finish?.(signal?.aborted ? "cancelled" : "failed", undefined, error);
+      throw error;
+    }
   }
   function forget(url: string) {
+    if (session.status?.tokenRepositories)
+      session.status.tokenRepositories =
+        session.status.tokenRepositories.filter((saved) => saved !== url);
     if (session.status?.connectedRepositories)
       session.status.connectedRepositories =
         session.status.connectedRepositories.filter((saved) => saved !== url);
@@ -152,6 +250,7 @@ export const useWorkspace = defineStore("workspace", () => {
     queueVisible,
     mobileQueueVisible,
     connectRepository,
+    relatedRepositories,
     moveRepository,
     forget,
     layoutNotice,

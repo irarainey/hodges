@@ -53,6 +53,8 @@ const actions = {
   closeStream: "close response stream",
   openSetup: "open setup",
   cancelRepositoryUpdate: "cancel repository update",
+  reuseRepositoryToken: "update other repository tokens",
+  reconnectGitHubRepositories: "reconnect GitHub repositories",
   openWorkspace: "open workspace",
   filterPullQueue: "filter open PRs",
   sortPullList: "sort open PRs",

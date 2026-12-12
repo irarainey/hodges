@@ -1,10 +1,32 @@
 import { RepositoryError } from "./errors";
 
-export type RepositoryInput =
+export type RepositoryGrant =
   | { url: string; auth: "github" }
   | { url: string; auth: "token"; token: string };
 
-export type RepositoryGrant = RepositoryInput;
+export type RepositoryInput = RepositoryGrant & {
+  expectedAccess?: "disconnected" | "token";
+};
+
+// A batch choice shown in one window must not overwrite a different access
+// method established in another. This condition is not part of a saved grant.
+export function checkExpectedAccess(input: unknown, current?: RepositoryGrant) {
+  if (!input || typeof input !== "object" || !("expectedAccess" in input))
+    return;
+  if (
+    input.expectedAccess !== "disconnected" &&
+    !(
+      input.expectedAccess === "token" &&
+      "auth" in input &&
+      input.auth === "token"
+    )
+  )
+    throw new RepositoryError("Invalid repository access check.");
+  if (input.expectedAccess !== (current?.auth ?? "disconnected"))
+    throw new RepositoryError(
+      "Repository access has changed. Check it in Setup.",
+    );
+}
 
 export function validatePullNumber(number: unknown) {
   if (typeof number !== "number" || !Number.isSafeInteger(number) || number < 1)

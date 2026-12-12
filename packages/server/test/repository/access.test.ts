@@ -40,6 +40,7 @@ it("reports only repository addresses granted to the current sign-in, including 
     expect((await connect(api, first, grant)).ok).toBe(true);
   const before = await status(first);
   expect(before.connectedRepositories).toEqual([github, azure]);
+  expect(before.tokenRepositories).toEqual([azure]);
   expect(JSON.stringify(before)).not.toMatch(
     /private-fixture-pat|device-test-token/,
   );
@@ -59,6 +60,29 @@ it("reports only repository addresses granted to the current sign-in, including 
     expect((await queue(api, next, grant.url)).ok).toBe(true);
   }
   expect((await status(next)).connectedRepositories).toEqual([github, azure]);
+});
+
+it("rejects a stale batch choice without checking the token or replacing a working grant", async () => {
+  const api = app();
+  const cookie = await login(api);
+  const provider = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValue(Response.json([]));
+  expect((await connect(api, cookie, { url: github, auth: "github" })).ok).toBe(
+    true,
+  );
+  provider.mockClear();
+  const response = await connect(api, cookie, {
+    url: github,
+    auth: "token",
+    token: "private-replacement",
+    expectedAccess: "disconnected",
+  });
+  expect(response.ok).toBe(false);
+  expect(await response.json()).toMatchObject({
+    error: expect.stringContaining("access has changed"),
+  });
+  expect(provider).not.toHaveBeenCalled();
 });
 
 it("forgets only the selected grant in the current session, without contacting the provider", async () => {

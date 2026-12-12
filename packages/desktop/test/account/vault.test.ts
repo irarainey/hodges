@@ -114,6 +114,7 @@ it("opens a legacy login, retains multiple repository grants across restarts and
     try {
       const current = await status();
       expect(current.connectedRepositories).toEqual([a.url, b.url, gitlab.url]);
+      expect(current.tokenRepositories).toEqual([b.url, gitlab.url]);
       expect(JSON.stringify(current)).not.toMatch(
         /fake-pat|fake-device-token|fake-project-token/,
       );
