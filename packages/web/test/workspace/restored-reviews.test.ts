@@ -162,7 +162,7 @@ it("replays streamed file results onto matching details before the overview fini
   );
   expect(
     controller.pullReviews.value?.states.get(pr.number)?.fileCount,
-  ).toEqual({ checked: 1, total: 2 });
+  ).toEqual({ checked: 1, total: 2, reviewed: 1 });
   finished.resolve({ ...report, revision: "new" });
   await vi.waitFor(() =>
     expect(controller.pullReviews.value?.states.get(pr.number)?.report).toEqual(

@@ -1,5 +1,11 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { ReviewProgress } from "@workspace/core/contracts";
 import { afterEach, expect, it, vi } from "vitest";
+import { ReviewCache } from "../../../core/src/cache/review-cache";
+import { SqliteStore } from "../../../core/src/cache/sqlite-store";
+import { summariseSelection } from "../../../core/src/review/selection";
 import {
   fileReport,
   fixture,
@@ -297,6 +303,51 @@ it.each([false, true])(
     });
   },
 );
+
+it("reopens a 160-file review after restart and assesses only the one changed file after a push", async () => {
+  const f = fixture(160, 240);
+  const dir = mkdtempSync(join(tmpdir(), "hodges-review-restart-"));
+  const metrics = vi.fn();
+  const run = async () => {
+    const db = new SqliteStore(join(dir, "cache.db"));
+    try {
+      return await summariseSelection(f, {
+        grant: { url: repo, auth: "github" },
+        credentials: { mode: "github", token: "fixture" },
+        number: 1,
+        cache: new ReviewCache(db.scope("workspace")),
+        execution: { metrics },
+        signal: signal(),
+      });
+    } finally {
+      db.close();
+    }
+  };
+  try {
+    await run();
+    expect(f.summariseFile).toHaveBeenCalledTimes(160);
+    expect(metrics.mock.lastCall?.[0]).toMatchObject({
+      fileCacheNoHistory: 160,
+    });
+    f.summariseFile.mockClear();
+    f.summarisePull.mockClear();
+    f.push(159);
+    const after = await run();
+    expect(f.summariseFile.mock.calls.map(([, file]) => file.path)).toEqual([
+      "f159.ts",
+    ]);
+    expect(after).toMatchObject({
+      coverage: { reviewed: 160, reusedFiles: 159 },
+    });
+    expect(f.summarisePull).toHaveBeenCalledTimes(1);
+    expect(metrics.mock.lastCall?.[0]).toMatchObject({
+      fileCacheEvidenceChanged: 1,
+      fileCacheHits: 159,
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 30_000);
 
 it("does not reuse a revoked grant's in-flight snapshot after reconnection", async () => {
   let release!: () => void;

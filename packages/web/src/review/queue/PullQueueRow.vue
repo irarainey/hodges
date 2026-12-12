@@ -7,7 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useRequestTerms } from "../../repository/provider-presentation";
 import RepositoryLink from "../../repository/RepositoryLink.vue";
-import { groupStatus } from "../overview/activity-label";
+import { pullActivity } from "../overview/activity-label";
+import OverviewElapsed from "../overview/OverviewElapsed.vue";
 import type { PullReviewState } from "../overview/pull-reviews";
 import RiskPill from "../reports/RiskPill.vue";
 import ApprovalPill from "./ApprovalPill.vue";
@@ -26,13 +27,8 @@ const fileLabel = computed(() => {
   return `${files.truncated ? "At least " : ""}${files.count} changed ${files.count === 1 ? "file" : "files"}`;
 });
 const activity = computed(() => {
-  switch (props.state?.phase) {
-    case "queued": return "Review queued";
-    case "files": return "Reviewing files";
-    case "running": return props.state.overviewGroups ? `Overview: ${groupStatus(props.state.overviewGroups)}` : "Generating overview";
-    case "description": return "Checking description";
-    default: return props.itemActivity;
-  }
+  const label = pullActivity(props.state, terms.short);
+  return label ? label[0].toUpperCase() + label.slice(1) : props.itemActivity;
 });
 const branchLabel = computed(() => {
   const { source, target, comparison } = props.pr;
@@ -95,6 +91,7 @@ const branchLabel = computed(() => {
       <span v-if="activity" role="status" class="inline-flex min-w-0 items-center gap-1" :title="activity">
         <LoaderCircle aria-hidden="true" class="size-3 shrink-0 motion-safe:animate-spin" /><span class="truncate">{{ activity }}…</span>
       </span>
+      <OverviewElapsed v-if="state?.writingSince !== undefined" :since="state.writingSince" />
       <span v-if="assessment.level" class="ml-auto inline-flex shrink-0 items-center gap-1">
         <span class="queue-risk-caption">{{ assessment.outdatedHead ? "Previous risk" : "Overview risk" }}</span>
         <RiskPill :level="assessment.level" :qualifier="assessment.qualifier" />

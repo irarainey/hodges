@@ -18,6 +18,7 @@ export interface ReviewCount {
   checked: number;
   total: number;
   reused?: number;
+  reviewed?: number;
 }
 
 export interface PullReviewState {
@@ -33,6 +34,7 @@ export interface PullReviewState {
   phase?: "files" | "queued" | "running" | "description";
   overviewOnly?: boolean;
   overviewGroups?: BatchProgress;
+  writingSince?: number;
   overviewError?: string;
   checkingDescriptionKey?: string;
   pendingDescriptionCheck?: PullReport["descriptionCheck"];
@@ -169,6 +171,7 @@ export function createPullReviews(
     update(number, {
       phase: undefined,
       overviewGroups: undefined,
+      writingSince: undefined,
       overviewOnly: undefined,
       pendingDescriptionCheck: undefined,
       files: undefined,
@@ -252,14 +255,7 @@ export function createPullReviews(
             ? undefined
             : (event) => {
                 if (request.signal.aborted) return;
-                if (overviewOnly) {
-                  if (
-                    event.kind === "synthesis" &&
-                    matchesRevision(number, event.revision)
-                  )
-                    update(number, { overviewGroups: event.groups });
-                  return;
-                }
+                if (overviewOnly && event.kind !== "synthesis") return;
                 if (listed && event.revision !== listed.revision) return;
                 if (event.kind === "files-listed") listed = event;
                 if (!matchesRevision(number, event.revision)) {
@@ -276,8 +272,11 @@ export function createPullReviews(
                 } else if (event.kind === "synthesis") {
                   update(number, {
                     phase: "running",
-                    overviewGroups: event.groups,
-                    fileCount: undefined,
+                    ...(event.groups && { overviewGroups: event.groups }),
+                    ...(event.writing && {
+                      writingSince:
+                        states.get(number)?.writingSince ?? Date.now(),
+                    }),
                     ...(event.descriptionCheck && {
                       pendingDescriptionCheck: event.descriptionCheck,
                     }),
@@ -287,7 +286,6 @@ export function createPullReviews(
                     phase: "description",
                     checkingDescriptionKey: event.key,
                     revision: event.revision,
-                    fileCount: undefined,
                   });
                 } else {
                   const path =
@@ -307,11 +305,15 @@ export function createPullReviews(
                             event.reused && {
                               reused: (count.reused ?? 0) + 1,
                             }),
+                          ...(event.kind === "file-done" &&
+                            !event.reused && {
+                              reviewed: (count.reviewed ?? 0) + 1,
+                            }),
                         },
                       });
                   }
                 }
-                progressed?.(number, event);
+                if (!overviewOnly) progressed?.(number, event);
               },
         );
       });
@@ -352,6 +354,7 @@ export function createPullReviews(
         update(number, {
           phase: undefined,
           overviewGroups: undefined,
+          writingSince: undefined,
           overviewOnly: undefined,
           pendingDescriptionCheck: undefined,
           files: undefined,

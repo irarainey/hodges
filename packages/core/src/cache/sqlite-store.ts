@@ -15,6 +15,12 @@ export interface CacheScope {
   existingKeys(repo: string, kind: string, keys: string[]): Set<string>;
   get<T>(repo: string, kind: string, key: string): T | undefined;
   history<T>(repo: string, kindPrefix: string): { value: T; written: number }[];
+  fileHistoryProfiles(
+    repo: string,
+    number: number,
+    kind: string,
+    legacy: string,
+  ): Map<string, boolean>;
   values<T>(repo: string, kind: string, keys?: string[]): T[];
   fileLevel(
     repo: string,
@@ -225,6 +231,22 @@ export class SqliteStore {
             value: read(row.value),
             written: Number(row.written),
           })),
+      fileHistoryProfiles: (repo, number, kind, legacy) => {
+        const prefix = `["review-history",${number},`;
+        const rows =
+          this.sql(`SELECT value ->> '$.path' AS path, MAX(kind IN (?,?)) AS compatible
+          FROM cache WHERE scope=? AND repo=? AND kind BETWEEN ? AND ? AND expires>?
+          GROUP BY path`).all(
+            kind,
+            legacy,
+            id,
+            repo,
+            prefix,
+            `${prefix}\u{10ffff}`,
+            Date.now(),
+          );
+        return new Map(rows.map((row) => [String(row.path), !!row.compatible]));
+      },
       values: (repo, kind, keys) =>
         (keys
           ? this.sql(

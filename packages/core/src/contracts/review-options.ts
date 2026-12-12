@@ -79,6 +79,7 @@ export type ReviewProgress = { revision?: string } & (
       kind: "synthesis";
       descriptionCheck?: PullReport["descriptionCheck"];
       groups?: BatchProgress;
+      writing?: true;
     }
   | {
       kind: "checking-description";

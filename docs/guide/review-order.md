@@ -10,7 +10,7 @@ Explanations aim to show the relevant difference and its consequence, not just n
 
 Hodges looks at the changed files for this version of the PR. An automatic review can reuse a file review when the evidence and settings still match. When a file needs a new review, Hodges asks about the changed lines, using the updated file for context when available. Code, configuration and documentation have different [scorecards](risk.md); images, PDFs and data formats such as CSV are skipped.
 
-The number on **Files** normally tells you how many changed files the provider listed. While Hodges checks files, it shows progress instead, such as **3/8**. That means three checks finished, not three new reviews: a result can be reused, a diff can be unavailable or a review can fail. Open the tab to read each result as it arrives.
+The number on **Files** normally tells you how many changed files the provider listed. While Hodges checks files, it shows progress instead, such as **3/8**. That means three checks finished, not three new reviews: a result can be reused, a diff can be unavailable or a review can fail. The overview shows how many file reviews were reused and how many were written this run. Open **Files** to read each result as it arrives.
 
 Before showing a line note about a serious problem, Hodges checks the claim again. A changed caller or test can supply evidence that the file alone doesn't show.
 
@@ -40,6 +40,8 @@ When an overview identifies multiple changes, each gets a descriptive subheading
 If a **Good** description helps explain the change, Hodges works the detail into the overview in its own words. If the wording could give the wrong impression, **Description** explains why. The risk rating comes from the files, not the wording.
 
 If the full diffs don't fit in one request, Hodges uses summaries and findings. Unlike the description check, the overview must account for **every completed file review**. When even the summaries won't fit, the primary model reads them in groups. The overview shows how many groups are ready before the final explanation is written. Those are groups of file reviews, not a count of distinct changes. If a group fails, you see an error rather than an overview that silently leaves out files.
+
+Once all groups are ready, Hodges prepares the final overview. **Writing the final PR overview** means the model has started that step. The timer shows elapsed time, not an estimate of time remaining.
 
 A new API, its callers and its tests can share one explanation, even if they were reviewed in different groups. If adopting that API requires a migration, the overview can mention it in the same point. An unrelated change to how operators restore backups still deserves its own explanation. The [review length](preferences.md#review-style) controls the depth of these explanations, not which high-level changes count.
 

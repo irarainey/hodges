@@ -20,17 +20,19 @@ const report: PullReport = {
 };
 
 it("describes overlapping reviews in one sentence without counting files twice", () => {
-  expect(reviewActivityLabel("files", "running")).toBe(
-    "Hodges is reviewing files…",
+  expect(reviewActivityLabel({ phase: "files" }, "running")).toBe(
+    "Hodges is updating the PR overview…",
   );
-  expect(reviewActivityLabel("description", "running", "running")).toBe(
+  expect(
+    reviewActivityLabel({ phase: "description" }, "running", "running"),
+  ).toBe(
     "Hodges is reviewing files, reviewing a commit, and checking the PR title and description…",
   );
 });
 
 it("distinguishes queued work from running reviews and clears the label when idle", () => {
-  expect(reviewActivityLabel("running", undefined, "queued")).toBe(
-    "Hodges is generating an overview and waiting to review a commit…",
+  expect(reviewActivityLabel({ phase: "running" }, undefined, "queued")).toBe(
+    "Hodges is preparing the PR overview and waiting to review a commit…",
   );
   expect(reviewActivityLabel(undefined, undefined, "running")).toBe(
     "Hodges is reviewing a commit…",
@@ -124,9 +126,8 @@ it("tracks host file progress and ignores events arriving after cancellation", a
     kind: "file-done",
     file: { path: "a.ts", fingerprint: "new", report: file },
   });
-  expect(count()).toEqual({ checked: 4, total: 4, reused: 1 });
+  expect(count()).toEqual({ checked: 4, total: 4, reused: 1, reviewed: 1 });
   progress({ kind: "checking-description", key: "original" });
-  expect(count()).toBeUndefined();
   expect(descriptionProgress()).toBe("Checking the MR title and description…");
   expect(descriptionProgress("edited")).toBeUndefined();
   expect(
@@ -150,18 +151,21 @@ it("tracks host file progress and ignores events arriving after cancellation", a
   });
   const grouping = reviews.states.get(7);
   expect(currentDescriptionStatus(grouping, "original")).toBe("Clear");
-  expect(
-    reviewActivityLabel(
-      grouping?.phase,
-      undefined,
-      undefined,
-      "PR",
-      grouping?.overviewGroups,
-    ),
-  ).toContain("1 of 3 groups ready");
+  expect(reviewActivityLabel(grouping)).toContain("1 of 3 groups ready");
+  progress({ kind: "synthesis", groups: { completed: 3, total: 3 } });
+  expect(reviews.states.get(7)?.writingSince).toBeUndefined();
+  expect(reviewActivityLabel(reviews.states.get(7))).toContain(
+    "preparing the final PR overview",
+  );
+  progress({ kind: "synthesis", writing: true });
+  expect(reviews.states.get(7)?.writingSince).toEqual(expect.any(Number));
+  expect(reviewActivityLabel(reviews.states.get(7))).toContain(
+    "writing the final PR overview (3 of 3 groups ready; 4 of 4 files checked: 1 reused, 1 newly reviewed, 2 not reviewed)",
+  );
   expect(grouping?.report).toBeUndefined();
   reviews.cancel(7);
   expect(reviews.states.get(7)?.overviewGroups).toBeUndefined();
+  expect(reviews.states.get(7)?.writingSince).toBeUndefined();
   expect(descriptionProgress()).toBeUndefined();
   expect(reviews.states.get(7)?.report).toBeUndefined();
   expect(

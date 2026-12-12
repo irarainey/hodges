@@ -1,9 +1,9 @@
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { apiKey } from "../../src/api/injection";
 import PullDetails from "../../src/workspace/PullDetails.vue";
-import { data, launch, pr, report } from "./fixture";
+import { data, deferred, launch, pr, report } from "./fixture";
 
 vi.mock("/favicon-32x32.png", () => ({ default: "favicon-32x32.png" }));
 
@@ -21,6 +21,7 @@ it("names an overview rewrite separately from a whole review on a reviewed PR", 
       },
     },
   });
+
   await controller.open(pr);
   const app = createSSRApp({
     render: () =>
@@ -35,4 +36,50 @@ it("names an overview rewrite separately from a whole review on a reviewed PR", 
   expect(html).toContain(
     'aria-label="Review all files again: whole pull request"',
   );
+});
+
+it("shows elapsed writing time on an overview rewrite, not while groups are still being prepared", async () => {
+  const { controller, prefs, summarise, api, pinia } = launch();
+  prefs.autoSummarise = false;
+  await controller.open(pr);
+  const result = deferred<typeof report>();
+  summarise.mockReturnValueOnce(result.promise);
+  const pending = controller.pullReviews.value?.review(
+    pr.number,
+    "manual",
+    "overview",
+  );
+  const progress = summarise.mock.lastCall?.[7];
+  expect.assert(progress);
+  const render = () =>
+    renderToString(
+      createSSRApp({
+        render: () =>
+          h(PullDetails, { controller, chatOpen: false, tab: "overview" }),
+      })
+        .provide(apiKey, api)
+        .use(pinia),
+    );
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  try {
+    progress({
+      kind: "synthesis",
+      revision: "a",
+      groups: { completed: 3, total: 3 },
+    });
+    expect(await render()).not.toContain('role="timer"');
+    progress({ kind: "synthesis", revision: "a", writing: true });
+    vi.setSystemTime(Date.now() + 65_000);
+    const html = await render();
+    expect(html).toContain("writing the final PR overview");
+    expect(html).toContain("3 of 3 groups ready");
+    expect(html).toContain("1:05 elapsed");
+  } finally {
+    result.resolve(report);
+    await pending;
+  }
+  expect(await render()).not.toContain('role="timer"');
 });

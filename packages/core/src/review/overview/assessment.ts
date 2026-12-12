@@ -294,7 +294,13 @@ export async function assessPull(
             guidance,
             ...drafts,
           ),
-        { reportModel: (draft) => draft.model },
+        {
+          reportModel: (draft) => draft.model,
+          onStart:
+            !sha && execution.progress
+              ? () => progress({ kind: "synthesis", writing: true })
+              : undefined,
+        },
       );
       return { ...report, ...panel };
     },

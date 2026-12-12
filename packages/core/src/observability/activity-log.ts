@@ -23,7 +23,9 @@ export type FinishActivity = (
     reason?: FailureReason;
   },
 ) => void;
-export type LogSink = (record: ActivityRecord) => void;
+export type LogSink = ((record: ActivityRecord) => void) & {
+  enabled?: () => boolean;
+};
 const ignore: FinishActivity = () => {};
 
 export function failureOutcome(error: unknown, signal?: AbortSignal): Outcome {
@@ -100,7 +102,7 @@ export function activityLog(
     return Object.assign(finish, { operation });
   }
   return Object.assign(begin, {
-    enabled: () => !!sink,
+    enabled: () => !!sink && (sink.enabled?.() ?? true),
     setSink(write?: LogSink) {
       const previous = sink;
       if (write !== previous) generation++;

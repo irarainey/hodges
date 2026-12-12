@@ -28,9 +28,9 @@ import type { Sessions } from "../sessions/sessions";
 const consent = new AsyncLocalStorage<LogSink | undefined>();
 export const serverActivity = activityLog(
   "server",
-  (record) => {
-    consent.getStore()?.(record);
-  },
+  Object.assign((record: ActivityRecord) => consent.getStore()?.(record), {
+    enabled: () => !!consent.getStore(),
+  }),
   currentPullKey,
 );
 

@@ -73,8 +73,7 @@ export function overviewContext(
     folders.add(folder);
   }
   const ordered = first.concat(rest);
-  // Leave most of the envelope for assessments and findings. Spend any
-  // unused space on full files rather than shortening them unnecessarily.
+  // Reserve space for supplementary source, not at the expense of the reviews.
   const fullBytes =
     ordered.reduce(
       (total, { path, text }) => total + bytes({ path, text }) + 1,

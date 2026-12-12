@@ -63,6 +63,7 @@ it("reports review timing and work counts to the opted-in workspace without prov
   expect(lines).toMatch(/fileAssessments=2\b/);
   expect(lines).toContain("reviewScope=whole freshRequested=no");
   expect(lines).toContain("fileCacheNotFound=2");
+  expect(lines).toContain("fileCacheNoHistory=2");
   expect(lines).toContain("provider=github");
   expect(lines).toContain("account=copilot");
   expect(lines).toContain("selectedModels=custom-or-unlisted");

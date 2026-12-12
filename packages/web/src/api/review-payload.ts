@@ -299,6 +299,8 @@ export function isReviewProgress(value: unknown): value is ReviewProgress {
     record(value) &&
     (value.revision === undefined || typeof value.revision === "string") &&
     ((value.kind === "synthesis" &&
+      (value.writing === undefined ||
+        (value.writing === true && value.groups === undefined)) &&
       validBatchProgress(value.groups) &&
       validDescriptionCheck(value.descriptionCheck)) ||
       (value.kind === "checking-description" && isDescriptionKey(value.key)) ||

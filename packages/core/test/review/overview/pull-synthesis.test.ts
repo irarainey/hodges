@@ -5,6 +5,7 @@ import {
   reviewBudget,
 } from "../../../src/contracts/api";
 import type { PullDetails } from "../../../src/pulls/details";
+import { overviewContext } from "../../../src/review/overview/source-context";
 import {
   type ChangeEvidence,
   maxPullEvidenceBytes,
@@ -168,27 +169,41 @@ it("switches from raw patches to a digest at the exact size of the serialized UT
   expect(over.changes[0]).not.toHaveProperty("patch");
 });
 
-it("keeps every full file summary when the patches alone are too large for the PR overview", async () => {
-  const changes = Array.from({ length: 32 }, (_, i) => ({
+it("caps supplemental source without losing full summaries or findings when only the patches need a digest", async () => {
+  const changes = Array.from({ length: 12 }, (_, i) => ({
     ...writer,
     path: `writers/${i}.ts`,
-    patch: "x".repeat(2000),
+    patch: "x".repeat(3000),
     review: {
       ...writer.review,
+      context: "whole-file" as const,
       summary: `${"The writer stores the record ID. ".repeat(7)}\n\nReader ${i} now uses that ID.`,
     },
   }));
-  const evidence = await synthesise(changes);
+  const sources = new Map(
+    changes.map(({ path }) => [
+      path,
+      `// ${path}\n${"const label = 'café';\n".repeat(80)}`,
+    ]),
+  );
+  const evidence = await synthesise(changes, details, sources);
   expect(evidence.coverage.digest?.omittedFileDetails).toBe(0);
+  expect(evidence.groupOutcomes).toBeUndefined();
   expect(evidence.changes).toHaveLength(changes.length);
   for (const change of changes)
     expect(evidence.changes).toContainEqual(
       expect.objectContaining({
         path: change.path,
         summary: change.review.summary,
-        findings: expect.any(Array),
+        findings: expect.arrayContaining([
+          expect.objectContaining({ reason: "The return type changed." }),
+        ]),
       }),
     );
+  expect(evidence.postChangeFiles?.length).toBeGreaterThan(0);
+  expect(
+    Buffer.byteLength(JSON.stringify(evidence.postChangeFiles)),
+  ).toBeLessThanOrEqual(6000);
 });
 
 it("connects file findings with the resulting source, without widening the commit or diff-only scope", async () => {
@@ -283,6 +298,42 @@ it("shortens supplemental source rather than dropping complete assessments and p
       ending: expect.stringMatching(/footer\n$/),
     },
   ]);
+});
+
+it("keeps the same direct patches, explanations and caveats with less supplemental source", async () => {
+  const changes = ["reader.ts", "writer.ts"].map((path) => ({
+    ...writer,
+    path,
+    review: { ...writer.review, context: "whole-file" as const },
+  }));
+  const sources = new Map(
+    changes.map(({ path }) => [
+      path,
+      `import store from './store';\n${"// ordinary wiring\n".repeat(500)}export default store;\n`,
+    ]),
+  );
+  const trimmed = await synthesise(changes, details, sources);
+  const { postChangeFiles, ...base } = trimmed;
+  const uncapped: PullEvidence = { ...base, coverage: { ...base.coverage } };
+  overviewContext(changes, sources)?.attach(uncapped, maxPullEvidenceBytes);
+  expect(uncapped.postChangeFiles?.map((s) => "text" in s)).toEqual([
+    true,
+    true,
+  ]);
+  expect(uncapped.changes).toEqual(changes);
+  expect(
+    postChangeFiles?.map(
+      (s) =>
+        "opening" in s &&
+        s.opening.includes("import store") &&
+        s.ending.includes("export default store"),
+    ),
+  ).toEqual([true, true]);
+  expect(Buffer.byteLength(JSON.stringify(postChangeFiles))).toBeLessThan(6000);
+  expect(
+    Buffer.byteLength(JSON.stringify(uncapped)) -
+      Buffer.byteLength(JSON.stringify(trimmed)),
+  ).toBeGreaterThan(12_000);
 });
 
 it("sizes the overall narrative from reviewed changes before digest sampling, not from unavailable files", async () => {

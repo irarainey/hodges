@@ -19,8 +19,9 @@ import RepositoryLink from "../repository/RepositoryLink.vue";
 import CommitList from "../review/commits/CommitList.vue";
 import ChangedFiles from "../review/files/ChangedFiles.vue";
 import { groupChangedFiles, nearbyPreviews, type RankedGroup, summariseFileReviews } from "../review/files/file-list";
-import { reviewActivityLabel } from "../review/overview/activity-label";
+import { pullActivity, reviewActivityLabel } from "../review/overview/activity-label";
 import DescriptionStatusPill from "../review/overview/DescriptionStatusPill.vue";
+import OverviewElapsed from "../review/overview/OverviewElapsed.vue";
 import PullReviewSummary from "../review/overview/PullReviewSummary.vue";
 import { currentDescriptionCheck, currentDescriptionStatus, descriptionProgressLabel, missingDescriptionReason, reviewableDescriptionKey } from "../review/overview/pull-reviews";
 import ApprovalPill from "../review/queue/ApprovalPill.vue";
@@ -68,7 +69,7 @@ const descriptionStatus = computed(() => details.value
 const descriptionProgress = computed(() => hasDescription.value ? descriptionProgressLabel(selectedReview.value, details.value?.descriptionKey, terms.short) : undefined);
 const changedFileCount = computed(() => details.value ? { count: details.value.files.items.length, truncated: details.value.files.truncated } : openingBadges.value?.changedFiles);
 const fileTabCount = computed(() => {
-  const progress = selectedReview.value?.fileCount;
+  const progress = selectedReview.value?.phase === "files" && selectedReview.value.fileCount;
   if (progress) return `${progress.checked}/${progress.total}`;
   const files = changedFileCount.value;
   return files && `${files.count}${files.truncated ? "+" : ""}`;
@@ -88,7 +89,7 @@ const descriptionCheckMessage = computed(() => {
 });
 const fileActivity = computed(() => fileReviews.value?.activity.value);
 const reviewActivity = computed(() => reviewActivityLabel(
-  selectedReview.value?.phase, fileActivity.value?.phase, commitReviews.value?.phase, terms.short, selectedReview.value?.overviewGroups,
+  selectedReview.value, fileActivity.value?.phase, commitReviews.value?.phase, terms.short,
 ));
 const awaitingFileResults = computed(() => selectedReview.value?.phase === "files");
 const commitRisk = computed(() => details.value ? commitReviews.value?.current.report?.level : openingBadges.value?.commitReviewLevel);
@@ -200,7 +201,7 @@ watch(details, () => {
       <div class="flex w-full flex-wrap items-center gap-1 rounded-lg bg-muted p-0.75 pr-2">
         <TabsList :aria-label="`${terms.title} sections`" class="section-tabs h-auto min-w-0 max-w-full flex-wrap items-stretch p-0">
           <TabsTrigger value="overview">
-            <ReviewProgress v-if="selectedReview?.phase === 'running'" compact :label="`Generating ${terms.short} overview…`" /><Layers v-else /> Overview
+            <ReviewProgress v-if="selectedReview?.phase === 'running'" compact :label="pullActivity(selectedReview, terms.short)" /><Layers v-else /> Overview
             <RiskPill v-if="overviewTabRating" class="tab-risk" :level="overviewTabRating" :title="`Last completed ${terms.short} review`" />
           </TabsTrigger>
           <TabsTrigger value="files">
@@ -246,6 +247,9 @@ watch(details, () => {
           :progress-label="reviewActivity ?? (!details && !savedOverview ? `Loading ${terms.noun} details…` : undefined)"
           @chat="openChat" @summarise="pullReviews?.review(selected.number, 'manual', 'overview')" @cancel="cancelReview(selected.number)"
         >
+          <template v-if="selectedReview?.writingSince !== undefined" #progress-detail>
+            <OverviewElapsed :since="selectedReview.writingSince" />
+          </template>
           <template v-if="overviewCounts" #default>
             <hr class="border-border">
             <PullReviewSummary :counts="overviewCounts" :truncated="details?.files.truncated ?? !!savedOverview?.coverage?.listTruncated" />

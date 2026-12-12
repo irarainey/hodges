@@ -206,7 +206,7 @@ it("carries all 500 full reviews and a change past character 200 through multipl
   repository();
   const seen: string[] = [];
   const leafSizes: { count: number; bytes: number }[] = [];
-  const groups: (number | undefined)[] = [];
+  const groups: (number | "writing" | undefined)[] = [];
   let mergeCalls = 0;
   const result = await summariseSelection(
     {
@@ -279,7 +279,8 @@ it("carries all 500 full reviews and a change past character 200 through multipl
       signal: signal(),
       execution: {
         progress: async (event) => {
-          if (event.kind === "synthesis") groups.push(event.groups?.completed);
+          if (event.kind === "synthesis")
+            groups.push(event.writing ? "writing" : event.groups?.completed);
         },
       },
     },
@@ -298,7 +299,7 @@ it("carries all 500 full reviews and a change past character 200 through multipl
   expect(groups).toEqual([
     undefined,
     ...Array.from({ length: leafSizes.length + 1 }, (_, i) => i),
-    undefined,
+    "writing",
   ]);
 });
 

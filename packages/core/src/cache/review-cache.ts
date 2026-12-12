@@ -6,11 +6,11 @@ import {
   type ReviewedPullDetails,
 } from "../contracts/reports";
 import type { ReviewLength } from "../contracts/review-options";
-import { recordFileCacheMiss } from "../observability/review-metrics";
 import type { PullDetails } from "../pulls/context";
 import { descriptionKey } from "../pulls/revision";
 import { RepositoryError } from "../repository/errors";
 import { ChunkCheckpoints } from "./chunk-checkpoints";
+import { reusableHistory } from "./file-review-history";
 import { displayedCommit, ReviewHistory } from "./history";
 import { openingReview } from "./opening-review";
 import { profileKey } from "./profile";
@@ -349,16 +349,15 @@ export class ReviewCache {
         }
         const hit =
           slot?.historicalFile(fingerprint) ?? candidates.get(fingerprint);
-        if (
-          !hit ||
-          hit.report.findingCheck ||
-          hit.path !== path ||
-          hit.report.context !== context
-        ) {
-          recordFileCacheMiss(!!current || hit?.path === path, resetForFresh);
-          return;
-        }
-        return saveFile(hit);
+        const reusable = reusableHistory(
+          path,
+          context,
+          current,
+          hit,
+          resetForFresh,
+          slot?.missReason,
+        );
+        return reusable && saveFile(reusable);
       },
       saveFile,
       savePull(report: PullReport) {

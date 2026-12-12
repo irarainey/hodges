@@ -3,8 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it, onTestFinished, vi } from "vitest";
+import { profileKey } from "../../src/cache/profile";
 import { ReviewCache } from "../../src/cache/review-cache";
 import { SqliteStore } from "../../src/cache/sqlite-store";
+import { measureReview } from "../../src/observability/review-metrics";
 import { PreparedPulls, type PullDetails } from "../../src/pulls/details";
 import { queueStamp } from "../../src/pulls/list/item";
 import { descriptionKey } from "../../src/pulls/revision";
@@ -230,6 +232,29 @@ it("drops the former aggregate immediately if the provider disproves a current f
   expect(retry.reuseFile(file.path, "new patch")).toBeUndefined();
   slow(file);
   expect(cache.restore(url, 1, details).cached).toBeUndefined();
+});
+
+it("promotes exactly compatible legacy file history but not a different prompt profile", async () => {
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const scope = db.scope("workspace");
+  const legacy = JSON.stringify(["review-history", 1, profileKey("lead")]);
+  scope.set(url, legacy, file.fingerprint, file);
+  const lookup = (model: string, revision: string) =>
+    new ReviewCache(scope)
+      .beginPull(url, 1, { ...details, revision }, model)
+      .reuseFile(file.path, file.fingerprint);
+  const metrics = vi.fn();
+  await measureReview(
+    async () => expect(lookup("other", "first")).toBeUndefined(),
+    metrics,
+  );
+  expect(metrics.mock.lastCall?.[0]).toMatchObject({
+    fileCacheOtherProfile: 1,
+  });
+  expect(lookup("lead", "second")).toEqual(file);
+  scope.delete(url, legacy, file.fingerprint);
+  expect(lookup("lead", "third")).toEqual(file);
 });
 
 it("does not promote a dismissed finding when the file is unchanged but its caller may have changed", () => {

@@ -11,6 +11,7 @@ import { sameComparison, stampAtRevision } from "../pulls/list/review-stamp";
 import { RepositoryError } from "../repository/errors";
 import { outdatedReviewHead } from "../repository/object-id";
 import { highestReviewLevel } from "../review/reports/risk";
+import { fileReviewHistory } from "./file-review-history";
 import { type ReviewHistory, readSavedPull, type SavedPull } from "./history";
 import { displayCoverage } from "./overview-breakdown";
 import { profileKey } from "./profile";
@@ -291,7 +292,13 @@ export class RevisionEntries {
     const head = pull.revision;
     const store = this.sourceStore;
     const current = fileReportGroup(number, profile, pull.fileGeneration);
-    const history = JSON.stringify(["review-history", number, profile]);
+    const history = fileReviewHistory(
+      store,
+      pull,
+      number,
+      profileKey(model, length, guidance, "file"),
+      profile,
+    );
     const pullKey = () =>
       JSON.stringify([number, profile, pull.pullGeneration]);
     // Retire the aggregate from evidence reuse without destroying its last
@@ -326,16 +333,15 @@ export class RevisionEntries {
           : Array.from(entry.files.values(), ({ file }) => file),
       currentFile,
       historicalFile: (fingerprint: string) =>
-        store
-          ? store.get<CachedFileReport>(url, history, fingerprint)
-          : entry.history.get(fingerprint),
+        store ? history.get(fingerprint) : entry.history.get(fingerprint),
+      missReason: history.missReason,
       saveFile(file: CachedFileReport, order: number) {
         const previous = currentFile(file.path);
         const equivalent = sameFileReviewInputs(previous, file);
         store?.transaction(() => {
           if (!equivalent) archivePull();
           store.set(url, current, file.path, file);
-          store.set(url, history, file.fingerprint, file);
+          store.set(url, history.kind, file.fingerprint, file);
           renewHead();
         });
         if (!equivalent) {

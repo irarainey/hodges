@@ -221,7 +221,7 @@ export async function synthesisePull(
   signal.throwIfAborted();
   context?.attach(
     evidence,
-    evidence.groupOutcomes
+    scope === "whole PR"
       ? Math.min(maxPullEvidenceBytes, jsonBytes(evidence) + context.reserve)
       : maxPullEvidenceBytes,
   );

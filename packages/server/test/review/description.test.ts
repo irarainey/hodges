@@ -243,12 +243,17 @@ it("checks wording between files and overview, and replaces its explanation when
     explanation,
   };
   await expect(result).resolves.toMatchObject({ ...report, descriptionCheck });
-  expect(events.map((e) => e.kind)).toEqual([
+  expect(
+    events.map((e) =>
+      e.kind === "synthesis" && e.writing ? "writing" : e.kind,
+    ),
+  ).toEqual([
     "files-listed",
     "file-start",
     "file-done",
     "checking-description",
     "synthesis",
+    "writing",
   ]);
   const overview = f.summarisePull.mock.lastCall;
   expect(overview?.at(-1)).toBe(guidance);

@@ -109,8 +109,9 @@ function panelNote(panel: PanelCoverage, subject: string) {
         </template>
       </div>
     </fieldset>
-    <p v-if="progressLabel && !report" class="report-progress flex justify-center py-4">
+    <p v-if="progressLabel && !report" class="report-progress flex flex-wrap items-center justify-center gap-2 py-4">
       <ReviewProgress class="max-w-full" :label="progressLabel" :queued="waiting" />
+      <slot name="progress-detail" />
     </p>
     <div v-if="report || $slots.default" class="report-body">
       <template v-if="report">

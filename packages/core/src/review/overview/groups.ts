@@ -18,7 +18,7 @@ export type FindingCounts = Partial<Record<FileFinding["kind"], number>>;
 export interface OverviewGrouping {
   slots: SessionReviewSlots;
   combine: (inputs: OverviewInput[]) => Promise<OverviewNote[]>;
-  progress?: (groups?: BatchProgress) => Promise<void>;
+  progress?: (groups: BatchProgress) => Promise<void>;
 }
 
 export function overviewGrouping(
@@ -171,5 +171,4 @@ export async function coverOverview(
   // Keep the original file severity counts and anchored findings independent
   // of model-written notes. Repack direct examples in the remaining space.
   digest(evidence, changes, limit);
-  await grouping.progress?.();
 }

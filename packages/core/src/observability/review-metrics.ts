@@ -19,6 +19,7 @@ const active = new AsyncLocalStorage<{
   start: number;
   counts: Record<string, number>;
   reviewRun?: number;
+  detailed: boolean;
   assessments: Map<ModelRetryBudget, number>;
 }>();
 const fileOrdinal = new AsyncLocalStorage<number>();
@@ -46,6 +47,10 @@ export function assessmentContext(budget: ModelRetryBudget) {
 export function recordReviewMetric(name: MetricName, value = 1) {
   const data = active.getStore();
   if (data) data.counts[name] = (data.counts[name] ?? 0) + value;
+}
+
+export function collectingReviewMetrics() {
+  return active.getStore()?.detailed === true;
 }
 
 export async function timeOverviewPhase<T>(
@@ -150,6 +155,7 @@ export function measureReview<T>(
         start,
         counts,
         reviewRun: operation?.operation,
+        detailed: !!report || !!log?.enabled(),
         assessments: new Map(),
       },
       async () => {

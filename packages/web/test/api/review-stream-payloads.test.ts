@@ -102,6 +102,18 @@ describe("review stream payloads", () => {
       ),
     ).rejects.toThrow();
     expect(progress).not.toHaveBeenCalled();
+    const writing = { kind: "synthesis", writing: true };
+    await expect(
+      read(event("progress", writing) + event("done", pull), false, progress),
+    ).resolves.toEqual(pull);
+    expect(progress).toHaveBeenCalledWith(writing);
+    for (const invalid of [
+      { ...batch, writing: true },
+      { ...writing, writing: "yes" },
+    ])
+      await expect(
+        read(event("progress", invalid) + event("done", pull), false, progress),
+      ).rejects.toThrow();
   });
   it("rejects a saved overview whose rating contradicts its scores before showing it", async () => {
     const preview = {

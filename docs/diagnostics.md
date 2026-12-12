@@ -37,6 +37,8 @@ If `fileCacheHits=0`, check `reviewScope` and `freshRequested`. `reviewScope=ove
 
 Excluded files and unreadable patches don't imply a cache miss. An interrupted review reports only decisions it reached.
 
+On a whole-PR run, `fileCacheNoHistory` means there was no retained file history for that path. `fileCacheOtherProfile` means none of its history could confirm the current review settings and prompt instructions. `fileCacheEvidenceChanged` means the patch or review context didn't match, and `fileCacheCheckRequired` means a previous finding needs checking again. These counts explain misses above; don't add them to the miss total. A new commit can trigger a whole-PR update that verifies every eligible file but reuses unchanged reviews. Only `reviewScope=commit` refers to a review of that commit's own changes.
+
 To track first-pass success, divide `fileFirstPassAccepted` by `fileFirstPassAttempts` across comparable runs. These count initial SDK sends for individual file or block drafts, once per reviewer. Cached results, corrections, fresh-session retries, finding checks and combining drafts or blocks don't count. An overview-only run has no file drafts and no rate.
 
 `providerDurationMs` sums the call durations reported by the model provider; parallel calls can make it longer than `totalMs`. `inputTokens`, `outputTokens` and `cacheReadTokens` sum only the usage fields the SDK reports. A missing field is unknown, not zero. These counts are not a bill.
