@@ -2,7 +2,7 @@ import type { CacheScope } from "../cache/sqlite-store";
 import type { AnalysisEngine } from "../contracts/analysis-engine";
 import {
   type ChatDelta,
-  needsFileConversationTitle,
+  needsConversationTitle,
   type ReviewChatResult,
 } from "../contracts/chat";
 import type {
@@ -147,10 +147,10 @@ export class ReviewChats {
       return rememberConversation(this.store, url, subject, view(op.id, chat));
     if (op.action === "deleteArchive")
       return deleteArchive(this.store, url, subject, op.id);
-    if (op.action === "nameFile") {
+    if (op.action === "nameConversation") {
       if (
         chat.updatedAt !== op.expectedUpdatedAt ||
-        !needsFileConversationTitle(chat)
+        !needsConversationTitle(chat)
       )
         return {};
       const key = JSON.stringify([url, subject, op.id, chat.updatedAt]);
@@ -161,20 +161,16 @@ export class ReviewChats {
       const id = op.id;
       this.pendingTitles.add(key);
       try {
-        return await trackWork(
-          host.activity,
-          "nameFileConversation",
-          signal,
-          () =>
-            updateConversationTitle(
-              this.store,
-              url,
-              subject,
-              id,
-              chat,
-              host,
-              generate,
-            ),
+        return await trackWork(host.activity, "nameConversation", signal, () =>
+          updateConversationTitle(
+            this.store,
+            url,
+            subject,
+            id,
+            chat,
+            host,
+            generate,
+          ),
         );
       } finally {
         this.pendingTitles.delete(key);

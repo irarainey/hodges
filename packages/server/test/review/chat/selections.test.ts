@@ -62,7 +62,7 @@ it("explains an authorized mixed selection without a file review and reopens its
   expect((await prepare()).thread).toEqual(result.thread);
   expect.assert(result.thread);
   await client.reviewChat(github, 7, {
-    action: "nameFile",
+    action: "nameConversation",
     id,
     expectedUpdatedAt: result.thread.updatedAt,
   });

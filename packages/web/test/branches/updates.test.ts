@@ -124,6 +124,34 @@ it("doesn't mistake a base-only comparison change for a pushed commit", async ()
   expect(run).not.toHaveBeenCalled();
 });
 
+it("refreshes the named card without changing the open pane or reviewing an unchanged branch", async () => {
+  const { branches, tips, compare, run, value } = await setup([topic, other]);
+  const visible = value(other);
+  compare.mockResolvedValueOnce({
+    ...visible,
+    cached: { files: [], overview: report },
+  });
+  await branches.open(other);
+  const pending = deferred<BranchComparison>();
+  compare.mockReturnValueOnce(pending.promise);
+  const refresh = branches.refresh(topic);
+  expect(branches.card(topic).refreshing).toBe(true);
+  pending.resolve(value(topic));
+  await refresh;
+  expect(branches.card(topic)).toMatchObject({
+    refreshing: false,
+    files: "1 file",
+    status: "Not reviewed",
+  });
+  expect(run).not.toHaveBeenCalled();
+  tips.set(topic, "b");
+  await branches.refresh(topic);
+  expect(run.mock.calls.map(([, name, revision]) => [name, revision])).toEqual([
+    [topic, value(topic).revision],
+  ]);
+  expect(branches.comparison.value?.branch).toBe(other);
+});
+
 it("discards late progress and completion and starts one replacement for a push during review", async () => {
   const { tips, branches, run, value, compare, refresh } = await setup();
   const previous = deferred<BranchReview>();

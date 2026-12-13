@@ -266,7 +266,7 @@ export {
   isReviewChatId,
   type LineChatSelection,
   maxResumeIds,
-  needsFileConversationTitle,
+  needsConversationTitle,
   type ReviewChatInput,
   type ReviewChatRequest,
   type ReviewChatResult,

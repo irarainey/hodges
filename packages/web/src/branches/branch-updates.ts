@@ -16,7 +16,11 @@ export function createBranchUpdates(options: {
   reading: (name: string) => boolean;
   head: (name: string, signal: AbortSignal) => Promise<string>;
   invalidate: (name: string) => void;
-  changed: (name: string, head: string, signal: AbortSignal) => Promise<void>;
+  refreshComparison: (
+    name: string,
+    signal: AbortSignal,
+    expectedHead?: string,
+  ) => Promise<void>;
 }) {
   const tracked = shallowReactive(new Map<string, Tracked>());
   let generation = 0;
@@ -31,7 +35,12 @@ export function createBranchUpdates(options: {
     generation++;
     for (const name of tracked.keys()) cancel(name);
   }
-  async function check(name: string, state: Tracked, parent?: AbortSignal) {
+  async function check(
+    name: string,
+    state: Tracked,
+    parent?: AbortSignal,
+    full = false,
+  ) {
     if (state.request || options.reading(name)) return;
     const request = new AbortController();
     const signal = parent
@@ -39,6 +48,10 @@ export function createBranchUpdates(options: {
       : request.signal;
     state.request = request;
     try {
+      if (full) {
+        await options.refreshComparison(name, signal);
+        return;
+      }
       const head = await options.head(name, signal);
       if (signal.aborted) return;
       state.error = undefined;
@@ -48,7 +61,7 @@ export function createBranchUpdates(options: {
       }
       state.head = head;
       if (state.change === "pending") {
-        await options.changed(name, head, signal);
+        await options.refreshComparison(name, signal, head);
         if (!signal.aborted && state.change === "pending")
           state.change = "unloaded";
       }
@@ -102,6 +115,11 @@ export function createBranchUpdates(options: {
     pause,
     select,
     compared,
+    refreshCard(name: string) {
+      const state = tracked.get(name);
+      if (state && options.available())
+        return check(name, state, undefined, true);
+    },
     refresh: (signal: AbortSignal) =>
       tracked.size ? scan([...tracked], signal) : undefined,
     reset() {

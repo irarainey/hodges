@@ -7,7 +7,7 @@ import RiskPill from "../review/reports/RiskPill.vue";
 import type { BranchWorkspace } from "./branch-workspace";
 
 defineProps<{ name: string; selected: boolean; saving: boolean; card: ReturnType<BranchWorkspace["card"]> }>();
-defineEmits<{ open: []; review: []; remove: [] }>();
+defineEmits<{ open: []; review: []; refresh: []; cancelRead: []; remove: [] }>();
 const detailsId = useId();
 </script>
 
@@ -22,12 +22,18 @@ const detailsId = useId();
       <DropdownMenuRoot>
         <DropdownMenuTrigger as-child>
           <Button type="button" variant="ghost" size="icon-xs" class="relative shrink-0 text-muted-foreground"
-            :aria-label="`Actions for branch ${name}`" :title="`Actions for branch ${name}`"><Ellipsis /></Button>
+            :aria-label="`Actions for branch ${name}`" :title="`Actions for branch ${name}`">
+            <RefreshCw v-if="card.refreshing" class="motion-safe:animate-spin" /><Ellipsis v-else />
+          </Button>
         </DropdownMenuTrigger>
         <DropdownMenuPortal>
           <DropdownMenuContent align="end" :side-offset="4" class="queue-action-menu">
             <DropdownMenuItem :disabled="saving || !!card.activity" @select="$emit('review')">
               <RefreshCw aria-hidden="true" />{{ card.level ? "Review again" : "Review" }}
+            </DropdownMenuItem>
+            <DropdownMenuItem v-if="card.loadingDetails" @select="$emit('cancelRead')"><X aria-hidden="true" />Cancel loading comparison</DropdownMenuItem>
+            <DropdownMenuItem v-else :disabled="saving || card.refreshing || !!card.activity" @select="$emit('refresh')">
+              <RefreshCw aria-hidden="true" />Refresh branch
             </DropdownMenuItem>
             <DropdownMenuItem :disabled="saving" title="Remove from this list, not from the repository" @select="$emit('remove')">
               <X aria-hidden="true" />Remove from list

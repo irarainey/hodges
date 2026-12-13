@@ -33,7 +33,7 @@ async function fileDiscussion() {
   expect.assert(thread);
   const name = () =>
     client.reviewChat(github, 7, {
-      action: "nameFile",
+      action: "nameConversation",
       id,
       expectedUpdatedAt: thread.updatedAt,
     });
@@ -85,7 +85,7 @@ it("names an active file discussion once without blocking reads or losing a conc
   expect(titleConversation.mock.calls[0][1]).toEqual(thread.turns[0]);
   expect(
     records
-      .filter((r) => r.action === "nameFileConversation")
+      .filter((r) => r.action === "nameConversation")
       .map((r) => r.outcome),
   ).toEqual(["started", "completed"]);
   expect(JSON.stringify(records)).not.toMatch(
@@ -116,4 +116,32 @@ it("discards a late file title after restart, even if the stable review ID now h
   expect(current.thread?.turns).toMatchObject([
     { question: "A different topic?" },
   ]);
+});
+
+it("persists a short overview title in history without archiving the conversation", async () => {
+  const { browser } = fixture();
+  const { client } = browser(true);
+  const { chatId: id } = await client.summarisePull(
+    github,
+    7,
+    new AbortController().signal,
+  );
+  expect.assert(id);
+  const { thread } = await client.reviewChat(github, 7, {
+    action: "ask",
+    id,
+    expectedTurns: 0,
+    question: "What's changing?",
+  });
+  expect.assert(thread);
+  expect(
+    await client.reviewChat(github, 7, {
+      action: "nameConversation",
+      id,
+      expectedUpdatedAt: thread.updatedAt,
+    }),
+  ).toEqual({ namedId: id });
+  const { threads } = await client.reviewChat(github, 7, { action: "list" });
+  expect(threads).toMatchObject([{ id, title: "Label wording changes" }]);
+  expect(threads?.[0].archived).toBeUndefined();
 });

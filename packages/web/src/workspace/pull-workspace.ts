@@ -14,7 +14,7 @@ import { useApiClient } from "../api/injection";
 import { useBranchWorkspace } from "../branches/branch-workspace";
 import { usePreferences } from "../preferences/preferences";
 import { useWorkspaceProfile } from "../preferences/workspace-profile";
-import { fileConversationTitles } from "../review/chat/file-conversation-titles";
+import { conversationTitles } from "../review/chat/conversation-titles";
 import { useFileRiskFilter } from "../review/files/file-risk-filter";
 import { createPullReviews } from "../review/overview/pull-reviews";
 import { createCommentUpdates } from "../review/queue/comment-updates";
@@ -352,7 +352,7 @@ export function usePullWorkspace(repository: string) {
   return {
     repository,
     branches,
-    chatTitles: fileConversationTitles(api, repository),
+    chatTitles: conversationTitles(api, repository),
     selected,
     selectedFile,
     collapsedFileGroups,

@@ -12,9 +12,9 @@ import { useRequestTerms } from "../../repository/provider-presentation";
 import RepositoryLink from "../../repository/RepositoryLink.vue";
 import ConversationList from "./ConversationList.vue";
 import { type ChatTarget, conversationName, fileConversation, isCurrentConversation } from "./chat-target";
-import type { fileConversationTitles } from "./file-conversation-titles";
+import type { conversationTitles } from "./conversation-titles";
 
-const props = defineProps<{ repository: string; subject: number | string; target: ChatTarget; revision?: string; currentIds?: ReadonlySet<string>; titles: ReturnType<typeof fileConversationTitles>; noteDiscussion?: (id: string) => void }>();
+const props = defineProps<{ repository: string; subject: number | string; target: ChatTarget; revision?: string; currentIds?: ReadonlySet<string>; titles: ReturnType<typeof conversationTitles>; noteDiscussion?: (id: string) => void }>();
 const emit = defineEmits<{ close: []; openHistory: [thread: ReviewChatSummary] }>();
 const api = useApiClient();
 const prefs = usePreferences();
@@ -82,7 +82,7 @@ function nearLatest() {
   return !pane || pane.scrollHeight - pane.clientHeight - pane.scrollTop < 32;
 }
 
-async function request(action: Exclude<ReviewChatRequest, { action: "nameFile" }>): Promise<void> {
+async function request(action: Exclude<ReviewChatRequest, { action: "nameConversation" }>): Promise<void> {
   const run = ++version;
   const current = () => run === version;
   const noteDiscussion = props.noteDiscussion;

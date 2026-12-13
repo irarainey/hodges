@@ -288,7 +288,7 @@ it("keeps each saved branch's counts and review status on its own card without o
   };
   const sidebar = () => render(h(BranchSection, { controller: branches }));
   const selected = await sidebar();
-  expect(selected).toContain('aria-label="Add branches…"');
+  expect(selected).toContain('aria-label="Add a branch…"');
   expect(selected).toContain('aria-label="Actions for branch topic"');
   expect(selected).toContain('aria-pressed="true"');
   expect(selected).toContain("Partially reviewed");
@@ -314,10 +314,41 @@ it("keeps each saved branch's counts and review status on its own card without o
       overview: report,
       files: [],
     });
+
     await pending;
   }
   const finished = await sidebar();
   for (const text of ["trunk", "4+ files", "1+ commits", "Overview risk"])
     expect(finished).toContain(text);
   expect(api.getBranchComparison).toHaveBeenCalledTimes(1);
+});
+
+it("offers one dropdown and Add button for unfollowed branches, then returns to the cards", async () => {
+  const { branches, api, render } = await open();
+  const sidebar = () => render(h(BranchSection, { controller: branches }));
+  vi.spyOn(api, "listBranches").mockResolvedValue({
+    defaultBranch: "trunk",
+    branches: ["topic", "next"],
+    more: false,
+  });
+  expect(await sidebar()).not.toContain('aria-label="Branch to add"');
+  await branches.picker.open();
+  const form = (await sidebar()).match(
+    /<form\b[^>]*aria-label="Add a branch"[\s\S]*?<\/form>/,
+  )?.[0];
+  expect(form).toContain("<select");
+  expect(form).toContain('value="next"');
+  expect(form).not.toContain('value="topic"');
+  expect(form).toContain('type="submit" disabled');
+  expect(form).toContain(">Add<");
+  branches.picker.choice.value = "next";
+  expect(await sidebar()).toContain('type="submit">');
+  vi.spyOn(api, "updatePreferences").mockResolvedValue({
+    ...useWorkspaceProfile().settings,
+    selectedBranches: { [repo]: ["topic", "next"] },
+  });
+  await branches.save(branches.picker.choice.value, "add");
+  const closed = await sidebar();
+  expect(closed).not.toContain('aria-label="Branch to add"');
+  expect(closed).toContain('aria-label="Actions for branch next"');
 });

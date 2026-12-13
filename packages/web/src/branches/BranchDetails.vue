@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, RefreshCw } from "@lucide/vue";
+import { ArrowLeft } from "@lucide/vue";
 import type { LineChatSelection } from "@workspace/core/contracts";
 import { excludedFileCategory } from "@workspace/core/risk";
 import { computed } from "vue";
@@ -22,7 +22,7 @@ import type { BranchWorkspace } from "./branch-workspace";
 
 const props = defineProps<{ controller: BranchWorkspace; fileReviews: BranchFileReviews; narrow: boolean; chatOpen: boolean }>();
 const emit = defineEmits<{ back: []; toggleChat: []; chat: [id?: string, lines?: LineChatSelection] }>();
-const { repository, selected, comparison, review, completed, fileActivity, progress, reading, reviewing, error, notice, refresh, runReview, writeOverview, cancel } = props.controller;
+const { repository, selected, comparison, review, completed, fileActivity, progress, reading, reviewing, error, notice, runReview, writeOverview, cancel } = props.controller;
 const tab = defineModel<string>("tab", { default: "overview" });
 const selectedFile = defineModel<string>("selectedFile");
 const counts = computed(() => summariseFileReviews(comparison.value?.files.items ?? [], completed.value, comparison.value?.head));
@@ -66,10 +66,6 @@ const canWrite = computed(() => completed.value.size > 0 && comparison.value?.fi
       <template #actions>
         <ReviewActionButton v-if="comparison?.files.items.length" subject="whole branch" :idle-label="review ? 'Review all files again' : 'Review all files'"
           :disabled="!!fileActivity?.running || progress?.overviewOnly" :busy="reviewing && !progress?.overviewOnly" @click="reviewing ? cancel() : runReview()" />
-        <Button type="button" size="xs" variant="quiet" :disabled="reviewing || fileActivity?.running"
-          :aria-label="reading ? 'Cancel loading comparison' : 'Refresh branch comparison'" @click="reading ? cancel() : refresh()">
-          <RefreshCw aria-hidden="true" />{{ reading ? "Cancel loading" : "Refresh" }}
-        </Button>
       </template>
     </ReviewToolbar>
     <TabsContent v-if="comparison || !error" value="overview" class="section-body">

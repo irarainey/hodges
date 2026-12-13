@@ -28,7 +28,7 @@ export interface ReviewChatSummary {
   updatedAt: number;
 }
 
-export function needsFileConversationTitle(
+export function needsConversationTitle(
   thread: Pick<
     ReviewChatSummary,
     "archived" | "title" | "label" | "filePath" | "lineRevision"
@@ -41,7 +41,9 @@ export function needsFileConversationTitle(
     !!(
       thread.filePath ||
       thread.lineRevision ||
-      thread.label.startsWith("File: ")
+      thread.label.startsWith("File: ") ||
+      thread.label === "PR review" ||
+      thread.label === "Branch review"
     )
   );
 }
@@ -60,7 +62,7 @@ export type ReviewChatRequest =
   | { action: "lines"; selection: LineChatSelection; model?: string }
   | { action: "read"; id: string }
   | { action: "deleteArchive"; id: string }
-  | { action: "nameFile"; id: string; expectedUpdatedAt: number }
+  | { action: "nameConversation"; id: string; expectedUpdatedAt: number }
   | { action: "restart"; id: string; expectedUpdatedAt: number }
   | {
       action: "ask";

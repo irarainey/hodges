@@ -64,11 +64,17 @@ export function request(input: unknown): ReviewChatRequest {
         (typeof stamp !== "number" || !Number.isSafeInteger(stamp) || stamp < 0)
       )
         throw new RepositoryError("Invalid conversation timestamp.");
-      if (
-        (input.action === "restart" || input.action === "nameFile") &&
-        stamp !== undefined
-      )
-        return { action: input.action, id: input.id, expectedUpdatedAt: stamp };
+      if (stamp !== undefined) {
+        if (input.action === "restart")
+          return { action: "restart", id: input.id, expectedUpdatedAt: stamp };
+        // Existing hosted clients use the original file-chat action.
+        if (input.action === "nameConversation" || input.action === "nameFile")
+          return {
+            action: "nameConversation",
+            id: input.id,
+            expectedUpdatedAt: stamp,
+          };
+      }
       if (
         input.action === "ask" &&
         "question" in input &&

@@ -8,7 +8,7 @@ For GitLab, the list is **Merge requests**. Use the project's MR number (for exa
 
 ## Understand a branch before opening a PR or MR
 
-In a connected GitHub, GitLab.com or Azure DevOps Services repository, select **+** beside **Branches** above the open pull or merge requests, then choose **Add** next to each branch you want to follow. Only those branches appear as cards. Open a card to load its file and commit counts. Its **…** menu lets you **Review** the branch or **Review again** after a completed overview. **Remove from list** stops following the branch without deleting it from the repository.
+In a connected GitHub, GitLab.com or Azure DevOps Services repository, select **+** beside **Branches**, choose a branch from the dropdown, then select **Add**. The picker closes and the branch appears as a card. Select **+** again to add another branch. To update a card's file and commit counts without opening it, choose **Refresh branch** from its **…** menu. The same menu lets you **Review** the branch or **Review again** after a completed overview. **Remove from list** stops following the branch without deleting it from the repository.
 
 Select a branch to see the files and commits it would introduce in a PR targeting the repository's **current default branch**. That branch might be called `trunk` or `develop`, not `main`. Hodges uses the two branches' common ancestor, so changes made only on the default branch don't appear as things your branch removed. Local, unpushed changes aren't visible.
 

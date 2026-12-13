@@ -1,5 +1,5 @@
 import type { ApiClient } from "@workspace/core/contracts";
-import { computed, type Ref, ref, shallowRef } from "vue";
+import { type Ref, ref, shallowRef } from "vue";
 
 export function createBranchPicker(
   api: ApiClient,
@@ -8,13 +8,10 @@ export function createBranchPicker(
   defaultBranch: Ref<string | undefined>,
 ) {
   const opened = ref(false);
-  const query = ref("");
+  const choice = ref("");
   const names = shallowRef<string[]>([]);
   const loading = ref(false);
-  const more = ref(false);
   const error = ref("");
-  let page = 0;
-  let cursor: string | undefined;
   let current: AbortController | undefined;
 
   function close() {
@@ -23,33 +20,42 @@ export function createBranchPicker(
     opened.value = false;
     loading.value = false;
     names.value = [];
-    query.value = "";
+    choice.value = "";
     error.value = "";
-    more.value = false;
-    page = 0;
-    cursor = undefined;
   }
-  async function loadMore() {
-    if (!available.value || !opened.value || current || (page && !more.value))
-      return;
+  async function load() {
+    if (!available.value || !opened.value || current) return;
     const request = new AbortController();
     current = request;
     loading.value = true;
     error.value = "";
     try {
-      const result = await api.listBranches(
-        repository,
-        cursor ?? page + 1,
-        request.signal,
-      );
-      if (request.signal.aborted) return;
-      defaultBranch.value = result.defaultBranch;
-      names.value = [...new Set([...names.value, ...result.branches])].filter(
-        (name) => name !== result.defaultBranch,
-      );
-      more.value = result.more;
-      cursor = result.cursor;
-      page++;
+      const branches = new Set<string>();
+      const cursors = new Set<string>();
+      let cursor: string | undefined;
+      for (let page = 1; ; page++) {
+        const result = await api.listBranches(
+          repository,
+          cursor ?? page,
+          request.signal,
+        );
+        if (request.signal.aborted) return;
+        for (const name of result.branches) branches.add(name);
+        if (!result.more) {
+          defaultBranch.value = result.defaultBranch;
+          branches.delete(result.defaultBranch);
+          names.value = [...branches].sort((a, b) => a.localeCompare(b));
+          break;
+        }
+        cursor = result.cursor;
+        if (cursor) {
+          if (cursors.has(cursor))
+            throw new Error(
+              "The provider repeated a page of branches. Retry loading the list.",
+            );
+          cursors.add(cursor);
+        }
+      }
     } catch (cause) {
       if (!request.signal.aborted)
         error.value =
@@ -63,21 +69,16 @@ export function createBranchPicker(
   }
   return {
     opened,
-    query,
+    choice,
+    names,
     loading,
-    more,
     error,
-    matches: computed(() => {
-      const search = query.value.trim().toLowerCase();
-      return names.value.filter((name) => name.toLowerCase().includes(search));
-    }),
-    contains: (name: string) => names.value.includes(name),
     open() {
       if (opened.value || !available.value) return;
       opened.value = true;
-      return loadMore();
+      return load();
     },
-    loadMore,
+    retry: load,
     close,
   };
 }

@@ -26,7 +26,7 @@ The toolbar opens the conversation list, even if a file is expanded. Choose a co
 
 Use the back arrow to browse other conversations. Selecting a file discussion also opens its file if it's still in the PR. If the file is gone, you can still read the transcript. The default name for the current PR chat is **Asking Hodges...**.
 
-When you close or leave a file or selected-lines chat after a reply, Hodges asks the model for a short title in the background. It uses the opening question and a brief excerpt of the first answer. You can keep working; the file or line label stays visible if naming fails.
+When you leave a PR or branch overview chat, a file chat, or a selected-lines chat after a reply, Hodges asks the model for a short title in the background. It uses the opening question and a brief excerpt of the first answer. You can keep working; the original label stays visible if naming fails.
 
 Choose **New conversation** after a reply to start typing straight away with the same review or selected lines but none of the earlier messages. The previous transcript keeps its title in **Conversation history**. If it has no title yet, Hodges uses the opening question until a short title is ready. Reading an archive doesn't generate another title.
 

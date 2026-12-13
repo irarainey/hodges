@@ -5,7 +5,7 @@ import { renderToString } from "vue/server-renderer";
 import { HttpApiClient } from "../../../src/api/http";
 import { apiKey } from "../../../src/api/injection";
 import { lineDiscussion } from "../../../src/diff/line-discussion";
-import { fileConversationTitles } from "../../../src/review/chat/file-conversation-titles";
+import { conversationTitles } from "../../../src/review/chat/conversation-titles";
 import ReviewChatPanel from "../../../src/review/chat/ReviewChatPanel.vue";
 
 vi.mock("/favicon-32x32.png", () => ({ default: "favicon-32x32.png" }));
@@ -65,7 +65,7 @@ it.each(["before", "after", "unified"] as const)(
           subject: branch,
           revision,
           currentIds: new Set<string>(),
-          titles: fileConversationTitles(api, repository),
+          titles: conversationTitles(api, repository),
           target: { lines },
         }),
       )

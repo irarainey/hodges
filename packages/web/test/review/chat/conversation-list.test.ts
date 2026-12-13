@@ -5,10 +5,44 @@ import { renderToString } from "vue/server-renderer";
 import { HttpApiClient } from "../../../src/api/http";
 import { apiKey } from "../../../src/api/injection";
 import type { ChatTarget } from "../../../src/review/chat/chat-target";
-import { fileConversationTitles } from "../../../src/review/chat/file-conversation-titles";
+import { conversationTitles } from "../../../src/review/chat/conversation-titles";
 import ReviewChatPanel from "../../../src/review/chat/ReviewChatPanel.vue";
 
 vi.mock("/favicon-32x32.png", () => ({ default: "favicon-32x32.png" }));
+
+it.each([
+  { subject: 7, label: "PR review" },
+  { subject: "feature/overview", label: "Branch review" },
+])(
+  "requests a background title when leaving an answered $label",
+  async ({ subject, label }) => {
+    const api = new HttpApiClient(vi.fn());
+    const chat = vi
+      .spyOn(api, "reviewChat")
+      .mockResolvedValue({ namedId: "overview" });
+    const repository = "https://github.com/example/repo";
+    const titles = conversationTitles(api, repository);
+    const overview = {
+      id: "overview",
+      label,
+      updatedAt: 4,
+      reviewSummary: "Saved overview.",
+      turns: [],
+    };
+    titles.leave(subject, overview);
+    expect(chat).not.toHaveBeenCalled();
+    titles.leave(subject, {
+      ...overview,
+      turns: [{ question: "Why?", answer: "To preserve drafts." }],
+    });
+    expect(chat).toHaveBeenCalledWith(repository, subject, {
+      action: "nameConversation",
+      id: overview.id,
+      expectedUpdatedAt: 4,
+    });
+    await vi.waitFor(() => expect(titles.saved.value).toEqual({ subject }));
+  },
+);
 
 it.each([7, "7", "feature/file-chat"])(
   "lists, opens, resumes, and names file conversations for subject %s",
@@ -26,14 +60,14 @@ it.each([7, "7", "feature/file-chat"])(
     const chat = vi
       .spyOn(api, "reviewChat")
       .mockImplementation(async (_repo, _number, request) =>
-        request.action === "nameFile"
+        request.action === "nameConversation"
           ? { namedId: request.id }
           : request.action === "list"
             ? { lastId: id, threads: [thread] }
             : { thread },
       );
     const repository = "https://github.com/example/repo";
-    const titles = fileConversationTitles(api, repository);
+    const titles = conversationTitles(api, repository);
     async function show(target: ChatTarget) {
       const app = createSSRApp(() =>
         h(ReviewChatPanel, {
@@ -73,7 +107,7 @@ it.each([7, "7", "feature/file-chat"])(
         ids: [id],
         revision: "comparison",
       },
-      { action: "nameFile", id, expectedUpdatedAt: thread.updatedAt },
+      { action: "nameConversation", id, expectedUpdatedAt: thread.updatedAt },
     ]);
   },
 );

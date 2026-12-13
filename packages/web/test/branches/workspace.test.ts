@@ -39,7 +39,7 @@ function comparison(branch: string): BranchComparison {
   };
 }
 
-it("loads and searches pages on demand, and saves only explicit picks for the repository", async () => {
+it("loads every page on open and closes only after an explicit pick is saved", async () => {
   const {
     controller: { branches },
     api,
@@ -73,27 +73,29 @@ it("loads and searches pages on demand, and saves only explicit picks for the re
   expect(list).not.toHaveBeenCalled();
   const picker = branches.picker;
   await picker.open();
-  expect(picker.matches.value).toEqual(["release"]);
-  picker.query.value = "TOPIC";
-  expect(picker.matches.value).toEqual([]);
-  expect(list).toHaveBeenCalledTimes(1);
-  await picker.loadMore();
   expect(list.mock.calls.map(([url, page]) => [url, page])).toEqual([
     [repo, 1],
     [repo, 2],
   ]);
-  expect(picker.matches.value).toEqual([topic]);
+  expect(picker.names.value).toEqual([topic, "release"]);
   await branches.save("main", "add");
   await branches.save("not-listed", "add");
   expect(put).not.toHaveBeenCalled();
   const logs = captureActivity(webActivity);
-  await branches.save(topic, "add");
+  picker.choice.value = topic;
+  put.mockRejectedValueOnce(new Error("private-add-failure"));
+  await branches.save(picker.choice.value, "add");
+  expect(picker.opened.value).toBe(true);
+  expect(picker.choice.value).toBe(topic);
+  expect(branches.saveError.value).toContain("private-add-failure");
+  await branches.save(picker.choice.value, "add");
+  expect(picker.opened.value).toBe(false);
+  expect(picker.choice.value).toBe("");
   expect(put).toHaveBeenCalledWith({
     changes: { selectedBranch: { url: repo, name: topic, action: "add" } },
   });
   expect(store.read()?.selectedBranches).toEqual({ [repo]: [topic] });
   expect(second.names.value).toEqual([]);
-  picker.close();
   put.mockRejectedValueOnce(new Error("private-save-failure"));
   await branches.save(topic, "remove");
   expect(branches.saveError.value).toContain("private-save-failure");
@@ -104,6 +106,8 @@ it("loads and searches pages on demand, and saves only explicit picks for the re
     changes: { selectedBranch: { url: repo, name: topic, action: "remove" } },
   });
   expect(logs.map(({ action, outcome }) => `${action}:${outcome}`)).toEqual([
+    "selectBranch:started",
+    "selectBranch:failed",
     "selectBranch:started",
     "selectBranch:completed",
     "removeBranch:started",
@@ -147,17 +151,47 @@ it.each([
   settings.selectedRepository = url;
   const { picker } = mountRepository(url).branches;
   await picker.open();
-  await picker.loadMore();
   expect(list.mock.calls.slice(1).map(([repo, page]) => [repo, page])).toEqual([
     [url, 1],
     [url, "private/cursor+1"],
   ]);
-  expect(picker.matches.value).toEqual(["another", topic]);
+  expect(picker.names.value).toEqual(["another", topic]);
   expect(list.mock.calls[0][2].aborted).toBe(true);
   pending.resolve({ defaultBranch: "main", branches: [topic], more: false });
   await loading;
-  expect(branches.picker.matches.value).toEqual([]);
+  expect(branches.picker.names.value).toEqual([]);
   expect(branches.picker.opened.value).toBe(false);
+});
+
+it("stops a repeated cursor and lets the user retry without presenting a partial list", async () => {
+  const {
+    api,
+    controller: {
+      branches: { picker },
+    },
+  } = launch();
+  const page = {
+    defaultBranch: "main",
+    branches: ["release"],
+    more: true,
+    cursor: "cycle",
+  };
+  const list = vi
+    .spyOn(api, "listBranches")
+    .mockResolvedValueOnce(page)
+    .mockResolvedValueOnce(page)
+    .mockResolvedValueOnce({
+      defaultBranch: "main",
+      branches: ["release", topic],
+      more: false,
+    });
+  await picker.open();
+  expect(picker.error.value).toContain("repeated a page");
+  expect(picker.names.value).toEqual([]);
+  await picker.retry();
+  expect(list.mock.calls.map(([, page]) => page)).toEqual([1, "cycle", 1]);
+  expect(picker.error.value).toBe("");
+  expect(picker.names.value).toEqual([topic, "release"]);
 });
 
 it("keeps PR and branch jobs running independently without displaying late results in the other pane", async () => {

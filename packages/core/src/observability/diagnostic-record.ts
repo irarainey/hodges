@@ -95,7 +95,7 @@ const actions = {
   checkDescription: "check PR description",
   answerQuestion: "answer question",
   titleConversation: "generate conversation title",
-  nameFileConversation: "name file conversation",
+  nameConversation: "name review conversation",
   updateArchiveTitle: "update archive title in background",
   combineModelReviews: "combine model reviews",
   getDiagnostics: "read diagnostic settings",

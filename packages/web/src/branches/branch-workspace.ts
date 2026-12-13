@@ -85,11 +85,16 @@ export function useBranchWorkspace(
       readError.value = "";
       notice.value = "";
     },
-    async changed(name, head, signal): Promise<void> {
-      if (selected.value !== name && !reviewNewCommits()) return;
+    async refreshComparison(name, signal, expectedHead): Promise<void> {
+      if (
+        expectedHead !== undefined &&
+        selected.value !== name &&
+        !reviewNewCommits()
+      )
+        return;
       const data = await compare(name, signal);
       if (signal.aborted) return;
-      if (data.head !== head) {
+      if (expectedHead !== undefined && data.head !== expectedHead) {
         // A second push can land between the ref check and the comparison.
         // Admit that comparison only if another cheap read confirms its head.
         const latest = await api.getBranchHead(repository, name, signal);
@@ -99,10 +104,11 @@ export function useBranchWorkspace(
             "The branch moved during refresh. Refresh again to check its latest commit.",
           );
       }
-      const state = jobs.open(data, updates.compared(data));
+      const newHead = updates.compared(data);
+      const state = jobs.open(data, newHead);
       if (selected.value === name) comparison.value = data;
       defaultBranch.value = data.defaultBranch;
-      if (reviewNewCommits() && !state.review)
+      if (newHead && reviewNewCommits() && !state.review)
         void jobs.review(data, false, true);
     },
   });
@@ -125,7 +131,7 @@ export function useBranchWorkspace(
     if (!available.value || saving.value) return;
     if (
       action === "add"
-        ? names.value.includes(name) || !picker.contains(name)
+        ? names.value.includes(name) || !picker.names.value.includes(name)
         : !names.value.includes(name)
     )
       return;
@@ -139,6 +145,7 @@ export function useBranchWorkspace(
       await profile.update({
         selectedBranch: { url: repository, name, action },
       });
+      if (action === "add" && generation === version) picker.close();
       finish("completed");
     } catch (cause) {
       finish("failed", undefined, cause);
@@ -274,6 +281,8 @@ export function useBranchWorkspace(
       else if (state) status = "Not reviewed";
     }
     return {
+      loadingDetails: active && reading.value,
+      refreshing: (active && reading.value) || !!tracking?.request,
       target: state?.list.target ?? defaultBranch.value,
       files: state?.list.files,
       commits: state?.list.commits,
@@ -354,7 +363,11 @@ export function useBranchWorkspace(
     save,
     open,
     close,
-    refresh: () => load("refresh"),
+    refresh(name = selected.value) {
+      if (!name || !available.value || !names.value.includes(name)) return;
+      if (name === selected.value) return load("refresh");
+      if (!jobs.states.get(name)?.job) return updates.refreshCard(name);
+    },
     refreshHeads: updates.refresh,
     runReview: () => startReview(),
     writeOverview: () => startReview(true),
