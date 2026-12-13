@@ -22,7 +22,7 @@ import { deferred, launch, repo, report } from "../workspace/fixture";
 vi.mock("/favicon-32x32.png", () => ({ default: "favicon-32x32.png" }));
 
 const head = "a".repeat(40);
-const patch = "@@ -1 +1 @@\n-old\n+<script>alert(1)</script>";
+const patch = "@@ -1 +1 @@\n-old\n+<ScRiPt data-note>example</ScRiPt>";
 const assessment: FileReport = {
   ...report,
   level: "risky",
@@ -131,8 +131,9 @@ it("groups branch files, offers the risk filter, and leaves incomplete or missin
     'aria-label="Open review and conversation for next.ts"',
   );
   expect(html).not.toMatch(
-    /Review again: (large\.md|absent\.txt)|Ask Hodges|\/pull\/|<script>/,
+    /Review again: (large\.md|absent\.txt)|Ask Hodges|\/pull\//,
   );
+  expect(html).not.toMatch(/<script[\s/>]/i);
   expect(comments).not.toHaveBeenCalled();
 });
 
@@ -170,12 +171,13 @@ it("displays the file assessment and anchored notes only on the matching branch 
     "Jump to note",
     "Check who can read",
     "annotated-line",
-    "&lt;script&gt;",
+    "&lt;ScRiPt data-note&gt;",
   ])
     expect(html).toContain(text);
   expect(html).not.toMatch(
-    /View saved chat|Comment on PR|Open the PR|\/pull\/|<script>/,
+    /View saved chat|Comment on PR|Open the PR|\/pull\//,
   );
+  expect(html).not.toMatch(/<script[\s/>]/i);
   const partial = await expanded("large.md");
   expect(partial).toContain("Only part of the diff");
   expect(partial).toMatch(/data-patch-row="2" class="[^"]*\badded\b/);
