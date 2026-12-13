@@ -35,6 +35,10 @@ function fixture() {
       testConnection: vi.fn(),
       summariseFile,
       summarisePull: async () => report,
+      answerReview: async (_credentials, _input, _signal, _model, onText) => {
+        onText?.("Private answer.");
+        return "Private answer.";
+      },
     },
     { byokUrls: [] },
     sessions,
@@ -99,6 +103,88 @@ function fixture() {
     provider,
   };
 }
+
+it("checks one authorized ref without reading diffs, and never logs the branch or commit", async () => {
+  const host = fixture();
+  const web = captureActivity(webActivity),
+    logs = captureActivity(serverActivity);
+  const signal = new AbortController().signal;
+  await expect(
+    host.client("missing").getBranchHead(url, branch, signal),
+  ).rejects.toMatchObject({ status: 401 });
+  await expect(
+    host
+      .client(host.sessions.create(host.credentials))
+      .getBranchHead(url, branch, signal),
+  ).rejects.toMatchObject({ status: 403 });
+  const read = host.client().getBranchHead;
+  await expect(read(url, "../private-branch", signal)).rejects.toMatchObject({
+    status: 400,
+  });
+  expect(host.provider).not.toHaveBeenCalled();
+  await expect(read(url, branch, signal)).resolves.toBe(head);
+  expect(host.provider).toHaveBeenCalledOnce();
+  expect(host.summariseFile).not.toHaveBeenCalled();
+  for (const records of [logs, web]) {
+    expect(records).toContainEqual(
+      expect.objectContaining({
+        action: "getBranchHead",
+        outcome: "completed",
+      }),
+    );
+    expect(JSON.stringify(records)).not.toMatch(/private-|b{40}/);
+  }
+});
+
+it("streams a branch conversation through the signed host without accepting ambiguous identities or sharing transcripts", async () => {
+  const host = fixture();
+  const api = host.client(),
+    signal = new AbortController().signal;
+  const { revision } = await api.getBranchComparison(url, branch, signal);
+  const review = await api.reviewBranch(url, branch, revision, signal);
+  const id = review.files[0].report.chatId;
+  expect.assert(id);
+  const onText = vi.fn();
+  const logs = captureActivity(serverActivity);
+  const result = await api.reviewChat(
+    url,
+    branch,
+    { action: "ask", id, question: "Private question?", expectedTurns: 0 },
+    onText,
+  );
+  expect(onText).toHaveBeenCalledWith("Private answer.");
+  expect(result.thread?.turns).toEqual([
+    { question: "Private question?", answer: "Private answer." },
+  ]);
+  const read = { action: "read", id } as const;
+  expect(await api.reviewChat(url, branch, read)).toEqual(result);
+  const other = host.client(
+    host.sessions.create(host.credentials, undefined, [
+      { url, auth: "github" },
+    ]),
+  );
+  await expect(other.reviewChat(url, branch, read)).rejects.toThrow(
+    "no longer available",
+  );
+  const invalid = await host.api.request(
+    `/api/repositories/chat?${new URLSearchParams({ url, branch, pull: "1" })}`,
+    {
+      method: "POST",
+      headers: {
+        Cookie: `session=${host.cookie}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(read),
+    },
+  );
+  expect(invalid.status).toBe(400);
+  expect(logs).toContainEqual(
+    expect.objectContaining({ action: "reviewChat", outcome: "completed" }),
+  );
+  expect(JSON.stringify(logs)).not.toMatch(
+    /private-|privateData|Private answer|Private question/,
+  );
+});
 
 it("round-trips Azure's opaque branch cursor through the hosted client without following provider URLs", async () => {
   const host = fixture();

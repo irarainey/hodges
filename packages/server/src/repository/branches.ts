@@ -1,4 +1,5 @@
 import {
+  getBranchHead,
   listBranches,
   openBranchComparison,
   reviewBranch,
@@ -25,7 +26,7 @@ export function registerBranchRoutes(
 ) {
   async function handle(
     c: Context<ActivityEnv>,
-    action: "list" | "compare" | "review" | "file",
+    action: "list" | "head" | "compare" | "review" | "file",
   ) {
     const session = currentSession(c);
     const credentials = await session?.read();
@@ -48,6 +49,11 @@ export function registerBranchRoutes(
       ]);
       signal.throwIfAborted();
       const branch = c.req.query("branch");
+      if (action === "head") {
+        const head = await getBranchHead(grant, credentials, branch, signal);
+        signal.throwIfAborted();
+        return c.json(head);
+      }
       if (action === "list") {
         const page = await listBranches(
           grant,
@@ -59,6 +65,7 @@ export function registerBranchRoutes(
         return compressibleJson(c, page);
       }
       const profile = {
+        chats: engine.answerReview ? session.chats : undefined,
         model: c.req.query("model"),
         length: c.req.query("length"),
         store: session.reviews.sourceStore,
@@ -126,6 +133,7 @@ export function registerBranchRoutes(
     }
   }
   app.get("/api/repositories/branches", (c) => handle(c, "list"));
+  app.get("/api/repositories/branches/head", (c) => handle(c, "head"));
   app.get("/api/repositories/branches/comparison", (c) => handle(c, "compare"));
   app.post("/api/repositories/branches/review", (c) => handle(c, "review"));
   app.post("/api/repositories/branches/review-file", (c) => handle(c, "file"));

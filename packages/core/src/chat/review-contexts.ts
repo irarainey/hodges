@@ -26,12 +26,12 @@ function stableId(report: ReviewReport, label: string, identity: unknown) {
 function saveContext(
   store: CacheScope,
   url: string,
-  number: number,
+  subject: number | string,
   id: string,
   report: ReviewReport,
   context: ChatContext,
 ) {
-  store.set<StoredChat>(url, chatKind(number), id, {
+  store.set<StoredChat>(url, chatKind(subject), id, {
     ...context,
     report,
     updatedAt: Date.now(),
@@ -42,7 +42,7 @@ function saveContext(
 export function captureReviewChat<T extends ReviewReport>(
   store: CacheScope,
   url: string,
-  number: number,
+  subject: number | string,
   report: T,
   context: ChatContext,
   reuse?: { identity: unknown },
@@ -51,11 +51,11 @@ export function captureReviewChat<T extends ReviewReport>(
     ? stableId(report, context.label, reuse.identity)
     : randomUUID();
   if (reuse) {
-    if (store.has(url, chatKind(number), id))
+    if (store.has(url, chatKind(subject), id))
       return report.chatId ? report : { ...report, chatId: id };
-    store.delete(url, indexKind(number), id);
+    store.delete(url, indexKind(subject), id);
   }
-  saveContext(store, url, number, id, report, context);
+  saveContext(store, url, subject, id, report, context);
   return { ...report, chatId: id };
 }
 

@@ -10,6 +10,7 @@ import { captureActivity } from "../../../core/test/fixtures/capture-activity";
 import { webActivity } from "../../src/api/activity";
 import { apiKey } from "../../src/api/injection";
 import BranchDetails from "../../src/branches/BranchDetails.vue";
+import { branchFileReviews } from "../../src/branches/branch-file-list";
 import { useWorkspaceProfile } from "../../src/preferences/workspace-profile";
 import { deferred, launch, repo, report } from "../workspace/fixture";
 
@@ -24,6 +25,7 @@ const file: CachedFileReport = {
 };
 const overview = {
   ...report,
+  chatId: "a".repeat(64),
   summary:
     "There are two main changes implemented in this PR.\n\n### New output\n- A message is shown.\n\n### New input\n- The command accepts a name.",
 };
@@ -65,7 +67,13 @@ function setup(automatic: boolean) {
   const render = () =>
     renderToString(
       createSSRApp({
-        render: () => h(BranchDetails, { controller: branches, narrow: false }),
+        render: () =>
+          h(BranchDetails, {
+            controller: branches,
+            fileReviews: branchFileReviews(branches),
+            narrow: false,
+            chatOpen: false,
+          }),
       })
         .use(pinia)
         .provide(apiKey, api),
@@ -105,9 +113,11 @@ it("opens with file progress, publishes each assessment, then shows the finished
     "Risk by area",
     "Rewrite overview",
     "Review all files again",
+    "Ask Hodges",
+    'aria-label="Conversations"',
   ])
     expect(html).toContain(text);
-  expect(html).not.toMatch(/Ask Hodges|Conversations|Comment on PR/);
+  expect(html).not.toMatch(/Comment on PR/);
   expect(activity).toContainEqual(
     expect.objectContaining({
       action: "queueAutomaticBranch",

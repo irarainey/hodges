@@ -9,6 +9,7 @@ import {
   validateReviewLength,
   validateReviewModelProfile,
 } from "@workspace/core/repositories";
+import { reviewChatTarget } from "@workspace/core/review-chat";
 import { validatedConcurrency } from "@workspace/core/review-scheduler";
 import { summariseSelection } from "@workspace/core/review-selection";
 import { channels } from "../ipc/channels";
@@ -50,14 +51,12 @@ export function registerReviewHandlers(
     channels.reviewChat,
     "Could not load review chat. Check your connection and try again.",
     async (input, sendProgress) => {
-      if (
-        !input ||
-        typeof input !== "object" ||
-        !("number" in input) ||
-        !("request" in input)
-      )
+      if (!input || typeof input !== "object" || !("request" in input))
         throw new RepositoryError("Invalid review chat request.");
-      const number = validatePullNumber(input.number);
+      const target = reviewChatTarget(
+        "number" in input ? input.number : undefined,
+        "branch" in input ? input.branch : undefined,
+      );
       const request = input.request;
       const action =
         request &&
@@ -93,7 +92,7 @@ export function registerReviewHandlers(
             guidance: reviewGuidance(),
             grant,
             credentials,
-            number,
+            ...target,
             signal,
             slots,
             activity,

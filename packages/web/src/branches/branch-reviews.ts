@@ -16,7 +16,6 @@ import type { PullReviewState } from "../review/overview/pull-reviews";
 type FileActivity = { path: string; running?: boolean; error?: string };
 interface State {
   revision: string;
-  head: string;
   list: { target: string; files: string; commits: string };
   newHead: boolean;
   review?: BranchReview;
@@ -64,13 +63,10 @@ export function createBranchReviews(
     if (state) cancel(state, false);
     states.delete(name);
   }
-  function open(data: BranchComparison) {
+  function open(data: BranchComparison, changedHead: boolean) {
     const saved = states.get(data.branch);
     if (saved?.revision === data.revision && saved.job) return saved;
-    const newHead =
-      saved && saved.revision !== data.revision
-        ? saved.head !== data.head
-        : (saved?.newHead ?? false);
+    const newHead = changedHead || !!saved?.newHead;
     forget(data.branch);
     const files = data.cached?.files ?? [];
     const completed = shallowReactive(
@@ -93,7 +89,6 @@ export function createBranchReviews(
     }
     const state = shallowReactive<State>({
       revision: data.revision,
-      head: data.head,
       list: {
         target: data.defaultBranch,
         files: countLabel(data.files, "file"),
@@ -205,8 +200,17 @@ export function createBranchReviews(
       const listed = new Map(data.files.items.map((file) => [file.path, file]));
       for (const { path, report } of result.files) {
         const fingerprint = listed.get(path)?.fingerprint;
-        if (fingerprint)
-          state.completed.set(path, { path, fingerprint, report });
+        if (fingerprint) {
+          const previous = state.completed.get(path);
+          state.completed.set(path, {
+            path,
+            fingerprint,
+            report,
+            ...(previous?.discussed &&
+              report.chatId &&
+              previous.report.chatId === report.chatId && { discussed: true }),
+          });
+        }
       }
       state.review = result;
       state.newHead = false;

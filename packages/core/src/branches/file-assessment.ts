@@ -33,7 +33,8 @@ export function branchFileAssessment(job: BranchJob) {
       () => [],
     );
     job.signal.throwIfAborted();
-    return { path: file.path, fingerprint, report };
+    const result = { path: file.path, fingerprint, report };
+    return job.chats?.file(result) ?? result;
   };
 }
 
@@ -62,7 +63,7 @@ export async function assessBranchFiles(job: BranchJob) {
       const saved = job.prior?.get(file.path);
       if (!saved || saved.fingerprint !== fingerprint)
         throw new RepositoryError(branchErrors.missingReports);
-      result = saved;
+      result = job.chats?.file(saved) ?? saved;
     } else {
       await progress({ kind: "file-start", path: file.path });
       try {

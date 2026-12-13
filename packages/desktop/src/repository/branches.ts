@@ -1,4 +1,5 @@
 import {
+  getBranchHead,
   listBranches,
   openBranchComparison,
   reviewBranch,
@@ -30,7 +31,7 @@ export function registerBranchHandlers(
   requests: DesktopRequests,
 ) {
   function run(
-    action: "list" | "compare" | "review" | "file",
+    action: "list" | "head" | "compare" | "review" | "file",
   ): Parameters<RegisterRepositoryHandler>[2] {
     return async (input, sendProgress) => {
       if (
@@ -55,12 +56,14 @@ export function registerBranchHandlers(
         signal.throwIfAborted();
         const branch = "branch" in input ? input.branch : undefined;
         const profile = () => ({
+          chats: engine.answerReview ? session.reviewChats() : undefined,
           store: session.reviews.sourceStore,
           model: "model" in input ? input.model : undefined,
           length: "length" in input ? input.length : undefined,
           guidance: session.reviewGuidance(),
         });
         let result:
+          | string
           | BranchPage
           | BranchComparison
           | BranchReview
@@ -72,6 +75,8 @@ export function registerBranchHandlers(
             "page" in input ? input.page : undefined,
             signal,
           );
+        } else if (action === "head") {
+          result = await getBranchHead(grant, credentials, branch, signal);
         } else if (action === "compare") {
           result = await openBranchComparison(
             grant,
@@ -123,6 +128,11 @@ export function registerBranchHandlers(
     };
   }
   handle(channels.listBranches, "Could not load branches.", run("list"));
+  handle(
+    channels.getBranchHead,
+    "Could not check the branch tip.",
+    run("head"),
+  );
   handle(
     channels.getBranchComparison,
     "Could not load the branch comparison.",

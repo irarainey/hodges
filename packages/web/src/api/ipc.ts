@@ -20,6 +20,7 @@ import type { PreferenceUpdate } from "@workspace/core/workspace-preferences";
 import {
   checkBranchComparison,
   checkBranchFileReview,
+  checkBranchHead,
   checkBranchPage,
   checkBranchProgress,
   checkBranchReview,
@@ -69,6 +70,11 @@ export class IpcApiClient implements ApiClient {
     return cancellable(signal, (register) =>
       repositoryResult(this.bridge.listBranches(url, page, register)),
     ).then(checkBranchPage);
+  }
+  getBranchHead(url: string, branch: string, signal: AbortSignal) {
+    return cancellable(signal, (register) =>
+      repositoryResult(this.bridge.getBranchHead(url, branch, register)),
+    ).then(checkBranchHead);
   }
   getBranchComparison(
     url: string,
@@ -176,7 +182,7 @@ export class IpcApiClient implements ApiClient {
   }
   reviewChat(
     url: string,
-    number: number,
+    subject: number | string,
     request: ReviewChatRequest,
     onText?: (delta: ChatDelta) => void,
   ) {
@@ -185,7 +191,7 @@ export class IpcApiClient implements ApiClient {
       request.action === "lines"
         ? { ...request, selection: { ...request.selection } }
         : request;
-    return this.bridge.reviewChat(url, number, payload, onText);
+    return this.bridge.reviewChat(url, subject, payload, onText);
   }
   getPullDetails(
     url: string,

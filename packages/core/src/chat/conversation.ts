@@ -1,3 +1,4 @@
+import type { BranchComparison } from "../contracts/branches";
 import type {
   ReviewChatResult,
   ReviewChatSummary,
@@ -12,6 +13,10 @@ export interface ChatContext {
   head?: string;
   needsContents: boolean;
   evidence: object;
+  branchSource?: Pick<
+    BranchComparison,
+    "base" | "head" | "defaultBranch" | "revision"
+  > & { witness: string };
   legacyFile?: { path: string; fingerprint: string; revision?: string };
 }
 
@@ -34,11 +39,11 @@ export type StoredChat = ChatContext &
     turns: ReviewChatTurn[];
   };
 
-export const chatKind = (number: number) =>
-  JSON.stringify(["review-chat", number]);
+export const chatKind = (subject: number | string) =>
+  JSON.stringify(["review-chat", subject]);
 
-export const indexKind = (number: number) =>
-  JSON.stringify(["chat-history", number]);
+export const indexKind = (subject: number | string) =>
+  JSON.stringify(["chat-history", subject]);
 
 export function restoreSummary(
   thread: ReviewChatSummary,

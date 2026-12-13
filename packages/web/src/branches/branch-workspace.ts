@@ -19,6 +19,7 @@ import { compactReviewActivity } from "../review/overview/activity-label";
 import { useVisibleDetailRead } from "../workspace/visible-detail-read";
 import { createBranchPicker } from "./branch-picker";
 import { createBranchReviews } from "./branch-reviews";
+import { createBranchUpdates } from "./branch-updates";
 
 export type BranchWorkspace = ReturnType<typeof useBranchWorkspace>;
 
@@ -50,18 +51,72 @@ export function useBranchWorkspace(
     (data, message) => {
       if (
         selected.value !== data.branch ||
-        comparison.value?.revision !== data.revision
+        (comparison.value && comparison.value.revision !== data.revision)
       )
         return;
       comparison.value = undefined;
       readError.value = message;
     },
   );
+  const reviewNewCommits = () =>
+    profile.ready && preferences.autoSummarise && preferences.autoReviewNewHead;
+  async function compare(branch: string, signal: AbortSignal) {
+    const data = await api.getBranchComparison(
+      repository,
+      branch,
+      signal,
+      preferences.reviewModel,
+      preferences.reviewLength,
+    );
+    if (data.branch !== branch)
+      throw new Error(
+        "The comparison is for another branch. Refresh to try again.",
+      );
+    return data;
+  }
+  const updates = createBranchUpdates({
+    available: () => available.value,
+    reading: (name) => selected.value === name && reading.value,
+    head: (name, signal) => api.getBranchHead(repository, name, signal),
+    invalidate(name) {
+      jobs.forget(name);
+      if (selected.value !== name) return;
+      comparison.value = undefined;
+      readError.value = "";
+      notice.value = "";
+    },
+    async changed(name, head, signal): Promise<void> {
+      if (selected.value !== name && !reviewNewCommits()) return;
+      const data = await compare(name, signal);
+      if (signal.aborted) return;
+      if (data.head !== head) {
+        // A second push can land between the ref check and the comparison.
+        // Admit that comparison only if another cheap read confirms its head.
+        const latest = await api.getBranchHead(repository, name, signal);
+        if (signal.aborted) return;
+        if (data.head !== latest)
+          throw new Error(
+            "The branch moved during refresh. Refresh again to check its latest commit.",
+          );
+      }
+      const state = jobs.open(data, updates.compared(data));
+      if (selected.value === name) comparison.value = data;
+      defaultBranch.value = data.defaultBranch;
+      if (reviewNewCommits() && !state.review)
+        void jobs.review(data, false, true);
+    },
+  });
   const current = computed(
     () => comparison.value && jobs.states.get(comparison.value.branch),
   );
   const review = computed(() => current.value?.review);
-  const error = computed(() => readError.value || current.value?.error || "");
+  const error = computed(
+    () =>
+      readError.value ||
+      current.value?.error ||
+      (selected.value && updates.tracked.get(selected.value)?.error) ||
+      "",
+  );
   const emptyFiles = new Map<string, CachedFileReport>();
   const emptyEvents = new Map<string, ReviewProgress>();
   let generation = 0;
@@ -107,6 +162,7 @@ export function useBranchWorkspace(
   function load(intent: "open" | "review" | "refresh" | "settings") {
     const branch = selected.value;
     if (!branch) return;
+    updates.cancel(branch);
     const previous = jobs.states.get(branch);
     const busy = previous?.job;
     comparison.value = undefined;
@@ -115,30 +171,28 @@ export function useBranchWorkspace(
     reading.value = true;
     return read.start(async (signal) => {
       try {
-        const result = await api.getBranchComparison(
-          repository,
-          branch,
-          signal,
-          preferences.reviewModel,
-          preferences.reviewLength,
-        );
+        const result = await compare(branch, signal);
         if (signal.aborted) return;
-        if (result.branch !== branch)
-          throw new Error(
-            "The comparison is for another branch. Refresh to try again.",
-          );
-        const state =
+        // A live review can reject this very revision while the pane is
+        // loading it. Only a different comparison supersedes that failure.
+        if (
           busy &&
-          previous?.revision === result.revision &&
-          jobs.states.get(branch) === previous
+          previous.revision === result.revision &&
+          jobs.states.get(branch) !== previous
+        )
+          return;
+        const newHead = updates.compared(result);
+        const state =
+          busy && previous.revision === result.revision
             ? previous
-            : jobs.open(result);
+            : jobs.open(result, newHead);
         comparison.value = result;
+        readError.value = "";
         defaultBranch.value = result.defaultBranch;
         if (intent === "review") void startReview();
         else if (
           intent !== "settings" &&
-          (intent === "open" || previous?.revision !== result.revision) &&
+          (intent === "open" || newHead) &&
           !state.review
         )
           void maybeAutoReview();
@@ -192,6 +246,7 @@ export function useBranchWorkspace(
     saving.value = false;
     saveError.value = "";
     picker.close();
+    updates.reset();
     jobs.clear();
     defaultBranch.value = undefined;
     close();
@@ -200,8 +255,10 @@ export function useBranchWorkspace(
     const active = name === selected.value;
     const state =
       active && !comparison.value ? undefined : jobs.states.get(name);
+    const tracking = updates.tracked.get(name);
     const activity =
-      active && reading.value
+      (active && reading.value) ||
+      (tracking?.change === "pending" && tracking.request)
         ? "Loading comparison"
         : compactReviewActivity(
             state?.progress?.phase,
@@ -209,9 +266,13 @@ export function useBranchWorkspace(
           );
     let status: string | undefined;
     if (active && readError.value) status = "Comparison unavailable";
+    else if (tracking?.error) status = "Refresh failed";
     else if (state?.error || state?.file?.error) status = "Review failed";
-    else if (state && !state.review)
-      status = state.completed.size ? "Partially reviewed" : "Not reviewed";
+    else if (!state?.review) {
+      if (state?.completed.size) status = "Partially reviewed";
+      else if (tracking?.change || state?.newHead) status = "New commits";
+      else if (state) status = "Not reviewed";
+    }
     return {
       target: state?.list.target ?? defaultBranch.value,
       files: state?.list.files,
@@ -223,12 +284,13 @@ export function useBranchWorkspace(
   }
   watch(
     names,
-    (current) => {
+    (current, before) => {
+      updates.select(current, before !== undefined);
       for (const name of jobs.states.keys())
         if (!current.includes(name)) jobs.forget(name);
       if (selected.value && !current.includes(selected.value)) close();
     },
-    { flush: "sync" },
+    { immediate: true, flush: "sync" },
   );
   watch(
     () => profile.ready && preferences.autoSummarise,
@@ -247,6 +309,7 @@ export function useBranchWorkspace(
       () => preferences.reviewGuidance,
     ],
     () => {
+      updates.pause();
       jobs.clear();
       if (selected.value) void load("settings");
     },
@@ -254,7 +317,10 @@ export function useBranchWorkspace(
   watch(
     available,
     (visible) => {
-      if (!visible) picker.close();
+      if (!visible) {
+        updates.pause();
+        picker.close();
+      }
     },
     { flush: "sync" },
   );
@@ -289,6 +355,7 @@ export function useBranchWorkspace(
     open,
     close,
     refresh: () => load("refresh"),
+    refreshHeads: updates.refresh,
     runReview: () => startReview(),
     writeOverview: () => startReview(true),
     cancel,

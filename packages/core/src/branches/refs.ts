@@ -102,6 +102,16 @@ export function branchReader(
 
 export type BranchReader = ReturnType<typeof branchReader>;
 
+export async function getBranchHead(
+  grant: RepositoryGrant,
+  credentials: Credentials,
+  requested: unknown,
+  signal: AbortSignal,
+) {
+  const name = branchName(requested);
+  return branchReader(grant, credentials, signal).tip(name);
+}
+
 export async function listBranches(
   grant: RepositoryGrant,
   credentials: Credentials,

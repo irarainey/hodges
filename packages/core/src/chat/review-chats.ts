@@ -10,14 +10,9 @@ import type {
   ReviewedPullDetails,
   ReviewReport,
 } from "../contracts/reports";
-import { snapshotChange } from "../diff/snapshot-change";
 import { trackWork } from "../observability/activity-log";
 import { recordHandledException } from "../observability/host-diagnostics";
-import { fileLookup } from "../pulls/changed-files";
-import { pullContext } from "../pulls/context";
-import { fileSource } from "../pulls/revision";
 import type { RepositoryGrant } from "../repository/address";
-import { confirmCommitRead } from "../repository/commit-access";
 import { RepositoryError } from "../repository/errors";
 import {
   isReviewInterruption,
@@ -26,6 +21,7 @@ import {
   waitForModelRetry,
 } from "../review/models/retries";
 import { ReviewError, ReviewTimeoutError } from "../review/reports/parse";
+import { branchChatAccess } from "./branch-access";
 import {
   type ChatContext,
   chatKind,
@@ -43,9 +39,12 @@ import {
   saveReply,
   updateConversationTitle,
 } from "./conversation-history";
-import { confirmGithubLineAccess, openLineThread } from "./line-thread";
+import { openLineThread } from "./line-thread";
+import { pullChatAccess } from "./pull-access";
 import { request } from "./request";
 import { captureReviewChat, restoreReviewChats } from "./review-contexts";
+
+export { reviewChatTarget } from "./request";
 
 export class ReviewChats {
   private readonly pending = new Set<string>();
@@ -54,27 +53,27 @@ export class ReviewChats {
 
   capture<T extends ReviewReport>(
     url: string,
-    number: number,
+    subject: number | string,
     report: T,
     context: ChatContext,
     reuse?: { identity: unknown },
   ): T {
-    return captureReviewChat(this.store, url, number, report, context, reuse);
+    return captureReviewChat(this.store, url, subject, report, context, reuse);
   }
 
   withDiscussion(
     url: string,
-    number: number,
+    subject: number | string,
     { discussed: _, ...file }: CachedFileReport,
   ): CachedFileReport {
     const id = file.report.chatId;
     if (!id) return file;
     // Saving the file report can evict the transcript captured just before it.
-    if (!this.store.has(url, chatKind(number), id)) {
+    if (!this.store.has(url, chatKind(subject), id)) {
       const { chatId: _, ...report } = file.report;
       return { ...file, report };
     }
-    return this.store.has(url, indexKind(number), id)
+    return this.store.has(url, indexKind(subject), id)
       ? { ...file, discussed: true }
       : file;
   }
@@ -85,43 +84,56 @@ export class ReviewChats {
 
   async request(
     engine: Partial<Pick<AnalysisEngine, "answerReview" | "titleConversation">>,
-    host: ChatModelHost & {
-      grant: RepositoryGrant;
-      number: number;
-      signal: AbortSignal;
-      guidance?: string;
-    },
+    host: ChatModelHost &
+      ({ number: number } | { branch: string }) & {
+        grant: RepositoryGrant;
+        signal: AbortSignal;
+        guidance?: string;
+      },
     input: unknown,
     onText?: (delta: ChatDelta) => void,
   ): Promise<ReviewChatResult> {
-    const { grant, credentials, number, signal, slots, guidance } = host;
+    const { grant, credentials, signal, slots, guidance } = host;
+    const subject = "branch" in host ? host.branch : host.number;
     let op = request(input);
     const url = grant.url;
-    const kind = chatKind(number);
+    const kind = chatKind(subject);
+    const forBranch = (name: string) =>
+      branchChatAccess(this.store, grant, credentials, name, signal);
     if (op.action === "lines") {
-      const result = await openLineThread(
-        this.store,
-        grant,
-        credentials,
-        number,
-        signal,
-        op,
-      );
+      const result =
+        typeof subject === "string"
+          ? await (await forBranch(subject)).lines(op)
+          : await openLineThread(
+              this.store,
+              grant,
+              credentials,
+              subject,
+              signal,
+              op,
+            );
       signal.throwIfAborted();
-      return rememberConversation(this.store, url, number, result);
+      return rememberConversation(this.store, url, subject, result);
     }
-    const ctx = await pullContext(grant, credentials, number, signal);
-    let checkedCurrentCommit = false;
+    const access =
+      typeof subject === "string"
+        ? await forBranch(subject)
+        : await pullChatAccess(
+            this.store,
+            grant,
+            credentials,
+            subject,
+            signal,
+            op.action === "list" || op.action === "resume",
+          );
     if (op.action === "list" || op.action === "resume") {
-      if (ctx.gitlab) {
-        await confirmCommitRead(ctx, ctx.root, ctx.pr.sha);
-        checkedCurrentCommit = true;
-      }
       signal.throwIfAborted();
-      if (op.action === "list")
-        return listConversations(this.store, url, number);
-      const target = chooseResume(this.store, url, number, op);
-      if ("list" in target) return target.list;
+      const target =
+        op.action === "list"
+          ? { list: listConversations(this.store, url, subject) }
+          : chooseResume(this.store, url, subject, op);
+      if ("list" in target)
+        return "list" in access ? access.list(target.list) : target.list;
       op = { action: "read", id: target.id };
     }
     const chat = this.store.get<StoredChat>(url, kind, op.id);
@@ -129,31 +141,19 @@ export class ReviewChats {
       throw new RepositoryError(
         "This review conversation is no longer available.",
       );
-    if (ctx.github && chat.lineRevision) {
-      await confirmGithubLineAccess(ctx, chat);
-    } else if (!ctx.github || chat.needsContents) {
-      const current = ctx.pr[ctx.github ? "head" : "lastMergeSourceCommit"];
-      const currentHead = ctx.gitlab
-        ? ctx.pr.sha
-        : current && typeof current === "object"
-          ? Reflect.get(current, ctx.github ? "sha" : "commitId")
-          : undefined;
-      const witness = chat.head ?? currentHead;
-      if (!checkedCurrentCommit || witness !== ctx.pr.sha)
-        await confirmCommitRead(ctx, ctx.root, witness);
-    }
+    await access.check(chat);
     signal.throwIfAborted();
     if (op.action === "read")
-      return rememberConversation(this.store, url, number, view(op.id, chat));
+      return rememberConversation(this.store, url, subject, view(op.id, chat));
     if (op.action === "deleteArchive")
-      return deleteArchive(this.store, url, number, op.id);
+      return deleteArchive(this.store, url, subject, op.id);
     if (op.action === "nameFile") {
       if (
         chat.updatedAt !== op.expectedUpdatedAt ||
         !needsFileConversationTitle(chat)
       )
         return {};
-      const key = JSON.stringify([url, number, op.id, chat.updatedAt]);
+      const key = JSON.stringify([url, subject, op.id, chat.updatedAt]);
       if (this.pendingTitles.has(key)) return {};
       const generate = engine.titleConversation?.bind(engine);
       if (!generate)
@@ -169,7 +169,7 @@ export class ReviewChats {
             updateConversationTitle(
               this.store,
               url,
-              number,
+              subject,
               id,
               chat,
               host,
@@ -182,14 +182,8 @@ export class ReviewChats {
     }
     if (chat.archived)
       throw new RepositoryError("Archived conversations are read-only.");
-    if (
-      chat.lineRevision &&
-      (await fileSource(ctx)).revision !== chat.lineRevision
-    )
-      throw new RepositoryError(
-        "The PR changed. Select lines from the current diff to ask a new question.",
-      );
-    const key = JSON.stringify([url, number, op.id]);
+    await access.writable(chat);
+    const key = JSON.stringify([url, subject, op.id]);
     if (
       this.pending.has(key) ||
       (op.expectedUpdatedAt !== undefined &&
@@ -204,7 +198,7 @@ export class ReviewChats {
       return restartConversation(
         this.store,
         url,
-        number,
+        subject,
         op.id,
         chat,
         host,
@@ -215,41 +209,12 @@ export class ReviewChats {
       if (!engine.answerReview)
         throw new RepositoryError("Review chat is unavailable.");
       const answerReview = engine.answerReview.bind(engine);
-      if (chat.legacyFile && !chat.turns.length) {
-        const lookup = await fileLookup(
-          grant,
-          credentials,
-          number,
-          chat.legacyFile.path,
-          signal,
-          true,
-          this.store,
-        );
-        // A removed/changed path is not a source for the older discussion.
-        if (
-          lookup.revision &&
-          lookup.revision === chat.legacyFile.revision &&
-          lookup.stamp
-        ) {
-          const entry = await lookup.locate();
-          const { completePatch: _full, ...change } = await snapshotChange(
-            { ctx: lookup.ctx, entry, revision: lookup.revision },
-            signal,
-            chat.needsContents,
-          );
-          if (
-            change.kind === "patch" &&
-            change.fingerprint === chat.legacyFile.fingerprint
-          ) {
-            await lookup.verify();
-            const { extra: _extra, ...excerpt } = change;
-            chat.evidence = { ...chat.evidence, verifiedChange: excerpt };
-          }
-        }
-      }
+      if ("hydrate" in access) await access.hydrate(chat);
       const input = {
         evidence: {
-          prNumber: number,
+          ...(typeof subject === "number"
+            ? { prNumber: subject }
+            : { branch: subject }),
           scope: chat.label,
           reviewedHead: chat.head,
           report: chat.report,
@@ -305,7 +270,9 @@ export class ReviewChats {
         }
       }
       signal.throwIfAborted();
-      return saveReply(this.store, url, number, op.id, chat, {
+      if ("confirm" in access) await access.confirm();
+      signal.throwIfAborted();
+      return saveReply(this.store, url, subject, op.id, chat, {
         question: op.question,
         answer: answer.trim(),
       });

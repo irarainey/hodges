@@ -208,7 +208,7 @@ defineExpose({ open });
             <input v-model="draftNewHead" type="checkbox" :disabled="!draftAuto" aria-describedby="new-head-preference-help">
             Review again when the latest commit changes
           </label>
-          <p id="new-head-preference-help" class="muted">Review changed files and update the overview when you open a {{ workspace.terms.noun }} after a push, or when a refresh finds a new commit on the {{ short }} you're reading. Turn this off to keep refreshing without starting a review.</p>
+          <p id="new-head-preference-help" class="muted">Review changed files and update the overview when you open a {{ workspace.terms.noun }} after a push, or when a refresh finds a new commit on the {{ short }} you're reading or a branch you've added to the list. Turn this off to keep refreshing without starting a review.</p>
           <label class="choice">
             <input v-model="draftDescription" type="checkbox" :disabled="!draftAuto" aria-describedby="description-preference-help">
             Recheck edited titles and descriptions

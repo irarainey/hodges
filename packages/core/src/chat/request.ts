@@ -1,11 +1,26 @@
+import { branchName } from "../branches/name";
 import {
   isReviewChatId,
   maxResumeIds,
   type ReviewChatRequest,
 } from "../contracts/chat";
+import { validatePullNumber } from "../repository/address";
 import { RepositoryError } from "../repository/errors";
 import { validateReviewModel } from "../review/models/policy";
 import { isLineSelection } from "./line-explanation";
+
+export function reviewChatTarget(
+  pull: unknown,
+  branch: unknown,
+): { number: number } | { branch: string } {
+  if ((pull === undefined) === (branch === undefined))
+    throw new RepositoryError(
+      "Select one branch or pull request for review chat.",
+    );
+  return branch === undefined
+    ? { number: validatePullNumber(pull) }
+    : { branch: branchName(branch) };
+}
 
 export function request(input: unknown): ReviewChatRequest {
   if (input && typeof input === "object" && "action" in input) {

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { digest, profileKey } from "../cache/profile";
 import type { CacheScope } from "../cache/sqlite-store";
+import type { ReviewChats } from "../chat/review-chats";
 import type { Credentials } from "../contracts/account";
 import type { BranchComparison } from "../contracts/branches";
 import type { CachedFileReport, PullReport } from "../contracts/reports";
@@ -11,11 +12,13 @@ import {
   validateReviewModelProfile,
 } from "../review/models/policy";
 import { excludedFileCategory } from "../review/reports/risk";
+import { branchChatContexts } from "./chat-contexts";
 import { getBranchComparison, verifyBranchComparison } from "./comparison";
 import { branchErrors } from "./errors";
 
 export interface BranchReviewSettings {
   store?: CacheScope;
+  chats?: ReviewChats;
   model?: unknown;
   length?: unknown;
   guidance?: string;
@@ -169,5 +172,11 @@ export async function openBranchComparison(
   // A concurrent file review can invalidate the saved overview during the
   // final provider check. Only publish what remains current after that check.
   const cached = cache.verified();
+  if (cached && settings.chats) {
+    const contexts = branchChatContexts(settings.chats, grant.url, comparison);
+    cached.files = cached.files.map((file) => contexts.file(file));
+    if (cached.overview)
+      cached.overview = contexts.overview(cached.overview, cached.files);
+  }
   return cached ? { ...comparison, cached } : comparison;
 }

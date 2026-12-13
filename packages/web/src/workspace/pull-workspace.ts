@@ -37,7 +37,9 @@ export function usePullWorkspace(repository: string) {
   const active = computed(() => workspace.selectedRepository === repository);
   const branches = useBranchWorkspace(
     repository,
-    computed(() => active.value && !workspace.clearingReviewData),
+    computed(
+      () => active.value && session.connected && !workspace.clearingReviewData,
+    ),
   );
   const pullQueue = shallowRef<ReturnType<typeof createPullQueue>>();
   const pullReviews = shallowRef<ReturnType<typeof createPullReviews>>();
@@ -290,6 +292,7 @@ export function usePullWorkspace(repository: string) {
           },
         (number) => reviews.states.get(number),
         commentUpdates,
+        branches.refreshHeads,
       );
       pullQueue.value = list;
       onCleanup(() => {

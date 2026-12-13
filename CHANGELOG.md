@@ -5,6 +5,7 @@
 ### Added
 
 - [Review a selected branch](docs/guide/pull-list.md#understand-a-branch-before-opening-a-pr-or-mr) on GitHub, GitLab.com or Azure DevOps Services against its repository's default branch without opening a PR or MR. File reviews appear as they finish and Hodges writes the overview afterward.
+- **Ask Hodges** about a branch overview, file review or selected lines. Branches you follow are checked for new commits during list refresh and reviewed again according to your automatic review settings.
 - On the **Files** tab, choose **Exactly** or **At least**, select a risk level, then click **Filter**. Hodges remembers the filter separately for each PR or MR.
 
 ### Changed

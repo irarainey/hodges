@@ -14,6 +14,7 @@ import {
   reviewModelSelection,
 } from "../review/models/available";
 import type { SessionReviewSlots } from "../review/scheduler";
+import { branchChatContexts } from "./chat-contexts";
 import { getBranchComparison, verifyBranchComparison } from "./comparison";
 import { branchErrors } from "./errors";
 import {
@@ -37,6 +38,7 @@ export interface BranchRequest extends BranchReviewSettings {
 }
 
 export interface BranchJob extends ReviewLifetime {
+  chats?: ReturnType<typeof branchChatContexts>;
   engine: PullAssessments;
   credentials: Credentials;
   comparison: BranchComparison;
@@ -131,6 +133,9 @@ export async function withBranchJob<T>(
         const list = engine.availableModels?.bind(engine);
         return assess({
           ...lifetime,
+          chats:
+            request.chats &&
+            branchChatContexts(request.chats, grant.url, comparison),
           engine,
           credentials,
           comparison,

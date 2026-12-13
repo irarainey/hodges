@@ -115,6 +115,10 @@ const bridge: DesktopBridge = {
     cancellable(register, (id) =>
       invoke(channels.listBranches, { url, page, id }),
     ),
+  getBranchHead: (url, branch, register) =>
+    cancellable(register, (id) =>
+      invoke(channels.getBranchHead, { url, branch, id }),
+    ),
   getBranchComparison: (url, branch, register, model, length) =>
     cancellable(register, (id) =>
       invoke(channels.getBranchComparison, { url, branch, id, model, length }),
@@ -207,8 +211,14 @@ const bridge: DesktopBridge = {
         id,
       }),
     ),
-  async reviewChat(url, number, request, onText) {
-    const input = { url, number, request };
+  async reviewChat(url, subject, request, onText) {
+    const input = {
+      url,
+      ...(typeof subject === "string"
+        ? { branch: subject }
+        : { number: subject }),
+      request,
+    };
     if (request.action !== "ask" || !onText)
       return repositoryRequest<ReviewChatResult>(channels.reviewChat, input);
     const streamId = crypto.randomUUID();

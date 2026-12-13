@@ -3,9 +3,9 @@ import type { DisplayChange } from "../diff/display-change";
 import type { ChangedFileReviews } from "../review/files/changed-file-view";
 import type { BranchWorkspace } from "./branch-workspace";
 
-export function branchFileReviews(
-  controller: BranchWorkspace,
-): ChangedFileReviews {
+export type BranchFileReviews = ReturnType<typeof branchFileReviews>;
+
+export function branchFileReviews(controller: BranchWorkspace) {
   const { comparison, completed, fileActivity, hostFiles } = controller;
   const previews = computed(() => {
     const changes = new Map<string, DisplayChange>();
@@ -29,14 +29,59 @@ export function branchFileReviews(
     }
     return changes;
   });
-  return {
+  function currentChatId(path: string) {
+    const saved = completed.value.get(path);
+    const change = previews.value.get(path);
+    if (
+      saved &&
+      !saved.report.previous &&
+      change?.kind === "patch" &&
+      !change.partial &&
+      change.fingerprint === saved.fingerprint
+    )
+      return saved.report.chatId;
+  }
+  const currentChatIds = computed(() => {
+    const data = comparison.value;
+    if (!data) return;
+    const ids = new Set<string>();
+    const review = controller.review.value;
+    if (
+      review?.revision === data.revision &&
+      !review.overview.previous &&
+      review.overview.chatId
+    )
+      ids.add(review.overview.chatId);
+    for (const path of completed.value.keys()) {
+      const id = currentChatId(path);
+      if (id) ids.add(id);
+    }
+    return ids;
+  });
+  function noteDiscussion(id: string) {
+    for (const [path, file] of completed.value) {
+      if (
+        file.report.chatId === id &&
+        !file.discussed &&
+        currentChatId(path) === id
+      ) {
+        completed.value.set(path, { ...file, discussed: true });
+        return;
+      }
+    }
+  }
+  function visibleFile(path: string) {
+    if (fileActivity.value?.running && fileActivity.value.path === path) return;
+    return completed.value.get(path);
+  }
+  const files = {
+    visibleFile,
+    currentChatId,
+    discussionId(path) {
+      if (visibleFile(path)?.discussed) return currentChatId(path);
+    },
     get previews() {
       return previews.value;
-    },
-    visibleFile(path) {
-      if (fileActivity.value?.running && fileActivity.value.path === path)
-        return;
-      return completed.value.get(path);
     },
     stateFor(path) {
       const local = fileActivity.value;
@@ -62,5 +107,6 @@ export function branchFileReviews(
     },
     review: (path) => controller.runFile(path),
     cancel: (path) => controller.cancelFile(path),
-  };
+  } satisfies ChangedFileReviews;
+  return Object.assign(files, { currentChatIds, noteDiscussion });
 }

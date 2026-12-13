@@ -2,6 +2,7 @@ import { expect, it, vi } from "vitest";
 import { createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import BranchDetails from "../../src/branches/BranchDetails.vue";
+import { branchFileReviews } from "../../src/branches/branch-file-list";
 import { useWorkspaceProfile } from "../../src/preferences/workspace-profile";
 import { launch, repo } from "../workspace/fixture";
 
@@ -30,7 +31,13 @@ it("shows only branch sections and does not offer a review when the branch has n
   expect(run).not.toHaveBeenCalled();
   const html = await renderToString(
     createSSRApp({
-      render: () => h(BranchDetails, { controller: branches, narrow: false }),
+      render: () =>
+        h(BranchDetails, {
+          controller: branches,
+          fileReviews: branchFileReviews(branches),
+          narrow: false,
+          chatOpen: false,
+        }),
     }).use(pinia),
   );
   for (const section of [
@@ -38,10 +45,9 @@ it("shows only branch sections and does not offer a review when the branch has n
     "Files",
     "Commits",
     "No file changes",
+    'aria-label="Conversations"',
     "trunk",
   ])
     expect(html).toContain(section);
-  expect(html).not.toMatch(
-    /Review branch|Review again|Description|Conversations|Ask Hodges|Open PR|approval/i,
-  );
+  expect(html).not.toMatch(/Review all files|Review again|Open PR|approval/i);
 });

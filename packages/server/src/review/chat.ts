@@ -8,8 +8,8 @@ import {
   parseRepository,
   RepositoryAccessError,
   RepositoryError,
-  validatePullNumber,
 } from "@workspace/core/repositories";
+import { reviewChatTarget } from "@workspace/core/review-chat";
 import type { ServerApp, ServerEngine } from "../app/app";
 import { compressibleJson, isJsonRequest } from "../http/json";
 import { activityStream, serverActivity } from "../observability/activity";
@@ -56,7 +56,11 @@ export function registerChatRoute(
     };
     try {
       const { url } = parseRepository(c.req.query("url"));
-      const number = validatePullNumber(Number(c.req.query("pull")));
+      const pull = c.req.query("pull");
+      const target = reviewChatTarget(
+        pull === undefined ? undefined : Number(pull),
+        c.req.query("branch"),
+      );
       const grant = session.grant(url);
       if (!grant)
         return c.json(
@@ -91,7 +95,7 @@ export function registerChatRoute(
           {
             grant,
             credentials,
-            number,
+            ...target,
             signal,
             slots: session.slots,
             guidance,

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, FileText, GitPullRequest, MessageSquare, MessagesSquare, TriangleAlert, UserRound } from "@lucide/vue";
+import { ArrowLeft, FileText, GitPullRequest, MessageSquare, TriangleAlert, UserRound } from "@lucide/vue";
 import type { CommitFileList, LineChatSelection } from "@workspace/core/contracts";
 import { parseRepository, pullRequestUrl } from "@workspace/core/repositories";
 import { computed, onScopeDispose, ref, shallowReactive, watch } from "vue";
@@ -187,7 +187,8 @@ watch(details, () => {
       >
     </div>
     <Tabs v-model="tab" class="review-tabs">
-      <ReviewToolbar :label="`${terms.title} sections`" :subject="terms.short" :overview-rating="overviewTabRating" :file-count="fileTabCount" :file-rating="fileTabRating" :commit-count="commitCount" :commit-rating="commitRisk">
+      <ReviewToolbar :label="`${terms.title} sections`" :subject="terms.short" :overview-rating="overviewTabRating" :file-count="fileTabCount" :file-rating="fileTabRating" :commit-count="commitCount" :commit-rating="commitRisk"
+        :chat-open="chatOpen" :chat-available="!!details" :review-busy="!!reviewActivity" @toggle-chat="emit('toggleChat')">
         <template v-if="selectedReview?.phase === 'running'" #overview-icon>
           <ReviewProgress compact :label="pullActivity(selectedReview, terms.short)" />
         </template>
@@ -212,11 +213,6 @@ watch(details, () => {
         <template #actions>
           <ReviewActionButton :subject="`whole ${terms.noun}`" :idle-label="overviewTabRating || outdatedHead ? 'Review all files again' : 'Review all files'" :busy="!!selectedReview?.files" :disabled="(!details || !!selectedReview?.phase) && !selectedReview?.files"
             @click="selectedReview?.files ? cancelReview(selected.number) : pullReviews?.review(selected.number)" />
-          <Button type="button" size="xs" variant="quiet"
-            aria-controls="review-chat-panel" aria-label="Conversations" :aria-expanded="chatOpen" :disabled="!chatOpen && (!details || !!reviewActivity)"
-            :title="chatOpen ? 'Close conversations' : reviewActivity ? 'Conversations are available when reviews finish.' : 'Open conversations'" @click="emit('toggleChat')">
-            <MessagesSquare aria-hidden="true" /><span class="hidden @min-[40rem]:inline">Conversations</span>
-          </Button>
         </template>
       </ReviewToolbar>
       <TabsContent v-if="!details && !detailError && tab !== 'overview' && tab !== 'comments' && (tab !== 'description' || !description)" :value="tab" class="section-body text-sm text-muted-foreground">

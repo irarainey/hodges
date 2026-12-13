@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ArrowLeft, RefreshCw } from "@lucide/vue";
+import type { LineChatSelection } from "@workspace/core/contracts";
 import { excludedFileCategory } from "@workspace/core/risk";
-import { computed, ref } from "vue";
+import { computed } from "vue";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import RepositoryLink from "../repository/RepositoryLink.vue";
@@ -16,12 +17,14 @@ import ReviewHeading from "../workspace/ReviewHeading.vue";
 import ReviewToolbar from "../workspace/ReviewToolbar.vue";
 import BranchCommits from "./BranchCommits.vue";
 import BranchFiles from "./BranchFiles.vue";
+import type { BranchFileReviews } from "./branch-file-list";
 import type { BranchWorkspace } from "./branch-workspace";
 
-const props = defineProps<{ controller: BranchWorkspace; narrow: boolean }>();
-defineEmits<{ back: [] }>();
+const props = defineProps<{ controller: BranchWorkspace; fileReviews: BranchFileReviews; narrow: boolean; chatOpen: boolean }>();
+const emit = defineEmits<{ back: []; toggleChat: []; chat: [id?: string, lines?: LineChatSelection] }>();
 const { repository, selected, comparison, review, completed, fileActivity, progress, reading, reviewing, error, notice, refresh, runReview, writeOverview, cancel } = props.controller;
-const tab = ref("overview");
+const tab = defineModel<string>("tab", { default: "overview" });
+const selectedFile = defineModel<string>("selectedFile");
 const counts = computed(() => summariseFileReviews(comparison.value?.files.items ?? [], completed.value, comparison.value?.head));
 const filePhase = computed(() => progress.value?.phase === "files");
 const fileCount = computed(() => {
@@ -52,7 +55,8 @@ const canWrite = computed(() => completed.value.size > 0 && comparison.value?.fi
   <p v-if="error && !comparison" class="notice" role="alert">{{ error }}</p>
   <p v-if="notice" class="notice" role="status">{{ notice }}</p>
   <Tabs v-model="tab" class="review-tabs">
-    <ReviewToolbar label="Branch sections" subject="branch" :overview-rating="review?.overview.level" :file-count="fileCount" :file-rating="counts.highest" :commit-count="commitCount">
+    <ReviewToolbar label="Branch sections" subject="branch" :overview-rating="review?.overview.level" :file-count="fileCount" :file-rating="counts.highest" :commit-count="commitCount"
+      :chat-open="chatOpen" :chat-available="!!comparison" :review-busy="!!activity" @toggle-chat="emit('toggleChat')">
       <template v-if="progress?.phase === 'running'" #overview-icon>
         <ReviewProgress compact :label="pullActivity(progress, 'branch')" />
       </template>
@@ -69,10 +73,10 @@ const canWrite = computed(() => completed.value.size > 0 && comparison.value?.fi
       </template>
     </ReviewToolbar>
     <TabsContent v-if="comparison || !error" value="overview" class="section-body">
-      <ReportCard class="overview-report" branch no-chat review-subject="branch overview"
+      <ReportCard class="overview-report" branch review-subject="branch overview"
         :report="reviewing ? undefined : review?.overview" :busy="progress?.overviewOnly" :read-only="!canWrite || reviewing || !!fileActivity?.running"
         :error="comparison ? error : undefined" :progress-label="activity ?? (reading ? 'Loading branch details…' : undefined)"
-        @summarise="writeOverview" @cancel="cancel">
+        @summarise="writeOverview" @cancel="cancel" @chat="emit('chat', $event)">
         <template v-if="progress?.writingSince !== undefined" #progress-detail><OverviewElapsed :since="progress.writingSince" /></template>
         <template v-if="comparison && !reviewing" #default>
           <template v-if="review || completed.size">
@@ -86,7 +90,8 @@ const canWrite = computed(() => completed.value.size > 0 && comparison.value?.fi
       </ReportCard>
     </TabsContent>
     <TabsContent value="files" class="section-body">
-      <BranchFiles v-if="comparison" :controller="controller" />
+      <BranchFiles v-if="comparison" v-model:selected="selectedFile" :controller="controller" :reviews="fileReviews"
+        @chat="emit('chat', $event)" @explain="emit('chat', undefined, $event)" />
       <ReviewProgress v-else-if="reading" label="Loading files…" />
     </TabsContent>
     <TabsContent value="commits" class="section-body">

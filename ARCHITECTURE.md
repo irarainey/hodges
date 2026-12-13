@@ -105,6 +105,8 @@ Review buttons and line selections link to a stable conversation ID. **New conve
 
 A GitHub line conversation can rely on PR-read permission alone only if the host recorded that the selected lines came from the provider's PR patch. For reconstructed patches and older line conversations with unknown provenance, the host checks Contents access at the original commit before returning saved turns or sending the evidence to a model.
 
+Branch and PR chats share the conversation lifecycle but have separate storage keys. For a branch the host reconstructs the original pinned comparison under the current grant and checks the file fingerprint (or the overview's file and commit evidence) before returning a transcript or using it for inference. This matters on Azure, where an individual file can become unreadable while the commit is still visible. A conversation on an older comparison is read-only. The host checks both tips again before saving a model reply.
+
 A separate, bounded host job names the opening exchange without resending the diff or later turns. Leaving a file or selected-lines discussion also triggers this job without archiving it. The job belongs to the repository grant and session, not the pane, and only writes the title if the same transcript version still exists. Naming doesn't change its timestamp, interrupt a reply or select a chat. The toolbar opens the list; file-specific navigation can still resume a current thread after checking access.
 
 Deleting a conversation removes its transcript and history entry together. The host checks the stored archive flag inside that transaction: an outdated review may appear in history, but its original ID still belongs to the review and cannot be deleted this way.
@@ -138,6 +140,8 @@ On selection, the tab bar can show ratings and counts from the last matching dis
 On the initial list load, each authorised provider page supplies selectable rows before its comparison, feedback and rating reads finish. The host enriches that same page rather than listing it again. A preview is not a successful refresh: the renderer discards unfinished rows on failure, and subsequent refreshes and polls keep the previous list until the new one is complete.
 
 Only the selected repository polls for updates. Automatic refresh uses the same reads as manual refresh and skips a poll if the list is busy. Switching repositories or turning polling off discards any pending page result and stops pagination.
+
+For explicitly selected branches, a repository refresh reads just the authorized source refs. The first observation sets a baseline, not a review trigger. A changed head invalidates that branch's old work. The workspace loads its pinned comparison if the branch is open or both automatic review settings permit a whole-branch review. Opening or refreshing the pane supersedes an older tip read; removing a branch discards its baseline and cancels its work.
 
 A PR missing from a page may just have moved. The workspace checks whether it's still open before closing its pane. If a refresh finds the revision already under review, that review continues. For an Azure PR with a long description, the workspace reads the PR itself because the list response can shorten the text.
 

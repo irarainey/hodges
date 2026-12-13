@@ -278,7 +278,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
               <Badge v-else-if="state?.kind === 'error'" variant="secondary" class="whitespace-normal">Review failed: {{ state.message }}</Badge>
               <small v-else-if="state?.kind === 'stale'" class="muted">Diff changed</small>
               <Badge v-else-if="state?.kind === 'unavailable'" variant="secondary" class="whitespace-normal">Not reviewed: {{ state.reason ?? "No text diff available." }}</Badge>
-              <Badge v-if="outdatedHead" variant="outline" class="border-red-300 text-red-900 dark:border-red-800 dark:text-red-200" :title="`File reviewed at ${outdatedHead.slice(0, 7)}; the ${terms.short} head has changed.`">Out of date</Badge>
+              <Badge v-if="outdatedHead" variant="outline" class="border-red-300 text-red-900 dark:border-red-800 dark:text-red-200" :title="`File reviewed at ${outdatedHead.slice(0, 7)}; the ${pullUrl ? terms.short : 'branch'} head has changed.`">Out of date</Badge>
             </div>
             <ReviewProgress v-if="selected !== file.path && progressLabel" class="file-row-progress min-w-0 justify-self-end" :label="progressLabel" :queued="state?.kind === 'queued'" />
             <ReviewActionButton v-if="actionInRow && (progressLabel || canReview)" class="file-row-action relative col-start-3 justify-self-start" :busy="!!progressLabel"
@@ -294,7 +294,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
           >
             <UserComments :comments="unplaced" />
             <ReportCard v-if="!excluded && (progressLabel || report || change?.kind === 'patch')" :file-path="file.path"
-              :report="report" :no-chat="!pullUrl" :outdated-head="outdatedHead" :historical="!!report?.chatId && reviews.currentChatId?.(file.path) !== report.chatId" :can-review="change?.kind === 'patch' && canReview"
+              :report="report" :branch="!pullUrl" :outdated-head="outdatedHead" :historical="!!report?.chatId && reviews.currentChatId?.(file.path) !== report.chatId" :can-review="change?.kind === 'patch' && canReview"
               :error="state?.kind === 'error' ? state.message : undefined"
               :busy="!!progressLabel" :progress-label="progressLabel" :action-in-row="actionInRow"
               :waiting="state?.kind === 'queued'"

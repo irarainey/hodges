@@ -1,9 +1,11 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import {
   getBranchComparison,
   listBranches,
   reviewBranch,
 } from "../../src/branches/review";
+import { SqliteStore } from "../../src/cache/sqlite-store";
+import { ReviewChats } from "../../src/chat/review-chats";
 import { StaleFileDiffError } from "../../src/repository/errors";
 import {
   ancestor,
@@ -24,7 +26,7 @@ const project = {
 const root = "/org/My%20Project/_apis/git/repositories/repo";
 const cursor = "private/b+%=";
 function azure() {
-  const refs = { head, prefixOnly: false };
+  const refs = { head, prefixOnly: false, hideOriginal: false };
   const reads: [string | null, string | null][] = [];
   vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
     expect(init.method).toBe("GET");
@@ -105,7 +107,9 @@ function azure() {
       if (name === "/binary")
         return Response.json({ contentMetadata: { isBinary: true } });
       if (name === "/old.ts" && version === ancestor)
-        return Response.json({ content: "before\n" });
+        return refs.hideOriginal
+          ? new Response(null, { status: 403 })
+          : Response.json({ content: "before\n" });
       if (name === "/src/new.ts" && version === head)
         return Response.json({ content: "after\n" });
       throw Error("Unexpected path or unpinned item read");
@@ -130,6 +134,49 @@ function azure() {
   return { refs, reads };
 }
 afterEach(() => vi.unstubAllGlobals());
+
+it("withholds Azure branch file and overview conversations when original file access changes but the ref does not", async () => {
+  const { refs } = azure();
+  const { revision } = await getBranchComparison(
+    project,
+    credentials,
+    branch,
+    signal,
+  );
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const chats = new ReviewChats(db.scope("desktop"));
+  const input = { ...request(revision), grant: project, chats };
+  const reviewed = await reviewBranch(engine(), input);
+  const model = { answerReview: vi.fn(async () => "It moved.") };
+  const ids = [reviewed.files[0].report.chatId, reviewed.overview.chatId];
+  for (const id of ids) {
+    expect.assert(id);
+    await chats.request(model, input, {
+      action: "ask",
+      id,
+      expectedTurns: 0,
+      question: "Where is the renamed code?",
+    });
+  }
+  refs.hideOriginal = true;
+  for (const id of ids)
+    await expect(
+      chats.request(model, input, { action: "read", id }),
+    ).rejects.toThrow("no longer available");
+  expect(await chats.request(model, input, { action: "list" })).toEqual({
+    threads: [],
+  });
+  await expect(
+    chats.request(model, input, {
+      action: "ask",
+      id: ids[1],
+      expectedTurns: 1,
+      question: "Can I see it?",
+    }),
+  ).rejects.toThrow("evidence");
+  expect(model.answerReview).toHaveBeenCalledTimes(2);
+});
 
 it("follows an opaque Azure heads cursor and rejects a prefix-only ref match", async () => {
   const { refs } = azure();

@@ -4,7 +4,9 @@ Yesterday you understood how the editor handles a failed save. Today the author 
 
 ## Find what's new
 
-With [list refresh](preferences.md#workspace) on, Hodges checks the selected repository even when the window is in the background. New PRs appear, closed PRs drop off the list, and comments and approvals update. To check sooner, choose **Refresh PR** from a card's **…** menu or **Refresh all pull requests** beside the repository picker. Refresh keeps your filters.
+With [list refresh](preferences.md#workspace) on, Hodges checks the selected repository even when the window is in the background. New PRs appear, closed PRs drop off the list, and comments and approvals update. To check sooner, choose **Refresh PR** from a card's **…** menu or **Refresh all pull requests and selected branches** beside the repository picker. Refresh keeps your filters.
+
+For branches you've added to the list, Hodges checks the latest commit without loading every diff. The first check establishes a baseline. If a later check finds a different commit, Hodges drops the outdated rating. With automatic reviews and **Review again when the latest commit changes** both on, it reviews the new comparison even if that branch isn't open. Turn either switch off to see **New commits** and choose when to review.
 
 If the PR you're reading has closed or merged, its detail pane closes. If it's still open, a new commit normally starts a review. If only the title or description changed on a reviewed PR, Hodges rechecks the wording instead. You can turn either off in [**Preferences → Review runs**](preferences.md#review-runs). New comments and approvals don't start reviews.
 

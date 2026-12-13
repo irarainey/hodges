@@ -20,6 +20,7 @@ import {
 } from "./review-job";
 
 export { getBranchComparison, listBranches } from "./comparison";
+export { getBranchHead } from "./refs";
 export { openBranchComparison } from "./saved-review";
 
 async function assessComparison(job: BranchJob) {
@@ -36,7 +37,8 @@ async function assessComparison(job: BranchJob) {
   } = job;
   const { changes, files, excluded } = await assessBranchFiles(job);
   if (changes.length) await progress({ kind: "synthesis" });
-  const overview = await synthesisePull(
+  let chatEvidence: object | undefined;
+  const assessment = await synthesisePull(
     {
       title: "",
       description: "",
@@ -45,6 +47,7 @@ async function assessComparison(job: BranchJob) {
     },
     changes,
     async (evidence) => {
+      if (job.chats) chatEvidence = evidence;
       const { value, ...panel } = await reviewWithModels<PullReport>(
         reviewers,
         slots,
@@ -78,19 +81,21 @@ async function assessComparison(job: BranchJob) {
   const failed = changes.flatMap((change) =>
     "reviewFailed" in change ? [change.path] : [],
   );
-  if (failed.length) overview.failedFilePaths = failed;
-  if (overview.coverage) {
+  if (failed.length) assessment.failedFilePaths = failed;
+  if (assessment.coverage) {
     const breakdown = emptyFileBreakdown();
     for (const { report } of files)
       countFileRating(breakdown, overallRisk(report.scores), report.findings);
-    overview.coverage = {
-      ...overview.coverage,
+    assessment.coverage = {
+      ...assessment.coverage,
       breakdown,
       ...(job.overviewOnly && files.length && { reusedFiles: files.length }),
     };
   }
-  overview.reviewedAt = Date.now();
-  overview.summary = displayOverviewSummary(overview.summary, "branch");
+  assessment.reviewedAt = Date.now();
+  assessment.summary = displayOverviewSummary(assessment.summary, "branch");
+  const overview =
+    job.chats?.overview(assessment, files, chatEvidence) ?? assessment;
   return {
     result: {
       revision: comparison.revision,

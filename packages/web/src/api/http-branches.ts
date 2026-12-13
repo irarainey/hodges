@@ -7,6 +7,7 @@ import type {
 import {
   checkBranchComparison,
   checkBranchFileReview,
+  checkBranchHead,
   checkBranchPage,
   checkBranchProgress,
   checkBranchReview,
@@ -15,7 +16,11 @@ import { readRepositoryStream } from "./repository-stream";
 
 type BranchApi = Pick<
   ApiClient,
-  "listBranches" | "getBranchComparison" | "reviewBranch" | "reviewBranchFile"
+  | "listBranches"
+  | "getBranchHead"
+  | "getBranchComparison"
+  | "reviewBranch"
+  | "reviewBranchFile"
 >;
 
 export function httpBranches(
@@ -71,6 +76,14 @@ export function httpBranches(
         signal,
         "GET",
         checkBranchPage,
+      ),
+    getBranchHead: (url, branch, signal) =>
+      response<string>(
+        "/head",
+        { url, branch },
+        signal,
+        "GET",
+        checkBranchHead,
       ),
     getBranchComparison: (url, branch, signal, model, length) =>
       response(

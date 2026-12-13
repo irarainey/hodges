@@ -33,7 +33,7 @@ All three switches start on. **Automatically review PRs and files** also applies
 
 When automatic reviews are on, two more switches let you choose what happens when you open or refresh a PR:
 
-- **Review again when the latest commit changes** updates the review after a push. Turn it off to read the saved review and [check the new commit yourself](updates.md#find-whats-new).
+- **Review again when the latest commit changes** updates the review after a push, including when a repository refresh finds new commits on a branch you've added to the list. Turn it off to [check the new commit yourself](updates.md#find-whats-new).
 - **Recheck edited titles and descriptions** checks the new wording against the reviewed code, without rerunning the files or overview. Turn it off to recheck the wording manually.
 
 Neither switch starts a separate commit review.

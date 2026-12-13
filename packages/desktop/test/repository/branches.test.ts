@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { type ActivityRecord, activityLog } from "@workspace/core/activity-log";
 import {
+  getBranchHead,
   listBranches,
   openBranchComparison,
   reviewBranch,
@@ -28,6 +29,7 @@ const ipc = vi.hoisted(() => ({
 }));
 vi.mock("electron", () => ({ ipcMain: ipc }));
 vi.mock("@workspace/core/branches", () => ({
+  getBranchHead: vi.fn(),
   openBranchComparison: vi.fn(),
   listBranches: vi.fn(),
   reviewBranch: vi.fn(),
@@ -103,6 +105,10 @@ it("keeps branch reads and reviews in the trusted repository session and discard
     invoke(channels.getBranchComparison, { ...input, url: `${url}-other` }),
   ).resolves.toMatchObject({ reconnect: true });
   expect(openBranchComparison).not.toHaveBeenCalled();
+  await expect(
+    invoke(channels.getBranchHead, { ...input, url: `${url}-other` }),
+  ).resolves.toMatchObject({ reconnect: true });
+  expect(getBranchHead).not.toHaveBeenCalled();
   requests.connectionTest = {
     id: randomUUID(),
     controller: new AbortController(),
@@ -111,6 +117,17 @@ it("keeps branch reads and reviews in the trusted repository session and discard
     error: expect.stringContaining("busy"),
   });
   expect(reviewBranch).not.toHaveBeenCalled();
+  const head = "b".repeat(40);
+  vi.mocked(getBranchHead).mockResolvedValueOnce(head);
+  await expect(invoke(channels.getBranchHead, input)).resolves.toEqual({
+    value: head,
+  });
+  expect(getBranchHead).toHaveBeenCalledWith(
+    grant,
+    credentials,
+    branch,
+    expect.any(AbortSignal),
+  );
   const page = { branches: [branch], defaultBranch: "main", more: false };
   vi.mocked(listBranches).mockResolvedValueOnce(page);
   await expect(
@@ -212,6 +229,10 @@ it("keeps branch reads and reviews in the trusted repository session and discard
       expect.objectContaining({ action: "reviewBranch", outcome: "cancelled" }),
       expect.objectContaining({ action: "listBranches", outcome: "completed" }),
       expect.objectContaining({
+        action: "getBranchHead",
+        outcome: "completed",
+      }),
+      expect.objectContaining({
         action: "reviewBranchFile",
         outcome: "completed",
       }),
@@ -225,6 +246,6 @@ it("keeps branch reads and reviews in the trusted repository session and discard
       }),
     ]),
   );
-  expect(JSON.stringify(logs)).not.toMatch(/private-|a{64}/);
+  expect(JSON.stringify(logs)).not.toMatch(/private-|a{64}|b{40}/);
   expect(JSON.stringify(logs)).not.toContain(id);
 });

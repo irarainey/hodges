@@ -12,7 +12,7 @@ import ReviewProgress from "./ReviewProgress.vue";
 import RiskBreakdown from "./RiskBreakdown.vue";
 import RiskPill from "./RiskPill.vue";
 
-const props = defineProps<{ filePath?: string; commit?: boolean; branch?: boolean; historical?: boolean; report?: ReviewReport; outdatedHead?: string; readOnly?: boolean; noChat?: boolean; canReview?: boolean; actionInRow?: boolean; busy?: boolean; waiting?: boolean; error?: string; reviewSubject?: string; progressLabel?: string }>();
+const props = defineProps<{ filePath?: string; commit?: boolean; branch?: boolean; historical?: boolean; report?: ReviewReport; outdatedHead?: string; readOnly?: boolean; canReview?: boolean; actionInRow?: boolean; busy?: boolean; waiting?: boolean; error?: string; reviewSubject?: string; progressLabel?: string }>();
 defineEmits<{ summarise: []; cancel: []; chat: [id: string] }>();
 const terms = useRequestTerms();
 const summary = computed(() => {
@@ -58,7 +58,7 @@ const reviewFooter = computed(() => {
     if (unavailable > 0) sentences.push(`Diffs unavailable: ${unavailable}.`);
     if (partialDiffs) sentences.push(`Partial diffs: ${partialDiffs}.`);
     if (listTruncated) sentences.push("The provider’s file list is incomplete.");
-    if (metadataPartial) sentences.push(commit ? "The commit message was shortened." : `Some ${terms.short} text was shortened.`);
+    if (metadataPartial) sentences.push(commit ? "The commit message was shortened." : `Some ${props.branch ? "branch" : terms.short} text was shortened.`);
   }
   const models = modelNames.value ?? [];
   if (models.length || report?.reviewedAt !== undefined) {
@@ -89,7 +89,7 @@ function panelNote(panel: PanelCoverage, subject: string) {
     <fieldset class="report-bar min-w-0" aria-label="Review actions">
       <strong class="warden-label"><img src="/favicon-32x32.png" width="22" height="22" alt=""> Hodges says…</strong>
       <CopyButton v-if="report" :text="filePath ? `${filePath}\n\n${summary}` : summary" label="Copy review summary" />
-      <span v-if="!noChat" class="inline-flex" :title="chatHint">
+      <span class="inline-flex" :title="chatHint">
         <Button type="button" size="xs" variant="quiet" aria-controls="review-chat-panel"
           :disabled="!report?.chatId" :aria-description="chatHint" @click="report?.chatId && $emit('chat', report.chatId)">
           <MessageCircle aria-hidden="true" /> {{ savedFileChat ? "View saved chat" : "Ask Hodges" }}

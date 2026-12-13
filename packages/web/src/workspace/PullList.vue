@@ -75,8 +75,8 @@ function goToPage(index: number) {
       <Button
         size="icon-sm"
         variant="ghost"
-        :aria-label="`Refresh all ${terms.noun}s`"
-        :title="`Refresh all ${terms.noun}s`"
+        :aria-label="`Refresh all ${terms.noun}s and selected branches`"
+        :title="`Refresh all ${terms.noun}s and selected branches`"
         :disabled="!pullQueue || refreshing !== undefined"
         @click="pullQueue?.refresh()"
         ><RefreshCw :class="{ 'motion-safe:animate-spin': refreshing === 'all' }" /></Button

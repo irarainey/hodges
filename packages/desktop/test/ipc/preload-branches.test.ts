@@ -7,6 +7,24 @@ import { IpcApiClient } from "../../../web/src/api/ipc";
 import { channels } from "../../src/ipc/channels";
 import { bridge, events, mock } from "./bridge-fixture";
 
+it("returns only a validated branch tip from the cancellable display-read channel", async () => {
+  const api = new IpcApiClient(bridge);
+  const head = "f".repeat(40),
+    signal = new AbortController().signal;
+  mock.invoke
+    .mockResolvedValueOnce({ value: head })
+    .mockResolvedValueOnce({ value: "private-message" });
+  const read = () =>
+    api.getBranchHead("private-repo", "private-branch", signal);
+  await expect(read()).resolves.toBe(head);
+  expect(mock.invoke).toHaveBeenCalledWith(channels.getBranchHead, {
+    url: "private-repo",
+    branch: "private-branch",
+    id: expect.any(String),
+  });
+  await expect(read()).rejects.toThrow("Invalid branch tip");
+});
+
 it("validates branch replies, preserves stale errors, and cancels only the selected branch review", async () => {
   const logs = captureActivity(webActivity);
   const api = loggedWebClient(new IpcApiClient(bridge));

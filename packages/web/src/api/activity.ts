@@ -74,6 +74,7 @@ export function loggedWebClient(api: ApiClient): ApiClient {
     removeRepository: wrap("removeRepository", api.removeRepository),
     clearReviewData: wrap("clearReviewData", api.clearReviewData),
     listBranches: wrap("listBranches", api.listBranches),
+    getBranchHead: wrap("getBranchHead", api.getBranchHead),
     getBranchComparison: wrap("getBranchComparison", api.getBranchComparison),
     reviewBranch: (...args) =>
       wrap(

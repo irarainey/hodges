@@ -81,6 +81,7 @@ export class HttpApiClient extends HttpAccountClient implements ApiClient {
     this.failure,
   );
   readonly listBranches = this.branches.listBranches;
+  readonly getBranchHead = this.branches.getBranchHead;
   readonly getBranchComparison = this.branches.getBranchComparison;
   readonly reviewBranch = this.branches.reviewBranch;
   readonly reviewBranchFile = this.branches.reviewBranchFile;
@@ -175,13 +176,13 @@ export class HttpApiClient extends HttpAccountClient implements ApiClient {
   }
   async reviewChat(
     url: string,
-    number: number,
+    subject: number | string,
     request: ReviewChatRequest,
     onText?: (delta: ChatDelta) => void,
   ): Promise<ReviewChatResult> {
     const stream = request.action === "ask" && onText;
     const response = await this.request(
-      `repositories/chat?${new URLSearchParams({ url, pull: String(number) })}`,
+      `repositories/chat?${new URLSearchParams(typeof subject === "string" ? { url, branch: subject } : { url, pull: String(subject) })}`,
       {
         method: "POST",
         headers: {

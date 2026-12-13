@@ -8,6 +8,8 @@ Choose **Ask Hodges** on a PR, file or commit review. For example: “I see how 
 
 Choose the review that has the evidence: the **PR** for how changes fit together, the **file** for one error handler, or the **commit** for what the latest fix did differently. You can also ask a broader question like “What makes an operation safe to retry?” Hodges can answer from general knowledge, but if you ask about a service outside the supplied changes, you'll need to provide that context.
 
+On a selected branch, ask about its **Overview**, a reviewed file, or lines in a diff. The evidence comes from the comparison with the default branch, not from a PR. If either tip changes, an earlier conversation stays readable while Hodges can still verify its original evidence. Start a conversation on the new comparison for follow-ups.
+
 After you send a question, **Hodges is thinking** appears in a reply bubble. The answer takes its place as it arrives. If the model times out or hits a temporary problem, Hodges clears the unfinished text and [retries](review-order.md#how-long-will-hodges-wait). You don't need to resend your question. Only the completed reply is saved.
 
 If you already know the spot, right-click a line in **Files**, or drag across several lines and right-click the selection. **Selecting text sends nothing.** Choosing **Explain these lines** sends the selection and nearby changes to the primary model, even if the file hasn't been reviewed. The reply cites **Before** or **After** line numbers so you can check it. If that conversation already has an explanation, Hodges opens it without another model call.

@@ -8,15 +8,11 @@ import type { PullPage, PullSummary } from "../pulls/list/item";
 import type { RepositoryInput } from "../repository/address";
 import type { PullDetailError } from "../repository/errors";
 import type { AuthStatus, Credentials, GitHubChallenge } from "./account";
-import type { BranchComparison, BranchPage, BranchReview } from "./branches";
+import type { BranchApi, DesktopBranchApi } from "./branches";
 import type { ChatDelta, ReviewChatRequest, ReviewChatResult } from "./chat";
 import type { CommitFileList } from "./commit-files";
 import type { FileComment, PullComment } from "./inline-comments";
-import type {
-  CachedFileReport,
-  PullOpenUpdate,
-  ReviewedPullDetails,
-} from "./reports";
+import type { PullOpenUpdate, ReviewedPullDetails } from "./reports";
 import type {
   ReviewLength,
   ReviewModel,
@@ -45,41 +41,10 @@ export { displayOverviewSummary } from "../review/reports/overview-opening";
 export const userGuideUrl =
   "https://github.com/irarainey/hodges/blob/main/USERGUIDE.md";
 
-export interface ApiClient {
-  listBranches(
-    url: string,
-    page: number | string,
-    signal: AbortSignal,
-  ): Promise<BranchPage>;
-  getBranchComparison(
-    url: string,
-    branch: string,
-    signal: AbortSignal,
-    model?: string,
-    length?: ReviewLength,
-  ): Promise<BranchComparison>;
-  reviewBranch(
-    url: string,
-    branch: string,
-    revision: string,
-    signal: AbortSignal,
-    model?: string,
-    length?: ReviewLength,
-    options?: Pick<ReviewOptions, "overviewOnly">,
-    onProgress?: (event: ReviewProgress) => void,
-  ): Promise<BranchReview>;
-  reviewBranchFile(
-    url: string,
-    branch: string,
-    revision: string,
-    path: string,
-    signal: AbortSignal,
-    model?: string,
-    length?: ReviewLength,
-  ): Promise<CachedFileReport>;
+export interface ApiClient extends BranchApi {
   reviewChat(
     url: string,
-    number: number,
+    subject: number | string,
     request: ReviewChatRequest,
     onText?: (delta: ChatDelta) => void,
   ): Promise<ReviewChatResult>;
@@ -185,53 +150,20 @@ export interface DiagnosticSettings {
 
 export interface DesktopBridge
   extends Omit<
-    ApiClient,
-    | "testConnection"
-    | "summarisePull"
-    | "getFileChange"
-    | "getCommitFiles"
-    | "getDescriptionImage"
-    | "getInlineComments"
-    | "getPullComments"
-    | "listPullRequests"
-    | "getPullDetails"
-    | "getOpenPull"
-    | "listBranches"
-    | "getBranchComparison"
-    | "reviewBranch"
-    | "reviewBranchFile"
-  > {
-  listBranches(
-    url: string,
-    page: number | string,
-    registerCancel: (cancel: () => void) => void,
-  ): Promise<RepositoryReply<BranchPage>>;
-  getBranchComparison(
-    url: string,
-    branch: string,
-    registerCancel: (cancel: () => void) => void,
-    model?: string,
-    length?: ReviewLength,
-  ): Promise<RepositoryReply<BranchComparison>>;
-  reviewBranch(
-    url: string,
-    branch: string,
-    revision: string,
-    registerCancel: (cancel: () => void) => void,
-    model?: string,
-    length?: ReviewLength,
-    options?: Pick<ReviewOptions, "overviewOnly">,
-    onProgress?: (event: ReviewProgress) => void,
-  ): Promise<RepositoryReply<BranchReview>>;
-  reviewBranchFile(
-    url: string,
-    branch: string,
-    revision: string,
-    path: string,
-    registerCancel: (cancel: () => void) => void,
-    model?: string,
-    length?: ReviewLength,
-  ): Promise<RepositoryReply<CachedFileReport>>;
+      ApiClient,
+      | "testConnection"
+      | "summarisePull"
+      | "getFileChange"
+      | "getCommitFiles"
+      | "getDescriptionImage"
+      | "getInlineComments"
+      | "getPullComments"
+      | "listPullRequests"
+      | "getPullDetails"
+      | "getOpenPull"
+      | keyof BranchApi
+    >,
+    DesktopBranchApi {
   getDiagnostics(): Promise<DiagnosticSettings>;
   chooseDiagnosticFolder(): Promise<string | null>;
   updateDiagnostics(

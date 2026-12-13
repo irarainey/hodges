@@ -9,11 +9,11 @@ import { branchErrors, invalid } from "./errors";
 import { githubComparison } from "./github";
 import { gitlabComparison } from "./gitlab";
 import { branchName } from "./name";
-import { branchReader } from "./refs";
+import { type BranchReader, branchReader } from "./refs";
 
 export { listBranches } from "./refs";
 
-async function branchTips(
+export async function branchTips(
   grant: RepositoryGrant,
   credentials: Credentials,
   requested: unknown,
@@ -66,6 +66,14 @@ export async function getBranchComparison(
     requested,
     signal,
   );
+  return pinnedBranchComparison(reader, grant.url, tips);
+}
+
+export async function pinnedBranchComparison(
+  reader: BranchReader,
+  url: string,
+  tips: Pick<BranchComparison, "branch" | "defaultBranch" | "base" | "head">,
+): Promise<BranchComparison> {
   const compare =
     reader.provider === "azure"
       ? azureBranchComparison
@@ -73,12 +81,12 @@ export async function getBranchComparison(
         ? gitlabComparison
         : githubComparison;
   const result = await compare(reader, tips.base, tips.head);
-  signal.throwIfAborted();
+  reader.signal.throwIfAborted();
   if (hasDuplicatePaths(result.files.items)) return invalid();
   const revision = createHash("sha256")
     .update(
       JSON.stringify([
-        grant.url,
+        url,
         tips.branch,
         tips.defaultBranch,
         tips.head,

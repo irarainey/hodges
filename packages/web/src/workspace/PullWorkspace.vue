@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import { PanelLeftClose, PanelLeftOpen } from "@lucide/vue";
 import { useElementSize } from "@vueuse/core";
-import type { LineChatSelection, ReviewChatSummary } from "@workspace/core/contracts";
 import type { PullSummary } from "@workspace/core/repositories";
 import type { SplitterPanel } from "reka-ui";
 import { computed, nextTick, provide, ref, useTemplateRef, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import BranchDetails from "../branches/BranchDetails.vue";
+import { branchFileReviews } from "../branches/branch-file-list";
 import { reviewReferences } from "../content/MarkdownText";
 import { requestTerms, requestTermsKey } from "../repository/provider-presentation";
-import type { ChatTarget } from "../review/chat/chat-target";
+import { useConversationNavigation } from "../review/chat/conversation-navigation";
 import ReviewChatPanel from "../review/chat/ReviewChatPanel.vue";
 import PullDetails from "./PullDetails.vue";
 import PullList from "./PullList.vue";
@@ -39,49 +39,17 @@ const detailLayout = useTemplateRef<{ $el: HTMLElement }>("detailLayout");
 const { width: detailWidth } = useElementSize(() => detailLayout.value?.$el);
 const stackedChat = computed(() => detailWidth.value <= 736);
 const tab = ref("overview");
-const chatTarget = ref<ChatTarget>();
-const visibleChat = computed(() => selectedBranch.value ? undefined : chatTarget.value);
-let chatTrigger: HTMLElement | null = null;
-function showChat(target: ChatTarget) {
-  chatTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  chatTarget.value = target;
-}
-function openChat(id?: string, lines?: LineChatSelection) {
-  showChat({ id, lines });
-}
-function toggleChat() {
-  if (!chatTarget.value) return showChat({});
-  chatTarget.value = undefined;
-  chatTrigger = null;
-}
-function openHistory(thread: ReviewChatSummary) {
-  if (thread.filePath) {
-    if (details.value?.files.items.some(file => file.path === thread.filePath)) {
-      tab.value = "files";
-      selectedFile.value = thread.filePath;
-    } else selectedFile.value = undefined;
-  }
-  // Selecting a file normally follows its latest discussion. Here the reader chose an exact thread.
-  chatTarget.value = { id: thread.id };
-}
-function restoreChatFocus() {
-  chatTarget.value = undefined;
-  const target = chatTrigger?.isConnected && chatTrigger.getClientRects().length ? chatTrigger : detailPane.value;
-  target?.focus({ preventScroll: true });
-  chatTrigger = null;
-}
-watch(() => selected.value?.number, () => {
-  chatTarget.value = undefined;
-  chatTrigger = null;
-});
-watch(selectedFile, file => {
-  if (!chatTarget.value || tab.value !== "files") return;
-  chatTarget.value = file ? { file, reviewId: fileReviews.value?.visibleFile(file)?.report.chatId } : {};
-  chatTrigger = null;
-}, { flush: "sync" });
-watch(tab, (_, previous) => {
-  if (previous === "files" && chatTarget.value) chatTarget.value = {};
-});
+const branchTab = ref("overview");
+const branchFile = ref<string>();
+const branchFiles = branchFileReviews(branches);
+const pullChat = useConversationNavigation(() => selected.value?.number, tab, selectedFile, () => details.value?.files.items,
+  path => fileReviews.value?.visibleFile(path)?.report.chatId, detailPane);
+const branchChat = useConversationNavigation(() => selectedBranch.value, branchTab, branchFile, () => branches.comparison.value?.files.items,
+  branchFiles.currentChatId, detailPane);
+watch(selectedBranch, () => { branchFile.value = undefined; branchTab.value = "overview"; }, { flush: "sync" });
+const chat = computed(() => selectedBranch.value ? branchChat : pullChat);
+const subject = computed(() => selectedBranch.value ?? selected.value?.number);
+const visibleChat = computed(() => chat.value.target.value);
 const queue = ref<HTMLElement>();
 const queuePanel = useTemplateRef<InstanceType<typeof SplitterPanel>>("queuePanel");
 watch(() => workspace.queueCollapsed, collapsed => {
@@ -182,14 +150,17 @@ function openBranch(name: string, action?: "review") {
             class="detail-pane workspace-scroll"
             :aria-label="selectedBranch ? 'Branch details' : `${terms.title} details`"
           >
-            <BranchDetails v-if="selectedBranch" :key="selectedBranch" :controller="branches" :narrow="workspace.narrow" @back="returnToQueue" />
-            <PullDetails v-else v-model:tab="tab" :controller="controller" :chat-open="!!visibleChat" @toggle-chat="toggleChat" @chat="openChat" @back="returnToQueue" />
+            <BranchDetails v-if="selectedBranch" :key="selectedBranch" v-model:tab="branchTab" v-model:selected-file="branchFile" :controller="branches"
+              :file-reviews="branchFiles" :narrow="workspace.narrow" :chat-open="!!visibleChat" @toggle-chat="chat.toggle" @chat="chat.open" @back="returnToQueue" />
+            <PullDetails v-else v-model:tab="tab" :controller="controller" :chat-open="!!visibleChat" @toggle-chat="chat.toggle" @chat="chat.open" @back="returnToQueue" />
           </section>
         </ResizablePanel>
         <ResizableHandle v-show="visibleChat" :disabled="!visibleChat" with-handle class="workspace-grip"
           title="Resize conversations panel" aria-label="Resize conversations panel" />
-        <ResizablePanel v-if="selected && visibleChat" id="review-conversation" :order="2" :default-size="stackedChat ? 48 : 36" :min-size="30" :max-size="60">
-          <ReviewChatPanel :key="selected.number" :target="visibleChat" :repository="repository" :pull-number="selected.number" :revision="details?.revision" :current-ids="currentChatIds" :titles="controller.chatTitles" :note-discussion="fileReviews?.noteDiscussion" @open-history="openHistory" @close="restoreChatFocus" />
+        <ResizablePanel v-if="subject !== undefined && visibleChat" id="review-conversation" :order="2" :default-size="stackedChat ? 48 : 36" :min-size="30" :max-size="60">
+          <ReviewChatPanel :key="subject" :target="visibleChat" :repository="repository" :subject="subject" :revision="selectedBranch ? branches.comparison.value?.revision : details?.revision"
+            :current-ids="selectedBranch ? branchFiles.currentChatIds.value : currentChatIds" :titles="controller.chatTitles" :note-discussion="selectedBranch ? branchFiles.noteDiscussion : fileReviews?.noteDiscussion"
+            @open-history="chat.openHistory" @close="chat.close" />
         </ResizablePanel>
       </ResizablePanelGroup>
     </ResizablePanel>

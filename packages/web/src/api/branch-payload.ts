@@ -34,6 +34,11 @@ export function checkBranchPage(page: BranchPage) {
   return page;
 }
 
+export function checkBranchHead(value: unknown) {
+  if (!isGitObjectId(value)) throw new Error("Invalid branch tip.");
+  return value.toLowerCase();
+}
+
 export function checkBranchComparison(value: BranchComparison, branch: string) {
   if (
     !value ||

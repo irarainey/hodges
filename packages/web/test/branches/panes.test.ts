@@ -77,7 +77,11 @@ const comparison: BranchComparison = {
     files: ["new", "next"].map((id) => ({
       path: `${id}.ts`,
       fingerprint: id,
-      report: assessment,
+      report: {
+        ...assessment,
+        chatId: id === "new" ? "a".repeat(64) : "b".repeat(64),
+      },
+      discussed: id === "new" ? (true as const) : undefined,
     })),
   },
 };
@@ -89,6 +93,7 @@ async function open() {
     pinia,
   } = launch();
   const profile = useWorkspaceProfile();
+  vi.spyOn(api, "getBranchHead").mockResolvedValue(head);
   profile.settings.autoSummarise = false;
   profile.settings.selectedBranches = { [repo]: ["topic"] };
   profile.ready = true;
@@ -103,12 +108,15 @@ async function open() {
         .use(pinia),
     );
   }
-  return { branches, api, comments, render };
+  const reviews = branchFileReviews(branches);
+  const renderFiles = () =>
+    render(h(BranchFiles, { controller: branches, reviews }));
+  return { branches, api, comments, reviews, renderFiles, render };
 }
 
 it("groups branch files, offers the risk filter, and leaves incomplete or missing diffs out of review", async () => {
-  const { branches, render, comments } = await open();
-  const html = await render(h(BranchFiles, { controller: branches }));
+  const { renderFiles, comments } = await open();
+  const html = await renderFiles();
   expect(html).toContain('aria-label="Code"');
   expect(html).toContain('aria-label="Documentation"');
   expect(html).toContain('aria-label="Risk level"');
@@ -116,6 +124,12 @@ it("groups branch files, offers the risk filter, and leaves incomplete or missin
   expect(html).toContain("Previously old.ts");
   expect(html).toContain('aria-label="Review again: new.ts"');
   expect(html).toContain("The text diff is incomplete.");
+  expect(html).toContain(
+    'aria-label="Open review and conversation for new.ts"',
+  );
+  expect(html).not.toContain(
+    'aria-label="Open review and conversation for next.ts"',
+  );
   expect(html).not.toMatch(
     /Review again: (large\.md|absent\.txt)|Ask Hodges|\/pull\/|<script>/,
   );
@@ -123,8 +137,7 @@ it("groups branch files, offers the risk filter, and leaves incomplete or missin
 });
 
 it("displays the file assessment and anchored notes only on the matching branch diff, without PR-only actions", async () => {
-  const { branches, render, comments } = await open();
-  const reviews = branchFileReviews(branches);
+  const { render, reviews, comments } = await open();
   const files = comparison.files.items;
   const rankedGroups = groupChangedFiles(files).map(({ label, files }) => ({
     label,
@@ -152,6 +165,8 @@ it("displays the file assessment and anchored notes only on the matching branch 
     "Risk by area",
     "Updated text.",
     'aria-label="Next file review"',
+    'aria-label="Explain these lines"',
+    "Ask Hodges",
     "Jump to note",
     "Check who can read",
     "annotated-line",
@@ -159,24 +174,25 @@ it("displays the file assessment and anchored notes only on the matching branch 
   ])
     expect(html).toContain(text);
   expect(html).not.toMatch(
-    /Ask Hodges|Comment on PR|Open the PR|\/pull\/|<script>/,
+    /View saved chat|Comment on PR|Open the PR|\/pull\/|<script>/,
   );
   const partial = await expanded("large.md");
   expect(partial).toContain("Only part of the diff");
   expect(partial).toMatch(/data-patch-row="2" class="[^"]*\badded\b/);
   expect(partial).not.toContain("Jump to note");
+  expect(partial).not.toContain("Explain these lines");
   expect(comments).not.toHaveBeenCalled();
 });
 
 it("shows cancellation on the active branch file while disabling competing work", async () => {
-  const { branches, render, api } = await open();
+  const { branches, renderFiles, api } = await open();
   const response = deferred<CachedFileReport>();
   const call = vi
     .spyOn(api, "reviewBranchFile")
     .mockReturnValue(response.promise);
   const pending = branches.runFile("next.ts");
   try {
-    const html = await render(h(BranchFiles, { controller: branches }));
+    const html = await renderFiles();
     expect(html).toContain('aria-label="Cancel review: next.ts"');
     expect(html).toMatch(
       /<button(?=[^>]*aria-label="Review again: new\.ts")(?=[^>]* disabled)[^>]*>/,
@@ -193,8 +209,38 @@ it("shows cancellation on the active branch file while disabling competing work"
   }
 });
 
+it("marks discussions only for exact current file and overview reports, retiring them on refresh", async () => {
+  const { branches, reviews, api, renderFiles } = await open();
+  const newer = "c".repeat(64),
+    overviewId = "d".repeat(64);
+  const next = comparison.cached?.files.find((file) => file.path === "next.ts");
+  expect.assert(next?.report.chatId);
+  const oldId = next.report.chatId;
+  expect(reviews.currentChatIds.value).toEqual(
+    new Set(["a".repeat(64), oldId]),
+  );
+  reviews.noteDiscussion(oldId);
+  expect(await renderFiles()).toContain(
+    'aria-label="Open review and conversation for next.ts"',
+  );
+  vi.mocked(api.getBranchComparison).mockResolvedValueOnce({
+    ...comparison,
+    revision: "e".repeat(64),
+    cached: {
+      files: [{ ...next, report: { ...next.report, chatId: newer } }],
+      overview: { ...report, chatId: overviewId },
+    },
+  });
+  await branches.refresh();
+  expect(reviews.currentChatIds.value).toEqual(new Set([newer, overviewId]));
+  reviews.noteDiscussion(oldId);
+  expect(reviews.discussionId(next.path)).toBeUndefined();
+  branches.close();
+  expect(reviews.currentChatIds.value).toBeUndefined();
+});
+
 it("identifies which whole-branch review would be cancelled while a file is running", async () => {
-  const { branches, render, api } = await open();
+  const { branches, renderFiles, api } = await open();
   const response = deferred<BranchReview>();
   const call = vi.spyOn(api, "reviewBranch").mockReturnValue(response.promise);
   const pending = branches.runReview();
@@ -207,7 +253,7 @@ it("identifies which whole-branch review would be cancelled while a file is runn
       path: "new.ts",
       chunk: { completed: 1, total: 2 },
     });
-    const html = await render(h(BranchFiles, { controller: branches }));
+    const html = await renderFiles();
     expect(html).toContain(
       'aria-label="Cancel review: whole branch (reviewing new.ts)"',
     );

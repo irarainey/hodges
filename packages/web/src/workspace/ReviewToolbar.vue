@@ -1,19 +1,24 @@
 <script setup lang="ts">
-import { FileDiff, GitCommitHorizontal, Layers } from "@lucide/vue";
+import { FileDiff, GitCommitHorizontal, Layers, MessagesSquare } from "@lucide/vue";
 import type { ReviewReport } from "@workspace/core/contracts";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { TabsList, TabsTrigger } from "@/components/ui/tabs";
 import RiskPill from "../review/reports/RiskPill.vue";
 
 defineProps<{
   label: string;
   subject: string;
+  chatOpen: boolean;
+  chatAvailable: boolean;
+  reviewBusy: boolean;
   overviewRating?: ReviewReport["level"];
   fileRating?: ReviewReport["level"];
   commitRating?: ReviewReport["level"];
   fileCount?: string;
   commitCount?: { count: number; truncated: boolean };
 }>();
+defineEmits<{ toggleChat: [] }>();
 </script>
 
 <template>
@@ -36,6 +41,13 @@ defineProps<{
       </TabsTrigger>
       <slot name="comments" />
     </TabsList>
-    <div class="ml-auto flex items-center gap-1"><slot name="actions" /></div>
+    <div class="ml-auto flex items-center gap-1">
+      <slot name="actions" />
+      <Button type="button" size="xs" variant="quiet"
+        aria-controls="review-chat-panel" aria-label="Conversations" :aria-expanded="chatOpen" :disabled="!chatOpen && (!chatAvailable || reviewBusy)"
+        :title="chatOpen ? 'Close conversations' : reviewBusy ? 'Conversations are available when reviews finish.' : 'Open conversations'" @click="$emit('toggleChat')">
+        <MessagesSquare aria-hidden="true" /><span class="hidden @min-[40rem]:inline">Conversations</span>
+      </Button>
+    </div>
   </div>
 </template>
