@@ -79,6 +79,7 @@ const canWrite = computed(() => completed.value.size > 0 && comparison.value?.fi
             <hr v-if="review" class="border-border">
             <PullReviewSummary :counts="counts" :truncated="comparison.files.truncated" />
           </template>
+          <p v-else-if="!comparison.files.items.length && comparison.files.truncated" class="notice">The comparison did not return a complete file list. Refresh to try again.</p>
           <p v-else-if="!comparison.files.items.length" class="muted">No file changes compared with the common ancestor of <code>{{ comparison.defaultBranch }}</code>.</p>
           <p v-else class="muted">Choose <strong>Review all files</strong> to review the changed files and generate the overview.</p>
         </template>

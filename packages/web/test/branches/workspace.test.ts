@@ -114,7 +114,10 @@ it("loads and searches pages on demand, and saves only explicit picks for the re
   expect(JSON.stringify(logs)).not.toMatch(/private|https:|release/);
 });
 
-it("ignores an abandoned branch page and never browses unsupported repositories", async () => {
+it.each([
+  "https://gitlab.com/example/project",
+  "https://dev.azure.com/example/project/_git/repo",
+])("ignores an abandoned page and can browse branches at %s", async (url) => {
   const {
     api,
     controller: { branches },
@@ -122,20 +125,34 @@ it("ignores an abandoned branch page and never browses unsupported repositories"
     session,
   } = launch();
   const settings = useWorkspaceProfile().settings;
-  const gitlab = "https://gitlab.com/example/project";
   assert.isNotNull(session.status);
-  session.status.connectedRepositories = [repo, gitlab];
-  settings.repositories = [repo, gitlab];
+  session.status.connectedRepositories = [repo, url];
+  settings.repositories = [repo, url];
   const pending = deferred<BranchPage>();
   const list = vi
     .spyOn(api, "listBranches")
-    .mockReturnValueOnce(pending.promise);
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce({
+      defaultBranch: "trunk",
+      branches: ["another"],
+      more: true,
+      cursor: "private/cursor+1",
+    })
+    .mockResolvedValueOnce({
+      defaultBranch: "trunk",
+      branches: [topic],
+      more: false,
+    });
   const loading = branches.picker.open();
-  settings.selectedRepository = gitlab;
-  const unsupported = mountRepository(gitlab).branches;
-  expect(unsupported.supported).toBe(false);
-  await unsupported.picker.open();
-  expect(list).toHaveBeenCalledTimes(1);
+  settings.selectedRepository = url;
+  const { picker } = mountRepository(url).branches;
+  await picker.open();
+  await picker.loadMore();
+  expect(list.mock.calls.slice(1).map(([repo, page]) => [repo, page])).toEqual([
+    [url, 1],
+    [url, "private/cursor+1"],
+  ]);
+  expect(picker.matches.value).toEqual(["another", topic]);
   expect(list.mock.calls[0][2].aborted).toBe(true);
   pending.resolve({ defaultBranch: "main", branches: [topic], more: false });
   await loading;

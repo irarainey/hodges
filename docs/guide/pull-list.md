@@ -6,17 +6,17 @@ You can open a PR as soon as its title appears. Counts and ratings load afterwar
 
 For GitLab, the list is **Merge requests**. Use the project's MR number (for example `!42` or `42`) in the number filter. `#42` identifies a GitLab issue, not an MR.
 
-## Understand a GitHub branch before opening a PR
+## Understand a branch before opening a PR or MR
 
-In a connected GitHub repository, select **+** beside **Branches** above the open PRs, then choose **Add** next to each branch you want to follow. Only those branches appear as cards. Open a card to load its file and commit counts. Its **…** menu lets you **Review** the branch or **Review again** after a completed overview. **Remove from list** stops following the branch without deleting it on GitHub.
+In a connected GitHub, GitLab.com or Azure DevOps Services repository, select **+** beside **Branches** above the open pull or merge requests, then choose **Add** next to each branch you want to follow. Only those branches appear as cards. Open a card to load its file and commit counts. Its **…** menu lets you **Review** the branch or **Review again** after a completed overview. **Remove from list** stops following the branch without deleting it from the repository.
 
 Select a branch to see the files and commits it would introduce in a PR targeting the repository's **current default branch**. That branch might be called `trunk` or `develop`, not `main`. Hodges uses the two branches' common ancestor, so changes made only on the default branch don't appear as things your branch removed. Local, unpushed changes aren't visible.
 
-Opening a selected branch follows your [automatic review settings](preferences.md#review-runs), just like opening a PR. **Turn automatic reviews off before opening the branch if you only want to browse.** Choosing branches for the list doesn't call a model. The repository connection needs **Contents: Read-only** on GitHub.
+Opening a selected branch follows your [automatic review settings](preferences.md#review-runs), just like opening a PR. **Turn automatic reviews off before opening the branch if you only want to browse.** Choosing branches for the list doesn't call a model. Use **Contents: Read-only** on GitHub, **read_api** on GitLab or **Code: Read** on Azure DevOps. No write permission is needed.
 
 Choose **Review all files** to start manually. In **Files**, expand a row to read its explanation and diff as soon as its review finishes. Hodges writes the **Overview** after the files have been checked. **Rewrite overview** reuses the saved file reviews for that comparison; **Review all files again** reassesses the files. You can also review a single file without running the whole branch.
 
-GitHub's comparison can show up to 300 files, and Hodges displays the first 100 branch commits. Hodges doesn't rate incomplete text diffs. If either branch moves during a review, refresh the comparison before reviewing the new revision. There's no PR description, comment thread or approval state for a branch.
+Hodges displays up to 300 files and 100 branch commits. A provider limit or timeout can shorten the list. Hodges marks incomplete lists and doesn't rate files without a complete text diff. If either branch moves during a review, refresh the comparison before reviewing the new revision. There's no PR description, comment thread or approval state for a branch.
 
 ## Filter or sort the list
 

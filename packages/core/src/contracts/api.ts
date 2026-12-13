@@ -48,7 +48,7 @@ export const userGuideUrl =
 export interface ApiClient {
   listBranches(
     url: string,
-    page: number,
+    page: number | string,
     signal: AbortSignal,
   ): Promise<BranchPage>;
   getBranchComparison(
@@ -203,7 +203,7 @@ export interface DesktopBridge
   > {
   listBranches(
     url: string,
-    page: number,
+    page: number | string,
     registerCancel: (cancel: () => void) => void,
   ): Promise<RepositoryReply<BranchPage>>;
   getBranchComparison(

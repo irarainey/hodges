@@ -14,6 +14,7 @@ export function createBranchPicker(
   const more = ref(false);
   const error = ref("");
   let page = 0;
+  let cursor: string | undefined;
   let current: AbortController | undefined;
 
   function close() {
@@ -26,6 +27,7 @@ export function createBranchPicker(
     error.value = "";
     more.value = false;
     page = 0;
+    cursor = undefined;
   }
   async function loadMore() {
     if (!available.value || !opened.value || current || (page && !more.value))
@@ -37,7 +39,7 @@ export function createBranchPicker(
     try {
       const result = await api.listBranches(
         repository,
-        page + 1,
+        cursor ?? page + 1,
         request.signal,
       );
       if (request.signal.aborted) return;
@@ -46,6 +48,7 @@ export function createBranchPicker(
         (name) => name !== result.defaultBranch,
       );
       more.value = result.more;
+      cursor = result.cursor;
       page++;
     } catch (cause) {
       if (!request.signal.aborted)

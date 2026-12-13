@@ -29,7 +29,7 @@ const detailsId = useId();
             <DropdownMenuItem :disabled="saving || !!card.activity" @select="$emit('review')">
               <RefreshCw aria-hidden="true" />{{ card.level ? "Review again" : "Review" }}
             </DropdownMenuItem>
-            <DropdownMenuItem :disabled="saving" title="Remove from this list, not from GitHub" @select="$emit('remove')">
+            <DropdownMenuItem :disabled="saving" title="Remove from this list, not from the repository" @select="$emit('remove')">
               <X aria-hidden="true" />Remove from list
             </DropdownMenuItem>
           </DropdownMenuContent>

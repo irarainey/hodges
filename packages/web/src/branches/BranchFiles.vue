@@ -41,6 +41,6 @@ function collapse(groups: string[]) {
       </template>
     </ChangedFiles>
     <p v-else-if="!comparison.files.truncated">No changed files.</p>
-    <p v-if="comparison.files.truncated" class="notice">GitHub returned an incomplete file list.</p>
+    <p v-if="comparison.files.truncated" class="notice">The branch file list is incomplete.</p>
   </template>
 </template>

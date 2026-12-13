@@ -8,7 +8,7 @@ const selected = ref<string>();
 </script>
 
 <template>
-  <p v-if="comparison.commits.truncated" class="notice">GitHub returned an incomplete commit list.</p>
+  <p v-if="comparison.commits.truncated" class="notice">Only part of the branch commit list is shown.</p>
   <ul v-if="comparison.commits.items.length" class="change-list" aria-label="Branch commits">
     <CommitRow v-for="{ id, message, committedAt } in comparison.commits.items" :key="id" v-model:selected="selected"
       :repository="repository" :id="id" :message="message" :committed-at="committedAt" :head="id === comparison.head" />

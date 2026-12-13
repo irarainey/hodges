@@ -1,26 +1,24 @@
 import { createHash } from "node:crypto";
-import { createTwoFilesPatch, OMIT_HEADERS } from "diff";
 import { recordHandledException } from "../observability/host-diagnostics";
 import { gitlabChangedLines } from "../pulls/gitlab-diffs";
 import { fullPatchReader } from "../pulls/snapshots/full-patches";
 import { RepositoryError } from "../repository/errors";
 import { isGitObjectId } from "../repository/object-id";
 import { isPinnedFile } from "../repository/pinned-file";
+import { azureVersions } from "./azure-versions";
 import {
-  azureItemText,
   githubContentsUrl,
   githubReviewContext,
-  itemUrl,
   matchesBlob,
   maxCompareBytes,
   pinnedBytes,
-  sides,
   withContext,
 } from "./file-contents";
 import { gitlabChange } from "./gitlab-change";
 import type { FileChange, Selection } from "./patch";
 import { boundedPatch, githubPreview, modified, removed } from "./preview";
-import { type StreamedText, streamedPatch } from "./streamed-patch";
+import type { StreamedText } from "./streamed-patch";
+import { versionsPatch } from "./versions-patch";
 
 function commitSha(value: unknown) {
   if (
@@ -181,88 +179,17 @@ export async function snapshotChange(
     if ("change" in result) return result.change;
     ({ before, after } = result);
   } else {
-    const flags = file.status
-      .toLowerCase()
-      .split(",")
-      .map((flag) => flag.trim());
-    if (flags.includes("rename") && !file.previousPath)
-      return unavailable(
-        "Azure DevOps did not provide the previous path for this rename.",
-      );
-    const [original, updated] = await Promise.all(
-      sides(file, entry.before, entry.after).map(async (side) => {
-        if (!side) return "";
-        const url = itemUrl(ctx.root, side.path, side.version, true);
-        const item = await azureItemText(
-          ctx,
-          side.path,
-          side.version,
-          maxCompareBytes,
-        );
-        if (typeof item === "string" || !("tooLarge" in item)) return item;
-        url.searchParams.set("$format", "octetStream");
-        url.searchParams.delete("includeContentMetadata");
-        url.searchParams.delete("includeContent");
-        return {
-          open: async () => {
-            const response = await ctx.request(
-              url,
-              undefined,
-              "application/octet-stream",
-            );
-            if (
-              response.headers.get("content-type")?.includes("application/json")
-            ) {
-              await response.body?.cancel();
-              throw new RepositoryError(
-                "Azure DevOps did not return the raw file for the streaming comparison.",
-              );
-            }
-            return response;
-          },
-        };
-      }),
-    );
-    if (typeof original !== "string" && "reason" in original)
-      return unavailable(original.reason);
-    if (typeof updated !== "string" && "reason" in updated)
-      return unavailable(updated.reason);
-    before = original;
-    after = updated;
+    const versions = await azureVersions(ctx, entry);
+    if ("reason" in versions) return unavailable(versions.reason);
+    ({ before, after } = versions);
   }
-  signal.throwIfAborted();
-  let patch: string | undefined, identity: string | undefined;
-  if (typeof before === "string" && typeof after === "string") {
-    if (before === after)
-      return unavailable("There are no changed lines of text.");
-    let lines = 0;
-    for (const text of [before, after]) {
-      for (let i = 0; i < text.length; i++) {
-        if (text.charCodeAt(i) === 10 && ++lines > 160_000) break;
-      }
-    }
-    if (lines <= 160_000)
-      patch = createTwoFilesPatch(
-        file.previousPath ?? file.path,
-        file.path,
-        before,
-        after,
-        undefined,
-        undefined,
-        {
-          context: 3,
-          timeout: 150,
-          headerOptions: OMIT_HEADERS,
-        },
-      );
-  }
-  if (!patch) {
-    const streamed = await streamedPatch(before, after, signal);
-    if (streamed.reason !== undefined) return unavailable(streamed.reason);
-    patch = streamed.patch;
-    identity = streamed.identity;
-    if (!patch) return unavailable("There are no changed lines of text.");
-  }
+  const { patch, identity, reason } = await versionsPatch(
+    file,
+    before,
+    after,
+    signal,
+  );
+  if (reason !== undefined) return unavailable(reason);
   if (entry.gitlabDiff?.commit)
     entry.gitlabDiff.lines = gitlabChangedLines(patch);
   const change = boundedPatch(

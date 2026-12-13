@@ -1,5 +1,4 @@
 import { branchName } from "../branches/name";
-import { parseRepository } from "../repository/address";
 import { RepositoryError } from "../repository/errors";
 import { requireSavedRepository } from "./saved-repositories";
 
@@ -8,15 +7,6 @@ export type SelectedBranchChange = {
   name: string;
   action: "add" | "remove";
 };
-
-function savedGitHub(repositories: string[], input: unknown) {
-  const url = requireSavedRepository(repositories, input);
-  if (parseRepository(url).provider !== "github")
-    throw new RepositoryError(
-      "Branch reviews are available for GitHub repositories.",
-    );
-  return url;
-}
 
 function checkSize(selected: Record<string, string[]>) {
   const lists = Object.values(selected);
@@ -35,7 +25,7 @@ export function readSelectedBranches(input: unknown, repositories: string[]) {
     throw new RepositoryError("Invalid saved branch selection.");
   const selected: Record<string, string[]> = {};
   for (const [key, names] of Object.entries(input)) {
-    const url = savedGitHub(repositories, key);
+    const url = requireSavedRepository(repositories, key);
     if (!Array.isArray(names) || names.length > 32)
       throw new RepositoryError("Invalid saved branch selection.");
     if (names.length) selected[url] = [...new Set(names.map(branchName))];
@@ -58,7 +48,7 @@ export function updateSelectedBranches(
     (input.action !== "add" && input.action !== "remove")
   )
     throw new RepositoryError("Invalid branch selection.");
-  const url = savedGitHub(repositories, input.url);
+  const url = requireSavedRepository(repositories, input.url);
   const name = branchName(input.name);
   const names = new Set(current[url]);
   if (input.action === "add") names.add(name);

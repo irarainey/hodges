@@ -150,7 +150,7 @@ function openBranch(name: string, action?: "review") {
       @expand="workspace.queueCollapsed = false"
       @resize="(width, previous) => previous !== undefined && width > 0 && workspace.saveQueueWidth(width)"
     >
-      <aside ref="queue" tabindex="-1" class="queue workspace-scroll" :aria-label="branches.supported ? 'Branches and pull requests' : `${terms.title} list`" :inert="!workspace.queueVisible">
+      <aside ref="queue" tabindex="-1" class="queue workspace-scroll" :aria-label="`Branches and ${terms.noun}s`" :inert="!workspace.queueVisible">
         <PullList :controller="controller" @open="openPull" @branch="openBranch" />
       </aside>
     </ResizablePanel>

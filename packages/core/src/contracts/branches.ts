@@ -5,6 +5,7 @@ export interface BranchPage {
   defaultBranch: string;
   branches: string[];
   more: boolean;
+  cursor?: string;
 }
 
 export interface BranchFile extends FileSummary {

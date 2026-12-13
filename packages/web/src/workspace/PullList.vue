@@ -60,7 +60,7 @@ function goToPage(index: number) {
     </span>
   </Teleport>
   <header class="queue-head">
-    <h1>{{ branches.supported ? "Repository" : `${terms.title}s` }}</h1>
+    <h1>Repository</h1>
     <div class="repo-tools">
       <RepositoryPicker :model-value="repository" :repositories="workspace.connectedRepositories" @update:model-value="workspace.selectRepository" />
       <Button as-child size="icon-sm" variant="ghost"
@@ -83,10 +83,8 @@ function goToPage(index: number) {
       >
     </div>
   </header>
-  <template v-if="branches.supported">
-    <BranchSection :controller="branches" @open="(name, action) => emit('branch', name, action)" />
-    <h2 class="px-3 pt-2 text-sm font-semibold">Pull requests</h2>
-  </template>
+  <BranchSection :controller="branches" @open="(name, action) => emit('branch', name, action)" />
+  <h2 class="px-3 pt-2 text-sm font-semibold">{{ terms.title }}s</h2>
   <div v-if="pullQueue" class="shrink-0 border-b border-border">
     <ToolbarRoot :aria-label="`${terms.title} list tools`" class="grid grid-cols-2 gap-1 p-1">
       <ToolbarButton v-for="tool in tools" :key="tool.key" as-child>

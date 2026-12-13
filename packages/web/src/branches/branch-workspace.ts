@@ -3,7 +3,6 @@ import type {
   CachedFileReport,
   ReviewProgress,
 } from "@workspace/core/contracts";
-import { parseRepository } from "@workspace/core/repositories";
 import {
   type ComputedRef,
   computed,
@@ -30,8 +29,7 @@ export function useBranchWorkspace(
   const api = useApiClient();
   const profile = useWorkspaceProfile();
   const preferences = usePreferences();
-  const supported = parseRepository(repository).provider === "github";
-  const available = computed(() => active.value && supported);
+  const available = active;
   const names = computed(
     () => profile.settings.selectedBranches[repository] ?? [],
   );
@@ -108,7 +106,7 @@ export function useBranchWorkspace(
   }
   function load(intent: "open" | "review" | "refresh" | "settings") {
     const branch = selected.value;
-    if (!supported || !branch) return;
+    if (!branch) return;
     const previous = jobs.states.get(branch);
     const busy = previous?.job;
     comparison.value = undefined;
@@ -263,7 +261,6 @@ export function useBranchWorkspace(
   onScopeDispose(reset);
   return {
     repository,
-    supported,
     names,
     card,
     picker,

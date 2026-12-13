@@ -19,9 +19,9 @@ it("validates branch replies, preserves stale errors, and cancels only the selec
     .mockResolvedValueOnce({ value: page })
     .mockResolvedValueOnce({ value: page })
     .mockResolvedValueOnce({ error: "private-error", staleFileDiff: true });
-  await expect(api.listBranches(url, 2, controller.signal)).resolves.toEqual(
-    page,
-  );
+  await expect(
+    api.listBranches(url, "private/cursor+=", controller.signal),
+  ).resolves.toEqual(page);
   await expect(
     api.getBranchComparison(url, branch, controller.signal),
   ).rejects.toThrow("Invalid branch comparison");
@@ -49,7 +49,7 @@ it("validates branch replies, preserves stale errors, and cancels only the selec
   const id = mock.invoke.mock.lastCall?.[1].id;
   expect(mock.send.mock.calls).toEqual([[channels.cancel, id]]);
   expect(mock.invoke.mock.calls).toMatchObject([
-    [channels.listBranches, { url, page: 2 }],
+    [channels.listBranches, { url, page: "private/cursor+=" }],
     [channels.getBranchComparison, { url, branch }],
     [channels.reviewBranch, { url, branch, revision }],
     [

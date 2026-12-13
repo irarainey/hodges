@@ -57,19 +57,11 @@ it("compares the two pinned GitHub refs via their common ancestor and labels inc
   expect(comparison.revision).toMatch(/^[a-f0-9]{64}$/u);
 });
 
-it("does not compare the default branch, a revision expression or an unsupported provider", async () => {
+it("does not compare the default branch or a revision expression", async () => {
   const { fetch } = provider();
   await expect(
     getBranchComparison(grant, credentials, "../other", signal),
   ).rejects.toThrow("Invalid branch");
-  await expect(
-    getBranchComparison(
-      { ...grant, url: "https://gitlab.com/acme/private" },
-      credentials,
-      branch,
-      signal,
-    ),
-  ).rejects.toThrow("GitHub");
   expect(fetch).not.toHaveBeenCalled();
   await expect(
     getBranchComparison(grant, credentials, "trunk", signal),

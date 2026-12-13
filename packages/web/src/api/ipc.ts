@@ -65,7 +65,7 @@ export class IpcApiClient implements ApiClient {
   clearReviewData() {
     return this.bridge.clearReviewData();
   }
-  listBranches(url: string, page: number, signal: AbortSignal) {
+  listBranches(url: string, page: number | string, signal: AbortSignal) {
     return cancellable(signal, (register) =>
       repositoryResult(this.bridge.listBranches(url, page, register)),
     ).then(checkBranchPage);

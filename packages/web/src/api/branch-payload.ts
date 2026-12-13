@@ -25,6 +25,8 @@ export function checkBranchPage(page: BranchPage) {
     !page ||
     !text(page.defaultBranch) ||
     typeof page.more !== "boolean" ||
+    (page.cursor !== undefined &&
+      (!page.more || !text(page.cursor) || page.cursor.length > 2048)) ||
     !Array.isArray(page.branches) ||
     !page.branches.every(text)
   )

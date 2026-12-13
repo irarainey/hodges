@@ -203,7 +203,7 @@ defineExpose({ open });
             <input v-model="draftAuto" type="checkbox" aria-describedby="summary-preference-help">
             Automatically review {{ short }}s and files
           </label>
-          <p id="summary-preference-help" class="muted">Opening a {{ workspace.terms.noun }} or a selected GitHub branch starts a review when needed. Your model provider receives the changes and, for a {{ short }}, its details. File reviews can include unchanged text from the file and, to check a serious finding, excerpts from related files. Turn this off to browse without starting reviews.</p>
+          <p id="summary-preference-help" class="muted">Opening a {{ workspace.terms.noun }} or a selected branch starts a review when needed. Your model provider receives the changes and, for a {{ short }}, its details. File reviews can include unchanged text from the file and, to check a serious finding, excerpts from related files. Turn this off to browse without starting reviews.</p>
           <label class="choice">
             <input v-model="draftNewHead" type="checkbox" :disabled="!draftAuto" aria-describedby="new-head-preference-help">
             Review again when the latest commit changes

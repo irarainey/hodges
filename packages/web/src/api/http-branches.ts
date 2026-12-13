@@ -63,7 +63,15 @@ export function httpBranches(
   }
   return {
     listBranches: (url, page, signal) =>
-      response("", { url, page: String(page) }, signal, "GET", checkBranchPage),
+      response(
+        "",
+        typeof page === "string"
+          ? { url, cursor: page }
+          : { url, page: String(page) },
+        signal,
+        "GET",
+        checkBranchPage,
+      ),
     getBranchComparison: (url, branch, signal, model, length) =>
       response(
         "/comparison",

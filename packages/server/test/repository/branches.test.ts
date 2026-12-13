@@ -100,6 +100,38 @@ function fixture() {
   };
 }
 
+it("round-trips Azure's opaque branch cursor through the hosted client without following provider URLs", async () => {
+  const host = fixture();
+  const repo = "https://dev.azure.com/org/proj/_git/repo";
+  const sessionId = host.sessions.create(host.credentials, undefined, [
+    { url: repo, auth: "token", token: "private-repo-token" },
+  ]);
+  const cursor = "0/private+%=&";
+  host.provider.mockImplementation(async (input) => {
+    const url = new URL(String(input));
+    expect(url.origin).toBe("https://dev.azure.com");
+    if (url.pathname.endsWith("/repositories/repo"))
+      return Response.json({ defaultBranch: "refs/heads/main" });
+    expect(url.pathname).toBe("/org/proj/_apis/git/repositories/repo/refs");
+    expect(url.searchParams.get("filter")).toBe("heads/");
+    const next = url.searchParams.get("continuationToken");
+    if (next !== null) expect(next).toBe(cursor);
+    return Response.json(
+      { value: [{ name: `refs/heads/${next ? branch : "main"}` }] },
+      { headers: next ? {} : { "x-ms-continuationtoken": cursor } },
+    );
+  });
+  const api = host.client(sessionId);
+  const signal = new AbortController().signal;
+  const page = await api.listBranches(repo, 1, signal);
+  expect.assert(page.cursor);
+  await expect(api.listBranches(repo, page.cursor, signal)).resolves.toEqual({
+    branches: [branch],
+    defaultBranch: "main",
+    more: false,
+  });
+});
+
 it("uses the session grant for all branch operations, preserves stale errors and logs no branch evidence", async () => {
   const host = fixture();
   const web = captureActivity(webActivity),

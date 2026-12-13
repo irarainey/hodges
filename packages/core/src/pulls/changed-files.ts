@@ -80,7 +80,7 @@ export function azureFileEntries(
         item = object(change.item, "change.item");
       if (item.isFolder === true || item.gitObjectType === "tree") continue;
       items.push({
-        row: {},
+        row: item.gitObjectType === "commit" ? { submodule: true } : {},
         before,
         after,
         file: azureFile(change, item.path),

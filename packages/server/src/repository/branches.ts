@@ -52,7 +52,7 @@ export function registerBranchRoutes(
         const page = await listBranches(
           grant,
           credentials,
-          Number(c.req.query("page")),
+          c.req.query("cursor") ?? Number(c.req.query("page")),
           signal,
         );
         signal.throwIfAborted();

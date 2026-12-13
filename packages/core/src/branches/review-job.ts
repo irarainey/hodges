@@ -87,7 +87,9 @@ export async function withBranchJob<T>(
         throw new StaleFileDiffError(branchErrors.stale);
       if (!comparison.files.items.length)
         throw new RepositoryError(
-          "The branch introduces no file changes against the default branch.",
+          comparison.files.truncated
+            ? "The branch file list is incomplete. Refresh the comparison before reviewing it."
+            : "The branch introduces no file changes against the default branch.",
         );
       if (path !== undefined) {
         const selected = comparison.files.items.find(

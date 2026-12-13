@@ -112,7 +112,7 @@ it("groups branch files, offers the risk filter, and leaves incomplete or missin
   expect(html).toContain('aria-label="Code"');
   expect(html).toContain('aria-label="Documentation"');
   expect(html).toContain('aria-label="Risk level"');
-  expect(html).toContain("incomplete file list");
+  expect(html).toContain("file list is incomplete");
   expect(html).toContain("Previously old.ts");
   expect(html).toContain('aria-label="Review again: new.ts"');
   expect(html).toContain("The text diff is incomplete.");
@@ -227,7 +227,7 @@ it("identifies which whole-branch review would be cancelled while a file is runn
 it("shows a real linked commit, its date and head badge without offering PR-only operations", async () => {
   const { render } = await open();
   const html = await render(h(BranchCommits, { comparison, repository: repo }));
-  expect(html).toContain("incomplete commit list");
+  expect(html).toContain("Only part of the branch commit list");
   expect(html).toContain('aria-label="Details for Guard a value"');
   expect(html).toContain(`href="${repo}/commit/${head}"`);
   expect(html).toContain('datetime="1970-01-01T00:00:00.000Z"');
