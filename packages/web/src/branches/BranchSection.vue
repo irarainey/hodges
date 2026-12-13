@@ -57,7 +57,7 @@ async function remove(name: string) {
       <p v-if="error" role="alert" class="notice">{{ error }}</p>
       <Button v-if="error" type="button" size="xs" variant="outline" @click="picker.retry()">Retry loading branches</Button>
     </form>
-    <p v-if="!names.length && !opened" class="px-3 pb-2 text-xs text-muted-foreground">Add a branch to compare it with the default branch.</p>
+    <p v-if="!names.length && !opened" class="px-3 pb-2 text-center text-xs text-muted-foreground">Add a branch to compare it with the default branch.</p>
     <ul v-if="names.length" aria-label="Selected branches" class="pull-list workspace-scroll max-h-[min(34dvh,18rem)]">
       <BranchCard v-for="name in names" :key="name" :name="name" :selected="selected === name" :saving="saving" :card="controller.card(name)"
         @open="emit('open', name)" @review="emit('open', name, 'review')" @refresh="controller.refresh(name)"
