@@ -40,11 +40,13 @@ export {
   validatePullNumber,
 } from "./address";
 export {
+  isProviderServerStatus,
   PullDetailError,
   RepositoryAccessError,
   RepositoryError,
   StaleFileDiffError,
 } from "./errors";
+export { repositoryErrorReply } from "./failure-reply";
 export { RepositoryLifetimes } from "./lifetimes";
 export {
   azureFileSelectionUrl,

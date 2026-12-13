@@ -1,0 +1,119 @@
+import type { CommitSummary, DetailList, FileSummary } from "../pulls/context";
+import type { RepositoryReply } from "./api";
+import type { CachedFileReport, FileReport, PullReport } from "./reports";
+import type {
+  ReviewLength,
+  ReviewOptions,
+  ReviewProgress,
+} from "./review-options";
+
+export interface BranchPage {
+  defaultBranch: string;
+  branches: string[];
+  more: boolean;
+  cursor?: string;
+}
+
+export interface BranchFile extends FileSummary {
+  patch?: string;
+  fingerprint?: string;
+  partial: boolean;
+}
+
+export interface BranchComparison {
+  branch: string;
+  defaultBranch: string;
+  head: string;
+  base: string;
+  mergeBase: string;
+  revision: string;
+  files: DetailList<BranchFile>;
+  commits: DetailList<CommitSummary>;
+  cached?: { files: CachedFileReport[]; overview?: PullReport };
+}
+
+export interface BranchReview {
+  revision: string;
+  overview: PullReport;
+  files: { path: string; report: FileReport }[];
+}
+
+export interface BranchApi {
+  listBranches(
+    url: string,
+    page: number | string,
+    signal: AbortSignal,
+  ): Promise<BranchPage>;
+  getBranchHead(
+    url: string,
+    branch: string,
+    signal: AbortSignal,
+  ): Promise<string>;
+  getBranchComparison(
+    url: string,
+    branch: string,
+    signal: AbortSignal,
+    model?: string,
+    length?: ReviewLength,
+  ): Promise<BranchComparison>;
+  reviewBranch(
+    url: string,
+    branch: string,
+    revision: string,
+    signal: AbortSignal,
+    model?: string,
+    length?: ReviewLength,
+    options?: Pick<ReviewOptions, "overviewOnly">,
+    onProgress?: (event: ReviewProgress) => void,
+  ): Promise<BranchReview>;
+  reviewBranchFile(
+    url: string,
+    branch: string,
+    revision: string,
+    path: string,
+    signal: AbortSignal,
+    model?: string,
+    length?: ReviewLength,
+  ): Promise<CachedFileReport>;
+}
+
+type RegisterCancel = (cancel: () => void) => void;
+
+export interface DesktopBranchApi {
+  listBranches(
+    url: string,
+    page: number | string,
+    registerCancel: RegisterCancel,
+  ): Promise<RepositoryReply<BranchPage>>;
+  getBranchHead(
+    url: string,
+    branch: string,
+    registerCancel: RegisterCancel,
+  ): Promise<RepositoryReply<string>>;
+  getBranchComparison(
+    url: string,
+    branch: string,
+    registerCancel: RegisterCancel,
+    model?: string,
+    length?: ReviewLength,
+  ): Promise<RepositoryReply<BranchComparison>>;
+  reviewBranch(
+    url: string,
+    branch: string,
+    revision: string,
+    registerCancel: RegisterCancel,
+    model?: string,
+    length?: ReviewLength,
+    options?: Pick<ReviewOptions, "overviewOnly">,
+    onProgress?: (event: ReviewProgress) => void,
+  ): Promise<RepositoryReply<BranchReview>>;
+  reviewBranchFile(
+    url: string,
+    branch: string,
+    revision: string,
+    path: string,
+    registerCancel: RegisterCancel,
+    model?: string,
+    length?: ReviewLength,
+  ): Promise<RepositoryReply<CachedFileReport>>;
+}

@@ -53,6 +53,17 @@ it("only shows live wording and saved overviews for the active details request a
   expect(JSON.stringify(records)).not.toMatch(/private-|874532/);
 });
 
+it("refreshes the PR list with previews explicitly disabled when no callback is supplied", async () => {
+  const api = new IpcApiClient(bridge);
+  const page = { items: [], more: false };
+  mock.invoke.mockResolvedValueOnce({ value: page });
+  await expect(api.listPullRequests("repo", 1)).resolves.toEqual(page);
+  expect(mock.invoke).toHaveBeenCalledWith(
+    channels.listPullRequests,
+    expect.objectContaining({ stream: false }),
+  );
+});
+
 it("delivers only the current list preview and never completes an aborted page", async () => {
   const api = new IpcApiClient(bridge);
   const controller = new AbortController();
@@ -84,7 +95,8 @@ it("delivers only the current list preview and never completes an aborted page",
     controller.signal,
     preview,
   );
-  const id = mock.invoke.mock.calls[0][1].id;
+  const { id, stream } = mock.invoke.mock.calls[0][1];
+  expect(stream).toBe(true);
   events.emit(channels.listPreview, {}, "another", page);
   events.emit(channels.listPreview, {}, id, page);
   controller.abort();
@@ -336,30 +348,36 @@ it("forwards the overview-only scope and cancels that request by ID", async () =
   expect(JSON.stringify(records)).not.toContain("private-");
 });
 
-it("routes chat deltas to their own request and removes the listener after an error", async () => {
-  const onText = vi.fn();
-  mock.invoke.mockImplementationOnce(async (_, { streamId }) => {
-    events.emit(channels.chatText, {}, "another request", "wrong reply");
-    events.emit(channels.chatText, {}, streamId, "A partial reply");
-    events.emit(channels.chatText, {}, "another request", null);
-    events.emit(channels.chatText, {}, streamId, null);
-    return { error: "Connection lost" };
-  });
-  const result = new IpcApiClient(bridge).reviewChat(
-    "repo",
-    7,
-    {
-      action: "ask",
-      id: crypto.randomUUID(),
-      question: "Why?",
-      expectedTurns: 0,
-    },
-    onText,
-  );
-  expect(onText.mock.calls.flat()).toEqual(["A partial reply", null]);
-  await expect(result).rejects.toThrow("Connection lost");
-  expect(events.listenerCount(channels.chatText)).toBe(0);
-});
+it.each([7, "feature/chat#7"])(
+  "routes chat deltas for %s to their own request and removes the listener after an error",
+  async (subject) => {
+    const onText = vi.fn();
+    mock.invoke.mockImplementationOnce(async (_, { streamId }) => {
+      events.emit(channels.chatText, {}, "another request", "wrong reply");
+      events.emit(channels.chatText, {}, streamId, "A partial reply");
+      events.emit(channels.chatText, {}, "another request", null);
+      events.emit(channels.chatText, {}, streamId, null);
+      return { error: "Connection lost" };
+    });
+    const result = new IpcApiClient(bridge).reviewChat(
+      "repo",
+      subject,
+      {
+        action: "ask",
+        id: crypto.randomUUID(),
+        question: "Why?",
+        expectedTurns: 0,
+      },
+      onText,
+    );
+    expect(mock.invoke.mock.calls[0][1]).toMatchObject(
+      typeof subject === "string" ? { branch: subject } : { number: subject },
+    );
+    expect(onText.mock.calls.flat()).toEqual(["A partial reply", null]);
+    await expect(result).rejects.toThrow("Connection lost");
+    expect(events.listenerCount(channels.chatText)).toBe(0);
+  },
+);
 
 it("cancels the old file preview and overview without delivering a late result to the new selection", async () => {
   const api = new IpcApiClient(bridge);
@@ -391,6 +409,7 @@ it("cancels the old file preview and overview without delivering a late result t
       file,
       model: "test-model",
       length: "long",
+      stream: false,
       id: expect.any(String),
     },
   ]);

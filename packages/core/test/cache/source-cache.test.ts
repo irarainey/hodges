@@ -554,7 +554,7 @@ it("checks Azure's latest iteration and item permissions before using a stored p
     expect(await preview()).toEqual(first);
     expect([contentReads, metadataReads]).toEqual([2, 2]);
     denied = true;
-    await expect(preview()).rejects.toThrow("Cannot read");
+    await expect(preview()).rejects.toMatchObject({ status: 403 });
     denied = false;
     base = sha("e");
     expect(await preview()).not.toEqual(first);

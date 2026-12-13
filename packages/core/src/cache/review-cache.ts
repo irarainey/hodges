@@ -5,7 +5,7 @@ import {
   type PullReport,
   type ReviewedPullDetails,
 } from "../contracts/reports";
-import type { ReviewLength } from "../contracts/review-options";
+import type { ReviewGuidance, ReviewLength } from "../contracts/review-options";
 import type { PullDetails } from "../pulls/context";
 import { descriptionKey } from "../pulls/revision";
 import { RepositoryError } from "../repository/errors";
@@ -76,7 +76,7 @@ export class ReviewCache {
     stamp: string | undefined,
     model?: string,
     length?: ReviewLength,
-    guidance?: string,
+    guidance?: ReviewGuidance,
     revision?: string,
   ) {
     return this.revisions.reviewedTip(
@@ -96,7 +96,7 @@ export class ReviewCache {
     stamp?: string,
     model?: string,
     length?: ReviewLength,
-    guidance?: string,
+    guidance?: ReviewGuidance,
   ) {
     const current = this.revisions.savedRating(
       url,
@@ -119,7 +119,7 @@ export class ReviewCache {
     comparison: Pick<PullDetails, "headCommit" | "revision" | "queueStamp">,
     model?: string,
     length?: ReviewLength,
-    guidance?: string,
+    guidance?: ReviewGuidance,
   ) {
     return openingReview(
       this.revisions,
@@ -152,7 +152,7 @@ export class ReviewCache {
     stamp?: string,
     model?: string,
     length?: ReviewLength,
-    guidance?: string,
+    guidance?: ReviewGuidance,
   ) {
     return this.revisions.savedRating(
       url,
@@ -169,7 +169,7 @@ export class ReviewCache {
     details: PullDetails,
     model?: string,
     length?: ReviewLength,
-    guidance?: string,
+    guidance?: ReviewGuidance,
     displayPreviousCommit = false,
   ): ReviewedPullDetails {
     const slot = this.revisions.entry(
@@ -211,7 +211,7 @@ export class ReviewCache {
     details: PullDetails,
     model?: string,
     length?: ReviewLength,
-    guidance?: string,
+    guidance?: ReviewGuidance,
   ): ReviewedPullDetails {
     const result = this.restore(
       url,
@@ -234,7 +234,7 @@ export class ReviewCache {
     model?: string,
     length?: ReviewLength,
     fresh = false,
-    guidance?: string,
+    guidance?: ReviewGuidance,
   ) {
     let resetForFresh = false;
     if (fresh) {
@@ -374,7 +374,7 @@ export class ReviewCache {
     revision?: string,
     model?: string,
     length?: ReviewLength,
-    guidance?: string,
+    guidance?: ReviewGuidance,
   ) {
     const slot = this.revisions.entry(
       url,

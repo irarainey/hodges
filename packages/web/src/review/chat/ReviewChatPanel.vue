@@ -12,9 +12,9 @@ import { useRequestTerms } from "../../repository/provider-presentation";
 import RepositoryLink from "../../repository/RepositoryLink.vue";
 import ConversationList from "./ConversationList.vue";
 import { type ChatTarget, conversationName, fileConversation, isCurrentConversation } from "./chat-target";
-import type { fileConversationTitles } from "./file-conversation-titles";
+import type { conversationTitles } from "./conversation-titles";
 
-const props = defineProps<{ repository: string; pullNumber: number; target: ChatTarget; revision?: string; currentIds?: ReadonlySet<string>; titles: ReturnType<typeof fileConversationTitles>; noteDiscussion?: (id: string) => void }>();
+const props = defineProps<{ repository: string; subject: number | string; target: ChatTarget; revision?: string; currentIds?: ReadonlySet<string>; titles: ReturnType<typeof conversationTitles>; noteDiscussion?: (id: string, discussed?: boolean) => void }>();
 const emit = defineEmits<{ close: []; openHistory: [thread: ReviewChatSummary] }>();
 const api = useApiClient();
 const prefs = usePreferences();
@@ -82,17 +82,17 @@ function nearLatest() {
   return !pane || pane.scrollHeight - pane.clientHeight - pane.scrollTop < 32;
 }
 
-async function request(action: Exclude<ReviewChatRequest, { action: "nameFile" }>): Promise<void> {
+async function request(action: Exclude<ReviewChatRequest, { action: "nameConversation" | "deleteArchive" }>): Promise<void> {
   const run = ++version;
   const current = () => run === version;
   const noteDiscussion = props.noteDiscussion;
-  const { titles, pullNumber } = props;
+  const { titles, subject } = props;
   const answering = action.action === "ask" ? thread.value : undefined;
   async function scrollToLatest() {
     await nextTick();
     if (current() && transcript.value) transcript.value.scrollTop = transcript.value.scrollHeight;
   }
-  busy.value = action.action === "ask" ? "sending" : action.action === "restart" ? "starting" : action.action === "deleteArchive" ? "deleting" : "loading";
+  busy.value = action.action === "ask" ? "sending" : action.action === "restart" ? "starting" : action.action === "deleteHistory" ? "deleting" : "loading";
   const previous = action.action === "restart" ? thread.value : undefined;
   if (previous) {
     thread.value = { ...previous, title: undefined, turns: [] };
@@ -108,20 +108,22 @@ async function request(action: Exclude<ReviewChatRequest, { action: "nameFile" }
   }
   error.value = notice.value = "";
   try {
-    const result = await api.reviewChat(props.repository, props.pullNumber, action, action.action === "ask" ? (delta) => {
+    const result = await api.reviewChat(props.repository, subject, action, action.action === "ask" ? (delta) => {
       if (!current() || !sending.value) return;
       const follow = nearLatest();
       retrying.value = delta === null;
       partialReply.value = delta === null ? "" : partialReply.value + delta;
       if (follow) void scrollToLatest();
     } : undefined);
-    if (action.action === "deleteArchive") {
-      if (!current()) return;
+    if (action.action === "deleteHistory") {
       if (result.deletedId !== action.id) throw new Error("Could not confirm deletion. Reload conversations to check.");
+      noteDiscussion?.(action.id, false);
+      if (!current()) return;
       const index = earlierThreads.value.findIndex(item => item.id === action.id);
       const next = earlierThreads.value[index + 1] ?? earlierThreads.value[index - 1];
       threads.value = threads.value.filter(item => item.id !== action.id);
-      notice.value = "Archived conversation deleted.";
+      if (lastId === action.id) lastId = undefined;
+      notice.value = "Conversation deleted.";
       await nextTick();
       if (current() && document.activeElement === document.body) {
         const row = next && transcript.value?.querySelector<HTMLButtonElement>(`[data-chat-id="${CSS.escape(next.id)}"]`);
@@ -154,7 +156,7 @@ async function request(action: Exclude<ReviewChatRequest, { action: "nameFile" }
     // A reply may finish after the user closes chat or opens another thread.
     if (result.thread.turns.length && !result.thread.lineRevision) noteDiscussion?.(result.thread.id);
     if (!current()) {
-      if (action.action === "ask") titles.leave(pullNumber, result.thread);
+      if (action.action === "ask") titles.leave(subject, result.thread);
       return;
     }
     const follow = action.action !== "ask" || nearLatest();
@@ -186,7 +188,7 @@ async function request(action: Exclude<ReviewChatRequest, { action: "nameFile" }
     if (follow && current() && transcript.value) transcript.value.scrollTop = result.thread.turns.length ? transcript.value.scrollHeight : 0;
   } catch (cause) {
     if (!current()) {
-      if (answering) titles.leave(pullNumber, answering);
+      if (answering) titles.leave(subject, answering);
       return;
     }
     if (action.action === "ask") {
@@ -216,7 +218,11 @@ function load() {
   return request({ action: "list" });
 }
 function leaveThread() {
-  if (busy.value !== "sending") props.titles.leave(props.pullNumber, thread.value);
+  if (busy.value !== "sending") props.titles.leave(props.subject, thread.value);
+}
+function deleteFromHistory(item: ReviewChatSummary) {
+  if (!props.currentIds || isCurrent(item) || busy.value) return;
+  return request({ action: "deleteHistory", id: item.id, expectedUpdatedAt: item.updatedAt });
 }
 function open(reviewId?: string, lines?: LineChatSelection, scope?: typeof fileScope.value) {
   if (!version || reviewId || lines) void nextTick(focusChat);
@@ -248,7 +254,7 @@ watch(() => props.target, target => {
 }, { immediate: true });
 watch(() => props.currentIds, followList);
 watch(() => props.titles.saved.value, saved => {
-  if (saved?.number === props.pullNumber && !id.value && !initialLines.value && !fileScope.value && busy.value !== "deleting") void load();
+  if (saved?.subject === props.subject && !id.value && !initialLines.value && !fileScope.value && busy.value !== "deleting") void load();
 });
 onBeforeUnmount(() => { leaveThread(); version++; });
 async function send() {
@@ -289,7 +295,7 @@ function composerKey(event: KeyboardEvent) {
         <Button v-if="id || fileScope?.file || initialLines" type="button" size="icon-sm" variant="ghost" aria-label="Back to conversations" title="Back to conversations" @click="backToList"><ArrowLeft aria-hidden="true" /></Button>
         <img src="/favicon-32x32.png" alt="" width="32" height="32" class="shrink-0">
         <div class="min-w-0 flex-1">
-          <p class="muted text-xs">Hodges · {{ terms.title }} <RepositoryLink :repository="repository" :reference="pullNumber" /></p>
+          <p class="muted truncate text-xs">Hodges · <template v-if="typeof subject === 'string'">Branch <code :title="subject">{{ subject }}</code></template><template v-else>{{ terms.title }} <RepositoryLink :repository="repository" :reference="subject" /></template></p>
           <h2 id="review-chat-title" ref="heading" tabindex="-1" class="truncate font-semibold" :title="threadName ?? fileScope?.file">
             <template v-if="thread?.commit && !thread.title">Commit <RepositoryLink :repository="repository" :reference="thread.commit" /></template>
             <template v-else>{{ threadName ?? fileScope?.file ?? (initialLines ? "Explain these lines" : id ? "Review conversation" : "Current conversations") }}</template>
@@ -301,7 +307,7 @@ function composerKey(event: KeyboardEvent) {
           <X aria-hidden="true" />
         </Button>
       </header>
-      <p v-if="!currentIds" role="status" class="muted shrink-0 border-b px-4 py-2 text-sm">Load the {{ terms.noun }} details to see which reviews are current.</p>
+      <p v-if="!currentIds" role="status" class="muted shrink-0 border-b px-4 py-2 text-sm">Load the {{ typeof subject === "string" ? "branch comparison" : `${terms.noun} details` }} to see which reviews are current.</p>
       <p v-else-if="thread?.archived" role="note" class="shrink-0 border-b bg-muted px-4 py-2 text-sm">Archived conversation. You can read these messages, but you can't add to them.</p>
       <p v-else-if="thread && !currentThread" role="note" class="shrink-0 border-b bg-muted px-4 py-2 text-sm">
         <strong>Read-only conversation.</strong> This review<template v-if="thread.head"> at <RepositoryLink :repository="repository" :reference="thread.head" /></template> is no longer current. Choose <strong>Ask Hodges</strong> on a current review to ask a question.
@@ -315,9 +321,9 @@ function composerKey(event: KeyboardEvent) {
         <p v-else-if="!busy && !error" class="text-sm">No current conversations. Choose <strong>Ask Hodges</strong> on a review or <strong>Explain these lines</strong> in a file diff to start one.</p>
         <details v-if="earlierThreads.length" :open="outdatedOpen" @toggle="outdatedOpen = ($event.currentTarget as HTMLDetailsElement).open" class="mt-4 border-t pt-3 text-sm">
           <summary class="cursor-pointer">Conversation history ({{ earlierThreads.length }})</summary>
-          <p class="muted mt-2">Archived conversations and conversations from earlier reviews are read-only.</p>
-          <ConversationList :repository="repository" :threads="earlierThreads" :deleting="busy === 'deleting'" aria-label="Historical conversations, most recent first"
-            @open="emit('openHistory', $event)" @delete-archive="request({ action: 'deleteArchive', id: $event })" />
+          <p class="muted mt-2">These conversations are read-only. Deleting one removes its messages, not the review.</p>
+          <ConversationList :repository="repository" :threads="earlierThreads" :deleting="!!busy" aria-label="Historical conversations, most recent first"
+            @open="emit('openHistory', $event)" @delete-history="deleteFromHistory" />
         </details>
       </div>
       <div v-if="thread" class="px-4 py-4 text-sm sm:px-6">
@@ -343,7 +349,7 @@ function composerKey(event: KeyboardEvent) {
           </li>
         </ol>
       </div>
-      <p v-if="busy === 'deleting'" role="status" class="muted px-6 py-2 text-sm">Deleting archived conversation…</p>
+      <p v-if="busy === 'deleting'" role="status" class="muted px-6 py-2 text-sm">Deleting conversation…</p>
       <p v-else-if="busy === 'loading' || notice" role="status" class="muted px-6 py-2 text-sm" :class="{ 'sr-only': notice === 'Hodges replied.' }">
         {{ busy === "loading" ? (id || initialLines ? "Loading conversation…" : "Loading conversations…") : notice }}
       </p>
@@ -365,7 +371,7 @@ function composerKey(event: KeyboardEvent) {
             :disabled="composerBusy || !!error || !question.trim() || question.length > limit"><ArrowUp aria-hidden="true" /></Button>
         </div>
         <span id="review-chat-count" class="muted text-right text-xs tabular-nums" :class="{ 'sr-only': question.length < limit - 200 }">{{ question.length }} / {{ limit }}</span>
-        <p id="review-chat-help" class="muted text-center text-[0.6875rem] leading-tight">Questions go to the model, not the {{ terms.short }}.</p>
+        <p id="review-chat-help" class="muted text-center text-[0.6875rem] leading-tight">{{ typeof subject === "string" ? "Questions go to the model. Nothing is posted to the repository." : `Questions go to the model, not the ${terms.short}.` }}</p>
       </form>
   </aside>
 </template>

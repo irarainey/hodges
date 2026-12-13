@@ -4,9 +4,9 @@
 
 # Hodges
 
-**Hodges helps engineers understand changes to their codebase.** Coding agents can produce large changes faster than you can review them, and a short description can miss the impact of edits spread across many files. Hodges explains how those edits fit together and what behaves differently, so you can spend your review time checking the risks rather than piecing together what changed.
+**Hodges helps developers understand changes to their codebase.** A coding agent can change a dozen files while you're still working out how the first two fit together. Hodges explains what behaves differently and points you to the diff so you can check the explanation yourself.
 
-Hodges reads pull requests on GitHub and Azure DevOps and merge requests on GitLab. You can follow an explanation into the diff, compare the old and new code, or select a few unfamiliar lines and ask what they do.
+You don't need to wait for a pull request. **[Review a pushed branch](docs/guide/pull-list.md#understand-a-branch-before-opening-a-pr-or-mr)** to see what your work would change before you ask a teammate to review it. You can also open a pull request (PR) on GitHub or Azure DevOps, or a merge request (MR) on GitLab. Both routes let you compare the old and new code and ask about unfamiliar lines. Hodges reads from the connected repository, not your local working copy.
 
 [GitHub Copilot](docs/guide/setup.md) is the recommended way to review changes and ask follow-up questions, whether your repository is on GitHub, GitLab or Azure DevOps. You can also [use another model provider](docs/guide/setup.md#if-you-use-another-model-provider).
 
@@ -14,13 +14,13 @@ Hodges reads pull requests on GitHub and Azure DevOps and merge requests on GitL
 
 ## Features
 
-- **Understand the whole change.** The **Overview** explains how edits across files fit together and what behaves differently. The **Description** tab checks whether the author's title and description match the reviewed files.
+- **Understand the whole change.** The **Overview** connects edits across files. On a PR or MR, **Description** also checks whether the author's account matches the code.
 - **Decide which lines to inspect.** Read each file's explanation alongside its diff, side by side or inline. [Risk ratings and line notes](docs/guide/risk.md) point you to changes worth a closer look and explain what could go wrong. A review doesn't have to find a problem.
-- **Ask a follow-up question.** Ask about the whole change, a file or a commit, or select lines in the diff and choose **Explain these lines**. You can [reopen saved reviews and conversations](docs/guide/saved-work.md) without asking the model again.
-- **Read the discussion.** See [comments on the request and beside the affected lines](docs/guide/first-review.md#read-user-comments) without sending them to the model. To reply, open the discussion on the repository website.
-- **Review at your own pace.** Let reviews run automatically or start them yourself. See which commit a saved review covers, update it after a push or [review a single commit](docs/guide/updates.md#find-whats-new) to understand just that change.
+- **Ask a follow-up question.** Ask about the overview or a reviewed file, or select lines in the diff and choose **Explain these lines**. You can [reopen saved reviews and conversations](docs/guide/saved-work.md) without asking the model again.
+- **Read the PR discussion.** See [posted comments](docs/guide/first-review.md#read-user-comments) without sending them to the model. To reply, open the discussion on the repository website.
+- **Review at your own pace.** Let Hodges review new commits on a followed branch or open PR after a push, or start reviews yourself. On a PR or MR, you can also [review a single commit](docs/guide/updates.md#find-whats-new).
 - **Find what to review next.** Switch between connected repositories, sort open requests by recent activity or time open, and [filter the list](docs/guide/pull-list.md) by author, risk or your own approval.
-- **Personalise your reviews.** Choose the model and review length. Add [review guidance](docs/guide/preferences.md#personalise-reviews-with-additional-instructions) to explain things at your level or focus on a concern such as security or performance.
+- **Personalise your reviews.** Choose the model and review length. Add [general guidance](docs/guide/preferences.md#personalise-reviews-with-additional-instructions) for all reviews or [repository guidance](docs/guide/preferences.md#repos) for a concern specific to one codebase.
 - **Get another perspective.** With [Rubberduck](docs/guide/models.md#get-a-second-opinion-with-rubberduck), up to three models review the same change independently. A lead model brings their assessments together for you to consider.
 - **Hodges is read-only.** It can't post on your behalf, change code, approve or merge.
 

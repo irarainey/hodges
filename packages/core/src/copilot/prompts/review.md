@@ -1,4 +1,4 @@
-Help the reader understand the supplied PR changes and their consequences.
+Help the reader understand the supplied changes and their consequences.
 
 {{riskRubric}}
 

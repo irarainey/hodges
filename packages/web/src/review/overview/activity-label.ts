@@ -4,6 +4,26 @@ import type { PullReviewState, ReviewCount } from "./pull-reviews";
 type ItemReviewPhase = "queued" | "running";
 const activityList = new Intl.ListFormat("en", { type: "conjunction" });
 
+export function compactReviewActivity(
+  phase?: PullReviewState["phase"],
+  file?: ItemReviewPhase,
+  commit?: ItemReviewPhase,
+) {
+  switch (phase) {
+    case "queued":
+      return "Review queued";
+    case "files":
+      return "Reviewing files";
+    case "running":
+      return "Generating overview";
+    case "description":
+      return "Checking description";
+  }
+  if (commit)
+    return commit === "queued" ? "Commit review queued" : "Reviewing commit";
+  if (file) return file === "queued" ? "File review queued" : "Reviewing files";
+}
+
 function groupStatus(groups: BatchProgress) {
   return `${groups.completed} of ${groups.total} ${groups.total === 1 ? "group" : "groups"} ready`;
 }

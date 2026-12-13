@@ -3,6 +3,7 @@ import type { ReviewChats } from "../chat/review-chats";
 import type { Credentials } from "../contracts/account";
 import type { PullAssessments } from "../contracts/analysis-engine";
 import type {
+  ReviewGuidance,
   ReviewLength,
   ReviewOptions,
   ReviewProgress,
@@ -35,7 +36,7 @@ export interface ReviewRequest {
   chats?: ReviewChats;
   model?: string;
   length?: ReviewLength;
-  guidance?: string;
+  guidance?: ReviewGuidance;
   execution?: ReviewExecution;
 }
 

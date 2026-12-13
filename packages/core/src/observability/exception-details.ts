@@ -1,9 +1,11 @@
+import { branchErrors } from "../branches/errors";
 import {
   PullDetailError,
   RepositoryAccessError,
   RepositoryError,
   StaleFileDiffError,
 } from "../repository/errors";
+import { RepositoryRateLimitError } from "../repository/rate-limit";
 import {
   proseFields,
   ReviewError,
@@ -34,6 +36,8 @@ const runtimeCodes = [
 
 function exceptionType(error: Error) {
   if (error instanceof PullDetailError) return "PullDetailError";
+  if (error instanceof RepositoryRateLimitError)
+    return "RepositoryRateLimitError";
   if (error instanceof RepositoryAccessError) return "RepositoryAccessError";
   if (error instanceof StaleFileDiffError) return "StaleFileDiffError";
   if (error instanceof RepositoryError) return "RepositoryError";
@@ -61,6 +65,7 @@ const descriptions = {
     "The provider returned unexpected pull request details.",
   "invalid-json": "The response was not valid JSON.",
   "repository-access": "Repository access failed.",
+  "repository-service": "The repository provider returned a server error.",
   "stale-diff": "The file diff is out of date.",
   repository: "The repository request failed.",
   "storage-permission": "Storage access was denied.",
@@ -76,6 +81,7 @@ const descriptions = {
 // Return the matching application literal, never a provider's message or a
 // model correction (which can interpolate input even on a ReviewFormatError).
 const knownMessages = [
+  ...Object.values(branchErrors),
   "The provider returned no text.",
   "The model returned an invalid conversation title.",
   "The model returned an invalid chat response.",

@@ -25,16 +25,22 @@ Turn off **Automatically load images in PR descriptions and comments** to load o
 
 When you reopen a description or comment, a preview from this session can appear while the status bar says **Checking cached images for updates…**. Hodges replaces it if the image changed, or removes it if the image is no longer in that description or comment, or it can't confirm access. Previews stay in memory, not on disk. Choose **Retry image** to try again, or **Open PR** (**Open MR** on GitLab) to view it on the provider's website.
 
+## Repos
+
+Select a connected repository. **Default branch for branch reviews** starts with the default reported by its provider. Choose a different branch, such as a release branch, to see what your followed branches would introduce there. This only changes comparisons in Hodges; existing PRs and MRs keep their own targets. A followed branch that becomes the comparison target is hidden from the list until you choose a different target.
+
+Use **Repository review guidance** for context specific to this codebase, for example: “Explain whether each migration still works with the previous client release.” You can add up to 1,000 characters alongside your [general guidance](#personalise-reviews-with-additional-instructions). Neither can change Hodges' review rules or grant tools access. Both are sent to the model, so leave out secrets. Choose **Save** to apply your edits or **Cancel** to discard them.
+
 <a name="choose-when-to-spend-a-model-call"></a>
 
 ## Review runs
 
-All three switches start on. **Automatically review PRs and files** is the main one. Turn it off to browse without sending code to the model. You can still start a review yourself.
+All three switches start on. **Automatically review PRs and files** also applies when you open a selected branch. Turn it off to browse without sending code to the model. You can still start a review yourself.
 
-When automatic reviews are on, two more switches let you choose what happens when you open or refresh a PR:
+When automatic reviews are on, two more switches control what happens after an update:
 
-- **Review again when the latest commit changes** updates the review after a push. Turn it off to read the saved review and [check the new commit yourself](updates.md#find-whats-new).
-- **Recheck edited titles and descriptions** checks the new wording against the reviewed code, without rerunning the files or overview. Turn it off to recheck the wording manually.
+- **Review again when the latest commit changes** updates the review after a push, including when a repository refresh finds new commits on a branch you've added to the list. Turn it off to [check the new commit yourself](updates.md#find-whats-new).
+- **Recheck edited titles and descriptions** checks new PR or MR wording against the reviewed code without rerunning the files or overview. It doesn't apply to branches.
 
 Neither switch starts a separate commit review.
 
@@ -62,7 +68,7 @@ Commit summaries get 50% more room at 8 reviewed files or 150 reviewed changed l
 
 ### Personalise reviews with additional instructions
 
-If you often ask the same follow-up, save it as **Review guidance** so you don't have to repeat it on every PR. In **Preferences → Review style**, enter your instructions in **Review guidance**, then choose **Save**. For a question that only matters on one PR, use [Ask Hodges](questions.md) instead.
+If you often ask the same follow-up across repositories, enter it in **Preferences → Review style → General review guidance**, then choose **Save**. For context specific to one codebase, use [Repos](#repos). For a question about just one change, use [Ask Hodges](questions.md).
 
 - **Adapt the explanation to your experience:** “I know SQL but I'm new to this service. Explain what each changed query does for the person using the app.”
 - **Security:** “When a change affects access to customer data, show where permissions are checked and explain who can read the data before and after the change.”
@@ -71,13 +77,13 @@ If you often ask the same follow-up, save it as **Review guidance** so you don't
 
 Guidance applies across your workspace until you edit or clear it and choose **Save**. Your model provider receives it with new reviews and chat requests, so keep secrets out of the text (up to 2,000 characters). It steers the explanation; it can't grant access or change the scoring rules.
 
-Saving guidance doesn't start a review or change existing explanations or ratings. To use it on a PR you've already reviewed, choose **Review all files again** in the PR toolbar.
+Saving guidance doesn't start a review or rewrite existing explanations or ratings. To apply it to a branch or request you've already reviewed, start a whole review from its toolbar.
 
 <a name="get-a-second-opinion"></a>
 
 ## Models
 
-Choose a primary model or add [Rubberduck reviewers](models.md#get-a-second-opinion-with-rubberduck) for another opinion. Change **Review guidance** instead if you're happy with the model but want it to focus on something different.
+Choose a primary model or add [Rubberduck reviewers](models.md#get-a-second-opinion-with-rubberduck) for another opinion. Change **General review guidance** instead if you're happy with the model but want it to focus on something different across repositories.
 
 <a name="check-or-change-your-account"></a>
 
@@ -85,7 +91,7 @@ Choose a primary model or add [Rubberduck reviewers](models.md#get-a-second-opin
 
 Select your account in the status bar to open this tab directly. If you're signed out, the shortcut opens account setup instead.
 
-**Test connection** asks your account's default model to explain a sample diff. It doesn't send your PR or test repository access. The request may use your Copilot allowance or incur a provider charge. Choose **Cancel test** to stop it. If the connection fails partway through a reply, Hodges shows the error rather than repeating the partial answer.
+**Test connection** asks your account's default model to explain a sample diff. It doesn't send your code or test repository access. The request may use your Copilot allowance or incur a provider charge. Choose **Cancel test** to stop it. If the connection fails partway through a reply, Hodges shows the error rather than repeating the partial answer.
 
 Use **Reconnect GitHub** if GitHub no longer accepts your sign-in. Use **Sign out** to end the session or switch providers. Both clear saved reviews and chats. Check [which repository connections you'll keep](saved-work.md#reconnect-remove-a-repository-or-sign-out) before continuing.
 
@@ -97,6 +103,6 @@ To troubleshoot, turn on **Write diagnostic logs**, choose **Save**, then reprod
 
 On Windows, **Browse…** chooses where to put the log files. In the browser, logs go to the server console for your workspace, not to a file on your device. See [Read a diagnostic log](../diagnostics.md) to find the output and interpret it.
 
-Choose **Clear local review data…** to start fresh across all your repositories. Confirming stops active reviews and deletes cached PR/MR details, diffs, reviews and conversations, including archived chats. This cannot be undone. Once the data is cleared, Preferences closes without saving any pending preference changes. On Windows it clears this app's review data; in the browser it clears only your current sign-in session on the host. Your saved preferences, connections, credentials and diagnostic logs are unchanged. Reopening a PR fetches its data again and follows your usual automatic review settings.
+**Clear local review data…** stops active reviews and deletes saved reviews, conversations and cached changes for branches, PRs and MRs across all your repositories. This cannot be undone. On Windows it clears this app's review data; in the browser it clears only your current sign-in session on the host. Preferences closes without saving pending edits. Saved preferences, connections, credentials and diagnostic logs stay in place. The next time you open a change, Hodges fetches it again and follows your usual review settings.
 
 [Guide contents](../../USERGUIDE.md)

@@ -14,6 +14,8 @@ Start with the UTC time and the action you took. If a PR wouldn't open, look for
 
 The `#` number pairs the start and end of **one operation from one source**. It's not a PR number: `desktop #8` and `desktop interface #8` can be unrelated. To follow one PR across actions, search for its `pr=` value instead. That label changes with each desktop log file. On the server it's separate for each workspace and changes on restart.
 
+For a branch, start with the action rather than a PR number. `list repository branches` loads the picker, `check selected branch tip` checks for a push, and `compare branch to default` fetches changes against the configured target. `review branch` and `review branch file` are model reviews, not refreshes.
+
 ## A PR won't open, or a count looks wrong
 
 `list open PRs` gives totals for the page. Open or refresh the PR, then check `read PR details` or `check PR status` for its individual counts. For example, `approvals=2 approvedByMe=no` means two approvals, neither yours. `unknown` is not zero; `2+` means at least two. On Azure, `azureReviewerList` and `azureViewerVote` help distinguish an incomplete list from an unknown vote.
@@ -59,7 +61,9 @@ The review entry also reports the selected models, recognised model names used, 
 
 ## An action reports an error
 
-Read the final outcome. A review or chat can fail or be cancelled after HTTP reports success. The reverse can happen too: `handled=feedback:repository-access:403(2)` on a completed action means two optional reads were denied, not that the whole action failed. On a failed model list, `(tls)` points to a certificate or trust-store problem, not an empty list.
+Read the final outcome. A review or chat can fail or be cancelled after HTTP reports success. The reverse can happen too: `handled=feedback:authorization:403(2)` on a completed action means two optional reads were denied, not that the whole action failed. On a failed model list, `(tls)` points to a certificate or trust-store problem, not an empty list.
+
+On a repository read, `providerStatus` is the upstream HTTP status. For example, `providerStatus=403` with `(rate_limit)` means GitHub asked Hodges to wait, not that access was denied. `(authentication)` points to a rejected credential, `(authorization)` to missing access, and `(repository-service)` to a 5xx from the repository provider. See [repository recovery steps](guide/repository-access.md#if-a-repository-read-fails). No raw provider error bodies or headers are logged.
 
 For a failed **model attempt**, check `modelTask`, `stage` and `retry`. `stage=model-call` means the SDK call failed; `stage=model-result` means Hodges received a reply but could not use it. `retry=0` is the first attempt. A later successful correction does not erase the earlier failure. For example, `rule=invalid-json` means the reply could not be parsed, while `rule=missing-scorecard` means JSON was read but the scores were absent. `providerStatus`, when present, is the status reported by the model provider, not the status sent to your browser.
 

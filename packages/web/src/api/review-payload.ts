@@ -125,7 +125,7 @@ function fileReport(value: unknown): value is FileReport {
   );
 }
 
-function cachedFile(value: unknown): value is CachedFileReport {
+export function isCachedFileReport(value: unknown): value is CachedFileReport {
   return (
     record(value) &&
     typeof value.path === "string" &&
@@ -238,7 +238,8 @@ export function isReviewResult(
       (typeof value.headCommit === "string" &&
         /^[a-f0-9]{40}$/i.test(value.headCommit))) &&
     (value.fileReviews === undefined ||
-      (Array.isArray(value.fileReviews) && value.fileReviews.every(cachedFile)))
+      (Array.isArray(value.fileReviews) &&
+        value.fileReviews.every(isCachedFileReport)))
   );
 }
 
@@ -252,7 +253,7 @@ export function checkCachedReviews(cached: unknown) {
           /^[a-f0-9]{40}$/i.test(cached.outdatedHead))) &&
       (cached.pull === undefined || isReviewResult(cached.pull, "whole PR")) &&
       Array.isArray(cached.files) &&
-      cached.files.every(cachedFile) &&
+      cached.files.every(isCachedFileReport) &&
       (cached.commitHistory === undefined ||
         (Array.isArray(cached.commitHistory) &&
           cached.commitHistory.every(
@@ -309,7 +310,7 @@ export function isReviewProgress(value: unknown): value is ReviewProgress {
         Number.isSafeInteger(value.total) &&
         value.total >= 0) ||
       (value.kind === "file-done" &&
-        cachedFile(value.file) &&
+        isCachedFileReport(value.file) &&
         (value.reused === undefined || value.reused === true)) ||
       (value.kind === "file-error" &&
         typeof value.path === "string" &&

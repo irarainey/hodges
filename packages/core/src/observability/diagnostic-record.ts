@@ -9,6 +9,11 @@ import type { HostDiagnosticContext } from "./host-diagnostics";
 import { isPullActivity, isPullDiagnosticKey } from "./pull-correlation";
 
 const apiActions = {
+  listBranches: "list repository branches",
+  getBranchHead: "check selected branch tip",
+  getBranchComparison: "compare branch to default",
+  reviewBranch: "review branch",
+  reviewBranchFile: "review branch file",
   reviewChat: "review conversation",
   getPreferences: "read preferences",
   updatePreferences: "save preferences",
@@ -37,11 +42,18 @@ const apiActions = {
 
 const actions = {
   ...apiActions,
+  selectBranch: "select branch",
+  removeBranch: "remove selected branch",
+  reviewBranchOverview: "rewrite branch overview",
+  queueManualBranch: "queue manual branch review",
+  queueAutomaticBranch: "queue automatic branch review",
+  queueBranchFile: "queue branch file review",
   reviewFile: "review file",
   reviewCommit: "review commit",
   reviewOverview: "review overview",
   restartConversation: "start fresh conversation",
   deleteArchive: "delete archived conversation",
+  deleteHistory: "delete conversation from history",
   queueManualPull: "queue manual PR review",
   queueAutomaticPull: "queue automatic PR review",
   queueManualFile: "queue manual file review",
@@ -84,7 +96,7 @@ const actions = {
   checkDescription: "check PR description",
   answerQuestion: "answer question",
   titleConversation: "generate conversation title",
-  nameFileConversation: "name file conversation",
+  nameConversation: "name review conversation",
   updateArchiveTitle: "update archive title in background",
   combineModelReviews: "combine model reviews",
   getDiagnostics: "read diagnostic settings",

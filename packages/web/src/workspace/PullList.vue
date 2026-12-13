@@ -6,6 +6,7 @@ import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { Button } from "@/components/ui/button";
 import { useSession } from "../account/session";
+import BranchSection from "../branches/BranchSection.vue";
 import { useRequestTerms } from "../repository/provider-presentation";
 import RemoveRepositoryButton from "../repository/RemoveRepositoryButton.vue";
 import RepositoryLink from "../repository/RepositoryLink.vue";
@@ -18,11 +19,11 @@ import type { PullWorkspaceController } from "./pull-workspace";
 import { useWorkspace } from "./workspace";
 
 const props = defineProps<{ controller: PullWorkspaceController }>();
-const emit = defineEmits<{ open: [pr: PullSummary, focusDetails?: boolean] }>();
+const emit = defineEmits<{ open: [pr: PullSummary, focusDetails?: boolean]; branch: [name: string, action?: "review"] }>();
 const workspace = useWorkspace();
 const session = useSession();
 const terms = useRequestTerms();
-const { repository, selected, pullQueue, listSort, commentUpdates, pullReviews, fileReviews, commitsByPull, cancelReview, close } = props.controller;
+const { repository, branches, selected, pullQueue, listSort, commentUpdates, pullReviews, fileReviews, commitsByPull, cancelReview, close } = props.controller;
 const { selection, setSort, saving: savingSort, error: sortError, rows } = listSort;
 const tools = [{ key: "filter", label: "Filter" }, { key: "sort", label: "Sort" }] as const;
 const openTool = ref<(typeof tools)[number]["key"]>();
@@ -43,7 +44,7 @@ const refreshResult = computed(() => pullQueue.value?.notice.value);
 const queueError = computed(() => pullQueue.value?.error.value);
 function goToPage(index: number) {
   page.value = index;
-  close();
+  if (!branches.selected.value) close();
 }
 </script>
 
@@ -59,7 +60,7 @@ function goToPage(index: number) {
     </span>
   </Teleport>
   <header class="queue-head">
-    <h1>{{ terms.title }}s</h1>
+    <h1>Repository</h1>
     <div class="repo-tools">
       <RepositoryPicker :model-value="repository" :repositories="workspace.connectedRepositories" @update:model-value="workspace.selectRepository" />
       <Button as-child size="icon-sm" variant="ghost"
@@ -74,14 +75,16 @@ function goToPage(index: number) {
       <Button
         size="icon-sm"
         variant="ghost"
-        :aria-label="`Refresh all ${terms.noun}s`"
-        :title="`Refresh all ${terms.noun}s`"
+        :aria-label="`Refresh all ${terms.noun}s and selected branches`"
+        :title="`Refresh all ${terms.noun}s and selected branches`"
         :disabled="!pullQueue || refreshing !== undefined"
         @click="pullQueue?.refresh()"
         ><RefreshCw :class="{ 'motion-safe:animate-spin': refreshing === 'all' }" /></Button
       >
     </div>
   </header>
+  <BranchSection :controller="branches" @open="(name, action) => emit('branch', name, action)" />
+  <h2 class="px-3 pt-2 text-sm font-semibold">{{ terms.title }}s</h2>
   <div v-if="pullQueue" class="shrink-0 border-b border-border">
     <ToolbarRoot :aria-label="`${terms.title} list tools`" class="grid grid-cols-2 gap-1 p-1">
       <ToolbarButton v-for="tool in tools" :key="tool.key" as-child>
@@ -118,14 +121,14 @@ function goToPage(index: number) {
       <Button v-else size="sm" variant="outline" @click="pullQueue?.refresh(queueError.number)">Retry refresh</Button>
     </div>
     <template v-if="pullQueue">
-      <p v-if="!pageItems.length && !queueError && (refreshing === undefined || refreshing === 'poll')" class="notice">
+      <p v-if="!pageItems.length && !queueError && (refreshing === undefined || refreshing === 'poll')" class="flex flex-1 items-center justify-center px-3 py-2 text-center text-xs text-muted-foreground">
         {{ items.length ? `No ${terms.noun}s match these filters.` : `No open ${terms.noun}s.` }}
       </p>
       <ul v-if="pageItems.length" class="pull-list workspace-scroll">
         <PullQueueRow v-for="{ pr, assessment } in pageItems" :key="pr.number" :pr="pr" :assessment="assessment" :repository="repository"
           :new-comments="commentUpdates.recent.has(pr.number)"
           :preview="pullQueue.isPreview(pr.number)"
-          :selected="selected?.number === pr.number" :state="pullReviews?.states.get(pr.number)"
+          :selected="!branches.selected.value && selected?.number === pr.number" :state="pullReviews?.states.get(pr.number)"
           :change="pullQueue.badges.value.get(pr.number)" :refreshing="refreshing === pr.number" :refresh-disabled="refreshing !== undefined"
           :commit-phase="commitsByPull.get(pr.number)?.phase" :file-phase="fileReviews?.pullNumber === pr.number ? fileActivity?.phase : undefined"
           @open="emit('open', pr)" @refresh="pullQueue.refresh(pr.number)" @review="pullReviews?.review(pr.number)" @cancel="cancelReview(pr.number)" />

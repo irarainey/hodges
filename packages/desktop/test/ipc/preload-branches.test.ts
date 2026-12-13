@@ -1,0 +1,251 @@
+import { StaleFileDiffError } from "@workspace/core/repositories";
+import { expect, it, vi } from "vitest";
+import { captureActivity } from "../../../core/test/fixtures/capture-activity";
+import { fixtureScores } from "../../../core/test/fixtures/risk-scores";
+import { loggedWebClient, webActivity } from "../../../web/src/api/activity";
+import { IpcApiClient } from "../../../web/src/api/ipc";
+import { channels } from "../../src/ipc/channels";
+import { bridge, events, mock } from "./bridge-fixture";
+
+it("returns only a validated branch tip from the cancellable display-read channel", async () => {
+  const api = new IpcApiClient(bridge);
+  const head = "f".repeat(40),
+    signal = new AbortController().signal;
+  mock.invoke
+    .mockResolvedValueOnce({ value: head })
+    .mockResolvedValueOnce({ value: "private-message" });
+  const read = () =>
+    api.getBranchHead("private-repo", "private-branch", signal);
+  await expect(read()).resolves.toBe(head);
+  expect(mock.invoke).toHaveBeenCalledWith(channels.getBranchHead, {
+    url: "private-repo",
+    branch: "private-branch",
+    id: expect.any(String),
+  });
+  await expect(read()).rejects.toThrow("Invalid branch tip");
+});
+
+it("validates branch replies, preserves stale errors, and cancels only the selected branch review", async () => {
+  const logs = captureActivity(webActivity);
+  const api = loggedWebClient(new IpcApiClient(bridge));
+  const url = "private-repo",
+    branch = "private-branch",
+    revision = "a".repeat(64);
+  const controller = new AbortController();
+  const page = { branches: [branch], more: false, defaultBranch: "main" };
+  mock.invoke
+    .mockResolvedValueOnce({ value: page })
+    .mockResolvedValueOnce({ value: page })
+    .mockResolvedValueOnce({ error: "private-error", staleFileDiff: true });
+  await expect(
+    api.listBranches(url, "private/cursor+=", controller.signal),
+  ).resolves.toEqual(page);
+  await expect(
+    api.getBranchComparison(url, branch, controller.signal),
+  ).rejects.toThrow("Invalid branch comparison");
+  const review = () =>
+    api.reviewBranch(
+      url,
+      branch,
+      revision,
+      controller.signal,
+      "private-model",
+      "short",
+    );
+  await expect(review()).rejects.toBeInstanceOf(StaleFileDiffError);
+  let release!: () => void;
+  mock.invoke.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = () => resolve({ value: {} });
+      }),
+  );
+  const pending = review();
+  controller.abort();
+  release();
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  const id = mock.invoke.mock.lastCall?.[1].id;
+  expect(mock.send.mock.calls).toEqual([[channels.cancel, id]]);
+  expect(mock.invoke.mock.calls).toMatchObject([
+    [channels.listBranches, { url, page: "private/cursor+=" }],
+    [channels.getBranchComparison, { url, branch }],
+    [channels.reviewBranch, { url, branch, revision }],
+    [
+      channels.reviewBranch,
+      { id, url, branch, revision, model: "private-model", length: "short" },
+    ],
+  ]);
+  expect(
+    logs
+      .map(({ action, outcome }) => [action, outcome])
+      .filter(([_, outcome]) => outcome !== "started"),
+  ).toEqual([
+    ["listBranches", "completed"],
+    ["getBranchComparison", "failed"],
+    ["reviewBranch", "failed"],
+    ["reviewBranch", "cancelled"],
+  ]);
+  expect(JSON.stringify(logs)).not.toMatch(/private-|a{64}/);
+  expect(JSON.stringify(logs)).not.toContain(id);
+});
+
+it("routes live branch progress by request and revision and requires a valid terminal reply", async () => {
+  const records = captureActivity(webActivity);
+  const api = loggedWebClient(new IpcApiClient(bridge));
+  const revision = "a".repeat(64),
+    controller = new AbortController();
+  const onProgress = vi.fn();
+  const review = () =>
+    api.reviewBranch(
+      "private-repo",
+      "private-branch",
+      revision,
+      controller.signal,
+      "private-model",
+      "short",
+      { overviewOnly: true },
+      onProgress,
+    );
+  const progress = { kind: "synthesis", revision };
+  const result = {
+    revision,
+    files: [],
+    overview: {
+      level: "low",
+      scores: fixtureScores(1),
+      summary: "Private summary.",
+    },
+  };
+  mock.invoke.mockImplementationOnce(async (_, input) => {
+    events.emit(channels.progress, {}, "another-request", progress);
+    events.emit(channels.progress, {}, input.id, progress);
+    events.emit(channels.progress, {}, input.id, {
+      ...progress,
+      revision: "b".repeat(64),
+    });
+    return { value: result };
+  });
+  await expect(review()).rejects.toThrow("Invalid branch review progress");
+  expect(onProgress).toHaveBeenCalledExactlyOnceWith(progress);
+  expect(events.listenerCount(channels.progress)).toBe(0);
+  let release!: () => void;
+  mock.invoke.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = () => resolve({ value: result });
+      }),
+  );
+  const pending = review();
+  const id = mock.invoke.mock.lastCall?.[1].id;
+  controller.abort();
+  events.emit(channels.progress, {}, id, progress);
+  release();
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  expect(mock.send).toHaveBeenCalledExactlyOnceWith(channels.cancel, id);
+  expect(onProgress).toHaveBeenCalledOnce();
+  expect(events.listenerCount(channels.progress)).toBe(0);
+  expect(
+    records
+      .filter((r) => r.outcome !== "started")
+      .map((r) => [r.action, r.outcome]),
+  ).toEqual([
+    ["reviewBranchOverview", "failed"],
+    ["reviewBranchOverview", "cancelled"],
+  ]);
+  expect(JSON.stringify(records)).not.toMatch(/private-|a{64}|b{64}/);
+});
+
+it("validates the selected file and rejects malformed cached reports before displaying them", async () => {
+  const api = new IpcApiClient(bridge);
+  const url = "private-repo",
+    branch = "private-branch",
+    path = "private-file.ts",
+    revision = "a".repeat(64);
+  const signal = new AbortController().signal;
+  const file = {
+    path,
+    fingerprint: "private-fingerprint",
+    report: {
+      level: "low",
+      scores: fixtureScores(1),
+      summary: "Private summary.",
+      findings: [],
+    },
+  };
+  const readFile = () =>
+    api.reviewBranchFile(
+      url,
+      branch,
+      revision,
+      path,
+      signal,
+      "private-model",
+      "short",
+    );
+  mock.invoke
+    .mockResolvedValueOnce({ value: { ...file, path: "private-other.ts" } })
+    .mockResolvedValueOnce({ value: file });
+  await expect(readFile()).rejects.toThrow("Invalid branch file review");
+  await expect(readFile()).resolves.toEqual(file);
+  expect(mock.invoke).toHaveBeenLastCalledWith(channels.reviewBranchFile, {
+    url,
+    branch,
+    revision,
+    path,
+    model: "private-model",
+    length: "short",
+    id: expect.any(String),
+  });
+  const comparison = {
+    branch,
+    defaultBranch: "main",
+    head: "a".repeat(40),
+    base: "b".repeat(40),
+    mergeBase: "c".repeat(40),
+    revision,
+    files: {
+      items: [
+        {
+          path,
+          status: "added",
+          partial: false,
+          fingerprint: file.fingerprint,
+        },
+      ],
+      truncated: false,
+    },
+    commits: { items: [], truncated: false },
+  };
+  const read = () =>
+    api.getBranchComparison(url, branch, signal, "private-model", "short");
+  mock.invoke
+    .mockResolvedValueOnce({ value: comparison })
+    .mockResolvedValueOnce({
+      value: { ...comparison, cached: { files: [file] } },
+    })
+    .mockResolvedValueOnce({
+      value: {
+        ...comparison,
+        cached: { files: [{ ...file, fingerprint: "wrong" }] },
+      },
+    })
+    .mockResolvedValueOnce({
+      value: {
+        ...comparison,
+        cached: { files: [file], overview: file.report },
+      },
+    });
+  await expect(read()).resolves.toEqual(comparison);
+  await expect(read()).resolves.toMatchObject({ cached: { files: [file] } });
+  await expect(read()).rejects.toThrow("Invalid cached branch review");
+  await expect(read()).rejects.toThrow("Invalid cached branch review");
+  expect(mock.invoke).toHaveBeenLastCalledWith(
+    channels.getBranchComparison,
+    expect.objectContaining({
+      url,
+      branch,
+      model: "private-model",
+      length: "short",
+    }),
+  );
+});

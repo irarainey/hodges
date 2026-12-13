@@ -1,6 +1,9 @@
 import { activityLog, diagnosticLine } from "@workspace/core/activity-log";
+import type { RepositoryReply } from "@workspace/core/contracts";
 import { readPullDetails } from "@workspace/core/pull-details";
+import { RepositoryRateLimitError } from "@workspace/core/repositories";
 import { expect, it, onTestFinished, vi } from "vitest";
+import { repositoryResult } from "../../../web/src/api/ipc-request";
 import { channels } from "../../src/ipc/channels";
 import { trustedHandlers } from "../../src/ipc/main-handlers";
 
@@ -14,6 +17,53 @@ const ipc = vi.hoisted(() => ({
     >(),
 }));
 vi.mock("electron", () => ({ ipcMain: ipc }));
+
+it("preserves a GitHub throttle across the desktop reply without logging the rejected request", async () => {
+  const lines: string[] = [];
+  const log = activityLog("desktop", (record) =>
+    lines.push(diagnosticLine(record)),
+  );
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    new Response("private-body", {
+      status: 403,
+      statusText: "private-message",
+      headers: { "retry-after": "120", "x-request-id": "private-request-id" },
+    }),
+  );
+  onTestFinished(() => fetch.mockRestore());
+  trustedHandlers(log, () => true).handleRepository(
+    channels.getPullDetails,
+    "Cannot read PR",
+    async () =>
+      readPullDetails(
+        {
+          url: "https://github.com/private-owner/private-project",
+          auth: "token",
+          token: "private-token",
+        },
+        { mode: "github", token: "private-model-token" },
+        7,
+      ),
+  );
+  const handle = ipc.handle.mock.lastCall?.[1];
+  expect.assert(handle);
+  const reply = await handle({}, {});
+  expect(reply).toMatchObject({
+    providerStatus: 403,
+    retryAfterMs: expect.any(Number),
+  });
+  expect(reply).not.toHaveProperty("reconnect");
+  expect(JSON.stringify(reply)).not.toContain("private-");
+  const read = repositoryResult(
+    Promise.resolve(reply as RepositoryReply<unknown>),
+  );
+  await expect(read).rejects.toBeInstanceOf(RepositoryRateLimitError);
+  await expect(read).rejects.toThrow("HTTP 403");
+  expect(lines.at(-1)).toMatch(
+    /read PR details: failed.*rate_limit.*providerStatus=403/,
+  );
+  expect(lines.join("")).not.toContain("private-");
+});
 
 it.each([true, false])(
   "identifies which Azure change list contained a null path (iterations: %s)",

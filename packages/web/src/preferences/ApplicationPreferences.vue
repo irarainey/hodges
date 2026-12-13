@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useEventListener } from "@vueuse/core";
 import { reviewBudget, reviewConcurrency, reviewLengths } from "@workspace/core/contracts";
-import { maxReviewGuidanceChars, pullRefreshIntervals } from "@workspace/core/workspace-preferences";
+import { maxReviewGuidanceChars, pullRefreshIntervals, type RepositoryPreferences } from "@workspace/core/workspace-preferences";
 import { computed, nextTick, ref, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -13,6 +13,7 @@ import { useWorkspace } from "../workspace/workspace";
 import ClearReviewData from "./ClearReviewData.vue";
 import { useDiagnosticSettings } from "./diagnostic-settings";
 import { usePreferences } from "./preferences";
+import RepositoryPreferencesPane from "./RepositoryPreferencesPane.vue";
 import ReviewModelPicker from "./ReviewModelPicker.vue";
 
 type Theme = "light" | "dark";
@@ -43,6 +44,16 @@ const draftDescription = ref(preferences.autoReviewDescription);
 const draftLimit = ref(preferences.concurrentReviews);
 const draftLength = ref(preferences.reviewLength);
 const draftGuidance = ref(preferences.reviewGuidance);
+const draftRepository = ref("");
+const repoEdits = ref<Record<string, RepositoryPreferences>>({});
+const repositoryChanges = computed(() => Object.entries(repoEdits.value).map(([url, change]) => ({ url, ...change })));
+function editRepository(url: string, field: keyof RepositoryPreferences, value: string | undefined) {
+  const patch = { ...repoEdits.value[url] };
+  if (value === undefined) delete patch[field];
+  else patch[field] = value;
+  if (Object.keys(patch).length) repoEdits.value[url] = patch;
+  else delete repoEdits.value[url];
+}
 function totalWords(scope: "file" | "whole PR" | "commit") {
   return reviewBudget(scope, draftLength.value).summary.max;
 }
@@ -62,7 +73,7 @@ const descriptionChanged = computed(() => draftDescription.value !== preferences
 const limitChanged = computed(() => draftLimit.value !== preferences.concurrentReviews);
 const lengthChanged = computed(() => draftLength.value !== preferences.reviewLength);
 const guidanceChanged = computed(() => draftGuidance.value.trim() !== preferences.reviewGuidance);
-const hasChanges = computed(() => diagnostics.changed.value || refreshChanged.value || minutesChanged.value || timestampChanged.value || timeFormatChanged.value || loadImagesChanged.value || commentsChanged.value || modelChanged.value || autoChanged.value || newHeadChanged.value || descriptionChanged.value || limitChanged.value || lengthChanged.value || guidanceChanged.value || draftTheme.value !== props.theme);
+const hasChanges = computed(() => repositoryChanges.value.length > 0 || diagnostics.changed.value || refreshChanged.value || minutesChanged.value || timestampChanged.value || timeFormatChanged.value || loadImagesChanged.value || commentsChanged.value || modelChanged.value || autoChanged.value || newHeadChanged.value || descriptionChanged.value || limitChanged.value || lengthChanged.value || guidanceChanged.value || draftTheme.value !== props.theme);
 watch([() => preferences.githubConnection, () => session.status?.provider, () => session.status?.mode], () => {
   draftModels.value = [...preferences.selectedModels];
 });
@@ -82,6 +93,8 @@ async function open(section: "workspace" | "model" | "accounts" = "workspace") {
   draftLimit.value = preferences.concurrentReviews;
   draftLength.value = preferences.reviewLength;
   draftGuidance.value = preferences.reviewGuidance;
+  draftRepository.value = workspace.selectedRepository ?? "";
+  repoEdits.value = {};
   draftTheme.value = props.theme;
   draftModels.value = [...preferences.selectedModels];
   tab.value = section;
@@ -107,6 +120,7 @@ async function save() {
     ...(limitChanged.value && { concurrentReviews: draftLimit.value }),
     ...(lengthChanged.value && { reviewLength: draftLength.value }),
     ...(guidanceChanged.value && { reviewGuidance: draftGuidance.value.trim() }),
+    ...(repositoryChanges.value.length && { repositoryPreference: repositoryChanges.value }),
   };
   if (Object.keys(changes).length || modelChanged.value) {
     saving.value = true;
@@ -114,8 +128,10 @@ async function save() {
     saving.value = false;
     if (!saved) {
       if (preferences.modelError) tab.value = "model";
+      else if (repositoryChanges.value.length) tab.value = "repos";
       return;
     }
+    repoEdits.value = {};
   }
   if (draftTheme.value !== props.theme && !props.setTheme(draftTheme.value)) {
     tab.value = "workspace";
@@ -146,6 +162,7 @@ defineExpose({ open });
       <Tabs v-model="tab" orientation="vertical" class="preferences-body">
         <TabsList class="preferences-tabs" aria-label="Preferences sections">
           <TabsTrigger value="workspace">Workspace</TabsTrigger>
+          <TabsTrigger value="repos">Repos</TabsTrigger>
           <TabsTrigger value="review-runs">Review runs</TabsTrigger>
           <TabsTrigger value="review-style">Review style</TabsTrigger>
           <TabsTrigger value="model">Models</TabsTrigger>
@@ -197,18 +214,21 @@ defineExpose({ open });
             <option v-for="minutes in pullRefreshIntervals" :key="minutes" :value="minutes">{{ minutes }} {{ minutes === 1 ? "minute" : "minutes" }}</option>
           </select>
         </TabsContent>
+        <TabsContent value="repos" class="preferences-panel">
+          <RepositoryPreferencesPane v-if="showing && dialog" v-model:repository="draftRepository" :edits="repoEdits" :dialog="dialog" @edit="editRepository" />
+        </TabsContent>
         <TabsContent value="review-runs" class="preferences-panel">
           <h3 class="eyebrow">Automatic reviews</h3>
           <label class="choice">
             <input v-model="draftAuto" type="checkbox" aria-describedby="summary-preference-help">
             Automatically review {{ short }}s and files
           </label>
-          <p id="summary-preference-help" class="muted">Opening a {{ workspace.terms.noun }} starts a review when needed. Your model provider receives the {{ short }} details and changes. File reviews can include unchanged text from the file and, to check a serious finding, excerpts from related files. Turn this off to start reviews manually.</p>
+          <p id="summary-preference-help" class="muted">Opening a {{ workspace.terms.noun }} or a selected branch starts a review when needed. Your model provider receives the changes and, for a {{ short }}, its details. File reviews can include unchanged text from the file and, to check a serious finding, excerpts from related files. Turn this off to browse without starting reviews.</p>
           <label class="choice">
             <input v-model="draftNewHead" type="checkbox" :disabled="!draftAuto" aria-describedby="new-head-preference-help">
             Review again when the latest commit changes
           </label>
-          <p id="new-head-preference-help" class="muted">Review changed files and update the overview when you open a {{ workspace.terms.noun }} after a push, or when a refresh finds a new commit on the {{ short }} you're reading. Turn this off to keep refreshing without starting a review.</p>
+          <p id="new-head-preference-help" class="muted">Review changed files and update the overview when you open a {{ workspace.terms.noun }} after a push, or when a refresh finds a new commit on the {{ short }} you're reading or a branch you've added to the list. Turn this off to keep refreshing without starting a review.</p>
           <label class="choice">
             <input v-model="draftDescription" type="checkbox" :disabled="!draftAuto" aria-describedby="description-preference-help">
             Recheck edited titles and descriptions
@@ -227,7 +247,7 @@ defineExpose({ open });
             <option v-for="length in reviewLengths" :key="length" :value="length">{{ length[0].toUpperCase() + length.slice(1) }}</option>
           </select>
           <p id="review-length-help" class="muted">Up to {{ totalWords("whole PR") }} words for a small {{ short }} overview, {{ totalWords("commit") }} for a small commit, and {{ totalWords("file") }} for a file. Larger {{ short }}s and commits get more room. Scorecards and review notes don't count towards these limits.</p>
-          <label for="review-guidance">Review guidance</label>
+          <label for="review-guidance">General review guidance</label>
           <Textarea id="review-guidance" v-model="draftGuidance" :maxlength="maxReviewGuidanceChars" rows="3" aria-describedby="review-guidance-help"
             placeholder="For example: explain how changes affect someone upgrading from the previous release." />
           <p id="review-guidance-help" class="muted">Your model receives this optional guidance only with new reviews and chat requests. Saving changes won't start a review or change existing reviews and ratings. Guidance cannot change the review rules or enable tools. Do not include secrets.</p>

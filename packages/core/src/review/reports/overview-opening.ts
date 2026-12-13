@@ -31,7 +31,9 @@ function inWords(count: number): string {
   throw new RangeError("Expected a non-negative integer change count.");
 }
 
-function countNotice(words: string, request: "PR" | "MR" = "PR") {
+function countNotice(words: string, request: "PR" | "MR" | "branch" = "PR") {
+  if (request === "branch")
+    return `There are ${words} main changes on this branch.`;
   return `There are ${words} main changes implemented in this ${request}.`;
 }
 
@@ -57,7 +59,7 @@ const copiedNotice = new RegExp(
 
 export function displayOverviewSummary(
   summary: string,
-  request: "PR" | "MR" = "PR",
+  request: "PR" | "MR" | "branch" = "PR",
 ) {
   return summary.replace(savedNotice, (notice, words: string) => {
     if (!/^\d/u.test(words)) return countNotice(words, request);

@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useRequestTerms } from "../../repository/provider-presentation";
 import RepositoryLink from "../../repository/RepositoryLink.vue";
+import { compactReviewActivity } from "../overview/activity-label";
 import type { PullReviewState } from "../overview/pull-reviews";
 import RiskPill from "../reports/RiskPill.vue";
 import ApprovalPill from "./ApprovalPill.vue";
@@ -25,16 +26,7 @@ const fileLabel = computed(() => {
   if (!files) return props.preview ? "Loading changed file count" : "Changed file count unavailable";
   return `${files.truncated ? "At least " : ""}${files.count} changed ${files.count === 1 ? "file" : "files"}`;
 });
-const activity = computed(() => {
-  switch (props.state?.phase) {
-    case "queued": return "Review queued";
-    case "files": return "Reviewing files";
-    case "running": return "Generating overview";
-    case "description": return "Checking description";
-  }
-  if (props.commitPhase) return props.commitPhase === "queued" ? "Commit review queued" : "Reviewing commit";
-  if (props.filePhase) return props.filePhase === "queued" ? "File review queued" : "Reviewing files";
-});
+const activity = computed(() => compactReviewActivity(props.state?.phase, props.filePhase, props.commitPhase));
 const branchLabel = computed(() => {
   const { source, target, comparison } = props.pr;
   return `From ${source} to ${target}. ${comparison?.ahead ?? "Unknown"} ahead, ${comparison?.behind ?? "unknown"} behind.${comparison?.unavailable ? ` ${comparison.unavailable}` : ""}`;

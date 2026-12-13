@@ -1,10 +1,9 @@
 import { failureOutcome } from "@workspace/core/activity-log";
+import { ReviewError } from "@workspace/core/pull-report";
 import {
-  PullDetailError,
-  RepositoryAccessError,
+  isProviderServerStatus,
   RepositoryError,
-  RepositoryRateLimitError,
-  StaleFileDiffError,
+  repositoryErrorReply,
 } from "@workspace/core/repositories";
 import type { Context } from "hono";
 import { compressibleJson } from "../http/json";
@@ -16,25 +15,20 @@ export function repositoryFailure(error: unknown, sessionEnded: AbortSignal) {
       status: 401 as const,
       body: { error: "Your session ended. Sign in again.", reconnect: true },
     };
-  if (error instanceof RepositoryAccessError)
-    return {
-      status: 400 as const,
-      body: { error: error.message, reconnect: true },
-    };
-  if (error instanceof RepositoryRateLimitError)
-    return {
-      status: 429 as const,
-      body: { error: error.message, retryAfterMs: error.retryAfterMs },
-    };
-  if (error instanceof StaleFileDiffError)
-    return { status: 412 as const, body: { error: error.message } };
-  if (error instanceof PullDetailError)
-    return {
-      status: 400 as const,
-      body: { error: error.message, code: PullDetailError.code },
-    };
-  if (error instanceof RepositoryError)
-    return { status: 400 as const, body: { error: error.message } };
+  if (error instanceof RepositoryError) {
+    const body = repositoryErrorReply(error);
+    const status =
+      body.retryAfterMs !== undefined
+        ? 429
+        : body.staleFileDiff
+          ? 412
+          : isProviderServerStatus(body.providerStatus)
+            ? 502
+            : 400;
+    return { status, body } as const;
+  }
+  if (error instanceof ReviewError)
+    return { status: 502 as const, body: { error: error.message } };
 }
 
 export async function readRepositoryResponse<P, T>(
@@ -45,6 +39,7 @@ export async function readRepositoryResponse<P, T>(
     signal: AbortSignal,
     onPreview?: (preview: P) => Promise<void>,
   ) => Promise<T>,
+  event: "preview" | "progress" = "preview",
 ) {
   c.header("Vary", "Accept", { append: true });
   if (c.req.header("Accept") !== "text/event-stream") {
@@ -60,7 +55,7 @@ export async function readRepositoryResponse<P, T>(
       const result = await read(lifetime, (preview) => {
         lifetime.throwIfAborted();
         return stream.writeSSE({
-          event: "preview",
+          event,
           data: JSON.stringify(preview),
         });
       });

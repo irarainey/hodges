@@ -1,10 +1,23 @@
-# Find a pull request
+# Choose a branch or pull request
 
-Choose a repository to see its open PRs. Select a title to read the PR, or use the card's **…** menu to refresh, review or cancel without opening it.
+Select a connected repository in the left pane. **Branches** shows branches you choose to follow. **Pull requests** (**Merge requests** on GitLab) lists open requests without you having to add them.
 
-You can open a PR as soon as its title appears. Counts and ratings load afterwards. If you filter by approval or risk, the list waits for those checks before showing matching cards.
+## Understand a branch before opening a PR or MR
 
-For GitLab, the list is **Merge requests**. Use the project's MR number (for example `!42` or `42`) in the number filter. `#42` identifies a GitLab issue, not an MR.
+1. Push your branch to the connected repository. Hodges reads what is on GitHub.com, GitLab.com or Azure DevOps Services; it can't read your working tree or commits you haven't pushed.
+2. Select **+** beside **Branches**, choose the pushed branch, then select **Add**. Adding the card starts tracking the branch; it doesn't call a model. If you only want to browse diffs, turn off [automatic reviews](preferences.md#review-runs) before opening the card.
+3. Open the card. **Files** shows what your branch changed since it last shared a commit with the target branch. Changes made only on the target aren't shown as deletions. The target starts as the repository's default; choose a different one in [Preferences → Repos](preferences.md#repos).
+4. Read the **Overview** or choose **Review all files** if you're reviewing manually. Expand a file to compare the explanation with the diff. Use **Ask Hodges** on the overview or a reviewed file, or **Explain these lines** on a selection.
+
+Use the card's **…** menu to **Refresh branch**, **Review** (or **Review again**) or **Remove from list**. Removing the card doesn't delete the branch. [After another push](updates.md#find-whats-new), a list refresh can start a new review even if the card isn't open.
+
+**Commits** lists up to 100 commits; select an ID to open it on the provider's website. The file list shows up to 300 files. Hodges flags incomplete lists and skips files without a complete text diff. If either branch moves during review, refresh the comparison. A branch has no request description, posted comments or approvals. Individual commit reviews are available on PRs and MRs, not standalone branches.
+
+## Find a pull request
+
+Select a PR title to open it, or use the card's **…** menu to refresh, review or cancel. You can open a PR as soon as its title appears. Counts and ratings load afterwards. Filtering by approval or risk waits for those checks.
+
+For GitLab, use the project's MR number (for example `!42` or `42`) in the number filter. `#42` identifies a GitLab issue, not an MR.
 
 ## Filter or sort the list
 
@@ -32,4 +45,4 @@ The PR card counts comments across the whole request. The **Comments** tab count
 
 If the comment count goes up on a PR authored by the connected repository account, its bubble pulses briefly (a steady outline with reduced motion). If you're reading that PR, its badge also says **New**. Otherwise, select the PR number in the status bar to open it, even if a filter hides its card.
 
-[Understand your first PR](first-review.md) · [Guide contents](../../USERGUIDE.md)
+[Understand your first change](first-review.md) · [Guide contents](../../USERGUIDE.md)

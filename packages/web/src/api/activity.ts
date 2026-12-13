@@ -4,7 +4,10 @@ import {
   pullDiagnosticKey,
 } from "@workspace/core/activity-log";
 import type { ApiClient } from "@workspace/core/contracts";
-import { RepositoryAccessError } from "@workspace/core/repositories";
+import {
+  RepositoryAccessError,
+  RepositoryError,
+} from "@workspace/core/repositories";
 import { webActivity } from "../app/interface-errors";
 import { HttpError } from "./http";
 
@@ -39,9 +42,13 @@ export function loggedWebClient(api: ApiClient): ApiClient {
         return result;
       } catch (error) {
         const status =
-          error instanceof HttpError || error instanceof RepositoryAccessError
+          error instanceof HttpError
             ? error.status
-            : undefined;
+            : error instanceof RepositoryError &&
+                "httpStatus" in error &&
+                typeof error.httpStatus === "number"
+              ? error.httpStatus
+              : undefined;
         finish(
           error instanceof RepositoryAccessError ||
             status === 401 ||
@@ -73,6 +80,15 @@ export function loggedWebClient(api: ApiClient): ApiClient {
     connectRepository: wrap("connectRepository", api.connectRepository),
     removeRepository: wrap("removeRepository", api.removeRepository),
     clearReviewData: wrap("clearReviewData", api.clearReviewData),
+    listBranches: wrap("listBranches", api.listBranches),
+    getBranchHead: wrap("getBranchHead", api.getBranchHead),
+    getBranchComparison: wrap("getBranchComparison", api.getBranchComparison),
+    reviewBranch: (...args) =>
+      wrap(
+        args[6]?.overviewOnly ? "reviewBranchOverview" : "reviewBranch",
+        api.reviewBranch,
+      )(...args),
+    reviewBranchFile: wrap("reviewBranchFile", api.reviewBranchFile),
     listPullRequests: wrap("listPullRequests", api.listPullRequests),
     getOpenPull: wrap("getOpenPull", api.getOpenPull),
     getPullDetails: wrap("getPullDetails", api.getPullDetails),
@@ -100,10 +116,11 @@ export function loggedWebClient(api: ApiClient): ApiClient {
       wrap(
         args[2].action === "restart"
           ? "restartConversation"
-          : args[2].action === "nameFile"
-            ? "nameFileConversation"
-            : args[2].action === "deleteArchive"
-              ? "deleteArchive"
+          : args[2].action === "nameConversation"
+            ? "nameConversation"
+            : args[2].action === "deleteArchive" ||
+                args[2].action === "deleteHistory"
+              ? args[2].action
               : "reviewChat",
         api.reviewChat,
       )(...args),

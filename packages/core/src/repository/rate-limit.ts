@@ -12,7 +12,12 @@ export function isRetryDelay(value: unknown): value is number {
 export class RepositoryRateLimitError extends RepositoryError {
   readonly retryAt: number;
 
-  constructor(message: string, retryAfterMs: number) {
+  constructor(
+    message: string,
+    retryAfterMs: number,
+    readonly providerStatus: 403 | 429 = 429,
+  ) {
+    // Keep throttles distinct from permission denials for fallback reads.
     super(message, 429);
     this.retryAt = Date.now() + retryAfterMs;
   }
@@ -22,8 +27,12 @@ export class RepositoryRateLimitError extends RepositoryError {
   }
 }
 
-export function providerRateLimit(response: Response, github: boolean) {
+export function providerRateLimit(
+  response: Response,
+  provider: "GitHub" | "GitLab" | "Azure DevOps",
+) {
   const { status, headers } = response;
+  const github = provider === "GitHub";
   const retry = headers.get("retry-after");
   const exhausted = github && headers.get("x-ratelimit-remaining") === "0";
   if (
@@ -39,8 +48,10 @@ export function providerRateLimit(response: Response, github: boolean) {
       (/^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - now),
     reset && /^\d+$/.test(reset) && Number(reset) * 1000 - now,
   ].filter(isRetryDelay);
+  const delay = delays.length ? Math.max(...delays) : 60_000;
   return new RepositoryRateLimitError(
-    `${github ? "GitHub" : "The repository provider"} is rate-limiting requests (HTTP ${status}). Wait before retrying.`,
-    delays.length ? Math.max(...delays) : 60_000,
+    `${provider} is rate-limiting requests (HTTP ${status}). Wait before retrying: ${Math.ceil(delay / 1000)} seconds.`,
+    delay,
+    status,
   );
 }

@@ -1,4 +1,4 @@
-import type { ReviewLength } from "../contracts/review-options";
+import type { ReviewGuidance, ReviewLength } from "../contracts/review-options";
 import type { PullDetails } from "../pulls/context";
 import type { ReviewHistory } from "./history";
 import { profileKey } from "./profile";
@@ -12,7 +12,7 @@ export function openingReview(
   comparison: Pick<PullDetails, "headCommit" | "revision" | "queueStamp">,
   model?: string,
   length?: ReviewLength,
-  guidance?: string,
+  guidance?: ReviewGuidance,
 ) {
   const tip = revisions.reviewedTip(
     url,

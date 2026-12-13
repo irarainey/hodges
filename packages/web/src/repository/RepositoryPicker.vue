@@ -5,21 +5,24 @@ import {
   SelectContent, SelectItem, SelectItemIndicator, SelectItemText, SelectPortal,
   SelectRoot, SelectTrigger, SelectValue, SelectViewport,
 } from "reka-ui";
+import { ref } from "vue";
 import RepositoryLabel from "./RepositoryLabel.vue";
 
-defineProps<{ repositories: string[] }>();
+defineProps<{ repositories: string[]; id?: string; popupContainer?: HTMLElement }>();
 const selected = defineModel<string>({ required: true });
+const open = ref(false);
 </script>
 
 <template>
-  <SelectRoot v-model="selected">
-    <SelectTrigger class="select-control repo-trigger" aria-label="Repository">
+  <SelectRoot v-model="selected" v-model:open="open">
+    <SelectTrigger :id="id" class="select-control repo-trigger" aria-label="Repository">
       <SelectValue class="min-w-0"><RepositoryLabel :url="selected" /></SelectValue>
       <ChevronDown aria-hidden="true" class="ml-auto size-4 shrink-0" />
     </SelectTrigger>
-    <SelectPortal>
+    <SelectPortal :to="popupContainer">
       <div class="repo-picker-layer">
-        <SelectContent position="popper" position-strategy="absolute" align="start" :side-offset="4" :collision-padding="6" class="repo-options" aria-label="Repositories">
+        <SelectContent position="popper" position-strategy="absolute" align="start" :side-offset="4" :collision-boundary="popupContainer" :collision-padding="6"
+          class="repo-options" aria-label="Repositories" @escape-key-down.prevent="open = false">
           <SelectViewport>
             <SelectItem v-for="url in repositories" :key="url" :value="url" :text-value="parseRepository(url).label" class="repo-option">
               <SelectItemText class="min-w-0"><RepositoryLabel :url="url" show-provider /></SelectItemText>

@@ -1,6 +1,6 @@
 # Connect a repository
 
-In **Setup → Repositories**, paste the repository's HTTPS address, not a PR or MR link. Hodges needs read access only. It supports [GitHub.com](#github), [GitLab.com](#gitlab) and [Azure DevOps Services](#azure-devops-services), not self-hosted instances.
+In **Setup → Repositories**, paste the repository's HTTPS address, not a branch, PR or MR link. Use the read permissions below for open requests and pushed branches. Hodges supports [GitHub.com](#github), [GitLab.com](#gitlab) and [Azure DevOps Services](#azure-devops-services), not self-hosted instances.
 
 ## GitHub
 
@@ -38,11 +38,20 @@ Use an address like `https://dev.azure.com/ORGANISATION/PROJECT/_git/REPOSITORY`
 2. Under **Scopes**, choose **Custom defined → Code → Read** (`vso.code`), then **Create**. This token is scoped to an organisation, not a single repository; your account's permissions still apply. Leave **Full access** and write permissions off.
 3. Copy the token into Hodges' **Azure DevOps personal access token** field and choose **Connect repository**. If it fails, check the organisation, expiry and scope. If your organisation blocks PATs, ask an administrator about the policy rather than adding permissions.
 
+## If a repository read fails
+
+The HTTP number in a provider error is from GitHub, GitLab or Azure DevOps. It does not mean your model account has failed.
+
+- **401 — credential rejected.** Reconnect GitHub if you used its sign-in. If you used a repository token, check its expiry or revocation and replace it in Setup if needed.
+- **403 — access denied.** Check the repository selection, read permissions and organisation approval for the credential you used (see the provider instructions above). Do not grant write access.
+- **Rate limit — 429, or a GitHub 403 identified as throttling.** Wait for the retry time. The pull list can be incomplete until the next refresh; replacing the token is not the remedy.
+- **5xx — provider error.** Retry the read later and check the provider's service status if it persists. Keep your existing connection.
+
 <a name="once-connected"></a>
 
 ## Open the workspace
 
-Once a repository shows **Connected**, choose **Open workspace** to see its open requests. To connect more repositories first, stay on this screen.
+Once a repository shows **Connected**, choose **Open workspace** to [add a pushed branch or open a request](pull-list.md). You don't need an open PR to use the workspace.
 
 From the workspace, choose **View → Manage repositories** or the **+** beside the repository picker to return to this screen.
 
@@ -54,7 +63,7 @@ Signing out clears tokens, not addresses. After signing back in, choose **Contin
 
 1. If you're signed in with GitHub and the repository is on GitHub, choose **Connect with GitHub** to check access with that sign-in. Otherwise, or if you prefer a separate token, choose **Enter token**. Hodges fills in the URL; paste the repository token and choose **Connect repository**.
 2. **Connect with GitHub** also checks other disconnected repositories saved under the same GitHub user or organisation. A repository the GitHub App can't read stays disconnected. Existing connections, including those using separate tokens, are left alone.
-3. Choose **Open workspace**. Only connected repositories appear in the workspace picker. The others stay in Setup, even if an access check failed.
+3. Choose **Open workspace**. Repositories whose access checks failed stay in Setup so you can retry.
 
 ## Replace a repository token
 
@@ -64,4 +73,4 @@ If other saved repositories on that provider are disconnected or use a separate 
 
 Enter repository tokens only in the repository token field, not in a URL or the model API-key field. Keep tokens out of logs, issues and chat. **If a token leaks, revoke it at the provider immediately.** Removing a repository from Hodges doesn't revoke the token.
 
-**Next: [Understand your first PR](first-review.md)** · [Guide contents](../../USERGUIDE.md)
+**Next: [Understand your first change](first-review.md)** · [Guide contents](../../USERGUIDE.md)

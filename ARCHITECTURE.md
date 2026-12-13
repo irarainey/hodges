@@ -11,7 +11,7 @@ The Vue application runs in a browser or an Electron renderer. At startup it sel
 
 Both hosts use the [same API contract](packages/core/src/contracts/api.ts). A review returns an explanation, a record of what was reviewed and any findings tied to changed lines. It doesn't return an approval decision. With automatic reviews off, readers can inspect the diff without calling a model. Neither host can write to a PR: the comment shortcut opens a [provider link](packages/core/src/repository/links.ts), as specified in [ADR 0007](docs/adr/0007-read-only-comment-handoff.md).
 
-Inside core, follow a review from [reading the provider's changes](packages/core/src/pulls/snapshots/pull.ts), through [building the patch](packages/core/src/diff/snapshot-change.ts), to [reviewing the files and writing the overview](packages/core/src/review/overview/assessment.ts). The cache keeps [evidence a new review can reuse](packages/core/src/cache/revision-entries.ts) separate from [reports the reader can still open](packages/core/src/cache/history.ts). Both hosts use the same `@workspace/core` entry points; see the [core maintenance guide](.github/instructions/core-maintainability.instructions.md) when adding a module.
+Core reads changes from an open [PR or MR](packages/core/src/pulls/snapshots/pull.ts) or a [pushed branch](packages/core/src/branches/comparison.ts), not from the developer's checkout. See [branch comparisons](#branch-comparisons) for the branch path and [follow one PR review](#follow-one-pr-review) for the request path. Both hosts use the same `@workspace/core` entry points.
 
 ## Repository API traffic
 
@@ -27,6 +27,12 @@ The [provider reader](packages/core/src/repository/reader.ts) uses native `fetch
 For a wide Azure PR with a merge, [file attribution](packages/core/src/pulls/azure-file-history.ts) compares the remaining member commits' changed paths. A single match needs no ordering. When several commits touched a path, use confirmed ancestry or the provider's path history, never timestamps. An incomplete scan cannot establish a unique match.
 
 When a provider throttles a list read, in-flight requests may finish, but the reader starts no more work. The host returns any listed rows and the remaining cooldown. The repository's list controller keeps previously shown rows and resumes from page one after the cooldown; an unread page is not evidence that a request closed.
+
+### Branch comparisons
+
+The host reads the [target branch](packages/core/src/branches/connection.ts) from repository preferences, never from a comparison request. Connecting a repository saves the provider's default if available. Reconnecting preserves that choice. Without a saved target, the host asks the provider for its current default.
+
+The [comparison](packages/core/src/branches/comparison.ts) identifies the repository, both branch names, their tip commits and their common ancestor. GitHub and GitLab supply patches. For Azure, the host builds patches from the common ancestor and head file versions. The [branch review job](packages/core/src/branches/review-job.ts) rebuilds the evidence before a model call and checks that the target and tips still match before returning the result. Restoring a review or rewriting an overview requires a fresh authorised comparison and matching host-owned evidence, not file assessments supplied by the renderer. Branch reviews and chats have no PR number and don't share a PR's history.
 
 ## Posted comments
 
@@ -83,7 +89,7 @@ Only the head commit review can use a matching PR assessment as context or suppl
 
 ### Saved results
 
-The [review cache](packages/core/src/cache/review-cache.ts) keeps guards for in-flight writes in memory and completed reports in [host-side SQLite](packages/core/src/cache/sqlite-store.ts). Opening other PRs can evict idle entries, but not a running review's guard. A revision change or reset still invalidates its writer. Reuse is limited to the authorised repository, PR and review profile (models, length, guidance and prompt version). Across revisions, the file path, fingerprint and context must still match. A report that no longer qualifies for reuse can still be displayed. Removing a grant or ending its session clears both source and review data.
+The [review cache](packages/core/src/cache/review-cache.ts) keeps guards for in-flight writes in memory and completed reports in [host-side SQLite](packages/core/src/cache/sqlite-store.ts). Opening other PRs can evict idle entries, but not a running review's guard. A revision change or reset still invalidates its writer. Reuse is limited to the authorised repository, PR and review profile (models, length, general guidance, guidance for that repository and prompt version). The profile hashes the two guidance fields separately from the evidence; another repository's preferences cannot affect a cache hit here. Across revisions, the file path, fingerprint and context must still match. A report that no longer qualifies for reuse can still be displayed. Removing a grant or ending its session clears both source and review data.
 
 **Clear local review data** is a cache reset, not a sign-out. The [hosted route](packages/server/src/repository/routes.ts) and [desktop handler](packages/desktop/src/repository/handlers.ts) stop repository work, discard temporary previews and prepared snapshots, and clear the review cache, including conversations. The hosted route clears only the signed-in session; the desktop handler clears this installation's review data. Neither drops the database, preferences or repository grants.
 
@@ -103,9 +109,11 @@ Review buttons and line selections link to a stable conversation ID. **New conve
 
 A GitHub line conversation can rely on PR-read permission alone only if the host recorded that the selected lines came from the provider's PR patch. For reconstructed patches and older line conversations with unknown provenance, the host checks Contents access at the original commit before returning saved turns or sending the evidence to a model.
 
-A separate, bounded host job names the opening exchange without resending the diff or later turns. Leaving a file or selected-lines discussion also triggers this job without archiving it. The job belongs to the repository grant and session, not the pane, and only writes the title if the same transcript version still exists. Naming doesn't change its timestamp, interrupt a reply or select a chat. The toolbar opens the list; file-specific navigation can still resume a current thread after checking access.
+Branch and PR chats share the conversation lifecycle but have separate storage keys. For a branch the host reconstructs the original pinned comparison under the current grant and checks the file fingerprint (or the overview's file and commit evidence) before returning a transcript or using it for inference. This matters on Azure, where an individual file can become unreadable while the commit is still visible. A conversation on an older comparison is read-only. The host checks both tips again before saving a model reply.
 
-Deleting a conversation removes its transcript and history entry together. The host checks the stored archive flag inside that transaction: an outdated review may appear in history, but its original ID still belongs to the review and cannot be deleted this way.
+A separate, bounded host job names the opening exchange without resending the diff or later turns. Leaving an overview, file or selected-lines chat after a reply can trigger this job without archiving it. The job belongs to the repository grant and session, not the pane. It writes the title only if the same transcript version still exists, without changing its timestamp, interrupting a reply or selecting a chat.
+
+The renderer offers deletion for every entry in conversation history, not for current chats. This is a local cache operation scoped to the signed-in workspace, connected repository and PR or branch; it returns no review evidence and needs no provider read. In one version-checked transaction the host removes the history entry and its resume pointer, if selected. It drops a standalone archive. For a review or line selection it clears the messages and title but preserves the stable ID and evidence, so a review link can be used again without restoring the deleted discussion. Older archive-only clients still cannot delete linked discussions with their unversioned request.
 
 ### Ratings and line notes
 
@@ -136,6 +144,8 @@ On selection, the tab bar can show ratings and counts from the last matching dis
 On the initial list load, each authorised provider page supplies selectable rows before its comparison, feedback and rating reads finish. The host enriches that same page rather than listing it again. A preview is not a successful refresh: the renderer discards unfinished rows on failure, and subsequent refreshes and polls keep the previous list until the new one is complete.
 
 Only the selected repository polls for updates. Automatic refresh uses the same reads as manual refresh and skips a poll if the list is busy. Switching repositories or turning polling off discards any pending page result and stops pagination.
+
+For explicitly selected branches, a repository refresh reads just the authorized source refs. The first observation sets a baseline, not a review trigger. A changed head invalidates that branch's old work. The workspace loads its pinned comparison if the branch is open or both automatic review settings permit a whole-branch review. Opening or refreshing the pane supersedes an older tip read; removing a branch discards its baseline and cancels its work.
 
 A PR missing from a page may just have moved. The workspace checks whether it's still open before closing its pane. If a refresh finds the revision already under review, that review continues. For an Azure PR with a long description, the workspace reads the PR itself because the list response can shorten the text.
 

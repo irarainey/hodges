@@ -8,6 +8,7 @@ import type { PullPage, PullSummary } from "../pulls/list/item";
 import type { RepositoryInput } from "../repository/address";
 import type { PullDetailError } from "../repository/errors";
 import type { AuthStatus, Credentials, GitHubChallenge } from "./account";
+import type { BranchApi, DesktopBranchApi } from "./branches";
 import type { ChatDelta, ReviewChatRequest, ReviewChatResult } from "./chat";
 import type { CommitFileList } from "./commit-files";
 import type { FileComment, PullComment } from "./inline-comments";
@@ -40,10 +41,10 @@ export { displayOverviewSummary } from "../review/reports/overview-opening";
 export const userGuideUrl =
   "https://github.com/irarainey/hodges/blob/main/USERGUIDE.md";
 
-export interface ApiClient {
+export interface ApiClient extends BranchApi {
   reviewChat(
     url: string,
-    number: number,
+    subject: number | string,
     request: ReviewChatRequest,
     onText?: (delta: ChatDelta) => void,
   ): Promise<ReviewChatResult>;
@@ -130,15 +131,15 @@ export interface ApiClient {
 }
 
 // Structured replies preserve recovery information across Electron's context bridge.
-export type RepositoryReply<T> =
-  | { value: T }
-  | {
-      error: string;
-      reconnect?: true;
-      retryAfterMs?: number;
-      staleFileDiff?: true;
-      code?: typeof PullDetailError.code;
-    };
+export interface RepositoryFailureReply {
+  error: string;
+  reconnect?: true;
+  retryAfterMs?: number;
+  providerStatus?: number;
+  staleFileDiff?: true;
+  code?: typeof PullDetailError.code;
+}
+export type RepositoryReply<T> = { value: T } | RepositoryFailureReply;
 
 // Electron can proxy callbacks across contextBridge, but not AbortSignal.
 export interface DiagnosticSettings {
@@ -149,18 +150,26 @@ export interface DiagnosticSettings {
 
 export interface DesktopBridge
   extends Omit<
-    ApiClient,
-    | "testConnection"
-    | "summarisePull"
-    | "getFileChange"
-    | "getCommitFiles"
-    | "getDescriptionImage"
-    | "getInlineComments"
-    | "getPullComments"
-    | "listPullRequests"
-    | "getPullDetails"
-    | "getOpenPull"
-  > {
+      ApiClient,
+      | "testConnection"
+      | "connectRepository"
+      | "reviewChat"
+      | "summarisePull"
+      | "getFileChange"
+      | "getCommitFiles"
+      | "getDescriptionImage"
+      | "getInlineComments"
+      | "getPullComments"
+      | "listPullRequests"
+      | "getPullDetails"
+      | "getOpenPull"
+      | keyof BranchApi
+    >,
+    DesktopBranchApi {
+  connectRepository(input: RepositoryInput): Promise<RepositoryReply<string>>;
+  reviewChat(
+    ...args: Parameters<ApiClient["reviewChat"]>
+  ): Promise<RepositoryReply<ReviewChatResult>>;
   getDiagnostics(): Promise<DiagnosticSettings>;
   chooseDiagnosticFolder(): Promise<string | null>;
   updateDiagnostics(
@@ -251,13 +260,19 @@ export type {
   AnalysisEngine,
   PullAssessments,
 } from "./analysis-engine";
+export type {
+  BranchComparison,
+  BranchFile,
+  BranchPage,
+  BranchReview,
+} from "./branches";
 
 export {
   type ChatDelta,
   isReviewChatId,
   type LineChatSelection,
   maxResumeIds,
-  needsFileConversationTitle,
+  needsConversationTitle,
   type ReviewChatInput,
   type ReviewChatRequest,
   type ReviewChatResult,

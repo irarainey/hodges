@@ -11,9 +11,10 @@ import {
 import { useSession } from "../account/session";
 import { webPullActivity } from "../api/activity";
 import { useApiClient } from "../api/injection";
+import { useBranchWorkspace } from "../branches/branch-workspace";
 import { usePreferences } from "../preferences/preferences";
 import { useWorkspaceProfile } from "../preferences/workspace-profile";
-import { fileConversationTitles } from "../review/chat/file-conversation-titles";
+import { conversationTitles } from "../review/chat/conversation-titles";
 import { useFileRiskFilter } from "../review/files/file-risk-filter";
 import { createPullReviews } from "../review/overview/pull-reviews";
 import { createCommentUpdates } from "../review/queue/comment-updates";
@@ -34,6 +35,12 @@ export function usePullWorkspace(repository: string) {
   const preferences = usePreferences();
   const reviewModel = toRef(preferences, "reviewModel");
   const active = computed(() => workspace.selectedRepository === repository);
+  const branches = useBranchWorkspace(
+    repository,
+    computed(
+      () => active.value && session.connected && !workspace.clearingReviewData,
+    ),
+  );
   const pullQueue = shallowRef<ReturnType<typeof createPullQueue>>();
   const pullReviews = shallowRef<ReturnType<typeof createPullReviews>>();
   const pane = useSelectedPull(repository, active, pullQueue, pullReviews);
@@ -50,7 +57,9 @@ export function usePullWorkspace(repository: string) {
     closeFileFor,
   } = pane;
   const openPull = computed(() =>
-    active.value && (!workspace.narrow || !workspace.mobileQueueVisible)
+    active.value &&
+    !branches.selected.value &&
+    (!workspace.narrow || !workspace.mobileQueueVisible)
       ? selected.value?.number
       : undefined,
   );
@@ -156,9 +165,11 @@ export function usePullWorkspace(repository: string) {
       () => preferences.reviewLength,
       () => preferences.reviewGuidance,
       () => workspace.clearingReviewData,
+      () => profile.settings.repositoryPreferences[repository]?.reviewGuidance,
     ],
     ([identity, length, , clearing], [oldIdentity], onCleanup) => {
       if (clearing || identity !== oldIdentity) {
+        branches.reset();
         commentUpdates.clear();
         collapsedByPull.clear();
         close();
@@ -282,6 +293,7 @@ export function usePullWorkspace(repository: string) {
           },
         (number) => reviews.states.get(number),
         commentUpdates,
+        branches.refreshHeads,
       );
       pullQueue.value = list;
       onCleanup(() => {
@@ -340,7 +352,8 @@ export function usePullWorkspace(repository: string) {
   watch(() => preferences.autoSummarise, pane.setAutomatic, { flush: "sync" });
   return {
     repository,
-    chatTitles: fileConversationTitles(api, repository),
+    branches,
+    chatTitles: conversationTitles(api, repository),
     selected,
     selectedFile,
     collapsedFileGroups,
@@ -371,7 +384,13 @@ export function usePullWorkspace(repository: string) {
     currentChatIds,
     commitsByPull,
     cancelReview,
-    open: (pr: PullSummary) => load(pr, "open"),
+    open(pr: PullSummary) {
+      branches.picker.close();
+      const resume =
+        branches.selected.value && selected.value?.number === pr.number;
+      branches.close();
+      if (!resume) return load(pr, "open");
+    },
     refreshDetails: (manualFile?: string) =>
       selected.value && load(selected.value, "refresh", manualFile),
     retryDetails: pane.retryDetails,

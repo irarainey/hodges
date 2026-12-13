@@ -26,6 +26,7 @@ import {
   withDisplayRead,
 } from "../ipc/requests";
 import { type ReviewEngine, registerReviewHandlers } from "../review/handlers";
+import { registerBranchHandlers } from "./branches";
 import { registerDisplayReads } from "./display-reads";
 import { createRepositorySession, type RepositoryVault } from "./session";
 
@@ -54,7 +55,7 @@ export function registerRepositoryHandlers(
     model: string | undefined,
     length: ReviewLength,
   ) {
-    const guidance = reviewGuidance();
+    const guidance = reviewGuidance(url);
     return (number: number, stamp?: string) =>
       reviews.displayRating(url, number, stamp, model, length, guidance);
   }
@@ -225,7 +226,7 @@ export function registerRepositoryHandlers(
           prepared,
           reviews,
           {
-            guidance: reviewGuidance(),
+            guidance: reviewGuidance(grant.url),
             grant,
             credentials,
             number,
@@ -246,6 +247,7 @@ export function registerRepositoryHandlers(
     },
   );
   registerDisplayReads(handleRepository, session, requests, store);
+  registerBranchHandlers(handleRepository, session, engine, requests);
   handleRepository(
     channels.getFileChange,
     "Could not load this file diff.",

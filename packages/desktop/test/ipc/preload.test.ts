@@ -27,13 +27,18 @@ it("delivers the repository access explanation without Electron's invoke-error p
     auth: "github",
   } as const;
   const message = "GitHub denied access to pull requests (HTTP 403).";
+  const api = new IpcApiClient(bridge);
   mock.invoke
-    .mockResolvedValueOnce({ error: message })
+    .mockResolvedValueOnce({
+      error: message,
+      providerStatus: 403,
+      reconnect: true,
+    })
     .mockResolvedValueOnce({ value: input.url });
-  await expect(bridge.connectRepository(input)).rejects.toMatchObject({
-    message,
-  });
-  await expect(bridge.connectRepository(input)).resolves.toBe(input.url);
+  const denied = api.connectRepository(input);
+  await expect(denied).rejects.toBeInstanceOf(RepositoryAccessError);
+  await expect(denied).rejects.toMatchObject({ message, status: 403 });
+  await expect(api.connectRepository(input)).resolves.toBe(input.url);
   expect(mock.invoke).toHaveBeenLastCalledWith(
     channels.connectRepository,
     input,
@@ -133,11 +138,15 @@ it("sends a chat question through the named bridge and unwraps safe host errors"
   );
 });
 
-it("deletes an archive through the chat bridge without putting its identifiers into diagnostics", async () => {
+it("deletes a history entry through the chat bridge without putting its identifiers into diagnostics", async () => {
   const records = captureActivity(webActivity);
   const api = loggedWebClient(new IpcApiClient(bridge));
   const url = "https://github.com/private-example/private-repository";
-  const request = { action: "deleteArchive", id: crypto.randomUUID() } as const;
+  const request = {
+    action: "deleteHistory",
+    id: crypto.randomUUID(),
+    expectedUpdatedAt: 12345,
+  } as const;
   const ack = { deletedId: request.id };
   mock.invoke
     .mockResolvedValueOnce({ value: ack })
@@ -152,7 +161,7 @@ it("deletes an archive through the chat bridge without putting its identifiers i
     "private-error",
   );
   expect(
-    records.filter((r) => r.action === "deleteArchive").map((r) => r.outcome),
+    records.filter((r) => r.action === "deleteHistory").map((r) => r.outcome),
   ).toEqual(["started", "completed", "started", "failed"]);
   expect(JSON.stringify(records)).not.toContain(request.id);
   expect(JSON.stringify(records)).not.toMatch(/private-|78641/);

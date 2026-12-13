@@ -1,0 +1,231 @@
+import { setImmediate } from "node:timers/promises";
+import { afterEach, expect, it, vi } from "vitest";
+import { reviewBranch } from "../../src/branches/review";
+import type { ReviewProgress } from "../../src/contracts/review-options";
+import { StaleFileDiffError } from "../../src/repository/errors";
+import { ReviewError } from "../../src/review/reports/errors";
+import { fixtureScores } from "../fixtures/risk-scores";
+import {
+  ancestor,
+  compare,
+  data,
+  engine,
+  gate,
+  head,
+  provider,
+  request,
+} from "./fixture";
+
+afterEach(() => vi.unstubAllGlobals());
+
+it("reviews only complete eligible diffs and synthesises their evidence without PR metadata", async () => {
+  provider();
+  const { revision } = await compare();
+  const model = engine();
+  const result = await reviewBranch(model, request(revision));
+  expect(result).toMatchObject({
+    revision,
+    files: [{ path: "draft.ts", report: { reviewedHead: head } }],
+    overview: { coverage: { reviewed: 1, listed: 2, excludedFiles: 1 } },
+  });
+  expect(model.checkDescription).not.toHaveBeenCalled();
+  expect(model.summariseFile).toHaveBeenCalledTimes(1);
+  expect(model.summarisePull.mock.calls[0][1]).toMatchObject({
+    branchComparison: true,
+    partial: true,
+  });
+  expect(model.summarisePull.mock.calls[0][1]).not.toHaveProperty(
+    "description",
+  );
+});
+
+it("rejects an old comparison before inference, and discards results if the default tip moved during inference", async () => {
+  const { refs } = provider();
+  const { revision } = await compare();
+  const model = engine();
+  await expect(
+    reviewBranch(model, request("0".repeat(64))),
+  ).rejects.toBeInstanceOf(StaleFileDiffError);
+  expect(model.summariseFile).not.toHaveBeenCalled();
+  model.summarisePull.mockImplementationOnce(async () => {
+    refs.base = ancestor;
+    return {
+      level: "ok",
+      scores: fixtureScores(0),
+      summary: "The draft survives.",
+    };
+  });
+  await expect(reviewBranch(model, request(revision))).rejects.toBeInstanceOf(
+    StaleFileDiffError,
+  );
+});
+
+it("does not run a model on a branch already contained in the default branch", async () => {
+  const response = data();
+  Object.assign(response, {
+    merge_base_commit: { sha: head },
+    total_commits: 0,
+    commits: [],
+    files: [],
+  });
+  provider(response);
+  const { revision } = await compare();
+  const model = engine();
+  await expect(reviewBranch(model, request(revision))).rejects.toThrow(
+    "no file changes",
+  );
+  expect(model.summariseFile).not.toHaveBeenCalled();
+  expect(model.summarisePull).not.toHaveBeenCalled();
+});
+
+it("awaits the successful, unavailable and failed file notifications before writing an explicitly partial overview", async () => {
+  const comparison = data();
+  comparison.files.push({ ...comparison.files[0], filename: "retry.ts" });
+  provider(comparison);
+  const { revision, files } = await compare();
+  const model = engine();
+  const good = {
+    summary: "Drafts survive.",
+    scores: fixtureScores(0),
+    level: "ok",
+    findings: [],
+  } as const;
+  model.summariseFile.mockImplementation(async (_, change) => {
+    if (change.path === "retry.ts") throw new ReviewError("Retry this file.");
+    return { ...good, findings: [] };
+  });
+  const events: ReviewProgress[] = [];
+  const blocked = gate();
+  const resume = gate();
+  const review = reviewBranch(model, {
+    ...request(revision),
+    progress: async (event) => {
+      events.push(event);
+      if (event.kind === "file-done") {
+        blocked.release();
+        await resume.promise;
+      }
+    },
+  });
+  await blocked.promise;
+  await setImmediate();
+  expect(events[0]).toEqual({ kind: "files-listed", total: 3, revision });
+  expect(model.summarisePull).not.toHaveBeenCalled();
+  expect(events.some((event) => event.kind === "synthesis")).toBe(false);
+  resume.release();
+  const result = await review;
+  expect(events.every((event) => event.revision === revision)).toBe(true);
+  expect(events).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ kind: "file-start", path: "draft.ts" }),
+      expect.objectContaining({
+        kind: "file-done",
+        file: { ...result.files[0], fingerprint: files.items[0].fingerprint },
+      }),
+      expect.objectContaining({
+        kind: "file-error",
+        path: "retry.ts",
+        message: "Retry this file.",
+      }),
+      expect.objectContaining({ kind: "file-unavailable", path: "huge.ts" }),
+    ]),
+  );
+  expect(events.slice(-2)).toEqual([
+    { kind: "synthesis", revision },
+    { kind: "synthesis", revision, writing: true },
+  ]);
+  expect(result.overview).toMatchObject({
+    failedFilePaths: ["retry.ts"],
+    coverage: {
+      reviewed: 1,
+      listed: 3,
+      failedReviews: 1,
+      excludedFiles: 1,
+      breakdown: { risk: { ok: 1 } },
+    },
+  });
+
+  expect(model.summarisePull.mock.calls[0][1].partial).toBe(true);
+});
+
+it("does not settle for an overview when all eligible assessments failed", async () => {
+  provider();
+  const { revision } = await compare();
+  const model = engine();
+  const failure = new ReviewError("Retry this file.");
+  model.summariseFile.mockRejectedValue(failure);
+  const events: ReviewProgress[] = [];
+  await expect(
+    reviewBranch(model, {
+      ...request(revision),
+      progress: (event) => {
+        events.push(event);
+      },
+    }),
+  ).rejects.toBe(failure);
+  expect(events).toContainEqual({
+    kind: "file-error",
+    revision,
+    path: "draft.ts",
+    message: failure.message,
+  });
+  expect(model.summarisePull).not.toHaveBeenCalled();
+});
+
+it("cannot turn cancellation during file delivery into a successful partial overview", async () => {
+  provider();
+  const { revision } = await compare();
+  const model = engine();
+  const cancel = new AbortController();
+  await expect(
+    reviewBranch(model, {
+      ...request(revision),
+      signal: cancel.signal,
+      progress: (event) => {
+        if (event.kind === "file-done") cancel.abort();
+      },
+    }),
+  ).rejects.toMatchObject({ name: "AbortError" });
+  expect(model.summarisePull).not.toHaveBeenCalled();
+});
+
+it("announces large overview groups after the file work and before writing", async () => {
+  const comparison = data();
+  comparison.files = Array.from({ length: 64 }, (_, i) => ({
+    ...comparison.files[0],
+    filename: `draft${i}.ts`,
+  }));
+  provider(comparison);
+  const { revision } = await compare();
+  const model = engine();
+  model.summariseFile.mockResolvedValue({
+    summary: "The draft survives.".repeat(80),
+    level: "ok",
+    scores: fixtureScores(0),
+    findings: [],
+  });
+  const events: ReviewProgress[] = [];
+  await reviewBranch(
+    {
+      ...model,
+      combineOverviewGroup: async (_, inputs) => [
+        { path: inputs[0].path, summary: "The drafts survive." },
+      ],
+    },
+    {
+      ...request(revision),
+      progress: (event) => {
+        events.push(event);
+      },
+    },
+  );
+  const lastFile = events.findLastIndex((event) => event.kind === "file-done");
+  const groups = events
+    .slice(lastFile + 1)
+    .flatMap((event) =>
+      event.kind === "synthesis" && event.groups ? [event.groups] : [],
+    );
+  expect(groups[0]).toMatchObject({ completed: 0 });
+  expect(groups.at(-1)?.completed).toBe(groups[0].total);
+  expect(events.at(-1)).toMatchObject({ kind: "synthesis", writing: true });
+});

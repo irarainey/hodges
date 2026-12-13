@@ -146,7 +146,7 @@ export function verifyGitlabCommitListing(
   if (added !== stats.additions || deleted !== stats.deletions) throw missing();
 }
 
-function gitlabFile(
+export function gitlabFile(
   row: Record<string, unknown>,
   before: unknown,
   after: unknown,

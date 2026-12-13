@@ -59,6 +59,7 @@ export function createPullQueue(
   selected?: () => PullSummary | undefined,
   reviewState?: (number: number) => PullReviewState | undefined,
   comments?: ReturnType<typeof createCommentUpdates>,
+  refreshBranches?: (signal: AbortSignal) => Promise<void> | undefined,
 ) {
   const terms = requestTerms(url);
   const confirmed = shallowRef<PullSummary[]>([]);
@@ -128,6 +129,8 @@ export function createPullQueue(
     const signal = poll
       ? AbortSignal.any([lifetime.signal, poll])
       : lifetime.signal;
+    const branches =
+      number === undefined ? refreshBranches?.(signal) : undefined;
     const next = new Map<number, PullSummary>();
     try {
       const before = new Map(items.value.map((pr) => [pr.number, pr]));
@@ -311,6 +314,7 @@ export function createPullQueue(
         };
       }
     } finally {
+      if (branches) await branches;
       preview.value = [];
       if (!disposed) busy.value = undefined;
     }

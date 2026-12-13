@@ -3,12 +3,18 @@ import type { CacheScope } from "../cache/sqlite-store";
 import type { Credentials } from "../contracts/account";
 import type { ReviewChatRequest } from "../contracts/chat";
 import { readFileChangeSource } from "../diff/file-change";
+import type { FilePatch } from "../diff/patch";
 import { isRecord, type PullContext } from "../pulls/context";
 import type { RepositoryGrant } from "../repository/address";
 import { confirmCommitRead } from "../repository/commit-access";
 import { RepositoryError } from "../repository/errors";
 import { isComparisonRevision, isGitObjectId } from "../repository/object-id";
-import { chatKind, type StoredChat, view } from "./conversation";
+import {
+  type ChatContext,
+  chatKind,
+  type StoredChat,
+  view,
+} from "./conversation";
 import { lineEvidence } from "./line-explanation";
 
 export async function confirmGithubLineAccess(
@@ -32,9 +38,7 @@ export async function openLineThread(
   signal: AbortSignal,
   op: Extract<ReviewChatRequest, { action: "lines" }>,
 ) {
-  const url = grant.url,
-    kind = chatKind(number);
-  const { path, revision, fingerprint, side, start, end } = op.selection;
+  const { path, revision, fingerprint } = op.selection;
   const {
     change: file,
     ctx,
@@ -55,7 +59,42 @@ export async function openLineThread(
     throw new RepositoryError(
       "The diff has changed. Refresh the PR and select the lines again.",
     );
+  return storeLineThread(
+    store,
+    grant.url,
+    number,
+    signal,
+    op,
+    file,
+    {
+      head:
+        ctx.github && isRecord(ctx.pr.head) && isGitObjectId(ctx.pr.head.sha)
+          ? ctx.pr.head.sha
+          : file.commits?.after,
+      needsContents: ctx.github && !githubPullPatch,
+      ...(githubPullPatch && { githubPullPatch: true }),
+    },
+    ctx.github ? (saved) => confirmGithubLineAccess(ctx, saved) : undefined,
+  );
+}
+
+export async function storeLineThread(
+  store: CacheScope,
+  url: string,
+  subject: number | string,
+  signal: AbortSignal,
+  op: Extract<ReviewChatRequest, { action: "lines" }>,
+  file: FilePatch,
+  context: Pick<ChatContext, "head" | "needsContents" | "branchSource"> & {
+    githubPullPatch?: true;
+  },
+  confirm?: (saved: StoredChat) => Promise<void>,
+) {
+  const kind = chatKind(subject);
+  const { path, revision, fingerprint, side, start, end } = op.selection;
   const { label, evidence } = lineEvidence(file, op.selection);
+  if (typeof subject === "string" && JSON.stringify(evidence).length > 32_000)
+    throw new RepositoryError("Select a smaller range of lines to explain.");
   const id = createHash("sha256")
     .update(
       JSON.stringify([
@@ -73,21 +112,17 @@ export async function openLineThread(
   signal.throwIfAborted();
   const saved = store.get<StoredChat>(url, kind, id);
   if (saved) {
-    if (ctx.github) await confirmGithubLineAccess(ctx, saved);
+    await confirm?.(saved);
     signal.throwIfAborted();
     return view(id, saved);
   }
   const chat: StoredChat = {
+    ...context,
+    ...(typeof subject === "string" && { filePath: path }),
     label,
     evidence,
     lineRevision: revision,
     model: op.model,
-    head:
-      ctx.github && isRecord(ctx.pr.head) && isGitObjectId(ctx.pr.head.sha)
-        ? ctx.pr.head.sha
-        : file.commits?.after,
-    needsContents: ctx.github && !githubPullPatch,
-    ...(githubPullPatch && { githubPullPatch: true }),
     updatedAt: Date.now(),
     turns: [],
   };

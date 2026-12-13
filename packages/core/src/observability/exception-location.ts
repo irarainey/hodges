@@ -2,6 +2,9 @@
 // may also contain provider text, absolute install paths and repository files.
 const sourceFiles = [
   "packages/core/src/auth/github-login.ts",
+  "packages/core/src/branches/comparison.ts",
+  "packages/core/src/branches/name.ts",
+  "packages/core/src/branches/review.ts",
   "packages/core/src/cache/sqlite-store.ts",
   "packages/core/src/chat/review-chats.ts",
   "packages/core/src/copilot/chat-answer.ts",
@@ -11,6 +14,8 @@ const sourceFiles = [
   "packages/core/src/copilot/session.ts",
   "packages/core/src/copilot/setup.ts",
   "packages/core/src/diff/file-contents.ts",
+  "packages/core/src/repository/provider-http.ts",
+  "packages/core/src/repository/rate-limit.ts",
   "packages/core/src/repository/reader.ts",
   "packages/core/src/review/selection.ts",
   "packages/core/src/review/reports/json.ts",

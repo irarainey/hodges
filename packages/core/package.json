@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./branches": "./src/branches/review.ts",
     "./activity-log": "./src/observability/activity-log.ts",
     "./host-diagnostics": "./src/observability/host-diagnostics.ts",
     "./contracts": "./src/contracts/api.ts",

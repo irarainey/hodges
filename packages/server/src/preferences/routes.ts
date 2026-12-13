@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { noteHostFailure } from "@workspace/core/host-diagnostics";
 import { RepositoryError } from "@workspace/core/repositories";
+import { guidanceForRepository } from "@workspace/core/workspace-preferences";
 import type { Context } from "hono";
 import { deleteCookie, getSignedCookie, setSignedCookie } from "hono/cookie";
 import type { ServerApp, ServerOptions } from "../app/app";
@@ -17,9 +18,15 @@ export function registerPreferenceRoutes(
 ) {
   const workspaceKey = (c: Context) =>
     getSignedCookie(c, sessions.preferenceSigningKey, "workspace");
-  async function reviewGuidance(c: Context) {
+  async function workspacePreferencesFor(c: Context) {
     const key = await workspaceKey(c);
-    return key ? sessions.preferences(key).read()?.reviewGuidance : undefined;
+    return key ? sessions.preferences(key) : undefined;
+  }
+  async function reviewGuidance(c: Context, url: string) {
+    return guidanceForRepository(
+      (await workspacePreferencesFor(c))?.read(),
+      url,
+    );
   }
   app.on(["GET", "PUT"], "/api/preferences", async (c) => {
     // Identifies this browser's non-secret preferences only, never a login.
@@ -66,7 +73,12 @@ export function registerPreferenceRoutes(
       throw error;
     }
   });
-  return reviewGuidance;
+  return { reviewGuidance, workspacePreferencesFor };
 }
 
-export type ReviewGuidance = ReturnType<typeof registerPreferenceRoutes>;
+export type ReviewGuidance = ReturnType<
+  typeof registerPreferenceRoutes
+>["reviewGuidance"];
+export type WorkspacePreferencesFor = ReturnType<
+  typeof registerPreferenceRoutes
+>["workspacePreferencesFor"];

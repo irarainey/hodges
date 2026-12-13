@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   defaultReviewLength,
+  type ReviewGuidance,
   type ReviewLength,
   reviewBudget,
   reviewLengths,
@@ -54,7 +55,7 @@ const rubberduckVersion = digest(rubberduckInstruction);
 export function profileKey(
   model?: string,
   length: ReviewLength = defaultReviewLength,
-  guidance?: string,
+  guidance?: ReviewGuidance,
   scope: "review" | "file" = "review",
 ) {
   return JSON.stringify([
@@ -62,6 +63,8 @@ export function profileKey(
     length,
     (scope === "file" ? fileVersions : reviewVersions).get(length),
     ...(model?.includes(",") ? [rubberduckVersion] : []),
-    ...(guidance ? [digest(guidance)] : []),
+    ...(guidance?.general || guidance?.repository
+      ? [digest([guidance.general || null, guidance.repository || null])]
+      : []),
   ]);
 }

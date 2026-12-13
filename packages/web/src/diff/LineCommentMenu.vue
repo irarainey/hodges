@@ -7,7 +7,7 @@ import { useUiZoom } from "../app/ui-zoom";
 import { useRequestTerms } from "../repository/provider-presentation";
 import type { CommentMenuRequest } from "./line-comments";
 
-const props = defineProps<{ pull: string; linkFor?: (location: DiffLineRange) => string }>();
+const props = defineProps<{ pull?: string; linkFor?: (location: DiffLineRange) => string }>();
 const emit = defineEmits<{ explain: [selection: LineChatSelection] }>();
 const menu = ref<HTMLElement>();
 const request = ref<CommentMenuRequest & { selection?: LineChatSelection }>();
@@ -39,8 +39,8 @@ defineExpose({ open });
   <div ref="menu" popover="auto" class="comment-menu">
     <template v-if="request">
       <Button v-if="request.selection" type="button" size="sm" variant="ghost" class="justify-start" aria-controls="review-chat-panel" @click="explain">Explain these lines</Button>
-      <Button as-child size="sm" variant="ghost" class="justify-start"><a :href="href ?? pull" target="_blank" rel="noopener noreferrer" @click="menu?.hidePopover()">Comment on {{ terms.short }}</a></Button>
-      <p v-if="!href" class="px-2 text-xs">No direct link to these lines. Open the {{ terms.short }} and find the file there.</p>
+      <Button v-if="pull" as-child size="sm" variant="ghost" class="justify-start"><a :href="href ?? pull" target="_blank" rel="noopener noreferrer" @click="menu?.hidePopover()">Comment on {{ terms.short }}</a></Button>
+      <p v-if="pull && !href" class="px-2 text-xs">No direct link to these lines. Open the {{ terms.short }} and find the file there.</p>
     </template>
   </div>
 </template>

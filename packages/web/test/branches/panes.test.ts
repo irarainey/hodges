@@ -1,0 +1,356 @@
+import type {
+  BranchComparison,
+  BranchReview,
+  CachedFileReport,
+  FileReport,
+} from "@workspace/core/contracts";
+import { expect, it, vi } from "vitest";
+import { createSSRApp, h, type VNode } from "vue";
+import { renderToString } from "vue/server-renderer";
+import { fixtureScores } from "../../../core/test/fixtures/risk-scores";
+import { apiKey } from "../../src/api/injection";
+import BranchCommits from "../../src/branches/BranchCommits.vue";
+import BranchFiles from "../../src/branches/BranchFiles.vue";
+import BranchSection from "../../src/branches/BranchSection.vue";
+import { branchFileReviews } from "../../src/branches/branch-file-list";
+import { useWorkspaceProfile } from "../../src/preferences/workspace-profile";
+import ChangedFiles from "../../src/review/files/ChangedFiles.vue";
+import { groupChangedFiles } from "../../src/review/files/file-list";
+import { useWorkspace } from "../../src/workspace/workspace";
+import { deferred, launch, repo, report } from "../workspace/fixture";
+
+vi.mock("/favicon-32x32.png", () => ({ default: "favicon-32x32.png" }));
+
+const head = "a".repeat(40);
+const patch = "@@ -1 +1 @@\n-old\n+<ScRiPt data-note>example</ScRiPt>";
+const assessment: FileReport = {
+  ...report,
+  level: "risky",
+  scores: fixtureScores(3),
+  findings: [
+    {
+      side: "after",
+      startLine: 1,
+      endLine: 1,
+      kind: "access",
+      area: "security",
+      comment: "Check who can read the updated value.",
+    },
+  ],
+};
+const comparison: BranchComparison = {
+  branch: "topic",
+  defaultBranch: "trunk",
+  head,
+  base: "b".repeat(40),
+  mergeBase: "c".repeat(40),
+  revision: "a".repeat(64),
+  files: {
+    truncated: true,
+    items: [
+      {
+        path: "new.ts",
+        status: "renamed",
+        previousPath: "old.ts",
+        patch,
+        fingerprint: "new",
+        partial: false,
+      },
+      {
+        path: "next.ts",
+        status: "modified",
+        patch,
+        fingerprint: "next",
+        partial: false,
+      },
+      { path: "large.md", status: "modified", patch, partial: true },
+      { path: "absent.txt", status: "added", partial: true },
+    ],
+  },
+  commits: {
+    truncated: true,
+    items: [
+      { id: head, message: "Guard a value\n\nDetailed text.", committedAt: 0 },
+    ],
+  },
+  cached: {
+    files: ["new", "next"].map((id) => ({
+      path: `${id}.ts`,
+      fingerprint: id,
+      report: {
+        ...assessment,
+        chatId: id === "new" ? "a".repeat(64) : "b".repeat(64),
+      },
+      discussed: id === "new" ? (true as const) : undefined,
+    })),
+  },
+};
+
+async function open() {
+  const {
+    controller: { branches },
+    api,
+    pinia,
+  } = launch();
+  const profile = useWorkspaceProfile();
+  vi.spyOn(api, "getBranchHead").mockResolvedValue(head);
+  profile.settings.autoSummarise = false;
+  profile.settings.selectedBranches = { [repo]: ["topic"] };
+  profile.ready = true;
+  vi.spyOn(api, "getBranchComparison").mockResolvedValue(comparison);
+  const comments = vi.spyOn(api, "getInlineComments");
+  await branches.open("topic");
+  useWorkspace(pinia).diffLayout = "inline";
+  function render(view: VNode) {
+    return renderToString(
+      createSSRApp({ render: () => view })
+        .provide(apiKey, api)
+        .use(pinia),
+    );
+  }
+  const reviews = branchFileReviews(branches);
+  const renderFiles = () =>
+    render(h(BranchFiles, { controller: branches, reviews }));
+  return { branches, api, comments, reviews, renderFiles, render };
+}
+
+it("groups branch files, offers the risk filter, and leaves incomplete or missing diffs out of review", async () => {
+  const { renderFiles, comments } = await open();
+  const html = await renderFiles();
+  expect(html).toContain('aria-label="Code"');
+  expect(html).toContain('aria-label="Documentation"');
+  expect(html).toContain('aria-label="Risk level"');
+  expect(html).toContain("file list is incomplete");
+  expect(html).toContain("Previously old.ts");
+  expect(html).toContain('aria-label="Review again: new.ts"');
+  expect(html).toContain("The text diff is incomplete.");
+  expect(html).toContain(
+    'aria-label="Open review and conversation for new.ts"',
+  );
+  expect(html).not.toContain(
+    'aria-label="Open review and conversation for next.ts"',
+  );
+  expect(html).not.toMatch(
+    /Review again: (large\.md|absent\.txt)|Ask Hodges|\/pull\//,
+  );
+  expect(html).not.toMatch(/<script[\s/>]/i);
+  expect(comments).not.toHaveBeenCalled();
+});
+
+it("displays the file assessment and anchored notes only on the matching branch diff, without PR-only actions", async () => {
+  const { render, reviews, comments } = await open();
+  const files = comparison.files.items;
+  const rankedGroups = groupChangedFiles(files).map(({ label, files }) => ({
+    label,
+    ranked: files.map((file) => ({
+      file,
+      report: reviews.visibleFile(file.path)?.report,
+    })),
+  }));
+  const expanded = (selected: string) =>
+    render(
+      h(ChangedFiles, {
+        selected,
+        collapsedGroups: [],
+        files,
+        reviews,
+        rankedGroups,
+        riskFilter: "all",
+        revision: comparison.revision,
+        repository: repo,
+      }),
+    );
+  const html = await expanded("new.ts");
+  for (const text of [
+    'aria-label="Hodges file review"',
+    "Risk by area",
+    "Updated text.",
+    'aria-label="Next file review"',
+    'aria-label="Explain these lines"',
+    "Ask Hodges",
+    "Jump to note",
+    "Check who can read",
+    "annotated-line",
+    "&lt;ScRiPt data-note&gt;",
+  ])
+    expect(html).toContain(text);
+  expect(html).not.toMatch(
+    /View saved chat|Comment on PR|Open the PR|\/pull\//,
+  );
+  expect(html).not.toMatch(/<script[\s/>]/i);
+  const partial = await expanded("large.md");
+  expect(partial).toContain("Only part of the diff");
+  expect(partial).toMatch(/data-patch-row="2" class="[^"]*\badded\b/);
+  expect(partial).not.toContain("Jump to note");
+  expect(partial).not.toContain("Explain these lines");
+  expect(comments).not.toHaveBeenCalled();
+});
+
+it("shows cancellation on the active branch file while disabling competing work", async () => {
+  const { branches, renderFiles, api } = await open();
+  const response = deferred<CachedFileReport>();
+  const call = vi
+    .spyOn(api, "reviewBranchFile")
+    .mockReturnValue(response.promise);
+  const pending = branches.runFile("next.ts");
+  try {
+    const html = await renderFiles();
+    expect(html).toContain('aria-label="Cancel review: next.ts"');
+    expect(html).toMatch(
+      /<button(?=[^>]*aria-label="Review again: new\.ts")(?=[^>]* disabled)[^>]*>/,
+    );
+    expect(call.mock.lastCall?.[3]).toBe("next.ts");
+  } finally {
+    branches.cancelFile("next.ts");
+    response.resolve({
+      path: "next.ts",
+      fingerprint: "next",
+      report: assessment,
+    });
+    await pending;
+  }
+});
+
+it("marks discussions only for exact current file and overview reports, retiring them on refresh", async () => {
+  const { branches, reviews, api, renderFiles } = await open();
+  const newer = "c".repeat(64),
+    overviewId = "d".repeat(64);
+  const next = comparison.cached?.files.find((file) => file.path === "next.ts");
+  expect.assert(next?.report.chatId);
+  const oldId = next.report.chatId;
+  expect(reviews.currentChatIds.value).toEqual(
+    new Set(["a".repeat(64), oldId]),
+  );
+  reviews.noteDiscussion(oldId);
+  expect(await renderFiles()).toContain(
+    'aria-label="Open review and conversation for next.ts"',
+  );
+  vi.mocked(api.getBranchComparison).mockResolvedValueOnce({
+    ...comparison,
+    revision: "e".repeat(64),
+    cached: {
+      files: [{ ...next, report: { ...next.report, chatId: newer } }],
+      overview: { ...report, chatId: overviewId },
+    },
+  });
+  await branches.refresh();
+  expect(reviews.currentChatIds.value).toEqual(new Set([newer, overviewId]));
+  reviews.noteDiscussion(oldId);
+  expect(reviews.discussionId(next.path)).toBeUndefined();
+  branches.close();
+  expect(reviews.currentChatIds.value).toBeUndefined();
+});
+
+it("identifies which whole-branch review would be cancelled while a file is running", async () => {
+  const { branches, renderFiles, api } = await open();
+  const response = deferred<BranchReview>();
+  const call = vi.spyOn(api, "reviewBranch").mockReturnValue(response.promise);
+  const pending = branches.runReview();
+  try {
+    const progress = call.mock.lastCall?.[7];
+    expect.assert(progress);
+    progress({
+      kind: "file-start",
+      revision: comparison.revision,
+      path: "new.ts",
+      chunk: { completed: 1, total: 2 },
+    });
+    const html = await renderFiles();
+    expect(html).toContain(
+      'aria-label="Cancel review: whole branch (reviewing new.ts)"',
+    );
+    expect(html).toContain("Blocks reviewed: 1 of 2");
+    expect(html).not.toContain("Cancel review: whole pull request");
+  } finally {
+    branches.cancel();
+    response.resolve({
+      revision: comparison.revision,
+      overview: report,
+      files: [],
+    });
+    await pending;
+  }
+});
+
+it("shows a real linked commit, its date and head badge without offering PR-only operations", async () => {
+  const { render } = await open();
+  const html = await render(h(BranchCommits, { comparison, repository: repo }));
+  expect(html).toContain("Only part of the branch commit list");
+  expect(html).toContain('aria-label="Details for Guard a value"');
+  expect(html).toContain(`href="${repo}/commit/${head}"`);
+  expect(html).toContain('datetime="1970-01-01T00:00:00.000Z"');
+  expect(html).toContain("Current head");
+  expect(html).not.toMatch(/Review again|Review: commit|Ask Hodges|\/pull\//);
+});
+
+it("keeps each saved branch's counts and review status on its own card without opening other branches", async () => {
+  const { branches, api, render } = await open();
+  useWorkspaceProfile().settings.selectedBranches = {
+    [repo]: ["topic", "not-opened"],
+  };
+  const sidebar = () => render(h(BranchSection, { controller: branches }));
+  const selected = await sidebar();
+  expect(selected).toContain('aria-label="Add a branch…"');
+  expect(selected).toContain('aria-label="Actions for branch topic"');
+  expect(selected).toContain('aria-pressed="true"');
+  expect(selected).toContain("Partially reviewed");
+
+  const response = deferred<BranchReview>();
+  vi.spyOn(api, "reviewBranch").mockReturnValueOnce(response.promise);
+  const pending = branches.runReview();
+  branches.close();
+  try {
+    const cards = await sidebar();
+    expect(cards).toContain("Reviewing files");
+    const unopenedCard = cards.slice(
+      cards.indexOf("Actions for branch not-opened"),
+    );
+    for (const placeholder of ["— files", "— commits", "Comparison not loaded"])
+      expect(unopenedCard).toContain(placeholder);
+    expect(unopenedCard).not.toMatch(
+      /Reviewing files|4\+ files|1\+ commits|Overview risk/,
+    );
+  } finally {
+    response.resolve({
+      revision: comparison.revision,
+      overview: report,
+      files: [],
+    });
+
+    await pending;
+  }
+  const finished = await sidebar();
+  for (const text of ["trunk", "4+ files", "1+ commits", "Overview risk"])
+    expect(finished).toContain(text);
+  expect(api.getBranchComparison).toHaveBeenCalledTimes(1);
+});
+
+it("offers one dropdown and Add button for unfollowed branches, then returns to the cards", async () => {
+  const { branches, api, render } = await open();
+  const sidebar = () => render(h(BranchSection, { controller: branches }));
+  vi.spyOn(api, "listBranches").mockResolvedValue({
+    defaultBranch: "trunk",
+    branches: ["topic", "next"],
+    more: false,
+  });
+  expect(await sidebar()).not.toContain('aria-label="Branch to add"');
+  await branches.picker.open();
+  const form = (await sidebar()).match(
+    /<form\b[^>]*aria-label="Add a branch"[\s\S]*?<\/form>/,
+  )?.[0];
+  expect(form).toContain("<select");
+  expect(form).toContain('value="next"');
+  expect(form).not.toContain('value="topic"');
+  expect(form).toContain('type="submit" disabled');
+  expect(form).toContain(">Add<");
+  branches.picker.choice.value = "next";
+  expect(await sidebar()).toContain('type="submit">');
+  vi.spyOn(api, "updatePreferences").mockResolvedValue({
+    ...useWorkspaceProfile().settings,
+    selectedBranches: { [repo]: ["topic", "next"] },
+  });
+  await branches.save(branches.picker.choice.value, "add");
+  const closed = await sidebar();
+  expect(closed).not.toContain('aria-label="Branch to add"');
+  expect(closed).toContain('aria-label="Actions for branch next"');
+});

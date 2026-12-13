@@ -1,24 +1,27 @@
-# Understand your first PR
+<a name="understand-your-first-pr"></a>
 
-Suppose a PR says “Keep the draft if a save fails.” The editor, storage code and tests have all changed. Rather than reading the files alphabetically, start with a question: **if the save times out, what stops the editor from clearing my draft?** Here's how to follow that question through Hodges.
+# Understand your first change
 
-## Before you open the PR
+Suppose you asked a coding agent to keep a draft when a save fails. It changed the editor, storage code and tests. Before you open a PR, you want to answer one question: **if the save times out, what stops the editor from clearing the draft?** You can investigate on your pushed branch. If a teammate has already opened a PR, you can follow the same question there.
 
-**To browse without sending code to a model**, turn off **Preferences → Review runs → Automatically review PRs and files** before opening the PR. Automatic reviews are on by default. With them off, you can still read the diff and choose **Review all files** in the PR toolbar beside **Conversations** when you want a whole review.
+<a name="before-you-open-the-pr"></a>
 
-If failure handling is something you regularly review, you can [add instructions in **Review guidance**](preferences.md#personalise-reviews-with-additional-instructions) before the first review: “When a save fails, explain what the user sees and whether their work survives.”
+## Choose what to read
 
-Choose your repository, then select a PR title to open it. If the list is long, use **Filter** to find a PR by number or part of its title. See [Find a pull request](pull-list.md) for the other filters, sort options and badges.
+**To browse without sending code to a model**, turn off **Preferences → Review runs → Automatically review PRs and files** before opening the change. This switch also applies to branches and is on by default. With it off you can read the diff, then choose **Review all files** when you're ready.
+
+- **Working on a branch:** [Add your pushed branch](pull-list.md#understand-a-branch-before-opening-a-pr-or-mr) and open its card. Start with **Overview** or **Files**. No PR is needed.
+- **Reading an open PR or MR:** [Select its title](pull-list.md#find-a-pull-request). You can also read the author's **Description** and any posted comments.
 
 ### What a review shares
 
-File reviews send paths and changes to your model provider, including changes to documents. They can also send unchanged lines or excerpts from related files, such as a test that might disprove a concern. In a whole-PR review, a separate check sends the PR title and description to compare them with the reviewed files. The overview uses file evidence and may use context from that check; it doesn't receive the author's wording. A commit review sends the commit message and its changes.
+Both routes send changed paths and diffs to your model provider, including changes to documents. On a PR, file reviews can also send unchanged lines or excerpts from related files, such as a test that might disprove a concern. A separate check compares the author's title and description with the reviewed files; the overview can use a detail from that check, not the author's wording. Branch reviews use the branch comparison instead and skip the description check. A PR commit review sends the commit message and its changes.
 
 Manual and automatic reviews share the same kinds of evidence. If the material shouldn't go to your provider, keep automatic reviews off and don't request a review, line explanation or chat about it.
 
 ## Start with the promise
 
-Open **Description**. The lower panel shows what the author says the PR will do. You can read it while the files and commits load. If the author links to an issue or work item, open it separately; Hodges doesn't read the linked discussion.
+On a PR or MR, open **Description**. The lower panel shows what the author says the change will do. If the author links to an issue or work item, open it separately; Hodges doesn't read the linked discussion. On a branch, use the behaviour you intended as your starting point and go straight to the overview.
 
 Screenshots load as you scroll toward them, unless you've chosen to [load images by hand](preferences.md#images-in-descriptions-and-comments). The description check reads the text, including image links, but doesn't send the images to the model.
 
@@ -26,7 +29,7 @@ Above the author's text, **Hodges says…** explains the [description verdict](r
 
 ## Read the overview
 
-Open **Overview** and look under **Hodges says…**. You can often read a saved overview while the files and commits load. It describes the commit Hodges reviewed. If a refresh finds new commits, your [automatic review settings](preferences.md#review-runs) decide whether Hodges starts another review. While it runs, you can read finished explanations in **Files** or choose **Cancel review** in the PR toolbar.
+Open **Overview** and look under **Hodges says…**. It describes the changes Hodges reviewed, not any later edits. While a review runs, you can read finished explanations in **Files** or choose **Cancel review**. Your [review settings](preferences.md#review-runs) control what happens after a push.
 
 The overview starts with the main change. If the editor now keeps the draft, a new test for a failed save helps explain that behaviour. An independent change, such as a new default retry limit, gets its own explanation. To inspect a file the overview doesn't name, open **Files**. [Files by risk rating and Hodges review notes](risk.md#find-the-reason-behind-a-rating) can help you choose where to look first.
 
@@ -34,19 +37,13 @@ The overview starts with the main change. If the editor now keeps the draft, a n
 
 If one file's diff is too large for a single request, Hodges reviews it in blocks. **Blocks reviewed: 3 of 8** means three parts of that file have finished. At **Combining file review…**, Hodges compares their explanations. If two blocks describe the same change to the save handler, it can explain that change once. The scores and line notes come from the block reviews, not from this final wording.
 
-If a block or the final explanation fails, the file gets no new rating. Choose **Review again** in the same session so Hodges can reuse completed work that still matches. If you were [repeating a saved file review](updates.md#ask-for-a-fresh-explanation), the old result is still available.
+If a block or the final explanation fails, the file gets no new rating. On a PR, retrying in the same session can reuse completed blocks that still match. If you were [repeating a saved file review](updates.md#ask-for-a-fresh-explanation), the old result is still available.
 
-The diff you see can be shorter than the diff Hodges reviewed. Choose **Show full unified diff** or **Show larger unified excerpt** when available to read more lines. Choose **Back to review excerpt** to select lines or read Hodges' notes beside them. A review note outside the excerpt links to the lines on the provider's website. If Hodges can't get a complete text diff, the file list explains why it wasn't reviewed.
+The diff you see can be shorter than the diff Hodges reviewed. In a PR, choose **Show full unified diff** or **Show larger unified excerpt** when available to read more lines. Choose **Back to review excerpt** to select lines or read Hodges' notes beside them. If Hodges can't get a complete text diff, the file list explains why it wasn't reviewed.
 
 ## Follow one behaviour into the diff
 
-In **Files**, select a heading such as **Code**, **Tests** or **Configuration** to show or hide that group. **Tests** groups files by name or location; tests inside production files stay with the code. Collapsing a group doesn't exclude it from review. Starting a whole-PR review reopens the groups.
-
-On a large PR, more rows appear as you scroll. You can also choose **Show more files**. This only changes how many rows are on screen, not which files Hodges reviews.
-
-The short commit ID beside a file opens the last commit in the request that changed that file on the repository website. It arrives with the filename and change type; scrolling doesn't fetch commit history. On large requests or with limited repository access, some files may have no pill: Hodges only links commits it can confirm without an unbounded history search. Select the file name to open its diff in Hodges.
-
-To see the change from the other direction, open a commit in **Commits**. The file count loads without expanding **Files in this commit**, even on your first visit. Expand it to see the paths changed by that commit, even if a later commit changed them again. You don't need to run a review.
+In **Files**, expand a group such as **Code**, **Tests** or **Configuration**. Collapsing a group or choosing **Show more files** changes what you see, not which files Hodges reviews.
 
 1. In **Files**, expand the editor file. The diff appears below its review. Read the additions and deletions side by side or in one column. Switching layouts doesn't call the model.
 2. Find the line that clears the draft. Does it run after every save attempt, or only after a successful one? Select the lines and choose **Explain these lines** if you need help with the condition.
@@ -55,9 +52,11 @@ To see the change from the other direction, open a commit in **Commits**. The fi
 
 You may finish with an explanation you can give someone else, or with a precise question the diff doesn't answer. Either is more useful than treating a rating as approval.
 
+On a PR or MR, a short commit ID beside a file links to the last commit in the request that touched it, when Hodges can confirm which one that was. To see the files changed in one commit, open [**Commits → Files in this commit**](updates.md#inspect-a-commit).
+
 ### Read user comments
 
-You don't need a review to read what other people wrote. Where to look depends on what they commented on:
+Posted comments belong to a PR or MR, not to a standalone branch. You don't need a model review to read them:
 
 - **The PR or MR as a whole:** Open **Comments**, just after **Commits**. The tab appears only when Hodges finds general comments. If everyone commented on files, look in **Files** instead.
 - **A file or line:** In **Files**, a speech bubble after the change type counts the comments and replies Hodges can show for that file. Expand the row. Whole-file comments appear above the diff; line comments sit beside the **Before** or **After** line. For a line beyond the preview, open **User comments outside this excerpt**.

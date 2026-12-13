@@ -5,7 +5,7 @@ import type {
   PullReport,
   ReviewedPullDetails,
 } from "../contracts/reports";
-import type { ReviewLength } from "../contracts/review-options";
+import type { ReviewGuidance, ReviewLength } from "../contracts/review-options";
 import type { PullDetails } from "../pulls/context";
 import { sameComparison, stampAtRevision } from "../pulls/list/review-stamp";
 import { outdatedReviewHead } from "../repository/object-id";
@@ -277,7 +277,7 @@ export class ReviewHistory {
       stamp?: string;
       model?: string;
       length?: ReviewLength;
-      guidance?: string;
+      guidance?: ReviewGuidance;
     },
   ) {
     const item = { id, report, reviewedAt: report.reviewedAt ?? Date.now() };

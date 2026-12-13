@@ -26,29 +26,31 @@ import {
 } from "./conversation";
 
 const lastKind = "last-review-chat";
+const lastKey = (subject: number | string) =>
+  typeof subject === "string" ? `branch:${subject}` : String(subject);
 
 export function rememberConversation(
   store: CacheScope,
   url: string,
-  number: number,
+  subject: number | string,
   result: ReviewChatResult,
 ) {
   if (result.thread && !result.thread.archived)
-    store.set(url, lastKind, String(number), result.thread.id);
+    store.set(url, lastKind, lastKey(subject), result.thread.id);
   return result;
 }
 
 export function listConversations(
   store: CacheScope,
   url: string,
-  number: number,
+  subject: number | string,
 ): ReviewChatResult {
-  const kind = chatKind(number);
-  const lastId = store.get<string>(url, lastKind, String(number));
+  const kind = chatKind(subject);
+  const lastId = store.get<string>(url, lastKind, lastKey(subject));
   return {
     ...(lastId && store.has(url, kind, lastId) && { lastId }),
     threads: store
-      .history<ReviewChatSummary>(url, indexKind(number))
+      .history<ReviewChatSummary>(url, indexKind(subject))
       .map((row) => row.value)
       .filter((thread) => store.has(url, kind, thread.id))
       .map((thread) =>
@@ -62,11 +64,11 @@ export function listConversations(
 export function chooseResume(
   store: CacheScope,
   url: string,
-  number: number,
+  subject: number | string,
   focus: Extract<ReviewChatRequest, { action: "resume" }>,
 ): { id: string } | { list: ReviewChatResult } {
   const ids = new Set(focus.ids);
-  const lastId = store.get<string>(url, lastKind, String(number));
+  const lastId = store.get<string>(url, lastKind, lastKey(subject));
   const choose = (threads: ReviewChatSummary[], last?: string) =>
     focus.file
       ? fileConversation(
@@ -77,35 +79,62 @@ export function chooseResume(
           last,
         )
       : resumeConversation(threads, last, ids, focus.revision);
-  if (lastId && store.has(url, chatKind(number), lastId)) {
-    const recent = store.get<ReviewChatSummary>(url, indexKind(number), lastId);
+  if (lastId && store.has(url, chatKind(subject), lastId)) {
+    const recent = store.get<ReviewChatSummary>(
+      url,
+      indexKind(subject),
+      lastId,
+    );
     // A review opened for its first question may not have a history row yet.
     const item =
       recent &&
       restoreSummary(recent, () =>
-        store.get<StoredChat>(url, chatKind(number), lastId),
+        store.get<StoredChat>(url, chatKind(subject), lastId),
       );
     if (choose(item ? [item] : [], lastId) === lastId) return { id: lastId };
   }
-  const list = listConversations(store, url, number);
+  const list = listConversations(store, url, subject);
   const threads = list.threads ?? [];
   threads.sort((a, b) => b.updatedAt - a.updatedAt);
   const id = choose(threads, list.lastId);
   return id ? { id } : { list };
 }
 
-export function deleteArchive(
+function emptyConversation(chat: StoredChat): StoredChat {
+  return {
+    ...chat,
+    title: undefined,
+    turns: [],
+    updatedAt: Math.max(Date.now(), chat.updatedAt + 1),
+  };
+}
+
+export function deleteHistory(
   store: CacheScope,
   url: string,
-  number: number,
-  id: string,
+  subject: number | string,
+  op: Extract<ReviewChatRequest, { action: "deleteArchive" | "deleteHistory" }>,
 ): ReviewChatResult {
+  const { id } = op;
   return store.transaction(() => {
-    const kind = chatKind(number);
-    if (!store.get<StoredChat>(url, kind, id)?.archived)
+    const kind = chatKind(subject);
+    const chat = store.get<StoredChat>(url, kind, id);
+    if (op.action === "deleteArchive" && !chat?.archived)
       throw new RepositoryError("Only archived conversations can be deleted.");
-    store.delete(url, kind, id);
-    store.delete(url, indexKind(number), id);
+    if (!chat || !store.has(url, indexKind(subject), id))
+      throw new RepositoryError("This conversation is no longer in history.");
+    if (
+      op.action === "deleteHistory" &&
+      chat.updatedAt !== op.expectedUpdatedAt
+    )
+      throw new RepositoryError(
+        "This conversation changed. Reload history before deleting it.",
+      );
+    if (chat.archived) store.delete(url, kind, id);
+    else store.set(url, kind, id, emptyConversation(chat));
+    store.delete(url, indexKind(subject), id);
+    if (store.get<string>(url, lastKind, lastKey(subject)) === id)
+      store.delete(url, lastKind, lastKey(subject));
     return { deletedId: id };
   });
 }
@@ -113,11 +142,11 @@ export function deleteArchive(
 function assertUnchanged(
   store: CacheScope,
   url: string,
-  number: number,
+  subject: number | string,
   id: string,
   chat: StoredChat,
 ) {
-  const latest = store.get<StoredChat>(url, chatKind(number), id);
+  const latest = store.get<StoredChat>(url, chatKind(subject), id);
   if (
     !latest ||
     latest.updatedAt !== chat.updatedAt ||
@@ -133,28 +162,28 @@ function assertUnchanged(
 function save(
   store: CacheScope,
   url: string,
-  number: number,
+  subject: number | string,
   id: string,
   chat: StoredChat,
 ) {
-  store.set(url, chatKind(number), id, chat);
-  store.set(url, indexKind(number), id, summary(id, chat));
+  store.set(url, chatKind(subject), id, chat);
+  store.set(url, indexKind(subject), id, summary(id, chat));
 }
 
 export function saveReply(
   store: CacheScope,
   url: string,
-  number: number,
+  subject: number | string,
   id: string,
   chat: StoredChat,
   turn: ReviewChatTurn,
 ) {
   return store.transaction(() => {
     // A title can be saved while a follow-up is waiting for its answer.
-    chat.title = assertUnchanged(store, url, number, id, chat).title;
+    chat.title = assertUnchanged(store, url, subject, id, chat).title;
     chat.turns.push(turn);
     chat.updatedAt = Math.max(Date.now(), chat.updatedAt + 1);
-    save(store, url, number, id, chat);
+    save(store, url, subject, id, chat);
     return view(id, chat);
   });
 }
@@ -171,7 +200,7 @@ export interface ChatModelHost {
 export async function updateConversationTitle(
   store: CacheScope,
   url: string,
-  number: number,
+  subject: number | string,
   id: string,
   chat: StoredChat,
   { credentials, slots, runTitleJob }: ChatModelHost,
@@ -191,7 +220,7 @@ export async function updateConversationTitle(
     );
     lifetime.throwIfAborted();
     store.transaction(() => {
-      const latest = store.get<StoredChat>(url, chatKind(number), id);
+      const latest = store.get<StoredChat>(url, chatKind(subject), id);
       if (
         !latest ||
         latest.updatedAt !== chat.updatedAt ||
@@ -200,7 +229,7 @@ export async function updateConversationTitle(
         latest.turns.length !== chat.turns.length
       )
         return;
-      save(store, url, number, id, { ...latest, title });
+      save(store, url, subject, id, { ...latest, title });
       saved = true;
     });
   });
@@ -210,7 +239,7 @@ export async function updateConversationTitle(
 export function restartConversation(
   store: CacheScope,
   url: string,
-  number: number,
+  subject: number | string,
   id: string,
   chat: StoredChat,
   host: ChatModelHost,
@@ -229,25 +258,20 @@ export function restartConversation(
     title: chat.title ?? characters.join(""),
   };
   const result = store.transaction(() => {
-    assertUnchanged(store, url, number, id, chat);
+    assertUnchanged(store, url, subject, id, chat);
     // Review buttons and line selections keep their stable link to the current
     // conversation. History gets a separate, read-only copy of the old turns.
-    save(store, url, number, archiveId, archive);
-    const fresh = {
-      ...chat,
-      title: undefined,
-      turns: [],
-      updatedAt: Math.max(Date.now(), chat.updatedAt + 1),
-    };
-    save(store, url, number, id, fresh);
-    return rememberConversation(store, url, number, view(id, fresh));
+    save(store, url, subject, archiveId, archive);
+    const fresh = emptyConversation(chat);
+    save(store, url, subject, id, fresh);
+    return rememberConversation(store, url, subject, view(id, fresh));
   });
   if (!chat.title && host.runTitleJob && generateTitle) {
     const finish = host.activity?.("updateArchiveTitle");
     void updateConversationTitle(
       store,
       url,
-      number,
+      subject,
       archiveId,
       archive,
       host,

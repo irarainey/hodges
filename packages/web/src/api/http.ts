@@ -1,9 +1,6 @@
 import type {
   ApiClient,
-  AuthStatus,
   ChatDelta,
-  Credentials,
-  GitHubChallenge,
   PullOpenUpdate,
   ReviewChatRequest,
   ReviewChatResult,
@@ -26,8 +23,9 @@ import type {
   PreferenceUpdate,
   WorkspacePreferences,
 } from "@workspace/core/workspace-preferences";
-import { HttpDescriptionImages } from "./http-description-images";
-import { HttpError, httpFailure } from "./http-error";
+import { HttpAccountClient } from "./http-account";
+import { httpBranches } from "./http-branches";
+import { HttpError } from "./http-error";
 import { checkInlineComments, checkPullComments } from "./inline-comments";
 import {
   checkPullDetails,
@@ -37,54 +35,11 @@ import {
 } from "./pull-payload";
 import { readRepositoryStream } from "./repository-stream";
 import { isReviewResult, reviewScope } from "./review-payload";
-import {
-  readChatStream,
-  readConnectionStream,
-  readReviewStream,
-} from "./stream";
+import { readChatStream, readReviewStream } from "./stream";
 
 export { HttpError } from "./http-error";
 
-export class HttpApiClient implements ApiClient {
-  private readonly descriptionImages = new HttpDescriptionImages((path, init) =>
-    this.request(path, init, true),
-  );
-  private readonly failure = (status: number, detail: unknown) => {
-    if (status === 401) this.descriptionImages.clear();
-    return httpFailure(status, detail);
-  };
-  constructor(private readonly transport: typeof fetch = fetch) {}
-
-  private async request(
-    path: string,
-    init?: RequestInit,
-    allowNotModified = false,
-  ): Promise<Response> {
-    const response = await this.transport.call(
-      globalThis,
-      `/api/${path}`,
-      init,
-    );
-    if (allowNotModified && response.status === 304) return response;
-    if (!response.ok) {
-      const detail = response.headers
-        .get("Content-Type")
-        ?.includes("application/json")
-        ? await response.json()
-        : undefined;
-      throw this.failure(response.status, detail);
-    }
-    return response;
-  }
-
-  async status(): Promise<AuthStatus> {
-    const status: AuthStatus = await (
-      await this.request("auth", { cache: "no-store" })
-    ).json();
-    if (status.mode === "signed-out" || status.needsReconnect)
-      this.descriptionImages.clear();
-    return status;
-  }
+export class HttpApiClient extends HttpAccountClient implements ApiClient {
   async getPreferences(): Promise<WorkspacePreferences | null> {
     return (await this.request("preferences", { cache: "no-store" })).json();
   }
@@ -96,7 +51,7 @@ export class HttpApiClient implements ApiClient {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),
-        keepalive: !("import" in input),
+        keepalive: "changes" in input && !input.changes.repositoryPreference,
       })
     ).json();
   }
@@ -121,6 +76,15 @@ export class HttpApiClient implements ApiClient {
     await this.request("repositories/cache", { method: "DELETE" });
     this.descriptionImages.clear();
   }
+  private readonly branches = httpBranches(
+    (path, init) => this.request(path, init),
+    this.failure,
+  );
+  readonly listBranches = this.branches.listBranches;
+  readonly getBranchHead = this.branches.getBranchHead;
+  readonly getBranchComparison = this.branches.getBranchComparison;
+  readonly reviewBranch = this.branches.reviewBranch;
+  readonly reviewBranchFile = this.branches.reviewBranchFile;
   private async previewRead<T, P>(
     query: URLSearchParams,
     signal: AbortSignal | undefined,
@@ -212,13 +176,13 @@ export class HttpApiClient implements ApiClient {
   }
   async reviewChat(
     url: string,
-    number: number,
+    subject: number | string,
     request: ReviewChatRequest,
     onText?: (delta: ChatDelta) => void,
   ): Promise<ReviewChatResult> {
     const stream = request.action === "ask" && onText;
     const response = await this.request(
-      `repositories/chat?${new URLSearchParams({ url, pull: String(number) })}`,
+      `repositories/chat?${new URLSearchParams(typeof subject === "string" ? { url, branch: subject } : { url, pull: String(subject) })}`,
       {
         method: "POST",
         headers: {
@@ -234,18 +198,12 @@ export class HttpApiClient implements ApiClient {
       !response.headers.get("Content-Type")?.includes("text/event-stream")
     )
       throw new Error("Chat reply stream missing.");
-    return readChatStream(response.body, request.id, stream);
+    return readChatStream(response.body, request.id, stream, this.failure);
   }
   async setReviewConcurrency(value: number) {
     await this.request(`review-concurrency?limit=${value}`, { method: "PUT" });
   }
 
-  async startGitHubSignIn(): Promise<GitHubChallenge> {
-    return (await this.request("auth/github/start", { method: "POST" })).json();
-  }
-  async cancelGitHubSignIn() {
-    await this.request("auth/github", { method: "DELETE" });
-  }
   async getFileChange(
     url: string,
     number: number,
@@ -328,28 +286,16 @@ export class HttpApiClient implements ApiClient {
     const path = `repositories/summary?${new URLSearchParams({ url, pull: String(number), ...(model && { model }), ...(length && { length }), ...(options?.concurrency !== undefined && { concurrency: String(options.concurrency) }), ...(options?.snapshot && { snapshot: options.snapshot }), ...(options?.fresh && { fresh: "true" }), ...(options?.overviewOnly && { overviewOnly: "true" }), ...(options?.resumeDescription !== undefined && { resumeDescription: options.resumeDescription }), ...(file && { file: file.path, fingerprint: file.fingerprint }), ...(selection && "commit" in selection && { commit: selection.commit }) })}`;
     // Fetch can abort before the host finishes releasing the previous model.
     // Only retry 409: the host declined the request before starting a model call.
+    let response: Response;
     for (let attempt = 0; ; attempt++) {
       signal.throwIfAborted();
       try {
-        const response = await this.request(path, {
+        response = await this.request(path, {
           method: "POST",
           signal,
           ...(onProgress && { headers: { Accept: "text/event-stream" } }),
         });
-        if (!onProgress) {
-          const result: unknown = await response.json();
-          if (!isReviewResult(result, scope))
-            throw new Error("Invalid review result.");
-          return result;
-        }
-        if (
-          !response.body ||
-          !response.headers.get("Content-Type")?.includes("text/event-stream")
-        )
-          throw new Error("Review progress stream missing.");
-        return await readReviewStream(response.body, scope, (event) => {
-          if (!signal.aborted) onProgress(event);
-        });
+        break;
       } catch (error) {
         if (
           !(error instanceof HttpError) ||
@@ -362,39 +308,24 @@ export class HttpApiClient implements ApiClient {
         );
       }
     }
-  }
-  async checkGitHubSignIn(): Promise<boolean> {
-    const approved: boolean = await (
-      await this.request("auth/github/check", { method: "POST" })
-    ).json();
-    if (approved) this.descriptionImages.clear();
-    return approved;
-  }
-
-  async signIn(credentials: Credentials): Promise<void> {
-    await this.request("auth", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(credentials),
-    });
-    this.descriptionImages.clear();
-  }
-
-  async signOut(): Promise<void> {
-    await this.request("auth", { method: "DELETE" });
-    this.descriptionImages.clear();
-  }
-
-  async testConnection(
-    onText: (text: string) => void,
-    signal: AbortSignal,
-  ): Promise<void> {
-    const response = await this.request("connection", {
-      method: "POST",
-      headers: { Accept: "text/event-stream" },
-      signal,
-    });
-    if (!response.body) throw new Error("Connection stream missing.");
-    await readConnectionStream(response.body, onText);
+    if (!onProgress) {
+      const result: unknown = await response.json();
+      if (!isReviewResult(result, scope))
+        throw new Error("Invalid review result.");
+      return result;
+    }
+    if (
+      !response.body ||
+      !response.headers.get("Content-Type")?.includes("text/event-stream")
+    )
+      throw new Error("Review progress stream missing.");
+    return readReviewStream(
+      response.body,
+      scope,
+      (event) => {
+        if (!signal.aborted) onProgress(event);
+      },
+      this.failure,
+    );
   }
 }

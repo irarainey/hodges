@@ -22,7 +22,10 @@ export interface OverviewGrouping {
 }
 
 export function overviewGrouping(
-  job: ReviewJob,
+  job: Pick<
+    ReviewJob,
+    "engine" | "slots" | "credentials" | "signal" | "guidance" | "reviewers"
+  >,
   progress: OverviewGrouping["progress"],
 ): OverviewGrouping | undefined {
   const { engine, slots, credentials, signal, guidance } = job;

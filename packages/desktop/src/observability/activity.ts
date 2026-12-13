@@ -31,6 +31,11 @@ const actions = {
   [channels.connectRepository]: "connectRepository",
   [channels.removeRepository]: "removeRepository",
   [channels.clearReviewData]: "clearReviewData",
+  [channels.listBranches]: "listBranches",
+  [channels.getBranchHead]: "getBranchHead",
+  [channels.getBranchComparison]: "getBranchComparison",
+  [channels.reviewBranch]: "reviewBranch",
+  [channels.reviewBranchFile]: "reviewBranchFile",
   [channels.listPullRequests]: "listPullRequests",
   [channels.getOpenPull]: "getOpenPull",
   [channels.getPullDetails]: "getPullDetails",
@@ -51,6 +56,15 @@ export async function loggedInvoke<T>(
   run: () => Promise<T>,
 ) {
   let action: Activity = actions[channel];
+  if (
+    trusted &&
+    channel === channels.reviewBranch &&
+    arg &&
+    typeof arg === "object" &&
+    "overviewOnly" in arg &&
+    arg.overviewOnly === true
+  )
+    action = "reviewBranchOverview";
   if (trusted && channel === channels.windowControl) {
     switch (arg) {
       case "minimize":

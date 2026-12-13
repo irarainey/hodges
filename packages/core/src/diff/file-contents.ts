@@ -124,7 +124,7 @@ function decodeItem(body: Buffer | null, limit: number) {
 // Azure can grant item access independently. Recheck the same path and version
 // without content; a readable commit alone cannot authorize a stored file.
 export async function azureItemText(
-  ctx: Selection["ctx"],
+  ctx: Pick<Selection["ctx"], "root" | "request" | "immutable" | "get">,
   path: string,
   version: unknown,
   limit = maxItemBytes,

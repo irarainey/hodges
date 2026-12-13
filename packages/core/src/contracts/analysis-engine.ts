@@ -10,7 +10,11 @@ import type { OverviewInput, OverviewNote } from "../review/overview/groups";
 import type { Credentials } from "./account";
 import type { ReviewChatInput, ReviewChatTurn } from "./chat";
 import type { DescriptionAssessment, FileReport, PullReport } from "./reports";
-import type { ReviewLength, ReviewModel } from "./review-options";
+import type {
+  ReviewGuidance,
+  ReviewLength,
+  ReviewModel,
+} from "./review-options";
 
 export type PullAssessments = Pick<
   AnalysisEngine,
@@ -30,7 +34,7 @@ export interface AnalysisEngine {
     inputs: OverviewInput[],
     signal: AbortSignal,
     model?: string,
-    guidance?: string,
+    guidance?: ReviewGuidance,
   ): Promise<OverviewNote[]>;
   combineFileSummaries?(
     credentials: Credentials,
@@ -39,14 +43,14 @@ export interface AnalysisEngine {
     signal: AbortSignal,
     model?: string,
     length?: ReviewLength,
-    guidance?: string,
+    guidance?: ReviewGuidance,
   ): Promise<{ summary: string; model?: string }>;
   checkDescription?(
     credentials: Credentials,
     evidence: DescriptionEvidence,
     signal: AbortSignal,
     model?: string,
-    guidance?: string,
+    guidance?: ReviewGuidance,
     drafts?: readonly DescriptionAssessment[],
   ): Promise<DescriptionAssessment>;
   answerReview(
@@ -55,7 +59,7 @@ export interface AnalysisEngine {
     signal: AbortSignal,
     model?: string,
     onText?: (delta: string) => void,
-    guidance?: string,
+    guidance?: ReviewGuidance,
   ): Promise<string>;
   titleConversation(
     credentials: Credentials,
@@ -79,7 +83,7 @@ export interface AnalysisEngine {
     signal: AbortSignal,
     model?: string,
     length?: ReviewLength,
-    guidance?: string,
+    guidance?: ReviewGuidance,
     drafts?: readonly FileReport[],
   ): Promise<FileReport>;
   summarisePull(
@@ -88,7 +92,7 @@ export interface AnalysisEngine {
     signal: AbortSignal,
     model?: string,
     length?: ReviewLength,
-    guidance?: string,
+    guidance?: ReviewGuidance,
     drafts?: readonly PullReport[],
   ): Promise<PullReport>;
   draftComment(

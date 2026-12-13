@@ -1,3 +1,4 @@
+import { streamHttpFailure } from "./http-error";
 import { readEvents } from "./stream";
 
 export async function readRepositoryStream<T, P>(
@@ -7,6 +8,7 @@ export async function readRepositoryStream<T, P>(
   onPreview: (preview: P) => void,
   failure: (status: number, detail: unknown) => Error,
   signal?: AbortSignal,
+  updateEvent: "preview" | "progress" = "preview",
 ): Promise<T> {
   if (
     !response.body ||
@@ -20,7 +22,7 @@ export async function readRepositoryStream<T, P>(
       signal?.throwIfAborted();
       if (!data.length) return "continue";
       const payload = JSON.parse(data.join("\n"));
-      if (event === "preview") {
+      if (event === updateEvent) {
         onPreview(checkPreview(payload));
         return "continue";
       }
@@ -28,13 +30,10 @@ export async function readRepositoryStream<T, P>(
         result = checkResult(payload);
         return "done";
       }
-      if (
-        event === "error" &&
-        Number.isInteger(payload?.status) &&
-        payload.status >= 400 &&
-        payload.status <= 599
-      )
-        throw failure(payload.status, payload);
+      if (event === "error") {
+        const cause = streamHttpFailure(payload, failure);
+        if (cause) throw cause;
+      }
       throw new Error("Invalid repository stream event.");
     },
     "Repository",

@@ -7,11 +7,8 @@ import {
   ReviewError,
 } from "@workspace/core/pull-report";
 import {
-  PullDetailError,
-  RepositoryAccessError,
   RepositoryError,
-  RepositoryRateLimitError,
-  StaleFileDiffError,
+  repositoryErrorReply,
 } from "@workspace/core/repositories";
 import { type IpcMainInvokeEvent, ipcMain } from "electron";
 import { loggedInvoke } from "../observability/activity";
@@ -73,16 +70,9 @@ export function trustedHandlers(
           };
         } catch (error) {
           noteHostFailure(error);
-          if (error instanceof PullDetailError)
-            return { error: error.message, code: PullDetailError.code };
-          if (error instanceof RepositoryAccessError)
-            return { error: error.message, reconnect: true };
-          if (error instanceof RepositoryRateLimitError)
-            return { error: error.message, retryAfterMs: error.retryAfterMs };
-          if (error instanceof StaleFileDiffError)
-            return { error: error.message, staleFileDiff: true };
-          if (error instanceof RepositoryError || error instanceof ReviewError)
-            return { error: error.message };
+          if (error instanceof RepositoryError)
+            return repositoryErrorReply(error);
+          if (error instanceof ReviewError) return { error: error.message };
           throw error;
         }
       },

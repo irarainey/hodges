@@ -1,5 +1,5 @@
 import type { FileReport } from "../contracts/reports";
-import type { ReviewLength } from "../contracts/review-options";
+import type { ReviewGuidance, ReviewLength } from "../contracts/review-options";
 import { profileKey } from "./profile";
 import { retain } from "./retention";
 
@@ -22,7 +22,7 @@ export class ChunkCheckpoints {
     contentsDiff: boolean,
     model?: string,
     length?: ReviewLength,
-    guidance?: string,
+    guidance?: ReviewGuidance,
   ) {
     const key = JSON.stringify([
       url,

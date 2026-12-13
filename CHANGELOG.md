@@ -4,6 +4,9 @@
 
 ### Added
 
+- [Review a branch](docs/guide/pull-list.md#understand-a-branch-before-opening-a-pr-or-mr) on GitHub.com, GitLab.com or Azure DevOps Services without opening a PR or MR. Add it with **+** beside **Branches**, then use its card to refresh, review or remove it from the list.
+- In [**Preferences → Repos**](docs/guide/preferences.md#repos), the picker shows the same provider icons as the workspace. Each repository starts with its provider's default branch as the review target; choosing another affects branch comparisons in Hodges, not the repository or its PRs. Add up to 1,000 characters of **Repository review guidance** alongside **General review guidance**.
+- **Ask Hodges** about a branch overview, file review or selected lines. Branches you follow are checked for new commits during list refresh and reviewed again according to your automatic review settings.
 - On the **Files** tab, choose **Exactly** or **At least**, select a risk level, then click **Filter**. Hodges remembers the filter separately for each PR or MR.
 
 ### Changed
@@ -14,16 +17,18 @@
 - [Large files](docs/guide/preferences.md#how-many-calls-run-at-once) can be reviewed in up to four parts at once. The result stays in source order.
 - [Repository setup](docs/guide/repository-access.md#replace-a-repository-token) lets you update a token across saved repositories on the same provider. GitHub sign-in also rechecks disconnected repositories under the same owner.
 - Reviews and comments use larger text, and overview bullets have more space between them. The status bar shows your GitHub username without `@`.
-- Desktop and hosted reviews use Copilot SDK v2 without changes to your settings. When a provider asks Hodges to wait, reviews respect that delay.
+- Desktop and hosted reviews use Copilot SDK v2 without changes to your settings. Model retries now respect the delay requested by the model provider.
+- [Repository errors](docs/guide/repository-access.md#if-a-repository-read-fails) distinguish rejected credentials, missing permissions, rate limits and provider outages. The message explains whether to reconnect, check access or retry later; opt-in diagnostics record the upstream HTTP status without the response body.
 - [Opt-in diagnostics](docs/diagnostics.md#an-action-reports-an-error) show where reviews slow down, fail or need a formatting retry, without logging raw errors or model replies.
 
 ### Fixed
 
 - Rerunning a complete overview keeps the same change count when the source, target and file list are unchanged.
-- Hodges accepts valid review JSON wrapped in backticks and explains when a reply is unreadable or has the wrong format. Error alerts no longer leave a blank row above them.
+- Hodges accepts review JSON wrapped in inline backticks or tilde fences and distinguishes unreadable JSON from a reply with the wrong fields. Error alerts no longer leave a blank row above them.
 - **Review failed** stays on the affected file after a refresh, but clears after a successful retry or a new revision.
 - Reviews name [unavailable Copilot models](docs/guide/models.md#if-a-model-doesnt-answer). Rubberduck continues with the remaining models when possible.
-- **Conversations** opens the chat list and gives file discussions short titles. Changing review settings no longer locks a chat if its diff and source commit still match.
+- **Conversations** opens the chat list. Leaving an overview, file or selected-lines chat after a reply gives it a short title in the background. Changing review settings no longer locks a file chat if its diff and source commit still match.
+- Chats tied to earlier reviews can now be deleted from **Conversation history**, not just archived transcripts. Deletion no longer needs a working provider connection and keeps the review itself.
 - The **Files** tab recovers missing commit links on large Azure DevOps PRs, even when another file's history is unavailable.
 - Branch names stay on one line in the details pane when there is room.
 

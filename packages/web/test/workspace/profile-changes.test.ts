@@ -50,14 +50,9 @@ it("keeps the saved pane ratings after a guidance edit and on reopen, without st
   });
   cache.saveCommit(repo, pr.number, head, report, { revision: head });
   getDetails.mockImplementation(async () => ({
-    ...cache.restoreDisplayed(
-      repo,
-      pr.number,
-      pull,
-      undefined,
-      "medium",
-      prefs.reviewGuidance,
-    ),
+    ...cache.restoreDisplayed(repo, pr.number, pull, undefined, "medium", {
+      general: prefs.reviewGuidance,
+    }),
     descriptionKey: key,
   }));
   prefs.autoReviewDescription = true;

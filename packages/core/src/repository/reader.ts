@@ -8,30 +8,8 @@ import { recordRepositoryContext } from "../observability/host-diagnostics";
 import { parseRepository, type RepositoryGrant } from "./address";
 import { RepositoryAccessError, RepositoryError } from "./errors";
 import { explainGitHub404 } from "./github-access";
-import { providerRateLimit, RepositoryRateLimitError } from "./rate-limit";
-
-function checkGitHubAccess(response: Response, auth: RepositoryGrant["auth"]) {
-  const { status } = response;
-  if (status === 401) {
-    throw new RepositoryAccessError(
-      auth === "github"
-        ? "GitHub no longer accepts this sign-in (HTTP 401). Choose Reconnect GitHub in Preferences → Account, or use a separate repository token."
-        : "GitHub rejected the repository token (HTTP 401). Check whether it was copied correctly, expired or revoked.",
-      status,
-    );
-  }
-  if (status === 403 || status === 404) {
-    const reason =
-      status === 404
-        ? "GitHub could not find the repository or this credential cannot see it (HTTP 404). Check the repository URL."
-        : "GitHub denied access to pull requests (HTTP 403).";
-    const remedy =
-      auth === "github"
-        ? "Check that the Hodges GitHub App is installed on the repository owner's account, includes this repository, and has Pull requests: Read-only. Then retry, or use a separate repository token."
-        : "Check the token's resource owner, selected repository and Pull requests: Read-only permission. An organisation may also require approval.";
-    throw new RepositoryAccessError(`${reason} ${remedy}`, status);
-  }
-}
+import { providerHttpFailure } from "./provider-http";
+import { RepositoryRateLimitError } from "./rate-limit";
 
 // Only send individual representation validators, never a wildcard, list,
 // malformed provider header, or an arbitrarily large value from storage.
@@ -148,12 +126,6 @@ export function repositoryReader(
         { cause: error },
       );
     }
-    const limited = providerRateLimit(response, github);
-    if (limited) {
-      if (!rateLimit || limited.retryAt > rateLimit.retryAt)
-        rateLimit = limited;
-      throw rateLimit;
-    }
     if (
       github &&
       response.status === 404 &&
@@ -173,13 +145,16 @@ export function repositoryReader(
         throw new RepositoryAccessError(diagnostic.message);
       throw new RepositoryError(diagnostic.message);
     }
-    if (github) checkGitHubAccess(response, grant.auth);
-    else if (gitlab && [401, 403, 404].includes(response.status))
-      throw new RepositoryAccessError(
-        `GitLab could not read this resource (HTTP ${response.status}). Check the project address and the token's expiry, project access and read_api scope.`,
-        response.status,
-      );
-    else if ([401, 403, 404, 203].includes(response.status))
+    if (!response.ok) {
+      const failure = providerHttpFailure(response, repo.provider, grant.auth);
+      if (failure instanceof RepositoryRateLimitError) {
+        if (!rateLimit || failure.retryAt > rateLimit.retryAt)
+          rateLimit = failure;
+        throw rateLimit;
+      }
+      if (failure) throw failure;
+    }
+    if (!github && response.status === 203)
       throw new RepositoryAccessError(
         "Cannot read this repository. Check its URL and read permission, or reconnect with a read-only token.",
         response.status,

@@ -6,6 +6,7 @@ import type {
 } from "@workspace/core/contracts";
 import { StaleFileDiffError } from "@workspace/core/repositories";
 import { webActivity } from "../app/interface-errors";
+import { httpFailure, streamHttpFailure } from "./http-error";
 import {
   isReviewProgress,
   isReviewResult,
@@ -74,6 +75,7 @@ export async function readChatStream(
   body: ReadableStream<Uint8Array>,
   id: string,
   onText: (delta: ChatDelta) => void,
+  failure = httpFailure,
 ): Promise<ReviewChatResult> {
   let result: ReviewChatResult | undefined;
   await readEvents(
@@ -81,6 +83,10 @@ export async function readChatStream(
     (event, data) => {
       if (!data.length) return "continue";
       const value: unknown = JSON.parse(data.join("\n"));
+      if (event === "error") {
+        const cause = streamHttpFailure(value, failure);
+        if (cause) throw cause;
+      }
       if (event === "error" && typeof value === "string")
         throw new Error(value);
       if (event === "retry" && value === null) {
@@ -107,6 +113,7 @@ export async function readReviewStream(
   body: ReadableStream<Uint8Array>,
   scope: ReviewScope,
   onProgress: (event: ReviewProgress) => void,
+  failure = httpFailure,
 ): Promise<ReviewResult> {
   let result: ReviewResult | undefined;
   await readEvents(
@@ -114,6 +121,10 @@ export async function readReviewStream(
     (event, data) => {
       if (!data.length) return "continue";
       const value: unknown = JSON.parse(data.join("\n"));
+      if (event === "error") {
+        const cause = streamHttpFailure(value, failure);
+        if (cause) throw cause;
+      }
       if (
         event === "error" &&
         value &&

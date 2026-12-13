@@ -4,7 +4,6 @@ import type {
   Credentials,
   DesktopBridge,
   PullOpenUpdate,
-  RepositoryReply,
   ReviewChatRequest,
   ReviewLength,
   ReviewOptions,
@@ -16,17 +15,18 @@ import {
   checkDescriptionImage,
   isDescriptionPreviewTag,
 } from "@workspace/core/description-markdown";
-import {
-  isRetryDelay,
-  PullDetailError,
-  type PullPage,
-  RepositoryAccessError,
-  type RepositoryInput,
-  RepositoryRateLimitError,
-  StaleFileDiffError,
-} from "@workspace/core/repositories";
+import type { PullPage, RepositoryInput } from "@workspace/core/repositories";
 import type { PreferenceUpdate } from "@workspace/core/workspace-preferences";
+import {
+  checkBranchComparison,
+  checkBranchFileReview,
+  checkBranchHead,
+  checkBranchPage,
+  checkBranchProgress,
+  checkBranchReview,
+} from "./branch-payload";
 import { checkInlineComments, checkPullComments } from "./inline-comments";
+import { cancellable, progressiveRead, repositoryResult } from "./ipc-request";
 import {
   checkPullDetails,
   checkPullFeedback,
@@ -58,7 +58,7 @@ export class IpcApiClient implements ApiClient {
     return this.bridge.updatePreferences(input);
   }
   connectRepository(input: RepositoryInput) {
-    return this.bridge.connectRepository(input);
+    return repositoryResult(this.bridge.connectRepository(input));
   }
   removeRepository(url: string) {
     return this.bridge.removeRepository(url);
@@ -66,45 +66,79 @@ export class IpcApiClient implements ApiClient {
   clearReviewData() {
     return this.bridge.clearReviewData();
   }
-  private async repositoryResult<T>(request: Promise<RepositoryReply<T>>) {
-    const reply = await request;
-    if ("value" in reply) return reply.value;
-    if (reply.reconnect) throw new RepositoryAccessError(reply.error);
-    if (isRetryDelay(reply.retryAfterMs))
-      throw new RepositoryRateLimitError(reply.error, reply.retryAfterMs);
-    if (reply.staleFileDiff) throw new StaleFileDiffError(reply.error);
-    if (reply.code === PullDetailError.code) throw new PullDetailError();
-    throw new Error(reply.error);
+  listBranches(url: string, page: number | string, signal: AbortSignal) {
+    return cancellable(signal, (register) =>
+      repositoryResult(this.bridge.listBranches(url, page, register)),
+    ).then(checkBranchPage);
   }
-  private async previewRead<T, P>(
+  getBranchHead(url: string, branch: string, signal: AbortSignal) {
+    return cancellable(signal, (register) =>
+      repositoryResult(this.bridge.getBranchHead(url, branch, register)),
+    ).then(checkBranchHead);
+  }
+  getBranchComparison(
+    url: string,
+    branch: string,
     signal: AbortSignal,
-    run: (
-      register: (cancel: () => void) => void,
-      receive?: (value: P) => void,
-    ) => Promise<RepositoryReply<T>>,
-    checkResult: (result: T) => T,
-    checkPreview: (value: P) => P,
-    onPreview?: (preview: P) => void,
+    model?: string,
+    length?: ReviewLength,
   ) {
-    let previewError: Error | undefined;
-    const receive =
-      onPreview &&
-      ((value: P) => {
-        if (signal.aborted || previewError) return;
-        try {
-          onPreview(checkPreview(value));
-        } catch (error) {
-          previewError =
-            error instanceof Error
-              ? error
-              : new Error("Invalid repository preview.");
-        }
-      });
-    const result = await this.cancellable(signal, (register) =>
-      this.repositoryResult(run(register, receive)),
+    return cancellable(signal, (register) =>
+      repositoryResult(
+        this.bridge.getBranchComparison(url, branch, register, model, length),
+      ),
+    ).then((value) => checkBranchComparison(value, branch));
+  }
+  reviewBranch(
+    url: string,
+    branch: string,
+    revision: string,
+    signal: AbortSignal,
+    model?: string,
+    length?: ReviewLength,
+    options?: Pick<ReviewOptions, "overviewOnly">,
+    onProgress?: (event: ReviewProgress) => void,
+  ) {
+    return progressiveRead(
+      signal,
+      (register, receive) =>
+        this.bridge.reviewBranch(
+          url,
+          branch,
+          revision,
+          register,
+          model,
+          length,
+          options,
+          receive,
+        ),
+      (value) => checkBranchReview(value, revision),
+      (event: ReviewProgress) => checkBranchProgress(event, revision),
+      onProgress,
     );
-    if (previewError) throw previewError;
-    return checkResult(result);
+  }
+  reviewBranchFile(
+    url: string,
+    branch: string,
+    revision: string,
+    path: string,
+    signal: AbortSignal,
+    model?: string,
+    length?: ReviewLength,
+  ) {
+    return cancellable(signal, (register) =>
+      repositoryResult(
+        this.bridge.reviewBranchFile(
+          url,
+          branch,
+          revision,
+          path,
+          register,
+          model,
+          length,
+        ),
+      ),
+    ).then((value) => checkBranchFileReview(value, path));
   }
   listPullRequests(
     url: string,
@@ -114,7 +148,7 @@ export class IpcApiClient implements ApiClient {
     signal = new AbortController().signal,
     onPreview?: (page: PullPage) => void,
   ) {
-    return this.previewRead(
+    return progressiveRead(
       signal,
       (register, receive) =>
         this.bridge.listPullRequests(
@@ -139,7 +173,7 @@ export class IpcApiClient implements ApiClient {
     model?: string,
     length?: ReviewLength,
   ) {
-    return this.repositoryResult(
+    return repositoryResult(
       this.bridge.getOpenPull(url, number, model, length),
     ).then(checkPullFeedback);
   }
@@ -148,7 +182,7 @@ export class IpcApiClient implements ApiClient {
   }
   reviewChat(
     url: string,
-    number: number,
+    subject: number | string,
     request: ReviewChatRequest,
     onText?: (delta: ChatDelta) => void,
   ) {
@@ -157,7 +191,9 @@ export class IpcApiClient implements ApiClient {
       request.action === "lines"
         ? { ...request, selection: { ...request.selection } }
         : request;
-    return this.bridge.reviewChat(url, number, payload, onText);
+    return repositoryResult(
+      this.bridge.reviewChat(url, subject, payload, onText),
+    );
   }
   getPullDetails(
     url: string,
@@ -167,7 +203,7 @@ export class IpcApiClient implements ApiClient {
     signal: AbortSignal = new AbortController().signal,
     onPreview?: (preview: PullOpenUpdate) => void,
   ) {
-    return this.previewRead(
+    return progressiveRead(
       signal,
       (register, receive) =>
         this.bridge.getPullDetails(
@@ -189,10 +225,8 @@ export class IpcApiClient implements ApiClient {
     path: string,
     signal: AbortSignal,
   ) {
-    return this.cancellable(signal, (register) =>
-      this.repositoryResult(
-        this.bridge.getFileChange(url, number, path, register),
-      ),
+    return cancellable(signal, (register) =>
+      repositoryResult(this.bridge.getFileChange(url, number, path, register)),
     );
   }
   async getDescriptionImage(
@@ -204,8 +238,8 @@ export class IpcApiClient implements ApiClient {
     onCached?: (preview: string) => void,
   ) {
     const read = (cache?: "cached-first" | { tag: string }) =>
-      this.cancellable(signal, (register) =>
-        this.repositoryResult(
+      cancellable(signal, (register) =>
+        repositoryResult(
           this.bridge.getDescriptionImage(
             url,
             number,
@@ -238,8 +272,8 @@ export class IpcApiClient implements ApiClient {
     revision: string,
     signal: AbortSignal,
   ) {
-    return this.cancellable(signal, (register) =>
-      this.repositoryResult(
+    return cancellable(signal, (register) =>
+      repositoryResult(
         this.bridge.getInlineComments(url, number, revision, register),
       ),
     ).then(checkInlineComments);
@@ -250,15 +284,15 @@ export class IpcApiClient implements ApiClient {
     commit: string,
     signal: AbortSignal,
   ) {
-    return this.cancellable(signal, (register) =>
-      this.repositoryResult(
+    return cancellable(signal, (register) =>
+      repositoryResult(
         this.bridge.getCommitFiles(url, number, commit, register),
       ),
     ).then(checkCommitFiles);
   }
   getPullComments(url: string, number: number, signal: AbortSignal) {
-    return this.cancellable(signal, (register) =>
-      this.repositoryResult(this.bridge.getPullComments(url, number, register)),
+    return cancellable(signal, (register) =>
+      repositoryResult(this.bridge.getPullComments(url, number, register)),
     ).then(checkPullComments);
   }
   async summarisePull(
@@ -272,8 +306,8 @@ export class IpcApiClient implements ApiClient {
     onProgress?: (event: ReviewProgress) => void,
   ) {
     let invalidProgress = false;
-    const result = await this.cancellable(signal, (register) =>
-      this.repositoryResult(
+    const result = await cancellable(signal, (register) =>
+      repositoryResult(
         this.bridge.summarisePull(
           url,
           number,
@@ -317,31 +351,10 @@ export class IpcApiClient implements ApiClient {
   }
 
   async testConnection(onText: (text: string) => void, signal: AbortSignal) {
-    return this.cancellable(signal, (register) =>
+    return cancellable(signal, (register) =>
       this.bridge.testConnection((text) => {
         if (!signal.aborted) onText(text);
       }, register),
     );
-  }
-  private async cancellable<T>(
-    signal: AbortSignal,
-    run: (register: (cancel: () => void) => void) => Promise<T>,
-  ) {
-    signal.throwIfAborted();
-    let cancel: (() => void) | undefined;
-    try {
-      const result = await run((callback) => {
-        cancel = callback;
-        if (signal.aborted) callback();
-        else signal.addEventListener("abort", callback, { once: true });
-      });
-      signal.throwIfAborted();
-      return result;
-    } catch (error) {
-      signal.throwIfAborted();
-      throw error;
-    } finally {
-      if (cancel) signal.removeEventListener("abort", cancel);
-    }
   }
 }

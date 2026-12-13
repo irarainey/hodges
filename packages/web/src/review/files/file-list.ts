@@ -19,6 +19,31 @@ import { isTestPath } from "./test-path";
 type ReviewRow = { file: FileSummary; report?: FileReport };
 export type RankedGroup = { label: string; ranked: ReviewRow[] };
 
+export function rankFilesByRisk(
+  files: readonly FileSummary[],
+  completed: ReadonlyMap<string, CachedFileReport>,
+  visibleFile: (path: string) => CachedFileReport | undefined,
+  selected?: string,
+  previous?: readonly { file: FileSummary }[],
+) {
+  const ranked = files
+    .map((file) => {
+      const report = visibleFile(file.path)?.report;
+      const level = completed.get(file.path)?.report.level;
+      const rank =
+        level && level !== "unrated" ? riskLevelsAscending.indexOf(level) : -1;
+      return { file, report, rank };
+    })
+    .sort((a, b) => b.rank - a.rank);
+  if (selected && previous) {
+    const slot = previous.findIndex(({ file }) => file.path === selected);
+    const index = ranked.findIndex(({ file }) => file.path === selected);
+    if (slot >= 0 && index >= 0 && slot !== index)
+      ranked.splice(slot, 0, ...ranked.splice(index, 1));
+  }
+  return ranked;
+}
+
 export function filterFilesByRisk(
   groups: RankedGroup[],
   filter: FileRiskFilter,
