@@ -4,11 +4,44 @@ import { createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { HttpApiClient } from "../../../src/api/http";
 import { apiKey } from "../../../src/api/injection";
+import ConversationList from "../../../src/review/chat/ConversationList.vue";
 import type { ChatTarget } from "../../../src/review/chat/chat-target";
 import { conversationTitles } from "../../../src/review/chat/conversation-titles";
 import ReviewChatPanel from "../../../src/review/chat/ReviewChatPanel.vue";
 
 vi.mock("/favicon-32x32.png", () => ({ default: "favicon-32x32.png" }));
+
+it("offers deletion for both kinds of history row, but not for current chats", async () => {
+  const prior = {
+    id: "review",
+    title: "Earlier topic",
+    label: "Branch review",
+    updatedAt: 1,
+  };
+  const archive = {
+    ...prior,
+    id: "archive",
+    title: "Saved topic",
+    archived: true as const,
+  };
+  const render = (current: boolean) =>
+    renderToString(
+      createSSRApp(() =>
+        h(ConversationList, {
+          repository: "https://github.com/example/repo",
+          threads: current ? [prior] : [prior, archive],
+          current,
+        }),
+      ),
+    );
+  const html = await render(false);
+  const [linked, saved] = html.match(/<li\b[\s\S]*?<\/li>/g) ?? [];
+  expect(linked).toContain("Earlier review");
+  expect(linked).toContain('aria-label="Delete conversation: Earlier topic"');
+  expect(saved).toContain(">Archived<");
+  expect(saved).toContain('aria-label="Delete conversation: Saved topic"');
+  expect(await render(true)).not.toContain("Delete conversation:");
+});
 
 it.each([
   { subject: 7, label: "PR review" },

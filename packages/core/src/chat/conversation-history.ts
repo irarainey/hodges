@@ -100,18 +100,41 @@ export function chooseResume(
   return id ? { id } : { list };
 }
 
-export function deleteArchive(
+function emptyConversation(chat: StoredChat): StoredChat {
+  return {
+    ...chat,
+    title: undefined,
+    turns: [],
+    updatedAt: Math.max(Date.now(), chat.updatedAt + 1),
+  };
+}
+
+export function deleteHistory(
   store: CacheScope,
   url: string,
   subject: number | string,
-  id: string,
+  op: Extract<ReviewChatRequest, { action: "deleteArchive" | "deleteHistory" }>,
 ): ReviewChatResult {
+  const { id } = op;
   return store.transaction(() => {
     const kind = chatKind(subject);
-    if (!store.get<StoredChat>(url, kind, id)?.archived)
+    const chat = store.get<StoredChat>(url, kind, id);
+    if (op.action === "deleteArchive" && !chat?.archived)
       throw new RepositoryError("Only archived conversations can be deleted.");
-    store.delete(url, kind, id);
+    if (!chat || !store.has(url, indexKind(subject), id))
+      throw new RepositoryError("This conversation is no longer in history.");
+    if (
+      op.action === "deleteHistory" &&
+      chat.updatedAt !== op.expectedUpdatedAt
+    )
+      throw new RepositoryError(
+        "This conversation changed. Reload history before deleting it.",
+      );
+    if (chat.archived) store.delete(url, kind, id);
+    else store.set(url, kind, id, emptyConversation(chat));
     store.delete(url, indexKind(subject), id);
+    if (store.get<string>(url, lastKind, lastKey(subject)) === id)
+      store.delete(url, lastKind, lastKey(subject));
     return { deletedId: id };
   });
 }
@@ -239,12 +262,7 @@ export function restartConversation(
     // Review buttons and line selections keep their stable link to the current
     // conversation. History gets a separate, read-only copy of the old turns.
     save(store, url, subject, archiveId, archive);
-    const fresh = {
-      ...chat,
-      title: undefined,
-      turns: [],
-      updatedAt: Math.max(Date.now(), chat.updatedAt + 1),
-    };
+    const fresh = emptyConversation(chat);
     save(store, url, subject, id, fresh);
     return rememberConversation(store, url, subject, view(id, fresh));
   });

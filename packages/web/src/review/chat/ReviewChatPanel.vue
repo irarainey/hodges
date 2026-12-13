@@ -14,7 +14,7 @@ import ConversationList from "./ConversationList.vue";
 import { type ChatTarget, conversationName, fileConversation, isCurrentConversation } from "./chat-target";
 import type { conversationTitles } from "./conversation-titles";
 
-const props = defineProps<{ repository: string; subject: number | string; target: ChatTarget; revision?: string; currentIds?: ReadonlySet<string>; titles: ReturnType<typeof conversationTitles>; noteDiscussion?: (id: string) => void }>();
+const props = defineProps<{ repository: string; subject: number | string; target: ChatTarget; revision?: string; currentIds?: ReadonlySet<string>; titles: ReturnType<typeof conversationTitles>; noteDiscussion?: (id: string, discussed?: boolean) => void }>();
 const emit = defineEmits<{ close: []; openHistory: [thread: ReviewChatSummary] }>();
 const api = useApiClient();
 const prefs = usePreferences();
@@ -82,7 +82,7 @@ function nearLatest() {
   return !pane || pane.scrollHeight - pane.clientHeight - pane.scrollTop < 32;
 }
 
-async function request(action: Exclude<ReviewChatRequest, { action: "nameConversation" }>): Promise<void> {
+async function request(action: Exclude<ReviewChatRequest, { action: "nameConversation" | "deleteArchive" }>): Promise<void> {
   const run = ++version;
   const current = () => run === version;
   const noteDiscussion = props.noteDiscussion;
@@ -92,7 +92,7 @@ async function request(action: Exclude<ReviewChatRequest, { action: "nameConvers
     await nextTick();
     if (current() && transcript.value) transcript.value.scrollTop = transcript.value.scrollHeight;
   }
-  busy.value = action.action === "ask" ? "sending" : action.action === "restart" ? "starting" : action.action === "deleteArchive" ? "deleting" : "loading";
+  busy.value = action.action === "ask" ? "sending" : action.action === "restart" ? "starting" : action.action === "deleteHistory" ? "deleting" : "loading";
   const previous = action.action === "restart" ? thread.value : undefined;
   if (previous) {
     thread.value = { ...previous, title: undefined, turns: [] };
@@ -115,13 +115,15 @@ async function request(action: Exclude<ReviewChatRequest, { action: "nameConvers
       partialReply.value = delta === null ? "" : partialReply.value + delta;
       if (follow) void scrollToLatest();
     } : undefined);
-    if (action.action === "deleteArchive") {
-      if (!current()) return;
+    if (action.action === "deleteHistory") {
       if (result.deletedId !== action.id) throw new Error("Could not confirm deletion. Reload conversations to check.");
+      noteDiscussion?.(action.id, false);
+      if (!current()) return;
       const index = earlierThreads.value.findIndex(item => item.id === action.id);
       const next = earlierThreads.value[index + 1] ?? earlierThreads.value[index - 1];
       threads.value = threads.value.filter(item => item.id !== action.id);
-      notice.value = "Archived conversation deleted.";
+      if (lastId === action.id) lastId = undefined;
+      notice.value = "Conversation deleted.";
       await nextTick();
       if (current() && document.activeElement === document.body) {
         const row = next && transcript.value?.querySelector<HTMLButtonElement>(`[data-chat-id="${CSS.escape(next.id)}"]`);
@@ -217,6 +219,10 @@ function load() {
 }
 function leaveThread() {
   if (busy.value !== "sending") props.titles.leave(props.subject, thread.value);
+}
+function deleteFromHistory(item: ReviewChatSummary) {
+  if (!props.currentIds || isCurrent(item) || busy.value) return;
+  return request({ action: "deleteHistory", id: item.id, expectedUpdatedAt: item.updatedAt });
 }
 function open(reviewId?: string, lines?: LineChatSelection, scope?: typeof fileScope.value) {
   if (!version || reviewId || lines) void nextTick(focusChat);
@@ -315,9 +321,9 @@ function composerKey(event: KeyboardEvent) {
         <p v-else-if="!busy && !error" class="text-sm">No current conversations. Choose <strong>Ask Hodges</strong> on a review or <strong>Explain these lines</strong> in a file diff to start one.</p>
         <details v-if="earlierThreads.length" :open="outdatedOpen" @toggle="outdatedOpen = ($event.currentTarget as HTMLDetailsElement).open" class="mt-4 border-t pt-3 text-sm">
           <summary class="cursor-pointer">Conversation history ({{ earlierThreads.length }})</summary>
-          <p class="muted mt-2">Archived conversations and conversations from earlier reviews are read-only.</p>
-          <ConversationList :repository="repository" :threads="earlierThreads" :deleting="busy === 'deleting'" aria-label="Historical conversations, most recent first"
-            @open="emit('openHistory', $event)" @delete-archive="request({ action: 'deleteArchive', id: $event })" />
+          <p class="muted mt-2">These conversations are read-only. Deleting one removes its messages, not the review.</p>
+          <ConversationList :repository="repository" :threads="earlierThreads" :deleting="!!busy" aria-label="Historical conversations, most recent first"
+            @open="emit('openHistory', $event)" @delete-history="deleteFromHistory" />
         </details>
       </div>
       <div v-if="thread" class="px-4 py-4 text-sm sm:px-6">
@@ -343,7 +349,7 @@ function composerKey(event: KeyboardEvent) {
           </li>
         </ol>
       </div>
-      <p v-if="busy === 'deleting'" role="status" class="muted px-6 py-2 text-sm">Deleting archived conversation…</p>
+      <p v-if="busy === 'deleting'" role="status" class="muted px-6 py-2 text-sm">Deleting conversation…</p>
       <p v-else-if="busy === 'loading' || notice" role="status" class="muted px-6 py-2 text-sm" :class="{ 'sr-only': notice === 'Hodges replied.' }">
         {{ busy === "loading" ? (id || initialLines ? "Loading conversation…" : "Loading conversations…") : notice }}
       </p>

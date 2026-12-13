@@ -121,7 +121,7 @@ function goToPage(index: number) {
       <Button v-else size="sm" variant="outline" @click="pullQueue?.refresh(queueError.number)">Retry refresh</Button>
     </div>
     <template v-if="pullQueue">
-      <p v-if="!pageItems.length && !queueError && (refreshing === undefined || refreshing === 'poll')" class="px-3 py-2 text-center text-xs text-muted-foreground">
+      <p v-if="!pageItems.length && !queueError && (refreshing === undefined || refreshing === 'poll')" class="flex flex-1 items-center justify-center px-3 py-2 text-center text-xs text-muted-foreground">
         {{ items.length ? `No ${terms.noun}s match these filters.` : `No open ${terms.noun}s.` }}
       </p>
       <ul v-if="pageItems.length" class="pull-list workspace-scroll">

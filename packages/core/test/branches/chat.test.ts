@@ -112,6 +112,76 @@ it("grounds branch overview and file chats in their own evidence and restores di
   );
 });
 
+it("deletes a branch archive without a provider connection and keeps its linked review conversation", async () => {
+  const { ask, overviewId, send, fetch, chats, model, options } = await setup();
+  const { thread } = await ask(overviewId);
+  expect.assert(thread);
+  await send({
+    action: "restart",
+    id: overviewId,
+    expectedUpdatedAt: thread.updatedAt,
+  });
+  const archive = (await send({ action: "list" })).threads?.find(
+    (item) => item.archived,
+  );
+  expect.assert(archive);
+  const connected = fetch.getMockImplementation();
+  expect.assert(connected);
+  fetch.mockClear().mockRejectedValue(new TypeError("fetch failed"));
+  const remove = { action: "deleteArchive", id: archive.id } as const;
+  await expect(
+    chats.request(model, { ...options, branch: "other" }, remove),
+  ).rejects.toThrow("Only archived");
+  await expect(
+    chats.request(model, { ...options, signal: AbortSignal.abort() }, remove),
+  ).rejects.toMatchObject({ name: "AbortError" });
+  await expect(send(remove)).resolves.toEqual({ deletedId: archive.id });
+  await expect(
+    send({ action: "deleteArchive", id: overviewId }),
+  ).rejects.toThrow("Only archived");
+  expect(fetch).not.toHaveBeenCalled();
+  fetch.mockImplementation(connected);
+  expect(
+    (await send({ action: "list" })).threads?.map((item) => item.id),
+  ).toEqual([overviewId]);
+});
+
+it("removes the messages of an earlier branch review without breaking its review link", async () => {
+  const { ask, overviewId, fileId, send, fetch, refs, response, reviewed } =
+    await setup();
+  await ask(fileId);
+  const { thread } = await ask(overviewId);
+  expect.assert(thread);
+  const pinned = fetch.getMockImplementation();
+  expect.assert(pinned);
+  fetch.mockImplementation((url, init) =>
+    url.pathname.endsWith(`/compare/${base}...${head}`)
+      ? Promise.resolve(Response.json(response))
+      : pinned(url, init),
+  );
+  refs.head = "e".repeat(40);
+  const target = { id: overviewId, expectedUpdatedAt: thread.updatedAt };
+  await expect(send({ action: "restart", ...target })).rejects.toThrow(
+    "read-only",
+  );
+  fetch.mockClear();
+  expect(await send({ action: "deleteHistory", ...target })).toEqual({
+    deletedId: overviewId,
+  });
+  expect(fetch).not.toHaveBeenCalled();
+  const list = await send({ action: "list" });
+  expect(list.threads?.map((item) => item.id)).toEqual([fileId]);
+  expect(list.lastId).toBeUndefined();
+  refs.head = head;
+  const restored = await send({ action: "read", id: overviewId });
+  expect(restored.thread).toMatchObject({
+    turns: [],
+    reviewSummary: reviewed.overview.summary,
+  });
+  expect(restored.thread?.title).toBeUndefined();
+  expect((await ask(overviewId)).thread?.turns).toHaveLength(1);
+});
+
 it("reconstructs selected lines from the pinned diff, rejects mismatches, and never saves an answer after a push", async () => {
   const { comparison, refs, fetch, response, send, model, ask } = await setup();
   const { path, fingerprint } = comparison.files.items[0];

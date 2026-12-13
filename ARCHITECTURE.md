@@ -109,7 +109,7 @@ Branch and PR chats share the conversation lifecycle but have separate storage k
 
 A separate, bounded host job names the opening exchange without resending the diff or later turns. Leaving a file or selected-lines discussion also triggers this job without archiving it. The job belongs to the repository grant and session, not the pane, and only writes the title if the same transcript version still exists. Naming doesn't change its timestamp, interrupt a reply or select a chat. The toolbar opens the list; file-specific navigation can still resume a current thread after checking access.
 
-Deleting a conversation removes its transcript and history entry together. The host checks the stored archive flag inside that transaction: an outdated review may appear in history, but its original ID still belongs to the review and cannot be deleted this way.
+The renderer offers deletion for every entry in conversation history, not for current chats. This is a local cache operation scoped to the signed-in workspace, connected repository and PR or branch; it returns no review evidence and needs no provider read. In one version-checked transaction the host removes the history entry and its resume pointer, if selected. It drops a standalone archive. For a review or line selection it clears the messages and title but preserves the stable ID and evidence, so a review link can be used again without restoring the deleted discussion. Older archive-only clients still cannot delete linked discussions with their unversioned request.
 
 ### Ratings and line notes
 

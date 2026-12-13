@@ -32,7 +32,7 @@ import {
 import {
   type ChatModelHost,
   chooseResume,
-  deleteArchive,
+  deleteHistory,
   listConversations,
   rememberConversation,
   restartConversation,
@@ -97,6 +97,14 @@ export class ReviewChats {
     const subject = "branch" in host ? host.branch : host.number;
     let op = request(input);
     const url = grant.url;
+    if (op.action === "deleteArchive" || op.action === "deleteHistory") {
+      signal.throwIfAborted();
+      if (this.pending.has(JSON.stringify([url, subject, op.id])))
+        throw new RepositoryError(
+          "Wait for the pending reply before deleting this conversation.",
+        );
+      return deleteHistory(this.store, url, subject, op);
+    }
     const kind = chatKind(subject);
     const forBranch = (name: string) =>
       branchChatAccess(this.store, grant, credentials, name, signal);
@@ -145,8 +153,6 @@ export class ReviewChats {
     signal.throwIfAborted();
     if (op.action === "read")
       return rememberConversation(this.store, url, subject, view(op.id, chat));
-    if (op.action === "deleteArchive")
-      return deleteArchive(this.store, url, subject, op.id);
     if (op.action === "nameConversation") {
       if (
         chat.updatedAt !== op.expectedUpdatedAt ||

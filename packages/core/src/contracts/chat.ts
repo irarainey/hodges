@@ -62,6 +62,7 @@ export type ReviewChatRequest =
   | { action: "lines"; selection: LineChatSelection; model?: string }
   | { action: "read"; id: string }
   | { action: "deleteArchive"; id: string }
+  | { action: "deleteHistory"; id: string; expectedUpdatedAt: number }
   | { action: "nameConversation"; id: string; expectedUpdatedAt: number }
   | { action: "restart"; id: string; expectedUpdatedAt: number }
   | {

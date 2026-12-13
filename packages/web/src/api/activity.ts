@@ -111,8 +111,9 @@ export function loggedWebClient(api: ApiClient): ApiClient {
           ? "restartConversation"
           : args[2].action === "nameConversation"
             ? "nameConversation"
-            : args[2].action === "deleteArchive"
-              ? "deleteArchive"
+            : args[2].action === "deleteArchive" ||
+                args[2].action === "deleteHistory"
+              ? args[2].action
               : "reviewChat",
         api.reviewChat,
       )(...args),

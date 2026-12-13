@@ -21,6 +21,7 @@ const pullActions = new Set<Activity>([
   "restartConversation",
   "nameConversation",
   "deleteArchive",
+  "deleteHistory",
   "checkDescription",
   "queueManualPull",
   "queueAutomaticPull",

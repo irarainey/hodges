@@ -53,6 +53,7 @@ const actions = {
   reviewOverview: "review overview",
   restartConversation: "start fresh conversation",
   deleteArchive: "delete archived conversation",
+  deleteHistory: "delete conversation from history",
   queueManualPull: "queue manual PR review",
   queueAutomaticPull: "queue automatic PR review",
   queueManualFile: "queue manual file review",

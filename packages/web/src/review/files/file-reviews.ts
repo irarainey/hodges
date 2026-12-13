@@ -262,8 +262,14 @@ export function createFileReviews(
     visibleFile,
     currentChatId,
     discussionId,
-    noteDiscussion: (id: string) => {
-      discussedChats.add(id);
+    noteDiscussion: (id: string, discussed = true) => {
+      if (discussed) discussedChats.add(id);
+      else {
+        discussedChats.delete(id);
+        for (const [path, file] of completed)
+          if (file.discussed && file.report.chatId === id)
+            completed.set(path, { ...file, discussed: undefined });
+      }
     },
     rankFiles,
     preview,

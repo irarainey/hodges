@@ -58,14 +58,17 @@ export function branchFileReviews(controller: BranchWorkspace) {
     }
     return ids;
   });
-  function noteDiscussion(id: string) {
+  function noteDiscussion(id: string, discussed = true) {
     for (const [path, file] of completed.value) {
       if (
         file.report.chatId === id &&
-        !file.discussed &&
-        currentChatId(path) === id
+        !!file.discussed !== discussed &&
+        (!discussed || currentChatId(path) === id)
       ) {
-        completed.value.set(path, { ...file, discussed: true });
+        completed.value.set(path, {
+          ...file,
+          discussed: discussed || undefined,
+        });
         return;
       }
     }

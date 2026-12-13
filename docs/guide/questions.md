@@ -32,7 +32,7 @@ Choose **New conversation** after a reply to start typing straight away with the
 
 **Current conversations** accept follow-ups. Opening a file can confirm that its saved review still matches the source commit and diff. You can then **Ask Hodges** about it even if your review settings have changed. If the evidence no longer matches, **View saved chat** lets you read the old exchange; choose **Review again** on the file to ask about the current change.
 
-Archived chats and chats tied to earlier reviews are read-only. Only archived transcripts have a trash button: deleting one is permanent, but doesn't change your review or current chat. Choose **Conversations** again to close the panel. If a review is waiting or running for this PR, the button can close the panel but can't reopen it until the review finishes.
+Every chat in **Conversation history** has a trash button. **Archived** means a copy saved when you chose **New conversation**; **Earlier review** means the chat belongs to a review that is no longer current. Deleting either permanently removes its messages from Hodges, not the review or any other conversation. Current chats have no trash button. Choose **Conversations** again to close the panel. If a review is waiting or running for this PR, the button can close the panel but can't reopen it until the review finishes.
 
 A follow-up sends your question, the saved review evidence and up to the last six question-and-answer pairs. If you need the model to consider an older detail, quote it in your question. [How long chats stay available](saved-work.md) depends on where you use Hodges.
 
