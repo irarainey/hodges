@@ -1,24 +1,24 @@
-# How a PR review runs
+<a name="how-a-pr-review-runs"></a>
 
-**Files first, then the description check, then the PR overview.** You can read each file review as it finishes. [Reviewing a single commit](updates.md#find-whats-new) is a separate step you start yourself.
+# How a review runs
 
-File, commit and PR reviews group edits by what changes for the reader. A paragraph can explain one feature across many files; bullets help separate different features or workflows. When a feature has several changes worth distinguishing, they can appear one level below its bullet. Description checks can use the same structure to explain a verdict, not to list every file that supports it.
+**Files first, overview last.** You can read file reviews as they finish. For a pushed branch, Hodges uses the changes since the branch and its target last shared a commit. For a PR or MR, it uses the request's comparison and checks the author's description before writing the overview. [Reviewing one commit in a request](updates.md#find-whats-new) is a separate action.
 
 Explanations aim to show the relevant difference and its consequence, not just name the implementation: "Failed saves used to clear the draft; they now keep it so you can retry." A new feature doesn't need an invented "before". A specific unknown belongs beside the claim it limits, such as whether autosave uses the changed handler. Seeing a test assertion isn't evidence that it ran or passed.
 
 ## 1. Files: what changed here?
 
-Hodges looks at the changed files for this version of the PR. An automatic review can reuse a file review when the evidence and settings still match. When a file needs a new review, Hodges asks about the changed lines, using the updated file for context when available. Code, configuration and documentation have different [scorecards](risk.md); images, PDFs and data formats such as CSV are skipped.
+Hodges asks about the changed lines in each eligible file. On a PR it can also use the updated file for context or [reuse a matching review](updates.md#know-what-gets-reviewed-again). Code, configuration and documentation have different [scorecards](risk.md); images, PDFs and data formats such as CSV are skipped.
 
 The number on **Files** normally tells you how many changed files the provider listed. While Hodges checks files, it shows progress instead, such as **3/8**. That means three checks finished, not three new reviews: a result can be reused, a diff can be unavailable or a review can fail. The overview shows how many file reviews were reused and how many were written this run. Open **Files** to read each result as it arrives.
 
-Beside the first file group, choose **Exactly** or **At least**, pick a risk level, then select **Filter**. For example, **At least** **Medium** shows Medium, Risky and Dangerous files. With **Exactly**, you can also choose **Not rated** for reviews without a rating, **Not reviewed** for files without a displayed review, or **All files** to clear the filter. Hodges remembers the applied filter for this PR only. Filtering doesn't skip files during review or change the overview.
+Beside the first file group, choose **Exactly** or **At least**, pick a risk level, then select **Filter**. For example, **At least** **Medium** shows Medium, Risky and Dangerous files. With **Exactly**, choose **Not rated** for reviews without a rating, **Not reviewed** for files without a displayed review, or **All files** to clear the filter. Filtering doesn't skip files during review or change the overview. On a PR or MR, Hodges remembers the filter for that request.
 
-Before showing a line note about a serious problem, Hodges checks the claim again. A changed caller or test can supply evidence that the file alone doesn't show.
+Before showing a line note about a serious problem, Hodges checks the claim again. On a PR, a changed caller or test can supply evidence that the file alone doesn't show.
 
 ## 2. Description: does the wording match the files?
 
-When you reopen a reviewed PR, the **Description** tab can show its saved verdict before the file list finishes loading. While Hodges checks the wording again, the tab shows a spinner instead of a verdict. The new verdict appears as soon as the check finishes; it doesn't wait for the overview.
+**PRs and MRs only.** A branch has no request description. When you reopen a reviewed PR, **Description** can show its saved verdict while files load. A spinner means Hodges is rechecking the wording.
 
 During a whole-PR review, **Hodges says…** on that tab distinguishes waiting for file reviews from checking the wording. The check compares the title and description with the available file summaries, not the raw diffs. On a large PR, only some summaries may fit.
 
@@ -33,13 +33,11 @@ Hodges skips the check if the description is empty or no file was reviewed. A fa
 
 ## 3. Overview: how do the edits work together?
 
-Hodges uses the file explanations and diffs to write the **Overview**. When there are multiple meaningful changes, the opening paragraph gives only the count: “There are three main changes implemented in this PR.” The breakdown below explains each change, most important first. A single-change overview opens directly with its effect. A new recovery workflow comes before routine configuration cleanup, even if the cleanup touches more files. But if a single setting turns off recovery for everyone, that setting can come first. The order is not a ranking of file risk scores.
+Hodges uses the file explanations and diffs to write the **Overview**. A single-change overview opens with its effect. For several changes, it gives the count and a heading for each, most important first. For example, **Failed jobs resume at their last checkpoint** explains what a change does; the bullets beneath can describe when recovery works and where it stops. The order is not a ranking of file risk scores.
 
-Once a complete overview is saved, a rerun of the same verified source and target comparison with the same file list keeps its change count. The explanations and ratings are still reassessed. A new comparison can have a different count; an incomplete review doesn't establish or replace the saved count. Clearing saved review data clears it too.
+Rerunning a complete, saved **PR or MR** overview keeps its change count if the source, target and file list still match. The explanations and ratings can change. An incomplete review doesn't establish a count.
 
-When an overview identifies multiple changes, each gets a descriptive subheading after the opening count, even in a short review. **Failed jobs resume at their last checkpoint** tells you where to look for recovery behaviour. Bullets beneath it explain how recovery works, what users can do, and where it stops. A simple change can stay a paragraph, even if it spans many files.
-
-If a **Good** description helps explain the change, Hodges works the detail into the overview in its own words. If the wording could give the wrong impression, **Description** explains why. The risk rating comes from the files, not the wording.
+On a PR, a description rated **Good** can supply a useful detail for the overview. If the wording could give the wrong impression, **Description** explains why. The risk rating comes from the files, not the wording.
 
 If the full diffs don't fit in one request, Hodges uses summaries and findings. Unlike the description check, the overview must account for **every completed file review**. When even the summaries won't fit, the primary model reads them in groups. The overview shows how many groups are ready before the final explanation is written. Those are groups of file reviews, not a count of distinct changes. If a group fails, you see an error rather than an overview that silently leaves out files.
 
@@ -55,7 +53,7 @@ The overview explains each distinct serious failure at task level: who is affect
 
 ## How long will Hodges wait?
 
-Each model assessment gets one initial attempt and up to three retries. Asking the model to correct an unreadable answer uses one of those retries. The table shows how long each attempt can take, not how long the whole PR will take: one [large file](first-review.md#when-a-file-is-reviewed-in-blocks) may need several assessments.
+Each model assessment gets one initial attempt and up to three retries. Asking the model to correct an unreadable answer uses one retry. These limits apply to an attempt, not the whole review: one [large file](first-review.md#when-a-file-is-reviewed-in-blocks) may need several assessments.
 
 | Request                       | First attempt                                    | Later attempts                   |
 | ----------------------------- | ------------------------------------------------ | -------------------------------- |

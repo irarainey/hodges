@@ -14,6 +14,8 @@ Start with the UTC time and the action you took. If a PR wouldn't open, look for
 
 The `#` number pairs the start and end of **one operation from one source**. It's not a PR number: `desktop #8` and `desktop interface #8` can be unrelated. To follow one PR across actions, search for its `pr=` value instead. That label changes with each desktop log file. On the server it's separate for each workspace and changes on restart.
 
+For a branch, start with the action rather than a PR number. `list repository branches` loads the picker, `check selected branch tip` checks for a push, and `compare branch to default` fetches changes against the configured target. `review branch` and `review branch file` are model reviews, not refreshes.
+
 ## A PR won't open, or a count looks wrong
 
 `list open PRs` gives totals for the page. Open or refresh the PR, then check `read PR details` or `check PR status` for its individual counts. For example, `approvals=2 approvedByMe=no` means two approvals, neither yours. `unknown` is not zero; `2+` means at least two. On Azure, `azureReviewerList` and `azureViewerVote` help distinguish an incomplete list from an unknown vote.

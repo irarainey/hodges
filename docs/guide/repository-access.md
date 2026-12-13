@@ -1,6 +1,6 @@
 # Connect a repository
 
-In **Setup → Repositories**, paste the repository's HTTPS address, not a PR or MR link. Hodges needs read access only. It supports [GitHub.com](#github), [GitLab.com](#gitlab) and [Azure DevOps Services](#azure-devops-services), not self-hosted instances.
+In **Setup → Repositories**, paste the repository's HTTPS address, not a branch, PR or MR link. Use the read permissions below for open requests and pushed branches. Hodges supports [GitHub.com](#github), [GitLab.com](#gitlab) and [Azure DevOps Services](#azure-devops-services), not self-hosted instances.
 
 ## GitHub
 
@@ -51,7 +51,7 @@ The HTTP number in a provider error is from GitHub, GitLab or Azure DevOps. It d
 
 ## Open the workspace
 
-Once a repository shows **Connected**, choose **Open workspace** to see its open requests. To connect more repositories first, stay on this screen.
+Once a repository shows **Connected**, choose **Open workspace** to [add a pushed branch or open a request](pull-list.md). You don't need an open PR to use the workspace.
 
 From the workspace, choose **View → Manage repositories** or the **+** beside the repository picker to return to this screen.
 
@@ -63,7 +63,7 @@ Signing out clears tokens, not addresses. After signing back in, choose **Contin
 
 1. If you're signed in with GitHub and the repository is on GitHub, choose **Connect with GitHub** to check access with that sign-in. Otherwise, or if you prefer a separate token, choose **Enter token**. Hodges fills in the URL; paste the repository token and choose **Connect repository**.
 2. **Connect with GitHub** also checks other disconnected repositories saved under the same GitHub user or organisation. A repository the GitHub App can't read stays disconnected. Existing connections, including those using separate tokens, are left alone.
-3. Choose **Open workspace**. Only connected repositories appear in the workspace picker. The others stay in Setup, even if an access check failed.
+3. Choose **Open workspace**. Repositories whose access checks failed stay in Setup so you can retry.
 
 ## Replace a repository token
 
@@ -73,4 +73,4 @@ If other saved repositories on that provider are disconnected or use a separate 
 
 Enter repository tokens only in the repository token field, not in a URL or the model API-key field. Keep tokens out of logs, issues and chat. **If a token leaks, revoke it at the provider immediately.** Removing a repository from Hodges doesn't revoke the token.
 
-**Next: [Understand your first PR](first-review.md)** · [Guide contents](../../USERGUIDE.md)
+**Next: [Understand your first change](first-review.md)** · [Guide contents](../../USERGUIDE.md)

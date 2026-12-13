@@ -190,10 +190,10 @@ async function connect(alsoUpdate: RepositoryTarget[] = []) {
   <template v-else-if="step === 'model'">
     <h1>Choose review models</h1>
     <p class="page-intro">
-      Reviews send file changes and pull or merge request details to your model provider. A file review can include unchanged text from that file. To check a serious finding, Hodges may also send excerpts from related files.
+      Reviews send file changes to your model provider. For a pull or merge request, Hodges can also send its title and description, unchanged file text for context, and excerpts from related files to check a serious finding.
     </p>
-    <p v-if="preferences.autoSummarise" class="page-intro">Automatic reviews are on. To browse without sending code, finish setup, then turn off automatic reviews in Preferences → Review runs before opening a pull or merge request.</p>
-    <p v-else class="page-intro">Automatic reviews are off. Opening a pull or merge request won’t start a review.</p>
+    <p v-if="preferences.autoSummarise" class="page-intro">Automatic reviews are on. To browse without sending code, finish setup and turn them off in Preferences → Review runs before opening a branch or request.</p>
+    <p v-else class="page-intro">Automatic reviews are off. Opening a branch or request won't start a review.</p>
     <form id="setup-models" class="form-card" @submit.prevent="chooseStep('repositories')">
       <ReviewModelPicker id="setup-review-model" v-model="draftModels" active>
         You can change these models later in Preferences → Models.

@@ -4,11 +4,9 @@ If an explanation skips the step you're trying to understand, you don't have to 
 
 ## Ask about a review or a few lines
 
-Choose **Ask Hodges** on a PR, file or commit review. For example: “I see how storage reports a timeout. Where does the editor use that result?” Hodges can use the review, its changes and the file context it received. It can't search the rest of the repository or run a test. Asking doesn't change the rating.
+On a branch, PR or MR, choose **Ask Hodges** on the **Overview** to ask how changes fit together, or on a **file review** for a question about one path: “I see how storage reports a timeout. Where does the editor use that result?” On a PR or MR you can also ask about a reviewed commit. Hodges can explain the evidence it received; it can't search the rest of the repository or run a test. Asking doesn't change the rating.
 
-Choose the review that has the evidence: the **PR** for how changes fit together, the **file** for one error handler, or the **commit** for what the latest fix did differently. You can also ask a broader question like “What makes an operation safe to retry?” Hodges can answer from general knowledge, but if you ask about a service outside the supplied changes, you'll need to provide that context.
-
-On a selected branch, ask about its **Overview**, a reviewed file, or lines in a diff. The evidence comes from the comparison with the [branch review target](preferences.md#repos), not from a PR. If the target or either tip changes, an earlier conversation stays readable while Hodges can still verify its original evidence. Start a conversation on the new comparison for follow-ups.
+Branch chats use the comparison with the [branch review target](preferences.md#repos). If the target or either tip changes, an earlier conversation stays readable while Hodges can still verify its original evidence. Start a conversation on the new comparison for follow-ups.
 
 After you send a question, **Hodges is thinking** appears in a reply bubble. The answer takes its place as it arrives. If the model times out or hits a temporary problem, Hodges clears the unfinished text and [retries](review-order.md#how-long-will-hodges-wait). You don't need to resend your question. Only the completed reply is saved.
 
@@ -20,9 +18,7 @@ To keep a question or answer for your own notes, use the copy icon beside the sp
 
 ## Return to a conversation
 
-**Conversations** opens your chats with Hodges. To read what people posted on the PR, see [Read user comments](first-review.md#read-user-comments) instead.
-
-The toolbar opens the conversation list, even if a file is expanded. Choose a conversation to read it, or use **Ask Hodges** on a review to go straight to its chat. Reading an earlier exchange doesn't ask the model for another answer.
+**Conversations** opens the chat list for this branch or request, even if a file is expanded. Reading an earlier exchange doesn't call the model. To read what people posted on a PR, see [Read user comments](first-review.md#read-user-comments) instead.
 
 Use the back arrow to browse other conversations. Selecting a file discussion also opens its file if it's still in the PR. If the file is gone, you can still read the transcript. The default name for the current PR chat is **Asking Hodges...**.
 
@@ -40,7 +36,7 @@ For example, yesterday's answer may describe a line that cleared the draft. Afte
 
 ## Raise a point with the author
 
-Click the comment icon beside a line, or select several lines, right-click and choose **Comment on PR** (**Comment on MR** on GitLab). Press **Escape** to clear a selection. The shortcut opens the provider's website:
+This shortcut is only available on a PR or MR. Click the comment icon beside a line, or select several lines, right-click and choose **Comment on PR** (**Comment on MR** on GitLab). Press **Escape** to clear a selection. The shortcut opens the provider's website:
 
 - **GitHub** highlights the selected range. For a mix of removed and surviving lines, it highlights the surviving lines. For a deletion alone, it highlights the old lines.
 - **GitLab** opens **Changes** at the first selected line. Select the rest of the range there if you need it.

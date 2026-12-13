@@ -7,7 +7,7 @@ The provider you connected supplies the models; the **primary model** is the one
 - **GitHub Copilot:** Keep **Copilot default** if you don't need a particular model. To choose one, open **Copilot model**. The list comes from your account, so it may differ from a teammate's. If loading fails, use **Retry loading models**.
 - **Your own provider:** Leave **Model or deployment ID** blank to use the default from your connection. To override it, enter an ID your provider makes available to that account. For Azure, use your deployment ID.
 
-In setup, choose **Continue to repositories** when you're happy with the selection. To inspect a diff before sharing changes with a model, turn off [automatic reviews](preferences.md#review-runs) before opening your first PR.
+In setup, choose **Continue to repositories** when you're happy with the selection. To inspect a diff without sharing it with a model, turn off [automatic reviews](preferences.md#review-runs) before opening a branch or request.
 
 ## Get a second opinion with Rubberduck
 
@@ -35,6 +35,6 @@ Your saved choices stay in place. Retry the review after access returns, or open
 
 Hodges can retry a temporary failure without asking models that answered to start over. If the primary model is unavailable, the first model in your list that returned a usable draft takes the lead. If only one draft is usable, or the lead can't combine the drafts, you see the lead's draft and a note explaining why. If no model returns a usable draft, the assessment fails.
 
-Changing models doesn't rewrite a saved overview or mark its risk out of date. To get a fresh assessment with your new selection, choose **Review all files again** in the PR toolbar. For a question about an existing review, choose **Ask Hodges** on that review instead.
+Changing models doesn't rewrite a saved review. To get a fresh assessment, open the branch or request and start a whole review from its toolbar. For a question about an existing review, choose **Ask Hodges** on that review instead.
 
 **Next: [Connect a repository](repository-access.md)** · [Guide contents](../../USERGUIDE.md)

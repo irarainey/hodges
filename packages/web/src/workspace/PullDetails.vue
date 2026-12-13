@@ -321,9 +321,9 @@ watch(details, () => {
   <div v-else class="empty-pane">
     <span class="empty-mark"><GitPullRequest /></span>
     <p class="eyebrow">Review workspace</p>
-    <h2>Select a {{ terms.noun }}</h2>
+    <h2>Select a branch or {{ terms.noun }}</h2>
     <p>
-      Choose a title from the list to see its description, commits and changed files.
+      Open a {{ terms.short }} from the list, or use + beside Branches to add a pushed branch.
     </p>
   </div>
 </template>

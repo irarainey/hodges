@@ -1,6 +1,6 @@
 # Set up Hodges
 
-Your model and repository don't have to be on the same service. For example, GitHub Copilot can explain a GitLab merge request if you connect the project with a [GitLab token](repository-access.md#gitlab).
+Your model and repository don't have to be on the same service. For example, GitHub Copilot can explain changes on a pushed GitLab branch or an open merge request when you connect the project with a [GitLab token](repository-access.md#gitlab).
 
 ## Open the app
 

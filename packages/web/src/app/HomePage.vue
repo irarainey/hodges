@@ -28,7 +28,7 @@ watch([() => workspace.connectedRepositories.length, () => session.connected], (
 <template>
   <div v-if="session.status?.mode === 'signed-out'" class="welcome">
     <img :src="logo" :alt="displayName">
-    <p class="max-w-prose px-4 text-center text-muted-foreground">Understand a pull or merge request, even when a coding agent changes dozens of files. Explanations stay here, not in repository comments. Only read access is needed.</p>
+    <p class="max-w-prose px-4 text-center text-muted-foreground">Understand what changed, even when a coding agent edits dozens of files. Review a pushed branch before opening a pull or merge request, or explore a request that's already open. Hodges only needs read access.</p>
     <Button as-child size="lg"
       ><RouterLink to="/setup">Set up Hodges</RouterLink></Button
     >

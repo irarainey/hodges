@@ -1,24 +1,23 @@
-# Find a pull request
+# Choose a branch or pull request
 
-Choose a repository to see its open PRs. Select a title to read the PR, or use the card's **…** menu to refresh, review or cancel without opening it.
-
-You can open a PR as soon as its title appears. Counts and ratings load afterwards. If you filter by approval or risk, the list waits for those checks before showing matching cards.
-
-For GitLab, the list is **Merge requests**. Use the project's MR number (for example `!42` or `42`) in the number filter. `#42` identifies a GitLab issue, not an MR.
+Select a connected repository in the left pane. **Branches** shows branches you choose to follow. **Pull requests** (**Merge requests** on GitLab) lists open requests without you having to add them.
 
 ## Understand a branch before opening a PR or MR
 
-In a connected GitHub, GitLab.com or Azure DevOps Services repository, select **+** beside **Branches**, choose a branch from the dropdown, then select **Add**. The picker closes and the branch appears as a card. Select **+** again to add another branch. To update a card's file and commit counts without opening it, choose **Refresh branch** from its **…** menu. The same menu lets you **Review** the branch or **Review again** after a completed overview. **Remove from list** stops following the branch without deleting it from the repository.
+1. Push your branch to the connected repository. Hodges reads what is on GitHub.com, GitLab.com or Azure DevOps Services; it can't read your working tree or commits you haven't pushed.
+2. Select **+** beside **Branches**, choose the pushed branch, then select **Add**. Adding the card starts tracking the branch; it doesn't call a model. If you only want to browse diffs, turn off [automatic reviews](preferences.md#review-runs) before opening the card.
+3. Open the card. **Files** shows what your branch changed since it last shared a commit with the target branch. Changes made only on the target aren't shown as deletions. The target starts as the repository's default; choose a different one in [Preferences → Repos](preferences.md#repos).
+4. Read the **Overview** or choose **Review all files** if you're reviewing manually. Expand a file to compare the explanation with the diff. Use **Ask Hodges** on the overview or a reviewed file, or **Explain these lines** on a selection.
 
-Select a branch to see the files and commits it would introduce in a PR targeting the **default branch for branch reviews**. Hodges starts with the provider's default, which might be `trunk` or `develop` rather than `main`. You can change the target in [Preferences → Repos](preferences.md#repos). Hodges uses the two branches' common ancestor, so changes made only on the target don't appear as things your branch removed. Local, unpushed changes aren't visible.
+Use the card's **…** menu to **Refresh branch**, **Review** (or **Review again**) or **Remove from list**. Removing the card doesn't delete the branch. [After another push](updates.md#find-whats-new), a list refresh can start a new review even if the card isn't open.
 
-Opening a selected branch follows your [automatic review settings](preferences.md#review-runs), just like opening a PR. Adding a branch sets a baseline without calling a model. Later [repository refreshes](updates.md#find-whats-new) can review new commits on any branch you've added, even if its card isn't open. **Turn automatic reviews off if you only want to browse.** Use **Contents: Read-only** on GitHub, **read_api** on GitLab or **Code: Read** on Azure DevOps. No write permission is needed.
+**Commits** lists up to 100 commits; select an ID to open it on the provider's website. The file list shows up to 300 files. Hodges flags incomplete lists and skips files without a complete text diff. If either branch moves during review, refresh the comparison. A branch has no request description, posted comments or approvals. Individual commit reviews are available on PRs and MRs, not standalone branches.
 
-Choose **Review all files** to start manually. In **Files**, expand a row to read its explanation and diff as soon as its review finishes. Hodges writes the **Overview** after the files have been checked. **Rewrite overview** reuses the saved file reviews for that comparison; **Review all files again** reassesses the files. You can also review a single file without running the whole branch.
+## Find a pull request
 
-Use **Ask Hodges** on the overview or a file review, or **Explain these lines** in a text diff. **Conversations** reopens discussions for this branch only. They're private to your Hodges workspace, not comments posted to the repository. See [Ask Hodges about a change](questions.md).
+Select a PR title to open it, or use the card's **…** menu to refresh, review or cancel. You can open a PR as soon as its title appears. Counts and ratings load afterwards. Filtering by approval or risk waits for those checks.
 
-Hodges displays up to 300 files and 100 branch commits. A provider limit or timeout can shorten the list. Hodges marks incomplete lists and doesn't rate files without a complete text diff. If either branch moves during a review, refresh the comparison before reviewing the new revision. There's no PR description, posted discussion or approval state for a branch.
+For GitLab, use the project's MR number (for example `!42` or `42`) in the number filter. `#42` identifies a GitLab issue, not an MR.
 
 ## Filter or sort the list
 
@@ -46,4 +45,4 @@ The PR card counts comments across the whole request. The **Comments** tab count
 
 If the comment count goes up on a PR authored by the connected repository account, its bubble pulses briefly (a steady outline with reduced motion). If you're reading that PR, its badge also says **New**. Otherwise, select the PR number in the status bar to open it, even if a filter hides its card.
 
-[Understand your first PR](first-review.md) · [Guide contents](../../USERGUIDE.md)
+[Understand your first change](first-review.md) · [Guide contents](../../USERGUIDE.md)

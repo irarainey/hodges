@@ -1,6 +1,6 @@
 # Manage your saved work
 
-You can reopen a saved review or conversation without asking the model again. How long you can return to it depends on where you use Hodges.
+You can reopen a saved review or conversation without asking the model again. A branch and a PR have separate histories, even if the PR uses that branch. Opening a PR doesn't move your branch chats into it. Hodges still needs repository access to show saved evidence.
 
 **Windows app:** Reviews and chats stay on this device for up to 90 days after they're saved. Hodges may remove older entries sooner to keep the cache within its size limit. Credentials stay in a separate, OS-protected vault.
 
@@ -23,7 +23,7 @@ After signing back in, [reconnect the saved repositories you need](repository-ac
 
 ## If something fails
 
-For a repository connection problem, start with the [provider-specific access steps](repository-access.md). For a model connection problem, try **Preferences → Account → Test connection** with the sample change.
+For a repository error, use the [recovery steps for its HTTP status](repository-access.md#if-a-repository-read-fails). For a model connection problem, try **Preferences → Account → Test connection** with the sample change.
 
 If you need to report a problem, [enable diagnostic logging](preferences.md#record-diagnostics) before reproducing it. Note the action, time and outcome from your chosen desktop log folder or the hosted server console. Don't share tokens, sign-in codes or a browser network trace.
 

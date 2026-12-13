@@ -1,6 +1,6 @@
 # Hodges developer guide
 
-To work on Hodges, [run it locally](#run-locally). To host the browser version without a development checkout, [use the published Docker image](#run-with-docker). If you want to review a pull request rather than build the app, start with the [user guide](USERGUIDE.md).
+To work on Hodges, [run it locally](#run-locally). To host the browser version without a development checkout, [use the published Docker image](#run-with-docker). To understand changes on a pushed branch or an open pull or merge request, start with the [user guide](USERGUIDE.md).
 
 ## Where instructions belong
 
