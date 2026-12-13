@@ -7,6 +7,7 @@ import type { SplitterPanel } from "reka-ui";
 import { computed, nextTick, provide, ref, useTemplateRef, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import BranchDetails from "../branches/BranchDetails.vue";
 import { reviewReferences } from "../content/MarkdownText";
 import { requestTerms, requestTermsKey } from "../repository/provider-presentation";
 import type { ChatTarget } from "../review/chat/chat-target";
@@ -19,7 +20,8 @@ import { queueWidth, useWorkspace } from "./workspace";
 const workspace = useWorkspace();
 const initialQueueWidth = workspace.readQueueWidth();
 const props = defineProps<{ controller: PullWorkspaceController }>();
-const { repository, selected, selectedFile, details, pullQueue, pullReviews, fileReviews, currentChatIds, open, close } = props.controller;
+const { repository, branches, selected, selectedFile, details, pullQueue, pullReviews, fileReviews, currentChatIds, open, close } = props.controller;
+const selectedBranch = branches.selected;
 const terms = requestTerms(repository);
 provide(requestTermsKey, terms);
 const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
@@ -27,10 +29,10 @@ const items = computed(() => pullQueue.value?.items.value ?? []);
 provide(reviewReferences, computed(() => ({
   repository,
   pulls: new Set(items.value.map(pr => pr.number)),
-  commits: new Set([
+  commits: new Set((selectedBranch.value ? branches.comparison.value?.commits.items.map(commit => commit.id) ?? [] : [
     ...(details.value?.commits.items.map(commit => commit.id) ?? []),
     details.value?.headCommit, selectedReview.value?.outdatedHead,
-  ].filter((hash): hash is string => !!hash && /^[a-f0-9]{40}$/i.test(hash)).map(hash => hash.toLowerCase())),
+  ]).filter((hash): hash is string => !!hash && /^[a-f0-9]{40}$/i.test(hash)).map(hash => hash.toLowerCase())),
 })));
 const detailPane = ref<HTMLElement>();
 const detailLayout = useTemplateRef<{ $el: HTMLElement }>("detailLayout");
@@ -38,6 +40,7 @@ const { width: detailWidth } = useElementSize(() => detailLayout.value?.$el);
 const stackedChat = computed(() => detailWidth.value <= 736);
 const tab = ref("overview");
 const chatTarget = ref<ChatTarget>();
+const visibleChat = computed(() => selectedBranch.value ? undefined : chatTarget.value);
 let chatTrigger: HTMLElement | null = null;
 function showChat(target: ChatTarget) {
   chatTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -85,9 +88,9 @@ watch(() => workspace.queueCollapsed, collapsed => {
   if (collapsed) queuePanel.value?.collapse();
   else queuePanel.value?.expand();
 });
-watch(selected, (pr, _, onCleanup) => {
+watch([() => selectedBranch.value ? undefined : selected.value, selectedBranch], ([pr, branch], _, onCleanup) => {
   workspace.selectedPull = pr;
-  workspace.mobileQueueVisible = !pr;
+  workspace.mobileQueueVisible = !pr && !branch;
   onCleanup(() => {
     if (workspace.selectedPull === pr) workspace.selectedPull = undefined;
   });
@@ -109,19 +112,23 @@ function moveResize(event: PointerEvent) {
 }
 async function returnToQueue() {
   const row = queue.value?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
-  close();
+  if (selectedBranch.value) workspace.mobileQueueVisible = true;
+  else close();
   await nextTick();
   (row ?? queue.value)?.focus();
 }
-function openDetails(pr: PullSummary) {
-  tab.value = "overview";
+function openPull(pr: PullSummary, focusDetails = false) {
+  if (!selectedBranch.value || selected.value?.number !== pr.number) tab.value = "overview";
   detailPane.value?.scrollTo(0, 0);
   void open(pr);
-}
-function openPull(pr: PullSummary, focusDetails = false) {
-  openDetails(pr);
   workspace.mobileQueueVisible = false;
   if (workspace.narrow || focusDetails) requestAnimationFrame(() => detailPane.value?.focus());
+}
+function openBranch(name: string) {
+  void branches.open(name);
+  workspace.mobileQueueVisible = false;
+  detailPane.value?.scrollTo(0, 0);
+  if (workspace.narrow) requestAnimationFrame(() => detailPane.value?.focus());
 }
 </script>
 
@@ -143,8 +150,8 @@ function openPull(pr: PullSummary, focusDetails = false) {
       @expand="workspace.queueCollapsed = false"
       @resize="(width, previous) => previous !== undefined && width > 0 && workspace.saveQueueWidth(width)"
     >
-      <aside ref="queue" tabindex="-1" class="queue workspace-scroll" :aria-label="`${terms.title} list`" :inert="!workspace.queueVisible">
-        <PullList :controller="controller" @open="openPull" />
+      <aside ref="queue" tabindex="-1" class="queue workspace-scroll" :aria-label="branches.supported ? 'Branches and pull requests' : `${terms.title} list`" :inert="!workspace.queueVisible">
+        <PullList :controller="controller" @open="openPull" @branch="openBranch" />
       </aside>
     </ResizablePanel>
     <div v-if="!workspace.narrow" class="queue-edge" :class="{ 'is-collapsed': workspace.queueCollapsed }">
@@ -173,15 +180,16 @@ function openPull(pr: PullSummary, focusDetails = false) {
             ref="detailPane"
             tabindex="-1"
             class="detail-pane workspace-scroll"
-            :aria-label="`${terms.title} details`"
+            :aria-label="selectedBranch ? 'Branch details' : `${terms.title} details`"
           >
-            <PullDetails v-model:tab="tab" :controller="controller" :chat-open="!!chatTarget" @toggle-chat="toggleChat" @chat="openChat" @back="returnToQueue" />
+            <BranchDetails v-if="selectedBranch" :key="selectedBranch" :controller="branches" :narrow="workspace.narrow" @back="returnToQueue" />
+            <PullDetails v-else v-model:tab="tab" :controller="controller" :chat-open="!!visibleChat" @toggle-chat="toggleChat" @chat="openChat" @back="returnToQueue" />
           </section>
         </ResizablePanel>
-        <ResizableHandle v-show="chatTarget" :disabled="!chatTarget" with-handle class="workspace-grip"
+        <ResizableHandle v-show="visibleChat" :disabled="!visibleChat" with-handle class="workspace-grip"
           title="Resize conversations panel" aria-label="Resize conversations panel" />
-        <ResizablePanel v-if="selected && chatTarget" id="review-conversation" :order="2" :default-size="stackedChat ? 48 : 36" :min-size="30" :max-size="60">
-          <ReviewChatPanel :key="selected.number" :target="chatTarget" :repository="repository" :pull-number="selected.number" :revision="details?.revision" :current-ids="currentChatIds" :titles="controller.chatTitles" :note-discussion="fileReviews?.noteDiscussion" @open-history="openHistory" @close="restoreChatFocus" />
+        <ResizablePanel v-if="selected && visibleChat" id="review-conversation" :order="2" :default-size="stackedChat ? 48 : 36" :min-size="30" :max-size="60">
+          <ReviewChatPanel :key="selected.number" :target="visibleChat" :repository="repository" :pull-number="selected.number" :revision="details?.revision" :current-ids="currentChatIds" :titles="controller.chatTitles" :note-discussion="fileReviews?.noteDiscussion" @open-history="openHistory" @close="restoreChatFocus" />
         </ResizablePanel>
       </ResizablePanelGroup>
     </ResizablePanel>

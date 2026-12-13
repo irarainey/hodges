@@ -26,6 +26,7 @@ import {
   withDisplayRead,
 } from "../ipc/requests";
 import { type ReviewEngine, registerReviewHandlers } from "../review/handlers";
+import { registerBranchHandlers } from "./branches";
 import { registerDisplayReads } from "./display-reads";
 import { createRepositorySession, type RepositoryVault } from "./session";
 
@@ -246,6 +247,7 @@ export function registerRepositoryHandlers(
     },
   );
   registerDisplayReads(handleRepository, session, requests, store);
+  registerBranchHandlers(handleRepository, session, engine, requests);
   handleRepository(
     channels.getFileChange,
     "Could not load this file diff.",

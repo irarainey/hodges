@@ -33,28 +33,27 @@ export function chatMetadata(ctx: {
   });
 }
 
-export function createFileAssessment({
-  engine,
-  sha,
-  reviewers,
-  slots,
-  signal,
-  grant,
-  credentials,
-  number,
-  cache,
-  chats,
-  model,
-  length,
-  guidance,
-  execution,
-  blockCompleted,
-}: ReviewJob) {
+type PatchAssessmentJob = Pick<
+  ReviewJob,
+  | "engine"
+  | "reviewers"
+  | "slots"
+  | "signal"
+  | "credentials"
+  | "length"
+  | "guidance"
+>;
+
+export function createFileAssessment(job: ReviewJob | PatchAssessmentJob) {
+  const { engine, reviewers, slots, signal, credentials, length, guidance } =
+    job;
+  const pull = "number" in job ? job : undefined;
+  const sha = pull?.sha;
   const checkedSourcesByFile = new Map<string, FindingCheck["related"]>();
   function fileConversation(
     report: FileReport,
     change: ReviewPatch,
-    ctx: { github: boolean; pr: Record<string, unknown> },
+    ctx: { github: boolean; pr: Record<string, unknown> } | undefined,
     head?: string,
     relatedFiles?: FileSummary[],
     reuse?: { identity: string },
@@ -62,10 +61,10 @@ export function createFileAssessment({
   ) {
     signal.throwIfAborted();
     report = fileReviewAtHead(report, head);
-    return !sha && chats
-      ? chats.capture(
-          grant.url,
-          number,
+    return !sha && ctx && pull?.chats
+      ? pull.chats.capture(
+          pull.grant.url,
+          pull.number,
           report,
           {
             label: `File: ${change.path}`,
@@ -85,7 +84,7 @@ export function createFileAssessment({
   }
   async function assessPart(
     change: ReviewPatch,
-    ctx: PullContext,
+    ctx: PullContext | undefined,
     head: string | undefined,
     listEntries: () =>
       | readonly ProviderFile[]
@@ -114,11 +113,12 @@ export function createFileAssessment({
     let final = report;
     if (report.findings.length) {
       signal.throwIfAborted();
-      checkedSources = isGitObjectId(head)
-        ? await findingContext(change, await listEntries(), (path) =>
-            relatedFileText(ctx, path, head, signal),
-          )
-        : [];
+      checkedSources =
+        ctx && isGitObjectId(head)
+          ? await findingContext(change, await listEntries(), (path) =>
+              relatedFileText(ctx, path, head, signal),
+            )
+          : [];
       const check = { draft: report, related: checkedSources };
       const checkModel = report.model ?? (await reviewers()).models[0];
       const checked = await reviewWithModels<FileReport>(
@@ -162,7 +162,7 @@ export function createFileAssessment({
     change: ReviewPatch,
     completePatch: string | undefined,
     revision: string | undefined,
-    ctx: PullContext,
+    ctx: PullContext | undefined,
     head: string | undefined,
     entries: () => readonly ProviderFile[] | Promise<readonly ProviderFile[]>,
     relatedFiles?: FileSummary[],
@@ -190,16 +190,16 @@ export function createFileAssessment({
       );
     }
     const checkpoint =
-      revision && cache
-        ? cache.chunks.open(
-            grant.url,
-            number,
+      revision && pull?.cache
+        ? pull.cache.chunks.open(
+            pull.grant.url,
+            pull.number,
             revision,
             change.path,
             change.fingerprint,
             reviewContext(change),
             !!change.contentsDiff,
-            model,
+            pull.model,
             length,
             guidance,
           )
@@ -218,7 +218,7 @@ export function createFileAssessment({
       const chunk = { completed, total: parts.length };
       progress = progress.then(() => {
         signal.throwIfAborted();
-        return execution.progress?.({
+        return pull?.execution.progress?.({
           kind: "file-start",
           revision,
           path: change.path,
@@ -256,7 +256,7 @@ export function createFileAssessment({
           if (!result.checkedSources?.length)
             checkpoint?.reports.set(index, report);
           completed++;
-          blockCompleted?.();
+          pull?.blockCompleted?.();
           await notify();
         },
         selection.models.length || 1,
@@ -307,7 +307,7 @@ export function createFileAssessment({
             ),
           { retryFileFormat: true },
         );
-        blockCompleted?.();
+        pull?.blockCompleted?.();
         return value;
       },
     ).catch((error: unknown) => {

@@ -1,0 +1,11 @@
+// Fixed descriptions can be included in opt-in diagnostics without exposing branch names.
+export const branchErrors = {
+  invalidComparison:
+    "GitHub returned an incomplete or unexpected branch comparison.",
+  access:
+    "GitHub could not read this branch comparison. Check that the branch still exists and the repository credential has Contents: Read-only access.",
+  stale:
+    "The branch comparison changed. Refresh the comparison before reviewing it.",
+  incomplete:
+    "No complete text diffs are available for this branch. No rating was assigned.",
+} as const;

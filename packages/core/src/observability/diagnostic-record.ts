@@ -9,6 +9,9 @@ import type { HostDiagnosticContext } from "./host-diagnostics";
 import { isPullActivity, isPullDiagnosticKey } from "./pull-correlation";
 
 const apiActions = {
+  listBranches: "list repository branches",
+  getBranchComparison: "compare branch to default",
+  reviewBranch: "review branch",
   reviewChat: "review conversation",
   getPreferences: "read preferences",
   updatePreferences: "save preferences",
@@ -37,6 +40,8 @@ const apiActions = {
 
 const actions = {
   ...apiActions,
+  selectBranch: "select branch",
+  removeBranch: "remove selected branch",
   reviewFile: "review file",
   reviewCommit: "review commit",
   reviewOverview: "review overview",

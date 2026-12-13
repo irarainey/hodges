@@ -11,6 +11,7 @@ import {
   serverDiagnosticOutput,
 } from "../observability/activity";
 import { registerPreferenceRoutes } from "../preferences/routes";
+import { registerBranchRoutes } from "../repository/branches";
 import { registerRepositoryRoutes } from "../repository/routes";
 import { registerChatRoute } from "../review/chat";
 import { createReviewJobs } from "../review/jobs";
@@ -64,6 +65,7 @@ export function createApp(
   app.use("/api/auth", bodyLimit({ maxSize: 32000 }));
   app.use("/api/repositories", bodyLimit({ maxSize: 16000 }));
   app.use("/api/repositories/chat", bodyLimit({ maxSize: 32 * 1024 }));
+  app.use("/api/repositories/branches/review", bodyLimit({ maxSize: 0 }));
   app.use("/api/preferences", bodyLimit({ maxSize: 1024 * 1024 }));
   app.use("/api/diagnostics/renderer", bodyLimit({ maxSize: 16 * 1024 }));
   registerRendererDiagnostics(app, sessions, diagnostics);
@@ -78,6 +80,7 @@ export function createApp(
   const jobs = createReviewJobs();
   registerModelRoutes(app, engine, currentSession);
   registerRepositoryRoutes(app, engine, currentSession, reviewGuidance);
+  registerBranchRoutes(app, engine, currentSession, reviewGuidance, jobs);
   registerChatRoute(app, engine, currentSession, reviewGuidance, jobs);
   registerSummaryRoute(app, engine, currentSession, reviewGuidance, jobs);
   registerAccountRoutes(app, cookies);

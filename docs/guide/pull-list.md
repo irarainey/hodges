@@ -6,6 +6,14 @@ You can open a PR as soon as its title appears. Counts and ratings load afterwar
 
 For GitLab, the list is **Merge requests**. Use the project's MR number (for example `!42` or `42`) in the number filter. `#42` identifies a GitLab issue, not an MR.
 
+## Understand a GitHub branch before opening a PR
+
+In a connected GitHub repository, use the branch picker above the open PRs. Only branches you select stay in the list. Removing one from Hodges does not delete the branch on GitHub.
+
+Select a branch to see the files and commits it would introduce in a PR targeting the repository's **current default branch**. That branch might be called `trunk` or `develop`, not `main`. Hodges uses the two branches' common ancestor, so changes made only on the default branch don't appear as things your branch removed. Local, unpushed changes aren't visible.
+
+Browsing the comparison doesn't call a model. Start a branch review to get file explanations and an overview; the repository connection needs **Contents: Read-only** on GitHub. Hodges doesn't rate incomplete text diffs. GitHub's comparison can show up to 300 files, and Hodges displays the first 100 branch commits. If either branch moves during a review, refresh the comparison and review the new revision. There's no PR description, comment thread or approval state for a branch.
+
 ## Filter or sort the list
 
 Open **Filter** below the repository selector, choose a field and value, then choose **Add filter**. For example, an author tag and a draft tag show only that author's drafts. Two author tags match either author. PR numbers match exactly; titles match part of the text and ignore case.

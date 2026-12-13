@@ -1,9 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { activityLog } from "@workspace/core/activity-log";
-import {
-  type AnalysisEngine,
-  reviewConcurrency,
-} from "@workspace/core/contracts";
+import type { AnalysisEngine } from "@workspace/core/contracts";
 import {
   chatRequestTimeoutMs,
   modelRequestDeadline,
@@ -19,6 +16,8 @@ import {
   type DesktopRequests,
   isRequestId,
   type RegisterRepositoryHandler,
+  reviewBusy,
+  withActiveReview,
 } from "../ipc/requests";
 import type { RepositorySession } from "../repository/session";
 
@@ -47,8 +46,6 @@ export function registerReviewHandlers(
   requests: DesktopRequests,
   activity?: ReturnType<typeof activityLog>,
 ) {
-  const reviewBusy = () =>
-    requests.connectionTest || requests.activeReviews.size >= reviewConcurrency;
   handleRepository(
     channels.reviewChat,
     "Could not load review chat. Check your connection and try again.",
@@ -71,7 +68,7 @@ export function registerReviewHandlers(
       const streamId = "streamId" in input ? input.streamId : undefined;
       if (streamId !== undefined && (!ask || !isRequestId(streamId)))
         throw new RepositoryError("Invalid chat stream ID.");
-      if (ask && reviewBusy())
+      if (ask && reviewBusy(requests))
         throw new RepositoryError(
           "The review cannot start while the model is busy. Try again shortly.",
         );
@@ -101,7 +98,7 @@ export function registerReviewHandlers(
             slots,
             activity,
             runTitleJob: async (work) => {
-              if (reviewBusy())
+              if (reviewBusy(requests))
                 throw new RepositoryError("No slot for a conversation title.");
               const jobId = randomUUID();
               const job = new AbortController();
@@ -142,14 +139,8 @@ export function registerReviewHandlers(
       )
         throw new RepositoryError("Invalid review request.");
       const id = input.id;
-      if (reviewBusy() || requests.activeReviews.has(id))
-        throw new RepositoryError(
-          "The review cannot start while the model is busy. Try again shortly.",
-        );
       const number = validatePullNumber(input.number);
-      const controller = new AbortController();
-      requests.activeReviews.set(id, controller);
-      try {
+      return withActiveReview(requests, id, async (cancel) => {
         const overviewOnly =
           "overviewOnly" in input ? input.overviewOnly : undefined;
         if (overviewOnly !== undefined && overviewOnly !== true)
@@ -171,7 +162,7 @@ export function registerReviewHandlers(
         const model = validateReviewModelProfile(
           "model" in input ? input.model : undefined,
         );
-        const signal = AbortSignal.any([lifetime, controller.signal]);
+        const signal = AbortSignal.any([lifetime, cancel]);
         const report = await summariseSelection(engine, {
           guidance: reviewGuidance(),
           grant,
@@ -211,9 +202,7 @@ export function registerReviewHandlers(
         });
         signal.throwIfAborted();
         return report;
-      } finally {
-        requests.activeReviews.delete(id);
-      }
+      });
     },
   );
 }

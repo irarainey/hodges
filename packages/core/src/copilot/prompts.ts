@@ -92,10 +92,13 @@ export function reviewPrompt(
 }
 
 export function pullReviewPrompt(
-  { scope, profile, expectedChangeCount }: PullEvidence,
+  { scope, profile, expectedChangeCount, branchComparison }: PullEvidence,
   budget: ReviewBudget,
 ) {
   const task = reviewPrompt(scope, budget, profile);
+  if (branchComparison)
+    task.instruction +=
+      "\nThis is a branch comparison against the repository's default branch, not an open pull request. Describe what the branch introduces. There is no PR title or description to assess.";
   if (scope === "commit") return task;
   const max = overviewBodyWords(budget.summary.max, expectedChangeCount);
   const target = Math.floor(max * 0.8);

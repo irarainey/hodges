@@ -94,10 +94,14 @@ function minimumFinding(
 }
 
 function fileBasedFallback(
-  { profile, scope }: PullEvidence,
+  { profile, scope, branchComparison }: PullEvidence,
   best: RatedFile | undefined,
 ): PullReport {
-  const subject = scope === "commit" ? "commit" : "PR";
+  const subject = branchComparison
+    ? "branch"
+    : scope === "commit"
+      ? "commit"
+      : "PR";
   if (!best) {
     const unknown = {
       score: null,
@@ -146,7 +150,7 @@ export async function synthesisePull(
   changes: ChangeEvidence[],
   assess: (evidence: PullEvidence) => Promise<PullReport>,
   signal: AbortSignal,
-  scope: PullEvidence["scope"] = "whole PR",
+  scope: PullEvidence["scope"] | "branch" = "whole PR",
   excludedFiles = 0,
   tipReport?: PullReport,
   postChangeFiles?: ReadonlyMap<string, string>,
@@ -194,19 +198,23 @@ export async function synthesisePull(
       ? minimumFinding(best, best && checkedSources?.get(best.path))
       : undefined;
   const context =
-    scope === "whole PR" || minimum
+    scope !== "commit" || minimum
       ? overviewContext(changes, postChangeFiles)
       : undefined;
   const evidence = pullEvidence(
     details,
     changes,
-    scope,
+    scope === "branch" ? "whole PR" : scope,
     excludedFiles,
     ceiling,
     context?.reserve ?? 0,
     reviewedTip,
     minimum,
-    checkedContext ? { checkedContext, partial: false } : undefined,
+    scope === "branch"
+      ? { branchComparison: true, partial: false }
+      : checkedContext
+        ? { checkedContext, partial: false }
+        : undefined,
     expectedChangeCount,
   );
   await timeOverviewPhase("overviewGroupMs", () =>
@@ -221,7 +229,7 @@ export async function synthesisePull(
   signal.throwIfAborted();
   context?.attach(
     evidence,
-    scope === "whole PR"
+    scope !== "commit"
       ? Math.min(maxPullEvidenceBytes, jsonBytes(evidence) + context.reserve)
       : maxPullEvidenceBytes,
   );

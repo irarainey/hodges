@@ -1,0 +1,195 @@
+import { StaleFileDiffError } from "@workspace/core/repositories";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { captureActivity } from "../../../core/test/fixtures/capture-activity";
+import { loggedWebClient, webActivity } from "../../../web/src/api/activity";
+import { HttpApiClient } from "../../../web/src/api/http";
+import { createApp } from "../../src/app/app";
+import { serverActivity } from "../../src/observability/activity";
+import { Sessions } from "../../src/sessions/sessions";
+import { fileReport, report } from "../fixtures/review-flow";
+
+const url = "https://github.com/private-org/private-repo";
+const branch = "feature/private-branch";
+const base = "a".repeat(40),
+  head = "b".repeat(40);
+
+function fixture() {
+  const sessions = new Sessions();
+  onTestFinished(() => sessions.close());
+  const credentials = { mode: "github", token: "private-token" } as const;
+  const cookie = sessions.create(credentials, undefined, [
+    { url, auth: "github" },
+  ]);
+  const session = sessions.get(cookie);
+  expect.assert(session);
+  const summariseFile = vi.fn(async () => fileReport);
+  const api = createApp(
+    {
+      listReviewModels: vi.fn(),
+      testConnection: vi.fn(),
+      summariseFile,
+      summarisePull: async () => report,
+    },
+    { byokUrls: [] },
+    sessions,
+  );
+  const client = (sessionId: string = cookie) =>
+    loggedWebClient(
+      new HttpApiClient(async (path, init) =>
+        api.request(String(path), {
+          ...init,
+          headers: { Cookie: `session=${sessionId}` },
+        }),
+      ),
+    );
+  const provider = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (input) => {
+      const target = new URL(String(input));
+      const path = target.pathname;
+      if (path.endsWith("/branches") && target.searchParams.get("page") === "2")
+        return Response.json([{ name: branch }]);
+      if (path.endsWith("/private-repo"))
+        return Response.json({
+          full_name: "private-org/private-repo",
+          default_branch: "main",
+        });
+      for (const [name, sha] of [
+        [branch, head],
+        ["main", base],
+      ])
+        if (path.endsWith(`/git/ref/heads/${name}`))
+          return Response.json({
+            ref: `refs/heads/${name}`,
+            object: { type: "commit", sha },
+          });
+      if (path.endsWith(`/compare/${base}...${head}`))
+        return Response.json({
+          base_commit: { sha: base },
+          merge_base_commit: { sha: base },
+          total_commits: 1,
+          commits: [{ sha: head, commit: { message: "private-message" } }],
+          files: [
+            {
+              filename: "private-file.ts",
+              status: "added",
+              patch: "@@ -0,0 +1 @@\n+privateData()",
+            },
+          ],
+        });
+      throw new Error("Unexpected provider URL");
+    });
+  onTestFinished(() => provider.mockRestore());
+  return {
+    api,
+    client,
+    sessions,
+    session,
+    cookie,
+    credentials,
+    summariseFile,
+    provider,
+  };
+}
+
+it("uses the session grant for all branch operations, preserves stale errors and logs no branch evidence", async () => {
+  const host = fixture();
+  const web = captureActivity(webActivity),
+    logs = captureActivity(serverActivity);
+  const signal = new AbortController().signal;
+  await expect(
+    host.client("missing").listBranches(url, 2, signal),
+  ).rejects.toMatchObject({ status: 401 });
+  await expect(
+    host
+      .client(host.sessions.create(host.credentials))
+      .getBranchComparison(url, branch, signal),
+  ).rejects.toMatchObject({ status: 403 });
+  expect(host.provider).not.toHaveBeenCalled();
+  const api = host.client();
+  expect(await api.listBranches(url, 2, signal)).toMatchObject({
+    branches: [branch],
+  });
+  const comparison = await api.getBranchComparison(url, branch, signal);
+  expect(comparison.files.items[0].path).toBe("private-file.ts");
+  const { revision } = comparison;
+  await expect(
+    api.reviewBranch(url, branch, "f".repeat(64), signal),
+  ).rejects.toBeInstanceOf(StaleFileDiffError);
+  const review = `/api/repositories/branches/review?${new URLSearchParams({ url, branch, revision })}`;
+  expect(
+    (
+      await host.api.request(review, {
+        method: "POST",
+        headers: { Cookie: `session=${host.cookie}` },
+        body: JSON.stringify({ patch: "+fake" }),
+      })
+    ).status,
+  ).toBe(413);
+  expect(host.summariseFile).not.toHaveBeenCalled();
+  const result = await api.reviewBranch(
+    url,
+    branch,
+    revision,
+    signal,
+    "private-model",
+    "short",
+  );
+  expect(result.files.map(({ path }) => path)).toEqual(["private-file.ts"]);
+  expect(host.summariseFile).toHaveBeenCalledWith(
+    host.credentials,
+    expect.objectContaining({ path: "private-file.ts" }),
+    expect.any(AbortSignal),
+    "private-model",
+    "short",
+    undefined,
+  );
+  for (const records of [logs, web]) {
+    expect(
+      records.filter((r) => r.outcome === "completed").map((r) => r.action),
+    ).toEqual(["listBranches", "getBranchComparison", "reviewBranch"]);
+    expect(JSON.stringify(records)).not.toMatch(
+      /private-|privateData|a{40}|b{40}/,
+    );
+    expect(JSON.stringify(records)).not.toContain(revision);
+  }
+});
+
+it("reserves shared review capacity, lets reads continue, and releases a cancelled branch review", async () => {
+  const { client, session, summariseFile } = fixture();
+  const api = client(),
+    controller = new AbortController();
+  const { revision } = await api.getBranchComparison(
+    url,
+    branch,
+    controller.signal,
+  );
+  session.testingConnection = true;
+  await expect(
+    api.reviewBranch(url, branch, revision, controller.signal),
+  ).rejects.toMatchObject({ status: 409 });
+  session.testingConnection = false;
+  let release!: () => void;
+  summariseFile.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = () => resolve(fileReport);
+      }),
+  );
+  const pending = api.reviewBranch(url, branch, revision, controller.signal);
+  const rejected = expect(pending).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  try {
+    await vi.waitFor(() => expect(summariseFile).toHaveBeenCalledOnce());
+    expect(session.activeReviews).toBe(1);
+    await expect(
+      api.listBranches(url, 2, controller.signal),
+    ).resolves.toMatchObject({ branches: [branch] });
+  } finally {
+    controller.abort();
+    release?.();
+  }
+  await rejected;
+  expect(session.activeReviews).toBe(0);
+});

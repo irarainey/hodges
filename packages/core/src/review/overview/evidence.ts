@@ -61,6 +61,7 @@ export type DigestFinding = FileSummary & {
 };
 
 export interface PullEvidence {
+  branchComparison?: true;
   expectedChangeCount?: number;
   title?: string;
   description?: string;
@@ -101,7 +102,7 @@ export function pullEvidence(
   commitMinimum?: PullEvidence["commitMinimum"],
   metadata: Pick<
     PullEvidence,
-    "title" | "description" | "checkedContext" | "partial"
+    "title" | "description" | "checkedContext" | "partial" | "branchComparison"
   > = scope === "commit" ? reviewMetadata(details) : { partial: false },
   expectedChangeCount?: number,
 ) {

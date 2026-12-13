@@ -1,9 +1,6 @@
 import type {
   ApiClient,
-  AuthStatus,
   ChatDelta,
-  Credentials,
-  GitHubChallenge,
   PullOpenUpdate,
   ReviewChatRequest,
   ReviewChatResult,
@@ -26,8 +23,13 @@ import type {
   PreferenceUpdate,
   WorkspacePreferences,
 } from "@workspace/core/workspace-preferences";
-import { HttpDescriptionImages } from "./http-description-images";
-import { HttpError, httpFailure } from "./http-error";
+import {
+  checkBranchComparison,
+  checkBranchPage,
+  checkBranchReview,
+} from "./branch-payload";
+import { HttpAccountClient } from "./http-account";
+import { HttpError } from "./http-error";
 import { checkInlineComments, checkPullComments } from "./inline-comments";
 import {
   checkPullDetails,
@@ -37,54 +39,11 @@ import {
 } from "./pull-payload";
 import { readRepositoryStream } from "./repository-stream";
 import { isReviewResult, reviewScope } from "./review-payload";
-import {
-  readChatStream,
-  readConnectionStream,
-  readReviewStream,
-} from "./stream";
+import { readChatStream, readReviewStream } from "./stream";
 
 export { HttpError } from "./http-error";
 
-export class HttpApiClient implements ApiClient {
-  private readonly descriptionImages = new HttpDescriptionImages((path, init) =>
-    this.request(path, init, true),
-  );
-  private readonly failure = (status: number, detail: unknown) => {
-    if (status === 401) this.descriptionImages.clear();
-    return httpFailure(status, detail);
-  };
-  constructor(private readonly transport: typeof fetch = fetch) {}
-
-  private async request(
-    path: string,
-    init?: RequestInit,
-    allowNotModified = false,
-  ): Promise<Response> {
-    const response = await this.transport.call(
-      globalThis,
-      `/api/${path}`,
-      init,
-    );
-    if (allowNotModified && response.status === 304) return response;
-    if (!response.ok) {
-      const detail = response.headers
-        .get("Content-Type")
-        ?.includes("application/json")
-        ? await response.json()
-        : undefined;
-      throw this.failure(response.status, detail);
-    }
-    return response;
-  }
-
-  async status(): Promise<AuthStatus> {
-    const status: AuthStatus = await (
-      await this.request("auth", { cache: "no-store" })
-    ).json();
-    if (status.mode === "signed-out" || status.needsReconnect)
-      this.descriptionImages.clear();
-    return status;
-  }
+export class HttpApiClient extends HttpAccountClient implements ApiClient {
   async getPreferences(): Promise<WorkspacePreferences | null> {
     return (await this.request("preferences", { cache: "no-store" })).json();
   }
@@ -120,6 +79,56 @@ export class HttpApiClient implements ApiClient {
   async clearReviewData(): Promise<void> {
     await this.request("repositories/cache", { method: "DELETE" });
     this.descriptionImages.clear();
+  }
+  private async branchResult(
+    path: string,
+    params: Record<string, string>,
+    signal: AbortSignal,
+    method: "GET" | "POST",
+  ) {
+    signal.throwIfAborted();
+    try {
+      const response = await this.request(
+        `repositories/branches${path}?${new URLSearchParams(params)}`,
+        { method, signal, cache: "no-store" },
+      );
+      return await response.json();
+    } finally {
+      signal.throwIfAborted();
+    }
+  }
+  async listBranches(url: string, page: number, signal: AbortSignal) {
+    return checkBranchPage(
+      await this.branchResult("", { url, page: String(page) }, signal, "GET"),
+    );
+  }
+  async getBranchComparison(url: string, branch: string, signal: AbortSignal) {
+    return checkBranchComparison(
+      await this.branchResult("/comparison", { url, branch }, signal, "GET"),
+      branch,
+    );
+  }
+  async reviewBranch(
+    url: string,
+    branch: string,
+    revision: string,
+    signal: AbortSignal,
+    model?: string,
+    length?: ReviewLength,
+  ) {
+    const result = await this.branchResult(
+      "/review",
+      {
+        url,
+        branch,
+        revision,
+        ...(model !== undefined && { model }),
+        ...(length !== undefined && { length }),
+      },
+      signal,
+      "POST",
+    );
+    return checkBranchReview(result, revision);
   }
   private async previewRead<T, P>(
     query: URLSearchParams,
@@ -240,12 +249,6 @@ export class HttpApiClient implements ApiClient {
     await this.request(`review-concurrency?limit=${value}`, { method: "PUT" });
   }
 
-  async startGitHubSignIn(): Promise<GitHubChallenge> {
-    return (await this.request("auth/github/start", { method: "POST" })).json();
-  }
-  async cancelGitHubSignIn() {
-    await this.request("auth/github", { method: "DELETE" });
-  }
   async getFileChange(
     url: string,
     number: number,
@@ -362,39 +365,5 @@ export class HttpApiClient implements ApiClient {
         );
       }
     }
-  }
-  async checkGitHubSignIn(): Promise<boolean> {
-    const approved: boolean = await (
-      await this.request("auth/github/check", { method: "POST" })
-    ).json();
-    if (approved) this.descriptionImages.clear();
-    return approved;
-  }
-
-  async signIn(credentials: Credentials): Promise<void> {
-    await this.request("auth", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(credentials),
-    });
-    this.descriptionImages.clear();
-  }
-
-  async signOut(): Promise<void> {
-    await this.request("auth", { method: "DELETE" });
-    this.descriptionImages.clear();
-  }
-
-  async testConnection(
-    onText: (text: string) => void,
-    signal: AbortSignal,
-  ): Promise<void> {
-    const response = await this.request("connection", {
-      method: "POST",
-      headers: { Accept: "text/event-stream" },
-      signal,
-    });
-    if (!response.body) throw new Error("Connection stream missing.");
-    await readConnectionStream(response.body, onText);
   }
 }

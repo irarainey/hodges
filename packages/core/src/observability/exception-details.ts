@@ -1,3 +1,4 @@
+import { branchErrors } from "../branches/errors";
 import {
   PullDetailError,
   RepositoryAccessError,
@@ -76,6 +77,7 @@ const descriptions = {
 // Return the matching application literal, never a provider's message or a
 // model correction (which can interpolate input even on a ReviewFormatError).
 const knownMessages = [
+  ...Object.values(branchErrors),
   "The provider returned no text.",
   "The model returned an invalid conversation title.",
   "The model returned an invalid chat response.",

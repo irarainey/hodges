@@ -7,7 +7,8 @@ export const repositoryProviders = {
   github: {
     name: "GitHub",
     token: "GitHub fine-grained token",
-    tokenHelp: "Requires Pull requests: Read-only.",
+    tokenHelp:
+      "Requires Pull requests: Read-only. Branch comparisons also require Contents: Read-only.",
   },
   azure: {
     name: "Azure DevOps",

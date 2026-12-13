@@ -10,20 +10,26 @@ import {
   validateReviewLength,
   validateReviewModelProfile,
 } from "../review/models/policy";
-import { riskLevelLabels } from "../review/reports/risk";
 import { validatedConcurrency } from "../review/scheduler";
 import {
   type PullFileFilter,
   readFileRiskFilters,
   updateFileRiskFilters,
 } from "./file-risk-filters";
+import { type PullFilterTag, readPullFilters } from "./pull-filters";
 import {
   changeSavedRepository,
   requireSavedRepository,
   type SavedRepositoryChange,
 } from "./saved-repositories";
+import {
+  readSelectedBranches,
+  type SelectedBranchChange,
+  updateSelectedBranches,
+} from "./selected-branches";
 
 export { type FileRiskFilter, fileRiskOptions } from "./file-risk-filters";
+export { type PullFilterTag, riskFilterOptions } from "./pull-filters";
 
 export const modelProviders = [
   "github",
@@ -43,17 +49,6 @@ const displayAndReviewSwitches = [
   "autoReviewNewHead",
   "autoReviewDescription",
 ] as const;
-export const riskFilterOptions = [
-  ...Object.values(riskLevelLabels),
-  "Not reviewed",
-  "Partially reviewed",
-] as const;
-export type PullFilterTag =
-  | { field: "author" | "title"; value: string }
-  | { field: "number"; value: number }
-  | { field: "risk"; value: (typeof riskFilterOptions)[number] }
-  | { field: "approval"; value: "Approved" | "Unapproved" }
-  | { field: "state"; value: "Draft" | "Not draft" };
 export interface PullSort {
   field: "age" | "updated" | "risk" | "author" | "approvals";
   direction: "ascending" | "descending";
@@ -63,6 +58,7 @@ export const defaultPullSort = {
   direction: "ascending",
 } as const satisfies PullSort;
 export interface WorkspacePreferences {
+  selectedBranches: Record<string, string[]>;
   diagnosticLogging: boolean;
   repositories: string[];
   pullFilters: Record<string, PullFilterTag[]>;
@@ -86,7 +82,12 @@ export interface WorkspacePreferences {
 export type PreferenceChanges = Partial<
   Omit<
     WorkspacePreferences,
-    "models" | "repositories" | "pullFilters" | "pullSorts" | "fileRiskFilters"
+    | "models"
+    | "repositories"
+    | "pullFilters"
+    | "pullSorts"
+    | "fileRiskFilters"
+    | "selectedBranches"
   >
 > & {
   repositoryFilters?: { url: string; tags: PullFilterTag[] };
@@ -94,6 +95,7 @@ export type PreferenceChanges = Partial<
   repositorySort?: { url: string; sort: PullSort };
   models?: Partial<Record<ModelProvider, string | null>>;
   repository?: SavedRepositoryChange;
+  selectedBranch?: SelectedBranchChange;
 };
 export type PreferenceUpdate =
   | { changes: PreferenceChanges }
@@ -103,6 +105,7 @@ export function defaultPreferences(): WorkspacePreferences {
   return {
     diagnosticLogging: false,
     repositories: [],
+    selectedBranches: {},
     pullFilters: {},
     fileRiskFilters: [],
     pullSorts: {},
@@ -158,6 +161,7 @@ function apply(
       importing ? "pullFilters" : "repositoryFilters",
       importing ? "pullSorts" : "repositorySort",
       importing ? "fileRiskFilters" : "fileRiskFilter",
+      importing ? "selectedBranches" : "selectedBranch",
     ])
   )
     return invalid();
@@ -176,6 +180,7 @@ function apply(
     models: { ...current.models },
     pullFilters: { ...current.pullFilters },
     pullSorts: { ...current.pullSorts },
+    selectedBranches: { ...current.selectedBranches },
   };
   if ("repositories" in input) {
     if (!Array.isArray(input.repositories) || input.repositories.length > 512)
@@ -189,43 +194,22 @@ function apply(
     if (!record(change, ["action", "url", "target"])) return invalid();
     changeSavedRepository(next, change);
   }
+  if ("selectedBranches" in input)
+    next.selectedBranches = readSelectedBranches(
+      input.selectedBranches,
+      next.repositories,
+    );
+  if ("selectedBranch" in input)
+    next.selectedBranches = updateSelectedBranches(
+      next.selectedBranches,
+      input.selectedBranch,
+      next.repositories,
+    );
   function setFilters(repository: unknown, tags: unknown) {
     const url = requireSavedRepository(next.repositories, repository);
-    if (!Array.isArray(tags) || tags.length > 64)
-      throw new RepositoryError("Use at most 64 filters per repository.");
-    if (!tags.length) delete next.pullFilters[url];
-    else
-      next.pullFilters[url] = tags.map((tag): PullFilterTag => {
-        if (!record(tag, ["field", "value"])) return invalid();
-        const { field, value } = tag;
-        if (field === "risk") {
-          const option = riskFilterOptions.find((label) => label === value);
-          if (!option) return invalid();
-          return { field, value: option };
-        }
-        if (field === "author" || field === "title") {
-          if (typeof value !== "string" || !value.trim() || value.length > 1024)
-            throw new RepositoryError(
-              "Filter text must be between 1 and 1024 characters.",
-            );
-          return { field, value };
-        }
-        if (
-          field === "number" &&
-          typeof value === "number" &&
-          Number.isSafeInteger(value) &&
-          value > 0
-        )
-          return { field, value };
-        if (
-          field === "approval" &&
-          (value === "Approved" || value === "Unapproved")
-        )
-          return { field, value };
-        if (field === "state" && (value === "Draft" || value === "Not draft"))
-          return { field, value };
-        return invalid();
-      });
+    const filters = readPullFilters(tags);
+    if (filters.length) next.pullFilters[url] = filters;
+    else delete next.pullFilters[url];
   }
   if ("pullFilters" in input) {
     if (!record(input.pullFilters, next.repositories)) return invalid();

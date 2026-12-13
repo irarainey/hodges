@@ -26,6 +26,11 @@ import {
   StaleFileDiffError,
 } from "@workspace/core/repositories";
 import type { PreferenceUpdate } from "@workspace/core/workspace-preferences";
+import {
+  checkBranchComparison,
+  checkBranchPage,
+  checkBranchReview,
+} from "./branch-payload";
 import { checkInlineComments, checkPullComments } from "./inline-comments";
 import {
   checkPullDetails,
@@ -65,6 +70,39 @@ export class IpcApiClient implements ApiClient {
   }
   clearReviewData() {
     return this.bridge.clearReviewData();
+  }
+  listBranches(url: string, page: number, signal: AbortSignal) {
+    return this.cancellable(signal, (register) =>
+      this.repositoryResult(this.bridge.listBranches(url, page, register)),
+    ).then(checkBranchPage);
+  }
+  getBranchComparison(url: string, branch: string, signal: AbortSignal) {
+    return this.cancellable(signal, (register) =>
+      this.repositoryResult(
+        this.bridge.getBranchComparison(url, branch, register),
+      ),
+    ).then((value) => checkBranchComparison(value, branch));
+  }
+  reviewBranch(
+    url: string,
+    branch: string,
+    revision: string,
+    signal: AbortSignal,
+    model?: string,
+    length?: ReviewLength,
+  ) {
+    return this.cancellable(signal, (register) =>
+      this.repositoryResult(
+        this.bridge.reviewBranch(
+          url,
+          branch,
+          revision,
+          register,
+          model,
+          length,
+        ),
+      ),
+    ).then((value) => checkBranchReview(value, revision));
   }
   private async repositoryResult<T>(request: Promise<RepositoryReply<T>>) {
     const reply = await request;

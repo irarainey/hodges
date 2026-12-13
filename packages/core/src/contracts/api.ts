@@ -8,6 +8,7 @@ import type { PullPage, PullSummary } from "../pulls/list/item";
 import type { RepositoryInput } from "../repository/address";
 import type { PullDetailError } from "../repository/errors";
 import type { AuthStatus, Credentials, GitHubChallenge } from "./account";
+import type { BranchComparison, BranchPage, BranchReview } from "./branches";
 import type { ChatDelta, ReviewChatRequest, ReviewChatResult } from "./chat";
 import type { CommitFileList } from "./commit-files";
 import type { FileComment, PullComment } from "./inline-comments";
@@ -41,6 +42,24 @@ export const userGuideUrl =
   "https://github.com/irarainey/hodges/blob/main/USERGUIDE.md";
 
 export interface ApiClient {
+  listBranches(
+    url: string,
+    page: number,
+    signal: AbortSignal,
+  ): Promise<BranchPage>;
+  getBranchComparison(
+    url: string,
+    branch: string,
+    signal: AbortSignal,
+  ): Promise<BranchComparison>;
+  reviewBranch(
+    url: string,
+    branch: string,
+    revision: string,
+    signal: AbortSignal,
+    model?: string,
+    length?: ReviewLength,
+  ): Promise<BranchReview>;
   reviewChat(
     url: string,
     number: number,
@@ -160,7 +179,28 @@ export interface DesktopBridge
     | "listPullRequests"
     | "getPullDetails"
     | "getOpenPull"
+    | "listBranches"
+    | "getBranchComparison"
+    | "reviewBranch"
   > {
+  listBranches(
+    url: string,
+    page: number,
+    registerCancel: (cancel: () => void) => void,
+  ): Promise<RepositoryReply<BranchPage>>;
+  getBranchComparison(
+    url: string,
+    branch: string,
+    registerCancel: (cancel: () => void) => void,
+  ): Promise<RepositoryReply<BranchComparison>>;
+  reviewBranch(
+    url: string,
+    branch: string,
+    revision: string,
+    registerCancel: (cancel: () => void) => void,
+    model?: string,
+    length?: ReviewLength,
+  ): Promise<RepositoryReply<BranchReview>>;
   getDiagnostics(): Promise<DiagnosticSettings>;
   chooseDiagnosticFolder(): Promise<string | null>;
   updateDiagnostics(
@@ -251,6 +291,12 @@ export type {
   AnalysisEngine,
   PullAssessments,
 } from "./analysis-engine";
+export type {
+  BranchComparison,
+  BranchFile,
+  BranchPage,
+  BranchReview,
+} from "./branches";
 
 export {
   type ChatDelta,

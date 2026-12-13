@@ -104,6 +104,25 @@ const bridge: DesktopBridge = {
     repositoryRequest<void>(channels.removeRepository, url),
   clearReviewData: () =>
     repositoryRequest<void>(channels.clearReviewData, undefined),
+  listBranches: (url, page, register) =>
+    cancellable(register, (id) =>
+      invoke(channels.listBranches, { url, page, id }),
+    ),
+  getBranchComparison: (url, branch, register) =>
+    cancellable(register, (id) =>
+      invoke(channels.getBranchComparison, { url, branch, id }),
+    ),
+  reviewBranch: (url, branch, revision, register, model, length) =>
+    cancellable(register, (id) =>
+      invoke(channels.reviewBranch, {
+        url,
+        branch,
+        revision,
+        model,
+        length,
+        id,
+      }),
+    ),
   listPullRequests: (url, page, model, length, register, onPreview) =>
     previewRead(
       channels.listPullRequests,
