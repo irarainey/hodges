@@ -1,16 +1,12 @@
 import {
-  getBranchComparison,
   listBranches,
+  openBranchComparison,
   reviewBranch,
+  reviewBranchFile,
 } from "@workspace/core/branches";
-import type {
-  BranchComparison,
-  BranchPage,
-  BranchReview,
-} from "@workspace/core/contracts";
+import type { ReviewProgress } from "@workspace/core/contracts";
 import { noteHostFailure } from "@workspace/core/host-diagnostics";
-import { ReviewError } from "@workspace/core/pull-report";
-import { parseRepository } from "@workspace/core/repositories";
+import { parseRepository, RepositoryError } from "@workspace/core/repositories";
 import type { Context } from "hono";
 import type { ServerApp, ServerEngine } from "../app/app";
 import { compressibleJson } from "../http/json";
@@ -18,7 +14,7 @@ import type { ActivityEnv } from "../observability/activity";
 import type { ReviewGuidance } from "../preferences/routes";
 import type { ReviewJobs } from "../review/jobs";
 import type { CurrentSession } from "../sessions/cookies";
-import { repositoryFailure } from "./read-response";
+import { readRepositoryResponse, repositoryFailure } from "./read-response";
 
 export function registerBranchRoutes(
   app: ServerApp,
@@ -29,7 +25,7 @@ export function registerBranchRoutes(
 ) {
   async function handle(
     c: Context<ActivityEnv>,
-    action: "list" | "compare" | "review",
+    action: "list" | "compare" | "review" | "file",
   ) {
     const session = currentSession(c);
     const credentials = await session?.read();
@@ -52,50 +48,85 @@ export function registerBranchRoutes(
       ]);
       signal.throwIfAborted();
       const branch = c.req.query("branch");
-      let result: BranchPage | BranchComparison | BranchReview;
       if (action === "list") {
-        result = await listBranches(
+        const page = await listBranches(
           grant,
           credentials,
           Number(c.req.query("page")),
           signal,
         );
-      } else if (action === "compare") {
-        result = await getBranchComparison(grant, credentials, branch, signal);
-      } else {
-        if (reviewBusy(session))
-          return c.json(
-            { error: "All review slots are busy. Try again shortly." },
-            409,
-          );
-        result = await reviewJob(session, async () => {
-          const guidance = await reviewGuidance(c);
-          signal.throwIfAborted();
-          return reviewBranch(engine, {
-            grant,
-            credentials,
-            branch,
-            revision: c.req.query("revision"),
-            signal,
-            slots: session.slots,
-            guidance,
-            model: c.req.query("model"),
-            length: c.req.query("length"),
-          });
-        });
+        signal.throwIfAborted();
+        return compressibleJson(c, page);
       }
+      const profile = {
+        model: c.req.query("model"),
+        length: c.req.query("length"),
+        store: session.reviews.sourceStore,
+        guidance: await reviewGuidance(c),
+      };
       signal.throwIfAborted();
-      return compressibleJson(c, result);
+      if (action === "compare") {
+        const comparison = await openBranchComparison(
+          grant,
+          credentials,
+          branch,
+          signal,
+          profile,
+        );
+        signal.throwIfAborted();
+        return compressibleJson(c, comparison);
+      }
+      if (reviewBusy(session))
+        return c.json(
+          { error: "All review slots are busy. Try again shortly." },
+          409,
+        );
+      const common = {
+        ...profile,
+        grant,
+        credentials,
+        branch,
+        revision: c.req.query("revision"),
+        slots: session.slots,
+      };
+      if (action === "file") {
+        const file = await reviewJob(session, () =>
+          reviewBranchFile(engine, {
+            ...common,
+            signal,
+            path: c.req.query("path"),
+          }),
+        );
+        signal.throwIfAborted();
+        return compressibleJson(c, file);
+      }
+      const overviewOnly = c.req.query("overviewOnly");
+      if (overviewOnly !== undefined && overviewOnly !== "true")
+        throw new RepositoryError("Invalid overview-only review request.");
+      return await readRepositoryResponse(
+        c,
+        signal,
+        session.lifetime.signal,
+        (lifetime, progress?: (event: ReviewProgress) => Promise<void>) =>
+          reviewJob(session, () =>
+            reviewBranch(engine, {
+              ...common,
+              signal: lifetime,
+              overviewOnly: overviewOnly === "true" ? true : undefined,
+              progress,
+            }),
+          ),
+        "progress",
+      );
     } catch (error) {
       noteHostFailure(error);
       const failure = repositoryFailure(error, session.lifetime.signal);
       if (failure) return c.json(failure.body, failure.status);
-      if (error instanceof ReviewError)
-        return c.json({ error: error.message }, 502);
       throw error;
     }
   }
   app.get("/api/repositories/branches", (c) => handle(c, "list"));
   app.get("/api/repositories/branches/comparison", (c) => handle(c, "compare"));
   app.post("/api/repositories/branches/review", (c) => handle(c, "review"));
+  app.post("/api/repositories/branches/review-file", (c) => handle(c, "file"));
 }

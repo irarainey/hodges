@@ -1,5 +1,5 @@
 import type { CommitSummary, DetailList, FileSummary } from "../pulls/context";
-import type { FileReport, PullReport } from "./reports";
+import type { CachedFileReport, FileReport, PullReport } from "./reports";
 
 export interface BranchPage {
   defaultBranch: string;
@@ -9,6 +9,7 @@ export interface BranchPage {
 
 export interface BranchFile extends FileSummary {
   patch?: string;
+  fingerprint?: string;
   partial: boolean;
 }
 
@@ -21,6 +22,7 @@ export interface BranchComparison {
   revision: string;
   files: DetailList<BranchFile>;
   commits: DetailList<CommitSummary>;
+  cached?: { files: CachedFileReport[]; overview?: PullReport };
 }
 
 export interface BranchReview {

@@ -4,7 +4,7 @@
 
 ### Added
 
-- [Review a selected GitHub branch](docs/guide/pull-list.md#understand-a-github-branch-before-opening-a-pr) against its repository's default branch without opening a PR.
+- [Review a selected GitHub branch](docs/guide/pull-list.md#understand-a-github-branch-before-opening-a-pr) against its repository's default branch without opening a PR. As in a PR, file reviews appear as they finish and Hodges writes the overview afterward.
 - On the **Files** tab, choose **Exactly** or **At least**, select a risk level, then click **Filter**. Hodges remembers the filter separately for each PR or MR.
 
 ### Changed

@@ -1,72 +1,96 @@
 <script setup lang="ts">
-import { ArrowLeft, FileDiff, GitCommitHorizontal, Layers, RefreshCw } from "@lucide/vue";
-import { ref } from "vue";
+import { ArrowLeft, RefreshCw } from "@lucide/vue";
+import { excludedFileCategory } from "@workspace/core/risk";
+import { computed, ref } from "vue";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import MarkdownText from "../content/MarkdownText";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import RepositoryLink from "../repository/RepositoryLink.vue";
-import RiskBreakdown from "../review/reports/RiskBreakdown.vue";
-import RiskPill from "../review/reports/RiskPill.vue";
+import { summariseFileReviews } from "../review/files/file-list";
+import { pullActivity, reviewActivityLabel } from "../review/overview/activity-label";
+import OverviewElapsed from "../review/overview/OverviewElapsed.vue";
+import PullReviewSummary from "../review/overview/PullReviewSummary.vue";
+import ReportCard from "../review/reports/ReportCard.vue";
+import ReviewActionButton from "../review/reports/ReviewActionButton.vue";
+import ReviewProgress from "../review/reports/ReviewProgress.vue";
+import ReviewHeading from "../workspace/ReviewHeading.vue";
+import ReviewToolbar from "../workspace/ReviewToolbar.vue";
+import BranchCommits from "./BranchCommits.vue";
 import BranchFiles from "./BranchFiles.vue";
 import type { BranchWorkspace } from "./branch-workspace";
 
 const props = defineProps<{ controller: BranchWorkspace; narrow: boolean }>();
 defineEmits<{ back: [] }>();
-const { repository, selected, comparison, review, reading, reviewing, error, notice, refresh, runReview, cancel } = props.controller;
+const { repository, selected, comparison, review, completed, fileActivity, progress, reading, reviewing, error, notice, refresh, runReview, writeOverview, cancel } = props.controller;
 const tab = ref("overview");
+const counts = computed(() => summariseFileReviews(comparison.value?.files.items ?? [], completed.value, comparison.value?.head));
+const filePhase = computed(() => progress.value?.phase === "files");
+const fileCount = computed(() => {
+  const count = filePhase.value && progress.value?.fileCount;
+  const files = comparison.value?.files;
+  return count ? `${count.checked}/${count.total}` : files && `${files.items.length}${files.truncated ? "+" : ""}`;
+});
+const commitCount = computed(() => {
+  const commits = comparison.value?.commits;
+  return commits && { count: commits.items.length, truncated: commits.truncated };
+});
+const activity = computed(() => reviewActivityLabel(progress.value, fileActivity.value?.running ? "running" : undefined, undefined, "branch"));
+const canWrite = computed(() => completed.value.size > 0 && comparison.value?.files.items.every(file =>
+  excludedFileCategory(file.path) || !file.patch || file.partial || completed.value.has(file.path)));
 </script>
 
 <template>
   <Button v-if="narrow" type="button" size="sm" variant="ghost" @click="$emit('back')"><ArrowLeft /> Repository list</Button>
-  <header class="space-y-1">
-    <p class="text-xs text-muted-foreground">Branch comparison</p>
-    <h2 class="wrap-anywhere text-xl font-semibold">{{ selected }}</h2>
-    <p v-if="comparison" class="text-sm">
-      Compared with <code>{{ comparison.defaultBranch }}</code> at
-      <RepositoryLink :repository="repository" :reference="comparison.base" /> · Branch head
-      <RepositoryLink :repository="repository" :reference="comparison.head" /> · Common ancestor
-      <RepositoryLink :repository="repository" :reference="comparison.mergeBase" />
-    </p>
-    <div class="flex flex-wrap items-center gap-2 py-2">
-      <Button v-if="comparison?.files.items.length && !reviewing" type="button" size="sm" @click="runReview">
-        {{ review ? "Review again" : "Review branch" }}
-      </Button>
-      <Button v-if="reading || reviewing" type="button" size="sm" variant="outline" @click="cancel">
-        {{ reading ? "Cancel loading" : "Cancel review" }}
-      </Button>
-      <Button v-else type="button" size="sm" variant="outline" @click="refresh"><RefreshCw /> Refresh comparison</Button>
-      <span v-if="reading || reviewing" role="status" class="text-sm text-muted-foreground">{{ reading ? "Loading comparison…" : "Reviewing branch…" }}</span>
-    </div>
-  </header>
-  <p v-if="error" role="alert" class="notice">{{ error }}</p>
-  <p v-if="notice" role="status" class="notice">{{ notice }}</p>
-  <Tabs v-if="comparison" v-model="tab" class="review-tabs">
-    <TabsList aria-label="Branch sections">
-      <TabsTrigger value="overview"><Layers /> Overview</TabsTrigger>
-      <TabsTrigger value="files"><FileDiff /> Files ({{ comparison.files.items.length }}{{ comparison.files.truncated ? "+" : "" }})</TabsTrigger>
-      <TabsTrigger value="commits"><GitCommitHorizontal /> Commits ({{ comparison.commits.items.length }}{{ comparison.commits.truncated ? "+" : "" }})</TabsTrigger>
-    </TabsList>
-    <TabsContent value="overview" class="section-body space-y-2">
-      <template v-if="review">
-        <h3 class="flex items-center gap-2 font-semibold">Branch review <RiskPill :level="review.overview.level" /></h3>
-        <MarkdownText :text="review.overview.summary" reflow />
-        <p class="text-sm text-muted-foreground">Reviewed {{ review.files.length }} of {{ comparison.files.items.length }} listed files. See Files for the individual reviews and diffs.</p>
-        <details><summary>Risk by area</summary><RiskBreakdown :scores="review.overview.scores" /></details>
+  <ReviewHeading v-if="selected" branch :repository="repository" :title="selected" :source="selected" :target="comparison?.defaultBranch">
+    <template v-if="comparison" #reference><RepositoryLink :repository="repository" :reference="comparison.head" /></template>
+    <template v-if="comparison" #metadata>
+      <p class="flex min-h-6 min-w-0 flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
+        Default branch tip <RepositoryLink :repository="repository" :reference="comparison.base" />
+        <span aria-hidden="true">&middot;</span> Common ancestor <RepositoryLink :repository="repository" :reference="comparison.mergeBase" />
+      </p>
+    </template>
+  </ReviewHeading>
+  <p v-if="error && !comparison" class="notice" role="alert">{{ error }}</p>
+  <p v-if="notice" class="notice" role="status">{{ notice }}</p>
+  <Tabs v-model="tab" class="review-tabs">
+    <ReviewToolbar label="Branch sections" subject="branch" :overview-rating="review?.overview.level" :file-count="fileCount" :file-rating="counts.highest" :commit-count="commitCount">
+      <template v-if="progress?.phase === 'running'" #overview-icon>
+        <ReviewProgress compact :label="pullActivity(progress, 'branch')" />
       </template>
-      <p v-else-if="!comparison.files.items.length">No file changes compared with the common ancestor of <code>{{ comparison.defaultBranch }}</code>.</p>
-      <p v-else>Explore the changes in Files and Commits, or review this branch to get an overview.</p>
-      <p v-if="comparison.files.truncated || comparison.commits.truncated" class="notice">GitHub returned an incomplete comparison. Only the available changes are shown.</p>
+      <template v-if="filePhase || fileActivity?.running" #files-icon>
+        <ReviewProgress compact :preparing="filePhase" :count="progress?.fileCount" />
+      </template>
+      <template #actions>
+        <ReviewActionButton v-if="comparison?.files.items.length" subject="whole branch" :idle-label="review ? 'Review all files again' : 'Review all files'"
+          :disabled="!!fileActivity?.running || progress?.overviewOnly" :busy="reviewing && !progress?.overviewOnly" @click="reviewing ? cancel() : runReview()" />
+        <Button type="button" size="xs" variant="quiet" :disabled="reviewing || fileActivity?.running"
+          :aria-label="reading ? 'Cancel loading comparison' : 'Refresh branch comparison'" @click="reading ? cancel() : refresh()">
+          <RefreshCw aria-hidden="true" />{{ reading ? "Cancel loading" : "Refresh" }}
+        </Button>
+      </template>
+    </ReviewToolbar>
+    <TabsContent v-if="comparison || !error" value="overview" class="section-body">
+      <ReportCard class="overview-report" branch no-chat review-subject="branch overview"
+        :report="reviewing ? undefined : review?.overview" :busy="progress?.overviewOnly" :read-only="!canWrite || reviewing || !!fileActivity?.running"
+        :error="comparison ? error : undefined" :progress-label="activity ?? (reading ? 'Loading branch details…' : undefined)"
+        @summarise="writeOverview" @cancel="cancel">
+        <template v-if="progress?.writingSince !== undefined" #progress-detail><OverviewElapsed :since="progress.writingSince" /></template>
+        <template v-if="comparison && !reviewing" #default>
+          <template v-if="review || completed.size">
+            <hr v-if="review" class="border-border">
+            <PullReviewSummary :counts="counts" :truncated="comparison.files.truncated" />
+          </template>
+          <p v-else-if="!comparison.files.items.length" class="muted">No file changes compared with the common ancestor of <code>{{ comparison.defaultBranch }}</code>.</p>
+          <p v-else class="muted">Choose <strong>Review all files</strong> to review the changed files and generate the overview.</p>
+        </template>
+      </ReportCard>
     </TabsContent>
-    <TabsContent value="files" class="section-body"><BranchFiles :files="comparison.files" :review="review" /></TabsContent>
+    <TabsContent value="files" class="section-body">
+      <BranchFiles v-if="comparison" :controller="controller" />
+      <ReviewProgress v-else-if="reading" label="Loading files…" />
+    </TabsContent>
     <TabsContent value="commits" class="section-body">
-      <p v-if="comparison.commits.truncated" class="notice">GitHub returned an incomplete commit list.</p>
-      <ul v-if="comparison.commits.items.length" class="divide-y divide-border" aria-label="Branch commits">
-        <li v-for="commit in comparison.commits.items" :key="commit.id" class="space-y-1 py-2">
-          <RepositoryLink :repository="repository" :reference="commit.id" />
-          <p class="whitespace-pre-wrap text-sm">{{ commit.message }}</p>
-        </li>
-      </ul>
-      <p v-else>No branch commits.</p>
+      <BranchCommits v-if="comparison" :comparison="comparison" :repository="repository" />
+      <ReviewProgress v-else-if="reading" label="Loading commits…" />
     </TabsContent>
   </Tabs>
 </template>

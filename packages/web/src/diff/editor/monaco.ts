@@ -92,7 +92,7 @@ export function showHunk(
   oldPath: string,
   newPath: string,
   selection: ReturnType<typeof createDiffSelection>,
-  commentLabel: string,
+  commentLabel: string | undefined,
   onMenu: (request: CommentMenuRequest) => void,
   openLine: (location: DiffLineRange) => void,
   commentZones: CommentZones,
@@ -120,7 +120,7 @@ export function showHunk(
     folding: false,
     links: false,
     contextmenu: false,
-    glyphMargin: true,
+    glyphMargin: !!commentLabel,
     stickyScroll: { enabled: false },
     lineDecorationsWidth: 8,
     lineNumbersMinChars: 3,
@@ -175,20 +175,21 @@ export function showHunk(
       before: diff.getOriginalEditor(),
       after: diff.getModifiedEditor(),
     };
-    for (const side of ["before", "after"] as const) {
-      disposables.push(
-        ...bindPaneComments(
-          panes[side],
-          side,
-          hunk,
-          selection,
-          onMenu,
-          openLine,
-          zoom,
-          commentLabel,
-        ),
-      );
-    }
+    if (commentLabel)
+      for (const side of ["before", "after"] as const) {
+        disposables.push(
+          ...bindPaneComments(
+            panes[side],
+            side,
+            hunk,
+            selection,
+            onMenu,
+            openLine,
+            zoom,
+            commentLabel,
+          ),
+        );
+      }
     function fitContent() {
       frame = 0;
       host.style.height = `${Math.max(panes.before.getContentHeight(), panes.after.getContentHeight())}px`;

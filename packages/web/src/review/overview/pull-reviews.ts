@@ -13,6 +13,7 @@ import { type MaybeRefOrGetter, shallowReactive, toValue } from "vue";
 import { queueSummary } from "../../api/summary-queue";
 import type { SavedTabBadges } from "../../workspace/tab-badges";
 import { FileReviewFailures } from "../files/file-failures";
+import { reviewProgressPatch } from "./progress-state";
 
 export interface ReviewCount {
   checked: number;
@@ -264,55 +265,17 @@ export function createPullReviews(
                 }
                 if (event.kind === "file-done")
                   event = { ...event, file: displayFile(event.file) };
-                if (event.kind === "files-listed") {
-                  update(number, {
-                    revision: event.revision,
-                    fileCount: { checked: 0, total: event.total },
-                  });
-                } else if (event.kind === "synthesis") {
-                  update(number, {
-                    phase: "running",
-                    ...(event.groups && { overviewGroups: event.groups }),
-                    ...(event.writing && {
-                      writingSince:
-                        states.get(number)?.writingSince ?? Date.now(),
-                    }),
-                    ...(event.descriptionCheck && {
-                      pendingDescriptionCheck: event.descriptionCheck,
-                    }),
-                  });
-                } else if (event.kind === "checking-description") {
-                  update(number, {
-                    phase: "description",
-                    checkingDescriptionKey: event.key,
-                    revision: event.revision,
-                  });
-                } else {
+                if (
+                  event.kind !== "files-listed" &&
+                  event.kind !== "synthesis" &&
+                  event.kind !== "checking-description"
+                ) {
                   const path =
                     event.kind === "file-done" ? event.file.path : event.path;
                   files.set(path, event);
                   if (event.revision) failures?.progressed(event);
-                  if (event.kind === "file-done")
-                    update(number, { partial: true });
-                  if (event.kind !== "file-start") {
-                    const count = states.get(number)?.fileCount;
-                    if (count)
-                      update(number, {
-                        fileCount: {
-                          ...count,
-                          checked: count.checked + 1,
-                          ...(event.kind === "file-done" &&
-                            event.reused && {
-                              reused: (count.reused ?? 0) + 1,
-                            }),
-                          ...(event.kind === "file-done" &&
-                            !event.reused && {
-                              reviewed: (count.reviewed ?? 0) + 1,
-                            }),
-                        },
-                      });
-                  }
                 }
+                update(number, reviewProgressPatch(states.get(number), event));
                 if (!overviewOnly) progressed?.(number, event);
               },
         );

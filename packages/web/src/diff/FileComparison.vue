@@ -3,7 +3,6 @@ import { MessageSquare } from "@lucide/vue";
 import { useEventListener } from "@vueuse/core";
 import type { FileReport, InlineComment, LineChatSelection } from "@workspace/core/contracts";
 import { sourceDiffLines } from "@workspace/core/diff-lines";
-import type { FilePatch } from "@workspace/core/file-change";
 import { azureFileSelectionUrl, type DiffLineRange, parsePullRequestUrl, preparePullDiffLink } from "@workspace/core/repositories";
 import { excludedFileCategory } from "@workspace/core/risk";
 import { computed, ref, shallowReactive, shallowRef, useTemplateRef, watch } from "vue";
@@ -14,6 +13,7 @@ import { useWorkspace } from "../workspace/workspace";
 import { type DiffAnnotation, patchAnnotations } from "./annotations";
 import { bindCommentDrag, createDiffSelection, type SelectedRows } from "./comment-drag";
 import DiffNote from "./DiffNote.vue";
+import type { DisplayPatch } from "./display-change";
 import EditorCommentZones from "./EditorCommentZones.vue";
 import type { showUnifiedPatch } from "./editor/monaco";
 import { splitHunks } from "./hunks";
@@ -24,20 +24,20 @@ import SplitDiffBlock from "./SplitDiffBlock.vue";
 import UserComments from "./UserComments.vue";
 
 const props = defineProps<{
-  change: FilePatch;
+  change: DisplayPatch;
   report?: FileReport;
   comments: InlineComment[];
-  pullUrl: string;
+  pullUrl?: string;
   revision?: string;
 }>();
 defineEmits<{ explain: [selection: LineChatSelection] }>();
 const terms = useRequestTerms();
 const commentLabel = `Comment on ${terms.short} (opens in browser)`;
 function diffActivity(action: "renderExtendedDiff" | "renderSplitDiff" | "prepareFileLink" | "handOffLink") {
-  const pull = parsePullRequestUrl(props.pullUrl);
+  const pull = props.pullUrl ? parsePullRequestUrl(props.pullUrl) : undefined;
   return webPullActivity(action, pull?.repository, pull?.number);
 }
-const canExplain = computed(() => !!props.revision && !excludedFileCategory(props.change.path));
+const canExplain = computed(() => !!props.pullUrl && !!props.revision && !!props.change.fingerprint && !excludedFileCategory(props.change.path));
 const menu = useTemplateRef<InstanceType<typeof LineCommentMenu>>("commentMenu");
 const coordinates = computed(() => sourceDiffLines(props.change.patch));
 const selectionNotice = ref("");
@@ -74,6 +74,7 @@ watch(() => [props.pullUrl, props.change] as const, async ([pull, file], _, onCl
   selectionNotice.value = "";
   linkFor.value = undefined;
   linkError.value = "";
+  if (!pull) return;
   try {
     // Prepare the file hash before a click so opening the website keeps browser user activation.
     const link = await preparePullDiffLink(pull, file);
@@ -89,7 +90,7 @@ function openMenu(request: CommentMenuRequest, rows?: SelectedRows) {
   const range = rows ? { side: "unified" as const, start: rows.first, end: rows.last } : request.location;
   menu.value?.open({
     ...request, location: preferUpdatedContext(coordinates.value, request.location),
-    selection: canExplain.value && props.revision ? {
+    selection: canExplain.value && props.revision && props.change.fingerprint ? {
       ...range, path: props.change.path, fingerprint: props.change.fingerprint, revision: props.revision,
     } : undefined,
   });
@@ -106,7 +107,7 @@ function openLine(selected: DiffLineRange) {
   if (!window.desktopApi) diffActivity("handOffLink")("completed");
 }
 function outsideLink(range: DiffLineRange) {
-  if (props.pullUrl.startsWith("https://dev.azure.com/"))
+  if (props.pullUrl?.startsWith("https://dev.azure.com/"))
     return azureFileSelectionUrl(props.pullUrl, props.change, range, true);
   return linkFor.value?.(range);
 }
@@ -146,6 +147,7 @@ function openUnifiedLine(row: number, saved?: SelectedRows) {
   }
 }
 function unifiedMenu(event: MouseEvent) {
+  if (!props.pullUrl) return;
   const line = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-patch-row]") : null;
   if (!line || !coordinates.value.has(Number(line.dataset.patchRow))) return;
   event.preventDefault();
@@ -181,8 +183,8 @@ useEventListener(root, "keydown", (event) => {
     && event.target instanceof Element && event.target.closest(".unified-row, .monaco-comparison"))
     selection.active = undefined;
 }, { capture: true });
-watch(root, (element, _, cleanup) => {
-  if (!element) return;
+watch([root, () => props.pullUrl], ([element, pull], _, cleanup) => {
+  if (!element || !pull) return;
   rowBinding = bindCommentDrag(element, selection, "unified", (event) => {
     const hit = document.elementFromPoint(event.clientX, event.clientY);
     const row = hit?.closest<HTMLElement>("[data-patch-row]");
@@ -220,14 +222,14 @@ function goTo(id: number) {
 <template>
   <div ref="root" class="file-comparison">
     <EditorCommentZones :zones="commentZones" />
-    <LineCommentMenu ref="commentMenu" :pull="pullUrl" :link-for="linkFor" @explain="$emit('explain', $event)" />
+    <LineCommentMenu v-if="pullUrl" ref="commentMenu" :pull="pullUrl" :link-for="linkFor" @explain="$emit('explain', $event)" />
     <details v-if="placed.outside.length" class="px-3 py-2 text-sm">
       <summary>User comments outside this excerpt ({{ placed.outside.length }})</summary>
       <UserComments :comments="placed.outside" />
     </details>
     <div v-if="outsideNotes.length" class="px-3 py-2 text-sm"><strong>Hodges review notes outside this excerpt</strong>
       <p v-for="note in outsideNotes" :key="`${note.side}:${note.startLine}:${note.area}`">
-        <a class="text-primary underline" target="_blank" rel="noopener noreferrer" :href="outsideLink({ side: note.side, start: note.startLine, end: note.endLine })">{{ note.side === "after" ? "Added" : "Removed" }} line {{ note.startLine }}</a>: {{ note.comment }}
+        <component :is="pullUrl ? 'a' : 'span'" :class="{ 'text-primary underline': pullUrl }" :target="pullUrl ? '_blank' : undefined" :rel="pullUrl ? 'noopener noreferrer' : undefined" :href="outsideLink({ side: note.side, start: note.startLine, end: note.endLine })">{{ note.side === "after" ? "Added" : "Removed" }} line {{ note.startLine }}</component>: {{ note.comment }}
       </p>
     </div>
     <div v-if="change.extra" class="px-3 py-2">
@@ -260,7 +262,7 @@ function goTo(id: number) {
         </button>
       </fieldset>
     </div>
-    <p class="muted pb-2 pl-3 text-xs">Drag to select lines. Use the comment icon to open the {{ terms.short }} in your browser.<span v-if="terms.short === 'MR'"> GitLab jumps to the first selected line.</span><span v-if="canExplain"> To ask Hodges instead, right-click and choose <strong>Explain these lines</strong>.</span></p>
+    <p v-if="pullUrl" class="muted pb-2 pl-3 text-xs">Drag to select lines. Use the comment icon to open the {{ terms.short }} in your browser.<span v-if="terms.short === 'MR'"> GitLab jumps to the first selected line.</span><span v-if="canExplain"> To ask Hodges instead, right-click and choose <strong>Explain these lines</strong>.</span></p>
     <nav v-if="notes.length" class="note-nav" aria-label="Hodges review notes">
       <strong>{{ notes.length }} Hodges review {{ notes.length === 1 ? "note" : "notes" }}</strong>
       <button type="button" @click="goTo(0)">
@@ -286,7 +288,7 @@ function goTo(id: number) {
         ref="editors"
         :hunk="block.hunk"
         :selection="selection"
-        :comment-label="commentLabel"
+        :comment-label="pullUrl ? commentLabel : undefined"
         :old-path="change.previousPath ?? change.path"
         :new-path="change.path"
         :notes="notes.filter(note => note.hunk === block.hunk?.id)"
@@ -301,7 +303,7 @@ function goTo(id: number) {
         <p v-if="split" class="muted">Inline excerpt</p>
         <template v-for="({ text, line, marked, notes: attached }, i) in rows.slice(block.offset, block.offset + block.length)" :key="i">
           <div class="unified-row" :data-patch-row="block.offset + i" :class="{ added: line && !line.before, removed: line && !line.after, 'comment-range': selectedRows && block.offset + i >= selectedRows.first && block.offset + i <= selectedRows.last, 'comment-end': selectedRows?.last === block.offset + i }">
-            <button v-if="line" type="button" :disabled="!linkFor" :aria-label="commentLabel" :title="commentLabel" @click="$event.detail === 0 && openUnifiedLine(block.offset + i)"><MessageSquare aria-hidden="true" /></button>
+            <button v-if="line && pullUrl" type="button" :disabled="!linkFor" :aria-label="commentLabel" :title="commentLabel" @click="$event.detail === 0 && openUnifiedLine(block.offset + i)"><MessageSquare aria-hidden="true" /></button>
             <span class="line-number" title="Before"><span v-if="line?.before" class="sr-only">Before line </span>{{ line?.before }}</span>
             <span class="line-number" title="After"><span v-if="line?.after" class="sr-only">After line </span>{{ line?.after }}</span>
             <pre :class="{ hunk: text.startsWith('@@'), 'annotated-line': marked }"><code>{{ text || " " }}</code></pre>

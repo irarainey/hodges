@@ -8,4 +8,9 @@ export const branchErrors = {
     "The branch comparison changed. Refresh the comparison before reviewing it.",
   incomplete:
     "No complete text diffs are available for this branch. No rating was assigned.",
+  unavailable: "No complete text diff is available for this file.",
+  missingReports:
+    "The overview needs current file reviews. Review all branch files first.",
+  superseded:
+    "Another review changed the saved branch assessments. Refresh the comparison.",
 } as const;

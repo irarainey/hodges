@@ -7,6 +7,7 @@ export async function readRepositoryStream<T, P>(
   onPreview: (preview: P) => void,
   failure: (status: number, detail: unknown) => Error,
   signal?: AbortSignal,
+  updateEvent: "preview" | "progress" = "preview",
 ): Promise<T> {
   if (
     !response.body ||
@@ -20,7 +21,7 @@ export async function readRepositoryStream<T, P>(
       signal?.throwIfAborted();
       if (!data.length) return "continue";
       const payload = JSON.parse(data.join("\n"));
-      if (event === "preview") {
+      if (event === updateEvent) {
         onPreview(checkPreview(payload));
         return "continue";
       }

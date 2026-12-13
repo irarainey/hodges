@@ -1,17 +1,21 @@
 import {
-  getBranchComparison,
   listBranches,
+  openBranchComparison,
   reviewBranch,
+  reviewBranchFile,
 } from "@workspace/core/branches";
 import type {
   BranchComparison,
   BranchPage,
   BranchReview,
+  CachedFileReport,
+  ReviewProgress,
 } from "@workspace/core/contracts";
 import { RepositoryError } from "@workspace/core/repositories";
 import { channels } from "../ipc/channels";
 import {
   type DesktopRequests,
+  isRequestId,
   type RegisterRepositoryHandler,
   withActiveReview,
   withDisplayRead,
@@ -25,12 +29,23 @@ export function registerBranchHandlers(
   engine: ReviewEngine,
   requests: DesktopRequests,
 ) {
-  function run(action: "list" | "compare" | "review") {
-    return async (input: unknown) => {
-      if (!input || typeof input !== "object" || !("id" in input))
+  function run(
+    action: "list" | "compare" | "review" | "file",
+  ): Parameters<RegisterRepositoryHandler>[2] {
+    return async (input, sendProgress) => {
+      if (
+        !input ||
+        typeof input !== "object" ||
+        !("id" in input) ||
+        !isRequestId(input.id)
+      )
         throw new RepositoryError("Invalid branch request.");
-      const request = action === "review" ? withActiveReview : withDisplayRead;
-      return request(requests, input.id, async (cancel) => {
+      const id = input.id;
+      const request =
+        action === "review" || action === "file"
+          ? withActiveReview
+          : withDisplayRead;
+      return request(requests, id, async (cancel) => {
         const {
           grant,
           credentials,
@@ -39,7 +54,17 @@ export function registerBranchHandlers(
         const signal = AbortSignal.any([lifetime, cancel]);
         signal.throwIfAborted();
         const branch = "branch" in input ? input.branch : undefined;
-        let result: BranchPage | BranchComparison | BranchReview;
+        const profile = () => ({
+          store: session.reviews.sourceStore,
+          model: "model" in input ? input.model : undefined,
+          length: "length" in input ? input.length : undefined,
+          guidance: session.reviewGuidance(),
+        });
+        let result:
+          | BranchPage
+          | BranchComparison
+          | BranchReview
+          | CachedFileReport;
         if (action === "list") {
           result = await listBranches(
             grant,
@@ -48,24 +73,49 @@ export function registerBranchHandlers(
             signal,
           );
         } else if (action === "compare") {
-          result = await getBranchComparison(
+          result = await openBranchComparison(
             grant,
             credentials,
             branch,
             signal,
+            profile(),
           );
         } else {
-          result = await reviewBranch(engine, {
+          const common = {
+            ...profile(),
             grant,
             credentials,
             branch,
             revision: "revision" in input ? input.revision : undefined,
             signal,
             slots: session.slots,
-            guidance: session.reviewGuidance(),
-            model: "model" in input ? input.model : undefined,
-            length: "length" in input ? input.length : undefined,
-          });
+          };
+          if (action === "file") {
+            result = await reviewBranchFile(engine, {
+              ...common,
+              path: "path" in input ? input.path : undefined,
+            });
+          } else {
+            const overviewOnly =
+              "overviewOnly" in input ? input.overviewOnly : undefined;
+            const stream = "stream" in input ? input.stream : undefined;
+            if (overviewOnly !== undefined && overviewOnly !== true)
+              throw new RepositoryError(
+                "Invalid overview-only review request.",
+              );
+            if (stream !== undefined && typeof stream !== "boolean")
+              throw new RepositoryError("Invalid review progress request.");
+            const progress = stream
+              ? (event: ReviewProgress) => {
+                  if (!signal.aborted) sendProgress(id, event);
+                }
+              : undefined;
+            result = await reviewBranch(engine, {
+              ...common,
+              overviewOnly,
+              progress,
+            });
+          }
         }
         signal.throwIfAborted();
         return result;
@@ -82,5 +132,10 @@ export function registerBranchHandlers(
     channels.reviewBranch,
     "Could not generate the branch review.",
     run("review"),
+  );
+  handle(
+    channels.reviewBranchFile,
+    "Could not generate the branch file review.",
+    run("file"),
   );
 }

@@ -29,7 +29,7 @@ When you reopen a description or comment, a preview from this session can appear
 
 ## Review runs
 
-All three switches start on. **Automatically review PRs and files** is the main one. Turn it off to browse without sending code to the model. You can still start a review yourself.
+All three switches start on. **Automatically review PRs and files** also applies when you open a selected GitHub branch. Turn it off to browse without sending code to the model. You can still start a review yourself.
 
 When automatic reviews are on, two more switches let you choose what happens when you open or refresh a PR:
 

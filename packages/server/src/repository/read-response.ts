@@ -1,4 +1,5 @@
 import { failureOutcome } from "@workspace/core/activity-log";
+import { ReviewError } from "@workspace/core/pull-report";
 import {
   PullDetailError,
   RepositoryAccessError,
@@ -35,6 +36,8 @@ export function repositoryFailure(error: unknown, sessionEnded: AbortSignal) {
     };
   if (error instanceof RepositoryError)
     return { status: 400 as const, body: { error: error.message } };
+  if (error instanceof ReviewError)
+    return { status: 502 as const, body: { error: error.message } };
 }
 
 export async function readRepositoryResponse<P, T>(
@@ -45,6 +48,7 @@ export async function readRepositoryResponse<P, T>(
     signal: AbortSignal,
     onPreview?: (preview: P) => Promise<void>,
   ) => Promise<T>,
+  event: "preview" | "progress" = "preview",
 ) {
   c.header("Vary", "Accept", { append: true });
   if (c.req.header("Accept") !== "text/event-stream") {
@@ -60,7 +64,7 @@ export async function readRepositoryResponse<P, T>(
       const result = await read(lifetime, (preview) => {
         lifetime.throwIfAborted();
         return stream.writeSSE({
-          event: "preview",
+          event,
           data: JSON.stringify(preview),
         });
       });

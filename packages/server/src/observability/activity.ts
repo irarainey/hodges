@@ -86,7 +86,11 @@ function requestAction({ req }: Context): Activity {
     case "GET /api/repositories/branches/comparison":
       return "getBranchComparison";
     case "POST /api/repositories/branches/review":
-      return "reviewBranch";
+      return req.query("overviewOnly") === "true"
+        ? "reviewBranchOverview"
+        : "reviewBranch";
+    case "POST /api/repositories/branches/review-file":
+      return "reviewBranchFile";
     case "GET /api/repositories":
       if (req.query("view") === "commit-files") return "getCommitFiles";
       if (req.query("view") === "inline-comments") return "getInlineComments";

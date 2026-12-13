@@ -23,12 +23,8 @@ import type {
   PreferenceUpdate,
   WorkspacePreferences,
 } from "@workspace/core/workspace-preferences";
-import {
-  checkBranchComparison,
-  checkBranchPage,
-  checkBranchReview,
-} from "./branch-payload";
 import { HttpAccountClient } from "./http-account";
+import { httpBranches } from "./http-branches";
 import { HttpError } from "./http-error";
 import { checkInlineComments, checkPullComments } from "./inline-comments";
 import {
@@ -80,56 +76,14 @@ export class HttpApiClient extends HttpAccountClient implements ApiClient {
     await this.request("repositories/cache", { method: "DELETE" });
     this.descriptionImages.clear();
   }
-  private async branchResult(
-    path: string,
-    params: Record<string, string>,
-    signal: AbortSignal,
-    method: "GET" | "POST",
-  ) {
-    signal.throwIfAborted();
-    try {
-      const response = await this.request(
-        `repositories/branches${path}?${new URLSearchParams(params)}`,
-        { method, signal, cache: "no-store" },
-      );
-      return await response.json();
-    } finally {
-      signal.throwIfAborted();
-    }
-  }
-  async listBranches(url: string, page: number, signal: AbortSignal) {
-    return checkBranchPage(
-      await this.branchResult("", { url, page: String(page) }, signal, "GET"),
-    );
-  }
-  async getBranchComparison(url: string, branch: string, signal: AbortSignal) {
-    return checkBranchComparison(
-      await this.branchResult("/comparison", { url, branch }, signal, "GET"),
-      branch,
-    );
-  }
-  async reviewBranch(
-    url: string,
-    branch: string,
-    revision: string,
-    signal: AbortSignal,
-    model?: string,
-    length?: ReviewLength,
-  ) {
-    const result = await this.branchResult(
-      "/review",
-      {
-        url,
-        branch,
-        revision,
-        ...(model !== undefined && { model }),
-        ...(length !== undefined && { length }),
-      },
-      signal,
-      "POST",
-    );
-    return checkBranchReview(result, revision);
-  }
+  private readonly branches = httpBranches(
+    (path, init) => this.request(path, init),
+    this.failure,
+  );
+  readonly listBranches = this.branches.listBranches;
+  readonly getBranchComparison = this.branches.getBranchComparison;
+  readonly reviewBranch = this.branches.reviewBranch;
+  readonly reviewBranchFile = this.branches.reviewBranchFile;
   private async previewRead<T, P>(
     query: URLSearchParams,
     signal: AbortSignal | undefined,

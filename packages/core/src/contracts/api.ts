@@ -12,7 +12,11 @@ import type { BranchComparison, BranchPage, BranchReview } from "./branches";
 import type { ChatDelta, ReviewChatRequest, ReviewChatResult } from "./chat";
 import type { CommitFileList } from "./commit-files";
 import type { FileComment, PullComment } from "./inline-comments";
-import type { PullOpenUpdate, ReviewedPullDetails } from "./reports";
+import type {
+  CachedFileReport,
+  PullOpenUpdate,
+  ReviewedPullDetails,
+} from "./reports";
 import type {
   ReviewLength,
   ReviewModel,
@@ -51,6 +55,8 @@ export interface ApiClient {
     url: string,
     branch: string,
     signal: AbortSignal,
+    model?: string,
+    length?: ReviewLength,
   ): Promise<BranchComparison>;
   reviewBranch(
     url: string,
@@ -59,7 +65,18 @@ export interface ApiClient {
     signal: AbortSignal,
     model?: string,
     length?: ReviewLength,
+    options?: Pick<ReviewOptions, "overviewOnly">,
+    onProgress?: (event: ReviewProgress) => void,
   ): Promise<BranchReview>;
+  reviewBranchFile(
+    url: string,
+    branch: string,
+    revision: string,
+    path: string,
+    signal: AbortSignal,
+    model?: string,
+    length?: ReviewLength,
+  ): Promise<CachedFileReport>;
   reviewChat(
     url: string,
     number: number,
@@ -182,6 +199,7 @@ export interface DesktopBridge
     | "listBranches"
     | "getBranchComparison"
     | "reviewBranch"
+    | "reviewBranchFile"
   > {
   listBranches(
     url: string,
@@ -192,6 +210,8 @@ export interface DesktopBridge
     url: string,
     branch: string,
     registerCancel: (cancel: () => void) => void,
+    model?: string,
+    length?: ReviewLength,
   ): Promise<RepositoryReply<BranchComparison>>;
   reviewBranch(
     url: string,
@@ -200,7 +220,18 @@ export interface DesktopBridge
     registerCancel: (cancel: () => void) => void,
     model?: string,
     length?: ReviewLength,
+    options?: Pick<ReviewOptions, "overviewOnly">,
+    onProgress?: (event: ReviewProgress) => void,
   ): Promise<RepositoryReply<BranchReview>>;
+  reviewBranchFile(
+    url: string,
+    branch: string,
+    revision: string,
+    path: string,
+    registerCancel: (cancel: () => void) => void,
+    model?: string,
+    length?: ReviewLength,
+  ): Promise<RepositoryReply<CachedFileReport>>;
   getDiagnostics(): Promise<DiagnosticSettings>;
   chooseDiagnosticFolder(): Promise<string | null>;
   updateDiagnostics(

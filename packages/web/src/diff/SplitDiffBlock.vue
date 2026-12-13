@@ -12,7 +12,7 @@ import type { CommentMenuRequest } from "./line-comments";
 const props = defineProps<{
   hunk: DiffHunk;
   selection: ReturnType<typeof createDiffSelection>;
-  commentLabel: string;
+  commentLabel?: string;
   oldPath: string;
   newPath: string;
   notes: DiffAnnotation[];

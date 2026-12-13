@@ -12,12 +12,12 @@ import ReviewProgress from "./ReviewProgress.vue";
 import RiskBreakdown from "./RiskBreakdown.vue";
 import RiskPill from "./RiskPill.vue";
 
-const props = defineProps<{ filePath?: string; commit?: boolean; historical?: boolean; report?: ReviewReport; outdatedHead?: string; readOnly?: boolean; canReview?: boolean; actionInRow?: boolean; busy?: boolean; waiting?: boolean; error?: string; reviewSubject?: string; progressLabel?: string }>();
+const props = defineProps<{ filePath?: string; commit?: boolean; branch?: boolean; historical?: boolean; report?: ReviewReport; outdatedHead?: string; readOnly?: boolean; noChat?: boolean; canReview?: boolean; actionInRow?: boolean; busy?: boolean; waiting?: boolean; error?: string; reviewSubject?: string; progressLabel?: string }>();
 defineEmits<{ summarise: []; cancel: []; chat: [id: string] }>();
 const terms = useRequestTerms();
 const summary = computed(() => {
   const text = props.report?.summary ?? "";
-  return props.filePath || props.commit ? text : displayOverviewSummary(text, terms.short);
+  return props.filePath || props.commit ? text : displayOverviewSummary(text, props.branch ? "branch" : terms.short);
 });
 const modelNames = usePreferences().useModelNames(() => props.report?.usedModels ?? (props.report?.model ? [props.report.model] : []));
 const savedFileChat = computed(() => !!props.filePath && props.historical);
@@ -85,11 +85,11 @@ function panelNote(panel: PanelCoverage, subject: string) {
 </script>
 
 <template>
-  <section class="hodges-report" :class="{ 'file-report': filePath }" :aria-label="filePath ? 'Hodges file review' : commit ? 'Hodges commit review' : `Hodges ${terms.short} review`">
+  <section class="hodges-report" :class="{ 'file-report': filePath }" :aria-label="filePath ? 'Hodges file review' : commit ? 'Hodges commit review' : branch ? 'Hodges branch review' : `Hodges ${terms.short} review`">
     <fieldset class="report-bar min-w-0" aria-label="Review actions">
       <strong class="warden-label"><img src="/favicon-32x32.png" width="22" height="22" alt=""> Hodges says…</strong>
       <CopyButton v-if="report" :text="filePath ? `${filePath}\n\n${summary}` : summary" label="Copy review summary" />
-      <span class="inline-flex" :title="chatHint">
+      <span v-if="!noChat" class="inline-flex" :title="chatHint">
         <Button type="button" size="xs" variant="quiet" aria-controls="review-chat-panel"
           :disabled="!report?.chatId" :aria-description="chatHint" @click="report?.chatId && $emit('chat', report.chatId)">
           <MessageCircle aria-hidden="true" /> {{ savedFileChat ? "View saved chat" : "Ask Hodges" }}

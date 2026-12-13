@@ -5,14 +5,14 @@ import type {
   BranchFile,
   BranchPage,
 } from "../contracts/branches";
-import { displayPatchChars } from "../diff/preview";
+import { boundedPatch, displayPatchChars } from "../diff/preview";
 import { commitTime } from "../pulls/commit-time";
 import { isRecord } from "../pulls/context";
 import { githubFile, hasDuplicatePaths } from "../pulls/github-files";
 import { hasNextPage } from "../pulls/pagination";
 import { maxSnapshotChars } from "../pulls/snapshots/pull";
 import { parseRepository, type RepositoryGrant } from "../repository/address";
-import { RepositoryError } from "../repository/errors";
+import { RepositoryError, StaleFileDiffError } from "../repository/errors";
 import { isGitObjectId } from "../repository/object-id";
 import { repositoryReader } from "../repository/reader";
 import { branchErrors } from "./errors";
@@ -122,6 +122,27 @@ export async function branchTips(
   return { reader, branch, defaultBranch, head, base };
 }
 
+export async function verifyBranchComparison(
+  grant: RepositoryGrant,
+  credentials: Credentials,
+  comparison: BranchComparison,
+  signal: AbortSignal,
+) {
+  const current = await branchTips(
+    grant,
+    credentials,
+    comparison.branch,
+    signal,
+  );
+  signal.throwIfAborted();
+  if (
+    current.head !== comparison.head ||
+    current.base !== comparison.base ||
+    current.defaultBranch !== comparison.defaultBranch
+  )
+    throw new StaleFileDiffError(branchErrors.stale);
+}
+
 export async function getBranchComparison(
   grant: RepositoryGrant,
   credentials: Credentials,
@@ -191,14 +212,24 @@ export async function getBranchComparison(
     const patch =
       typeof row.patch === "string" ? row.patch.slice(0, limit) : "";
     remaining -= patch.length;
+    const partial =
+      !patch ||
+      !!row.providerPartial ||
+      typeof value.patch !== "string" ||
+      value.patch.length !== patch.length;
     return {
       ...file,
-      ...(patch && { patch }),
-      partial:
-        !patch ||
-        !!row.providerPartial ||
-        typeof value.patch !== "string" ||
-        value.patch.length !== patch.length,
+      ...(patch && {
+        patch,
+        fingerprint: boundedPatch(
+          file,
+          patch,
+          partial,
+          undefined,
+          typeof row.patchId === "string" ? row.patchId : undefined,
+        ).fingerprint,
+      }),
+      partial,
     };
   });
   if (hasDuplicatePaths(files)) return invalid();

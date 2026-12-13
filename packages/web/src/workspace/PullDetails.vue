@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { ArrowLeft, ArrowRight, FileDiff, FileText, GitBranch, GitCommitHorizontal, GitPullRequest, Layers, MessageSquare, MessagesSquare, TriangleAlert, UserRound } from "@lucide/vue";
+import { ArrowLeft, FileText, GitPullRequest, MessageSquare, MessagesSquare, TriangleAlert, UserRound } from "@lucide/vue";
 import type { CommitFileList, LineChatSelection } from "@workspace/core/contracts";
 import { parseRepository, pullRequestUrl } from "@workspace/core/repositories";
 import { computed, onScopeDispose, ref, shallowReactive, watch } from "vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsTrigger } from "@/components/ui/tabs";
 import { useApiClient } from "../api/injection";
 import CopyButton from "../content/CopyButton.vue";
 import MarkdownText from "../content/MarkdownText";
@@ -19,7 +19,8 @@ import RepositoryLink from "../repository/RepositoryLink.vue";
 import CommitList from "../review/commits/CommitList.vue";
 import ChangedFiles from "../review/files/ChangedFiles.vue";
 import FileRiskFilter from "../review/files/FileRiskFilter.vue";
-import { filterFilesByRisk, groupChangedFiles, nearbyPreviews, type RankedGroup, summariseFileReviews } from "../review/files/file-list";
+import { nearbyPreviews, summariseFileReviews } from "../review/files/file-list";
+import { useVisibleFileList } from "../review/files/visible-file-list";
 import { pullActivity, reviewActivityLabel } from "../review/overview/activity-label";
 import DescriptionStatusPill from "../review/overview/DescriptionStatusPill.vue";
 import OverviewElapsed from "../review/overview/OverviewElapsed.vue";
@@ -32,8 +33,9 @@ import { queueAssessment } from "../review/queue/queue-assessments";
 import ReportCard from "../review/reports/ReportCard.vue";
 import ReviewActionButton from "../review/reports/ReviewActionButton.vue";
 import ReviewProgress from "../review/reports/ReviewProgress.vue";
-import RiskPill from "../review/reports/RiskPill.vue";
 import type { PullWorkspaceController } from "./pull-workspace";
+import ReviewHeading from "./ReviewHeading.vue";
+import ReviewToolbar from "./ReviewToolbar.vue";
 import { useWorkspace } from "./workspace";
 
 const props = defineProps<{ controller: PullWorkspaceController; chatOpen: boolean }>();
@@ -123,21 +125,12 @@ const discussionCount = computed(() => {
 watch(discussionCount, count => {
   if (!count && tab.value === "comments") tab.value = "overview";
 });
-const fileGroups = computed(() => groupChangedFiles(details.value?.files.items ?? []));
 const { selection: riskFilter, save: saveRiskFilter, disabled: filterDisabled, error: filterError } = props.controller.fileRiskFilter;
-const rankedGroups = computed<RankedGroup[]>((previous) => {
-  const reviews = fileReviews.value;
-  return reviews ? fileGroups.value.map(({ label, files }) => ({
-    label,
-    ranked: reviews.rankFiles(files, selectedFile.value, previous?.find(group => group.label === label)?.ranked),
-  })) : [];
-});
-const matchingGroups = computed(() => filterFilesByRisk(rankedGroups.value, riskFilter.value));
-const matchCount = computed(() => matchingGroups.value.reduce((sum, group) => sum + group.ranked.length, 0));
-const visibleFile = computed({
-  get: () => riskFilter.value === "all" || matchingGroups.value.some(group => group.ranked.some(({file}) => file.path === selectedFile.value)) ? selectedFile.value : undefined,
-  set: (path: string | undefined) => { selectedFile.value = path; },
-});
+const { matchingGroups, matchCount, visibleFile } = useVisibleFileList(
+  () => details.value?.files.items ?? [],
+  (...args) => fileReviews.value?.rankFiles(...args) ?? [],
+  selectedFile, riskFilter,
+);
 watch([fileReviews, () => tab.value === "files" ? nearbyPreviews(matchingGroups.value.flatMap(group =>
   collapsedFileGroups.value.includes(group.label) ? [] : group.ranked), visibleFile.value) : []],
   ([reviews, paths]) => reviews?.preload(paths), { flush: "post", immediate: true });
@@ -159,36 +152,24 @@ watch(details, () => {
     <Button v-if="workspace.narrow" size="sm" variant="ghost" @click="emit('back')"
       ><ArrowLeft /> {{ terms.title }}s</Button
     >
-    <header class="pr-heading">
-      <h2 class="min-w-0 wrap-anywhere">{{ description?.title ?? selected.title }}</h2>
-      <div class="crumb">
-        <GitPullRequest aria-hidden="true" />
-        <a :href="repo.url" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">{{ repo.label }}</a>
-        <span aria-hidden="true">/</span>
-        <RepositoryLink class="shrink-0" :repository="repository" :reference="selected.number" />
-      </div>
-      <p class="flex min-h-6 min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
-        <UserRound class="size-4 shrink-0" aria-hidden="true" />
-        <span class="sr-only">Author:</span>
-        <span class="truncate font-medium text-foreground" :title="selected.author">{{ selected.author }}</span>
-        <PullTimestamp :pull="selectedQueueItem ?? selected" class="pr-timestamp ml-auto max-w-[60%] shrink-0 truncate text-right" />
-      </p>
-      <p class="branches">
-        <span class="inline-flex min-w-0 flex-wrap items-center gap-1">
-          <GitBranch aria-hidden="true" /><span class="sr-only">From branch</span>
-          <code>{{ selected.source }}</code>
-          <ArrowRight aria-hidden="true" /><span class="sr-only">to branch</span>
-          <code>{{ selected.target }}</code>
-        </span>
-        <span class="branch-flags inline-flex min-w-0 flex-wrap justify-end gap-1 self-start">
-          <PullStatusBadges :pr="selectedQueueItem ?? selected" :has-comments="comments?.hasComments === true" :comment-count="comments?.commentCount" :new-comments="controller.commentUpdates.recent.has(selected.number)">
-            <small v-if="comments?.hasComments === null" class="text-muted-foreground" :title="`Open the ${terms.short} on the repository website to check for comments.`">Comment activity unknown</small>
-            <ApprovalPill v-if="feedback" show-label :feedback="feedback" />
-            <small v-if="details && feedback?.approvalCount !== 0 && feedback?.approvedByMe === undefined" class="text-muted-foreground" title="Hodges couldn't confirm whether your repository account approved this change.">Your approval status unknown</small>
-          </PullStatusBadges>
-        </span>
-      </p>
-    </header>
+    <ReviewHeading :repository="repository" :title="description?.title ?? selected.title" :source="selected.source" :target="selected.target">
+      <template #reference><RepositoryLink class="shrink-0" :repository="repository" :reference="selected.number" /></template>
+      <template #metadata>
+        <p class="flex min-h-6 min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
+          <UserRound class="size-4 shrink-0" aria-hidden="true" />
+          <span class="sr-only">Author:</span>
+          <span class="truncate font-medium text-foreground" :title="selected.author">{{ selected.author }}</span>
+          <PullTimestamp :pull="selectedQueueItem ?? selected" class="pr-timestamp ml-auto max-w-[60%] shrink-0 truncate text-right" />
+        </p>
+      </template>
+      <template #flags>
+        <PullStatusBadges :pr="selectedQueueItem ?? selected" :has-comments="comments?.hasComments === true" :comment-count="comments?.commentCount" :new-comments="controller.commentUpdates.recent.has(selected.number)">
+          <small v-if="comments?.hasComments === null" class="text-muted-foreground" :title="`Open the ${terms.short} on the repository website to check for comments.`">Comment activity unknown</small>
+          <ApprovalPill v-if="feedback" show-label :feedback="feedback" />
+          <small v-if="details && feedback?.approvalCount !== 0 && feedback?.approvedByMe === undefined" class="text-muted-foreground" title="Hodges couldn't confirm whether your repository account approved this change.">Your approval status unknown</small>
+        </PullStatusBadges>
+      </template>
+    </ReviewHeading>
     <p v-if="discussionError" role="status" class="notice">{{ terms.short }} discussion unavailable: {{ discussionError }}
       <Button type="button" size="xs" variant="quiet" @click="retryDiscussion">Retry loading comments</Button>
       <a class="text-primary underline" :href="pullRequestUrl(repository, selected.number)" target="_blank" rel="noopener noreferrer">Open {{ terms.short }}</a>
@@ -206,34 +187,29 @@ watch(details, () => {
       >
     </div>
     <Tabs v-model="tab" class="review-tabs">
-      <div class="flex w-full flex-wrap items-center gap-1 rounded-lg bg-muted p-0.75 pr-2">
-        <TabsList :aria-label="`${terms.title} sections`" class="section-tabs h-auto min-w-0 max-w-full flex-wrap items-stretch p-0">
-          <TabsTrigger value="overview">
-            <ReviewProgress v-if="selectedReview?.phase === 'running'" compact :label="pullActivity(selectedReview, terms.short)" /><Layers v-else /> Overview
-            <RiskPill v-if="overviewTabRating" class="tab-risk" :level="overviewTabRating" :title="`Last completed ${terms.short} review`" />
-          </TabsTrigger>
-          <TabsTrigger value="files">
-            <ReviewProgress v-if="fileActivity || awaitingFileResults" compact :preparing="awaitingFileResults" :queued="fileActivity?.phase === 'queued' && !awaitingFileResults" :label="!awaitingFileResults ? fileActivity?.label : undefined" :count="selectedReview?.fileCount" /><FileDiff v-else /> Files
-            <Badge v-if="fileTabCount !== undefined" as="span" variant="outline" class="min-w-7 border-muted-foreground/60 bg-background tabular-nums">{{ fileTabCount }}</Badge>
-            <RiskPill v-if="fileTabRating" class="tab-risk" :level="fileTabRating" :title="`Highest file rating for this ${terms.short} head`" />
-          </TabsTrigger>
+      <ReviewToolbar :label="`${terms.title} sections`" :subject="terms.short" :overview-rating="overviewTabRating" :file-count="fileTabCount" :file-rating="fileTabRating" :commit-count="commitCount" :commit-rating="commitRisk">
+        <template v-if="selectedReview?.phase === 'running'" #overview-icon>
+          <ReviewProgress compact :label="pullActivity(selectedReview, terms.short)" />
+        </template>
+        <template v-if="fileActivity || awaitingFileResults" #files-icon>
+          <ReviewProgress compact :preparing="awaitingFileResults" :queued="fileActivity?.phase === 'queued' && !awaitingFileResults" :label="!awaitingFileResults ? fileActivity?.label : undefined" :count="selectedReview?.fileCount" />
+        </template>
+        <template #description>
           <TabsTrigger value="description">
             <ReviewProgress v-if="descriptionProgress" compact :queued="!checkingDescription" :label="descriptionProgress" /><FileText v-else /> Description
             <span v-if="descriptionStatus" class="tab-risk inline-flex"><DescriptionStatusPill :status="descriptionStatus" /></span>
           </TabsTrigger>
-          <TabsTrigger value="commits">
-            <ReviewProgress v-if="commitReviews?.progressLabel" compact :queued="commitReviews.phase === 'queued'" :label="commitReviews.progressLabel" /><GitCommitHorizontal v-else /> Commits
-            <Badge v-if="commitCount" as="span" variant="outline" class="min-w-7 border-muted-foreground/60 bg-background tabular-nums">
-              {{ commitCount.count }}{{ commitCount.truncated ? "+" : "" }}
-            </Badge>
-            <RiskPill v-if="commitRisk" class="tab-risk" :level="commitRisk" title="Latest review of the current head commit" />
-          </TabsTrigger>
-          <TabsTrigger v-if="discussionCount" value="comments">
+        </template>
+        <template v-if="commitReviews?.progressLabel" #commits-icon>
+          <ReviewProgress compact :queued="commitReviews.phase === 'queued'" :label="commitReviews.progressLabel" />
+        </template>
+        <template v-if="discussionCount" #comments>
+          <TabsTrigger value="comments">
             <MessageSquare aria-hidden="true" /> Comments
             <Badge as="span" variant="outline" class="min-w-7 border-muted-foreground/60 bg-background tabular-nums">{{ discussionCount }}</Badge>
           </TabsTrigger>
-        </TabsList>
-        <div class="ml-auto flex items-center gap-1">
+        </template>
+        <template #actions>
           <ReviewActionButton :subject="`whole ${terms.noun}`" :idle-label="overviewTabRating || outdatedHead ? 'Review all files again' : 'Review all files'" :busy="!!selectedReview?.files" :disabled="(!details || !!selectedReview?.phase) && !selectedReview?.files"
             @click="selectedReview?.files ? cancelReview(selected.number) : pullReviews?.review(selected.number)" />
           <Button type="button" size="xs" variant="quiet"
@@ -241,8 +217,8 @@ watch(details, () => {
             :title="chatOpen ? 'Close conversations' : reviewActivity ? 'Conversations are available when reviews finish.' : 'Open conversations'" @click="emit('toggleChat')">
             <MessagesSquare aria-hidden="true" /><span class="hidden @min-[40rem]:inline">Conversations</span>
           </Button>
-        </div>
-      </div>
+        </template>
+      </ReviewToolbar>
       <TabsContent v-if="!details && !detailError && tab !== 'overview' && tab !== 'comments' && (tab !== 'description' || !description)" :value="tab" class="section-body text-sm text-muted-foreground">
         <ReviewProgress :label="`Loading ${tab}…`" />
       </TabsContent>
@@ -327,7 +303,7 @@ watch(details, () => {
           :comment-count="comments?.commentCount"
           @chat="openChat"
           @explain="openChat(undefined, $event)"
-          @cancel-pr="cancelReview(selected.number)"
+          @cancel-whole="cancelReview(selected.number)"
           @refresh="refreshDetails"
         >
           <template #filter>

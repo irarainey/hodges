@@ -12,6 +12,7 @@ export const channels = {
   listBranches: "desktop:list-branches",
   getBranchComparison: "desktop:get-branch-comparison",
   reviewBranch: "desktop:review-branch",
+  reviewBranchFile: "desktop:review-branch-file",
   listPullRequests: "desktop:list-pull-requests",
   listPreview: "desktop:list-preview",
   getOpenPull: "desktop:get-open-pull",

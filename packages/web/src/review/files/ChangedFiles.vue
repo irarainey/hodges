@@ -24,25 +24,26 @@ import ReportCard from "../reports/ReportCard.vue";
 import ReviewActionButton from "../reports/ReviewActionButton.vue";
 import ReviewProgress from "../reports/ReviewProgress.vue";
 import RiskPill from "../reports/RiskPill.vue";
+import type { ChangedFileReviews } from "./changed-file-view";
 import FileGroupHeading from "./FileGroupHeading.vue";
 import FileTypeIcon from "./FileTypeIcon";
 import { adjacentFileReviews, fileListWindow, type RankedGroup } from "./file-list";
-import type { createFileReviews } from "./file-reviews";
 
 const props = defineProps<{
-  pullUrl: string;
+  pullUrl?: string;
   repository: string;
   files: FileSummary[];
   rankedGroups: RankedGroup[];
   riskFilter: FileRiskFilter;
-  reviews: ReturnType<typeof createFileReviews>;
+  reviews: ChangedFileReviews;
   hostFiles?: Map<string, HostProgress>;
   preparing?: boolean;
+  reviewDisabled?: boolean;
   revision?: string;
   headCommit?: string;
   commentCount?: number;
 }>();
-const emit = defineEmits<{ cancelPr: []; refresh: [path: string]; chat: [id: string]; explain: [selection: LineChatSelection] }>();
+const emit = defineEmits<{ cancelWhole: []; refresh: [path: string]; chat: [id: string]; explain: [selection: LineChatSelection] }>();
 const zoom = useUiZoom();
 const terms = useRequestTerms();
 const selected = defineModel<string>("selected");
@@ -63,7 +64,11 @@ function toggleGroup(group: RankedGroup) {
   }
 }
 const retry = ref(0);
-const change = ref<FileChange>();
+const loadedChange = ref<FileChange>();
+const change = computed(() => {
+  if ("previews" in props.reviews) return selected.value === undefined ? undefined : props.reviews.previews.get(selected.value);
+  return loadedChange.value;
+});
 const byFile = computed(() => commentsByFile(props.files, comments.value));
 const fileComments = computed(() => selected.value ? byFile.value.get(selected.value) ?? [] : []);
 const lineComments = computed(() => fileComments.value.filter(c => c.side !== undefined));
@@ -98,7 +103,7 @@ watch(() => props.rankedGroups, async () => {
   if (focused.isConnected && document.activeElement === document.body)
     focused.focus({ preventScroll: true });
 });
-// A later PR progress event can replace the cached report while a diff is open.
+// A later progress event can replace the cached report while a diff is open.
 const displayedReport = computed(() => {
   const preview = change.value;
   if (preview?.kind !== "patch" || preview.path !== selected.value) return;
@@ -115,21 +120,21 @@ const visibleGroups = computed(() => {
       const progress = props.hostFiles?.get(file.path);
       const host = progress?.revision === props.revision ? progress : undefined;
       const local = props.reviews.stateFor(file.path);
-      const reviewingPrFile = host?.kind === "file-start" && local?.kind !== "running" && local?.kind !== "queued";
-      const state = reviewingPrFile ? { kind: "running" as const, chunk: host.chunk }
+      const wholeFile = host?.kind === "file-start" && local?.kind !== "running" && local?.kind !== "queued";
+      const state = wholeFile ? { kind: "running" as const, chunk: host.chunk }
         : local ?? (host?.kind === "file-unavailable" ? { kind: "unavailable" as const, reason: host.reason } : undefined);
       const progressLabel = state?.kind === "running" ? "Reviewing…"
         : state?.kind === "queued" ? "Waiting to start file review…" : undefined;
-      const actionInRow = selected.value !== file.path || (!!progressLabel && !report);
+      const actionInRow = selected.value !== file.path || (!!progressLabel && !report) || (props.reviewDisabled && !progressLabel);
       const canReview = !props.preparing && state?.kind !== "stale" && state?.kind !== "unavailable";
-      return { file, excluded, report, outdatedHead: outdatedReviewHead(report?.reviewedHead, props.headCommit), discussionId: props.reviews.discussionId(file.path), reviewingPrFile, canReview, state, progressLabel, actionInRow };
+      return { file, excluded, report, outdatedHead: outdatedReviewHead(report?.reviewedHead, props.headCommit), discussionId: props.reviews.discussionId?.(file.path), wholeFile, canReview, state, progressLabel, actionInRow };
     });
     return { ...group, rows };
   });
 });
 
-function cancelReview(path: string, reviewingPrFile?: boolean) {
-  if (reviewingPrFile) emit("cancelPr");
+function cancelReview(path: string, wholeFile?: boolean) {
+  if (wholeFile) emit("cancelWhole");
   else props.reviews.cancel(path);
 }
 
@@ -156,7 +161,7 @@ watch([selected, alignment], ([path, target], _, onCleanup) => {
     alignment.value = undefined;
     return;
   }
-  if (!path) return;
+  if (!path || typeof window === "undefined") return;
   // History can select a row before its group is expanded or its batch is rendered.
   for (const { label, ranked } of props.rankedGroups) {
     if (ranked.some(({ file }) => file.path === path)) {
@@ -209,15 +214,15 @@ watch(visibleGroups, async () => {
 });
 
 watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCleanup) => {
-  change.value = undefined;
+  loadedChange.value = undefined;
   error.value = undefined;
-  if (path === undefined) return;
+  if (path === undefined || "previews" in reviews) return;
   const controller = new AbortController();
   onCleanup(() => controller.abort());
   try {
     const result = await reviews.preview(path);
     if (!controller.signal.aborted) {
-      change.value = result;
+      loadedChange.value = result;
       reviews.displayed(result);
     }
   } catch (cause) {
@@ -239,7 +244,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
     <template v-for="(group, index) in visibleGroups" :key="group.label">
       <FileGroupHeading v-if="index > 0" :group="group" class="col-span-full mt-4" @toggle="toggleGroup(group)" />
       <TransitionGroup v-if="!group.collapsed" tag="ul" name="file-rank" class="change-list file-list" :aria-label="group.label">
-        <li v-for="{ file, excluded, state, report, outdatedHead, reviewingPrFile, canReview, discussionId, progressLabel, actionInRow } in group.rows" :key="file.path" :class="{ 'file-open': selected === file.path }">
+        <li v-for="{ file, excluded, state, report, outdatedHead, wholeFile, canReview, discussionId, progressLabel, actionInRow } in group.rows" :key="file.path" :class="{ 'file-open': selected === file.path }">
           <div class="file-header change-toggle" :class="{ 'is-open': selected === file.path, 'file-header-cancel-last': progressLabel && !report }">
             <div class="file-row-details flex min-w-0 flex-wrap items-center gap-1.5">
               <div class="flex min-w-0 max-w-full items-center gap-1.5">
@@ -277,8 +282,9 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
             </div>
             <ReviewProgress v-if="selected !== file.path && progressLabel" class="file-row-progress min-w-0 justify-self-end" :label="progressLabel" :queued="state?.kind === 'queued'" />
             <ReviewActionButton v-if="actionInRow && (progressLabel || canReview)" class="file-row-action relative col-start-3 justify-self-start" :busy="!!progressLabel"
-              :subject="reviewingPrFile ? `whole ${terms.noun} (reviewing ${file.path})` : file.path"
-              @click="progressLabel ? cancelReview(file.path, reviewingPrFile) : reviews.review(file.path)" />
+              :disabled="reviewDisabled && !progressLabel"
+              :subject="wholeFile ? `whole ${pullUrl ? terms.noun : 'branch'} (reviewing ${file.path})` : file.path"
+              @click="progressLabel ? cancelReview(file.path, wholeFile) : reviews.review(file.path)" />
             <RiskPill v-if="report" class="col-start-4 justify-self-end" :level="report.level" :qualifier="outdatedHead ? 'Previous review' : undefined" />
           </div>
           <section
@@ -288,13 +294,13 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
           >
             <UserComments :comments="unplaced" />
             <ReportCard v-if="!excluded && (progressLabel || report || change?.kind === 'patch')" :file-path="file.path"
-              :report="report" :outdated-head="outdatedHead" :historical="!!report?.chatId && reviews.currentChatId(file.path) !== report.chatId" :can-review="change?.kind === 'patch' && canReview"
+              :report="report" :no-chat="!pullUrl" :outdated-head="outdatedHead" :historical="!!report?.chatId && reviews.currentChatId?.(file.path) !== report.chatId" :can-review="change?.kind === 'patch' && canReview"
               :error="state?.kind === 'error' ? state.message : undefined"
               :busy="!!progressLabel" :progress-label="progressLabel" :action-in-row="actionInRow"
               :waiting="state?.kind === 'queued'"
-              :review-subject="reviewingPrFile ? `whole ${terms.noun}` : file.path"
+              :review-subject="wholeFile ? `whole ${pullUrl ? terms.noun : 'branch'}` : file.path"
               @chat="id => openFileChat(file.path, id)"
-              @summarise="reviews.review(file.path, change)" @cancel="cancelReview(file.path, reviewingPrFile)">
+              @summarise="reviews.review(file.path, loadedChange)" @cancel="cancelReview(file.path, wholeFile)">
               <template #navigation>
                 <nav v-if="neighbours?.previous || neighbours?.next" aria-label="File review navigation"
                   class="inline-flex items-center gap-1">
@@ -324,11 +330,11 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
             <ReviewProgress v-else-if="!change" label="Loading diff…" class="notice mx-3" />
             <template v-else>
               <p v-if="change.kind === 'patch' && change.partial" class="notice mx-3">
-                Only part of the diff is displayed here. <a :href="pullUrl" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">Open the {{ terms.short }}</a> for the provider’s view.
+                Only part of the diff is displayed here. <template v-if="pullUrl"><a :href="pullUrl" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">Open the {{ terms.short }}</a> for the provider’s view.</template>
               </p>
               <FileComparison v-if="change.kind === 'patch'" :key="`${pullUrl}:${change.fingerprint}`" :change="change" :pull-url="pullUrl" :comments="matchingDiff ? lineComments : []"
                 :report="displayedReport" :revision="change.revision" @explain="emit('explain', $event)" />
-              <div v-else class="px-3 py-2"><p class="notice">{{ change.reason }} <a :href="pullUrl" target="_blank" rel="noopener noreferrer">Open the {{ terms.short }}</a></p></div>
+              <div v-else class="px-3 py-2"><p class="notice">{{ change.reason }} <a v-if="pullUrl" :href="pullUrl" target="_blank" rel="noopener noreferrer">Open the {{ terms.short }}</a></p></div>
             </template>
           </section>
         </li>

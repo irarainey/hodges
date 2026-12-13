@@ -1,40 +1,46 @@
 <script setup lang="ts">
-import { type BranchComparison, type BranchReview, findingKindLabels } from "@workspace/core/contracts";
-import { computed, ref } from "vue";
-import MarkdownText from "../content/MarkdownText";
-import RiskPill from "../review/reports/RiskPill.vue";
+import type { FileRiskFilter as RiskFilter } from "@workspace/core/workspace-preferences";
+import { ref } from "vue";
+import { webActivity } from "../api/activity";
+import ChangedFiles from "../review/files/ChangedFiles.vue";
+import FileRiskFilter from "../review/files/FileRiskFilter.vue";
+import { rankFilesByRisk } from "../review/files/file-list";
+import { useVisibleFileList } from "../review/files/visible-file-list";
+import { branchFileReviews } from "./branch-file-list";
+import type { BranchWorkspace } from "./branch-workspace";
 
-const props = defineProps<{ files: BranchComparison["files"]; review?: BranchReview }>();
-const path = ref(props.files.items[0]?.path);
-const file = computed(() => props.files.items.find((item) => item.path === path.value));
-const report = computed(() => props.review?.files.find((item) => item.path === path.value)?.report);
+const props = defineProps<{ controller: BranchWorkspace }>();
+const { comparison, repository, completed, hostFiles, reviewing, fileActivity } = props.controller;
+const reviews = branchFileReviews(props.controller);
+const selected = ref<string>();
+const collapsedGroups = ref<string[]>([]);
+const filter = ref<RiskFilter>("all");
+const { matchingGroups, matchCount, visibleFile } = useVisibleFileList(
+  () => comparison.value?.files.items ?? [],
+  (files, path, previous) => rankFilesByRisk(files, completed.value, reviews.visibleFile, path, previous),
+  selected, filter,
+);
+function applyFilter(value: RiskFilter) {
+  filter.value = value;
+  webActivity("filterFilesByRisk")("completed");
+}
+function collapse(groups: string[]) {
+  collapsedGroups.value = groups;
+  webActivity("toggleFileGroup")("completed");
+}
 </script>
 
 <template>
-  <p v-if="files.truncated" class="notice">GitHub returned an incomplete file list.</p>
-  <template v-if="files.items.length">
-    <label class="block text-sm font-medium" for="branch-file">Changed file</label>
-    <select id="branch-file" v-model="path" class="my-1 max-w-full rounded border border-input bg-background px-2 py-1">
-      <option v-for="item in files.items" :key="item.path" :value="item.path">{{ item.path }}</option>
-    </select>
-    <article v-if="file" class="mt-3 space-y-2" :aria-label="file.path">
-      <h3 class="wrap-anywhere font-semibold">{{ file.path }}</h3>
-      <p class="text-sm">{{ file.status }}<template v-if="file.previousPath"> · Previously <code>{{ file.previousPath }}</code></template></p>
-      <template v-if="report">
-        <h4 class="flex items-center gap-2 font-semibold">File review <RiskPill :level="report.level" /></h4>
-        <MarkdownText :text="report.summary" reflow />
-        <ul v-if="report.findings.length" class="list-disc space-y-1 pl-5 text-sm" aria-label="Hodges review notes">
-          <li v-for="(finding, index) in report.findings" :key="index">
-            {{ findingKindLabels[finding.kind] }} · {{ finding.side === "before" ? "Original" : "Updated" }}
-            lines {{ finding.startLine }}–{{ finding.endLine }}: {{ finding.comment }}
-          </li>
-        </ul>
+  <template v-if="comparison">
+    <p v-if="selected && !visibleFile" class="muted text-xs">Filter by Exactly → All files to show the selected file.</p>
+    <ChangedFiles v-if="comparison.files.items.length" v-model:selected="visibleFile" :collapsed-groups="collapsedGroups" @update:collapsed-groups="collapse"
+      :repository="repository" :reviews="reviews" :files="comparison.files.items" :ranked-groups="matchingGroups" :risk-filter="filter"
+      :host-files="hostFiles" :head-commit="comparison.head" :revision="comparison.revision" :review-disabled="reviewing || fileActivity?.running" @cancel-whole="controller.cancel">
+      <template #filter>
+        <FileRiskFilter :filter="filter" :disabled="false" :match-count="matchCount" :total="comparison.files.items.length" @apply="applyFilter" />
       </template>
-      <p v-else-if="review" class="text-sm text-muted-foreground">No review was returned for this file.</p>
-      <p v-if="file.partial" class="notice">Only part of this diff was available.</p>
-      <pre v-if="file.patch" class="workspace-scroll max-h-[60vh] rounded border border-border bg-muted p-3 text-xs"><code>{{ file.patch }}</code></pre>
-      <p v-else class="text-sm text-muted-foreground">No patch was available for this file.</p>
-    </article>
+    </ChangedFiles>
+    <p v-else-if="!comparison.files.truncated">No changed files.</p>
+    <p v-if="comparison.files.truncated" class="notice">GitHub returned an incomplete file list.</p>
   </template>
-  <p v-else>No changed files.</p>
 </template>

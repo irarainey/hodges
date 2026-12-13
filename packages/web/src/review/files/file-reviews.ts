@@ -13,13 +13,11 @@ import {
   isGitObjectId,
   StaleFileDiffError,
 } from "@workspace/core/repositories";
-import {
-  excludedFileCategory,
-  riskLevelsAscending,
-} from "@workspace/core/risk";
+import { excludedFileCategory } from "@workspace/core/risk";
 import { computed, type MaybeRefOrGetter, shallowReactive, toValue } from "vue";
 import { queueSummary } from "../../api/summary-queue";
 import { FileReviewFailures } from "./file-failures";
+import { rankFilesByRisk } from "./file-list";
 import { createFilePreviews } from "./file-previews";
 
 type State =
@@ -123,24 +121,7 @@ export function createFileReviews(
     selected?: string,
     previous?: readonly { file: FileSummary }[],
   ) {
-    const ranked = files
-      .map((file) => {
-        const report = visibleFile(file.path)?.report;
-        const level = completed.get(file.path)?.report.level;
-        const rank =
-          level && level !== "unrated"
-            ? riskLevelsAscending.indexOf(level)
-            : -1;
-        return { file, report, rank };
-      })
-      .sort((a, b) => b.rank - a.rank);
-    if (selected && previous) {
-      const slot = previous.findIndex(({ file }) => file.path === selected);
-      const index = ranked.findIndex(({ file }) => file.path === selected);
-      if (slot >= 0 && index >= 0 && slot !== index)
-        ranked.splice(slot, 0, ...ranked.splice(index, 1));
-    }
-    return ranked;
+    return rankFilesByRisk(files, completed, visibleFile, selected, previous);
   }
   const lifetime = new AbortController();
   const { preview, preload, forget, clear } = createFilePreviews(

@@ -3,7 +3,6 @@ import type {
   RepositoryReply,
   ReviewChatResult,
   ReviewModel,
-  ReviewProgress,
 } from "@workspace/core/contracts";
 import type { WorkspacePreferences } from "@workspace/core/workspace-preferences";
 import { contextBridge, ipcRenderer } from "electron";
@@ -58,25 +57,33 @@ async function cancellable<T>(
   }
 }
 
-function previewRead<P>(
-  channel: typeof channels.listPullRequests | typeof channels.getPullDetails,
+const eventChannels = {
+  [channels.listPullRequests]: channels.listPreview,
+  [channels.getPullDetails]: channels.detailPreview,
+  [channels.summarisePull]: channels.progress,
+  [channels.reviewBranch]: channels.progress,
+} as const;
+
+function progressiveRequest<P>(
+  channel: keyof typeof eventChannels,
   input: object,
   register: (cb: () => void) => void,
-  onPreview?: (preview: P) => void,
+  onEvent?: (event: P) => void,
 ) {
-  const events =
-    channel === channels.listPullRequests
-      ? channels.listPreview
-      : channels.detailPreview;
+  const events = eventChannels[channel];
   return cancellable(register, async (id, cancelled) => {
     const receive = (_: unknown, request: unknown, value: P) => {
-      if (!cancelled() && request === id) onPreview?.(value);
+      if (!cancelled() && request === id) onEvent?.(value);
     };
-    if (onPreview) ipcRenderer.on(events, receive);
+    if (onEvent) ipcRenderer.on(events, receive);
     try {
-      return await invoke(channel, { ...input, id, stream: !!onPreview });
+      return await invoke(channel, {
+        ...input,
+        id,
+        stream: !!onEvent,
+      });
     } finally {
-      if (onPreview) ipcRenderer.removeListener(events, receive);
+      if (onEvent) ipcRenderer.removeListener(events, receive);
     }
   });
 }
@@ -108,30 +115,54 @@ const bridge: DesktopBridge = {
     cancellable(register, (id) =>
       invoke(channels.listBranches, { url, page, id }),
     ),
-  getBranchComparison: (url, branch, register) =>
+  getBranchComparison: (url, branch, register, model, length) =>
     cancellable(register, (id) =>
-      invoke(channels.getBranchComparison, { url, branch, id }),
+      invoke(channels.getBranchComparison, { url, branch, id, model, length }),
     ),
-  reviewBranch: (url, branch, revision, register, model, length) =>
-    cancellable(register, (id) =>
-      invoke(channels.reviewBranch, {
+  reviewBranch: (
+    url,
+    branch,
+    revision,
+    register,
+    model,
+    length,
+    options,
+    onProgress,
+  ) =>
+    progressiveRequest(
+      channels.reviewBranch,
+      {
         url,
         branch,
         revision,
+        model,
+        length,
+        overviewOnly: options?.overviewOnly,
+      },
+      register,
+      onProgress,
+    ),
+  reviewBranchFile: (url, branch, revision, path, register, model, length) =>
+    cancellable(register, (id) =>
+      invoke(channels.reviewBranchFile, {
+        url,
+        branch,
+        revision,
+        path,
         model,
         length,
         id,
       }),
     ),
   listPullRequests: (url, page, model, length, register, onPreview) =>
-    previewRead(
+    progressiveRequest(
       channels.listPullRequests,
       { url, page, model, length },
       register,
       onPreview,
     ),
   getPullDetails: (url, number, model, length, register, onDescription) =>
-    previewRead(
+    progressiveRequest(
       channels.getPullDetails,
       { url, number, model, length },
       register,
@@ -205,35 +236,28 @@ const bridge: DesktopBridge = {
     options,
     onProgress,
   ) =>
-    cancellable(register, async (id) => {
-      const receive = (_: unknown, request: unknown, event: ReviewProgress) => {
-        if (request === id) onProgress?.(event);
-      };
-      if (onProgress) ipcRenderer.on(channels.progress, receive);
-      try {
-        return await invoke(channels.summarisePull, {
-          url,
-          number,
-          id,
-          ...(selection &&
-            ("commit" in selection
-              ? { commit: selection.commit }
-              : { file: selection })),
-          ...(model !== undefined && { model }),
-          length,
-          concurrency: options?.concurrency,
-          snapshot: options?.snapshot,
-          ...(options?.fresh && { fresh: true }),
-          ...(options?.overviewOnly && { overviewOnly: true }),
-          ...(options?.resumeDescription !== undefined && {
-            resumeDescription: options.resumeDescription,
-          }),
-          ...(onProgress && { stream: true }),
-        });
-      } finally {
-        if (onProgress) ipcRenderer.removeListener(channels.progress, receive);
-      }
-    }),
+    progressiveRequest(
+      channels.summarisePull,
+      {
+        url,
+        number,
+        ...(selection &&
+          ("commit" in selection
+            ? { commit: selection.commit }
+            : { file: selection })),
+        ...(model !== undefined && { model }),
+        length,
+        concurrency: options?.concurrency,
+        snapshot: options?.snapshot,
+        ...(options?.fresh && { fresh: true }),
+        ...(options?.overviewOnly && { overviewOnly: true }),
+        ...(options?.resumeDescription !== undefined && {
+          resumeDescription: options.resumeDescription,
+        }),
+      },
+      register,
+      onProgress,
+    ),
   controlWindow: (action) => invoke(channels.windowControl, action),
   status: () => invoke(channels.status),
   signIn: (credentials) => invoke(channels.signIn, credentials),

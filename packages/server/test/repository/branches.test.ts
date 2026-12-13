@@ -1,4 +1,6 @@
 import { StaleFileDiffError } from "@workspace/core/repositories";
+import { ReviewCache } from "@workspace/core/review-cache";
+import { SqliteStore } from "@workspace/core/sqlite-store";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { captureActivity } from "../../../core/test/fixtures/capture-activity";
 import { loggedWebClient, webActivity } from "../../../web/src/api/activity";
@@ -22,6 +24,10 @@ function fixture() {
   ]);
   const session = sessions.get(cookie);
   expect.assert(session);
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  // Give this signed-in session the SQLite scope supplied by a persisted host.
+  Object.assign(session, { reviews: new ReviewCache(db.scope(cookie)) });
   const summariseFile = vi.fn(async () => fileReport);
   const api = createApp(
     {
@@ -35,12 +41,14 @@ function fixture() {
   );
   const client = (sessionId: string = cookie) =>
     loggedWebClient(
-      new HttpApiClient(async (path, init) =>
-        api.request(String(path), {
+      new HttpApiClient(async (path, init) => {
+        const headers = new Headers(init?.headers);
+        headers.set("Cookie", `session=${sessionId}`);
+        return api.request(String(path), {
           ...init,
-          headers: { Cookie: `session=${sessionId}` },
-        }),
-      ),
+          headers,
+        });
+      }),
     );
   const provider = vi
     .spyOn(globalThis, "fetch")
@@ -113,19 +121,39 @@ it("uses the session grant for all branch operations, preserves stale errors and
   const comparison = await api.getBranchComparison(url, branch, signal);
   expect(comparison.files.items[0].path).toBe("private-file.ts");
   const { revision } = comparison;
+  const progress = vi.fn();
   await expect(
-    api.reviewBranch(url, branch, "f".repeat(64), signal),
+    api.reviewBranch(
+      url,
+      branch,
+      "f".repeat(64),
+      signal,
+      undefined,
+      undefined,
+      undefined,
+      progress,
+    ),
   ).rejects.toBeInstanceOf(StaleFileDiffError);
+  expect(progress).not.toHaveBeenCalled();
   const review = `/api/repositories/branches/review?${new URLSearchParams({ url, branch, revision })}`;
+  for (const endpoint of [review, review.replace("/review?", "/review-file?")])
+    expect(
+      (
+        await host.api.request(endpoint, {
+          method: "POST",
+          headers: { Cookie: `session=${host.cookie}` },
+          body: JSON.stringify({ patch: "+fake" }),
+        })
+      ).status,
+    ).toBe(413);
   expect(
     (
-      await host.api.request(review, {
+      await host.api.request(`${review}&overviewOnly=private-spoof`, {
         method: "POST",
         headers: { Cookie: `session=${host.cookie}` },
-        body: JSON.stringify({ patch: "+fake" }),
       })
     ).status,
-  ).toBe(413);
+  ).toBe(400);
   expect(host.summariseFile).not.toHaveBeenCalled();
   const result = await api.reviewBranch(
     url,
@@ -134,6 +162,8 @@ it("uses the session grant for all branch operations, preserves stale errors and
     signal,
     "private-model",
     "short",
+    undefined,
+    progress,
   );
   expect(result.files.map(({ path }) => path)).toEqual(["private-file.ts"]);
   expect(host.summariseFile).toHaveBeenCalledWith(
@@ -144,10 +174,81 @@ it("uses the session grant for all branch operations, preserves stale errors and
     "short",
     undefined,
   );
+  expect(progress.mock.calls.map(([event]) => event.kind)).toContain(
+    "file-done",
+  );
+  expect(
+    progress.mock.calls.every(([event]) => event.revision === revision),
+  ).toBe(true);
+  const restored = await api.getBranchComparison(
+    url,
+    branch,
+    signal,
+    "private-model",
+    "short",
+  );
+  expect(restored.cached).toMatchObject({
+    files: [{ path: "private-file.ts" }],
+    overview: result.overview,
+  });
+  const rewrite = await api.reviewBranch(
+    url,
+    branch,
+    revision,
+    signal,
+    "private-model",
+    "short",
+    { overviewOnly: true },
+    progress,
+  );
+  expect(rewrite.revision).toBe(revision);
+  expect(host.summariseFile).toHaveBeenCalledTimes(1);
+  await expect(
+    api.reviewBranchFile(url, branch, revision, "private-unknown.ts", signal),
+  ).rejects.toThrow();
+  await expect(
+    api.reviewBranchFile(
+      url,
+      branch,
+      revision,
+      "private-file.ts",
+      signal,
+      "private-model",
+      "short",
+    ),
+  ).resolves.toMatchObject({
+    path: "private-file.ts",
+    fingerprint: expect.any(String),
+    report: { findings: [] },
+  });
+  const other = host.client(
+    host.sessions.create(host.credentials, undefined, [
+      { url, auth: "github" },
+    ]),
+  );
+  expect(
+    (
+      await other.getBranchComparison(
+        url,
+        branch,
+        signal,
+        "private-model",
+        "short",
+      )
+    ).cached,
+  ).toBeUndefined();
   for (const records of [logs, web]) {
     expect(
       records.filter((r) => r.outcome === "completed").map((r) => r.action),
-    ).toEqual(["listBranches", "getBranchComparison", "reviewBranch"]);
+    ).toEqual([
+      "listBranches",
+      "getBranchComparison",
+      "reviewBranch",
+      "getBranchComparison",
+      "reviewBranchOverview",
+      "reviewBranchFile",
+      "getBranchComparison",
+    ]);
     expect(JSON.stringify(records)).not.toMatch(
       /private-|privateData|a{40}|b{40}/,
     );
@@ -176,12 +277,31 @@ it("reserves shared review capacity, lets reads continue, and releases a cancell
         release = () => resolve(fileReport);
       }),
   );
-  const pending = api.reviewBranch(url, branch, revision, controller.signal);
+  const records = captureActivity(serverActivity);
+  const progress = vi.fn();
+  const pending = api.reviewBranch(
+    url,
+    branch,
+    revision,
+    controller.signal,
+    undefined,
+    undefined,
+    undefined,
+    progress,
+  );
   const rejected = expect(pending).rejects.toMatchObject({
     name: "AbortError",
   });
   try {
     await vi.waitFor(() => expect(summariseFile).toHaveBeenCalledOnce());
+    await vi.waitFor(() =>
+      expect(
+        progress.mock.calls.some(([event]) => event.kind === "file-start"),
+      ).toBe(true),
+    );
+    expect(
+      records.filter((r) => r.action === "reviewBranch").map((r) => r.outcome),
+    ).toEqual(["started"]);
     expect(session.activeReviews).toBe(1);
     await expect(
       api.listBranches(url, 2, controller.signal),
@@ -192,4 +312,10 @@ it("reserves shared review capacity, lets reads continue, and releases a cancell
   }
   await rejected;
   expect(session.activeReviews).toBe(0);
+  expect(
+    records.filter((r) => r.action === "reviewBranch").map((r) => r.outcome),
+  ).toEqual(["started", "cancelled"]);
+  expect(JSON.stringify(records)).not.toMatch(
+    /private-|privateData|a{40}|b{40}/,
+  );
 });

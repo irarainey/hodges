@@ -5,6 +5,7 @@ export function createBranchPicker(
   api: ApiClient,
   repository: string,
   available: Ref<boolean>,
+  defaultBranch: Ref<string | undefined>,
 ) {
   const opened = ref(false);
   const query = ref("");
@@ -40,6 +41,7 @@ export function createBranchPicker(
         request.signal,
       );
       if (request.signal.aborted) return;
+      defaultBranch.value = result.defaultBranch;
       names.value = [...new Set([...names.value, ...result.branches])].filter(
         (name) => name !== result.defaultBranch,
       );

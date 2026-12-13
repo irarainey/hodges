@@ -4,7 +4,13 @@ import type {
   BranchReview,
 } from "@workspace/core/contracts";
 import { isGitObjectId } from "@workspace/core/repositories";
-import { isReviewResult, record, validTime } from "./review-payload";
+import {
+  isCachedFileReport,
+  isReviewProgress,
+  isReviewResult,
+  record,
+  validTime,
+} from "./review-payload";
 
 function text(value: unknown): value is string {
   return typeof value === "string" && value.length > 0;
@@ -41,6 +47,7 @@ export function checkBranchComparison(value: BranchComparison, branch: string) {
         text(file.path) &&
         text(file.status) &&
         typeof file.partial === "boolean" &&
+        (file.fingerprint === undefined || text(file.fingerprint)) &&
         (file.patch === undefined || typeof file.patch === "string") &&
         (file.previousPath === undefined || text(file.previousPath)) &&
         (file.lastCommit === undefined || isGitObjectId(file.lastCommit)),
@@ -57,6 +64,46 @@ export function checkBranchComparison(value: BranchComparison, branch: string) {
     )
   )
     throw new Error("Invalid branch comparison.");
+  if (value.cached !== undefined) {
+    const listed = new Map(
+      value.files.items.map((file) => [file.path, file.fingerprint]),
+    );
+    const cached = value.cached;
+    if (
+      !record(cached) ||
+      !Array.isArray(cached.files) ||
+      !cached.files.every(
+        (file) =>
+          isCachedFileReport(file) &&
+          text(file.fingerprint) &&
+          listed.get(file.path) === file.fingerprint &&
+          !file.report.previous &&
+          (file.report.reviewedHead === undefined ||
+            file.report.reviewedHead === value.head),
+      ) ||
+      new Set(cached.files.map((file) => file.path)).size !==
+        cached.files.length ||
+      (cached.overview !== undefined &&
+        !isReviewResult(cached.overview, "whole PR"))
+    )
+      throw new Error("Invalid cached branch review.");
+  }
+  return value;
+}
+
+export function checkBranchProgress(value: unknown, selectedRevision: string) {
+  if (!isReviewProgress(value) || value.revision !== selectedRevision)
+    throw new Error("Invalid branch review progress.");
+  return value;
+}
+
+export function checkBranchFileReview(value: unknown, path: string) {
+  if (
+    !isCachedFileReport(value) ||
+    value.path !== path ||
+    !text(value.fingerprint)
+  )
+    throw new Error("Invalid branch file review.");
   return value;
 }
 

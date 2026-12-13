@@ -24,7 +24,15 @@ function comparison(branch: string): BranchComparison {
     mergeBase: "c".repeat(40),
     revision: branch === topic ? "a".repeat(64) : "b".repeat(64),
     files: {
-      items: [{ path: "a.ts", status: "added", partial: false, patch: "+a" }],
+      items: [
+        {
+          path: "a.ts",
+          status: "added",
+          partial: false,
+          patch: "+a",
+          fingerprint: "f".repeat(64),
+        },
+      ],
       truncated: false,
     },
     commits: { items: [], truncated: false },
@@ -135,7 +143,7 @@ it("ignores an abandoned branch page and never browses unsupported repositories"
   expect(branches.picker.opened.value).toBe(false);
 });
 
-it("keeps a PR file review running while inspecting a branch and rejects late branch results after navigation", async () => {
+it("keeps PR and branch jobs running independently without displaying late results in the other pane", async () => {
   const { api, controller, getDetails, summarise, prefs } = launch();
   const { branches } = controller;
   const profile = useWorkspaceProfile();
@@ -177,9 +185,11 @@ it("keeps a PR file review running while inspecting a branch and rejects late br
     expect.any(AbortSignal),
     prefs.reviewModel,
     prefs.reviewLength,
+    undefined,
+    expect.any(Function),
   );
   await controller.open(pr);
-  expect(review.mock.calls[0][3].aborted).toBe(true);
+  expect(review.mock.calls[0][3].aborted).toBe(false);
   pendingReview.resolve({
     revision: comparison("next").revision,
     overview: report,

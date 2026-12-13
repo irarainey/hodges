@@ -1,12 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { type ActivityRecord, activityLog } from "@workspace/core/activity-log";
 import {
-  getBranchComparison,
   listBranches,
+  openBranchComparison,
   reviewBranch,
+  reviewBranchFile,
 } from "@workspace/core/branches";
+import type { BranchReview } from "@workspace/core/contracts";
 import { SessionReviewSlots } from "@workspace/core/review-scheduler";
-import { expect, it, vi } from "vitest";
+import { SqliteStore } from "@workspace/core/sqlite-store";
+import { workspacePreferences } from "@workspace/core/workspace-preferences";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { fixtureScores } from "../../../core/test/fixtures/risk-scores";
 import { channels } from "../../src/ipc/channels";
 import { trustedHandlers } from "../../src/ipc/main-handlers";
@@ -24,9 +28,10 @@ const ipc = vi.hoisted(() => ({
 }));
 vi.mock("electron", () => ({ ipcMain: ipc }));
 vi.mock("@workspace/core/branches", () => ({
-  getBranchComparison: vi.fn(),
+  openBranchComparison: vi.fn(),
   listBranches: vi.fn(),
   reviewBranch: vi.fn(),
+  reviewBranchFile: vi.fn(),
 }));
 
 it("keeps branch reads and reviews in the trusted repository session and discards results after revocation", async () => {
@@ -42,6 +47,14 @@ it("keeps branch reads and reviews in the trusted repository session and discard
   };
   const profile = vi.fn(async () => ({ repositories: [grant], credentials }));
   const requests: DesktopRequests = { activeReviews: new Map() };
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const store = db.scope("desktop");
+  const preferences = db.scope("preferences"),
+    guidance = "private-host-guidance";
+  workspacePreferences(preferences).update({
+    changes: { reviewGuidance: guidance },
+  });
   const logs: ActivityRecord[] = [];
   let trusted = false;
   const { handleRepository } = trustedHandlers(
@@ -58,11 +71,14 @@ it("keeps branch reads and reviews in the trusted repository session and discard
     },
     engine,
     requests,
+    store,
+    preferences,
   );
+  const send = vi.fn();
   const invoke = (channel: string, input: object) => {
     const handler = ipc.handle.mock.calls.find(([key]) => key === channel)?.[1];
     expect.assert(handler);
-    return handler({}, input);
+    return handler({ senderFrame: { send } }, input);
   };
   const id = randomUUID();
   const input = {
@@ -75,6 +91,7 @@ it("keeps branch reads and reviews in the trusted repository session and discard
     credentials: { token: "private-spoof" },
     grant: { url: "private-spoof" },
     files: ["private-spoof"],
+    store: "private-spoof",
     guidance: "private-spoof",
   };
   await expect(invoke(channels.reviewBranch, input)).resolves.toEqual({
@@ -85,7 +102,7 @@ it("keeps branch reads and reviews in the trusted repository session and discard
   await expect(
     invoke(channels.getBranchComparison, { ...input, url: `${url}-other` }),
   ).resolves.toMatchObject({ reconnect: true });
-  expect(getBranchComparison).not.toHaveBeenCalled();
+  expect(openBranchComparison).not.toHaveBeenCalled();
   requests.connectionTest = {
     id: randomUUID(),
     controller: new AbortController(),
@@ -106,42 +123,82 @@ it("keeps branch reads and reviews in the trusted repository session and discard
     expect.any(AbortSignal),
   );
   await invoke(channels.getBranchComparison, input);
-  expect(getBranchComparison).toHaveBeenCalledWith(
+  const profileOptions = {
+    model: input.model,
+    length: input.length,
+    guidance,
+    store,
+  };
+  expect(openBranchComparison).toHaveBeenCalledWith(
     grant,
     credentials,
     branch,
     expect.any(AbortSignal),
+    profileOptions,
   );
   requests.connectionTest = undefined;
+  await expect(
+    invoke(channels.reviewBranch, { ...input, overviewOnly: "yes" }),
+  ).resolves.toMatchObject({ error: expect.stringContaining("overview-only") });
+  expect(reviewBranch).not.toHaveBeenCalled();
+  const path = "private-file.ts";
+  await invoke(channels.reviewBranchFile, {
+    ...input,
+    path,
+    patch: "+private-fake",
+  });
+  expect(reviewBranchFile).toHaveBeenCalledWith(engine, {
+    ...profileOptions,
+    grant,
+    credentials,
+    branch,
+    revision,
+    path,
+    signal: expect.any(AbortSignal),
+    slots: expect.any(SessionReviewSlots),
+  });
+  const event = { kind: "synthesis", revision } as const;
+  const review = {
+    revision,
+    overview: {
+      level: "low",
+      scores: fixtureScores(1),
+      summary: "Private summary.",
+    },
+    files: [],
+  } satisfies BranchReview;
+  vi.mocked(reviewBranch).mockImplementationOnce(async (_, request) => {
+    await request.progress?.(event);
+    return review;
+  });
+  await expect(
+    invoke(channels.reviewBranch, {
+      ...input,
+      overviewOnly: true,
+      stream: true,
+    }),
+  ).resolves.toEqual({ value: review });
+  expect(vi.mocked(reviewBranch).mock.lastCall?.[1].overviewOnly).toBe(true);
+  expect(send).toHaveBeenCalledExactlyOnceWith(channels.progress, id, event);
   let release!: () => void;
   vi.mocked(reviewBranch).mockImplementationOnce(async () => {
     await new Promise<void>((resolve) => {
       release = resolve;
     });
-    return {
-      revision,
-      overview: {
-        level: "low",
-        scores: fixtureScores(1),
-        summary: "Private summary.",
-      },
-      files: [],
-    };
+    return review;
   });
   const pending = invoke(channels.reviewBranch, input);
-  await vi.waitFor(() => expect(reviewBranch).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(reviewBranch).toHaveBeenCalledTimes(2));
   expect(reviewBranch).toHaveBeenCalledWith(engine, {
+    ...profileOptions,
     grant,
     credentials,
     branch,
     revision,
-    model: input.model,
-    length: input.length,
-    guidance: undefined,
     signal: expect.any(AbortSignal),
     slots: expect.any(SessionReviewSlots),
   });
-  const signal = vi.mocked(reviewBranch).mock.calls[0][1].signal;
+  const signal = vi.mocked(reviewBranch).mock.calls[1][1].signal;
   expect(requests.activeReviews.has(id)).toBe(true);
   reset();
   expect(signal.aborted).toBe(true);
@@ -154,6 +211,14 @@ it("keeps branch reads and reviews in the trusted repository session and discard
     expect.arrayContaining([
       expect.objectContaining({ action: "reviewBranch", outcome: "cancelled" }),
       expect.objectContaining({ action: "listBranches", outcome: "completed" }),
+      expect.objectContaining({
+        action: "reviewBranchFile",
+        outcome: "completed",
+      }),
+      expect.objectContaining({
+        action: "reviewBranchOverview",
+        outcome: "completed",
+      }),
       expect.objectContaining({
         action: "getBranchComparison",
         outcome: "completed",

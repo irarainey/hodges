@@ -19,7 +19,7 @@ import type { PullWorkspaceController } from "./pull-workspace";
 import { useWorkspace } from "./workspace";
 
 const props = defineProps<{ controller: PullWorkspaceController }>();
-const emit = defineEmits<{ open: [pr: PullSummary, focusDetails?: boolean]; branch: [name: string] }>();
+const emit = defineEmits<{ open: [pr: PullSummary, focusDetails?: boolean]; branch: [name: string, action?: "review"] }>();
 const workspace = useWorkspace();
 const session = useSession();
 const terms = useRequestTerms();
@@ -84,7 +84,7 @@ function goToPage(index: number) {
     </div>
   </header>
   <template v-if="branches.supported">
-    <BranchSection :controller="branches" @open="name => emit('branch', name)" />
+    <BranchSection :controller="branches" @open="(name, action) => emit('branch', name, action)" />
     <h2 class="px-3 pt-2 text-sm font-semibold">Pull requests</h2>
   </template>
   <div v-if="pullQueue" class="shrink-0 border-b border-border">
