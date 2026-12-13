@@ -1,11 +1,9 @@
 import { failureOutcome } from "@workspace/core/activity-log";
 import type { ReviewProgress } from "@workspace/core/contracts";
 import { noteHostFailure } from "@workspace/core/host-diagnostics";
-import { ReviewError } from "@workspace/core/pull-report";
 import {
   parseRepository,
   RepositoryError,
-  StaleFileDiffError,
   validatePullNumber,
   validateReviewLength,
   validateReviewModelProfile,
@@ -16,6 +14,7 @@ import type { ServerApp, ServerEngine } from "../app/app";
 import { compressibleJson } from "../http/json";
 import { activityStream, serverActivity } from "../observability/activity";
 import type { ReviewGuidance } from "../preferences/routes";
+import { repositoryFailure } from "../repository/read-response";
 import type { CurrentSession } from "../sessions/cookies";
 import type { ReviewJobs } from "./jobs";
 
@@ -38,24 +37,14 @@ export function registerSummaryRoute(
         },
         409,
       );
-    function failure(error: unknown) {
-      if (session?.lifetime.signal.aborted)
-        return {
-          message: "Your session ended. Sign in again.",
-          status: 401 as const,
-        };
-      if (error instanceof StaleFileDiffError)
-        return { message: error.message, status: 412 as const };
-      if (error instanceof RepositoryError)
-        return { message: error.message, status: 400 as const };
-      return {
-        message:
-          error instanceof ReviewError
-            ? error.message
-            : "Could not generate the review. Retry or check your account connection.",
+    const failure = (error: unknown) =>
+      repositoryFailure(error, session.lifetime.signal) ?? {
+        body: {
+          error:
+            "Could not generate the review. Retry or check your account connection.",
+        },
         status: 502 as const,
       };
-    }
     try {
       const { url } = parseRepository(c.req.query("url"));
       const number = validatePullNumber(Number(c.req.query("pull")));
@@ -80,7 +69,7 @@ export function registerSummaryRoute(
         c.req.raw.signal,
         disconnect.signal,
       ]);
-      const guidance = await reviewGuidance(c);
+      const guidance = await reviewGuidance(c, grant.url);
       signal.throwIfAborted();
       const run = (progress?: (event: ReviewProgress) => Promise<void>) =>
         reviewJob(session, async () => {
@@ -130,25 +119,21 @@ export function registerSummaryRoute(
               data: JSON.stringify(result),
             });
           } catch (error) {
-            c.var.finish(failureOutcome(error, signal), undefined, error);
+            const { body, status } = failure(error);
+            c.var.finish(failureOutcome(error, signal), status, error);
             if (!stream.aborted) {
-              const { message, status } = failure(error);
               await stream.writeSSE({
                 event: "error",
-                data: JSON.stringify(
-                  status === 412
-                    ? { staleFileDiff: true, error: message }
-                    : message,
-                ),
+                data: JSON.stringify({ status, ...body }),
               });
             }
           }
         });
       return compressibleJson(c, await run());
     } catch (error) {
-      const { message, status } = failure(error);
+      const { body, status } = failure(error);
       noteHostFailure(error);
-      return c.json({ error: message }, status);
+      return c.json(body, status);
     }
   });
 }

@@ -27,13 +27,18 @@ it("delivers the repository access explanation without Electron's invoke-error p
     auth: "github",
   } as const;
   const message = "GitHub denied access to pull requests (HTTP 403).";
+  const api = new IpcApiClient(bridge);
   mock.invoke
-    .mockResolvedValueOnce({ error: message })
+    .mockResolvedValueOnce({
+      error: message,
+      providerStatus: 403,
+      reconnect: true,
+    })
     .mockResolvedValueOnce({ value: input.url });
-  await expect(bridge.connectRepository(input)).rejects.toMatchObject({
-    message,
-  });
-  await expect(bridge.connectRepository(input)).resolves.toBe(input.url);
+  const denied = api.connectRepository(input);
+  await expect(denied).rejects.toBeInstanceOf(RepositoryAccessError);
+  await expect(denied).rejects.toMatchObject({ message, status: 403 });
+  await expect(api.connectRepository(input)).resolves.toBe(input.url);
   expect(mock.invoke).toHaveBeenLastCalledWith(
     channels.connectRepository,
     input,

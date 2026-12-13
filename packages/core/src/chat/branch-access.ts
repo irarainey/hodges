@@ -4,6 +4,7 @@ import {
   pinnedBranchComparison,
   verifyBranchComparison,
 } from "../branches/comparison";
+import type { BranchTarget } from "../branches/refs";
 import type { CacheScope } from "../cache/sqlite-store";
 import type { Credentials } from "../contracts/account";
 import type { BranchComparison } from "../contracts/branches";
@@ -25,12 +26,14 @@ export async function branchChatAccess(
   credentials: Credentials,
   branch: string,
   signal: AbortSignal,
+  targetBranch?: BranchTarget,
 ) {
-  const { reader, ...current } = await branchTips(
+  const { reader, confirmTarget, ...current } = await branchTips(
     grant,
     credentials,
     branch,
     signal,
+    targetBranch,
   );
   const checked = new Map<
     string,
@@ -118,7 +121,13 @@ export async function branchChatAccess(
         throw new RepositoryError(
           "The branch diff changed. Refresh the comparison and select the lines again.",
         );
-      await verifyBranchComparison(grant, credentials, data, signal);
+      await verifyBranchComparison(
+        grant,
+        credentials,
+        data,
+        signal,
+        targetBranch,
+      );
       checked.set(data.revision, {
         revision: data.revision,
         witnesses: branchWitnesses(data),
@@ -144,6 +153,7 @@ export async function branchChatAccess(
       );
     },
     async writable(chat: StoredChat) {
+      confirmTarget();
       const source = chat.branchSource;
       if (
         !source ||
@@ -156,7 +166,13 @@ export async function branchChatAccess(
         );
     },
     async confirm() {
-      const fresh = await branchTips(grant, credentials, branch, signal);
+      const fresh = await branchTips(
+        grant,
+        credentials,
+        branch,
+        signal,
+        targetBranch,
+      );
       if (
         fresh.head !== current.head ||
         fresh.base !== current.base ||

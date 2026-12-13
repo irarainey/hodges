@@ -131,15 +131,15 @@ export interface ApiClient extends BranchApi {
 }
 
 // Structured replies preserve recovery information across Electron's context bridge.
-export type RepositoryReply<T> =
-  | { value: T }
-  | {
-      error: string;
-      reconnect?: true;
-      retryAfterMs?: number;
-      staleFileDiff?: true;
-      code?: typeof PullDetailError.code;
-    };
+export interface RepositoryFailureReply {
+  error: string;
+  reconnect?: true;
+  retryAfterMs?: number;
+  providerStatus?: number;
+  staleFileDiff?: true;
+  code?: typeof PullDetailError.code;
+}
+export type RepositoryReply<T> = { value: T } | RepositoryFailureReply;
 
 // Electron can proxy callbacks across contextBridge, but not AbortSignal.
 export interface DiagnosticSettings {
@@ -152,6 +152,8 @@ export interface DesktopBridge
   extends Omit<
       ApiClient,
       | "testConnection"
+      | "connectRepository"
+      | "reviewChat"
       | "summarisePull"
       | "getFileChange"
       | "getCommitFiles"
@@ -164,6 +166,10 @@ export interface DesktopBridge
       | keyof BranchApi
     >,
     DesktopBranchApi {
+  connectRepository(input: RepositoryInput): Promise<RepositoryReply<string>>;
+  reviewChat(
+    ...args: Parameters<ApiClient["reviewChat"]>
+  ): Promise<RepositoryReply<ReviewChatResult>>;
   getDiagnostics(): Promise<DiagnosticSettings>;
   chooseDiagnosticFolder(): Promise<string | null>;
   updateDiagnostics(

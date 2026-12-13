@@ -188,9 +188,18 @@ it("checks wording between files and overview, and replaces its explanation when
     },
   );
   const f = fixture(1, 80, undefined, undefined, check);
-  const guidance = "Explain implications for existing installations.";
+  const guidance = {
+    general: "Explain implications for existing installations.",
+    repository: "Spend more time on service restarts.",
+  };
   await f.client.getPreferences();
-  await f.client.updatePreferences({ changes: { reviewGuidance: guidance } });
+  await f.client.updatePreferences({
+    changes: {
+      repository: { action: "add", url: repo },
+      reviewGuidance: guidance.general,
+      repositoryPreference: { url: repo, reviewGuidance: guidance.repository },
+    },
+  });
   const prefix = `Interrupted jobs now always finish. ${"Deployment notes. ".repeat(200)}`;
   f.describe(`${prefix}No known exceptions.`);
   const details = await f.client.getPullDetails(repo, 1);
@@ -226,7 +235,7 @@ it("checks wording between files and overview, and replaces its explanation when
       guidance,
     );
     expect(f.summarisePull).not.toHaveBeenCalled();
-    expect(f.summariseFile.mock.lastCall?.at(-1)).toBe(guidance);
+    expect(f.summariseFile.mock.lastCall?.at(-1)).toEqual(guidance);
     if (!details.headCommit) throw Error("Expected a head commit");
     await expect(
       f.client.summarisePull(repo, 1, signal(), { commit: details.headCommit }),
@@ -256,7 +265,7 @@ it("checks wording between files and overview, and replaces its explanation when
     "writing",
   ]);
   const overview = f.summarisePull.mock.lastCall;
-  expect(overview?.at(-1)).toBe(guidance);
+  expect(overview?.at(-1)).toEqual(guidance);
   expect(overview?.[1]).not.toHaveProperty("description");
   expect(overview?.[1]).not.toHaveProperty("checkedContext");
   expect(JSON.stringify(overview?.[1])).not.toContain(note);

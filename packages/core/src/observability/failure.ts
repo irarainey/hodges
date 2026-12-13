@@ -1,9 +1,11 @@
 import {
+  isProviderServerStatus,
   PullDetailError,
   RepositoryAccessError,
   RepositoryError,
   StaleFileDiffError,
 } from "../repository/errors";
+import { RepositoryRateLimitError } from "../repository/rate-limit";
 import { ReviewError, ReviewFormatError } from "../review/reports/errors";
 
 const reasons = [
@@ -12,6 +14,7 @@ const reasons = [
   "network",
   "unexpected-pr-details",
   "repository-access",
+  "repository-service",
   "stale-diff",
   "repository",
   "invalid-json",
@@ -41,7 +44,14 @@ export function isFailureReason(value: unknown): value is FailureReason {
 export function failureReason(cause: unknown, depth = 0): FailureReason {
   if (cause instanceof PullDetailError) return "unexpected-pr-details";
   if (cause instanceof StaleFileDiffError) return "stale-diff";
-  if (cause instanceof RepositoryAccessError) return "repository-access";
+  if (cause instanceof RepositoryRateLimitError) return "rate_limit";
+  if (cause instanceof RepositoryAccessError) {
+    if (cause.status === 401) return "authentication";
+    if (cause.status === 403) return "authorization";
+    return "repository-access";
+  }
+  if (cause instanceof RepositoryError && isProviderServerStatus(cause.status))
+    return "repository-service";
   if (cause instanceof Error) {
     if (cause.cause !== undefined && depth < 3) {
       const nested = failureReason(cause.cause, depth + 1);

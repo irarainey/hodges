@@ -1,10 +1,13 @@
+import {
+  checkRepositoryConnection,
+  repositoryBranchTarget,
+} from "@workspace/core/branches";
 import { DescriptionImageCache } from "@workspace/core/description-image";
 import {
   PendingRepositoryConnections,
   PreparedPulls,
   RepositoryLifetimes,
 } from "@workspace/core/pull-details";
-import { readPullPage } from "@workspace/core/pull-queue";
 import {
   checkExpectedAccess,
   parseRepository,
@@ -16,7 +19,10 @@ import { ReviewCache } from "@workspace/core/review-cache";
 import { ReviewChats } from "@workspace/core/review-chat";
 import { SessionReviewSlots } from "@workspace/core/review-scheduler";
 import { type CacheScope, SqliteStore } from "@workspace/core/sqlite-store";
-import { workspacePreferences } from "@workspace/core/workspace-preferences";
+import {
+  guidanceForRepository,
+  workspacePreferences,
+} from "@workspace/core/workspace-preferences";
 import type { Vault } from "../account/vault";
 
 export type RepositoryVault = Pick<
@@ -59,7 +65,8 @@ export function createRepositorySession(
   }
 
   const preferences = preferenceScope && workspacePreferences(preferenceScope);
-  const reviewGuidance = () => preferences?.read()?.reviewGuidance;
+  const reviewGuidance = (url: string) =>
+    guidanceForRepository(preferences?.read(), url);
 
   async function savedRepository(input: unknown) {
     if (!input || typeof input !== "object" || !("url" in input))
@@ -88,14 +95,17 @@ export function createRepositorySession(
           input,
           profile.repositories.find(({ url }) => url === grant.url),
         );
-        await readPullPage(grant, profile.credentials, 1, {
+        return checkRepositoryConnection(
+          preferences,
+          grant,
+          profile.credentials,
           signal,
-          compare: false,
-        });
+        );
       },
-      async () => {
+      async (seedTarget) => {
         await vault.saveRepository(grant);
         forgetRepository(grant.url);
+        seedTarget?.();
       },
     );
     return grant.url;
@@ -134,6 +144,7 @@ export function createRepositorySession(
     },
     slots,
     preferences,
+    targetBranch: (url: string) => repositoryBranchTarget(preferences, url),
     reviewGuidance,
     prepared,
     descriptionImages,

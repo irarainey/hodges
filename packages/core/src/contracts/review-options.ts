@@ -17,6 +17,11 @@ export const reviewLengths = ["short", "medium", "long"] as const;
 
 export type ReviewLength = (typeof reviewLengths)[number];
 
+export interface ReviewGuidance {
+  general?: string;
+  repository?: string;
+}
+
 export const defaultReviewLength: ReviewLength = "medium";
 
 const reviewBudgets = {

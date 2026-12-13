@@ -1,4 +1,5 @@
 import { type AssistantMessageEvent, defineTool } from "@microsoft/copilot-sdk";
+import type { ReviewGuidance } from "../contracts/review-options";
 import { type Activity, failureOutcome } from "../observability/activity-log";
 import { exceptionDetails } from "../observability/exception-details";
 import { exceptionLocation } from "../observability/exception-location";
@@ -39,7 +40,7 @@ export interface AgentTask<T> {
   fileDraft?: boolean;
   model?: string;
   tool?: typeof mockDiff;
-  guidance?: string;
+  guidance?: ReviewGuidance;
   maxOutputTokens?: number;
   instruction: string;
   prompt: string;

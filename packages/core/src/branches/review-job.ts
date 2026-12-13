@@ -5,7 +5,11 @@ import type {
 } from "../contracts/analysis-engine";
 import type { BranchComparison } from "../contracts/branches";
 import type { CachedFileReport, PullReport } from "../contracts/reports";
-import type { ReviewLength, ReviewProgress } from "../contracts/review-options";
+import type {
+  ReviewGuidance,
+  ReviewLength,
+  ReviewProgress,
+} from "../contracts/review-options";
 import type { RepositoryGrant } from "../repository/address";
 import { RepositoryError, StaleFileDiffError } from "../repository/errors";
 import { type ReviewLifetime, withReviewLifetime } from "../review/lifetime";
@@ -44,7 +48,7 @@ export interface BranchJob extends ReviewLifetime {
   comparison: BranchComparison;
   reviewers: Reviewers;
   slots: SessionReviewSlots;
-  guidance?: string;
+  guidance?: ReviewGuidance;
   length: ReviewLength;
   progress: (event: ReviewProgress) => Promise<void>;
   overviewOnly: boolean;
@@ -78,11 +82,14 @@ export async function withBranchJob<T>(
     path !== undefined,
     async (lifetime) => {
       const { signal } = lifetime;
+      if (typeof branch === "string" && branch === request.targetBranch?.())
+        throw new StaleFileDiffError(branchErrors.stale);
       const comparison = await getBranchComparison(
         grant,
         credentials,
         branch,
         signal,
+        request.targetBranch,
       );
       signal.throwIfAborted();
       if (comparison.revision !== revision)
@@ -116,7 +123,13 @@ export async function withBranchJob<T>(
       if (overviewOnly && !cache)
         throw new RepositoryError(branchErrors.missingReports);
       const verify = () =>
-        verifyBranchComparison(grant, credentials, comparison, signal);
+        verifyBranchComparison(
+          grant,
+          credentials,
+          comparison,
+          signal,
+          request.targetBranch,
+        );
       const progress = async (event: ReviewProgress) => {
         signal.throwIfAborted();
         if (!overviewOnly || event.kind === "synthesis") {

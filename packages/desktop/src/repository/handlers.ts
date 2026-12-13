@@ -55,7 +55,7 @@ export function registerRepositoryHandlers(
     model: string | undefined,
     length: ReviewLength,
   ) {
-    const guidance = reviewGuidance();
+    const guidance = reviewGuidance(url);
     return (number: number, stamp?: string) =>
       reviews.displayRating(url, number, stamp, model, length, guidance);
   }
@@ -226,7 +226,7 @@ export function registerRepositoryHandlers(
           prepared,
           reviews,
           {
-            guidance: reviewGuidance(),
+            guidance: reviewGuidance(grant.url),
             grant,
             credentials,
             number,

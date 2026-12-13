@@ -70,6 +70,7 @@ export function provider(comparison = data()) {
       );
     for (const [name, sha] of [
       ["trunk", refs.base],
+      ["release", refs.base],
       [branch, refs.head],
       ["same-head", refs.head],
     ]) {

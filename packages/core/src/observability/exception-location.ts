@@ -14,6 +14,8 @@ const sourceFiles = [
   "packages/core/src/copilot/session.ts",
   "packages/core/src/copilot/setup.ts",
   "packages/core/src/diff/file-contents.ts",
+  "packages/core/src/repository/provider-http.ts",
+  "packages/core/src/repository/rate-limit.ts",
   "packages/core/src/repository/reader.ts",
   "packages/core/src/review/selection.ts",
   "packages/core/src/review/reports/json.ts",

@@ -20,6 +20,10 @@ import {
 } from "./review-job";
 
 export { getBranchComparison, listBranches } from "./comparison";
+export {
+  checkRepositoryConnection,
+  repositoryBranchTarget,
+} from "./connection";
 export { getBranchHead } from "./refs";
 export { openBranchComparison } from "./saved-review";
 

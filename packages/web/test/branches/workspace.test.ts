@@ -163,6 +163,39 @@ it.each([
   expect(branches.picker.opened.value).toBe(false);
 });
 
+it("reloads against a changed comparison target without starting a review and never lists the target against itself", async () => {
+  const {
+    controller: { branches },
+    api,
+    prefs,
+  } = launch();
+  const { settings } = useWorkspaceProfile();
+  prefs.autoSummarise = false;
+  vi.spyOn(api, "getBranchHead").mockResolvedValue("a".repeat(40));
+  const compare = vi
+    .spyOn(api, "getBranchComparison")
+    .mockImplementation(async (_, name) => ({
+      ...comparison(name),
+      defaultBranch:
+        settings.repositoryPreferences[repo]?.defaultBranch ?? "main",
+    }));
+  const run = vi.spyOn(api, "reviewBranch");
+  settings.selectedBranches = { [repo]: [topic, "release"] };
+  await branches.open(topic);
+  settings.repositoryPreferences = { [repo]: { defaultBranch: "release" } };
+  await vi.waitFor(() =>
+    expect(branches.comparison.value?.defaultBranch).toBe("release"),
+  );
+  expect(branches.names.value).toEqual([topic]);
+  expect(settings.selectedBranches[repo]).toEqual([topic, "release"]);
+  expect(branches.card(topic).target).toBe("release");
+  settings.repositoryPreferences = { [repo]: { defaultBranch: topic } };
+  await vi.waitFor(() => expect(branches.selected.value).toBeUndefined());
+  expect(branches.names.value).toEqual(["release"]);
+  expect(compare).toHaveBeenCalledTimes(2);
+  expect(run).not.toHaveBeenCalled();
+});
+
 it("stops a repeated cursor and lets the user retry without presenting a partial list", async () => {
   const {
     api,

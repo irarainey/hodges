@@ -166,12 +166,16 @@ it("restores desktop reviews across restarts and identifies previous results aft
   }
   const pr = { url, number: 1, id: randomUUID() };
   const first = host();
-  const guidance = "Explain changes for existing callers.";
+  const guidance = {
+    general: "Explain changes for existing callers.",
+    repository: "Explain private-client compatibility.",
+  };
   const preference = {
     changes: {
       repository: { action: "add", url },
       autoSummarise: false,
-      reviewGuidance: guidance,
+      reviewGuidance: guidance.general,
+      repositoryPreference: { url, reviewGuidance: guidance.repository },
       models: { github: "desktop-model" },
     },
   };
@@ -190,7 +194,7 @@ it("restores desktop reviews across restarts and identifies previous results aft
   );
   expect(JSON.stringify(record.mock.calls)).not.toContain(url);
   await first(channels.summarisePull, { ...pr, id: randomUUID(), commit: sha });
-  expect(engine.summarisePull.mock.lastCall?.at(-1)).toBe(guidance);
+  expect(engine.summarisePull.mock.lastCall?.at(-1)).toEqual(guidance);
   db.close();
   db = new SqliteStore(path);
   const reopened = host();
@@ -261,7 +265,8 @@ it("restores desktop reviews across restarts and identifies previous results aft
     request: { action: "ask", id, question, expectedTurns: 0 },
   })) as ReviewChatResult;
   expect.assert(thread);
-  expect(answerReview.mock.lastCall?.at(-1)).toBe(guidance);
+  expect(answerReview.mock.lastCall?.at(-1)).toEqual(guidance);
+  expect(JSON.stringify(record.mock.calls)).not.toContain(guidance.repository);
   db.close();
   db = new SqliteStore(path);
   const restarted = host(true);

@@ -203,15 +203,9 @@ it("promotes previous revisions' reports only after matching the current patch, 
     cache.beginPull(url, 2, next),
     cache.beginPull(url, 1, next, "another-model"),
     cache.beginPull(url, 1, next, undefined, "short"),
-    cache.beginPull(
-      url,
-      1,
-      next,
-      undefined,
-      undefined,
-      false,
-      "Focus on compatibility.",
-    ),
+    cache.beginPull(url, 1, next, undefined, undefined, false, {
+      general: "Focus on compatibility.",
+    }),
     new ReviewCache().beginPull(url, 1, next),
   ]) {
     expect(scoped.reuseFile(file.path, file.fingerprint)).toBeUndefined();
@@ -277,6 +271,9 @@ it("does not promote a dismissed finding when the file is unchanged but its call
 it("keeps reviews made with other guidance as history, not current PR or commit evidence", () => {
   const cache = new ReviewCache();
   const pr = { ...details, headCommit: "abc", queueStamp: "stamp" };
+  const general = "Focus on upgrades.";
+  const repository = "Explain service restarts.";
+  const guidance = { general, repository };
   const previous = cache.beginPull(
     url,
     1,
@@ -284,7 +281,7 @@ it("keeps reviews made with other guidance as history, not current PR or commit 
     undefined,
     "short",
     false,
-    "Focus on upgrades.",
+    guidance,
   );
   previous.saveFile(file);
   previous.savePull(report);
@@ -292,21 +289,29 @@ it("keeps reviews made with other guidance as history, not current PR or commit 
     revision: pr.revision,
     stamp: pr.queueStamp,
     length: "short",
-    guidance: "Focus on upgrades.",
+    guidance,
   });
-  const restored = (guidance: string) =>
-    cache.restoreDisplayed(url, 1, pr, undefined, "short", guidance).cached;
-  expect(restored("Focus on readers.")).toMatchObject({
+  const restored = (preferences: typeof guidance) =>
+    cache.restoreDisplayed(url, 1, pr, undefined, "short", preferences).cached;
+  const changedGuidance = { general, repository: "Different service." };
+  expect(restored(changedGuidance)).toMatchObject({
     pull: { previous: true },
     files: [{ report: { previous: true } }],
     commitHistory: [{ id: pr.headCommit }],
   });
-  expect(restored("Focus on readers.")?.commits).toEqual([
+  expect(restored(changedGuidance)?.commits).toEqual([
     { id: pr.headCommit, report: { ...report, previous: true } },
   ]);
-  expect(
-    cache.restore(url, 1, pr, undefined, "short", "Focus on readers.").cached,
-  ).toBeUndefined();
+  for (const mismatch of [
+    changedGuidance,
+    { general: "Other style.", repository },
+    { general: repository, repository: general },
+    { general },
+    { repository },
+  ])
+    expect(
+      cache.restore(url, 1, pr, undefined, "short", mismatch).cached,
+    ).toBeUndefined();
   expect(
     cache.reviewedTip(
       url,
@@ -314,10 +319,10 @@ it("keeps reviews made with other guidance as history, not current PR or commit 
       pr.queueStamp,
       undefined,
       "short",
-      "Focus on readers.",
+      changedGuidance,
     ),
   ).toBeUndefined();
-  expect(restored("Focus on upgrades.")).toMatchObject({
+  expect(restored({ repository, general })).toMatchObject({
     pull: report,
     files: [file],
     commits: [{ id: pr.headCommit }],

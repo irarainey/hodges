@@ -50,12 +50,14 @@ function azure() {
         );
       }
       const filter = params.get("filter");
-      expect(["heads/trunk", `heads/${branch}`]).toContain(filter);
+      expect(["heads/trunk", "heads/release", `heads/${branch}`]).toContain(
+        filter,
+      );
       return Response.json({
         value: [
           {
             name: `refs/${filter}${refs.prefixOnly ? "-other" : ""}`,
-            objectId: filter === "heads/trunk" ? base : refs.head,
+            objectId: filter === `heads/${branch}` ? refs.head : base,
           },
         ],
       });
@@ -137,16 +139,18 @@ afterEach(() => vi.unstubAllGlobals());
 
 it("withholds Azure branch file and overview conversations when original file access changes but the ref does not", async () => {
   const { refs } = azure();
+  const targetBranch = () => "release";
   const { revision } = await getBranchComparison(
     project,
     credentials,
     branch,
     signal,
+    targetBranch,
   );
   const db = new SqliteStore(":memory:");
   onTestFinished(() => db.close());
   const chats = new ReviewChats(db.scope("desktop"));
-  const input = { ...request(revision), grant: project, chats };
+  const input = { ...request(revision), grant: project, chats, targetBranch };
   const reviewed = await reviewBranch(engine(), input);
   const model = { answerReview: vi.fn(async () => "It moved.") };
   const ids = [reviewed.files[0].report.chatId, reviewed.overview.chatId];

@@ -1,7 +1,6 @@
 import type {
   DesktopBridge,
   RepositoryReply,
-  ReviewChatResult,
   ReviewModel,
 } from "@workspace/core/contracts";
 import type { WorkspacePreferences } from "@workspace/core/workspace-preferences";
@@ -25,10 +24,8 @@ async function repositoryRequest<T>(
     | typeof channels.updatePreferences
     | typeof channels.listReviewModels
     | typeof channels.reviewConcurrency
-    | typeof channels.connectRepository
     | typeof channels.removeRepository
-    | typeof channels.clearReviewData
-    | typeof channels.reviewChat,
+    | typeof channels.clearReviewData,
   input: unknown,
 ): Promise<T> {
   const reply: RepositoryReply<T> = await invoke(channel, input);
@@ -105,8 +102,7 @@ const bridge: DesktopBridge = {
     repositoryRequest<void>(channels.reviewConcurrency, value),
   listReviewModels: () =>
     repositoryRequest<ReviewModel[]>(channels.listReviewModels, undefined),
-  connectRepository: (input) =>
-    repositoryRequest<string>(channels.connectRepository, input),
+  connectRepository: (input) => invoke(channels.connectRepository, input),
   removeRepository: (url) =>
     repositoryRequest<void>(channels.removeRepository, url),
   clearReviewData: () =>
@@ -220,7 +216,7 @@ const bridge: DesktopBridge = {
       request,
     };
     if (request.action !== "ask" || !onText)
-      return repositoryRequest<ReviewChatResult>(channels.reviewChat, input);
+      return invoke(channels.reviewChat, input);
     const streamId = crypto.randomUUID();
     const receive = (_: unknown, id: unknown, delta: unknown) => {
       if (id === streamId && (delta === null || typeof delta === "string"))
@@ -228,7 +224,7 @@ const bridge: DesktopBridge = {
     };
     ipcRenderer.on(channels.chatText, receive);
     try {
-      return await repositoryRequest<ReviewChatResult>(channels.reviewChat, {
+      return await invoke(channels.reviewChat, {
         ...input,
         streamId,
       });

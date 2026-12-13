@@ -239,7 +239,7 @@ it("does not publish an interrupted wording check or reuse the overview for anot
       ...request,
       cache,
       execution,
-      guidance: "Different review settings",
+      guidance: { repository: "Different review settings" },
     }),
   ).rejects.toThrow(/no longer matches/);
   await expect(

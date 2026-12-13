@@ -1,5 +1,6 @@
 import type { ApiClient } from "@workspace/core/contracts";
 import { type Ref, ref, shallowRef } from "vue";
+import { listRepositoryBranches } from "./list-branches";
 
 export function createBranchPicker(
   api: ApiClient,
@@ -30,32 +31,16 @@ export function createBranchPicker(
     loading.value = true;
     error.value = "";
     try {
-      const branches = new Set<string>();
-      const cursors = new Set<string>();
-      let cursor: string | undefined;
-      for (let page = 1; ; page++) {
-        const result = await api.listBranches(
-          repository,
-          cursor ?? page,
-          request.signal,
-        );
-        if (request.signal.aborted) return;
-        for (const name of result.branches) branches.add(name);
-        if (!result.more) {
-          defaultBranch.value = result.defaultBranch;
-          branches.delete(result.defaultBranch);
-          names.value = [...branches].sort((a, b) => a.localeCompare(b));
-          break;
-        }
-        cursor = result.cursor;
-        if (cursor) {
-          if (cursors.has(cursor))
-            throw new Error(
-              "The provider repeated a page of branches. Retry loading the list.",
-            );
-          cursors.add(cursor);
-        }
-      }
+      const branches = await listRepositoryBranches(
+        api,
+        repository,
+        request.signal,
+      );
+      if (request.signal.aborted) return;
+      defaultBranch.value = branches.defaultBranch;
+      names.value = branches.names.filter(
+        (name) => name !== branches.defaultBranch,
+      );
     } catch (cause) {
       if (!request.signal.aborted)
         error.value =

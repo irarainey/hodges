@@ -2,6 +2,7 @@ import {
   getBranchHead,
   listBranches,
   openBranchComparison,
+  repositoryBranchTarget,
   reviewBranch,
   reviewBranchFile,
 } from "@workspace/core/branches";
@@ -12,7 +13,10 @@ import type { Context } from "hono";
 import type { ServerApp, ServerEngine } from "../app/app";
 import { compressibleJson } from "../http/json";
 import type { ActivityEnv } from "../observability/activity";
-import type { ReviewGuidance } from "../preferences/routes";
+import type {
+  ReviewGuidance,
+  WorkspacePreferencesFor,
+} from "../preferences/routes";
 import type { ReviewJobs } from "../review/jobs";
 import type { CurrentSession } from "../sessions/cookies";
 import { readRepositoryResponse, repositoryFailure } from "./read-response";
@@ -22,6 +26,7 @@ export function registerBranchRoutes(
   engine: ServerEngine,
   currentSession: CurrentSession,
   reviewGuidance: ReviewGuidance,
+  workspacePreferencesFor: WorkspacePreferencesFor,
   { reviewBusy, reviewJob }: ReviewJobs,
 ) {
   async function handle(
@@ -49,8 +54,18 @@ export function registerBranchRoutes(
       ]);
       signal.throwIfAborted();
       const branch = c.req.query("branch");
+      const targetBranch = repositoryBranchTarget(
+        await workspacePreferencesFor(c),
+        url,
+      );
       if (action === "head") {
-        const head = await getBranchHead(grant, credentials, branch, signal);
+        const head = await getBranchHead(
+          grant,
+          credentials,
+          branch,
+          signal,
+          targetBranch,
+        );
         signal.throwIfAborted();
         return c.json(head);
       }
@@ -60,16 +75,18 @@ export function registerBranchRoutes(
           credentials,
           c.req.query("cursor") ?? Number(c.req.query("page")),
           signal,
+          targetBranch,
         );
         signal.throwIfAborted();
         return compressibleJson(c, page);
       }
       const profile = {
+        targetBranch,
         chats: engine.answerReview ? session.chats : undefined,
         model: c.req.query("model"),
         length: c.req.query("length"),
         store: session.reviews.sourceStore,
-        guidance: await reviewGuidance(c),
+        guidance: await reviewGuidance(c, grant.url),
       };
       signal.throwIfAborted();
       if (action === "compare") {

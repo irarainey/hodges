@@ -59,7 +59,9 @@ The review entry also reports the selected models, recognised model names used, 
 
 ## An action reports an error
 
-Read the final outcome. A review or chat can fail or be cancelled after HTTP reports success. The reverse can happen too: `handled=feedback:repository-access:403(2)` on a completed action means two optional reads were denied, not that the whole action failed. On a failed model list, `(tls)` points to a certificate or trust-store problem, not an empty list.
+Read the final outcome. A review or chat can fail or be cancelled after HTTP reports success. The reverse can happen too: `handled=feedback:authorization:403(2)` on a completed action means two optional reads were denied, not that the whole action failed. On a failed model list, `(tls)` points to a certificate or trust-store problem, not an empty list.
+
+On a repository read, `providerStatus` is the upstream HTTP status. For example, `providerStatus=403` with `(rate_limit)` means GitHub asked Hodges to wait, not that access was denied. `(authentication)` points to a rejected credential, `(authorization)` to missing access, and `(repository-service)` to a 5xx from the repository provider. See [repository recovery steps](guide/repository-access.md#if-a-repository-read-fails). No raw provider error bodies or headers are logged.
 
 For a failed **model attempt**, check `modelTask`, `stage` and `retry`. `stage=model-call` means the SDK call failed; `stage=model-result` means Hodges received a reply but could not use it. `retry=0` is the first attempt. A later successful correction does not erase the earlier failure. For example, `rule=invalid-json` means the reply could not be parsed, while `rule=missing-scorecard` means JSON was read but the scores were absent. `providerStatus`, when present, is the status reported by the model provider, not the status sent to your browser.
 

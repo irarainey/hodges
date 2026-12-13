@@ -38,6 +38,15 @@ Use an address like `https://dev.azure.com/ORGANISATION/PROJECT/_git/REPOSITORY`
 2. Under **Scopes**, choose **Custom defined → Code → Read** (`vso.code`), then **Create**. This token is scoped to an organisation, not a single repository; your account's permissions still apply. Leave **Full access** and write permissions off.
 3. Copy the token into Hodges' **Azure DevOps personal access token** field and choose **Connect repository**. If it fails, check the organisation, expiry and scope. If your organisation blocks PATs, ask an administrator about the policy rather than adding permissions.
 
+## If a repository read fails
+
+The HTTP number in a provider error is from GitHub, GitLab or Azure DevOps. It does not mean your model account has failed.
+
+- **401 — credential rejected.** Reconnect GitHub if you used its sign-in. If you used a repository token, check its expiry or revocation and replace it in Setup if needed.
+- **403 — access denied.** Check the repository selection, read permissions and organisation approval for the credential you used (see the provider instructions above). Do not grant write access.
+- **Rate limit — 429, or a GitHub 403 identified as throttling.** Wait for the retry time. The pull list can be incomplete until the next refresh; replacing the token is not the remedy.
+- **5xx — provider error.** Retry the read later and check the provider's service status if it persists. Keep your existing connection.
+
 <a name="once-connected"></a>
 
 ## Open the workspace

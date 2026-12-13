@@ -112,13 +112,16 @@ class Session implements AuthProvider {
   }
   connect(
     grant: RepositoryGrant,
-    validate: (signal: AbortSignal) => Promise<unknown>,
+    validate: (signal: AbortSignal) => Promise<(() => void) | undefined>,
   ) {
     return this.connecting.connect(
       grant.url,
       this.lifetime.signal,
       validate,
-      () => this.setGrant(grant),
+      (seedTarget) => {
+        this.setGrant(grant);
+        seedTarget?.();
+      },
     );
   }
   setGrant(grant: RepositoryGrant) {

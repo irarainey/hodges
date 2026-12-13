@@ -19,6 +19,7 @@ import type {
   PullReport,
 } from "../contracts/reports";
 import {
+  type ReviewGuidance,
   type ReviewLength,
   type ReviewModel,
   reviewBudget,
@@ -140,7 +141,7 @@ export class CopilotService implements AnalysisEngine {
     signal: AbortSignal,
     model?: string,
     length?: ReviewLength,
-    guidance?: string,
+    guidance?: ReviewGuidance,
     drafts?: readonly PullReport[],
   ): Promise<PullReport> {
     const budget = reviewBudget(evidence.scope, length, evidence);
@@ -174,7 +175,7 @@ export class CopilotService implements AnalysisEngine {
     inputs: OverviewInput[],
     signal: AbortSignal,
     model?: string,
-    guidance?: string,
+    guidance?: ReviewGuidance,
   ) {
     return this.assessEvidence(
       input,
@@ -196,7 +197,7 @@ export class CopilotService implements AnalysisEngine {
     evidence: DescriptionEvidence,
     signal: AbortSignal,
     model?: string,
-    guidance?: string,
+    guidance?: ReviewGuidance,
     drafts?: readonly DescriptionAssessment[],
   ) {
     return this.assessEvidence(
@@ -221,7 +222,7 @@ export class CopilotService implements AnalysisEngine {
     signal: AbortSignal,
     model?: string,
     onText?: (delta: string) => void,
-    guidance?: string,
+    guidance?: ReviewGuidance,
   ) {
     const answer = chatAnswer(onText);
     return this.assessEvidence(
@@ -279,7 +280,7 @@ export class CopilotService implements AnalysisEngine {
     signal: AbortSignal,
     model?: string,
     length?: ReviewLength,
-    guidance?: string,
+    guidance?: ReviewGuidance,
   ) {
     const budget = reviewBudget("file", length);
     return this.assessEvidence(
@@ -306,7 +307,7 @@ export class CopilotService implements AnalysisEngine {
     signal: AbortSignal,
     model?: string,
     length?: ReviewLength,
-    guidance?: string,
+    guidance?: ReviewGuidance,
     drafts?: readonly FileReport[],
   ): Promise<FileReport> {
     const { task, parse } = fileAssessment(change, length);
@@ -327,7 +328,7 @@ export class CopilotService implements AnalysisEngine {
       model?: string;
       evidence: object;
       drafts?: readonly (PullReport | FileReport | DescriptionAssessment)[];
-      guidance?: string;
+      guidance?: ReviewGuidance;
       instruction: string;
       prompt: string;
       correctionPrompt?: string;

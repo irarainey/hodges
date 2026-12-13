@@ -51,7 +51,7 @@ export class HttpApiClient extends HttpAccountClient implements ApiClient {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),
-        keepalive: !("import" in input),
+        keepalive: "changes" in input && !input.changes.repositoryPreference,
       })
     ).json();
   }
@@ -198,7 +198,7 @@ export class HttpApiClient extends HttpAccountClient implements ApiClient {
       !response.headers.get("Content-Type")?.includes("text/event-stream")
     )
       throw new Error("Chat reply stream missing.");
-    return readChatStream(response.body, request.id, stream);
+    return readChatStream(response.body, request.id, stream, this.failure);
   }
   async setReviewConcurrency(value: number) {
     await this.request(`review-concurrency?limit=${value}`, { method: "PUT" });
@@ -286,28 +286,16 @@ export class HttpApiClient extends HttpAccountClient implements ApiClient {
     const path = `repositories/summary?${new URLSearchParams({ url, pull: String(number), ...(model && { model }), ...(length && { length }), ...(options?.concurrency !== undefined && { concurrency: String(options.concurrency) }), ...(options?.snapshot && { snapshot: options.snapshot }), ...(options?.fresh && { fresh: "true" }), ...(options?.overviewOnly && { overviewOnly: "true" }), ...(options?.resumeDescription !== undefined && { resumeDescription: options.resumeDescription }), ...(file && { file: file.path, fingerprint: file.fingerprint }), ...(selection && "commit" in selection && { commit: selection.commit }) })}`;
     // Fetch can abort before the host finishes releasing the previous model.
     // Only retry 409: the host declined the request before starting a model call.
+    let response: Response;
     for (let attempt = 0; ; attempt++) {
       signal.throwIfAborted();
       try {
-        const response = await this.request(path, {
+        response = await this.request(path, {
           method: "POST",
           signal,
           ...(onProgress && { headers: { Accept: "text/event-stream" } }),
         });
-        if (!onProgress) {
-          const result: unknown = await response.json();
-          if (!isReviewResult(result, scope))
-            throw new Error("Invalid review result.");
-          return result;
-        }
-        if (
-          !response.body ||
-          !response.headers.get("Content-Type")?.includes("text/event-stream")
-        )
-          throw new Error("Review progress stream missing.");
-        return await readReviewStream(response.body, scope, (event) => {
-          if (!signal.aborted) onProgress(event);
-        });
+        break;
       } catch (error) {
         if (
           !(error instanceof HttpError) ||
@@ -320,5 +308,24 @@ export class HttpApiClient extends HttpAccountClient implements ApiClient {
         );
       }
     }
+    if (!onProgress) {
+      const result: unknown = await response.json();
+      if (!isReviewResult(result, scope))
+        throw new Error("Invalid review result.");
+      return result;
+    }
+    if (
+      !response.body ||
+      !response.headers.get("Content-Type")?.includes("text/event-stream")
+    )
+      throw new Error("Review progress stream missing.");
+    return readReviewStream(
+      response.body,
+      scope,
+      (event) => {
+        if (!signal.aborted) onProgress(event);
+      },
+      this.failure,
+    );
   }
 }

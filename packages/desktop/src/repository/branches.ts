@@ -55,12 +55,14 @@ export function registerBranchHandlers(
         const signal = AbortSignal.any([lifetime, cancel]);
         signal.throwIfAborted();
         const branch = "branch" in input ? input.branch : undefined;
+        const targetBranch = session.targetBranch(grant.url);
         const profile = () => ({
+          targetBranch,
           chats: engine.answerReview ? session.reviewChats() : undefined,
           store: session.reviews.sourceStore,
           model: "model" in input ? input.model : undefined,
           length: "length" in input ? input.length : undefined,
-          guidance: session.reviewGuidance(),
+          guidance: session.reviewGuidance(grant.url),
         });
         let result:
           | string
@@ -74,9 +76,16 @@ export function registerBranchHandlers(
             credentials,
             "page" in input ? input.page : undefined,
             signal,
+            targetBranch,
           );
         } else if (action === "head") {
-          result = await getBranchHead(grant, credentials, branch, signal);
+          result = await getBranchHead(
+            grant,
+            credentials,
+            branch,
+            signal,
+            targetBranch,
+          );
         } else if (action === "compare") {
           result = await openBranchComparison(
             grant,

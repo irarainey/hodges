@@ -1,3 +1,4 @@
+import { checkRepositoryConnection } from "@workspace/core/branches";
 import { isInlineCommentRevision } from "@workspace/core/contracts";
 import {
   descriptionImageSelection,
@@ -24,7 +25,10 @@ import {
 import { openReviewedPull } from "@workspace/core/review-selection";
 import type { ServerApp, ServerEngine } from "../app/app";
 import { compressibleJson, isJsonRequest } from "../http/json";
-import type { ReviewGuidance } from "../preferences/routes";
+import type {
+  ReviewGuidance,
+  WorkspacePreferencesFor,
+} from "../preferences/routes";
 import type { CurrentSession } from "../sessions/cookies";
 import { readRepositoryResponse, repositoryFailure } from "./read-response";
 
@@ -33,6 +37,7 @@ export function registerRepositoryRoutes(
   engine: ServerEngine,
   currentSession: CurrentSession,
   reviewGuidance: ReviewGuidance,
+  workspacePreferencesFor: WorkspacePreferencesFor,
 ) {
   app.delete("/api/repositories/cache", async (c) => {
     const session = currentSession(c);
@@ -73,8 +78,13 @@ export function registerRepositoryRoutes(
         }
         const grant = validateGrant(input);
         checkExpectedAccess(input, session.grant(grant.url));
-        await session.connect(grant, (signal) =>
-          readPullPage(grant, credentials, 1, { signal, compare: false }),
+        await session.connect(grant, async (signal) =>
+          checkRepositoryConnection(
+            await workspacePreferencesFor(c),
+            grant,
+            credentials,
+            signal,
+          ),
         );
         return c.json(grant.url);
       }
@@ -183,7 +193,7 @@ export function registerRepositoryRoutes(
       }
       const model = validateReviewModelProfile(c.req.query("model"));
       const length = validateReviewLength(c.req.query("length"));
-      const guidance = await reviewGuidance(c);
+      const guidance = await reviewGuidance(c, grant.url);
       const rating = (number: number, stamp?: string) =>
         session.reviews.displayRating(
           url,

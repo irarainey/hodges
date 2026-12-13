@@ -3,13 +3,19 @@ import type { Credentials } from "../contracts/account";
 import type { BranchComparison } from "../contracts/branches";
 import { hasDuplicatePaths } from "../pulls/github-files";
 import type { RepositoryGrant } from "../repository/address";
-import { RepositoryError, StaleFileDiffError } from "../repository/errors";
+import { StaleFileDiffError } from "../repository/errors";
 import { azureBranchComparison } from "./azure";
 import { branchErrors, invalid } from "./errors";
 import { githubComparison } from "./github";
 import { gitlabComparison } from "./gitlab";
 import { branchName } from "./name";
-import { type BranchReader, branchReader } from "./refs";
+import {
+  type BranchReader,
+  type BranchTarget,
+  branchReader,
+  comparisonTarget,
+  requireSourceBranch,
+} from "./refs";
 
 export { listBranches } from "./refs";
 
@@ -18,19 +24,25 @@ export async function branchTips(
   credentials: Credentials,
   requested: unknown,
   signal: AbortSignal,
+  target?: BranchTarget,
+  expectedTarget?: string,
 ) {
   const branch = branchName(requested);
   const reader = branchReader(grant, credentials, signal);
-  const defaultBranch = await reader.defaultName();
-  if (branch === defaultBranch)
-    throw new RepositoryError(
-      "Choose a branch other than the repository's default branch.",
-    );
+  const saved = target?.();
+  const defaultBranch = await comparisonTarget(reader, saved);
+  if (expectedTarget !== undefined && defaultBranch !== expectedTarget)
+    throw new StaleFileDiffError(branchErrors.stale);
+  requireSourceBranch(branch, defaultBranch);
   const [base, head] = await Promise.all([
     reader.tip(defaultBranch),
     reader.tip(branch),
   ]);
-  return { reader, branch, defaultBranch, head, base };
+  const confirmTarget = () => {
+    if (target?.() !== saved) throw new StaleFileDiffError(branchErrors.stale);
+  };
+  confirmTarget();
+  return { reader, confirmTarget, branch, defaultBranch, head, base };
 }
 
 export async function verifyBranchComparison(
@@ -38,19 +50,18 @@ export async function verifyBranchComparison(
   credentials: Credentials,
   comparison: BranchComparison,
   signal: AbortSignal,
+  target?: BranchTarget,
 ) {
   const current = await branchTips(
     grant,
     credentials,
     comparison.branch,
     signal,
+    target,
+    comparison.defaultBranch,
   );
   signal.throwIfAborted();
-  if (
-    current.head !== comparison.head ||
-    current.base !== comparison.base ||
-    current.defaultBranch !== comparison.defaultBranch
-  )
+  if (current.head !== comparison.head || current.base !== comparison.base)
     throw new StaleFileDiffError(branchErrors.stale);
 }
 
@@ -59,14 +70,18 @@ export async function getBranchComparison(
   credentials: Credentials,
   requested: unknown,
   signal: AbortSignal,
+  target?: BranchTarget,
 ): Promise<BranchComparison> {
-  const { reader, ...tips } = await branchTips(
+  const { reader, confirmTarget, ...tips } = await branchTips(
     grant,
     credentials,
     requested,
     signal,
+    target,
   );
-  return pinnedBranchComparison(reader, grant.url, tips);
+  const comparison = await pinnedBranchComparison(reader, grant.url, tips);
+  confirmTarget();
+  return comparison;
 }
 
 export async function pinnedBranchComparison(

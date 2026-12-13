@@ -1,10 +1,8 @@
 import {
-  isRetryDelay,
   PullDetailError,
-  RepositoryAccessError,
-  RepositoryRateLimitError,
   StaleFileDiffError,
 } from "@workspace/core/repositories";
+import { providerFailure } from "./provider-failure";
 
 export class HttpError extends Error {
   constructor(
@@ -24,19 +22,30 @@ export function httpFailure(status: number, detail: unknown) {
     typeof detail.error === "string"
   ) {
     if (status === 412) return new StaleFileDiffError(detail.error);
-    if (
-      status === 429 &&
-      "retryAfterMs" in detail &&
-      isRetryDelay(detail.retryAfterMs)
-    )
-      return new RepositoryRateLimitError(detail.error, detail.retryAfterMs);
-    if ("reconnect" in detail && detail.reconnect === true)
-      return new RepositoryAccessError(detail.error, status);
+    const provider = providerFailure(detail, status);
+    if (provider) return Object.assign(provider, { httpStatus: status });
     if ("code" in detail && detail.code === PullDetailError.code) {
       const cause = new PullDetailError();
       return new HttpError(status, cause.message, { cause });
     }
+
     return new HttpError(status, detail.error);
   }
   return new HttpError(status, `Request failed (HTTP ${status}).`);
+}
+
+export function streamHttpFailure(
+  payload: unknown,
+  failure: (status: number, detail: unknown) => Error,
+) {
+  if (
+    payload &&
+    typeof payload === "object" &&
+    "status" in payload &&
+    typeof payload.status === "number" &&
+    Number.isInteger(payload.status) &&
+    payload.status >= 400 &&
+    payload.status <= 599
+  )
+    return failure(payload.status, payload);
 }

@@ -72,7 +72,7 @@ export function createApp(
   registerRendererDiagnostics(app, sessions, diagnostics);
   const cookies = createSessionCookies(sessions, options);
   const { currentSession } = cookies;
-  const reviewGuidance = registerPreferenceRoutes(
+  const { reviewGuidance, workspacePreferencesFor } = registerPreferenceRoutes(
     app,
     sessions,
     currentSession,
@@ -80,9 +80,29 @@ export function createApp(
   );
   const jobs = createReviewJobs();
   registerModelRoutes(app, engine, currentSession);
-  registerRepositoryRoutes(app, engine, currentSession, reviewGuidance);
-  registerBranchRoutes(app, engine, currentSession, reviewGuidance, jobs);
-  registerChatRoute(app, engine, currentSession, reviewGuidance, jobs);
+  registerRepositoryRoutes(
+    app,
+    engine,
+    currentSession,
+    reviewGuidance,
+    workspacePreferencesFor,
+  );
+  registerBranchRoutes(
+    app,
+    engine,
+    currentSession,
+    reviewGuidance,
+    workspacePreferencesFor,
+    jobs,
+  );
+  registerChatRoute(
+    app,
+    engine,
+    currentSession,
+    reviewGuidance,
+    workspacePreferencesFor,
+    jobs,
+  );
   registerSummaryRoute(app, engine, currentSession, reviewGuidance, jobs);
   registerAccountRoutes(app, cookies);
   return app;

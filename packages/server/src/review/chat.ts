@@ -1,4 +1,5 @@
 import { failureOutcome } from "@workspace/core/activity-log";
+import { repositoryBranchTarget } from "@workspace/core/branches";
 import type { ChatDelta } from "@workspace/core/contracts";
 import { noteHostFailure } from "@workspace/core/host-diagnostics";
 import { ReviewError } from "@workspace/core/pull-report";
@@ -6,14 +7,16 @@ import {
   chatRequestTimeoutMs,
   modelRequestDeadline,
   parseRepository,
-  RepositoryAccessError,
-  RepositoryError,
 } from "@workspace/core/repositories";
 import { reviewChatTarget } from "@workspace/core/review-chat";
 import type { ServerApp, ServerEngine } from "../app/app";
 import { compressibleJson, isJsonRequest } from "../http/json";
 import { activityStream, serverActivity } from "../observability/activity";
-import type { ReviewGuidance } from "../preferences/routes";
+import type {
+  ReviewGuidance,
+  WorkspacePreferencesFor,
+} from "../preferences/routes";
+import { repositoryFailure } from "../repository/read-response";
 import type { CurrentSession } from "../sessions/cookies";
 import type { ReviewJobs } from "./jobs";
 
@@ -22,6 +25,7 @@ export function registerChatRoute(
   engine: ServerEngine,
   currentSession: CurrentSession,
   reviewGuidance: ReviewGuidance,
+  workspacePreferencesFor: WorkspacePreferencesFor,
   { reviewBusy, reviewJob }: ReviewJobs,
 ) {
   app.post("/api/repositories/chat", async (c) => {
@@ -33,27 +37,14 @@ export function registerChatRoute(
         401,
       );
     if (!isJsonRequest(c)) return c.text("Expected JSON", 415);
-    const failure = (error: unknown) => {
-      if (session.lifetime.signal.aborted)
-        return {
-          error: "Your session ended. Sign in again.",
-          reconnect: true,
-          status: 401 as const,
-        };
-      if (error instanceof RepositoryError)
-        return {
-          error: error.message,
-          ...(error instanceof RepositoryAccessError && { reconnect: true }),
-          status: 400 as const,
-        };
-      return {
-        error:
-          error instanceof ReviewError
-            ? error.message
-            : "Could not load review chat. Check your connection and try again.",
+    const failure = (error: unknown) =>
+      repositoryFailure(error, session.lifetime.signal) ?? {
+        body: {
+          error:
+            "Could not load review chat. Check your connection and try again.",
+        },
         status: 502 as const,
       };
-    };
     try {
       const { url } = parseRepository(c.req.query("url"));
       const pull = c.req.query("pull");
@@ -88,7 +79,11 @@ export function registerChatRoute(
           { error: "All review slots are busy. Try again shortly." },
           409,
         );
-      const guidance = ask ? await reviewGuidance(c) : undefined;
+      const guidance = ask ? await reviewGuidance(c, grant.url) : undefined;
+      const targetBranch =
+        "branch" in target
+          ? repositoryBranchTarget(await workspacePreferencesFor(c), url)
+          : undefined;
       const run = (onText?: (delta: ChatDelta) => void) =>
         session.chats.request(
           engine,
@@ -96,6 +91,7 @@ export function registerChatRoute(
             grant,
             credentials,
             ...target,
+            targetBranch,
             signal,
             slots: session.slots,
             guidance,
@@ -135,12 +131,13 @@ export function registerChatRoute(
               data: JSON.stringify(result),
             });
           } catch (error) {
-            c.var.finish(failureOutcome(error, signal), undefined, error);
+            const { status, body } = failure(error);
+            c.var.finish(failureOutcome(error, signal), status, error);
             await pending;
             if (!stream.aborted)
               await stream.writeSSE({
                 event: "error",
-                data: JSON.stringify(failure(error).error),
+                data: JSON.stringify({ status, ...body }),
               });
           }
         });
@@ -148,7 +145,7 @@ export function registerChatRoute(
       signal.throwIfAborted();
       return compressibleJson(c, result);
     } catch (error) {
-      const { status, ...body } = failure(error);
+      const { status, body } = failure(error);
       noteHostFailure(error);
       return c.json(body, status);
     }

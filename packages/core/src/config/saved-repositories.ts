@@ -40,5 +40,6 @@ export function changeSavedRepository(
     );
     delete next.pullSorts[url];
     delete next.selectedBranches[url];
+    delete next.repositoryPreferences[url];
   } else throw new RepositoryError("Invalid workspace preferences.");
 }

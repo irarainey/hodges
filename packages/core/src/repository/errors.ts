@@ -12,6 +12,15 @@ export class RepositoryError extends Error {
 
 export class RepositoryAccessError extends RepositoryError {}
 
+export function isProviderServerStatus(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 500 &&
+    value <= 599
+  );
+}
+
 export type PullDetailField =
   | "record"
   | "list"

@@ -31,8 +31,13 @@ export function useBranchWorkspace(
   const profile = useWorkspaceProfile();
   const preferences = usePreferences();
   const available = active;
-  const names = computed(
-    () => profile.settings.selectedBranches[repository] ?? [],
+  const configuredBase = computed(
+    () => profile.settings.repositoryPreferences[repository]?.defaultBranch,
+  );
+  const names = computed(() =>
+    (profile.settings.selectedBranches[repository] ?? []).filter(
+      (name) => name !== configuredBase.value,
+    ),
   );
   const defaultBranch = ref<string>();
   const picker = createBranchPicker(api, repository, available, defaultBranch);
@@ -283,7 +288,7 @@ export function useBranchWorkspace(
     return {
       loadingDetails: active && reading.value,
       refreshing: (active && reading.value) || !!tracking?.request,
-      target: state?.list.target ?? defaultBranch.value,
+      target: state?.list.target ?? configuredBase.value ?? defaultBranch.value,
       files: state?.list.files,
       commits: state?.list.commits,
       level: state?.review?.overview.level,
@@ -316,9 +321,15 @@ export function useBranchWorkspace(
       () => preferences.reviewModel,
       () => preferences.reviewLength,
       () => preferences.reviewGuidance,
+      () => profile.settings.repositoryPreferences[repository]?.reviewGuidance,
+      configuredBase,
     ],
-    () => {
-      updates.pause();
+    ([, , , , base], [, , , , previousBase]) => {
+      if (base !== previousBase) {
+        picker.close();
+        defaultBranch.value = base;
+        updates.reset();
+      } else updates.pause();
       jobs.clear();
       if (selected.value) void load("settings");
     },

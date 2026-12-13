@@ -8,6 +8,7 @@ import {
   type PullDetailField,
   RepositoryError,
 } from "../repository/errors";
+import { RepositoryRateLimitError } from "../repository/rate-limit";
 import { scorecardProfile, scorecards } from "../review/reports/risk";
 import type { Activity, FinishActivity } from "./activity-log";
 import { exceptionDetails } from "./exception-details";
@@ -235,6 +236,7 @@ export function recordReviewResult(report: ReviewReport) {
 }
 
 function providerStatus(error: unknown) {
+  if (error instanceof RepositoryRateLimitError) return error.providerStatus;
   const status = error instanceof RepositoryError ? error.status : undefined;
   return status !== undefined &&
     Number.isInteger(status) &&

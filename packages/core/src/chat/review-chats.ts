@@ -1,3 +1,4 @@
+import type { BranchTarget } from "../branches/refs";
 import type { CacheScope } from "../cache/sqlite-store";
 import type { AnalysisEngine } from "../contracts/analysis-engine";
 import {
@@ -10,6 +11,7 @@ import type {
   ReviewedPullDetails,
   ReviewReport,
 } from "../contracts/reports";
+import type { ReviewGuidance } from "../contracts/review-options";
 import { trackWork } from "../observability/activity-log";
 import { recordHandledException } from "../observability/host-diagnostics";
 import type { RepositoryGrant } from "../repository/address";
@@ -88,7 +90,8 @@ export class ReviewChats {
       ({ number: number } | { branch: string }) & {
         grant: RepositoryGrant;
         signal: AbortSignal;
-        guidance?: string;
+        guidance?: ReviewGuidance;
+        targetBranch?: BranchTarget;
       },
     input: unknown,
     onText?: (delta: ChatDelta) => void,
@@ -107,7 +110,14 @@ export class ReviewChats {
     }
     const kind = chatKind(subject);
     const forBranch = (name: string) =>
-      branchChatAccess(this.store, grant, credentials, name, signal);
+      branchChatAccess(
+        this.store,
+        grant,
+        credentials,
+        name,
+        signal,
+        host.targetBranch,
+      );
     if (op.action === "lines") {
       const result =
         typeof subject === "string"

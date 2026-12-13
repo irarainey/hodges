@@ -5,6 +5,7 @@ import {
   RepositoryError,
   StaleFileDiffError,
 } from "../repository/errors";
+import { RepositoryRateLimitError } from "../repository/rate-limit";
 import {
   proseFields,
   ReviewError,
@@ -35,6 +36,8 @@ const runtimeCodes = [
 
 function exceptionType(error: Error) {
   if (error instanceof PullDetailError) return "PullDetailError";
+  if (error instanceof RepositoryRateLimitError)
+    return "RepositoryRateLimitError";
   if (error instanceof RepositoryAccessError) return "RepositoryAccessError";
   if (error instanceof StaleFileDiffError) return "StaleFileDiffError";
   if (error instanceof RepositoryError) return "RepositoryError";
@@ -62,6 +65,7 @@ const descriptions = {
     "The provider returned unexpected pull request details.",
   "invalid-json": "The response was not valid JSON.",
   "repository-access": "Repository access failed.",
+  "repository-service": "The repository provider returned a server error.",
   "stale-diff": "The file diff is out of date.",
   repository: "The repository request failed.",
   "storage-permission": "Storage access was denied.",

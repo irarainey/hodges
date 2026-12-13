@@ -4,7 +4,10 @@ import {
   pullDiagnosticKey,
 } from "@workspace/core/activity-log";
 import type { ApiClient } from "@workspace/core/contracts";
-import { RepositoryAccessError } from "@workspace/core/repositories";
+import {
+  RepositoryAccessError,
+  RepositoryError,
+} from "@workspace/core/repositories";
 import { webActivity } from "../app/interface-errors";
 import { HttpError } from "./http";
 
@@ -39,9 +42,13 @@ export function loggedWebClient(api: ApiClient): ApiClient {
         return result;
       } catch (error) {
         const status =
-          error instanceof HttpError || error instanceof RepositoryAccessError
+          error instanceof HttpError
             ? error.status
-            : undefined;
+            : error instanceof RepositoryError &&
+                "httpStatus" in error &&
+                typeof error.httpStatus === "number"
+              ? error.httpStatus
+              : undefined;
         finish(
           error instanceof RepositoryAccessError ||
             status === 401 ||

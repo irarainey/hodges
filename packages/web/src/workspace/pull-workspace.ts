@@ -165,6 +165,7 @@ export function usePullWorkspace(repository: string) {
       () => preferences.reviewLength,
       () => preferences.reviewGuidance,
       () => workspace.clearingReviewData,
+      () => profile.settings.repositoryPreferences[repository]?.reviewGuidance,
     ],
     ([identity, length, , clearing], [oldIdentity], onCleanup) => {
       if (clearing || identity !== oldIdentity) {

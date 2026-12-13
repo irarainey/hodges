@@ -101,14 +101,28 @@ export function branchReader(
 }
 
 export type BranchReader = ReturnType<typeof branchReader>;
+export type BranchTarget = () => string | undefined;
+
+export function comparisonTarget(reader: BranchReader, saved?: string) {
+  return saved === undefined ? reader.defaultName() : branchName(saved);
+}
+
+export function requireSourceBranch(branch: string, target?: string) {
+  if (branch === target)
+    throw new RepositoryError(
+      "Choose a branch other than the repository's configured default branch.",
+    );
+}
 
 export async function getBranchHead(
   grant: RepositoryGrant,
   credentials: Credentials,
   requested: unknown,
   signal: AbortSignal,
+  target?: BranchTarget,
 ) {
   const name = branchName(requested);
+  requireSourceBranch(name, target?.());
   return branchReader(grant, credentials, signal).tip(name);
 }
 
@@ -117,6 +131,7 @@ export async function listBranches(
   credentials: Credentials,
   page: unknown,
   signal: AbortSignal,
+  target?: BranchTarget,
 ): Promise<BranchPage> {
   const reader = branchReader(grant, credentials, signal);
   const azure = reader.provider === "azure";
@@ -128,7 +143,7 @@ export async function listBranches(
     throw new RepositoryError("Invalid branch list page.");
   const gitlab = reader.provider === "gitlab";
   const [defaultBranch, { data, headers }] = await Promise.all([
-    reader.defaultName(),
+    comparisonTarget(reader, target?.()),
     azure
       ? reader.get("/refs", {
           filter: "heads/",

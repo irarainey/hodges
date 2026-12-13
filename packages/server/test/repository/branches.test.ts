@@ -15,7 +15,7 @@ const branch = "feature/private-branch";
 const base = "a".repeat(40),
   head = "b".repeat(40);
 
-function fixture() {
+function fixture(includeRelease = false) {
   const sessions = new Sessions();
   onTestFinished(() => sessions.close());
   const credentials = { mode: "github", token: "private-token" } as const;
@@ -43,11 +43,11 @@ function fixture() {
     { byokUrls: [] },
     sessions,
   );
-  const client = (sessionId: string = cookie) =>
+  const client = (sessionId: string = cookie, workspaceCookie = "") =>
     loggedWebClient(
       new HttpApiClient(async (path, init) => {
         const headers = new Headers(init?.headers);
-        headers.set("Cookie", `session=${sessionId}`);
+        headers.set("Cookie", `session=${sessionId}; ${workspaceCookie}`);
         return api.request(String(path), {
           ...init,
           headers,
@@ -60,7 +60,12 @@ function fixture() {
       const target = new URL(String(input));
       const path = target.pathname;
       if (path.endsWith("/branches") && target.searchParams.get("page") === "2")
-        return Response.json([{ name: branch }]);
+        return Response.json([
+          { name: branch },
+          { name: "main" },
+          ...(includeRelease ? [{ name: "release" }] : []),
+        ]);
+      if (path.endsWith("/pulls")) return Response.json([]);
       if (path.endsWith("/private-repo"))
         return Response.json({
           full_name: "private-org/private-repo",
@@ -69,6 +74,7 @@ function fixture() {
       for (const [name, sha] of [
         [branch, head],
         ["main", base],
+        ["release", base],
       ])
         if (path.endsWith(`/git/ref/heads/${name}`))
           return Response.json({
@@ -103,6 +109,65 @@ function fixture() {
     provider,
   };
 }
+
+it("seeds the provider target on connection and uses the signed workspace target for listings, reviews and chats", async () => {
+  const host = fixture(true);
+  host.session.forget(url);
+  const cookie = (await host.api.request("/api/preferences")).headers
+    .get("Set-Cookie")
+    ?.split(";")[0];
+  expect.assert(cookie);
+  const api = host.client(host.cookie, cookie);
+  const grant = { url, auth: "github" } as const;
+  const signal = new AbortController().signal;
+  await api.connectRepository(grant);
+  expect(
+    (await api.getPreferences())?.repositoryPreferences[url]?.defaultBranch,
+  ).toBe("main");
+  const original = await api.getBranchComparison(url, branch, signal);
+  await api.updatePreferences({
+    changes: { repositoryPreference: { url, defaultBranch: "release" } },
+  });
+  host.provider.mockClear();
+  await api.connectRepository(grant);
+  expect(
+    host.provider.mock.calls.map(([url]) => new URL(String(url)).pathname),
+  ).toEqual(["/repos/private-org/private-repo/pulls"]);
+  expect(await api.listBranches(url, 2, signal)).toMatchObject({
+    defaultBranch: "release",
+    branches: [branch, "main"],
+  });
+  await expect(api.getBranchHead(url, "release", signal)).rejects.toThrow(
+    "default branch",
+  );
+  const current = await api.getBranchComparison(url, branch, signal);
+  expect(current).toMatchObject({ defaultBranch: "release", head, base });
+  expect(current.revision).not.toBe(original.revision);
+  await expect(
+    api.reviewBranch(url, branch, original.revision, signal),
+  ).rejects.toBeInstanceOf(StaleFileDiffError);
+  const review = await api.reviewBranch(url, branch, current.revision, signal);
+  const id = review.files[0].report.chatId;
+  expect.assert(id);
+  const ask = {
+    action: "ask",
+    question: "Why?",
+    expectedTurns: 0,
+    id,
+  } as const;
+  await expect(api.reviewChat(url, branch, ask)).resolves.toMatchObject({
+    thread: { id },
+  });
+  await api.updatePreferences({
+    changes: { repositoryPreference: { url, defaultBranch: "main" } },
+  });
+  await expect(
+    api.reviewChat(url, branch, { ...ask, expectedTurns: 1 }),
+  ).rejects.toThrow("read-only");
+  await expect(
+    api.reviewChat(url, branch, { action: "read", id }),
+  ).resolves.toMatchObject({ thread: { id } });
+});
 
 it("checks one authorized ref without reading diffs, and never logs the branch or commit", async () => {
   const host = fixture();

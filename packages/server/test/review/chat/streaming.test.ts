@@ -1,6 +1,35 @@
+import { RepositoryRateLimitError } from "@workspace/core/repositories";
 import { expect, it, vi } from "vitest";
 import { github } from "../../fixtures/repository";
 import { fixture } from "./fixture";
+
+it("preserves throttling when the live access check fails before a streamed chat answer", async () => {
+  const { browser, provider, answer } = fixture();
+  const { client } = browser(true);
+  const { chatId: id } = await client.summarisePull(
+    github,
+    7,
+    new AbortController().signal,
+  );
+  expect.assert(id);
+  provider.mockResolvedValue(
+    new Response("private-body", {
+      status: 429,
+      headers: { "retry-after": "30" },
+    }),
+  );
+  const onText = vi.fn();
+  const pending = client.reviewChat(
+    github,
+    7,
+    { action: "ask", id, question: "Why?", expectedTurns: 0 },
+    onText,
+  );
+  await expect(pending).rejects.toBeInstanceOf(RepositoryRateLimitError);
+  await expect(pending).rejects.toThrow("HTTP 429");
+  expect(answer).not.toHaveBeenCalled();
+  expect(onText).not.toHaveBeenCalled();
+});
 
 it("delivers chat text before completion and saves only a finished turn", async () => {
   const { app, browser, answer } = fixture();
@@ -15,8 +44,31 @@ it("delivers chat text before completion and saves only a finished turn", async 
     new AbortController().signal,
   );
   expect.assert(id);
-  const guidance = "Explain effects on existing users.";
-  await client.updatePreferences({ changes: { reviewGuidance: guidance } });
+  const guidance = {
+    general: "Explain effects on existing users.",
+    repository: "Explain effects for this private team.",
+  };
+  await client.updatePreferences({
+    changes: {
+      repository: { action: "add", url: github },
+      reviewGuidance: guidance.general,
+      repositoryPreference: {
+        url: github,
+        reviewGuidance: guidance.repository,
+      },
+    },
+  });
+  const other = `${github}-other`;
+  // The visible repository is not necessarily the one this conversation belongs to.
+  await client.updatePreferences({
+    changes: {
+      repository: { action: "add", url: other },
+      repositoryPreference: {
+        url: other,
+        reviewGuidance: "Other team's private guidance.",
+      },
+    },
+  });
   const read = () => client.reviewChat(github, 7, { action: "read", id });
   const ask = {
     action: "ask",
@@ -40,7 +92,7 @@ it("delivers chat text before completion and saves only a finished turn", async 
   const pending = client.reviewChat(github, 7, ask, onText);
   try {
     await vi.waitFor(() => expect(onText).toHaveBeenCalledWith("Only its "));
-    expect(answer.mock.lastCall?.at(-1)).toBe(guidance);
+    expect(answer.mock.lastCall?.at(-1)).toEqual(guidance);
     expect((await read()).thread?.turns).toEqual([]);
   } finally {
     release();

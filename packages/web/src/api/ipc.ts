@@ -58,7 +58,7 @@ export class IpcApiClient implements ApiClient {
     return this.bridge.updatePreferences(input);
   }
   connectRepository(input: RepositoryInput) {
-    return this.bridge.connectRepository(input);
+    return repositoryResult(this.bridge.connectRepository(input));
   }
   removeRepository(url: string) {
     return this.bridge.removeRepository(url);
@@ -191,7 +191,9 @@ export class IpcApiClient implements ApiClient {
       request.action === "lines"
         ? { ...request, selection: { ...request.selection } }
         : request;
-    return this.bridge.reviewChat(url, subject, payload, onText);
+    return repositoryResult(
+      this.bridge.reviewChat(url, subject, payload, onText),
+    );
   }
   getPullDetails(
     url: string,

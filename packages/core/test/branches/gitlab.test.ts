@@ -36,12 +36,16 @@ function gitlab() {
       });
     if (path === "/repository/branches") {
       expect(params.get("page")).toBe("2");
-      return Response.json([{ name: "trunk" }, { name: branch }], {
-        headers: { "x-next-page": "3" },
-      });
+      return Response.json(
+        [{ name: "trunk" }, { name: "release" }, { name: branch }],
+        {
+          headers: { "x-next-page": "3" },
+        },
+      );
     }
     for (const [name, id] of [
       ["trunk", refs.base],
+      ["release", refs.base],
       [branch, refs.head],
     ])
       if (path === `/repository/branches/${encodeURIComponent(name)}`)
@@ -87,9 +91,12 @@ afterEach(() => vi.unstubAllGlobals());
 
 it("lists GitLab candidates and reviews only complete merge-base diffs, then writes a partial overview", async () => {
   gitlab();
-  await expect(listBranches(project, credentials, 2, signal)).resolves.toEqual({
-    defaultBranch: "trunk",
-    branches: [branch],
+  const targetBranch = () => "release";
+  await expect(
+    listBranches(project, credentials, 2, signal, targetBranch),
+  ).resolves.toEqual({
+    defaultBranch: "release",
+    branches: ["trunk", branch],
     more: true,
   });
   const comparison = await getBranchComparison(
@@ -97,8 +104,10 @@ it("lists GitLab candidates and reviews only complete merge-base diffs, then wri
     credentials,
     branch,
     signal,
+    targetBranch,
   );
   expect(comparison).toMatchObject({
+    defaultBranch: "release",
     mergeBase: ancestor,
     head,
     base,
@@ -123,6 +132,7 @@ it("lists GitLab candidates and reviews only complete merge-base diffs, then wri
   const result = await reviewBranch(model, {
     ...request(comparison.revision),
     grant: project,
+    targetBranch,
   });
   expect(result.files.map((file) => file.path)).toEqual(["after.ts"]);
   expect(model.summarisePull.mock.calls[0][1]).toMatchObject({

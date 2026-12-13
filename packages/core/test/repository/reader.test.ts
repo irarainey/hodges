@@ -1,9 +1,116 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { GitHubConnection } from "../../src/auth/github-login";
 import { parseRepository, validateGrant } from "../../src/repository/address";
+import { RepositoryAccessError } from "../../src/repository/errors";
+import { RepositoryRateLimitError } from "../../src/repository/rate-limit";
 import { repositoryReader } from "../../src/repository/reader";
 
 afterEach(() => vi.restoreAllMocks());
+
+it.each([
+  [
+    "https://gitlab.com/private-owner/private-project",
+    401,
+    "GitLab",
+    /expired or revoked/,
+  ],
+  [
+    "https://gitlab.com/private-owner/private-project",
+    403,
+    "GitLab",
+    /Reporter.*read_api/,
+  ],
+  [
+    "https://dev.azure.com/private-owner/private-project/_git/private-repo",
+    401,
+    "Azure DevOps",
+    /expired or revoked/,
+  ],
+  [
+    "https://dev.azure.com/private-owner/private-project/_git/private-repo",
+    403,
+    "Azure DevOps",
+    /Code: Read.*Read permission/,
+  ],
+  [
+    "https://github.com/private-owner/private-project",
+    500,
+    "GitHub",
+    /Retry later.*service status/,
+  ],
+  [
+    "https://gitlab.com/private-owner/private-project",
+    502,
+    "GitLab",
+    /Retry later.*service status/,
+  ],
+  [
+    "https://dev.azure.com/private-owner/private-project/_git/private-repo",
+    503,
+    "Azure DevOps",
+    /Retry later.*service status/,
+  ],
+] as const)(
+  "explains HTTP %s / %i without reading the provider body",
+  async (url, status, name, remedy) => {
+    const response = new Response("private-body", {
+      status,
+      statusText: "private-status",
+      headers: { "x-request-id": "private-request-id" },
+    });
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(response);
+    const reader = repositoryReader(
+      { url, auth: "token", token: "private-token" },
+      { mode: "github", token: "unused" },
+    );
+    const read = reader.get(new URL(parseRepository(url).endpoint));
+    await expect(read).rejects.toMatchObject({
+      status,
+      message: expect.stringContaining(name),
+    });
+    await expect(read).rejects.toThrow(remedy);
+    await expect(read).rejects.toThrow(`HTTP ${status}`);
+    await expect(read).rejects.not.toThrow(/private-/);
+    if (status < 500)
+      await expect(read).rejects.toBeInstanceOf(RepositoryAccessError);
+    else await expect(read).rejects.not.toBeInstanceOf(RepositoryAccessError);
+    expect(response.bodyUsed).toBe(false);
+  },
+);
+
+it("keeps a GitHub 403 throttle distinct from denied access without trusting arbitrary retry text", async () => {
+  vi.useFakeTimers();
+  try {
+    const url = "https://github.com/private-owner/private-project";
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("private-body", {
+        status: 403,
+        headers: {
+          "retry-after": "private-header",
+          "x-ratelimit-remaining": "0",
+        },
+      }),
+    );
+    const reader = repositoryReader(
+      { url, auth: "token", token: "private-token" },
+      { mode: "github", token: "unused" },
+    );
+    const endpoint = new URL(parseRepository(url).endpoint);
+    for (let i = 0; i < 2; i++) {
+      const read = reader.get(endpoint);
+      await expect(read).rejects.toBeInstanceOf(RepositoryRateLimitError);
+      await expect(read).rejects.toMatchObject({
+        status: 429,
+        providerStatus: 403,
+        retryAfterMs: 60_000,
+      });
+      await expect(read).rejects.not.toThrow(/private-/);
+    }
+    expect(fetch).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 it.each([
   {

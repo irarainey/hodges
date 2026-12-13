@@ -1,3 +1,4 @@
+import { streamHttpFailure } from "./http-error";
 import { readEvents } from "./stream";
 
 export async function readRepositoryStream<T, P>(
@@ -29,13 +30,10 @@ export async function readRepositoryStream<T, P>(
         result = checkResult(payload);
         return "done";
       }
-      if (
-        event === "error" &&
-        Number.isInteger(payload?.status) &&
-        payload.status >= 400 &&
-        payload.status <= 599
-      )
-        throw failure(payload.status, payload);
+      if (event === "error") {
+        const cause = streamHttpFailure(payload, failure);
+        if (cause) throw cause;
+      }
       throw new Error("Invalid repository stream event.");
     },
     "Repository",

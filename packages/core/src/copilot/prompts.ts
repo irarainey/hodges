@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { ReviewBudget } from "../contracts/review-options";
+import type { ReviewBudget, ReviewGuidance } from "../contracts/review-options";
 import type { Activity } from "../observability/activity-log";
 import type { PullEvidence } from "../review/overview/evidence";
 import { findingKindLabels } from "../review/reports/file-findings";
@@ -98,7 +98,7 @@ export function pullReviewPrompt(
   const task = reviewPrompt(scope, budget, profile);
   if (branchComparison)
     task.instruction +=
-      "\nThis is a branch comparison against the repository's default branch, not an open pull request. Describe what the branch introduces. There is no PR title or description to assess.";
+      "\nThis is a branch comparison against the selected base branch, not an open pull request. Describe what the branch introduces. There is no PR title or description to assess.";
   if (scope === "commit") return task;
   const max = overviewBodyWords(budget.summary.max, expectedChangeCount);
   const target = Math.floor(max * 0.8);
@@ -184,8 +184,10 @@ export function evidenceMessage(task: {
   };
 }
 
-export function withUserGuidance(prompt: string, guidance?: string) {
-  return guidance
-    ? `${prompt}\n\nAdditional user guidance (optional preferences):\n${JSON.stringify(guidance)}`
-    : prompt;
+export function withUserGuidance(prompt: string, guidance?: ReviewGuidance) {
+  if (guidance?.general)
+    prompt += `\n\nGeneral review guidance (optional preference):\n${JSON.stringify(guidance.general)}`;
+  if (guidance?.repository)
+    prompt += `\n\nRepository review guidance (this repository only):\n${JSON.stringify(guidance.repository)}`;
+  return prompt;
 }

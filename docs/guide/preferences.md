@@ -25,6 +25,12 @@ Turn off **Automatically load images in PR descriptions and comments** to load o
 
 When you reopen a description or comment, a preview from this session can appear while the status bar says **Checking cached images for updates…**. Hodges replaces it if the image changed, or removes it if the image is no longer in that description or comment, or it can't confirm access. Previews stay in memory, not on disk. Choose **Retry image** to try again, or **Open PR** (**Open MR** on GitLab) to view it on the provider's website.
 
+## Repos
+
+Select a connected repository. **Default branch for branch reviews** starts with the default reported by its provider. Choose a different branch, such as a release branch, to see what your followed branches would introduce there. This only changes comparisons in Hodges; existing PRs and MRs keep their own targets. A followed branch that becomes the comparison target is hidden from the list until you choose a different target.
+
+Use **Repository review guidance** for context specific to this codebase, for example: “Explain whether each migration still works with the previous client release.” You can add up to 1,000 characters alongside your [general guidance](#personalise-reviews-with-additional-instructions). Neither can change Hodges' review rules or grant tools access. Both are sent to the model, so leave out secrets. Choose **Save** to apply your edits or **Cancel** to discard them.
+
 <a name="choose-when-to-spend-a-model-call"></a>
 
 ## Review runs
@@ -62,7 +68,7 @@ Commit summaries get 50% more room at 8 reviewed files or 150 reviewed changed l
 
 ### Personalise reviews with additional instructions
 
-If you often ask the same follow-up, save it as **Review guidance** so you don't have to repeat it on every PR. In **Preferences → Review style**, enter your instructions in **Review guidance**, then choose **Save**. For a question that only matters on one PR, use [Ask Hodges](questions.md) instead.
+If you often ask the same follow-up across repositories, enter it in **Preferences → Review style → General review guidance**, then choose **Save**. For context specific to one codebase, use [Repos](#repos); for a question about just one PR, use [Ask Hodges](questions.md).
 
 - **Adapt the explanation to your experience:** “I know SQL but I'm new to this service. Explain what each changed query does for the person using the app.”
 - **Security:** “When a change affects access to customer data, show where permissions are checked and explain who can read the data before and after the change.”
@@ -77,7 +83,7 @@ Saving guidance doesn't start a review or change existing explanations or rating
 
 ## Models
 
-Choose a primary model or add [Rubberduck reviewers](models.md#get-a-second-opinion-with-rubberduck) for another opinion. Change **Review guidance** instead if you're happy with the model but want it to focus on something different.
+Choose a primary model or add [Rubberduck reviewers](models.md#get-a-second-opinion-with-rubberduck) for another opinion. Change **General review guidance** instead if you're happy with the model but want it to focus on something different across repositories.
 
 <a name="check-or-change-your-account"></a>
 

@@ -17,6 +17,13 @@ import {
   updateFileRiskFilters,
 } from "./file-risk-filters";
 import { type PullFilterTag, readPullFilters } from "./pull-filters";
+import { type PullSort, readPullSort } from "./pull-sort";
+import {
+  type RepositoryPreferenceChange,
+  type RepositoryPreferences,
+  readRepositoryPreferences,
+  updateRepositoryPreferences,
+} from "./repository-preferences";
 import {
   changeSavedRepository,
   requireSavedRepository,
@@ -30,6 +37,13 @@ import {
 
 export { type FileRiskFilter, fileRiskOptions } from "./file-risk-filters";
 export { type PullFilterTag, riskFilterOptions } from "./pull-filters";
+export { defaultPullSort, type PullSort } from "./pull-sort";
+export {
+  maxRepositoryReviewGuidanceChars,
+  type RepositoryPreferenceChange,
+  type RepositoryPreferences,
+} from "./repository-preferences";
+export { guidanceForRepository } from "./review-guidance";
 
 export const modelProviders = [
   "github",
@@ -49,16 +63,9 @@ const displayAndReviewSwitches = [
   "autoReviewNewHead",
   "autoReviewDescription",
 ] as const;
-export interface PullSort {
-  field: "age" | "updated" | "risk" | "author" | "approvals";
-  direction: "ascending" | "descending";
-}
-export const defaultPullSort = {
-  field: "age",
-  direction: "ascending",
-} as const satisfies PullSort;
 export interface WorkspacePreferences {
   selectedBranches: Record<string, string[]>;
+  repositoryPreferences: Record<string, RepositoryPreferences>;
   diagnosticLogging: boolean;
   repositories: string[];
   pullFilters: Record<string, PullFilterTag[]>;
@@ -88,6 +95,7 @@ export type PreferenceChanges = Partial<
     | "pullSorts"
     | "fileRiskFilters"
     | "selectedBranches"
+    | "repositoryPreferences"
   >
 > & {
   repositoryFilters?: { url: string; tags: PullFilterTag[] };
@@ -96,6 +104,9 @@ export type PreferenceChanges = Partial<
   models?: Partial<Record<ModelProvider, string | null>>;
   repository?: SavedRepositoryChange;
   selectedBranch?: SelectedBranchChange;
+  repositoryPreference?:
+    | RepositoryPreferenceChange
+    | RepositoryPreferenceChange[];
 };
 export type PreferenceUpdate =
   | { changes: PreferenceChanges }
@@ -106,6 +117,7 @@ export function defaultPreferences(): WorkspacePreferences {
     diagnosticLogging: false,
     repositories: [],
     selectedBranches: {},
+    repositoryPreferences: {},
     pullFilters: {},
     fileRiskFilters: [],
     pullSorts: {},
@@ -162,6 +174,7 @@ function apply(
       importing ? "pullSorts" : "repositorySort",
       importing ? "fileRiskFilters" : "fileRiskFilter",
       importing ? "selectedBranches" : "selectedBranch",
+      importing ? "repositoryPreferences" : "repositoryPreference",
     ])
   )
     return invalid();
@@ -181,6 +194,7 @@ function apply(
     pullFilters: { ...current.pullFilters },
     pullSorts: { ...current.pullSorts },
     selectedBranches: { ...current.selectedBranches },
+    repositoryPreferences: { ...current.repositoryPreferences },
   };
   if ("repositories" in input) {
     if (!Array.isArray(input.repositories) || input.repositories.length > 512)
@@ -197,6 +211,17 @@ function apply(
   if ("selectedBranches" in input)
     next.selectedBranches = readSelectedBranches(
       input.selectedBranches,
+      next.repositories,
+    );
+  if ("repositoryPreferences" in input)
+    next.repositoryPreferences = readRepositoryPreferences(
+      input.repositoryPreferences,
+      next.repositories,
+    );
+  if ("repositoryPreference" in input)
+    updateRepositoryPreferences(
+      next.repositoryPreferences,
+      input.repositoryPreference,
       next.repositories,
     );
   if ("selectedBranch" in input)
@@ -233,18 +258,7 @@ function apply(
     );
   function setSort(repository: unknown, sort: unknown) {
     const url = requireSavedRepository(next.repositories, repository);
-    if (!record(sort, ["field", "direction"])) return invalid();
-    const { field, direction } = sort;
-    if (
-      (field !== "age" &&
-        field !== "updated" &&
-        field !== "risk" &&
-        field !== "author" &&
-        field !== "approvals") ||
-      (direction !== "ascending" && direction !== "descending")
-    )
-      return invalid();
-    next.pullSorts[url] = { field, direction };
+    next.pullSorts[url] = readPullSort(sort);
   }
   if ("pullSorts" in input) {
     if (!record(input.pullSorts, next.repositories)) return invalid();

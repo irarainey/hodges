@@ -53,11 +53,16 @@ it("reopens a verified overview, invalidates it on individual review and rewrite
     store,
     model: "lead",
     length: "short",
-    guidance: "private team rubric",
+    guidance: {
+      general: "explain the tests",
+      repository: "private team rubric",
+    },
   };
   const open = () =>
     openBranchComparison(grant, credentials, branch, signal, options);
   const initial = await reviewBranch(model, options);
+  expect(model.summariseFile.mock.lastCall?.at(-1)).toEqual(options.guidance);
+  expect(model.summarisePull.mock.lastCall?.at(-1)).toEqual(options.guidance);
   expect((await open()).cached).toEqual({
     overview: initial.overview,
     files: [{ ...initial.files[0], fingerprint: files.items[0].fingerprint }],
@@ -148,7 +153,7 @@ it("does not restore a review from a PR, another branch, profile, host scope, ch
     { store: scope() },
     { length: "short" },
     { model: "different" },
-    { guidance: "Different." },
+    { guidance: { repository: "Different." } },
   ]) {
     const changed = { ...options, ...mismatch };
     expect((await open(changed)).cached).toBeUndefined();

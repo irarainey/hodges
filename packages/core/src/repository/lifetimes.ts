@@ -9,20 +9,20 @@ export class PendingRepositoryConnections {
     this.attempts.get(url)?.abort();
   }
 
-  async connect(
+  async connect<T>(
     url: string,
     lifetime: AbortSignal,
-    validate: (signal: AbortSignal) => Promise<unknown>,
-    save: () => void | Promise<void>,
+    validate: (signal: AbortSignal) => Promise<T>,
+    save: (validated: T) => void | Promise<void>,
   ) {
     this.cancel(url);
     const attempt = new AbortController();
     this.attempts.set(url, attempt);
     const signal = AbortSignal.any([lifetime, attempt.signal]);
     try {
-      await validate(signal);
+      const validated = await validate(signal);
       signal.throwIfAborted();
-      await save();
+      await save(validated);
       signal.throwIfAborted();
     } catch (error) {
       if (attempt.signal.aborted)

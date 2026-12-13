@@ -4,7 +4,7 @@ import type {
   FileReport,
   PullReport,
 } from "../contracts/reports";
-import type { ReviewLength } from "../contracts/review-options";
+import type { ReviewGuidance, ReviewLength } from "../contracts/review-options";
 import { recordFileCacheMiss } from "../observability/review-metrics";
 import type { PullDetails } from "../pulls/context";
 import { sameComparison, stampAtRevision } from "../pulls/list/review-stamp";
@@ -104,7 +104,7 @@ export class RevisionEntries {
     stamp: string | undefined,
     model?: string,
     length?: ReviewLength,
-    guidance?: string,
+    guidance?: ReviewGuidance,
     preview = false,
     revision?: string,
   ) {
@@ -191,7 +191,7 @@ export class RevisionEntries {
     stamp?: string,
     model?: string,
     length?: ReviewLength,
-    guidance?: string,
+    guidance?: ReviewGuidance,
     display = false,
   ) {
     if (!stamp) return;
@@ -245,7 +245,7 @@ export class RevisionEntries {
     revision?: string,
     model?: string,
     length?: ReviewLength,
-    guidance?: string,
+    guidance?: ReviewGuidance,
     details?: PullDetails,
   ) {
     const key = JSON.stringify([url, number]);

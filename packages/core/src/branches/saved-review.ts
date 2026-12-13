@@ -5,6 +5,7 @@ import type { ReviewChats } from "../chat/review-chats";
 import type { Credentials } from "../contracts/account";
 import type { BranchComparison } from "../contracts/branches";
 import type { CachedFileReport, PullReport } from "../contracts/reports";
+import type { ReviewGuidance } from "../contracts/review-options";
 import type { RepositoryGrant } from "../repository/address";
 import { RepositoryError } from "../repository/errors";
 import {
@@ -15,13 +16,15 @@ import { excludedFileCategory } from "../review/reports/risk";
 import { branchChatContexts } from "./chat-contexts";
 import { getBranchComparison, verifyBranchComparison } from "./comparison";
 import { branchErrors } from "./errors";
+import type { BranchTarget } from "./refs";
 
 export interface BranchReviewSettings {
   store?: CacheScope;
   chats?: ReviewChats;
   model?: unknown;
   length?: unknown;
-  guidance?: string;
+  guidance?: ReviewGuidance;
+  targetBranch?: BranchTarget;
 }
 
 export function branchSettings({
@@ -163,11 +166,18 @@ export async function openBranchComparison(
     credentials,
     branch,
     signal,
+    settings.targetBranch,
   );
   signal.throwIfAborted();
   const cache = branchReviewCache(grant.url, credentials, comparison, profile);
   if (!cache?.has()) return comparison;
-  await verifyBranchComparison(grant, credentials, comparison, signal);
+  await verifyBranchComparison(
+    grant,
+    credentials,
+    comparison,
+    signal,
+    settings.targetBranch,
+  );
   signal.throwIfAborted();
   // A concurrent file review can invalidate the saved overview during the
   // final provider check. Only publish what remains current after that check.

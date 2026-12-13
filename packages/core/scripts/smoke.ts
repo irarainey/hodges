@@ -15,7 +15,10 @@ import { measureReview } from "../src/observability/review-metrics";
 assert(process.versions.bun, "Run this runtime compatibility probe with Bun.");
 const model = "smoke-model";
 const reviewModel = "gateway/smoke-review-model";
-const guidance = "Explain the reader's upgrade path.";
+const guidance = {
+  general: "Explain the reader's upgrade path.",
+  repository: "Focus on fixture compatibility.",
+};
 const fileBudget = reviewBudget("file", "medium");
 const coverage = {
   listed: 8,
@@ -112,19 +115,22 @@ const provider = createServer(async (request, response) => {
       assert.equal(body.response_format?.json_schema?.strict, true);
     } else assert.equal(body.response_format, undefined);
     assert.deepEqual(names ?? [], calls <= 2 ? ["get_pr_diff"] : []);
-    assert.equal(
-      body.messages.some(
-        (m) =>
-          m.role === "user" && JSON.stringify(m.content).includes(guidance),
-      ),
-      calls > 2,
-    );
-    assert(
-      !body.messages.some(
-        (m) =>
-          m.role === "system" && JSON.stringify(m.content).includes(guidance),
-      ),
-    );
+    for (const preference of Object.values(guidance)) {
+      assert.equal(
+        body.messages.some(
+          (m) =>
+            m.role === "user" && JSON.stringify(m.content).includes(preference),
+        ),
+        calls > 2,
+      );
+      assert(
+        !body.messages.some(
+          (m) =>
+            m.role === "system" &&
+            JSON.stringify(m.content).includes(preference),
+        ),
+      );
+    }
     if (streaming)
       response.writeHead(200, { "Content-Type": "text/event-stream" });
     if (calls === 1) {

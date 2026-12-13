@@ -64,6 +64,7 @@ it.each([
           headers: { "Content-Type": "text/event-stream" },
         }),
     );
+
     await expect(
       client.summarisePull(
         "repo",
@@ -114,6 +115,31 @@ it.each([
     expect(seen).toHaveBeenCalledExactlyOnceWith(progress);
   },
 );
+
+it("does not restart a review after the host has admitted it and streamed progress", async () => {
+  const transport = vi.fn(
+    async () =>
+      new Response(
+        'event: progress\ndata: {"kind":"synthesis"}\n\nevent: error\ndata: {"status":409,"error":"Conflict during review."}\n\n',
+        { headers: { "Content-Type": "text/event-stream" } },
+      ),
+  );
+  const progress = vi.fn();
+  await expect(
+    new HttpApiClient(transport).summarisePull(
+      "repo",
+      7,
+      new AbortController().signal,
+      undefined,
+      undefined,
+      undefined,
+      {},
+      progress,
+    ),
+  ).rejects.toThrow("Conflict during review.");
+  expect(progress).toHaveBeenCalledOnce();
+  expect(transport).toHaveBeenCalledOnce();
+});
 
 describe("HTTP connection stream", () => {
   it("yields fragmented UTF-8 text before the terminal event and releases the stream on done", async () => {

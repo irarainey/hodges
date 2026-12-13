@@ -75,6 +75,7 @@ it("grounds branch overview and file chats in their own evidence and restores di
       reviewedChange: { branchComparison: true },
     },
   });
+
   await ask(fileId);
   const evidence = model.answerReview.mock.calls[1][1].evidence;
   expect(evidence).toMatchObject({
@@ -109,6 +110,37 @@ it("grounds branch overview and file chats in their own evidence and restores di
   const list = await send({ action: "list" });
   expect(list.threads?.map((t) => t.id).sort()).toEqual(
     [fileId, overviewId].sort(),
+  );
+});
+
+it("discards answers and reviews if the configured target changes during inference, even at the same commit", async () => {
+  const { options, overviewId, chats, model } = await setup();
+  let target = "trunk";
+  const host = { ...options, targetBranch: () => target };
+  model.answerReview.mockImplementationOnce(async () => {
+    target = "release";
+    return "An outdated answer.";
+  });
+  await expect(
+    chats.request(model, host, {
+      action: "ask",
+      id: overviewId,
+      expectedTurns: 0,
+      question: "Why?",
+    }),
+  ).rejects.toThrow("branch changed");
+  await expect(
+    chats.request(model, host, { action: "read", id: overviewId }),
+  ).resolves.toMatchObject({
+    thread: { turns: [] },
+  });
+  target = "trunk";
+  model.summarisePull.mockImplementationOnce(async (...args) => {
+    target = "release";
+    return engine().summarisePull(...args);
+  });
+  await expect(reviewBranch(model, host)).rejects.toThrow(
+    "branch comparison changed",
   );
 });
 

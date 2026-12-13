@@ -37,6 +37,7 @@ export function registerReviewHandlers(
   handleRepository: RegisterRepositoryHandler,
   {
     savedRepository,
+    targetBranch,
     reviewGuidance,
     slots,
     prepared,
@@ -89,10 +90,13 @@ export function registerReviewHandlers(
         const result = await reviewChats().request(
           engine,
           {
-            guidance: reviewGuidance(),
+            guidance: ask ? reviewGuidance(grant.url) : undefined,
             grant,
             credentials,
             ...target,
+            ...("branch" in target && {
+              targetBranch: targetBranch(grant.url),
+            }),
             signal,
             slots,
             activity,
@@ -163,7 +167,7 @@ export function registerReviewHandlers(
         );
         const signal = AbortSignal.any([lifetime, cancel]);
         const report = await summariseSelection(engine, {
-          guidance: reviewGuidance(),
+          guidance: reviewGuidance(grant.url),
           grant,
           credentials,
           number,
