@@ -19,7 +19,7 @@ import type { PullWorkspaceController } from "./pull-workspace";
 import { useWorkspace } from "./workspace";
 
 const props = defineProps<{ controller: PullWorkspaceController }>();
-const emit = defineEmits<{ open: [pr: PullSummary, focusDetails?: boolean]; branch: [name: string, action?: "review"] }>();
+const emit = defineEmits<{ open: [pr: PullSummary, focusDetails?: boolean]; branch: [name: string] }>();
 const workspace = useWorkspace();
 const session = useSession();
 const terms = useRequestTerms();
@@ -83,7 +83,7 @@ function goToPage(index: number) {
       >
     </div>
   </header>
-  <BranchSection :controller="branches" @open="(name, action) => emit('branch', name, action)" />
+  <BranchSection :controller="branches" @open="name => emit('branch', name)" />
   <h2 class="px-3 pt-2 text-sm font-semibold">{{ terms.title }}s</h2>
   <div v-if="pullQueue" class="shrink-0 border-b border-border">
     <ToolbarRoot :aria-label="`${terms.title} list tools`" class="grid grid-cols-2 gap-1 p-1">

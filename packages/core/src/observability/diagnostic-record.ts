@@ -11,6 +11,7 @@ import { isPullActivity, isPullDiagnosticKey } from "./pull-correlation";
 const apiActions = {
   listBranches: "list repository branches",
   getBranchHead: "check selected branch tip",
+  getBranchTarget: "check branch comparison target",
   getBranchComparison: "compare branch to default",
   reviewBranch: "review branch",
   reviewBranchFile: "review branch file",

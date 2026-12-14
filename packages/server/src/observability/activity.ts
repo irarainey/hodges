@@ -85,6 +85,8 @@ function requestAction({ req }: Context): Activity {
       return "listBranches";
     case "GET /api/repositories/branches/head":
       return "getBranchHead";
+    case "GET /api/repositories/branches/target":
+      return "getBranchTarget";
     case "GET /api/repositories/branches/comparison":
       return "getBranchComparison";
     case "POST /api/repositories/branches/review":

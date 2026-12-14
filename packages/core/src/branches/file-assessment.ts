@@ -61,14 +61,16 @@ export async function assessBranchFiles(job: BranchJob) {
   );
   const changes: ChangeEvidence[] = [];
   const results: CachedFileReport[] = [];
+  const retained: CachedFileReport[] = [];
   let next = 0;
   let failure: ReviewError | undefined;
   async function processFile(index: number) {
     const entry = eligible[index];
     const { patch, partial, fingerprint, deferred, fullChangedLines, ...file } =
       entry;
-    const saved = job.overviewOnly ? job.prior?.get(file.path) : undefined;
+    const saved = job.prior?.get(file.path);
     const verifiedDeferred =
+      job.overviewOnly &&
       !!deferred &&
       !!saved &&
       saved.fingerprint === fingerprint &&
@@ -119,6 +121,7 @@ export async function assessBranchFiles(job: BranchJob) {
         recordHandledException("file-review", error);
         failure ??= error;
         changes[index] = { ...file, reviewFailed: true, partial };
+        if (saved) retained[index] = job.chats?.file(saved) ?? saved;
         return;
       }
     }
@@ -161,6 +164,8 @@ export async function assessBranchFiles(job: BranchJob) {
         ? branchErrors.noRetainedDiffs
         : branchErrors.incomplete,
     );
-  if (files.length) await job.saveFiles?.(files);
-  return { changes, files, excluded };
+  const retainedFiles = retained.filter(Boolean);
+  const batch = { files, ...(retainedFiles.length && { retainedFiles }) };
+  if (files.length) await job.saveFiles?.(batch);
+  return { changes, batch, excluded };
 }

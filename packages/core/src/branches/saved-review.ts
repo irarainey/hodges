@@ -3,7 +3,7 @@ import { digest, profileKey } from "../cache/profile";
 import type { CacheScope } from "../cache/sqlite-store";
 import type { ReviewChats } from "../chat/review-chats";
 import type { Credentials } from "../contracts/account";
-import type { BranchComparison } from "../contracts/branches";
+import type { BranchComparison, BranchFileBatch } from "../contracts/branches";
 import type { CachedFileReport, PullReport } from "../contracts/reports";
 import type { ReviewGuidance } from "../contracts/review-options";
 import type { RepositoryGrant } from "../repository/address";
@@ -13,6 +13,7 @@ import {
   validateReviewModelProfile,
 } from "../review/models/policy";
 import { excludedFileCategory } from "../review/reports/risk";
+import { rememberBranchCard } from "./card-index";
 import { branchChatContexts, branchWitnesses } from "./chat-contexts";
 import {
   getBranchComparison,
@@ -45,11 +46,10 @@ export function branchSettings({
   };
 }
 
-interface SavedReview {
+interface SavedReview extends BranchFileBatch {
   generation: string;
   writer: string;
   fileWriters?: Record<string, string>;
-  files: CachedFileReport[];
   overview?: PullReport;
   overviewWitness?: string;
 }
@@ -124,7 +124,7 @@ export function branchReviewCache(
     const listed = new Map(
       comparison.files.items.map((file) => [file.path, file]),
     );
-    const files = saved.files.filter((file) => {
+    const matches = (file: CachedFileReport) => {
       const current = listed.get(file.path);
       return (
         current?.fingerprint &&
@@ -134,21 +134,31 @@ export function branchReviewCache(
         !file.report.previous &&
         file.report.reviewedHead === comparison.head
       );
-    });
+    };
+    const files = saved.files.filter(matches);
+    const retainedFiles = saved.retainedFiles?.filter(matches);
     const overview =
+      saved.overview &&
       saved.files.length === files.length &&
       saved.overviewWitness === overviewWitness()
         ? saved.overview
         : undefined;
-    if (files.length || overview)
-      return { files, ...(overview && { overview }) };
+    if (files.length || retainedFiles?.length || overview)
+      return {
+        files,
+        ...(retainedFiles?.length && { retainedFiles }),
+        ...(overview && { overview }),
+      };
   }
   return {
     has: () =>
       store.has(repo, kind, key) || store.has(repo, legacyKind, legacy()),
-    savedPaths: () =>
-      (read() ?? store.transaction(migrate))?.files.map((file) => file.path) ??
-      [],
+    savedPaths: () => {
+      const saved = read() ?? store.transaction(migrate);
+      return saved
+        ? [...saved.files, ...(saved.retainedFiles ?? [])].map((f) => f.path)
+        : [];
+    },
     verified: () => verified(read() ?? store.transaction(migrate)),
     begin(scope: "all" | "overview" | "file", path?: string) {
       const writer = randomUUID();
@@ -171,13 +181,14 @@ export function branchReviewCache(
         write(next);
         return next;
       });
+      const previous = scope === "file" ? undefined : verified(state);
       return {
         prior: new Map(
-          (scope === "overview" ? (verified(state)?.files ?? []) : []).map(
+          [...(previous?.files ?? []), ...(previous?.retainedFiles ?? [])].map(
             (file) => [file.path, file],
           ),
         ),
-        save(files: CachedFileReport[], overview?: PullReport) {
+        save(batch: BranchFileBatch, overview?: PullReport) {
           store.transaction(() => {
             const current = read();
             if (
@@ -191,6 +202,10 @@ export function branchReviewCache(
             // older whole-branch job re-publish an overview after a file changed.
             const fileWriters = { ...current.fileWriters };
             if (path !== undefined) delete fileWriters[path];
+            const retainedFiles =
+              scope === "file"
+                ? current.retainedFiles?.filter((file) => file.path !== path)
+                : batch.retainedFiles;
             write({
               generation: current.generation,
               writer,
@@ -199,9 +214,10 @@ export function branchReviewCache(
                 scope === "file"
                   ? [
                       ...current.files.filter((file) => file.path !== path),
-                      ...files,
+                      ...batch.files,
                     ]
-                  : files,
+                  : batch.files,
+              ...(retainedFiles?.length && { retainedFiles }),
               ...(overview && { overview, overviewWitness: overviewWitness() }),
             });
           });
@@ -227,6 +243,7 @@ export async function openBranchComparison(
     settings.targetBranch,
   );
   signal.throwIfAborted();
+  rememberBranchCard(settings.store, grant.url, comparison.branch);
   const cache = branchReviewCache(grant.url, credentials, comparison, profile);
   if (!cache?.has()) return comparison;
   await verifyDeferredBranchFiles(
@@ -250,6 +267,10 @@ export async function openBranchComparison(
   if (cached && settings.chats) {
     const contexts = branchChatContexts(settings.chats, grant.url, comparison);
     cached.files = cached.files.map((file) => contexts.file(file));
+    if (cached.retainedFiles)
+      cached.retainedFiles = cached.retainedFiles.map((file) =>
+        contexts.file(file),
+      );
     if (cached.overview)
       cached.overview = contexts.overview(cached.overview, cached.files);
   }

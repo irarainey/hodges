@@ -9,7 +9,7 @@ Select a connected repository in the left pane. **Branches** shows branches you 
 3. Open the card. **Files** shows what your branch changed since it last shared a commit with the target branch. Changes made only on the target aren't shown as deletions. The target starts as the repository's default; choose a different one in [Preferences → Repos](preferences.md#repos).
 4. Read the **Overview** or choose **Review all files** if you're reviewing manually. Expand a file to compare the explanation with the diff. Use **Ask Hodges** on the overview or a reviewed file, or **Explain these lines** on a selection.
 
-Use the card's **…** menu to **Refresh branch**, **Review** (or **Review again**) or **Remove from list**. Removing the card doesn't delete the branch. [After another push](updates.md#find-whats-new), a list refresh can start a new review even if the card isn't open.
+Choose **Review** or **Review again** from a card's **…** menu to run a review without leaving what you're reading. The branch card shows progress and lets you cancel. When you reopen Hodges, previously loaded branch cards recover their counts and saved rating after Hodges checks the comparison; this does not start a review. **Refresh branch** checks one card. **Remove from list** doesn't delete the branch.
 
 **Commits** lists up to 100 commits; select an ID to open it on the provider's website. The file list shows up to 300 files. Hodges flags incomplete lists and skips files without a complete text diff. If either branch moves during review, refresh the comparison. A branch has no request description, posted comments or approvals. Individual commit reviews are available on PRs and MRs, not standalone branches.
 

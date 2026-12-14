@@ -1,4 +1,8 @@
-import type { BranchComparison, BranchReview } from "@workspace/core/contracts";
+import type {
+  BranchComparison,
+  BranchHead,
+  BranchReview,
+} from "@workspace/core/contracts";
 import { StaleFileDiffError } from "@workspace/core/repositories";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { nextTick } from "vue";
@@ -31,7 +35,13 @@ async function setup(names = [topic]) {
   const value = (name: string) => snapshot(name, tips.get(name) ?? "a");
   const head = vi
     .spyOn(api, "getBranchHead")
-    .mockImplementation(async (_, name) => value(name).head);
+    .mockImplementation(async (_, name) => ({
+      head: value(name).head,
+      mayRestore: false,
+    }));
+  const target = vi
+    .spyOn(api, "getBranchTarget")
+    .mockResolvedValue({ name: "main", head: "e".repeat(40) });
   const compare = vi
     .spyOn(api, "getBranchComparison")
     .mockImplementation(async (_, name) => value(name));
@@ -51,6 +61,7 @@ async function setup(names = [topic]) {
     tips,
     value,
     head,
+    target,
     compare,
     run,
     branches: controller.branches,
@@ -210,13 +221,13 @@ it("discards late progress and completion and starts one replacement for a push 
 
 it("ignores an older tip when the pane already accepted and reviewed a newer comparison", async () => {
   const { branches, head, tips, refresh, run } = await setup();
-  const old = deferred<string>();
+  const old = deferred<BranchHead>();
   head.mockReturnValueOnce(old.promise);
   const polling = refresh();
   tips.set(topic, "b");
   await branches.open(topic);
   expect(head.mock.lastCall?.[2].aborted).toBe(true);
-  old.resolve("a".repeat(40));
+  old.resolve({ head: "a".repeat(40), mayRestore: false });
   await polling;
   await refresh();
   expect(branches.review.value?.revision).toBe("b".repeat(64));
@@ -289,13 +300,13 @@ it("checks branches on the saved interval only while active and rejects a poll c
   });
   prefs.pullRefreshMinutes = 1;
   tips.set(topic, "b");
-  const late = deferred<string>();
+  const late = deferred<BranchHead>();
   head.mockReturnValueOnce(late.promise);
   await vi.advanceTimersByTimeAsync(120_000);
   expect(head).toHaveBeenCalledTimes(2);
   prefs.autoRefreshPulls = false;
   expect(head.mock.lastCall?.[2].aborted).toBe(true);
-  late.resolve("b".repeat(40));
+  late.resolve({ head: "b".repeat(40), mayRestore: false });
   await vi.advanceTimersByTimeAsync(60_000);
   expect(run).not.toHaveBeenCalled();
   await refresh();

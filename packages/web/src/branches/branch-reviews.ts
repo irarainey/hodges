@@ -2,7 +2,6 @@ import type {
   ApiClient,
   BranchComparison,
   BranchReview,
-  CachedFileReport,
   ReviewProgress,
 } from "@workspace/core/contracts";
 import { StaleFileDiffError } from "@workspace/core/repositories";
@@ -10,6 +9,7 @@ import { excludedFileCategory } from "@workspace/core/risk";
 import { shallowReactive } from "vue";
 import { queueSummary } from "../api/summary-queue";
 import type { usePreferences } from "../preferences/preferences";
+import type { DisplayFileReview } from "../review/files/file-list";
 import { reviewProgressPatch } from "../review/overview/progress-state";
 import type { PullReviewState } from "../review/overview/pull-reviews";
 import {
@@ -17,6 +17,7 @@ import {
   completedResult,
   restoreFailures,
   savedEvidence,
+  updateFileFailures,
 } from "./branch-review-evidence";
 
 type FileActivity = {
@@ -33,7 +34,7 @@ export interface BranchReviewState {
   revision: string;
   list: { target: string; files: string; commits: string };
   review?: BranchReview;
-  completed: Map<string, CachedFileReport>;
+  completed: Map<string, DisplayFileReview>;
   events: Map<string, ReviewProgress>;
   progress?: PullReviewState;
   job?: Job;
@@ -240,14 +241,26 @@ export function createBranchReviews(
                 ...state.progress,
                 ...reviewProgressPatch(state.progress, event),
               };
-              if (event.kind === "file-done") {
+              if (event.kind === "file-done" || event.kind === "file-error") {
                 if (state.completed === committed) {
                   state.completed = shallowReactive(new Map(committed));
                   state.review = undefined;
                 }
+              }
+              if (event.kind === "file-done") {
                 state.completed.set(event.file.path, event.file);
                 state.events.set(event.file.path, event);
-              } else if ("path" in event) state.events.set(event.path, event);
+              } else if ("path" in event) {
+                if (event.kind === "file-error") {
+                  const saved = state.completed.get(event.path);
+                  if (saved)
+                    state.completed.set(event.path, {
+                      ...saved,
+                      retainedAfterFailure: true,
+                    });
+                }
+                state.events.set(event.path, event);
+              }
             },
           );
         },
@@ -258,6 +271,7 @@ export function createBranchReviews(
           "The branch comparison changed. Refresh and try again.",
         );
       state.completed = completedResult(data, result, state.completed);
+      updateFileFailures(result.revision, result, state.events);
       state.review = result;
       reviewed(data);
     } catch (cause) {

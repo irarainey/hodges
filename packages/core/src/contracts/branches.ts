@@ -14,6 +14,16 @@ export interface BranchPage {
   cursor?: string;
 }
 
+export interface BranchTargetTip {
+  name: string;
+  head: string;
+}
+
+export interface BranchHead {
+  head: string;
+  mayRestore: boolean;
+}
+
 export interface BranchFile extends FileSummary {
   patch?: string;
   fingerprint?: string;
@@ -33,16 +43,24 @@ export interface BranchComparison {
   revision: string;
   files: DetailList<BranchFile>;
   commits: DetailList<CommitSummary>;
-  cached?: { files: CachedFileReport[]; overview?: PullReport };
+  cached?: BranchFileBatch & { overview?: PullReport };
+}
+
+export interface BranchFileBatch {
+  files: CachedFileReport[];
+  /** Still verified for this diff, but not evidence for the latest overview. */
+  retainedFiles?: CachedFileReport[];
 }
 
 export interface BranchReview {
   revision: string;
   overview: PullReport;
   files: { path: string; report: FileReport }[];
+  retainedFiles?: CachedFileReport[];
 }
 
 export interface BranchApi {
+  getBranchTarget(url: string, signal: AbortSignal): Promise<BranchTargetTip>;
   listBranches(
     url: string,
     page: number | string,
@@ -52,7 +70,7 @@ export interface BranchApi {
     url: string,
     branch: string,
     signal: AbortSignal,
-  ): Promise<string>;
+  ): Promise<BranchHead>;
   getBranchComparison(
     url: string,
     branch: string,
@@ -84,6 +102,10 @@ export interface BranchApi {
 type RegisterCancel = (cancel: () => void) => void;
 
 export interface DesktopBranchApi {
+  getBranchTarget(
+    url: string,
+    registerCancel: RegisterCancel,
+  ): Promise<RepositoryReply<BranchTargetTip>>;
   listBranches(
     url: string,
     page: number | string,
@@ -93,7 +115,7 @@ export interface DesktopBranchApi {
     url: string,
     branch: string,
     registerCancel: RegisterCancel,
-  ): Promise<RepositoryReply<string>>;
+  ): Promise<RepositoryReply<BranchHead>>;
   getBranchComparison(
     url: string,
     branch: string,

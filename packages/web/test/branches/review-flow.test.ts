@@ -64,7 +64,7 @@ function setup(automatic: boolean) {
   profile.ready = true;
   const compare = vi.spyOn(api, "getBranchComparison").mockResolvedValue(data);
   const run = vi.spyOn(api, "reviewBranch");
-  const render = () =>
+  const render = (tab?: string, selectedFile?: string) =>
     renderToString(
       createSSRApp({
         render: () =>
@@ -73,6 +73,8 @@ function setup(automatic: boolean) {
             fileReviews: branchFileReviews(branches),
             narrow: false,
             chatOpen: false,
+            tab,
+            selectedFile,
           }),
       })
         .use(pinia)
@@ -80,6 +82,67 @@ function setup(automatic: boolean) {
     );
   return { api, branches, compare, prefs, run, render };
 }
+
+it.each(["finished", "interrupted"])(
+  "shows a failed file’s saved report separately when synthesis is %s, including after reopening",
+  async (synthesis) => {
+    const { api, branches, compare, run, render } = setup(false);
+    const other = { ...file, path: "other.ts" };
+    const listed = {
+      ...data,
+      files: {
+        ...data.files,
+        items: [
+          ...data.files.items,
+          { ...data.files.items[0], path: other.path },
+        ],
+      },
+    };
+    const fresh = {
+      ...other,
+      report: { ...other.report, summary: "New assessment." },
+    };
+    const partial = { ...overview, failedFilePaths: [file.path] };
+    const batch = { files: [fresh], retainedFiles: [file] };
+    compare.mockResolvedValueOnce({
+      ...listed,
+      cached: { files: [file, other], overview },
+    });
+    compare.mockResolvedValue({
+      ...listed,
+      cached: {
+        ...batch,
+        ...(synthesis === "finished" && { overview: partial }),
+      },
+    });
+    await branches.open(data.branch);
+    // Neither receipt nor restoration may depend on the progress stream.
+    if (synthesis === "finished")
+      run.mockResolvedValueOnce({ revision, overview: partial, ...batch });
+    else run.mockRejectedValueOnce(new Error("Synthesis failed."));
+    await branches.runReview();
+    async function checkMixedResult() {
+      expect(branches.review.value?.overview).toEqual(
+        synthesis === "finished" ? partial : undefined,
+      );
+      expect(await render()).toContain("1 of 2 eligible files reviewed");
+      const selected = await render("files", file.path);
+      expect(selected).toContain("Only the wording changes.");
+      expect(selected).toContain("Review failed:");
+      expect(selected).toContain("Showing the last successful file review.");
+    }
+    await checkMixedResult();
+    branches.close();
+    await branches.open(data.branch);
+    await checkMixedResult();
+    vi.spyOn(api, "reviewBranchFile").mockResolvedValueOnce(file);
+    await branches.runFile(file.path);
+    expect(await render()).toContain("2 of 2 eligible files reviewed");
+    const selected = await render("files", file.path);
+    expect(selected).not.toContain("Review failed:");
+    expect(selected).not.toContain("Showing the last successful file review.");
+  },
+);
 
 it("opens with file progress, publishes each assessment, then shows the finished branch overview", async () => {
   const { branches, run, render } = setup(true);
@@ -182,15 +245,16 @@ it.each([false, true])(
     const pending = deferred<BranchReview>();
     const result = { revision, overview, files: [file] };
     run.mockReturnValueOnce(pending.promise).mockResolvedValue(result);
-    await branches.open(data.branch, "review");
-    await branches.open(data.branch, "review");
+    await branches.reviewCard(data.branch);
+    await branches.reviewCard(data.branch);
+    expect(branches.selected.value).toBeUndefined();
     expect(run).toHaveBeenCalledTimes(1);
     pending.resolve(result);
     await vi.waitFor(() =>
       expect(branches.card(data.branch).level).toBe(overview.level),
     );
     compare.mockResolvedValue({ ...data, cached: { files: [file], overview } });
-    await branches.open(data.branch, "review");
+    await branches.reviewCard(data.branch);
     expect(run).toHaveBeenCalledTimes(2);
     expect(
       activity

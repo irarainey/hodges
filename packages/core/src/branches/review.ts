@@ -28,7 +28,7 @@ export {
   checkRepositoryConnection,
   repositoryBranchTarget,
 } from "./connection";
-export { getBranchHead } from "./refs";
+export { getBranchHead, getBranchTarget } from "./refs";
 export { openBranchComparison } from "./saved-review";
 
 async function assessComparison(job: BranchJob) {
@@ -43,7 +43,8 @@ async function assessComparison(job: BranchJob) {
     guidance,
     progress,
   } = job;
-  const { changes, files, excluded } = await assessBranchFiles(job);
+  const { changes, batch, excluded } = await assessBranchFiles(job);
+  const { files } = batch;
   if (changes.length) await progress({ kind: "synthesis" });
   let chatEvidence: object | undefined;
   const assessment = await synthesisePull(
@@ -113,10 +114,11 @@ async function assessComparison(job: BranchJob) {
     result: {
       revision: comparison.revision,
       overview,
+      ...batch,
       files: files.map(({ path, report }) => ({ path, report })),
     },
     overview,
-    files,
+    ...batch,
   };
 }
 

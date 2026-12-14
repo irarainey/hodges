@@ -14,10 +14,10 @@ it("returns only a validated branch tip from the cancellable display-read channe
   const head = "f".repeat(64),
     signal = new AbortController().signal;
   mock.invoke
-    .mockResolvedValueOnce({ value: head })
+    .mockResolvedValueOnce({ value: { head, mayRestore: true } })
     .mockResolvedValueOnce({ value: "private-message" });
   const read = () => api.getBranchHead(url, "private-branch", signal);
-  await expect(read()).resolves.toBe(head);
+  await expect(read()).resolves.toEqual({ head, mayRestore: true });
   expect(mock.invoke).toHaveBeenCalledWith(channels.getBranchHead, {
     url,
     branch: "private-branch",

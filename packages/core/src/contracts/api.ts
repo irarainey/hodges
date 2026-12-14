@@ -266,8 +266,10 @@ export type {
 export type {
   BranchComparison,
   BranchFile,
+  BranchHead,
   BranchPage,
   BranchReview,
+  BranchTargetTip,
 } from "./branches";
 
 export {

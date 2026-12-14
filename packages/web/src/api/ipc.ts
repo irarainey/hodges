@@ -24,6 +24,7 @@ import {
   checkBranchPage,
   checkBranchProgress,
   checkBranchReview,
+  checkBranchTarget,
 } from "./branch-payload";
 import { checkInlineComments, checkPullComments } from "./inline-comments";
 import { cancellable, progressiveRead, repositoryResult } from "./ipc-request";
@@ -75,6 +76,11 @@ export class IpcApiClient implements ApiClient {
     return cancellable(signal, (register) =>
       repositoryResult(this.bridge.getBranchHead(url, branch, register)),
     ).then((value) => checkBranchHead(value, url));
+  }
+  getBranchTarget(url: string, signal: AbortSignal) {
+    return cancellable(signal, (register) =>
+      repositoryResult(this.bridge.getBranchTarget(url, register)),
+    ).then((value) => checkBranchTarget(value, url));
   }
   getBranchComparison(
     url: string,

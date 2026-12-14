@@ -7,7 +7,7 @@ import RiskPill from "../review/reports/RiskPill.vue";
 import type { BranchWorkspace } from "./branch-workspace";
 
 defineProps<{ name: string; selected: boolean; saving: boolean; card: ReturnType<BranchWorkspace["card"]> }>();
-defineEmits<{ open: []; review: []; refresh: []; cancelRead: []; remove: [] }>();
+defineEmits<{ open: []; review: []; refresh: []; cancel: []; remove: [] }>();
 const detailsId = useId();
 </script>
 
@@ -31,7 +31,7 @@ const detailsId = useId();
             <DropdownMenuItem :disabled="saving || !!card.activity" @select="$emit('review')">
               <RefreshCw aria-hidden="true" />{{ card.level ? "Review again" : "Review" }}
             </DropdownMenuItem>
-            <DropdownMenuItem v-if="card.loadingDetails" @select="$emit('cancelRead')"><X aria-hidden="true" />Cancel loading comparison</DropdownMenuItem>
+            <DropdownMenuItem v-if="card.loadingDetails || card.reviewing" @select="$emit('cancel')"><X aria-hidden="true" />{{ card.loadingDetails ? "Cancel loading comparison" : "Cancel review" }}</DropdownMenuItem>
             <DropdownMenuItem v-else :disabled="saving || card.refreshing || !!card.activity" @select="$emit('refresh')">
               <RefreshCw aria-hidden="true" />Refresh branch
             </DropdownMenuItem>
@@ -54,6 +54,7 @@ const detailsId = useId();
         <span v-if="card.activity" role="status" class="inline-flex min-w-0 items-center gap-1">
           <LoaderCircle aria-hidden="true" class="size-3 shrink-0 motion-safe:animate-spin" /><span class="truncate">{{ card.activity }}…</span>
         </span>
+        <span v-else-if="card.error" role="alert" class="notice">{{ card.error }}</span>
         <span v-else-if="card.status || !card.level">{{ card.status ?? "Comparison not loaded" }}</span>
         <span v-if="card.level" class="ml-auto inline-flex shrink-0 items-center gap-1">
           <span class="queue-risk-caption">Overview risk</span><RiskPill :level="card.level" />

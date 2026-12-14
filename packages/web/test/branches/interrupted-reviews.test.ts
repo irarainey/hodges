@@ -40,7 +40,7 @@ async function setup(cached?: BranchComparison["cached"]) {
   const { api, controller, prefs, summarise } = launch();
   const { branches } = controller;
   prefs.autoSummarise = false;
-  vi.spyOn(api, "getBranchHead").mockResolvedValue(head);
+  vi.spyOn(api, "getBranchHead").mockResolvedValue({ head, mayRestore: false });
   useWorkspaceProfile().settings.selectedBranches = { [repo]: [data.branch] };
   const compare = vi
     .spyOn(api, "getBranchComparison")

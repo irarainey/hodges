@@ -3,8 +3,36 @@ import {
   queueItem,
   RepositoryAccessError,
 } from "@workspace/core/repositories";
-import { expect, it, onTestFinished } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { pr, repository, setup } from "./fixture";
+
+it("replaces the last PR preview before a slow branch scan finishes", async () => {
+  let release!: () => void;
+  const { api, queue } = setup(
+    undefined,
+    repository,
+    () =>
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+  );
+  onTestFinished(queue.dispose);
+  api.listPullRequests.mockImplementation(
+    async (_, __, ___, ____, _____, preview) => {
+      preview?.({ items: [pr(1)], more: false });
+      return { items: [pr(1)], more: false };
+    },
+  );
+  const refresh = queue.refresh();
+  try {
+    await vi.waitFor(() => expect(queue.isPreview(1)).toBe(false));
+    expect(queue.busy.value).toBe("all");
+    expect(queue.items.value.map((row) => row.number)).toEqual([1]);
+  } finally {
+    release();
+    await refresh;
+  }
+});
 
 it("reports a newly opened GitLab merge request in its project's queue", async () => {
   const { api, queue } = setup(

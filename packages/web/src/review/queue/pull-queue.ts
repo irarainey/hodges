@@ -59,8 +59,12 @@ export function createPullQueue(
   selected?: () => PullSummary | undefined,
   reviewState?: (number: number) => PullReviewState | undefined,
   comments?: ReturnType<typeof createCommentUpdates>,
-  refreshBranches?: (signal: AbortSignal) => Promise<void> | undefined,
+  branchUpdates?: {
+    refreshHeads(signal: AbortSignal): Promise<void> | undefined;
+    cooldown: { retryAt: number };
+  },
 ) {
+  const cooldown = branchUpdates?.cooldown ?? { retryAt: 0 };
   const terms = requestTerms(url);
   const confirmed = shallowRef<PullSummary[]>([]);
   const preview = shallowRef<PullSummary[]>([]);
@@ -105,7 +109,6 @@ export function createPullQueue(
   const error = ref<{ message: string; reconnect: boolean; number?: number }>();
   let disposed = false;
   let initialized = false;
-  let retryAt = 0;
   const lifetime = new AbortController();
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -115,12 +118,21 @@ export function createPullQueue(
     notice.value = undefined;
   }
 
+  function checkRetryDeadline() {
+    const remaining = cooldown.retryAt - Date.now();
+    if (remaining > 0)
+      throw new RepositoryRateLimitError(
+        "The provider paused the list refresh.",
+        remaining,
+      );
+  }
+
   async function refresh(number?: number, poll?: AbortSignal) {
     if (
       disposed ||
       poll?.aborted ||
       busy.value !== undefined ||
-      Date.now() < retryAt
+      Date.now() < cooldown.retryAt
     )
       return;
     busy.value = poll ? "poll" : (number ?? "all");
@@ -130,7 +142,7 @@ export function createPullQueue(
       ? AbortSignal.any([lifetime.signal, poll])
       : lifetime.signal;
     const branches =
-      number === undefined ? refreshBranches?.(signal) : undefined;
+      number === undefined ? branchUpdates?.refreshHeads(signal) : undefined;
     const next = new Map<number, PullSummary>();
     try {
       const before = new Map(items.value.map((pr) => [pr.number, pr]));
@@ -138,6 +150,7 @@ export function createPullQueue(
       const previouslyOpen = selected?.()?.number;
       if (number === undefined) {
         for (let page = 1; ; page++) {
+          checkRetryDeadline();
           const data = await api.listPullRequests(
             url,
             validatePage(page),
@@ -191,6 +204,7 @@ export function createPullQueue(
           !checked.has(open.number)
         ) {
           const id = open.number;
+          checkRetryDeadline();
           checked.add(id);
           const current = await api.getOpenPull(url, id, model, length);
           if (disposed || poll?.aborted) return;
@@ -289,13 +303,14 @@ export function createPullQueue(
         if (notice.value)
           noticeTimer = setTimeout(dismissNotice, queueStatusDurationMs);
       }
+      preview.value = [];
       confirmed.value = [...next.values()];
       comments?.refresh(next);
       if (number === undefined) initialized = true;
     } catch (cause) {
       if (!disposed && !poll?.aborted) {
         if (cause instanceof RepositoryRateLimitError) {
-          retryAt = cause.retryAt;
+          cooldown.retryAt = Math.max(cooldown.retryAt, cause.retryAt);
           // Keep the last confirmed state for reconciliation on the next full
           // refresh. Missing rows on unread pages are not closed requests.
           const known = new Map(confirmed.value.map((pr) => [pr.number, pr]));
@@ -305,7 +320,7 @@ export function createPullQueue(
         error.value = {
           message:
             cause instanceof RepositoryRateLimitError
-              ? `The provider paused the refresh. The list may be incomplete. Retry after ${new Date(retryAt).toLocaleTimeString()}.`
+              ? `The provider paused the refresh. The list may be incomplete. Retry after ${new Date(cooldown.retryAt).toLocaleTimeString()}.`
               : cause instanceof Error
                 ? cause.message
                 : `Could not refresh ${terms.noun}s.`,
@@ -314,8 +329,8 @@ export function createPullQueue(
         };
       }
     } finally {
-      if (branches) await branches;
       preview.value = [];
+      if (branches) await branches;
       if (!disposed) busy.value = undefined;
     }
   }

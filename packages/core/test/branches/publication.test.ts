@@ -134,3 +134,82 @@ it("keeps the previous overview if a rewrite fails before publishing", async () 
   ).rejects.toThrow("Could not rewrite.");
   expect((await open())?.overview).toEqual(overview);
 });
+
+it.each(["finished", "interrupted"])(
+  "retains only matching reports for failed files, outside the %s synthesis",
+  async (synthesis) => {
+    const response = data();
+    const changed = { ...response.files[0], filename: "changed.ts" };
+    response.files.push(
+      { ...response.files[0], filename: "retry.ts" },
+      changed,
+    );
+    const { options, model, open } = await setup(response);
+    await reviewBranch(model, options);
+    const before = await open();
+    const previous = before?.files.find((file) => file.path === "retry.ts");
+    expect.assert(previous);
+    changed.patch = "@@ -1 +1 @@\n-old\n+different";
+    model.summariseFile.mockImplementation(async (_, file) => {
+      if (file.path !== "draft.ts")
+        throw new ReviewError("Reassessment failed.");
+      return {
+        scores: fixtureScores(0),
+        level: "ok",
+        findings: [],
+        summary: "New assessment.",
+      };
+    });
+    if (synthesis === "interrupted")
+      model.summarisePull.mockRejectedValueOnce(
+        new ReviewError("Synthesis failed."),
+      );
+    const progress = vi.fn(),
+      metrics = vi.fn();
+    const run = reviewBranch(model, { ...options, progress, metrics });
+    if (synthesis === "interrupted")
+      await expect(run).rejects.toThrow("Synthesis failed.");
+    else {
+      expect(await run).toMatchObject({
+        files: [{ path: "draft.ts", report: { summary: "New assessment." } }],
+        retainedFiles: [previous],
+        overview: {
+          failedFilePaths: ["retry.ts", "changed.ts"],
+          coverage: {
+            reviewed: 1,
+            failedReviews: 2,
+            breakdown: { risk: { ok: 1 } },
+          },
+        },
+      });
+    }
+    const evidence = model.summarisePull.mock.lastCall?.[1];
+    expect(evidence?.changes).toContainEqual(
+      expect.objectContaining({ path: "retry.ts", reviewFailed: true }),
+    );
+    expect(JSON.stringify(evidence)).not.toContain(previous.report.summary);
+    expect(
+      progress.mock.calls.filter(([event]) => event.kind === "file-done"),
+    ).toHaveLength(1);
+    expect(metrics).toHaveBeenCalledWith(
+      expect.objectContaining({ filesReviewed: 1, filesFailed: 2 }),
+    );
+    const saved = await open();
+    expect(saved?.files.map((file) => file.path)).toEqual(["draft.ts"]);
+    expect(saved?.retainedFiles).toEqual([previous]);
+    expect(!!saved?.overview).toBe(synthesis === "finished");
+
+    await reviewBranchFile(engine(), { ...options, path: "changed.ts" });
+    expect((await open())?.retainedFiles).toEqual([previous]);
+    const rewritten = await reviewBranch(engine(), {
+      ...options,
+      overviewOnly: true,
+    });
+    expect(rewritten.overview.coverage).toMatchObject({
+      reviewed: 3,
+      reusedFiles: 3,
+    });
+    expect(rewritten.retainedFiles).toBeUndefined();
+    expect((await open())?.retainedFiles).toBeUndefined();
+  },
+);

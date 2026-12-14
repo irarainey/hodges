@@ -26,6 +26,8 @@ export function branchCard(
   }
   return {
     loadingDetails: reading,
+    reviewing: !!state?.job,
+    error: readError || tracking?.error || state?.error || state?.file?.error,
     refreshing: reading || !!tracking?.request,
     target: state?.list.target ?? target,
     files: state?.list.files,

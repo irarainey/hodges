@@ -21,7 +21,10 @@ const branch: BranchComparison = {
 function setup() {
   const app = launch();
   vi.spyOn(app.api, "getBranchComparison").mockResolvedValue(branch);
-  vi.spyOn(app.api, "getBranchHead").mockResolvedValue(branch.head);
+  vi.spyOn(app.api, "getBranchHead").mockResolvedValue({
+    head: branch.head,
+    mayRestore: false,
+  });
   useWorkspaceProfile().settings.selectedBranches = { [repo]: [branch.branch] };
   return app;
 }

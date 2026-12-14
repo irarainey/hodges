@@ -101,11 +101,10 @@ export function branchFileReviews(controller: BranchWorkspace) {
         if (local.error) return { kind: "error", message: local.error };
       }
       const change = previews.value.get(path);
-      if (change?.kind === "deferred") return;
       if (change?.kind === "unavailable") return change;
-      if (change?.partial)
+      if (change?.kind === "patch" && change.partial)
         return { kind: "unavailable", reason: "The text diff is incomplete." };
-      if (!change?.fingerprint)
+      if (change?.kind !== "deferred" && !change?.fingerprint)
         return {
           kind: "unavailable",
           reason: "Refresh the comparison before reviewing this diff.",

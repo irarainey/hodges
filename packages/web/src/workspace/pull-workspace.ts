@@ -292,7 +292,7 @@ export function usePullWorkspace(repository: string) {
           },
         (number) => reviews.states.get(number),
         commentUpdates,
-        branches.refreshHeads,
+        branches,
       );
       pullQueue.value = list;
       onCleanup(() => {

@@ -10,6 +10,8 @@ export const branchErrors = {
     "Could not finish reading the branch comparison. Check the connection and try again.",
   access:
     "GitHub could not read this branch comparison. Check that the branch still exists and the repository credential has Contents: Read-only access.",
+  forbidden:
+    "GitHub denied read access to this branch (HTTP 403). Check that the repository token or GitHub App has Contents: Read-only access to this repository, then reconnect if needed.",
   stale:
     "The branch comparison changed. Refresh the comparison before reviewing it.",
   incomplete:

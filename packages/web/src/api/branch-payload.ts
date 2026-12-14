@@ -1,7 +1,9 @@
 import type {
   BranchComparison,
+  BranchHead,
   BranchPage,
   BranchReview,
+  BranchTargetTip,
 } from "@workspace/core/contracts";
 import { gitObjectIdFor, parseRepository } from "@workspace/core/repositories";
 import {
@@ -39,9 +41,23 @@ function branchObjectId(url: string) {
   return gitObjectIdFor(parseRepository(url).provider);
 }
 
-export function checkBranchHead(value: unknown, url: string) {
+function checkTip(value: unknown, url: string) {
   if (!branchObjectId(url)(value)) throw new Error("Invalid branch tip.");
   return value.toLowerCase();
+}
+
+export function checkBranchHead(value: BranchHead, url: string): BranchHead {
+  if (!value || typeof value.mayRestore !== "boolean")
+    throw new Error("Invalid branch tip.");
+  return { head: checkTip(value.head, url), mayRestore: value.mayRestore };
+}
+
+export function checkBranchTarget(
+  value: BranchTargetTip,
+  url: string,
+): BranchTargetTip {
+  if (!value || !text(value.name)) throw new Error("Invalid branch target.");
+  return { name: value.name, head: checkTip(value.head, url) };
 }
 
 export function checkBranchComparison(
@@ -100,7 +116,13 @@ export function checkBranchComparison(
     if (
       !record(cached) ||
       !Array.isArray(cached.files) ||
-      !cached.files.every(
+      (cached.retainedFiles !== undefined &&
+        !Array.isArray(cached.retainedFiles))
+    )
+      throw new Error("Invalid cached branch review.");
+    const files = [...cached.files, ...(cached.retainedFiles ?? [])];
+    if (
+      !files.every(
         (file) =>
           isCachedFileReport(file, objectId) &&
           text(file.fingerprint) &&
@@ -109,8 +131,10 @@ export function checkBranchComparison(
           (file.report.reviewedHead === undefined ||
             file.report.reviewedHead === value.head),
       ) ||
-      new Set(cached.files.map((file) => file.path)).size !==
-        cached.files.length ||
+      new Set(files.map((file) => file.path)).size !== files.length ||
+      cached.retainedFiles?.some(
+        (file) => file.report.reviewedHead !== value.head,
+      ) ||
       (cached.overview !== undefined &&
         !isReviewResult(cached.overview, "whole PR", objectId))
     )
@@ -166,5 +190,22 @@ export function checkBranchReview(
     )
   )
     throw new Error("Invalid branch review.");
+  if (value.retainedFiles !== undefined) {
+    const failed = new Set(value.overview.failedFilePaths);
+    const fresh = new Set(value.files.map((file) => file.path));
+    if (
+      !Array.isArray(value.retainedFiles) ||
+      !value.retainedFiles.every(
+        (file) =>
+          isCachedFileReport(file, objectId) &&
+          text(file.fingerprint) &&
+          !file.report.previous &&
+          objectId(file.report.reviewedHead) &&
+          !fresh.has(file.path) &&
+          failed.delete(file.path),
+      )
+    )
+      throw new Error("Invalid retained branch file reviews.");
+  }
   return value;
 }

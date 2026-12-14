@@ -93,7 +93,7 @@ async function open() {
     pinia,
   } = launch();
   const profile = useWorkspaceProfile();
-  vi.spyOn(api, "getBranchHead").mockResolvedValue(head);
+  vi.spyOn(api, "getBranchHead").mockResolvedValue({ head, mayRestore: false });
   profile.settings.autoSummarise = false;
   profile.settings.selectedBranches = { [repo]: ["topic"] };
   profile.ready = true;

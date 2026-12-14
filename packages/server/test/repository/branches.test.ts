@@ -1,4 +1,7 @@
-import { StaleFileDiffError } from "@workspace/core/repositories";
+import {
+  RepositoryAccessError,
+  StaleFileDiffError,
+} from "@workspace/core/repositories";
 import { ReviewCache } from "@workspace/core/review-cache";
 import { SqliteStore } from "@workspace/core/sqlite-store";
 import { expect, it, onTestFinished, vi } from "vitest";
@@ -140,6 +143,10 @@ it("seeds the provider target on connection and uses the signed workspace target
   await expect(api.getBranchHead(url, "release", signal)).rejects.toThrow(
     "default branch",
   );
+  await expect(api.getBranchTarget(url, signal)).resolves.toEqual({
+    name: "release",
+    head: base,
+  });
   const current = await api.getBranchComparison(url, branch, signal);
   expect(current).toMatchObject({ defaultBranch: "release", head, base });
   expect(current.revision).not.toBe(original.revision);
@@ -187,9 +194,17 @@ it("checks one authorized ref without reading diffs, and never logs the branch o
     status: 400,
   });
   expect(host.provider).not.toHaveBeenCalled();
-  await expect(read(url, branch, signal)).resolves.toBe(head);
+  await expect(read(url, branch, signal)).resolves.toEqual({
+    head,
+    mayRestore: false,
+  });
   expect(host.provider).toHaveBeenCalledOnce();
   expect(host.summariseFile).not.toHaveBeenCalled();
+  await host.client().getBranchComparison(url, branch, signal);
+  await expect(read(url, branch, signal)).resolves.toEqual({
+    head,
+    mayRestore: true,
+  });
   for (const records of [logs, web]) {
     expect(records).toContainEqual(
       expect.objectContaining({
@@ -199,6 +214,19 @@ it("checks one authorized ref without reading diffs, and never logs the branch o
     );
     expect(JSON.stringify(records)).not.toMatch(/private-|b{40}/);
   }
+});
+
+it("keeps a GitHub branch permission denial actionable across the host boundary", async () => {
+  const host = fixture();
+  host.provider.mockResolvedValue(new Response(null, { status: 403 }));
+  const read = host
+    .client()
+    .getBranchHead(url, branch, new AbortController().signal);
+  await expect(read).rejects.toBeInstanceOf(RepositoryAccessError);
+  await expect(read).rejects.toMatchObject({
+    status: 403,
+    message: expect.stringContaining("Contents: Read-only"),
+  });
 });
 
 it("streams a branch conversation through the signed host without accepting ambiguous identities or sharing transcripts", async () => {

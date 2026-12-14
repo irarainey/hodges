@@ -1,11 +1,13 @@
+import type { CacheScope } from "../cache/sqlite-store";
 import type { Credentials } from "../contracts/account";
 import type { BranchPage } from "../contracts/branches";
 import { isRecord } from "../pulls/context";
 import { hasNextPage } from "../pulls/pagination";
 import { parseRepository, type RepositoryGrant } from "../repository/address";
-import { RepositoryError } from "../repository/errors";
+import { RepositoryAccessError, RepositoryError } from "../repository/errors";
 import { gitObjectIdFor } from "../repository/object-id";
 import { repositoryReader } from "../repository/reader";
+import { mayRestoreBranchCard } from "./card-index";
 import { branchErrors, invalid } from "./errors";
 import { branchName, isBranchName } from "./name";
 
@@ -37,8 +39,16 @@ export function branchReader(
       signal.throwIfAborted();
       if (
         provider === "github" &&
+        error instanceof RepositoryAccessError &&
+        error.status === 403
+      )
+        throw new RepositoryAccessError(branchErrors.forbidden, 403, {
+          cause: error,
+        });
+      if (
+        provider === "github" &&
         error instanceof RepositoryError &&
-        (error.status === 403 || error.status === 404)
+        error.status === 404
       )
         throw new RepositoryError(branchErrors.access, error.status, {
           cause: error,
@@ -114,16 +124,30 @@ export function requireSourceBranch(branch: string, target?: string) {
     );
 }
 
+export async function getBranchTarget(
+  grant: RepositoryGrant,
+  credentials: Credentials,
+  signal: AbortSignal,
+  target?: BranchTarget,
+) {
+  const reader = branchReader(grant, credentials, signal);
+  const name = await comparisonTarget(reader, target?.());
+  return { name, head: await reader.tip(name) };
+}
+
 export async function getBranchHead(
   grant: RepositoryGrant,
   credentials: Credentials,
   requested: unknown,
   signal: AbortSignal,
   target?: BranchTarget,
+  store?: CacheScope,
 ) {
   const name = branchName(requested);
   requireSourceBranch(name, target?.());
-  return branchReader(grant, credentials, signal).tip(name);
+  const head = await branchReader(grant, credentials, signal).tip(name);
+  signal.throwIfAborted();
+  return { head, mayRestore: mayRestoreBranchCard(store, grant.url, name) };
 }
 
 export async function listBranches(

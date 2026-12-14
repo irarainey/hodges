@@ -113,7 +113,7 @@ const displayedReport = computed(() => {
 });
 const visibleGroups = computed(() => {
   return fileWindow.value.groups.map(group => {
-    const rows = group.rows.map(({ file, report: cached }) => {
+    const rows = group.rows.map(({ file, report: cached, retainedAfterFailure }) => {
       const excluded = excludedFileCategory(file.path);
       if (excluded) return { file, excluded };
       const report = cached;
@@ -128,7 +128,7 @@ const visibleGroups = computed(() => {
         : state?.kind === "queued" ? "Waiting to start file review…" : undefined;
       const actionInRow = selected.value !== file.path || (!!progressLabel && !report) || (props.reviewDisabled && !progressLabel);
       const canReview = !props.preparing && state?.kind !== "stale" && state?.kind !== "unavailable";
-      return { file, excluded, report, outdatedHead: outdatedReviewHead(report?.reviewedHead, props.headCommit), discussionId: props.reviews.discussionId?.(file.path), wholeFile, canReview, state, progressLabel, actionInRow };
+      return { file, excluded, report, retainedAfterFailure, outdatedHead: outdatedReviewHead(report?.reviewedHead, props.headCommit), discussionId: props.reviews.discussionId?.(file.path), wholeFile, canReview, state, progressLabel, actionInRow };
     });
     return { ...group, rows };
   });
@@ -245,7 +245,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
     <template v-for="(group, index) in visibleGroups" :key="group.label">
       <FileGroupHeading v-if="index > 0" :group="group" class="col-span-full mt-4" @toggle="toggleGroup(group)" />
       <TransitionGroup v-if="!group.collapsed" tag="ul" name="file-rank" class="change-list file-list" :aria-label="group.label">
-        <li v-for="{ file, excluded, state, report, outdatedHead, wholeFile, canReview, discussionId, progressLabel, actionInRow } in group.rows" :key="file.path" :class="{ 'file-open': selected === file.path }">
+        <li v-for="{ file, excluded, state, report, retainedAfterFailure, outdatedHead, wholeFile, canReview, discussionId, progressLabel, actionInRow } in group.rows" :key="file.path" :class="{ 'file-open': selected === file.path }">
           <div class="file-header change-toggle" :class="{ 'is-open': selected === file.path, 'file-header-cancel-last': progressLabel && !report }">
             <div class="file-row-details flex min-w-0 flex-wrap items-center gap-1.5">
               <div class="flex min-w-0 max-w-full items-center gap-1.5">
@@ -280,13 +280,14 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
               <small v-else-if="state?.kind === 'stale'" class="muted">Diff changed</small>
               <Badge v-else-if="state?.kind === 'unavailable'" variant="secondary" class="whitespace-normal">Not reviewed: {{ state.reason ?? "No text diff available." }}</Badge>
               <Badge v-if="outdatedHead" variant="outline" class="border-red-300 text-red-900 dark:border-red-800 dark:text-red-200" :title="`File reviewed at ${outdatedHead.slice(0, 7)}; the ${pullUrl ? terms.short : 'branch'} head has changed.`">Out of date</Badge>
+              <small v-if="retainedAfterFailure" class="muted">Showing the last successful file review.</small>
             </div>
             <ReviewProgress v-if="selected !== file.path && progressLabel" class="file-row-progress min-w-0 justify-self-end" :label="progressLabel" :queued="state?.kind === 'queued'" />
             <ReviewActionButton v-if="actionInRow && (progressLabel || canReview)" class="file-row-action relative col-start-3 justify-self-start" :busy="!!progressLabel"
               :disabled="reviewDisabled && !progressLabel"
               :subject="wholeFile ? `whole ${pullUrl ? terms.noun : 'branch'} (reviewing ${file.path})` : file.path"
               @click="progressLabel ? cancelReview(file.path, wholeFile) : reviews.review(file.path)" />
-            <RiskPill v-if="report" class="col-start-4 justify-self-end" :level="report.level" :qualifier="outdatedHead ? 'Previous review' : undefined" />
+            <RiskPill v-if="report" class="col-start-4 justify-self-end" :level="report.level" :qualifier="outdatedHead || retainedAfterFailure ? 'Previous review' : undefined" />
           </div>
           <section
             v-if="selected === file.path"

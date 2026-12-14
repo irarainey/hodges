@@ -6,7 +6,7 @@ import BranchCard from "./BranchCard.vue";
 import type { BranchWorkspace } from "./branch-workspace";
 
 const props = defineProps<{ controller: BranchWorkspace }>();
-const emit = defineEmits<{ open: [name: string, action?: "review"] }>();
+const emit = defineEmits<{ open: [name: string] }>();
 const { names, selected, save, saving, saveError, picker } = props.controller;
 const { opened, choice, names: options, loading, error } = picker;
 const available = computed(() => options.value.filter(name => !names.value.includes(name)));
@@ -60,8 +60,8 @@ async function remove(name: string) {
     <p v-if="!names.length && !opened" class="px-3 pb-2 text-center text-xs text-muted-foreground">Add a branch to compare it with the default branch.</p>
     <ul v-if="names.length" aria-label="Selected branches" class="pull-list workspace-scroll max-h-[min(34dvh,18rem)]">
       <BranchCard v-for="name in names" :key="name" :name="name" :selected="selected === name" :saving="saving" :card="controller.card(name)"
-        @open="emit('open', name)" @review="emit('open', name, 'review')" @refresh="controller.refresh(name)"
-        @cancel-read="controller.cancel()" @remove="remove(name)" />
+        @open="emit('open', name)" @review="controller.reviewCard(name)" @refresh="controller.refresh(name)"
+        @cancel="controller.cancelCard(name)" @remove="remove(name)" />
     </ul>
     <p v-if="saveError" role="alert" class="notice mx-3">{{ saveError }}</p>
   </section>

@@ -93,8 +93,8 @@ function openPull(pr: PullSummary, focusDetails = false) {
   workspace.mobileQueueVisible = false;
   if (workspace.narrow || focusDetails) requestAnimationFrame(() => detailPane.value?.focus());
 }
-function openBranch(name: string, action?: "review") {
-  void branches.open(name, action);
+function openBranch(name: string) {
+  void branches.open(name);
   workspace.mobileQueueVisible = false;
   detailPane.value?.scrollTo(0, 0);
   if (workspace.narrow) requestAnimationFrame(() => detailPane.value?.focus());

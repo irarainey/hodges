@@ -18,6 +18,7 @@ export const repository = "https://github.com/example/project";
 export function setup(
   selected?: () => PullSummary | undefined,
   url = repository,
+  refreshBranches?: (signal: AbortSignal) => Promise<void>,
 ) {
   const api = {
     listPullRequests: vi.fn<ApiClient["listPullRequests"]>(),
@@ -38,6 +39,12 @@ export function setup(
       },
     },
     selected,
+    undefined,
+    undefined,
+    refreshBranches && {
+      refreshHeads: refreshBranches,
+      cooldown: { retryAt: 0 },
+    },
   );
   return { api, queue, changed };
 }

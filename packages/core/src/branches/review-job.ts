@@ -4,7 +4,7 @@ import type {
   AnalysisEngine,
   PullAssessments,
 } from "../contracts/analysis-engine";
-import type { BranchComparison } from "../contracts/branches";
+import type { BranchComparison, BranchFileBatch } from "../contracts/branches";
 import type { CachedFileReport, PullReport } from "../contracts/reports";
 import type {
   ReviewGuidance,
@@ -84,7 +84,7 @@ export interface BranchJob extends ReviewLifetime {
   prepareGroups(): Promise<
     ReturnType<ReviewCheckpoints["overview"]> | undefined
   >;
-  saveFiles?: (files: CachedFileReport[]) => Promise<void>;
+  saveFiles?: (batch: BranchFileBatch) => Promise<void>;
 }
 
 // Cache writers are acquired after the provider read. Also order same-file jobs
@@ -100,7 +100,7 @@ export async function withBranchJob<T>(
   path: string | undefined,
   assess: (
     job: BranchJob,
-  ) => Promise<{ result: T; files: CachedFileReport[]; overview?: PullReport }>,
+  ) => Promise<BranchFileBatch & { result: T; overview?: PullReport }>,
 ): Promise<T> {
   const { grant, credentials, revision, branch, slots, guidance } = request;
   if (typeof revision !== "string" || !/^[0-9a-f]{64}$/u.test(revision))
@@ -282,11 +282,11 @@ export async function withBranchJob<T>(
         },
         saveFiles:
           cache && !overviewOnly && path === undefined
-            ? async (files) => {
+            ? async (batch) => {
                 // Keep completed, verified file work available even if synthesis fails.
                 await verify();
                 signal.throwIfAborted();
-                cache.save(files);
+                cache.save(batch);
               }
             : undefined,
       });
@@ -301,7 +301,7 @@ export async function withBranchJob<T>(
       : await run(service);
     await verify();
     signal.throwIfAborted();
-    cache?.save(outcome.files, outcome.overview);
+    cache?.save(outcome, outcome.overview);
     if (outcome.overview) {
       recordReviewResult(outcome.overview);
       if (outcome.overview.changeCount !== undefined)
