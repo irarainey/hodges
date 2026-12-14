@@ -2,6 +2,8 @@ import { diagnosticLine } from "@workspace/core/activity-log";
 import {
   RepositoryAccessError,
   RepositoryRateLimitError,
+  ReviewSupersededError,
+  repositoryErrorReply,
   StaleFileDiffError,
 } from "@workspace/core/repositories";
 import { expect, it } from "vitest";
@@ -105,6 +107,22 @@ it("preserves stale-file recovery across desktop preview and review requests", a
       fingerprint: "old",
     }),
   ).rejects.toBeInstanceOf(StaleFileDiffError);
+});
+
+it("preserves a superseded review across IPC without logging the repository", async () => {
+  const records = captureActivity(webActivity);
+  const api = loggedWebClient(new IpcApiClient(bridge));
+  mock.invoke.mockResolvedValue(
+    repositoryErrorReply(new ReviewSupersededError()),
+  );
+  await expect(
+    api.summarisePull("private-repo", 7, new AbortController().signal),
+  ).rejects.toBeInstanceOf(ReviewSupersededError);
+  expect(records.at(-1)).toMatchObject({
+    outcome: "failed",
+    reason: "review-superseded",
+  });
+  expect(JSON.stringify(records)).not.toContain("private-repo");
 });
 
 it("sends a chat question through the named bridge and unwraps safe host errors", async () => {

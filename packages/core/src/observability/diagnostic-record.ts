@@ -11,6 +11,7 @@ import { isPullActivity, isPullDiagnosticKey } from "./pull-correlation";
 const apiActions = {
   listBranches: "list repository branches",
   getBranchHead: "check selected branch tip",
+  getBranchTarget: "check branch comparison target",
   getBranchComparison: "compare branch to default",
   reviewBranch: "review branch",
   reviewBranchFile: "review branch file",
@@ -91,7 +92,8 @@ const actions = {
   assessFile: "assess file",
   validateFinding: "check review finding",
   assessPull: "assess PR",
-  combineOverviewGroup: "combine PR review evidence",
+  assessBranch: "assess branch",
+  combineOverviewGroup: "combine review evidence",
   assessCommit: "assess commit",
   checkDescription: "check PR description",
   answerQuestion: "answer question",
@@ -120,6 +122,11 @@ const actions = {
   clearOldPreferences: "remove old preferences",
 };
 export type Activity = keyof typeof actions;
+
+export function isOverviewWrite(action?: Activity) {
+  return action === "assessPull" || action === "assessBranch";
+}
+
 const outcomes = [
   "started",
   "completed",

@@ -9,6 +9,7 @@ import {
   type Outcome,
 } from "./activity-log";
 import type { DiagnosticMetrics, MetricName } from "./diagnostic-details";
+import { isOverviewWrite } from "./diagnostic-record";
 import {
   hostFinish,
   recordUsedModel,
@@ -96,7 +97,7 @@ export function modelUsageRecorder(task: Activity | undefined) {
     add("inputTokens", usage.inputTokens);
     add("outputTokens", usage.outputTokens);
     add("cacheReadTokens", usage.cacheReadTokens);
-    if (task === "assessPull") {
+    if (isOverviewWrite(task)) {
       add("overviewWriteInputTokens", usage.inputTokens);
       add("overviewWriteOutputTokens", usage.outputTokens);
       add("overviewWriteCacheReadTokens", usage.cacheReadTokens);

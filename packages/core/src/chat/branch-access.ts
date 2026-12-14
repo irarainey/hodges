@@ -3,6 +3,7 @@ import {
   branchTips,
   pinnedBranchComparison,
   verifyBranchComparison,
+  verifyDeferredBranchFiles,
 } from "../branches/comparison";
 import type { BranchTarget } from "../branches/refs";
 import type { CacheScope } from "../cache/sqlite-store";
@@ -35,37 +36,47 @@ export async function branchChatAccess(
     signal,
     targetBranch,
   );
-  const checked = new Map<
-    string,
-    { revision: string; witnesses: ReturnType<typeof branchWitnesses> }
-  >();
+  const checked = new Map<string, BranchComparison>();
   const missing = new Set<string>();
-  const compare = (tips: Tips) =>
-    pinnedBranchComparison(reader, grant.url, tips);
-  async function authorized(chat: StoredChat) {
+  const compare = (tips: Tips, path?: string) =>
+    pinnedBranchComparison(reader, grant.url, tips, path);
+  async function authorized(chat: StoredChat, list = false) {
     const source = chat.branchSource;
     if (!source) return false;
-    let hit = checked.get(source.revision);
-    if (!hit) {
+    const path = list ? undefined : chat.filePath;
+    const key = JSON.stringify([source.revision, path]);
+    let comparison = checked.get(key);
+    if (!comparison) {
       // Old conversations remain readable only if the original comparison evidence is still accessible.
-      const comparison = await compare({
-        branch,
-        defaultBranch: source.defaultBranch,
-        base: source.base,
-        head: source.head,
-      });
-      hit = {
-        revision: comparison.revision,
-        witnesses: branchWitnesses(comparison),
-      };
-      checked.set(source.revision, hit);
+      comparison = await compare(
+        {
+          branch,
+          defaultBranch: source.defaultBranch,
+          base: source.base,
+          head: source.head,
+        },
+        path,
+      );
+      for (const file of comparison.files.items) delete file.patch;
+      checked.set(key, comparison);
     }
+    if (comparison.revision !== source.revision) return false;
+    const deferred = source.deferred ?? [];
+    await verifyDeferredBranchFiles(
+      grant,
+      credentials,
+      comparison,
+      chat.filePath ? [chat.filePath] : deferred.map(([path]) => path),
+      signal,
+    );
+    const witnesses = branchWitnesses(comparison);
+    if (chat.filePath)
+      return source.witness === witnesses.files.get(chat.filePath);
     return (
-      hit.revision === source.revision &&
-      source.witness ===
-        (chat.filePath
-          ? hit.witnesses.files.get(chat.filePath)
-          : hit.witnesses.overview)
+      source.witness === witnesses.overview &&
+      deferred.every(
+        ([path, fingerprint]) => witnesses.files.get(path) === fingerprint,
+      )
     );
   }
   async function check(chat: StoredChat) {
@@ -88,7 +99,7 @@ export async function branchChatAccess(
         const source = chat?.branchSource;
         if (!chat || !source || missing.has(source.revision)) continue;
         try {
-          if (await authorized(chat)) threads.push(thread);
+          if (await authorized(chat, true)) threads.push(thread);
         } catch (error) {
           signal.throwIfAborted();
           // A force-push may leave one historical commit unreachable without affecting current chats.
@@ -110,10 +121,11 @@ export async function branchChatAccess(
       };
     },
     async lines(op: Extract<ReviewChatRequest, { action: "lines" }>) {
-      const data = await compare(current);
+      const data = await compare(current, op.selection.path);
       const file = data.files.items.find((f) => f.path === op.selection.path);
       if (
         !file?.patch ||
+        file.partial ||
         !file.fingerprint ||
         file.fingerprint !== op.selection.fingerprint ||
         data.revision !== op.selection.revision
@@ -128,10 +140,7 @@ export async function branchChatAccess(
         signal,
         targetBranch,
       );
-      checked.set(data.revision, {
-        revision: data.revision,
-        witnesses: branchWitnesses(data),
-      });
+      checked.set(JSON.stringify([data.revision, file.path]), data);
       return storeLineThread(
         store,
         grant.url,

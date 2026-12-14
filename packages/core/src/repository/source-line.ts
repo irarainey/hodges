@@ -1,5 +1,6 @@
 import { parseRepository } from "./address";
 import { RepositoryError } from "./errors";
+import { gitObjectIdFor } from "./object-id";
 import { isPinnedFile } from "./pinned-file";
 
 // Source outside a diff is viewed on the provider, at the reviewed commit,
@@ -11,9 +12,13 @@ export function sourceLineUrl(
   line: number,
 ) {
   const file = path.replace(/^\//, "");
-  if (!isPinnedFile(file, head) || !Number.isSafeInteger(line) || line < 1)
-    return;
   const repo = parseRepository(repository);
+  if (
+    !isPinnedFile(file, head, gitObjectIdFor(repo.provider)) ||
+    !Number.isSafeInteger(line) ||
+    line < 1
+  )
+    return;
   if (repo.provider === "azure") {
     const params = new URLSearchParams({
       _a: "contents",
@@ -33,7 +38,7 @@ export function sourceLineUrl(
 
 export function isPinnedBlobLineUrl(url: string) {
   const match =
-    /^(https:\/\/(?:github|gitlab)\.com\/[^?#]+?)\/(?:-\/)?blob\/([a-f\d]{40})\/([^?#]+)#L([1-9]\d*)$/iu.exec(
+    /^(https:\/\/(?:github|gitlab)\.com\/[^?#]+?)\/(?:-\/)?blob\/([a-f\d]{40}(?:[a-f\d]{24})?)\/([^?#]+)#L([1-9]\d*)$/iu.exec(
       url,
     );
   if (!match) return false;

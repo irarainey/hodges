@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { type ActivityRecord, activityLog } from "@workspace/core/activity-log";
 import {
   getBranchHead,
+  getBranchTarget,
   listBranches,
   openBranchComparison,
   reviewBranch,
@@ -32,6 +33,7 @@ vi.mock("electron", () => ({ ipcMain: ipc }));
 vi.mock("@workspace/core/branches", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@workspace/core/branches")>()),
   getBranchHead: vi.fn(),
+  getBranchTarget: vi.fn(),
   openBranchComparison: vi.fn(),
   listBranches: vi.fn(),
   reviewBranch: vi.fn(),
@@ -120,10 +122,8 @@ it("keeps branch reads and reviews in the trusted repository session and discard
   });
   const logs: ActivityRecord[] = [];
   let trusted = false;
-  const { handleRepository } = trustedHandlers(
-    activityLog("desktop", (r) => logs.push(r)),
-    () => trusted,
-  );
+  const activity = activityLog("desktop", (r) => logs.push(r));
+  const { handleRepository } = trustedHandlers(activity, () => trusted);
   const reset = registerRepositoryHandlers(
     handleRepository,
     {
@@ -136,6 +136,7 @@ it("keeps branch reads and reviews in the trusted repository session and discard
     requests,
     store,
     preferences,
+    activity,
   );
   const send = vi.fn();
   const invoke = (channel: string, input: object) => {
@@ -155,6 +156,7 @@ it("keeps branch reads and reviews in the trusted repository session and discard
     grant: { url: "private-spoof" },
     files: ["private-spoof"],
     store: "private-spoof",
+    checkpoints: "private-spoof",
     guidance: "private-spoof",
     targetBranch: "private-spoof",
   };
@@ -180,9 +182,9 @@ it("keeps branch reads and reviews in the trusted repository session and discard
   });
   expect(reviewBranch).not.toHaveBeenCalled();
   const head = "b".repeat(40);
-  vi.mocked(getBranchHead).mockResolvedValueOnce(head);
+  vi.mocked(getBranchHead).mockResolvedValueOnce({ head, mayRestore: false });
   await expect(invoke(channels.getBranchHead, input)).resolves.toEqual({
-    value: head,
+    value: { head, mayRestore: false },
   });
   expect(getBranchHead).toHaveBeenCalledWith(
     grant,
@@ -190,8 +192,19 @@ it("keeps branch reads and reviews in the trusted repository session and discard
     branch,
     expect.any(AbortSignal),
     expect.any(Function),
+    store,
   );
   expect(vi.mocked(getBranchHead).mock.lastCall?.[4]?.()).toBe("private-base");
+  vi.mocked(getBranchTarget).mockResolvedValueOnce({
+    name: "private-base",
+    head,
+  });
+  await expect(invoke(channels.getBranchTarget, input)).resolves.toEqual({
+    value: { name: "private-base", head },
+  });
+  expect(vi.mocked(getBranchTarget).mock.lastCall?.[3]?.()).toBe(
+    "private-base",
+  );
   const page = { branches: [branch], defaultBranch: "main", more: false };
   vi.mocked(listBranches).mockResolvedValueOnce(page);
   await expect(
@@ -236,6 +249,7 @@ it("keeps branch reads and reviews in the trusted repository session and discard
   });
   expect(reviewBranchFile).toHaveBeenCalledWith(engine, {
     ...profileOptions,
+    activity,
     grant,
     credentials,
     branch,
@@ -278,6 +292,8 @@ it("keeps branch reads and reviews in the trusted repository session and discard
   await vi.waitFor(() => expect(reviewBranch).toHaveBeenCalledTimes(2));
   expect(reviewBranch).toHaveBeenCalledWith(engine, {
     ...profileOptions,
+    checkpoints: expect.objectContaining({ overview: expect.any(Function) }),
+    activity,
     grant,
     credentials,
     branch,

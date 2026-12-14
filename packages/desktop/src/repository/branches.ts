@@ -1,5 +1,7 @@
+import type { activityLog } from "@workspace/core/activity-log";
 import {
   getBranchHead,
+  getBranchTarget,
   listBranches,
   openBranchComparison,
   reviewBranch,
@@ -7,8 +9,10 @@ import {
 } from "@workspace/core/branches";
 import type {
   BranchComparison,
+  BranchHead,
   BranchPage,
   BranchReview,
+  BranchTargetTip,
   CachedFileReport,
   ReviewProgress,
 } from "@workspace/core/contracts";
@@ -29,9 +33,10 @@ export function registerBranchHandlers(
   session: RepositorySession,
   engine: ReviewEngine,
   requests: DesktopRequests,
+  activity?: ReturnType<typeof activityLog>,
 ) {
   function run(
-    action: "list" | "head" | "compare" | "review" | "file",
+    action: "list" | "head" | "target" | "compare" | "review" | "file",
   ): Parameters<RegisterRepositoryHandler>[2] {
     return async (input, sendProgress) => {
       if (
@@ -65,7 +70,8 @@ export function registerBranchHandlers(
           guidance: session.reviewGuidance(grant.url),
         });
         let result:
-          | string
+          | BranchHead
+          | BranchTargetTip
           | BranchPage
           | BranchComparison
           | BranchReview
@@ -78,6 +84,13 @@ export function registerBranchHandlers(
             signal,
             targetBranch,
           );
+        } else if (action === "target") {
+          result = await getBranchTarget(
+            grant,
+            credentials,
+            signal,
+            targetBranch,
+          );
         } else if (action === "head") {
           result = await getBranchHead(
             grant,
@@ -85,6 +98,7 @@ export function registerBranchHandlers(
             branch,
             signal,
             targetBranch,
+            session.reviews.sourceStore,
           );
         } else if (action === "compare") {
           result = await openBranchComparison(
@@ -97,6 +111,7 @@ export function registerBranchHandlers(
         } else {
           const common = {
             ...profile(),
+            activity,
             grant,
             credentials,
             branch,
@@ -126,6 +141,7 @@ export function registerBranchHandlers(
               : undefined;
             result = await reviewBranch(engine, {
               ...common,
+              checkpoints: session.reviews.checkpoints,
               overviewOnly,
               progress,
             });
@@ -137,6 +153,11 @@ export function registerBranchHandlers(
     };
   }
   handle(channels.listBranches, "Could not load branches.", run("list"));
+  handle(
+    channels.getBranchTarget,
+    "Could not check the comparison target.",
+    run("target"),
+  );
   handle(
     channels.getBranchHead,
     "Could not check the branch tip.",

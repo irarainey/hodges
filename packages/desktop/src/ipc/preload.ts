@@ -115,6 +115,10 @@ const bridge: DesktopBridge = {
     cancellable(register, (id) =>
       invoke(channels.getBranchHead, { url, branch, id }),
     ),
+  getBranchTarget: (url, register) =>
+    cancellable(register, (id) =>
+      invoke(channels.getBranchTarget, { url, id }),
+    ),
   getBranchComparison: (url, branch, register, model, length) =>
     cancellable(register, (id) =>
       invoke(channels.getBranchComparison, { url, branch, id, model, length }),

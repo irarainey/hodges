@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { RepositoryError } from "../repository/errors";
+import { withSourceReadPhase } from "../observability/source-read-metrics";
+import { RepositoryError, ReviewSupersededError } from "../repository/errors";
 import { isGitObjectId } from "../repository/object-id";
 import { commitTime } from "./commit-time";
 import {
@@ -121,18 +122,14 @@ export async function verifyDescriptionSource(
   details: PullDetails,
   signal: AbortSignal,
 ) {
-  const wording = await currentReviewWording(ctx, details, signal);
+  const wording = await withSourceReadPhase("freshness", () =>
+    currentReviewWording(ctx, details, signal),
+  );
   if (
     wording.title !== details.title ||
     wording.description !== details.description
   )
-    throw changedReviewSource();
-}
-
-function changedReviewSource() {
-  return new RepositoryError(
-    "The PR changed while it was being reviewed. Refresh and review the new revision.",
-  );
+    throw new ReviewSupersededError();
 }
 
 export async function currentReviewWording(
@@ -155,7 +152,7 @@ export async function currentReviewWording(
     ) !== verified(details.queueStamp) ||
     (await fileSource({ ...ctx, pr })).revision !== details.revision
   )
-    throw changedReviewSource();
+    throw new ReviewSupersededError();
   signal.throwIfAborted();
   return {
     title: text(pr.title, "pull.title"),

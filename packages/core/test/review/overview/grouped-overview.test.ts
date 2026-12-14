@@ -1,5 +1,8 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { ReviewCache } from "../../../src/cache/review-cache";
+import type { PullAssessments } from "../../../src/contracts/analysis-engine";
 import { reviewBudget } from "../../../src/contracts/review-options";
+import { ReviewSupersededError } from "../../../src/repository/errors";
 import { overviewBatches } from "../../../src/review/overview/batches";
 import {
   type OverviewInput,
@@ -41,21 +44,25 @@ function summary(path: string) {
     (path === paths.at(-1) ? unexpected : "Closing the view stops the read.")
   );
 }
-function repository() {
+function repository(files = paths) {
+  const state = { head: "1".repeat(40), edited: "" };
   vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
     const url = new URL(String(address));
     if (url.pathname.endsWith("/files")) {
       const page = Number(url.searchParams.get("page"));
       return Response.json(
-        paths.slice((page - 1) * 100, page * 100).map((filename) => ({
+        files.slice((page - 1) * 100, page * 100).map((filename) => ({
           filename,
           status: "modified",
           patch:
             filename === paths[0]
               ? `@@ -0,0 +1,950 @@\n${"+x\n".repeat(950)}`
-              : "@@ -1 +1 @@\n-before\n+after",
+              : `@@ -1 +1 @@\n-before\n+${filename === state.edited ? "later" : "after"}`,
         })),
-        { headers: page < 5 ? { link: '<unused>; rel="next"' } : {} },
+        {
+          headers:
+            page * 100 < files.length ? { link: '<unused>; rel="next"' } : {},
+        },
       );
     }
     if (url.pathname.endsWith("/commits")) return Response.json([]);
@@ -63,11 +70,12 @@ function repository() {
       return Response.json({
         number: 1,
         title: "Private PR title",
-        head: { sha: "1".repeat(40) },
+        head: { sha: state.head },
         base: { sha: "2".repeat(40) },
       });
     throw new Error("Unexpected repository read");
   });
+  return state;
 }
 const file = async (_: unknown, change: { path: string }) => ({
   level: "ok" as const,
@@ -76,6 +84,105 @@ const file = async (_: unknown, change: { path: string }) => ({
   summary: summary(change.path),
 });
 afterEach(() => vi.restoreAllMocks());
+
+it("stops a superseded comparison before sending grouped evidence to a model", async () => {
+  const state = repository(paths.slice(1, 100));
+  const combine = vi.fn(),
+    write = vi.fn();
+  await expect(
+    summariseSelection(
+      {
+        summariseFile: async (_, change) => ({
+          ...(await file(_, change)),
+          summary: common.repeat(3),
+        }),
+        combineOverviewGroup: combine,
+        summarisePull: write,
+      },
+      {
+        ...request,
+        signal: signal(),
+        execution: {
+          progress(event) {
+            if (event.kind === "synthesis") state.head = "2".repeat(40);
+          },
+        },
+      },
+    ),
+  ).rejects.toBeInstanceOf(ReviewSupersededError);
+  expect(combine).not.toHaveBeenCalled();
+  expect(write).not.toHaveBeenCalled();
+});
+
+it("reuses exact validated groups after a late push, but never the final overview or a different model or guidance", async () => {
+  const files = paths.slice(1, 100);
+  const state = repository(files);
+  const cache = new ReviewCache();
+  const combine = vi.fn<NonNullable<PullAssessments["combineOverviewGroup"]>>(
+    async (_, inputs) =>
+      parseOverviewNotes(
+        JSON.stringify({
+          outcomes: [
+            { summary: "Reads can stop.", inputs: inputs.map((_, i) => i) },
+          ],
+        }),
+        inputs,
+      ),
+  );
+  const write = vi.fn(async () => ({
+    scores,
+    summary: "Reads can stop.",
+    level: "ok" as const,
+  }));
+  write.mockImplementationOnce(async () => {
+    state.head = "2".repeat(40);
+    state.edited = files[0];
+    return { scores, summary: "Old result.", level: "ok" };
+  });
+  const engine: PullAssessments = {
+    summariseFile: async (_, change) => ({
+      scores,
+      findings: [],
+      level: "ok",
+      summary:
+        common.repeat(3) +
+        (change.patch.endsWith("later") ? "Later." : "After."),
+    }),
+    combineOverviewGroup: combine,
+    summarisePull: write,
+  };
+  const run = (model: string, repository = "") =>
+    summariseSelection(engine, {
+      ...request,
+      signal: signal(),
+      cache,
+      model,
+      guidance: { repository },
+    });
+  await expect(run("first-model")).rejects.toBeInstanceOf(
+    ReviewSupersededError,
+  );
+  const coldCalls = combine.mock.calls.length;
+  expect(coldCalls).toBeGreaterThan(1);
+  combine.mockClear();
+  await expect(run("first-model")).resolves.toMatchObject({
+    headCommit: state.head,
+    summary: "Reads can stop.",
+  });
+  expect(combine).toHaveBeenCalledOnce();
+  expect(
+    combine.mock.calls[0][1].some((input) => input.summary.endsWith("Later.")),
+  ).toBe(true);
+  expect(write).toHaveBeenCalledTimes(2);
+  for (const [model, guidance] of [
+    ["other-model", ""],
+    ["other-model", "private-guidance"],
+  ]) {
+    combine.mockClear();
+    await run(model, guidance);
+    expect(combine).toHaveBeenCalledTimes(coldCalls);
+  }
+});
 
 it("balances a 132-file overview without adding a model call or changing its input order", () => {
   const reviews = paths.slice(0, 132).map((path) => ({

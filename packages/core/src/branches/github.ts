@@ -11,6 +11,7 @@ export async function githubComparison(
   reader: BranchReader,
   base: string,
   head: string,
+  selected?: string,
 ) {
   // GitHub compares from the common ancestor, not directly between tip trees.
   // Use only verified commit IDs so neither a moving ref nor a same-named tag can change the diff.
@@ -56,7 +57,7 @@ export async function githubComparison(
       commits.at(-1)?.id !== head)
   )
     return invalid();
-  const patches = branchPatches();
+  const patches = branchPatches(selected);
   const files = data.files.map((value) => {
     if (
       !isRecord(value) ||
@@ -64,7 +65,11 @@ export async function githubComparison(
       typeof value.status !== "string"
     )
       return invalid();
-    const { file, row } = githubFile(value, 1, displayPatchChars);
+    const { file, row } = githubFile(
+      value,
+      1,
+      patches.wanted(value.filename) ? displayPatchChars : undefined,
+    );
     return patches.take(file, value.patch, !!row.providerPartial, row.patchId);
   });
   return {

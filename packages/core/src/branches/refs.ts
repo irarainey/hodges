@@ -1,17 +1,19 @@
+import type { CacheScope } from "../cache/sqlite-store";
 import type { Credentials } from "../contracts/account";
 import type { BranchPage } from "../contracts/branches";
 import { isRecord } from "../pulls/context";
 import { hasNextPage } from "../pulls/pagination";
 import { parseRepository, type RepositoryGrant } from "../repository/address";
-import { RepositoryError } from "../repository/errors";
-import { isGitObjectId } from "../repository/object-id";
+import { RepositoryAccessError, RepositoryError } from "../repository/errors";
+import { gitObjectIdFor } from "../repository/object-id";
 import { repositoryReader } from "../repository/reader";
+import { mayRestoreBranchCard } from "./card-index";
 import { branchErrors, invalid } from "./errors";
-import { branchName } from "./name";
+import { branchName, isBranchName } from "./name";
 
 function azureName(ref: unknown) {
   return typeof ref === "string" && ref.startsWith("refs/heads/")
-    ? branchName(ref.slice("refs/heads/".length))
+    ? ref.slice("refs/heads/".length)
     : invalid();
 }
 
@@ -37,8 +39,16 @@ export function branchReader(
       signal.throwIfAborted();
       if (
         provider === "github" &&
+        error instanceof RepositoryAccessError &&
+        error.status === 403
+      )
+        throw new RepositoryAccessError(branchErrors.forbidden, 403, {
+          cause: error,
+        });
+      if (
+        provider === "github" &&
         error instanceof RepositoryError &&
-        (error.status === 403 || error.status === 404)
+        error.status === 404
       )
         throw new RepositoryError(branchErrors.access, error.status, {
           cause: error,
@@ -49,7 +59,7 @@ export function branchReader(
   async function defaultName() {
     const { data } = await get("");
     if (!isRecord(data)) return invalid();
-    if (provider === "azure") return azureName(data.defaultBranch);
+    if (provider === "azure") return branchName(azureName(data.defaultBranch));
     const path =
       provider === "github" ? data.full_name : data.path_with_namespace;
     if (typeof path !== "string" || path.toLowerCase() !== repo.label)
@@ -86,7 +96,7 @@ export function branchReader(
         return invalid();
       sha = data.object.sha;
     }
-    return isGitObjectId(sha) ? sha.toLowerCase() : invalid();
+    return gitObjectIdFor(provider)(sha) ? sha.toLowerCase() : invalid();
   }
   return {
     get,
@@ -114,16 +124,30 @@ export function requireSourceBranch(branch: string, target?: string) {
     );
 }
 
+export async function getBranchTarget(
+  grant: RepositoryGrant,
+  credentials: Credentials,
+  signal: AbortSignal,
+  target?: BranchTarget,
+) {
+  const reader = branchReader(grant, credentials, signal);
+  const name = await comparisonTarget(reader, target?.());
+  return { name, head: await reader.tip(name) };
+}
+
 export async function getBranchHead(
   grant: RepositoryGrant,
   credentials: Credentials,
   requested: unknown,
   signal: AbortSignal,
   target?: BranchTarget,
+  store?: CacheScope,
 ) {
   const name = branchName(requested);
   requireSourceBranch(name, target?.());
-  return branchReader(grant, credentials, signal).tip(name);
+  const head = await branchReader(grant, credentials, signal).tip(name);
+  signal.throwIfAborted();
+  return { head, mayRestore: mayRestoreBranchCard(store, grant.url, name) };
 }
 
 export async function listBranches(
@@ -157,18 +181,16 @@ export async function listBranches(
   ]);
   const rows = azure && isRecord(data) ? data.value : data;
   if (!Array.isArray(rows) || rows.length > 100) return invalid();
-  const names = rows.map((row) =>
-    isRecord(row)
-      ? azure
-        ? azureName(row.name)
-        : branchName(row.name)
-      : invalid(),
-  );
+  const names = rows.flatMap((row) => {
+    if (!isRecord(row) || typeof row.name !== "string") return invalid();
+    const name = azure ? azureName(row.name) : row.name;
+    return name !== defaultBranch && isBranchName(name) ? [name] : [];
+  });
   const cursor = azure && headers.get("x-ms-continuationtoken");
   if (cursor && (!validCursor(cursor) || cursor === page)) return invalid();
   return {
     defaultBranch,
-    branches: names.filter((name) => name !== defaultBranch),
+    branches: names,
     more: azure ? !!cursor : hasNextPage(headers, gitlab),
     ...(cursor && { cursor }),
   };

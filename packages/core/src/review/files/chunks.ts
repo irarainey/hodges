@@ -165,6 +165,8 @@ export function fileChunks(source: string): Part[] {
   flush();
   if (!parts.length) throw invalid();
   if (fitsBlock(source)) return [{ patch: source }];
+  const modes = /^old mode [0-7]{6}\nnew mode [0-7]{6}(?=\n)/.exec(source);
+  if (modes) parts.unshift({ patch: modes[0] });
   // Pack adjacent complete hunks into a single bounded assessment.
   const packed: Part[] = [];
   let lines = 0,

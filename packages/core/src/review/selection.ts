@@ -16,6 +16,7 @@ import {
   recordReviewMetric,
   withReviewFile,
 } from "../observability/review-metrics";
+import { withSourceReadPhase } from "../observability/source-read-metrics";
 import { isChangedFilePath, selectedFile } from "../pulls/changed-files";
 import { RepositoryError, StaleFileDiffError } from "../repository/errors";
 import { isGitObjectId } from "../repository/object-id";
@@ -34,13 +35,8 @@ async function readSelectedChange(
   path: string,
   fingerprint: string,
 ) {
-  const selected = await selectedFile(
-    grant,
-    credentials,
-    number,
-    path,
-    signal,
-    cache?.sourceStore,
+  const selected = await withSourceReadPhase("snapshot", () =>
+    selectedFile(grant, credentials, number, path, signal, cache?.sourceStore),
   );
   const prepared = await execution.prepared?.azurePreviews.take(
     selected,
@@ -53,7 +49,7 @@ async function readSelectedChange(
   if (change.fingerprint !== fingerprint) throw new StaleFileDiffError();
   const verify =
     selected.ctx.gitlab || change.partial || prepared
-      ? selected.verifyRevision
+      ? () => withSourceReadPhase("freshness", selected.verifyRevision)
       : undefined;
   return { selected, completePatch, change, verify };
 }
@@ -133,8 +129,11 @@ export function summariseSelection(
       throw new RepositoryError("This file type is excluded from review.");
     recordReviewFileList(1, 0, false);
     const checkRead = cache?.guardRead(grant.url, number);
+    const { path, fingerprint } = selection;
     const [{ selected, completePatch, change, verify }] = await Promise.all([
-      readSelectedChange(job, selection.path, selection.fingerprint),
+      withSourceReadPhase("fileEvidence", () =>
+        readSelectedChange(job, path, fingerprint),
+      ),
       warmReviewRuntime(job),
     ]);
     signal.throwIfAborted();

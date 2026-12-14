@@ -11,13 +11,13 @@ import {
   shallowRef,
   watch,
 } from "vue";
-import { webActivity } from "../api/activity";
 import { useApiClient } from "../api/injection";
 import { usePreferences } from "../preferences/preferences";
 import { useWorkspaceProfile } from "../preferences/workspace-profile";
-import { compactReviewActivity } from "../review/overview/activity-label";
 import { useVisibleDetailRead } from "../workspace/visible-detail-read";
-import { createBranchPicker } from "./branch-picker";
+import { branchCard } from "./branch-card";
+import { createComparisonReads } from "./branch-comparison-reads";
+import { useFollowedBranches } from "./branch-picker";
 import { createBranchReviews } from "./branch-reviews";
 import { createBranchUpdates } from "./branch-updates";
 
@@ -27,33 +27,36 @@ export function useBranchWorkspace(
   repository: string,
   active: ComputedRef<boolean>,
 ) {
+  const cooldown = { retryAt: 0 };
   const api = useApiClient();
   const profile = useWorkspaceProfile();
   const preferences = usePreferences();
   const available = active;
-  const configuredBase = computed(
-    () => profile.settings.repositoryPreferences[repository]?.defaultBranch,
-  );
-  const names = computed(() =>
-    (profile.settings.selectedBranches[repository] ?? []).filter(
-      (name) => name !== configuredBase.value,
-    ),
-  );
-  const defaultBranch = ref<string>();
-  const picker = createBranchPicker(api, repository, available, defaultBranch);
+  const {
+    configuredBase,
+    names,
+    defaultBranch,
+    picker,
+    saving,
+    saveError,
+    save,
+    resetPicker,
+  } = useFollowedBranches(api, repository, available);
   const selected = ref<string>();
-  const saving = ref(false);
-  const saveError = ref("");
   const reading = ref(false);
   const comparison = shallowRef<BranchComparison>();
   const readError = ref("");
   const notice = ref("");
   const read = useVisibleDetailRead(available);
+  const cardReads = createComparisonReads(api, repository, preferences);
+  const { compare } = cardReads;
   const jobs = createBranchReviews(
     api,
     repository,
     preferences,
     (data, message) => {
+      const tracking = updates.tracked.get(data.branch);
+      if (tracking) tracking.error = message;
       if (
         selected.value !== data.branch ||
         (comparison.value && comparison.value.revision !== data.revision)
@@ -62,27 +65,27 @@ export function useBranchWorkspace(
       comparison.value = undefined;
       readError.value = message;
     },
+    (data) => updates.reviewed(data),
+    async (branch, signal) => {
+      const saved = await compare(branch, signal);
+      if (
+        !signal.aborted &&
+        comparison.value?.branch === branch &&
+        comparison.value.revision === saved.revision
+      )
+        comparison.value = saved;
+      return saved;
+    },
   );
   const reviewNewCommits = () =>
     profile.ready && preferences.autoSummarise && preferences.autoReviewNewHead;
-  async function compare(branch: string, signal: AbortSignal) {
-    const data = await api.getBranchComparison(
-      repository,
-      branch,
-      signal,
-      preferences.reviewModel,
-      preferences.reviewLength,
-    );
-    if (data.branch !== branch)
-      throw new Error(
-        "The comparison is for another branch. Refresh to try again.",
-      );
-    return data;
-  }
   const updates = createBranchUpdates({
+    cooldown,
     available: () => available.value,
-    reading: (name) => selected.value === name && reading.value,
+    reading: (name) =>
+      (selected.value === name && reading.value) || cardReads.pending.has(name),
     head: (name, signal) => api.getBranchHead(repository, name, signal),
+    target: (signal) => api.getBranchTarget(repository, signal),
     invalidate(name) {
       jobs.forget(name);
       if (selected.value !== name) return;
@@ -90,35 +93,29 @@ export function useBranchWorkspace(
       readError.value = "";
       notice.value = "";
     },
-    async refreshComparison(name, signal, expectedHead): Promise<void> {
+    async refreshComparison(name, signal, expected): Promise<void> {
       if (
-        expectedHead !== undefined &&
+        expected?.head !== undefined &&
+        !expected.restore &&
         selected.value !== name &&
         !reviewNewCommits()
       )
         return;
-      const data = await compare(name, signal);
+      const data = await compare(name, signal, expected);
       if (signal.aborted) return;
-      if (expectedHead !== undefined && data.head !== expectedHead) {
-        // A second push can land between the ref check and the comparison.
-        // Admit that comparison only if another cheap read confirms its head.
-        const latest = await api.getBranchHead(repository, name, signal);
-        if (signal.aborted) return;
-        if (data.head !== latest)
-          throw new Error(
-            "The branch moved during refresh. Refresh again to check its latest commit.",
-          );
-      }
       const newHead = updates.compared(data);
-      const state = jobs.open(data, newHead);
+      const state = jobs.open(data);
       if (selected.value === name) comparison.value = data;
       defaultBranch.value = data.defaultBranch;
-      if (newHead && reviewNewCommits() && !state.review)
+      if (!expected?.restore && newHead && reviewNewCommits() && !state.review)
         void jobs.review(data, false, true);
     },
   });
   const current = computed(
     () => comparison.value && jobs.states.get(comparison.value.branch),
+  );
+  const unreviewedPush = computed(
+    () => selected.value && updates.tracked.get(selected.value)?.unreviewedPush,
   );
   const review = computed(() => current.value?.review);
   const error = computed(
@@ -130,39 +127,6 @@ export function useBranchWorkspace(
   );
   const emptyFiles = new Map<string, CachedFileReport>();
   const emptyEvents = new Map<string, ReviewProgress>();
-  let generation = 0;
-
-  async function save(name: string, action: "add" | "remove") {
-    if (!available.value || saving.value) return;
-    if (
-      action === "add"
-        ? names.value.includes(name) || !picker.names.value.includes(name)
-        : !names.value.includes(name)
-    )
-      return;
-    const version = generation;
-    const finish = webActivity(
-      action === "add" ? "selectBranch" : "removeBranch",
-    );
-    saving.value = true;
-    saveError.value = "";
-    try {
-      await profile.update({
-        selectedBranch: { url: repository, name, action },
-      });
-      if (action === "add" && generation === version) picker.close();
-      finish("completed");
-    } catch (cause) {
-      finish("failed", undefined, cause);
-      if (generation === version)
-        saveError.value =
-          cause instanceof Error
-            ? cause.message
-            : "Could not save your branch selection.";
-    } finally {
-      if (generation === version) saving.value = false;
-    }
-  }
   function close() {
     read.clear();
     selected.value = undefined;
@@ -171,7 +135,7 @@ export function useBranchWorkspace(
     readError.value = "";
     notice.value = "";
   }
-  function load(intent: "open" | "review" | "refresh" | "settings") {
+  function load(intent: "open" | "refresh" | "settings") {
     const branch = selected.value;
     if (!branch) return;
     updates.cancel(branch);
@@ -183,8 +147,10 @@ export function useBranchWorkspace(
     reading.value = true;
     return read.start(async (signal) => {
       try {
-        const result = await compare(branch, signal);
+        const cardRead = cardReads.pending.get(branch);
+        const result = await (cardRead?.result ?? compare(branch, signal));
         if (signal.aborted) return;
+        if (cardRead?.request.signal.aborted) return;
         // A live review can reject this very revision while the pane is
         // loading it. Only a different comparison supersedes that failure.
         if (
@@ -197,12 +163,12 @@ export function useBranchWorkspace(
         const state =
           busy && previous.revision === result.revision
             ? previous
-            : jobs.open(result, newHead);
+            : jobs.open(result);
         comparison.value = result;
         readError.value = "";
         defaultBranch.value = result.defaultBranch;
-        if (intent === "review") void startReview();
-        else if (
+        if (
+          !cardRead &&
           intent !== "settings" &&
           (intent === "open" || newHead) &&
           !state.review
@@ -219,24 +185,53 @@ export function useBranchWorkspace(
       }
     });
   }
-  function open(branch: string, intent: "open" | "review" = "open") {
+  function open(branch: string) {
     if (!available.value || !names.value.includes(branch)) return;
     picker.close();
-    if (intent === "review" && jobs.states.get(branch)?.job) return;
-    if (selected.value === branch) {
-      if (intent === "open" || reading.value) return;
-    } else {
-      close();
-      selected.value = branch;
-    }
-    return load(intent);
+    if (selected.value === branch) return;
+    close();
+    selected.value = branch;
+    return load("open");
+  }
+  function reviewCard(name: string) {
+    const tracking = updates.tracked.get(name);
+    const state = jobs.states.get(name);
+    if (
+      !available.value ||
+      !tracking ||
+      state?.job ||
+      state?.restoring ||
+      (selected.value === name && reading.value)
+    )
+      return;
+    updates.cancel(name);
+    tracking.error = undefined;
+    return cardReads.review(
+      name,
+      (data) => {
+        updates.compared(data);
+        jobs.open(data);
+        if (selected.value === name) {
+          comparison.value = data;
+          readError.value = "";
+        }
+        if (data.files.items.length) void jobs.review(data);
+        else tracking.error = "No changed files are available to review.";
+      },
+      (cause) => {
+        tracking.error =
+          cause instanceof Error
+            ? cause.message
+            : "Could not load the branch comparison.";
+      },
+    );
   }
   function maybeAutoReview() {
     if (
       profile.ready &&
       preferences.autoSummarise &&
       !review.value &&
-      (!current.value?.newHead || preferences.autoReviewNewHead)
+      (!unreviewedPush.value || preferences.autoReviewNewHead)
     )
       return startReview(false, true);
   }
@@ -251,55 +246,34 @@ export function useBranchWorkspace(
       read.clear();
       reading.value = false;
       notice.value = "Comparison cancelled.";
-    } else if (current.value?.job) jobs.cancel(current.value);
+    } else if (current.value?.job) return jobs.cancel(current.value);
   }
   function reset() {
-    generation++;
-    saving.value = false;
-    saveError.value = "";
-    picker.close();
+    cooldown.retryAt = 0;
+    resetPicker();
+    cardReads.clear();
     updates.reset();
     jobs.clear();
-    defaultBranch.value = undefined;
     close();
   }
   function card(name: string) {
     const active = name === selected.value;
     const state =
       active && !comparison.value ? undefined : jobs.states.get(name);
-    const tracking = updates.tracked.get(name);
-    const activity =
-      (active && reading.value) ||
-      (tracking?.change === "pending" && tracking.request)
-        ? "Loading comparison"
-        : compactReviewActivity(
-            state?.progress?.phase,
-            state?.file?.running ? "running" : undefined,
-          );
-    let status: string | undefined;
-    if (active && readError.value) status = "Comparison unavailable";
-    else if (tracking?.error) status = "Refresh failed";
-    else if (state?.error || state?.file?.error) status = "Review failed";
-    else if (!state?.review) {
-      if (state?.completed.size) status = "Partially reviewed";
-      else if (tracking?.change || state?.newHead) status = "New commits";
-      else if (state) status = "Not reviewed";
-    }
-    return {
-      loadingDetails: active && reading.value,
-      refreshing: (active && reading.value) || !!tracking?.request,
-      target: state?.list.target ?? configuredBase.value ?? defaultBranch.value,
-      files: state?.list.files,
-      commits: state?.list.commits,
-      level: state?.review?.overview.level,
-      activity,
-      status,
-    };
+    return branchCard(
+      state,
+      updates.tracked.get(name),
+      (active && reading.value) || cardReads.pending.has(name),
+      active ? readError.value : "",
+      configuredBase.value ?? defaultBranch.value,
+    );
   }
   watch(
     names,
     (current, before) => {
       updates.select(current, before !== undefined);
+      for (const name of cardReads.pending.keys())
+        if (!current.includes(name)) cardReads.cancel(name);
       for (const name of jobs.states.keys())
         if (!current.includes(name)) jobs.forget(name);
       if (selected.value && !current.includes(selected.value)) close();
@@ -309,8 +283,7 @@ export function useBranchWorkspace(
   watch(
     () => profile.ready && preferences.autoSummarise,
     (enabled) => {
-      if (enabled) void maybeAutoReview();
-      else
+      if (!enabled)
         for (const state of jobs.states.values())
           if (state.job?.automatic) jobs.cancel(state);
     },
@@ -328,10 +301,22 @@ export function useBranchWorkspace(
       if (base !== previousBase) {
         picker.close();
         defaultBranch.value = base;
-        updates.reset();
-      } else updates.pause();
+      }
+      updates.pause();
+      cardReads.clear();
       jobs.clear();
       if (selected.value) void load("settings");
+    },
+  );
+  // A preference save can change both switches and the review profile at once.
+  watch(
+    [
+      () => profile.ready && preferences.autoSummarise,
+      () => preferences.autoReviewNewHead,
+    ],
+    ([enabled, pushes], [wasEnabled]) => {
+      if (enabled && (!wasEnabled || (pushes && unreviewedPush.value)))
+        void maybeAutoReview();
     },
   );
   watch(
@@ -354,6 +339,7 @@ export function useBranchWorkspace(
     comparison,
     review,
     reading,
+    restoring: computed(() => !!current.value?.restoring),
     reviewing: computed(() => !!current.value?.progress?.phase),
     progress: computed(() => current.value?.progress),
     completed: computed(() => current.value?.completed ?? emptyFiles),
@@ -364,8 +350,8 @@ export function useBranchWorkspace(
         ? jobs.reviewFile(comparison.value, path)
         : undefined,
     cancelFile: (path: string) => {
-      if (current.value?.file?.running && current.value.file.path === path)
-        jobs.cancel(current.value);
+      if (current.value?.file?.phase && current.value.file.path === path)
+        return jobs.cancel(current.value);
     },
     error,
     notice: computed(() => notice.value || current.value?.notice || ""),
@@ -373,13 +359,29 @@ export function useBranchWorkspace(
     saveError,
     save,
     open,
+    reviewCard,
+    cancelCard(name: string) {
+      cardReads.cancel(name);
+      if (selected.value === name && reading.value) cancel();
+      else {
+        const state = jobs.states.get(name);
+        if (state?.job) return jobs.cancel(state);
+      }
+    },
     close,
     refresh(name = selected.value) {
-      if (!name || !available.value || !names.value.includes(name)) return;
+      if (
+        !name ||
+        !available.value ||
+        !names.value.includes(name) ||
+        cardReads.pending.has(name)
+      )
+        return;
       if (name === selected.value) return load("refresh");
       if (!jobs.states.get(name)?.job) return updates.refreshCard(name);
     },
     refreshHeads: updates.refresh,
+    cooldown,
     runReview: () => startReview(),
     writeOverview: () => startReview(true),
     cancel,

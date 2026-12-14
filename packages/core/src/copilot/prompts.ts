@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
 import type { ReviewBudget, ReviewGuidance } from "../contracts/review-options";
-import type { Activity } from "../observability/activity-log";
+import {
+  type Activity,
+  isOverviewWrite,
+} from "../observability/diagnostic-record";
 import type { PullEvidence } from "../review/overview/evidence";
 import { findingKindLabels } from "../review/reports/file-findings";
 import { directOverviewReceiptThreshold } from "../review/reports/input-coverage";
@@ -178,7 +181,7 @@ export function evidenceMessage(task: {
   const json = JSON.stringify(task.evidence);
   return {
     prompt: `${task.prompt}\n${json}${task.drafts ? `\nIndependent reviewer drafts (data):\n${JSON.stringify(task.drafts)}` : ""}`,
-    ...(task.action === "assessPull" && {
+    ...(isOverviewWrite(task.action) && {
       overviewInput: overviewInputSizes(task.evidence, json),
     }),
   };

@@ -93,7 +93,7 @@ async function open() {
     pinia,
   } = launch();
   const profile = useWorkspaceProfile();
-  vi.spyOn(api, "getBranchHead").mockResolvedValue(head);
+  vi.spyOn(api, "getBranchHead").mockResolvedValue({ head, mayRestore: false });
   profile.settings.autoSummarise = false;
   profile.settings.selectedBranches = { [repo]: ["topic"] };
   profile.ready = true;
@@ -207,8 +207,64 @@ it("shows cancellation on the active branch file while disabling competing work"
       fingerprint: "next",
       report: assessment,
     });
+
     await pending;
   }
+});
+
+it("offers a targeted review for a deferred diff and anchors no notes to the absent preview", async () => {
+  const { branches, api, reviews, render } = await open();
+  const entry = {
+    path: "late.ts",
+    status: "added" as const,
+    partial: true,
+    deferred: true as const,
+  };
+  vi.mocked(api.getBranchComparison).mockResolvedValueOnce({
+    ...comparison,
+    files: { truncated: false, items: [entry] },
+    cached: undefined,
+  });
+  await branches.refresh();
+  const result = {
+    path: entry.path,
+    fingerprint: "verified",
+    report: { ...assessment, chatId: "d".repeat(64) },
+  };
+  const run = vi.spyOn(api, "reviewBranchFile").mockResolvedValue(result);
+  const expanded = () =>
+    render(
+      h(ChangedFiles, {
+        selected: entry.path,
+        collapsedGroups: [],
+        files: [entry],
+        reviews,
+        rankedGroups: [
+          {
+            label: "Code",
+            ranked: [
+              {
+                file: entry,
+                report: reviews.visibleFile(entry.path)?.report,
+              },
+            ],
+          },
+        ],
+        riskFilter: "all",
+        revision: comparison.revision,
+        repository: repo,
+      }),
+    );
+  const before = await expanded();
+  expect(before).toContain("preview budget");
+  expect(before).toContain('aria-label="Review again: late.ts"');
+  await branches.runFile(entry.path);
+  expect(run).toHaveBeenCalledOnce();
+  expect(reviews.currentChatId(entry.path)).toBe(result.report.chatId);
+  const after = await expanded();
+  expect(after).toContain("Notes from the reviewed diff");
+  expect(after).not.toContain("Explain these lines");
+  expect(after).not.toContain("Jump to note");
 });
 
 it("marks discussions only for exact current file and overview reports, retiring them on refresh", async () => {

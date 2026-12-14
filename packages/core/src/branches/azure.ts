@@ -1,5 +1,6 @@
-import type { BranchFile } from "../contracts/branches";
+import type { BranchComparison, BranchFile } from "../contracts/branches";
 import { azureVersions } from "../diff/azure-versions";
+import { countPatchChanges } from "../diff/lines";
 import { versionsPatch } from "../diff/versions-patch";
 import { recordHandledException } from "../observability/host-diagnostics";
 import {
@@ -9,6 +10,7 @@ import {
 } from "../pulls/changed-files";
 import { commitTime } from "../pulls/commit-time";
 import { isRecord } from "../pulls/context";
+import { hasDuplicatePaths } from "../pulls/github-files";
 import type { ProviderFile } from "../pulls/snapshots/patches";
 import { RepositoryAccessError } from "../repository/errors";
 import { isGitObjectId } from "../repository/object-id";
@@ -117,58 +119,108 @@ async function commits(
   return { items, truncated: items.length < ahead };
 }
 
-async function files(reader: BranchReader, entries: ProviderFile[]) {
+async function readPatch(reader: BranchReader, entry: ProviderFile) {
   const ctx = {
     root: reader.root,
     get: reader.readUrl,
     request: reader.request,
   };
-  const patches = branchPatches();
-  const items: BranchFile[] = [];
-  async function read(entry: ProviderFile) {
+  try {
+    const versions = await azureVersions(ctx, entry);
+    if ("reason" in versions) return;
+    return (
+      await versionsPatch(
+        entry.file,
+        versions.before,
+        versions.after,
+        reader.signal,
+      )
+    ).patch;
+  } catch (error) {
+    reader.signal.throwIfAborted();
     if (
-      !isChangedFilePath(entry.file.path) ||
-      (entry.file.previousPath !== undefined &&
-        !isChangedFilePath(entry.file.previousPath))
+      !(error instanceof RepositoryAccessError) ||
+      (error.status !== 403 && error.status !== 404)
+    )
+      throw error;
+    recordHandledException("file-diff", error);
+  }
+}
+
+async function files(
+  reader: BranchReader,
+  entries: ProviderFile[],
+  selected?: string,
+) {
+  const patches = branchPatches(selected);
+  const items: BranchFile[] = [];
+  if (hasDuplicatePaths(entries.map(({ file }) => file))) return invalid();
+  for (const { file } of entries)
+    if (
+      !isChangedFilePath(file.path) ||
+      (file.previousPath !== undefined && !isChangedFilePath(file.previousPath))
     )
       return invalid();
-    if (patches.full) return;
-    try {
-      const versions = await azureVersions(ctx, entry);
-      if ("reason" in versions) return;
-      return (
-        await versionsPatch(
-          entry.file,
-          versions.before,
-          versions.after,
-          reader.signal,
-        )
-      ).patch;
-    } catch (error) {
-      reader.signal.throwIfAborted();
-      if (
-        !(error instanceof RepositoryAccessError) ||
-        (error.status !== 403 && error.status !== 404)
-      )
-        throw error;
-      recordHandledException("file-diff", error);
-    }
-  }
+  const wanted = (entry: ProviderFile) =>
+    patches.wanted(entry.file.path) && !entry.row.submodule;
   // Bound concurrent file reads and spend the snapshot budget in listing order.
   for (let i = 0; i < entries.length; i += 4) {
     reader.signal.throwIfAborted();
     const batch = entries.slice(i, i + 4);
-    const sources = await Promise.all(batch.map(read));
+    const full = patches.full;
+    const sources = await Promise.all(
+      batch.map((entry) =>
+        !full && wanted(entry) ? readPatch(reader, entry) : undefined,
+      ),
+    );
     for (const [j, entry] of batch.entries())
-      items.push(patches.take(entry.file, sources[j]));
+      items.push(
+        full && wanted(entry)
+          ? { ...entry.file, partial: true, deferred: true }
+          : patches.take(entry.file, sources[j]),
+      );
   }
   return items;
+}
+
+// Only consume paths from this freshly authorised comparison. When the bulk
+// budget ran out before an item read, refs and filenames alone prove neither
+// continued access to its old contents nor equality to a saved assessment.
+export async function verifyAzureDeferred(
+  reader: BranchReader,
+  comparison: BranchComparison,
+  paths: ReadonlySet<string>,
+) {
+  const pending = comparison.files.items.filter(
+    (f) => f.deferred && !f.fingerprint && paths.has(f.path),
+  );
+  for (let i = 0; i < pending.length; i += 4) {
+    reader.signal.throwIfAborted();
+    await Promise.all(
+      pending.slice(i, i + 4).map(async (item) => {
+        const { path, status, previousPath } = item;
+        const file = { path, status, previousPath };
+        const source = await readPatch(reader, {
+          file,
+          row: {},
+          before: comparison.mergeBase,
+          after: comparison.head,
+        });
+        const checked = branchPatches(path).take(file, source);
+        if (!checked.partial && checked.patch) {
+          item.fingerprint = checked.fingerprint;
+          item.fullChangedLines = countPatchChanges(checked.patch);
+        } else delete item.deferred;
+      }),
+    );
+  }
 }
 
 export async function azureBranchComparison(
   reader: BranchReader,
   base: string,
   head: string,
+  selected?: string,
 ) {
   const { mergeBase, ahead, entries, truncated } = await changes(
     reader,
@@ -182,6 +234,6 @@ export async function azureBranchComparison(
   )
     return invalid();
   const history = await commits(reader, base, head, ahead);
-  const items = await files(reader, entries);
+  const items = await files(reader, entries, selected);
   return { mergeBase, commits: history, files: { items, truncated } };
 }

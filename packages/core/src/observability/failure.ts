@@ -3,6 +3,7 @@ import {
   PullDetailError,
   RepositoryAccessError,
   RepositoryError,
+  ReviewSupersededError,
   StaleFileDiffError,
 } from "../repository/errors";
 import { RepositoryRateLimitError } from "../repository/rate-limit";
@@ -16,6 +17,7 @@ const reasons = [
   "repository-access",
   "repository-service",
   "stale-diff",
+  "review-superseded",
   "repository",
   "invalid-json",
   "timeout",
@@ -44,6 +46,7 @@ export function isFailureReason(value: unknown): value is FailureReason {
 export function failureReason(cause: unknown, depth = 0): FailureReason {
   if (cause instanceof PullDetailError) return "unexpected-pr-details";
   if (cause instanceof StaleFileDiffError) return "stale-diff";
+  if (cause instanceof ReviewSupersededError) return "review-superseded";
   if (cause instanceof RepositoryRateLimitError) return "rate_limit";
   if (cause instanceof RepositoryAccessError) {
     if (cause.status === 401) return "authentication";

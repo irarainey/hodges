@@ -33,6 +33,7 @@ const actions = {
   [channels.clearReviewData]: "clearReviewData",
   [channels.listBranches]: "listBranches",
   [channels.getBranchHead]: "getBranchHead",
+  [channels.getBranchTarget]: "getBranchTarget",
   [channels.getBranchComparison]: "getBranchComparison",
   [channels.reviewBranch]: "reviewBranch",
   [channels.reviewBranchFile]: "reviewBranchFile",

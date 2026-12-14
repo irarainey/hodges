@@ -2,24 +2,21 @@ import type { AnalysisEngine } from "../../contracts/analysis-engine";
 import type { CachedFileReport, PullReport } from "../../contracts/reports";
 import { usedFileContents } from "../../contracts/reports";
 import type { ReviewProgress } from "../../contracts/review-options";
-import { reviewPatchChars } from "../../diff/preview";
-import { trackWork } from "../../observability/activity-log";
 import {
   recordReviewFileList,
   recordReviewMetric,
 } from "../../observability/review-metrics";
+import { withSourceReadPhase } from "../../observability/source-read-metrics";
 import { queueStamp } from "../../pulls/list/item";
 import {
   currentReviewWording,
   descriptionKey,
   verifyDescriptionSource,
 } from "../../pulls/revision";
-import { readCommitSnapshot } from "../../pulls/snapshots/commit";
-import { readPullSnapshot } from "../../pulls/snapshots/pull";
 import { RepositoryError } from "../../repository/errors";
 import { chatMetadata, type createFileAssessment } from "../files/assessment";
 import { assessListedFiles } from "../files/workers";
-import { type ReviewJob, warmReviewRuntime } from "../job";
+import type { ReviewJob } from "../job";
 import { reviewWithModels } from "../models/rubberduck";
 import { canReadReviewedCommit } from "../open-pull";
 import { countFileRating, emptyFileBreakdown } from "../reports/file-breakdown";
@@ -29,6 +26,7 @@ import { descriptionEvidence } from "./description";
 import { assessWording } from "./description-check";
 import { maxPullEvidenceBytes, type PullEvidence } from "./evidence";
 import { overviewGrouping } from "./groups";
+import { readReviewSnapshot } from "./read-snapshot";
 import { overviewContext } from "./source-context";
 import { synthesisePull } from "./synthesis";
 
@@ -41,7 +39,6 @@ export async function assessPull(
     engine,
     sha,
     resume,
-    models,
     slots,
     signal,
     grant,
@@ -56,38 +53,7 @@ export async function assessPull(
   } = job;
   const { checkedSourcesByFile } = files;
   const checkRead = !sha ? cache?.guardRead(grant.url, number) : undefined;
-  const prepared = !sha
-    ? execution.prepared?.take(grant.url, number, execution.snapshot)
-    : undefined;
-  const [read] = await Promise.all([
-    trackWork(execution.activity, "readReviewSnapshot", signal, async () =>
-      sha
-        ? readCommitSnapshot(
-            grant,
-            credentials,
-            number,
-            sha,
-            signal,
-            cache?.sourceStore,
-          )
-        : readPullSnapshot(
-            grant,
-            credentials,
-            number,
-            signal,
-            reviewPatchChars,
-            prepared,
-            undefined,
-            cache?.sourceStore,
-          ),
-    ),
-    models.length <= 1 &&
-    !resume &&
-    !execution.overviewOnly &&
-    prepared?.entries.some(({ file }) => !excludedFileCategory(file.path))
-      ? warmReviewRuntime(job)
-      : undefined,
-  ]);
+  const read = await readReviewSnapshot(job);
   signal.throwIfAborted();
   const { ctx, entries: listed } = read;
   let { details } = read;
@@ -165,15 +131,17 @@ export async function assessPull(
     await execution.progress?.({ ...event, revision: details.revision });
   };
   const { changes, postChangeFiles, fileResults, reusedFiles, reviewFailure } =
-    await assessListedFiles(
-      job,
-      read,
-      entries,
-      snapshot,
-      tip,
-      files,
-      progress,
-      verifiedDescriptionHead,
+    await withSourceReadPhase("fileEvidence", () =>
+      assessListedFiles(
+        job,
+        read,
+        entries,
+        snapshot,
+        tip,
+        files,
+        progress,
+        verifiedDescriptionHead,
+      ),
     );
   if (
     execution.overviewOnly &&
@@ -239,7 +207,9 @@ export async function assessPull(
     );
   if (!execution.overviewOnly && snapshot?.wordingChanged()) {
     const checkWordingRead = cache?.guardRead(grant.url, number);
-    const wording = await currentReviewWording(ctx, details, signal);
+    const wording = await withSourceReadPhase("freshness", () =>
+      currentReviewWording(ctx, details, signal),
+    );
     snapshot.assertCurrent();
     details = { ...details, ...wording };
     checkWordingRead?.(details);
@@ -317,6 +287,12 @@ export async function assessPull(
       job,
       execution.progress &&
         ((groups) => progress({ kind: "synthesis", groups })),
+      async () => {
+        await verifyDescriptionSource(ctx, details, signal);
+        signal.throwIfAborted();
+        snapshot?.assertCurrent();
+        return cache?.checkpoints.overview(grant.url, number, fresh);
+      },
     ),
     snapshot?.expectedChangeCount,
   );

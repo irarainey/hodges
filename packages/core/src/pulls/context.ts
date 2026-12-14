@@ -1,6 +1,6 @@
 import type { CacheScope } from "../cache/sqlite-store";
 import type { Credentials } from "../contracts/account";
-import { recordReviewMetric } from "../observability/review-metrics";
+import type { SourceReadObserver } from "../observability/source-read-metrics";
 import {
   type RepositoryGrant,
   validatePullNumber,
@@ -105,7 +105,7 @@ export async function pullContext(
   credentials: Credentials,
   number: number,
   lifetime?: AbortSignal,
-  onRead = () => recordReviewMetric("sourceReads"),
+  onRead?: SourceReadObserver,
   displayCache?: CacheScope,
 ) {
   validatePullNumber(number);

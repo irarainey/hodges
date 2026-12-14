@@ -1,5 +1,9 @@
 import type { BranchReview } from "../contracts/branches";
 import type { CachedFileReport, PullReport } from "../contracts/reports";
+import {
+  recordReviewMetric,
+  withReviewFile,
+} from "../observability/review-metrics";
 import { isChangedFilePath } from "../pulls/changed-files";
 import { RepositoryError } from "../repository/errors";
 import { reviewWithModels } from "../review/models/rubberduck";
@@ -24,7 +28,7 @@ export {
   checkRepositoryConnection,
   repositoryBranchTarget,
 } from "./connection";
-export { getBranchHead } from "./refs";
+export { getBranchHead, getBranchTarget } from "./refs";
 export { openBranchComparison } from "./saved-review";
 
 async function assessComparison(job: BranchJob) {
@@ -39,7 +43,8 @@ async function assessComparison(job: BranchJob) {
     guidance,
     progress,
   } = job;
-  const { changes, files, excluded } = await assessBranchFiles(job);
+  const { changes, batch, excluded } = await assessBranchFiles(job);
+  const { files } = batch;
   if (changes.length) await progress({ kind: "synthesis" });
   let chatEvidence: object | undefined;
   const assessment = await synthesisePull(
@@ -51,6 +56,7 @@ async function assessComparison(job: BranchJob) {
     },
     changes,
     async (evidence) => {
+      recordReviewMetric("finalAssessments");
       if (job.chats) chatEvidence = evidence;
       const { value, ...panel } = await reviewWithModels<PullReport>(
         reviewers,
@@ -80,7 +86,11 @@ async function assessComparison(job: BranchJob) {
     undefined,
     undefined,
     undefined,
-    overviewGrouping(job, (groups) => progress({ kind: "synthesis", groups })),
+    overviewGrouping(
+      job,
+      (groups) => progress({ kind: "synthesis", groups }),
+      job.prepareGroups,
+    ),
   );
   const failed = changes.flatMap((change) =>
     "reviewFailed" in change ? [change.path] : [],
@@ -104,10 +114,11 @@ async function assessComparison(job: BranchJob) {
     result: {
       revision: comparison.revision,
       overview,
+      ...batch,
       files: files.map(({ path, report }) => ({ path, report })),
     },
     overview,
-    files,
+    ...batch,
   };
 }
 
@@ -135,7 +146,14 @@ export async function reviewBranchFile(
       throw new RepositoryError(
         "Select a changed file from this branch comparison.",
       );
-    const result = await branchFileAssessment(job)(selected);
+    recordReviewMetric("fileCacheNotChecked");
+    const result = await withReviewFile(1, () =>
+      branchFileAssessment(job)(selected),
+    ).catch((error: unknown) => {
+      job.signal.throwIfAborted();
+      recordReviewMetric("filesFailed");
+      throw error;
+    });
     return { result, files: [result] };
   });
 }

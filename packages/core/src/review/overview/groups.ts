@@ -1,4 +1,7 @@
+import { digest as cacheKey, profileKey } from "../../cache/profile";
+import { retain } from "../../cache/retention";
 import type { BatchProgress } from "../../contracts/review-options";
+import { recordReviewMetric } from "../../observability/review-metrics";
 import { chunkStage } from "../files/chunk-stage";
 import type { ReviewJob } from "../job";
 import { reviewWithModels } from "../models/rubberduck";
@@ -19,6 +22,9 @@ export interface OverviewGrouping {
   slots: SessionReviewSlots;
   combine: (inputs: OverviewInput[]) => Promise<OverviewNote[]>;
   progress?: (groups: BatchProgress) => Promise<void>;
+  prepare?: () => Promise<
+    { profile: string; notes: Map<string, OverviewNote[]> } | undefined
+  >;
 }
 
 export function overviewGrouping(
@@ -27,6 +33,7 @@ export function overviewGrouping(
     "engine" | "slots" | "credentials" | "signal" | "guidance" | "reviewers"
   >,
   progress: OverviewGrouping["progress"],
+  checkSource?: () => Promise<Map<string, OverviewNote[]> | undefined>,
 ): OverviewGrouping | undefined {
   const { engine, slots, credentials, signal, guidance } = job;
   if (!engine.combineOverviewGroup) return;
@@ -34,6 +41,26 @@ export function overviewGrouping(
   return {
     slots,
     progress,
+    prepare:
+      checkSource &&
+      (async () => {
+        const notes = await checkSource();
+        signal.throwIfAborted();
+        if (!notes) return;
+        const selected = (await job.reviewers()).models[0];
+        const model =
+          selected ??
+          (credentials.mode === "byok" ? credentials.model : undefined);
+        // The SDK chooses the default Copilot model; we cannot verify it on a cache hit.
+        if (!model) return;
+        const profile = cacheKey([
+          profileKey(model, undefined, guidance),
+          credentials.mode === "byok"
+            ? [credentials.provider, credentials.baseUrl]
+            : credentials.mode,
+        ]);
+        return { notes, profile };
+      }),
     async combine(inputs) {
       const { value } = await reviewWithModels<OverviewNote[]>(
         (await job.reviewers()).models.slice(0, 1),
@@ -121,6 +148,8 @@ export async function coverOverview(
       "This engine cannot combine all file reviews for a large PR overview.",
     );
 
+  const cache = await grouping.prepare?.();
+  signal.throwIfAborted();
   reviews.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const findings: FindingCounts = {};
   const inputs = reviews.flatMap((c) => {
@@ -129,11 +158,19 @@ export async function coverOverview(
     return fileInputs({ ...digestRow(c), summary: c.review.summary });
   });
   const combine = async (group: OverviewInput[]) => {
+    const key = cache && cacheKey([cache.profile, group]);
+    const saved = key && cache?.notes.get(key);
+    if (saved) {
+      recordReviewMetric("overviewGroupCacheHits");
+      return saved;
+    }
     const result = await grouping.combine(group);
+    signal.throwIfAborted();
     if (!result.length || jsonBytes(result) > noteBytes)
       throw new ReviewError(
         "The overview group returned empty or oversized notes. Retry the overview.",
       );
+    if (key && cache) retain(cache.notes, key, result, 64);
     return result;
   };
   const leaves = overviewBatches(inputs);

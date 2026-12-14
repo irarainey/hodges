@@ -1,8 +1,15 @@
 import { setImmediate } from "node:timers/promises";
-import { afterEach, expect, it, vi } from "vitest";
-import { reviewBranch } from "../../src/branches/review";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
+import {
+  getBranchComparison,
+  reviewBranch,
+  reviewBranchFile,
+} from "../../src/branches/review";
+import { ReviewCache } from "../../src/cache/review-cache";
+import type { PullAssessments } from "../../src/contracts/analysis-engine";
 import type { ReviewProgress } from "../../src/contracts/review-options";
 import { StaleFileDiffError } from "../../src/repository/errors";
+import { reviewRequestTimeout } from "../../src/review/models/policy";
 import { ReviewError } from "../../src/review/reports/errors";
 import { fixtureScores } from "../fixtures/risk-scores";
 import {
@@ -17,6 +24,44 @@ import {
 } from "./fixture";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("renews the standalone branch deadline between completed blocks", async () => {
+  const response = data();
+  response.files[0] = {
+    filename: "long.ts",
+    status: "added",
+    additions: 1700,
+    deletions: 0,
+    patch: `@@ -0,0 +1,1700 @@\n${"+row\n".repeat(1700)}`,
+  };
+  provider(response);
+  const { revision } = await compare();
+  const options = request(revision);
+  options.slots.setLimit(1);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const model = engine();
+  model.summariseFile.mockImplementation(async (_, _file, signal) => {
+    vi.advanceTimersByTime(reviewRequestTimeout(undefined, true) / 2 + 1);
+    signal.throwIfAborted();
+    return {
+      level: "ok",
+      scores: fixtureScores(0),
+      summary: "One block.",
+      findings: [],
+    };
+  });
+  const reviewed = await reviewBranchFile(
+    { ...model, combineFileSummaries: async () => ({ summary: "Combined." }) },
+    { ...options, path: "long.ts" },
+  );
+  expect(reviewed.report).toMatchObject({
+    reviewedChunks: 2,
+    summary: "Combined.",
+  });
+});
 
 it("reviews only complete eligible diffs and synthesises their evidence without PR metadata", async () => {
   provider();
@@ -97,8 +142,10 @@ it("awaits the successful, unavailable and failed file notifications before writ
   const events: ReviewProgress[] = [];
   const blocked = gate();
   const resume = gate();
+  const metrics = vi.fn();
   const review = reviewBranch(model, {
     ...request(revision),
+    metrics,
     progress: async (event) => {
       events.push(event);
       if (event.kind === "file-done") {
@@ -146,6 +193,16 @@ it("awaits the successful, unavailable and failed file notifications before writ
   });
 
   expect(model.summarisePull.mock.calls[0][1].partial).toBe(true);
+  expect(metrics).toHaveBeenCalledWith(
+    expect.objectContaining({
+      filesListed: 4,
+      filesExcluded: 1,
+      filesReviewed: 1,
+      filesFailed: 1,
+      filesUnavailable: 1,
+      fileCacheNotChecked: 2,
+    }),
+  );
 });
 
 it("does not settle for an overview when all eligible assessments failed", async () => {
@@ -205,20 +262,24 @@ it("announces large overview groups after the file work and before writing", asy
     findings: [],
   });
   const events: ReviewProgress[] = [];
-  await reviewBranch(
-    {
-      ...model,
-      combineOverviewGroup: async (_, inputs) => [
-        { path: inputs[0].path, summary: "The drafts survive." },
-      ],
-    },
-    {
-      ...request(revision),
-      progress: (event) => {
-        events.push(event);
-      },
-    },
+  const combine = vi.fn<NonNullable<PullAssessments["combineOverviewGroup"]>>(
+    async (_, inputs) => [
+      { path: inputs[0].path, summary: "The drafts survive." },
+    ],
   );
+  const service = { ...model, combineOverviewGroup: combine };
+  const cache = new ReviewCache();
+  const options = {
+    ...request(revision),
+    model: "fixture-model",
+    checkpoints: cache.checkpoints,
+  };
+  await reviewBranch(service, {
+    ...options,
+    progress: (event) => {
+      events.push(event);
+    },
+  });
   const lastFile = events.findLastIndex((event) => event.kind === "file-done");
   const groups = events
     .slice(lastFile + 1)
@@ -228,4 +289,24 @@ it("announces large overview groups after the file work and before writing", asy
   expect(groups[0]).toMatchObject({ completed: 0 });
   expect(groups.at(-1)?.completed).toBe(groups[0].total);
   expect(events.at(-1)).toMatchObject({ kind: "synthesis", writing: true });
+  combine.mockClear();
+  await reviewBranch(service, options);
+  expect(combine).not.toHaveBeenCalled();
+  expect(model.summarisePull).toHaveBeenCalledTimes(2);
+  const other = await getBranchComparison(
+    options.grant,
+    options.credentials,
+    "same-head",
+    options.signal,
+  );
+  await reviewBranch(service, {
+    ...options,
+    branch: other.branch,
+    revision: other.revision,
+  });
+  expect(combine).toHaveBeenCalled();
+  cache.forget(options.grant.url);
+  combine.mockClear();
+  await reviewBranch(service, options);
+  expect(combine).toHaveBeenCalled();
 });

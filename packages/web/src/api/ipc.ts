@@ -24,6 +24,7 @@ import {
   checkBranchPage,
   checkBranchProgress,
   checkBranchReview,
+  checkBranchTarget,
 } from "./branch-payload";
 import { checkInlineComments, checkPullComments } from "./inline-comments";
 import { cancellable, progressiveRead, repositoryResult } from "./ipc-request";
@@ -74,7 +75,12 @@ export class IpcApiClient implements ApiClient {
   getBranchHead(url: string, branch: string, signal: AbortSignal) {
     return cancellable(signal, (register) =>
       repositoryResult(this.bridge.getBranchHead(url, branch, register)),
-    ).then(checkBranchHead);
+    ).then((value) => checkBranchHead(value, url));
+  }
+  getBranchTarget(url: string, signal: AbortSignal) {
+    return cancellable(signal, (register) =>
+      repositoryResult(this.bridge.getBranchTarget(url, register)),
+    ).then((value) => checkBranchTarget(value, url));
   }
   getBranchComparison(
     url: string,
@@ -87,7 +93,7 @@ export class IpcApiClient implements ApiClient {
       repositoryResult(
         this.bridge.getBranchComparison(url, branch, register, model, length),
       ),
-    ).then((value) => checkBranchComparison(value, branch));
+    ).then((value) => checkBranchComparison(value, branch, url));
   }
   reviewBranch(
     url: string,
@@ -112,8 +118,8 @@ export class IpcApiClient implements ApiClient {
           options,
           receive,
         ),
-      (value) => checkBranchReview(value, revision),
-      (event: ReviewProgress) => checkBranchProgress(event, revision),
+      (value) => checkBranchReview(value, revision, url),
+      (event: ReviewProgress) => checkBranchProgress(event, revision, url),
       onProgress,
     );
   }
@@ -138,7 +144,7 @@ export class IpcApiClient implements ApiClient {
           length,
         ),
       ),
-    ).then((value) => checkBranchFileReview(value, path));
+    ).then((value) => checkBranchFileReview(value, path, url));
   }
   listPullRequests(
     url: string,

@@ -4,6 +4,7 @@ import {
   PullDetailError,
   RepositoryAccessError,
   type RepositoryError,
+  ReviewSupersededError,
   StaleFileDiffError,
 } from "./errors";
 import { RepositoryRateLimitError } from "./rate-limit";
@@ -34,5 +35,7 @@ export function repositoryErrorReply(
     return { ...body, staleFileDiff: true };
   if (error instanceof PullDetailError)
     return { ...body, code: PullDetailError.code };
+  if (error instanceof ReviewSupersededError)
+    return { ...body, code: ReviewSupersededError.code };
   return body;
 }

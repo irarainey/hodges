@@ -113,21 +113,22 @@ const displayedReport = computed(() => {
 });
 const visibleGroups = computed(() => {
   return fileWindow.value.groups.map(group => {
-    const rows = group.rows.map(({ file, report: cached }) => {
+    const rows = group.rows.map(({ file, report: cached, retainedAfterFailure }) => {
       const excluded = excludedFileCategory(file.path);
       if (excluded) return { file, excluded };
       const report = cached;
       const progress = props.hostFiles?.get(file.path);
       const host = progress?.revision === props.revision ? progress : undefined;
+      const deferred = "previews" in props.reviews && props.reviews.previews.get(file.path)?.kind === "deferred";
       const local = props.reviews.stateFor(file.path);
       const wholeFile = host?.kind === "file-start" && local?.kind !== "running" && local?.kind !== "queued";
       const state = wholeFile ? { kind: "running" as const, chunk: host.chunk }
-        : local ?? (host?.kind === "file-unavailable" ? { kind: "unavailable" as const, reason: host.reason } : undefined);
+        : local ?? (host?.kind === "file-unavailable" && !deferred ? { kind: "unavailable" as const, reason: host.reason } : undefined);
       const progressLabel = state?.kind === "running" ? "Reviewing…"
         : state?.kind === "queued" ? "Waiting to start file review…" : undefined;
       const actionInRow = selected.value !== file.path || (!!progressLabel && !report) || (props.reviewDisabled && !progressLabel);
       const canReview = !props.preparing && state?.kind !== "stale" && state?.kind !== "unavailable";
-      return { file, excluded, report, outdatedHead: outdatedReviewHead(report?.reviewedHead, props.headCommit), discussionId: props.reviews.discussionId?.(file.path), wholeFile, canReview, state, progressLabel, actionInRow };
+      return { file, excluded, report, retainedAfterFailure, outdatedHead: outdatedReviewHead(report?.reviewedHead, props.headCommit), discussionId: props.reviews.discussionId?.(file.path), wholeFile, canReview, state, progressLabel, actionInRow };
     });
     return { ...group, rows };
   });
@@ -244,7 +245,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
     <template v-for="(group, index) in visibleGroups" :key="group.label">
       <FileGroupHeading v-if="index > 0" :group="group" class="col-span-full mt-4" @toggle="toggleGroup(group)" />
       <TransitionGroup v-if="!group.collapsed" tag="ul" name="file-rank" class="change-list file-list" :aria-label="group.label">
-        <li v-for="{ file, excluded, state, report, outdatedHead, wholeFile, canReview, discussionId, progressLabel, actionInRow } in group.rows" :key="file.path" :class="{ 'file-open': selected === file.path }">
+        <li v-for="{ file, excluded, state, report, retainedAfterFailure, outdatedHead, wholeFile, canReview, discussionId, progressLabel, actionInRow } in group.rows" :key="file.path" :class="{ 'file-open': selected === file.path }">
           <div class="file-header change-toggle" :class="{ 'is-open': selected === file.path, 'file-header-cancel-last': progressLabel && !report }">
             <div class="file-row-details flex min-w-0 flex-wrap items-center gap-1.5">
               <div class="flex min-w-0 max-w-full items-center gap-1.5">
@@ -279,13 +280,14 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
               <small v-else-if="state?.kind === 'stale'" class="muted">Diff changed</small>
               <Badge v-else-if="state?.kind === 'unavailable'" variant="secondary" class="whitespace-normal">Not reviewed: {{ state.reason ?? "No text diff available." }}</Badge>
               <Badge v-if="outdatedHead" variant="outline" class="border-red-300 text-red-900 dark:border-red-800 dark:text-red-200" :title="`File reviewed at ${outdatedHead.slice(0, 7)}; the ${pullUrl ? terms.short : 'branch'} head has changed.`">Out of date</Badge>
+              <small v-if="retainedAfterFailure" class="muted">Showing the last successful file review.</small>
             </div>
             <ReviewProgress v-if="selected !== file.path && progressLabel" class="file-row-progress min-w-0 justify-self-end" :label="progressLabel" :queued="state?.kind === 'queued'" />
             <ReviewActionButton v-if="actionInRow && (progressLabel || canReview)" class="file-row-action relative col-start-3 justify-self-start" :busy="!!progressLabel"
               :disabled="reviewDisabled && !progressLabel"
               :subject="wholeFile ? `whole ${pullUrl ? terms.noun : 'branch'} (reviewing ${file.path})` : file.path"
               @click="progressLabel ? cancelReview(file.path, wholeFile) : reviews.review(file.path)" />
-            <RiskPill v-if="report" class="col-start-4 justify-self-end" :level="report.level" :qualifier="outdatedHead ? 'Previous review' : undefined" />
+            <RiskPill v-if="report" class="col-start-4 justify-self-end" :level="report.level" :qualifier="outdatedHead || retainedAfterFailure ? 'Previous review' : undefined" />
           </div>
           <section
             v-if="selected === file.path"
@@ -293,8 +295,8 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
             :aria-label="`Changes to ${file.path}`"
           >
             <UserComments :comments="unplaced" />
-            <ReportCard v-if="!excluded && (progressLabel || report || change?.kind === 'patch')" :file-path="file.path"
-              :report="report" :branch="!pullUrl" :outdated-head="outdatedHead" :historical="!!report?.chatId && reviews.currentChatId?.(file.path) !== report.chatId" :can-review="change?.kind === 'patch' && canReview"
+            <ReportCard v-if="!excluded && (progressLabel || report || change?.kind === 'patch' || change?.kind === 'deferred')" :file-path="file.path"
+              :report="report" :branch="!pullUrl" :outdated-head="outdatedHead" :historical="!!report?.chatId && reviews.currentChatId?.(file.path) !== report.chatId" :can-review="(change?.kind === 'patch' || change?.kind === 'deferred') && canReview"
               :error="state?.kind === 'error' ? state.message : undefined"
               :busy="!!progressLabel" :progress-label="progressLabel" :action-in-row="actionInRow"
               :waiting="state?.kind === 'queued'"
@@ -314,7 +316,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
               </template>
             </ReportCard>
             <details v-if="report?.findings.length && (change || error) && !displayedReport" class="px-3 pb-3">
-              <summary>Notes from the previous diff</summary>
+              <summary>{{ change?.kind === 'deferred' ? 'Notes from the reviewed diff' : 'Notes from the previous diff' }}</summary>
               <ul><li v-for="finding in report.findings" :key="`${finding.side}:${finding.startLine}:${finding.comment}`">{{ finding.comment }}</li></ul>
             </details>
             <template v-if="state?.kind === 'stale' || error instanceof StaleFileDiffError">

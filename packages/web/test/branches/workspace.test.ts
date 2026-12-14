@@ -171,7 +171,10 @@ it("reloads against a changed comparison target without starting a review and ne
   } = launch();
   const { settings } = useWorkspaceProfile();
   prefs.autoSummarise = false;
-  vi.spyOn(api, "getBranchHead").mockResolvedValue("a".repeat(40));
+  vi.spyOn(api, "getBranchHead").mockResolvedValue({
+    head: "a".repeat(40),
+    mayRestore: false,
+  });
   const compare = vi
     .spyOn(api, "getBranchComparison")
     .mockImplementation(async (_, name) => ({

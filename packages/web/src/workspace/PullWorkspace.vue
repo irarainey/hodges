@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { PanelLeftClose, PanelLeftOpen } from "@lucide/vue";
 import { useElementSize } from "@vueuse/core";
-import type { PullSummary } from "@workspace/core/repositories";
+import { gitObjectIdFor, type PullSummary, parseRepository } from "@workspace/core/repositories";
 import type { SplitterPanel } from "reka-ui";
 import { computed, nextTick, provide, ref, useTemplateRef, watch } from "vue";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,7 @@ const props = defineProps<{ controller: PullWorkspaceController }>();
 const { repository, branches, selected, selectedFile, details, pullQueue, pullReviews, fileReviews, currentChatIds, open, close } = props.controller;
 const selectedBranch = branches.selected;
 const terms = requestTerms(repository);
+const objectId = gitObjectIdFor(parseRepository(repository).provider);
 provide(requestTermsKey, terms);
 const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
 const items = computed(() => pullQueue.value?.items.value ?? []);
@@ -32,7 +33,7 @@ provide(reviewReferences, computed(() => ({
   commits: new Set((selectedBranch.value ? branches.comparison.value?.commits.items.map(commit => commit.id) ?? [] : [
     ...(details.value?.commits.items.map(commit => commit.id) ?? []),
     details.value?.headCommit, selectedReview.value?.outdatedHead,
-  ]).filter((hash): hash is string => !!hash && /^[a-f0-9]{40}$/i.test(hash)).map(hash => hash.toLowerCase())),
+  ]).filter(objectId).map(hash => hash.toLowerCase())),
 })));
 const detailPane = ref<HTMLElement>();
 const detailLayout = useTemplateRef<{ $el: HTMLElement }>("detailLayout");
@@ -92,8 +93,8 @@ function openPull(pr: PullSummary, focusDetails = false) {
   workspace.mobileQueueVisible = false;
   if (workspace.narrow || focusDetails) requestAnimationFrame(() => detailPane.value?.focus());
 }
-function openBranch(name: string, action?: "review") {
-  void branches.open(name, action);
+function openBranch(name: string) {
+  void branches.open(name);
   workspace.mobileQueueVisible = false;
   detailPane.value?.scrollTo(0, 0);
   if (workspace.narrow) requestAnimationFrame(() => detailPane.value?.focus());

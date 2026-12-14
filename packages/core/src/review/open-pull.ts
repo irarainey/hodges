@@ -5,6 +5,7 @@ import {
   usedFileContents,
 } from "../contracts/reports";
 import { recordHandledException } from "../observability/host-diagnostics";
+import { withSourceReadPhase } from "../observability/source-read-metrics";
 import type { PullContext } from "../pulls/context";
 import { gitlabChangedFiles } from "../pulls/list/gitlab-metadata";
 import {
@@ -33,8 +34,12 @@ export async function canReadReviewedCommit(
 ) {
   if (!witness) return false;
   try {
-    await (reader.immutable?.check(witness) ??
-      confirmCommitRead(reader, root, witness));
+    await withSourceReadPhase(
+      "freshness",
+      () =>
+        reader.immutable?.check(witness) ??
+        confirmCommitRead(reader, root, witness),
+    );
     return true;
   } catch (error) {
     if (

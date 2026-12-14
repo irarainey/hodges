@@ -29,6 +29,13 @@ export function fixture(
   const titleConversation = vi.fn<AnalysisEngine["titleConversation"]>(
     async () => "Label wording changes",
   );
+  const summarisePull = vi.fn(async () => report);
+  const pull = {
+    number: 7,
+    title: "Label",
+    head: { sha: "a".repeat(40) },
+    base: { sha: "b".repeat(40) },
+  };
   const app = createApp(
     {
       answerReview: answer,
@@ -36,7 +43,7 @@ export function fixture(
       testConnection: vi.fn(),
       listReviewModels: vi.fn(),
       summariseFile: vi.fn(async () => ({ ...report, findings: [] })),
-      summarisePull: vi.fn(async () => report),
+      summarisePull,
     },
     { byokUrls: [] },
     sessions,
@@ -48,13 +55,7 @@ export function fixture(
         "Bearer stored-grant",
       );
       const path = new URL(String(url)).pathname;
-      if (path.endsWith("/pulls/7"))
-        return Response.json({
-          number: 7,
-          title: "Label",
-          head: { sha: "a".repeat(40) },
-          base: { sha: "b".repeat(40) },
-        });
+      if (path.endsWith("/pulls/7")) return Response.json(pull);
       if (path.endsWith("/files")) return Response.json([file]);
       return Response.json([]);
     });
@@ -73,5 +74,14 @@ export function fixture(
     });
     return { client, cookie };
   }
-  return { app, answer, titleConversation, browser, provider, credentials };
+  return {
+    app,
+    answer,
+    titleConversation,
+    browser,
+    provider,
+    credentials,
+    summarisePull,
+    pull,
+  };
 }

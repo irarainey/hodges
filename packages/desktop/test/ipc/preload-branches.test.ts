@@ -7,18 +7,19 @@ import { IpcApiClient } from "../../../web/src/api/ipc";
 import { channels } from "../../src/ipc/channels";
 import { bridge, events, mock } from "./bridge-fixture";
 
+const url = "https://gitlab.com/private-owner/private-repo";
+
 it("returns only a validated branch tip from the cancellable display-read channel", async () => {
   const api = new IpcApiClient(bridge);
-  const head = "f".repeat(40),
+  const head = "f".repeat(64),
     signal = new AbortController().signal;
   mock.invoke
-    .mockResolvedValueOnce({ value: head })
+    .mockResolvedValueOnce({ value: { head, mayRestore: true } })
     .mockResolvedValueOnce({ value: "private-message" });
-  const read = () =>
-    api.getBranchHead("private-repo", "private-branch", signal);
-  await expect(read()).resolves.toBe(head);
+  const read = () => api.getBranchHead(url, "private-branch", signal);
+  await expect(read()).resolves.toEqual({ head, mayRestore: true });
   expect(mock.invoke).toHaveBeenCalledWith(channels.getBranchHead, {
-    url: "private-repo",
+    url,
     branch: "private-branch",
     id: expect.any(String),
   });
@@ -28,8 +29,7 @@ it("returns only a validated branch tip from the cancellable display-read channe
 it("validates branch replies, preserves stale errors, and cancels only the selected branch review", async () => {
   const logs = captureActivity(webActivity);
   const api = loggedWebClient(new IpcApiClient(bridge));
-  const url = "private-repo",
-    branch = "private-branch",
+  const branch = "private-branch",
     revision = "a".repeat(64);
   const controller = new AbortController();
   const page = { branches: [branch], more: false, defaultBranch: "main" };
@@ -97,7 +97,7 @@ it("routes live branch progress by request and revision and requires a valid ter
   const onProgress = vi.fn();
   const review = () =>
     api.reviewBranch(
-      "private-repo",
+      url,
       "private-branch",
       revision,
       controller.signal,
@@ -157,8 +157,7 @@ it("routes live branch progress by request and revision and requires a valid ter
 
 it("validates the selected file and rejects malformed cached reports before displaying them", async () => {
   const api = new IpcApiClient(bridge);
-  const url = "private-repo",
-    branch = "private-branch",
+  const branch = "private-branch",
     path = "private-file.ts",
     revision = "a".repeat(64);
   const signal = new AbortController().signal;

@@ -11,6 +11,7 @@ import {
   checkBranchPage,
   checkBranchProgress,
   checkBranchReview,
+  checkBranchTarget,
 } from "./branch-payload";
 import { readRepositoryStream } from "./repository-stream";
 
@@ -18,6 +19,7 @@ type BranchApi = Pick<
   ApiClient,
   | "listBranches"
   | "getBranchHead"
+  | "getBranchTarget"
   | "getBranchComparison"
   | "reviewBranch"
   | "reviewBranchFile"
@@ -55,7 +57,7 @@ export function httpBranches(
           reply,
           check,
           (event: ReviewProgress) =>
-            checkBranchProgress(event, params.revision),
+            checkBranchProgress(event, params.revision, params.url),
           progress,
           failure,
           signal,
@@ -77,13 +79,13 @@ export function httpBranches(
         "GET",
         checkBranchPage,
       ),
+    getBranchTarget: (url, signal) =>
+      response("/target", { url }, signal, "GET", (value) =>
+        checkBranchTarget(value, url),
+      ),
     getBranchHead: (url, branch, signal) =>
-      response<string>(
-        "/head",
-        { url, branch },
-        signal,
-        "GET",
-        checkBranchHead,
+      response("/head", { url, branch }, signal, "GET", (value) =>
+        checkBranchHead(value, url),
       ),
     getBranchComparison: (url, branch, signal, model, length) =>
       response(
@@ -91,7 +93,7 @@ export function httpBranches(
         { url, branch, ...profile(model, length) },
         signal,
         "GET",
-        (value) => checkBranchComparison(value, branch),
+        (value) => checkBranchComparison(value, branch, url),
       ),
     reviewBranch: (
       url,
@@ -116,7 +118,7 @@ export function httpBranches(
         },
         signal,
         "POST",
-        (value) => checkBranchReview(value, revision),
+        (value) => checkBranchReview(value, revision, url),
         onProgress,
       ),
     reviewBranchFile: (url, branch, revision, path, signal, model, length) =>
@@ -125,7 +127,7 @@ export function httpBranches(
         { url, branch, revision, path, ...profile(model, length) },
         signal,
         "POST",
-        (value) => checkBranchFileReview(value, path),
+        (value) => checkBranchFileReview(value, path, url),
       ),
   };
 }

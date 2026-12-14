@@ -6,7 +6,7 @@ Yesterday a failed save could clear the draft. Today you've pushed a fix to your
 
 With [list refresh](preferences.md#workspace) on, Hodges checks the selected repository even when the window is in the background. New PRs appear, closed PRs drop off the list, and comments and approvals update. To check sooner, choose **Refresh PR** from a card's **…** menu or **Refresh all pull requests and selected branches** beside the repository picker. Refresh keeps your filters.
 
-For branches you've added to the list, Hodges checks the latest commit without loading every diff. The first check establishes a baseline. If a later check finds a different commit, Hodges drops the outdated rating. With automatic reviews and **Review again when the latest commit changes** both on, it reviews the new comparison even if that branch isn't open. Turn either switch off to see **New commits** and choose when to review.
+For branches you've added, Hodges checks the source commit and the shared comparison target without reloading unchanged diffs. The first check restores previously loaded cards without asking a model. After a source push, Hodges drops the outdated rating. With automatic reviews and **Review again when the latest commit changes** both on, it reviews the new comparison even if that branch isn't open. Turn either switch off to see **New commits** and choose when to review. If only the target moves, Hodges updates the comparison without starting a review.
 
 If the PR you're reading has closed or merged, its detail pane closes. If it's still open, a new commit normally starts a review. If only the title or description changed on a reviewed PR, Hodges rechecks the wording instead. You can turn either off in [**Preferences → Review runs**](preferences.md#review-runs). New comments and approvals don't start reviews.
 
@@ -37,6 +37,8 @@ In the toolbar of a branch, PR or MR, **Review all files again** reruns the whol
 | A row in **Commits** (PR or MR only) | Reviews that commit against its first parent, not the whole request.                                                                                 |
 
 An open file stays in place and shows progress. If you cancel its re-review or it fails, the last saved file review reappears. **Cancel review** stops the standalone file review, or the whole review if that's what started the work. The button's tooltip tells you which.
+
+If a whole-branch review succeeds for some files and fails for another, **Files** can still show the last successful review for the failed file if its diff matches. That report isn't counted or used in the partial overview. Choose **Review again** on the file to retry it.
 
 A file review doesn't start another PR overview, even with automatic reviews on. If the file evidence or models change on the same commit, the overview still shows its saved rating. Choose **Rewrite overview** when you want it to use the latest file reviews. Only a change to the PR's source commit marks the rating **Previous risk**.
 

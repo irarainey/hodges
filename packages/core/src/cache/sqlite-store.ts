@@ -12,6 +12,7 @@ import { addScopeTotals } from "./scope-budget-upgrade";
 // choose a scope: the host supplies it after resolving its own session/vault.
 export interface CacheScope {
   has(repo: string, kind: string, key: string): boolean;
+  hasKind(repo: string, kind: string): boolean;
   existingKeys(repo: string, kind: string, keys: string[]): Set<string>;
   get<T>(repo: string, kind: string, key: string): T | undefined;
   history<T>(repo: string, kindPrefix: string): { value: T; written: number }[];
@@ -206,6 +207,10 @@ export class SqliteStore {
           key,
           Date.now(),
         ),
+      hasKind: (repo, kind) =>
+        !!this.sql(
+          "SELECT 1 FROM cache WHERE scope=? AND repo=? AND kind=? AND expires>? LIMIT 1",
+        ).get(id, repo, kind, Date.now()),
       existingKeys: (repo, kind, keys) =>
         new Set(
           keys.length

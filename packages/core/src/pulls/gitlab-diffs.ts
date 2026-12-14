@@ -89,7 +89,10 @@ export async function gitlabDiffPage(
   return { data: value.items, headers };
 }
 
-function completeDiff(row: Record<string, unknown>, patch: string) {
+export function completeGitlabDiff(
+  row: Record<string, unknown>,
+  patch: string,
+) {
   return (
     row.collapsed !== true &&
     row.too_large !== true &&
@@ -172,7 +175,7 @@ export function gitlabFile(
     typeof row.diff === "string"
       ? row.diff
       : undefined;
-  const complete = patch !== undefined && completeDiff(row, patch);
+  const complete = patch !== undefined && completeGitlabDiff(row, patch);
   return {
     file: {
       path,

@@ -28,7 +28,9 @@ For **PR discussion unavailable** (**MR discussion unavailable** on GitLab), loo
 
 For a PR review, start with `queue manual PR review` or `queue automatic PR review`. A `completed` queue entry means the request got a turn, not that the review finished. `read review snapshot` measures the time spent fetching or checking the changes.
 
-Then look at `review execution`. Its clock starts on the host: `firstFileMs` is the time to the first file result, not the time since you clicked the review button. `totalMs` includes cleanup. `fileCacheHits` counts reused results; `fileAssessments` counts new assessments (a large file can have several); `sdkSends` counts requests to the model SDK. Calls can overlap, so don't add their durations.
+Then look at `review execution`. PR and branch runs both have an operation number: match it to `reviewRun` on each model attempt. `reviewScope=branch`, `branch-file` or `branch-overview-only` identifies branch work without logging the branch name. The clock starts on the host: `firstFileMs` is the time to the first file result, not the time since you clicked the review button. `totalMs` includes cleanup. `fileCacheHits` counts reused results; `fileAssessments` counts new assessments (a large file can have several); `sdkSends` counts requests to the model SDK. Calls can overlap, so don't add their durations.
+
+`sourceReads` counts provider requests. Compare `snapshotReads`, `fileEvidenceReads` and `freshnessReads` to see whether Hodges was loading the comparison, checking file evidence or verifying that results were still current. Each has a matching `ReadMs` field (for example `freshnessReadMs`): these sum the time until response headers or fetch failure, not body processing or model time. Overlapping requests can add up to more than wall-clock time. On a prepared snapshot hit, `preparedSnapshotReads` and `preparedSnapshotReadMs` show the part already spent opening the PR. They are included in the snapshot figures and the read total; don't add them again.
 
 If `fileCacheHits=0`, check `reviewScope` and `freshRequested`. `reviewScope=overview-only` means Hodges must reuse current file reviews or stop; `whole` means it can review files. A fresh request isn't proof that Hodges discarded saved work: it resets the file cache only for a rerun of an already reviewed head. The following counts explain individual file decisions without naming the files:
 
@@ -45,7 +47,7 @@ To track first-pass success, divide `fileFirstPassAccepted` by `fileFirstPassAtt
 
 `providerDurationMs` sums the call durations reported by the model provider; parallel calls can make it longer than `totalMs`. `inputTokens`, `outputTokens` and `cacheReadTokens` sum only the usage fields the SDK reports. A missing field is unknown, not zero. These counts are not a bill.
 
-If all the files have finished but the overview hasn't, look for `combine PR review evidence`. On a large PR, several of these calls can run before `assess PR`. They combine completed reviews; they don't review the files again.
+If all the files have finished but the overview hasn't, look for `combine review evidence`. On a large review, several of these calls can run before `assess PR` or `assess branch`. They combine completed reviews; they don't review the files again. `overviewGroupCacheHits` counts groups reused without another model call, including groups of earlier summaries. A hit does not skip the final overview.
 
 `overviewGroupMs` measures elapsed time checking whether grouping is needed and combining any groups. It counts overlapping calls once. `overviewWriteMs` measures the final assessment, including any wait for a model slot, retries or panel reconciliation. Compare these fields across similar runs rather than summing individual model call durations.
 
@@ -60,6 +62,8 @@ For those groups, `overviewSchemaSends` and `overviewTextSends` count requests i
 The review entry also reports the selected models, recognised model names used, risk and finding counts, and the number of files listed and reviewed. Listed files include excluded formats; reviewed files include reused reviews. `fileListTruncated=1` means the provider's list was incomplete. A cancelled review may have only partial counts.
 
 ## An action reports an error
+
+`review-superseded` means the inputs changed before Hodges could publish the PR review. It is not a provider outage or a model formatting failure. Refresh the PR and review the current changes; matching file and group results may be reused.
 
 Read the final outcome. A review or chat can fail or be cancelled after HTTP reports success. The reverse can happen too: `handled=feedback:authorization:403(2)` on a completed action means two optional reads were denied, not that the whole action failed. On a failed model list, `(tls)` points to a certificate or trust-store problem, not an empty list.
 

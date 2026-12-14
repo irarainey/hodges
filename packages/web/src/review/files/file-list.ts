@@ -16,23 +16,32 @@ import {
 import type { FileRiskFilter } from "@workspace/core/workspace-preferences";
 import { isTestPath } from "./test-path";
 
-type ReviewRow = { file: FileSummary; report?: FileReport };
+export interface DisplayFileReview extends CachedFileReport {
+  retainedAfterFailure?: true;
+}
+type ReviewRow = {
+  file: FileSummary;
+  report?: FileReport;
+  retainedAfterFailure?: true;
+};
 export type RankedGroup = { label: string; ranked: ReviewRow[] };
 
 export function rankFilesByRisk(
   files: readonly FileSummary[],
   completed: ReadonlyMap<string, CachedFileReport>,
-  visibleFile: (path: string) => CachedFileReport | undefined,
+  visibleFile: (path: string) => DisplayFileReview | undefined,
   selected?: string,
   previous?: readonly { file: FileSummary }[],
 ) {
   const ranked = files
     .map((file) => {
-      const report = visibleFile(file.path)?.report;
-      const level = completed.get(file.path)?.report.level;
+      const saved = visibleFile(file.path);
+      const retainedAfterFailure = saved?.retainedAfterFailure;
+      const level =
+        !retainedAfterFailure && completed.get(file.path)?.report.level;
       const rank =
         level && level !== "unrated" ? riskLevelsAscending.indexOf(level) : -1;
-      return { file, report, rank };
+      return { file, report: saved?.report, rank, retainedAfterFailure };
     })
     .sort((a, b) => b.rank - a.rank);
   if (selected && previous) {
@@ -53,8 +62,11 @@ export function filterFilesByRisk(
     (level) => filter === `${level}+`,
   );
   return groups.flatMap(({ label, ranked }) => {
-    const matches = ranked.filter(({ file, report }) => {
-      const level = excludedFileCategory(file.path) ? undefined : report?.level;
+    const matches = ranked.filter(({ file, report, retainedAfterFailure }) => {
+      const level =
+        excludedFileCategory(file.path) || retainedAfterFailure
+          ? undefined
+          : report?.level;
       if (!level) return filter === "unreviewed";
       return (
         level === filter ||
@@ -96,7 +108,7 @@ export function fileListWindow(
 
 export function summariseFileReviews(
   files: readonly FileSummary[],
-  completed?: ReadonlyMap<string, CachedFileReport>,
+  completed?: ReadonlyMap<string, DisplayFileReview>,
   head?: string,
 ) {
   const breakdown = emptyFileBreakdown();
@@ -106,8 +118,9 @@ export function summariseFileReviews(
   for (const { path } of files) {
     if (excludedFileCategory(path)) continue;
     eligible++;
-    const report = completed?.get(path)?.report;
-    if (!report) continue;
+    const saved = completed?.get(path);
+    if (!saved || saved.retainedAfterFailure) continue;
+    const { report } = saved;
     if (
       report.previous &&
       (!currentHead || report.reviewedHead?.toLowerCase() !== currentHead)

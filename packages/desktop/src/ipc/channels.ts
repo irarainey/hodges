@@ -11,6 +11,7 @@ export const channels = {
   clearReviewData: "desktop:clear-review-data",
   listBranches: "desktop:list-branches",
   getBranchHead: "desktop:get-branch-head",
+  getBranchTarget: "desktop:get-branch-target",
   getBranchComparison: "desktop:get-branch-comparison",
   reviewBranch: "desktop:review-branch",
   reviewBranchFile: "desktop:review-branch-file",

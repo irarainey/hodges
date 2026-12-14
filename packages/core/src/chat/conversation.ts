@@ -16,7 +16,7 @@ export interface ChatContext {
   branchSource?: Pick<
     BranchComparison,
     "base" | "head" | "defaultBranch" | "revision"
-  > & { witness: string };
+  > & { witness: string; deferred?: [string, string][] };
   legacyFile?: { path: string; fingerprint: string; revision?: string };
 }
 

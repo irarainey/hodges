@@ -44,6 +44,7 @@ export {
   PullDetailError,
   RepositoryAccessError,
   RepositoryError,
+  ReviewSupersededError,
   StaleFileDiffError,
 } from "./errors";
 export { repositoryErrorReply } from "./failure-reply";
@@ -57,6 +58,6 @@ export {
   preparePullDiffLink,
   pullRequestUrl,
 } from "./links";
-export { isGitObjectId, outdatedReviewHead } from "./object-id";
+export { gitObjectIdFor, isGitObjectId, outdatedReviewHead } from "./object-id";
 export { isRetryDelay, RepositoryRateLimitError } from "./rate-limit";
 export { sourceLineUrl } from "./source-line";

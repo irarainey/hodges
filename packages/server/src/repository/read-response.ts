@@ -3,6 +3,7 @@ import { ReviewError } from "@workspace/core/pull-report";
 import {
   isProviderServerStatus,
   RepositoryError,
+  ReviewSupersededError,
   repositoryErrorReply,
 } from "@workspace/core/repositories";
 import type { Context } from "hono";
@@ -20,11 +21,13 @@ export function repositoryFailure(error: unknown, sessionEnded: AbortSignal) {
     const status =
       body.retryAfterMs !== undefined
         ? 429
-        : body.staleFileDiff
-          ? 412
-          : isProviderServerStatus(body.providerStatus)
-            ? 502
-            : 400;
+        : error instanceof ReviewSupersededError
+          ? 409
+          : body.staleFileDiff
+            ? 412
+            : isProviderServerStatus(body.providerStatus)
+              ? 502
+              : 400;
     return { status, body } as const;
   }
   if (error instanceof ReviewError)

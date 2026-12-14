@@ -2,7 +2,9 @@ import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import {
   getBranchComparison,
   listBranches,
+  openBranchComparison,
   reviewBranch,
+  reviewBranchFile,
 } from "../../src/branches/review";
 import { SqliteStore } from "../../src/cache/sqlite-store";
 import { ReviewChats } from "../../src/chat/review-chats";
@@ -25,7 +27,19 @@ const project = {
 };
 const root = "/org/My%20Project/_apis/git/repositories/repo";
 const cursor = "private/b+%=";
-function azure() {
+function azure(fillBudget = false) {
+  const prefix = fillBudget
+    ? [
+        ...Array.from({ length: 4 }, (_, n) => ({
+          changeType: "add",
+          item: { path: `/bulk${n}.txt`, gitObjectType: "blob" },
+        })),
+        {
+          changeType: "add",
+          item: { path: "/records.csv", gitObjectType: "blob" },
+        },
+      ]
+    : [];
   const refs = { head, prefixOnly: false, hideOriginal: false };
   const reads: [string | null, string | null][] = [];
   vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
@@ -43,7 +57,7 @@ function azure() {
       if (params.get("filter") === "heads/") {
         const next = params.get("continuationToken");
         if (next !== null) expect(next).toBe(cursor);
-        const names = next ? [branch] : ["trunk", "release"];
+        const names = next ? [branch] : ["trunk", "-unsupported", "release"];
         return Response.json(
           { value: names.map((n) => ({ name: `refs/heads/${n}` })) },
           { headers: next ? {} : { "x-ms-continuationtoken": cursor } },
@@ -71,7 +85,7 @@ function azure() {
         diffCommonCommit: "true",
       });
       const next = params.get("$skip") !== "0";
-      if (next) expect(params.get("$skip")).toBe("2");
+      if (next) expect(params.get("$skip")).toBe(String(2 + prefix.length));
       return Response.json({
         baseCommit: base,
         targetCommit: head,
@@ -90,6 +104,7 @@ function azure() {
               },
             ]
           : [
+              ...prefix,
               {
                 changeType: "edit",
                 item: { path: "/src", gitObjectType: "tree" },
@@ -106,6 +121,8 @@ function azure() {
       const name = params.get("path"),
         version = params.get("versionDescriptor.version");
       reads.push([name, version]);
+      if (fillBudget && name?.startsWith("/bulk") && version === head)
+        return Response.json({ content: `${"x".repeat(513_000)}\n` });
       if (name === "/binary")
         return Response.json({ contentMetadata: { isBinary: true } });
       if (name === "/old.ts" && version === ancestor)
@@ -136,6 +153,91 @@ function azure() {
   return { refs, reads };
 }
 afterEach(() => vi.unstubAllGlobals());
+
+it("reads only the selected Azure versions, then reauthorises a budget-deferred review and its conversations", async () => {
+  const { reads, refs } = azure(true);
+  const db = new SqliteStore(":memory:");
+  onTestFinished(() => db.close());
+  const store = db.scope("branch");
+  const chats = new ReviewChats(store);
+  const open = () =>
+    openBranchComparison(project, credentials, branch, signal, {
+      store,
+      chats,
+    });
+  const path = "/src/new.ts";
+  const initial = await open();
+  expect(initial.files.items.find((file) => file.path === path)).toMatchObject({
+    partial: true,
+    deferred: true,
+  });
+  expect(reads.map(([name]) => name)).toEqual([
+    "/bulk0.txt",
+    "/bulk1.txt",
+    "/bulk2.txt",
+    "/bulk3.txt",
+  ]);
+  const options = {
+    ...request(initial.revision),
+    grant: project,
+    store,
+    chats,
+  };
+  const model = { ...engine(), answerReview: vi.fn(async () => "It moved.") };
+  reads.length = 0;
+  const reviewed = await reviewBranchFile(model, { ...options, path });
+  expect(reads).toEqual([
+    ["/old.ts", ancestor],
+    [path, head],
+  ]);
+  const reopened = await open();
+  expect(reopened.cached?.files).toEqual([reviewed]);
+  expect(reopened.files.items.find((file) => file.path === path)).toEqual({
+    path,
+    previousPath: "/old.ts",
+    status: "edit, rename",
+    deferred: true,
+    partial: true,
+    fingerprint: reviewed.fingerprint,
+    fullChangedLines: 2,
+  });
+  const { overview } = await reviewBranch(model, {
+    ...options,
+    overviewOnly: true,
+  });
+  expect(overview.coverage).toMatchObject({
+    reviewed: 1,
+    reusedFiles: 1,
+    listed: 7,
+    listTruncated: false,
+    excludedFiles: 1,
+  });
+  expect(model.summarisePull.mock.calls[0][1]).toMatchObject({
+    partial: true,
+    reviewedChangedLines: 2,
+  });
+  expect((await open()).cached?.overview).toEqual(overview);
+  const ids = [reviewed.report.chatId, overview.chatId];
+  for (const id of ids) {
+    expect.assert(id);
+    await chats.request(model, options, {
+      action: "ask",
+      id,
+      question: "Why?",
+      expectedTurns: 0,
+    });
+  }
+  refs.hideOriginal = true;
+  expect((await open()).cached).toBeUndefined();
+  for (const id of ids)
+    await expect(
+      chats.request(model, options, { action: "read", id }),
+    ).rejects.toThrow("no longer available");
+  expect(await chats.request(model, options, { action: "list" })).toEqual({
+    threads: [],
+  });
+  expect(model.summariseFile).toHaveBeenCalledTimes(1);
+});
 
 it("withholds Azure branch file and overview conversations when original file access changes but the ref does not", async () => {
   const { refs } = azure();

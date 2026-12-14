@@ -8,13 +8,13 @@ import {
 import type { ReviewGuidance, ReviewLength } from "../contracts/review-options";
 import type { PullDetails } from "../pulls/context";
 import { descriptionKey } from "../pulls/revision";
-import { RepositoryError } from "../repository/errors";
-import { ChunkCheckpoints } from "./chunk-checkpoints";
+import { ReviewSupersededError } from "../repository/errors";
 import { reusableHistory } from "./file-review-history";
 import { displayedCommit, ReviewHistory } from "./history";
 import { openingReview } from "./opening-review";
 import { profileKey } from "./profile";
 import { currentDescription, sameFileReviewInputs } from "./pull-evidence";
+import { ReviewCheckpoints } from "./review-checkpoints";
 import { RevisionEntries } from "./revision-entries";
 import type { CacheScope } from "./sqlite-store";
 
@@ -23,7 +23,7 @@ type ReviewScope = "pull" | "commit" | "file" | "description" | "overview";
 // Owned by one authenticated host session. History contains only completed
 // assessments, never raw patches; an exact fingerprint is required to promote one.
 export class ReviewCache {
-  readonly chunks = new ChunkCheckpoints();
+  readonly checkpoints = new ReviewCheckpoints();
   private order = 0;
   private readonly running = new Map<
     string,
@@ -133,14 +133,14 @@ export class ReviewCache {
     );
   }
   clear() {
-    this.chunks.clear();
+    this.checkpoints.clear();
     this.history.clear();
     this.revisions.clear();
     this.sourceStore?.clear();
   }
 
   forget(url: string) {
-    this.chunks.forget(url);
+    this.checkpoints.forget(url);
     this.history.forget(url);
     this.revisions.forget(url);
     this.sourceStore?.forget(url);
@@ -278,7 +278,7 @@ export class ReviewCache {
     let epoch = entry?.epoch;
     const order = ++this.order;
     const changedEvidence = () =>
-      new RepositoryError(
+      new ReviewSupersededError(
         "The PR or a file review changed during synthesis. Regenerate the PR review.",
       );
     const assertCurrent = () => {

@@ -5,6 +5,10 @@ import {
 } from "../auth/github-login";
 import type { Credentials } from "../contracts/account";
 import { recordRepositoryContext } from "../observability/host-diagnostics";
+import {
+  type SourceReadObserver,
+  trackSourceRead,
+} from "../observability/source-read-metrics";
 import { parseRepository, type RepositoryGrant } from "./address";
 import { RepositoryAccessError, RepositoryError } from "./errors";
 import { explainGitHub404 } from "./github-access";
@@ -33,7 +37,7 @@ export function repositoryReader(
   grant: RepositoryGrant,
   credentials: Credentials,
   lifetime?: AbortSignal,
-  onRequest?: () => void,
+  onRequest?: SourceReadObserver,
 ) {
   const repo = parseRepository(grant.url);
   recordRepositoryContext(repo.provider, grant.auth, credentials);
@@ -100,8 +104,7 @@ export function repositoryReader(
     try {
       const send = () => {
         if (rateLimit) throw rateLimit;
-        onRequest?.();
-        return fetch(destination, init);
+        return trackSourceRead(() => fetch(destination, init), onRequest);
       };
       response =
         github && grant.auth === "github" && credentials.mode === "github"

@@ -1,5 +1,6 @@
 import {
   getBranchHead,
+  getBranchTarget,
   listBranches,
   openBranchComparison,
   repositoryBranchTarget,
@@ -12,7 +13,7 @@ import { parseRepository, RepositoryError } from "@workspace/core/repositories";
 import type { Context } from "hono";
 import type { ServerApp, ServerEngine } from "../app/app";
 import { compressibleJson } from "../http/json";
-import type { ActivityEnv } from "../observability/activity";
+import { type ActivityEnv, serverActivity } from "../observability/activity";
 import type {
   ReviewGuidance,
   WorkspacePreferencesFor,
@@ -31,7 +32,7 @@ export function registerBranchRoutes(
 ) {
   async function handle(
     c: Context<ActivityEnv>,
-    action: "list" | "head" | "compare" | "review" | "file",
+    action: "list" | "head" | "target" | "compare" | "review" | "file",
   ) {
     const session = currentSession(c);
     const credentials = await session?.read();
@@ -58,6 +59,16 @@ export function registerBranchRoutes(
         await workspacePreferencesFor(c),
         url,
       );
+      if (action === "target") {
+        const target = await getBranchTarget(
+          grant,
+          credentials,
+          signal,
+          targetBranch,
+        );
+        signal.throwIfAborted();
+        return c.json(target);
+      }
       if (action === "head") {
         const head = await getBranchHead(
           grant,
@@ -65,6 +76,7 @@ export function registerBranchRoutes(
           branch,
           signal,
           targetBranch,
+          session.reviews.sourceStore,
         );
         signal.throwIfAborted();
         return c.json(head);
@@ -107,6 +119,7 @@ export function registerBranchRoutes(
         );
       const common = {
         ...profile,
+        activity: serverActivity,
         grant,
         credentials,
         branch,
@@ -135,6 +148,7 @@ export function registerBranchRoutes(
           reviewJob(session, () =>
             reviewBranch(engine, {
               ...common,
+              checkpoints: session.reviews.checkpoints,
               signal: lifetime,
               overviewOnly: overviewOnly === "true" ? true : undefined,
               progress,
@@ -151,6 +165,7 @@ export function registerBranchRoutes(
   }
   app.get("/api/repositories/branches", (c) => handle(c, "list"));
   app.get("/api/repositories/branches/head", (c) => handle(c, "head"));
+  app.get("/api/repositories/branches/target", (c) => handle(c, "target"));
   app.get("/api/repositories/branches/comparison", (c) => handle(c, "compare"));
   app.post("/api/repositories/branches/review", (c) => handle(c, "review"));
   app.post("/api/repositories/branches/review-file", (c) => handle(c, "file"));

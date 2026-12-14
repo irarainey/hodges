@@ -4,6 +4,7 @@ import {
   reviewBranch,
   reviewBranchFile,
 } from "../../src/branches/review";
+import { digest, profileKey } from "../../src/cache/profile";
 import { ReviewCache } from "../../src/cache/review-cache";
 import { SqliteStore } from "../../src/cache/sqlite-store";
 import { StaleFileDiffError } from "../../src/repository/errors";
@@ -41,6 +42,59 @@ it("validates the display profile without a store before reading the provider", 
     openBranchComparison(grant, credentials, branch, signal, { length: false }),
   ).rejects.toThrow("short, medium or long");
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it("reopens a saved v1 comparison without rerunning the model and supersedes its overview after a file write", async () => {
+  provider();
+  const { revision, files, commits } = await compare();
+  const store = scope();
+  const file = {
+    path: "draft.ts",
+    fingerprint: files.items[0].fingerprint,
+    report: {
+      summary: "Previous file review.",
+      reviewedHead: head,
+      scores: fixtureScores(0),
+      level: "ok",
+      findings: [],
+    },
+  };
+  const overview = {
+    summary: "Previous overview.",
+    scores: fixtureScores(0),
+    level: "ok",
+  };
+  const key = digest([
+    revision,
+    branch,
+    files.truncated,
+    files.items.map((f) => [
+      f.path,
+      f.status,
+      f.previousPath,
+      f.partial,
+      f.fingerprint,
+    ]),
+    commits,
+    credentials.mode,
+    profileKey(),
+  ]);
+  store.set(grant.url, "branch-assessment-v1", key, {
+    generation: "old",
+    writer: "old",
+    files: [file],
+    overview,
+  });
+  const options = { ...request(revision), store };
+  const open = async () =>
+    (await openBranchComparison(grant, credentials, branch, signal, options))
+      .cached;
+  expect(await open()).toEqual({ files: [file], overview });
+  const replacement = await reviewBranchFile(engine(), {
+    ...options,
+    path: file.path,
+  });
+  expect(await open()).toEqual({ files: [replacement] });
 });
 
 it("reopens a verified overview, invalidates it on individual review and rewrites from host-owned files without reassessing them", async () => {
@@ -201,6 +255,7 @@ it("does not assess excluded, absent or incomplete selections, and refuses to pu
       findings: [],
     };
   });
+
   await expect(
     reviewBranchFile(model, { ...options, path: "other.ts" }),
   ).rejects.toBeInstanceOf(StaleFileDiffError);
@@ -210,6 +265,27 @@ it("does not assess excluded, absent or incomplete selections, and refuses to pu
     (await openBranchComparison(grant, credentials, branch, signal, options))
       .cached,
   ).toBeUndefined();
+});
+
+it("withholds the saved overview if provider evidence changes even when every saved file still matches", async () => {
+  const response = data();
+  provider(response);
+  const options = { ...request((await compare()).revision), store: scope() };
+  await reviewBranch(engine(), options);
+  // The provider now supplies a complete patch for a previously unavailable file on these very same tips.
+  response.files[1].additions = 1;
+  const { cached } = await openBranchComparison(
+    grant,
+    credentials,
+    branch,
+    signal,
+    options,
+  );
+  expect(cached?.files.map((file) => file.path)).toEqual(["draft.ts"]);
+  expect(cached?.overview).toBeUndefined();
+  await expect(
+    reviewBranch(engine(), { ...options, overviewOnly: true }),
+  ).rejects.toThrow("current file reviews");
 });
 
 it("cannot republish an in-flight overview after another file review has replaced its evidence", async () => {

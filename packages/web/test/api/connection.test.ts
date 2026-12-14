@@ -102,7 +102,7 @@ it.each([
     const seen = vi.fn();
     await expect(
       client.reviewBranch(
-        "repo",
+        "https://github.com/example/project",
         "work",
         revision,
         new AbortController().signal,

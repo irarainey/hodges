@@ -10,6 +10,7 @@ import {
   reviewContext,
 } from "../../diff/patch";
 import { recordReviewMetric } from "../../observability/review-metrics";
+import { withSourceReadPhase } from "../../observability/source-read-metrics";
 import type { FileSummary, PullContext } from "../../pulls/context";
 import type { ProviderFile } from "../../pulls/snapshots/patches";
 import { isGitObjectId } from "../../repository/object-id";
@@ -42,6 +43,7 @@ type PatchAssessmentJob = Pick<
   | "credentials"
   | "length"
   | "guidance"
+  | "blockCompleted"
 >;
 
 export function createFileAssessment(job: ReviewJob | PatchAssessmentJob) {
@@ -115,8 +117,10 @@ export function createFileAssessment(job: ReviewJob | PatchAssessmentJob) {
       signal.throwIfAborted();
       checkedSources =
         ctx && isGitObjectId(head)
-          ? await findingContext(change, await listEntries(), (path) =>
-              relatedFileText(ctx, path, head, signal),
+          ? await withSourceReadPhase("fileEvidence", async () =>
+              findingContext(change, await listEntries(), (path) =>
+                relatedFileText(ctx, path, head, signal),
+              ),
             )
           : [];
       const check = { draft: report, related: checkedSources };
@@ -191,7 +195,7 @@ export function createFileAssessment(job: ReviewJob | PatchAssessmentJob) {
     }
     const checkpoint =
       revision && pull?.cache
-        ? pull.cache.chunks.open(
+        ? pull.cache.checkpoints.file(
             pull.grant.url,
             pull.number,
             revision,
@@ -256,7 +260,7 @@ export function createFileAssessment(job: ReviewJob | PatchAssessmentJob) {
           if (!result.checkedSources?.length)
             checkpoint?.reports.set(index, report);
           completed++;
-          pull?.blockCompleted?.();
+          job.blockCompleted?.();
           await notify();
         },
         selection.models.length || 1,
@@ -307,7 +311,7 @@ export function createFileAssessment(job: ReviewJob | PatchAssessmentJob) {
             ),
           { retryFileFormat: true },
         );
-        pull?.blockCompleted?.();
+        job.blockCompleted?.();
         return value;
       },
     ).catch((error: unknown) => {

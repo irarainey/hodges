@@ -2,6 +2,11 @@ import type { CacheScope } from "../../cache/sqlite-store";
 import type { Credentials } from "../../contracts/account";
 import { reviewPatchChars, seedGithubPreviews } from "../../diff/preview";
 import { recordReviewMetric } from "../../observability/review-metrics";
+import {
+  creditPreparedSnapshot,
+  type SourceReadObserver,
+  type SourceReadTotals,
+} from "../../observability/source-read-metrics";
 import type { RepositoryGrant } from "../../repository/address";
 import { RepositoryError } from "../../repository/errors";
 import { isGitObjectId } from "../../repository/object-id";
@@ -36,12 +41,11 @@ import {
   type retainPatches,
 } from "./patches";
 
-export type PreparedSnapshot = {
+export type PreparedSnapshot = SourceReadTotals & {
   details: PullDetails;
   entries: ProviderFile[];
   deferred: ReturnType<typeof retainPatches>;
   root: string;
-  reads: number;
 };
 
 export const maxSnapshotChars = 2_000_000;
@@ -166,7 +170,7 @@ export async function loadSnapshot(
   lifetime?: AbortSignal,
   patchChars?: number,
   prepared?: PreparedSnapshot,
-  onRead?: () => void,
+  onRead?: SourceReadObserver,
   cache?: CacheScope,
   onPreview?: SnapshotPreview,
   objectCache = cache,
@@ -241,7 +245,7 @@ async function collectSnapshot(
     prepared.details.revision === source.revision
   ) {
     recordReviewMetric("snapshotHits");
-    recordReviewMetric("sourceReads", prepared.reads);
+    creditPreparedSnapshot(prepared);
     return {
       ctx,
       details: prepared.details,
@@ -348,7 +352,7 @@ export async function readPullSnapshot(
   lifetime?: AbortSignal,
   patchChars?: number,
   prepared?: PreparedSnapshot,
-  onRead?: () => void,
+  onRead?: SourceReadObserver,
   objectCache?: CacheScope,
 ) {
   const result = await loadSnapshot(
