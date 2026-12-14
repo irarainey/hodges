@@ -4,7 +4,9 @@ Your model and repository don't have to be on the same service. For example, Git
 
 ## Open the app
 
-On the [Windows app or browser](install.md) welcome screen, choose **Set up Hodges**. First connect your account, then choose a review model and connect a repository. If you've just signed out, you're already at **Account connection**.
+When you open Hodges, the status bar shows **Checking account connection…**. If the check fails, the main pane shows the error. Choose **Retry account check** to try again.
+
+On your first visit, choose **Set up Hodges** on the welcome screen. Connect your model account, choose a review model, then connect a repository. If your account and a repository are already connected, Hodges opens the workspace instead. If you've just signed out, you're already at **Account connection**.
 
 <a name="choose-who-explains-the-code"></a>
 

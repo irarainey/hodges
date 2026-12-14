@@ -19,6 +19,7 @@ In this guide, **PR** means pull request on GitHub or Azure DevOps; on GitLab th
 
 ### Use the workspace
 
+- [Choose which sidebar lists to show](docs/guide/pull-list.md#choose-which-lists-to-show) and give branches or open requests more room.
 - [Review a pushed branch](docs/guide/pull-list.md#understand-a-branch-before-opening-a-pr-or-mr) against its target, or [find an open PR](docs/guide/pull-list.md#find-a-pull-request) by author, title or risk.
 - <a name="open-a-pull-request"></a><a name="read-the-results"></a><a name="overview-understand-the-change"></a>[Understand your first change](docs/guide/first-review.md). Follow an explanation from the overview into the diff and check it against the code.
 - [See how a review runs](docs/guide/review-order.md). Read file results as they finish and see how Hodges builds the overview.

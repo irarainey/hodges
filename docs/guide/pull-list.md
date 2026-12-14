@@ -1,10 +1,12 @@
 # Choose a branch or pull request
 
-Select a connected repository in the left pane. **Branches** shows branches you choose to follow. **Pull requests** (**Merge requests** on GitLab) lists open requests without you having to add them.
+Select a connected repository in the sidebar. **Branches** shows the branches you follow. **Pull requests** (**Merge requests** on GitLab) lists the repository's open requests automatically.
 
-Open **View → Panels** and select **Branches** or **Pull requests** (**Merge requests** on GitLab) to show or hide that list. A checkmark means the panel is visible. If the sidebar is hidden, choose **View → Show sidebar** first. A single visible list fills the space below the repository selector. Hiding a list doesn't close the review you're reading.
+## Choose which lists to show
 
-When both lists are visible, drag the divider up or down to give one more room. You can also focus it with **Tab** and use the **Up** and **Down** arrow keys. Hodges remembers your list choices and divider position on this device.
+Open **View → Panels**. A checkmark means the list is visible; select its name to hide or show it. If you hide both lists, the repository selector stays visible. Use the same submenu to bring either list back. If **Panels** is disabled, choose **View → Show sidebar** first. Hiding a list doesn't close or cancel a review.
+
+One visible list fills the space below the repository selector. When both are visible, drag the divider up or down, or focus it with **Tab** and use the **Up** and **Down** arrow keys. Hodges remembers your list choices and divider position on this device; showing both lists again restores the split.
 
 ## Understand a branch before opening a PR or MR
 
@@ -29,7 +31,7 @@ For GitLab, use the project's MR number (for example `!42` or `42`) in the numbe
 
 ## Filter or sort the list
 
-Open **Filter** below the repository selector, choose a field and value, then choose **Add filter**. For example, an author tag and a draft tag show only that author's drafts. Two author tags match either author. PR numbers match exactly; titles match part of the text and ignore case.
+In the open requests list, choose **Filter**, select a field and value, then choose **Add filter**. For example, an author tag and a draft tag show only that author's drafts. Two author tags match either author. PR numbers match exactly; titles match part of the text and ignore case.
 
 **My approval → Approved** means the account behind the repository connection approved the PR. That may not be your personal account, especially with a [GitLab project token](repository-access.md#gitlab). **Unapproved** includes PRs where Hodges couldn't confirm your vote. **Risk status** uses the [overview rating](risk.md), not the verdict on the description. Add both **Risky** and **Dangerous** to see either.
 

@@ -23,7 +23,7 @@ The model connection and read-only repository access are separate. See [Set up y
 
 Desktop development requires Windows x64 and the Microsoft Edge WebView2 Runtime. Install the Bun VS Code extension if you want to use F5. The first build prepares the pinned Electrobun toolchain. The [desktop host](packages/desktop/src/app/main.ts) uses the same `%LOCALAPPDATA%\HodgesElectrobun` profile as an installed 2.x build. Close the installed app before launching from source. For testing without your account or saved reviews, use the packaged smoke check below.
 
-Build the [portable ZIP and Inno Setup installer](docs/windows-packaging.md) with `bun run dist:win`. To exercise a release without installing it or using a real account, run the packaged smoke check from the repository root in an interactive Windows session:
+The packaged smoke check uses the [portable ZIP](docs/windows-packaging.md#build-the-windows-packages), not the installer. To check a change in the packaged app, build the ZIP with `bun run dist:zip`, then run this command from the repository root in an interactive Windows session:
 
 ```powershell
 $version = (Get-Content -Raw .\package.json | ConvertFrom-Json).version
@@ -34,7 +34,7 @@ The check extracts a disposable copy and exercises sign-in, repository access, r
 
 ## Check a change
 
-From the repository root, run `bun run check`. It runs lint, type-checking, the tests, the [SDK smoke test](#copilot-runtime) and the build, in that order. It stops at the first failure. To repeat just one step, use its [package script](package.json), for example `bun run typecheck`.
+For a routine change, run the tests that cover it and `bun lint` from the repository root. You don't need to rebuild the Windows installer. For the full set of checks, `bun run check` runs lint, type-checking, tests, the [SDK smoke test](#copilot-runtime) and the build, stopping at the first failure.
 
 The [CI workflow](.github/workflows/ci.yml) runs `bun run test` on both Windows and Linux. To reproduce a failure, use the same OS and pass the failed test file to that command. A Vitest timeout is a test-runner limit, not a [model request deadline](docs/guide/review-order.md#how-long-will-hodges-wait).
 
@@ -66,7 +66,9 @@ Open [http://localhost:3000](http://localhost:3000). The port mapping limits acc
 
 ## Package a release
 
-Windows packages and Docker images use the `version` in the root [`package.json`](package.json). See [Windows packaging](docs/windows-packaging.md#build-the-windows-packages) to build the portable ZIP and unsigned Inno Setup installer for the release assets. Publishing a GitHub release or running **Build and Publish Docker Image** manually pushes both the version tag and `latest`. A GitHub release tag must match the version; a leading `v` is also accepted and preserved as an extra image tag.
+Windows packages and Docker images use the `version` in the root [`package.json`](package.json). For a Windows release, run `bun run dist:win` and attach the ZIP and Setup EXE from the top-level `dist` directory. See [Windows packaging](docs/windows-packaging.md#build-the-windows-packages) for prerequisites.
+
+Publishing a GitHub release or running **Build and Publish Docker Image** manually pushes the Docker image with both the version tag and `latest`. A GitHub release tag must match the version; a leading `v` is also accepted and preserved as an extra image tag.
 
 ## How the app fits together
 
