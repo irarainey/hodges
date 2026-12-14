@@ -60,17 +60,16 @@ async function submit() {
   <LoadingStatus v-else-if="session.progress" class="notice">{{ session.progress }}</LoadingStatus>
   <form v-else-if="showForm" :id="`${id}-sign-in`" @submit.prevent="submit">
     <p class="page-intro">
-      Sign in with GitHub to use your Copilot plan, or connect directly to a model provider.
+      Sign in with GitHub to use your Copilot plan, or connect directly to another model provider.
     </p>
     <fieldset class="form-card">
       <legend class="sr-only">Connection method</legend>
       <div class="choice-group">
         <label class="choice choice-panel"
-          ><input v-model="mode" type="radio" name="mode" value="github"> Sign
-          in with GitHub</label
+          ><input v-model="mode" type="radio" name="mode" value="github"> Use GitHub Copilot</label
         >
         <label class="choice choice-panel"
-          ><input v-model="mode" type="radio" name="mode" value="byok"> Use a model provider</label
+          ><input v-model="mode" type="radio" name="mode" value="byok"> Use another model provider</label
         >
       </div>
       <template v-if="mode === 'byok'">

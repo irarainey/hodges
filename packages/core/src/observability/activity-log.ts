@@ -1,4 +1,4 @@
-import { diagnosticMetrics, rendererExitReason } from "./diagnostic-details";
+import { diagnosticMetrics } from "./diagnostic-details";
 import type { Activity, ActivityRecord, Outcome } from "./diagnostic-record";
 import { exceptionDetails } from "./exception-details";
 import { type FailureReason, failureReason } from "./failure";
@@ -18,7 +18,6 @@ export type FinishActivity = (
   cause?: unknown,
   details?: {
     metrics?: Readonly<Record<string, number>>;
-    rendererExit?: string;
     context?: ActivityRecord["context"];
     reason?: FailureReason;
   },
@@ -92,10 +91,6 @@ export function activityLog(
           source !== "web" &&
           details?.metrics && {
             metrics: diagnosticMetrics(details.metrics),
-          }),
-        ...(action === "rendererExit" &&
-          source === "desktop" && {
-            rendererExit: rendererExitReason(details?.rendererExit),
           }),
       });
     };

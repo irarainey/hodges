@@ -60,7 +60,7 @@ PR-specific activities carry a matching key (SHA-256 of the canonical repository
 
 1. The page calls the injected client with a text callback and cancellation signal. It does not select the host or parse a wire message.
 2. In a browser, the HTTP adapter calls the API. The server resolves the cookie to a session, obtains its credentials and calls `AnalysisEngine`. Text and terminal events return over SSE. [Route tests](packages/server/test/sessions/boundaries.test.ts) · [Stream tests](packages/web/test/api/connection.test.ts)
-3. On desktop, the IPC adapter calls a named bridge operation. The host obtains credentials from the vault and runs the same engine. The bridge correlates text and cancellation with the request and removes its listener when finished. [Stream tests](packages/desktop/test/ipc/preload-streams.test.ts)
+3. On desktop, the IPC adapter calls a named bridge operation. The host obtains credentials from the vault and runs the same engine. The bridge correlates text and cancellation with the request and removes its listener when finished. [Stream tests](packages/desktop/test/ipc/bridge-streams.test.ts)
 4. The [core adapter](packages/core/src/copilot/service.ts) runs the probe with a fixed sample tool. The [runtime](packages/core/src/copilot/runtime.ts) creates the isolated environment and manages the SDK client from startup to shutdown; the [session adapter](packages/core/src/copilot/session.ts) restricts tools, streams text and disconnects the session. The [smoke probe](packages/core/scripts/smoke.ts) exercises the SDK, platform CLI, tool dispatch and text deltas with a local simulated provider.
 
 For a contract change, follow the affected operation through both paths. For a host-only change, start at that host's entry in the map.

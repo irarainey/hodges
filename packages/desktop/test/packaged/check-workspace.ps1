@@ -28,11 +28,11 @@ $null = Wait-For 'Hodges restore button' { $state.Current.WindowVisualState -eq 
 if ($LASTEXITCODE -ne 0) { throw 'Profile writer lock did not exclude a second host.' }
 $setupLink.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 if ($GitHub) {
-  Select-Item 'Sign in with GitHub'
+  Select-Item 'Use GitHub Copilot'
   Click-Button 'Sign in'
   $null = Wait-For 'device challenge' { Find-Element $fixture.userCode }
   Click-Button 'Cancel'
-  Select-Item 'Sign in with GitHub'
+  Select-Item 'Use GitHub Copilot'
   Click-Button 'Sign in'
   Click-Button 'Continue to repositories'
   Set-Field 'Repository URL' 'https://github.com/example/trial'
@@ -46,7 +46,7 @@ if ($GitHub) {
   Write-Output 'Full device sign-in, cancellation, repository access and restart passed offline.'
   return
 }
-Select-Item 'Use a model provider'
+Select-Item 'Use another model provider'
 $combo = Wait-For 'provider selector' {
   $root.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.PropertyCondition]::new(
     [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ComboBox))

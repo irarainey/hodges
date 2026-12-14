@@ -4,6 +4,6 @@
 
 **Why.** The [bootstrap](../../packages/web/src/app/main.ts) serves one UI on both hosts. The [desktop bridge](../../packages/desktop/src/ipc/desktop-bridge.ts) translates cancellation into a request ID instead of passing browser callbacks or an `AbortSignal` to the host.
 
-**Consequence.** Test what the caller observes, not identical messages. The [HTTP tests](../../packages/web/test/api/connection.test.ts) distinguish completion from truncated output. The [IPC tests](../../packages/desktop/test/ipc/preload-streams.test.ts) distinguish this request's text from late or unrelated events.
+**Consequence.** Test what the caller observes, not identical messages. The [HTTP tests](../../packages/web/test/api/connection.test.ts) distinguish completion from truncated output. The [IPC tests](../../packages/desktop/test/ipc/bridge-streams.test.ts) distinguish this request's text from late or unrelated events.
 
 **Unrecorded.** The original reason for choosing SSE over another streaming transport.

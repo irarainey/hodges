@@ -87,12 +87,6 @@ async function act(action: Parameters<DesktopBridge["controlWindow"]>[0]) {
     12px system-ui,
     sans-serif;
   user-select: none;
-  -webkit-app-region: drag;
-}
-.titlebar:has(:popover-open),
-nav,
-.controls {
-  -webkit-app-region: no-drag;
 }
 img {
   margin-inline: 12px;
