@@ -86,7 +86,15 @@ export interface HostDiagnosticContext
     | "format-correction"
     | "fresh-session"
     | "schema-fallback";
-  reviewScope?: "whole" | "overview-only" | "file" | "commit" | "description";
+  reviewScope?:
+    | "whole"
+    | "overview-only"
+    | "file"
+    | "commit"
+    | "description"
+    | "branch"
+    | "branch-file"
+    | "branch-overview-only";
   freshRequested?: "yes" | "no";
   azureReviewerList?: "complete" | "partial" | "unavailable";
   azureViewerVote?:

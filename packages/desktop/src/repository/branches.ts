@@ -1,3 +1,4 @@
+import type { activityLog } from "@workspace/core/activity-log";
 import {
   getBranchHead,
   listBranches,
@@ -29,6 +30,7 @@ export function registerBranchHandlers(
   session: RepositorySession,
   engine: ReviewEngine,
   requests: DesktopRequests,
+  activity?: ReturnType<typeof activityLog>,
 ) {
   function run(
     action: "list" | "head" | "compare" | "review" | "file",
@@ -97,6 +99,7 @@ export function registerBranchHandlers(
         } else {
           const common = {
             ...profile(),
+            activity,
             grant,
             credentials,
             branch,
@@ -126,6 +129,7 @@ export function registerBranchHandlers(
               : undefined;
             result = await reviewBranch(engine, {
               ...common,
+              checkpoints: session.reviews.checkpoints,
               overviewOnly,
               progress,
             });

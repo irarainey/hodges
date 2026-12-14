@@ -12,7 +12,7 @@ import { parseRepository, RepositoryError } from "@workspace/core/repositories";
 import type { Context } from "hono";
 import type { ServerApp, ServerEngine } from "../app/app";
 import { compressibleJson } from "../http/json";
-import type { ActivityEnv } from "../observability/activity";
+import { type ActivityEnv, serverActivity } from "../observability/activity";
 import type {
   ReviewGuidance,
   WorkspacePreferencesFor,
@@ -107,6 +107,7 @@ export function registerBranchRoutes(
         );
       const common = {
         ...profile,
+        activity: serverActivity,
         grant,
         credentials,
         branch,
@@ -135,6 +136,7 @@ export function registerBranchRoutes(
           reviewJob(session, () =>
             reviewBranch(engine, {
               ...common,
+              checkpoints: session.reviews.checkpoints,
               signal: lifetime,
               overviewOnly: overviewOnly === "true" ? true : undefined,
               progress,

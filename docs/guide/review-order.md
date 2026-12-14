@@ -41,7 +41,7 @@ On a PR, a description rated **Good** can supply a useful detail for the overvie
 
 If the full diffs don't fit in one request, Hodges uses summaries and findings. Unlike the description check, the overview must account for **every completed file review**. When even the summaries won't fit, the primary model reads them in groups. The overview shows how many groups are ready before the final explanation is written. Those are groups of file reviews, not a count of distinct changes. If a group fails, you see an error rather than an overview that silently leaves out files.
 
-Once all groups are ready, Hodges prepares the final overview. **Writing the final PR overview** means the model has started that step. The timer shows elapsed time, not an estimate of time remaining.
+After a push, Hodges can reuse a group's explanation in the same session if its evidence, model and instructions still match. It still writes a new overview from the whole set. **Writing the final PR overview** means the model has started that step. The timer shows elapsed time, not an estimate of time remaining.
 
 A new API, its callers and its tests can share one explanation, even if they were reviewed in different groups. If adopting that API requires a migration, the overview can mention it in the same point. An unrelated change to how operators restore backups still deserves its own explanation. The [review length](preferences.md#review-style) controls the depth of these explanations, not which high-level changes count.
 

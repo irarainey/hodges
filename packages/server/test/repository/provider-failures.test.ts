@@ -2,12 +2,46 @@ import {
   RepositoryAccessError,
   RepositoryError,
   RepositoryRateLimitError,
+  ReviewSupersededError,
 } from "@workspace/core/repositories";
 import { expect, it, vi } from "vitest";
 import { captureActivity } from "../../../core/test/fixtures/capture-activity";
 import { serverActivity } from "../../src/observability/activity";
 import { github } from "../fixtures/repository";
 import { fixture } from "../review/chat/fixture";
+
+it.each([false, true])(
+  "reports a changed comparison without retrying as a busy host (stream=%s)",
+  async (stream) => {
+    const records = captureActivity(serverActivity);
+    const { browser, summarisePull, pull } = fixture();
+    const write = summarisePull.getMockImplementation();
+    expect.assert(write);
+    summarisePull.mockImplementation(async () => {
+      pull.title = "private-updated-wording";
+      return write();
+    });
+    const { client } = browser(true);
+    await expect(
+      client.summarisePull(
+        github,
+        7,
+        new AbortController().signal,
+        undefined,
+        undefined,
+        undefined,
+        {},
+        stream ? vi.fn() : undefined,
+      ),
+    ).rejects.toBeInstanceOf(ReviewSupersededError);
+    expect(summarisePull).toHaveBeenCalledOnce();
+    expect(records.at(-1)).toMatchObject({
+      reason: "review-superseded",
+      httpStatus: 409,
+    });
+    expect(JSON.stringify(records)).not.toContain("private-updated-wording");
+  },
+);
 
 it.each([
   {

@@ -120,10 +120,8 @@ it("keeps branch reads and reviews in the trusted repository session and discard
   });
   const logs: ActivityRecord[] = [];
   let trusted = false;
-  const { handleRepository } = trustedHandlers(
-    activityLog("desktop", (r) => logs.push(r)),
-    () => trusted,
-  );
+  const activity = activityLog("desktop", (r) => logs.push(r));
+  const { handleRepository } = trustedHandlers(activity, () => trusted);
   const reset = registerRepositoryHandlers(
     handleRepository,
     {
@@ -136,6 +134,7 @@ it("keeps branch reads and reviews in the trusted repository session and discard
     requests,
     store,
     preferences,
+    activity,
   );
   const send = vi.fn();
   const invoke = (channel: string, input: object) => {
@@ -155,6 +154,7 @@ it("keeps branch reads and reviews in the trusted repository session and discard
     grant: { url: "private-spoof" },
     files: ["private-spoof"],
     store: "private-spoof",
+    checkpoints: "private-spoof",
     guidance: "private-spoof",
     targetBranch: "private-spoof",
   };
@@ -236,6 +236,7 @@ it("keeps branch reads and reviews in the trusted repository session and discard
   });
   expect(reviewBranchFile).toHaveBeenCalledWith(engine, {
     ...profileOptions,
+    activity,
     grant,
     credentials,
     branch,
@@ -278,6 +279,8 @@ it("keeps branch reads and reviews in the trusted repository session and discard
   await vi.waitFor(() => expect(reviewBranch).toHaveBeenCalledTimes(2));
   expect(reviewBranch).toHaveBeenCalledWith(engine, {
     ...profileOptions,
+    checkpoints: expect.objectContaining({ overview: expect.any(Function) }),
+    activity,
     grant,
     credentials,
     branch,

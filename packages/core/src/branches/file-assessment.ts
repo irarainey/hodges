@@ -2,6 +2,14 @@ import type { BranchFile } from "../contracts/branches";
 import type { CachedFileReport } from "../contracts/reports";
 import { boundedPatch } from "../diff/preview";
 import { recordHandledException } from "../observability/host-diagnostics";
+import {
+  firstFileReady,
+  recordFileCacheMiss,
+  recordReviewedFile,
+  recordReviewFileList,
+  recordReviewMetric,
+  withReviewFile,
+} from "../observability/review-metrics";
 import { RepositoryError } from "../repository/errors";
 import { createFileAssessment } from "../review/files/assessment";
 import type { ChangeEvidence } from "../review/overview/evidence";
@@ -45,6 +53,11 @@ export async function assessBranchFiles(job: BranchJob) {
     (file) => !excludedFileCategory(file.path),
   );
   const excluded = comparison.files.items.length - eligible.length;
+  recordReviewFileList(
+    comparison.files.items.length,
+    excluded,
+    comparison.files.truncated,
+  );
   const changes: ChangeEvidence[] = [];
   const results: CachedFileReport[] = [];
   let next = 0;
@@ -53,6 +66,7 @@ export async function assessBranchFiles(job: BranchJob) {
     const entry = eligible[index];
     const { patch, partial, fingerprint, ...file } = entry;
     if (!patch || partial) {
+      recordReviewMetric("filesUnavailable");
       const reason = branchErrors.unavailable;
       changes[index] = { ...file, unavailable: reason };
       await progress({ kind: "file-unavailable", path: file.path, reason });
@@ -61,15 +75,21 @@ export async function assessBranchFiles(job: BranchJob) {
     let result: CachedFileReport;
     if (job.overviewOnly) {
       const saved = job.prior?.get(file.path);
-      if (!saved || saved.fingerprint !== fingerprint)
+      if (!saved || saved.fingerprint !== fingerprint) {
+        recordFileCacheMiss(!!saved);
+        recordReviewMetric("filesFailed");
         throw new RepositoryError(branchErrors.missingReports);
+      }
+      recordReviewMetric("fileCacheHits");
       result = job.chats?.file(saved) ?? saved;
     } else {
+      recordReviewMetric("fileCacheNotChecked");
       await progress({ kind: "file-start", path: file.path });
       try {
         result = await assess(entry);
       } catch (error) {
         signal.throwIfAborted();
+        recordReviewMetric("filesFailed");
         const notifying = progress({
           kind: "file-error",
           path: file.path,
@@ -95,6 +115,8 @@ export async function assessBranchFiles(job: BranchJob) {
     }
     results[index] = result;
     changes[index] = { ...file, patch, partial, review: result.report };
+    firstFileReady();
+    recordReviewedFile(result.report);
     await progress({ kind: "file-done", file: result });
   }
   await progress({ kind: "files-listed", total: eligible.length });
@@ -102,7 +124,8 @@ export async function assessBranchFiles(job: BranchJob) {
     try {
       while (next < eligible.length) {
         signal.throwIfAborted();
-        await processFile(next++);
+        const index = next++;
+        await withReviewFile(index + 1, () => processFile(index));
       }
     } catch (error) {
       job.stop(error);

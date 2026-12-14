@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { RepositoryError } from "../../repository/errors";
+import { ReviewSupersededError } from "../../repository/errors";
 import { excludedFileCategory } from "../../review/reports/risk";
 import type { FileSummary } from "../context";
 
@@ -75,10 +75,7 @@ export function deferredEntryReader(
     }
     const current = await ready;
     const fresh = current.get(entry.file.path);
-    if (!fresh || evidenceKey(fresh) !== key)
-      throw new RepositoryError(
-        "The PR changed while it was being reviewed. Refresh and review the new revision.",
-      );
+    if (!fresh || evidenceKey(fresh) !== key) throw new ReviewSupersededError();
     current.delete(entry.file.path);
     return fresh;
   };

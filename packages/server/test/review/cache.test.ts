@@ -273,8 +273,11 @@ it("restores reviews for this session and head and reuses only verified files on
   });
   finish(pull);
   const stale = await oldReview;
-  expect(stale.status).toBe(400);
-  expect(await stale.text()).toContain("PR changed");
+  expect(stale.status).toBe(409);
+  expect(await stale.json()).toMatchObject({
+    code: "HODGES-REVIEW-SUPERSEDED",
+    error: expect.stringContaining("PR changed"),
+  });
   expect((await open()).cached).toEqual(historical);
   const fileCalls = summariseFile.mock.calls.length;
   summarisePull.mockResolvedValueOnce(pull);

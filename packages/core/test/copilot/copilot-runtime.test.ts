@@ -5,8 +5,9 @@ import type {
   CopilotClientOptions,
   CreateSessionOptions,
 } from "@microsoft/copilot-sdk";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { GitHubConnection } from "../../src/auth/github-login";
+import { reviewBranch } from "../../src/branches/review";
 import { ReviewCache } from "../../src/cache/review-cache";
 import { SqliteStore } from "../../src/cache/sqlite-store";
 import { ReviewChats } from "../../src/chat/review-chats";
@@ -31,6 +32,7 @@ import { reviewWithModels } from "../../src/review/models/rubberduck";
 import type { PullEvidence } from "../../src/review/overview/evidence";
 import { SessionReviewSlots } from "../../src/review/scheduler";
 import { summariseSelection } from "../../src/review/selection";
+import * as branch from "../branches/fixture";
 import { fixtureScores } from "../fixtures/risk-scores";
 
 vi.mock("@microsoft/copilot-sdk", async (loadOriginal) => ({
@@ -473,6 +475,79 @@ it("links a file's failed send, fresh session and successful correction amid oth
   expect(records.map((r) => diagnosticLine(r)).join("")).not.toMatch(
     /private-|one\.ts|fixture-a/,
   );
+});
+
+it("links branch file and overview attempts to one measured run without exposing the comparison", async () => {
+  branch.provider();
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const { revision } = await branch.compare();
+  const records: ActivityRecord[] = [];
+  const activity = activityLog("desktop", (record) => records.push(record));
+  const model = new CopilotService({ stateDirectory, activity });
+  const respond = send.getMockImplementation();
+  expect.assert(respond);
+  send.mockImplementation(async (client, prompt) => {
+    const usage = client.sessions
+      .at(-1)
+      ?.on.mock.calls.find(([name]) => name === "assistant.usage")?.[1];
+    expect.assert(usage);
+    usage({ data: { inputTokens: 10, outputTokens: 3 } });
+    return respond(client, prompt);
+  });
+  await reviewBranch(model, { ...branch.request(revision), activity });
+  const run = records.find(
+    (r) => r.action === "reviewExecution" && r.outcome === "completed",
+  );
+  expect.assert(run);
+  expect(run.context).toMatchObject({
+    reviewScope: "branch",
+    provider: "github",
+  });
+  expect(run.metrics).toMatchObject({
+    filesListed: 3,
+    filesExcluded: 1,
+    filesReviewed: 1,
+    filesUnavailable: 1,
+    fileCacheHits: 0,
+    fileCacheNotChecked: 1,
+    fileAssessments: 1,
+    finalAssessments: 1,
+    commitsListed: 1,
+    snapshotReads: 4,
+    freshnessReads: 3,
+    sourceReads: 7,
+    firstFileMs: expect.any(Number),
+    totalMs: expect.any(Number),
+    overviewGroupMs: expect.any(Number),
+    overviewWriteMs: expect.any(Number),
+    overviewWriteEvidenceBytes: expect.any(Number),
+    overviewWriteInputTokens: 10,
+    inputTokens: 20,
+  });
+  const attempts = records
+    .filter((r) => r.action === "modelAttempt" && r.outcome === "completed")
+    .map((r) => r.context);
+  expect(attempts).toEqual([
+    expect.objectContaining({
+      reviewRun: run.operation,
+      fileOrdinal: 1,
+      modelTask: "assessFile",
+    }),
+    expect.objectContaining({
+      reviewRun: run.operation,
+      modelTask: "assessBranch",
+    }),
+  ]);
+  expect(attempts[1]?.fileOrdinal).toBeUndefined();
+  expect(attempts[1]?.assessment).not.toBe(attempts[0]?.assessment);
+  const lines = records.map((r) => diagnosticLine(r)).join("");
+  expect(lines).toContain("assess branch: completed");
+  expect(lines).not.toMatch(
+    /acme|private|unused-model-token|draft\.ts|feature\/docs|a{40}|b{40}/i,
+  );
+  expect(lines).not.toContain(revision);
 });
 
 it("reassesses a warning about superseded instructions instead of publishing it on the deleted line", async () => {

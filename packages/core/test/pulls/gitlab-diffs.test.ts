@@ -256,6 +256,62 @@ it("shows a capped file listing but does not permit a whole-MR review of it", as
   ).rejects.toThrow("complete merge request listing");
 });
 
+it.each(["file", "commit"])(
+  "attributes the %s snapshot, file content, and final revision check separately",
+  async (kind) => {
+    const reads = provider((path) => {
+      if (path.endsWith("/diffs") || path.endsWith("/diff"))
+        return Response.json([file]);
+      if (path === `repository/commits/${head}`)
+        return Response.json({
+          id: head,
+          parent_ids: [parent],
+          message: "Selected",
+          stats: { additions: 1, deletions: 1 },
+        });
+      if (path.endsWith("/raw")) return new Response("new\n");
+    });
+    const preview = await readFileChange(...args, file.new_path, signal);
+    expect.assert(preview.kind === "patch");
+    reads.length = 0;
+    const metrics = vi.fn();
+    const report = {
+      level: "ok",
+      scores: fixtureScores(0),
+      summary: "Done.",
+    } as const;
+    await summariseSelection(
+      {
+        summarisePull: async () => report,
+        summariseFile: async () => ({ ...report, findings: [] }),
+      },
+      {
+        grant,
+        credentials: creds,
+        number: 7,
+        signal,
+        ...(kind === "file"
+          ? {
+              selection: {
+                path: file.new_path,
+                fingerprint: preview.fingerprint,
+              },
+            }
+          : { commit: head }),
+        execution: { metrics },
+      },
+    );
+    expect(metrics).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sourceReads: reads.length,
+        snapshotReads: reads.length - 2,
+        fileEvidenceReads: 1,
+        freshnessReads: 1,
+      }),
+    );
+  },
+);
+
 it("binds display and review to the same full diff, and rejects a changed tail on page refill", async () => {
   const long = `@@ -0,0 +1 @@\n+${"a".repeat(30_000)}\n`;
   let diff = long;

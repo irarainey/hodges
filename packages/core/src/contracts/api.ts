@@ -6,7 +6,10 @@ import type { FileChange } from "../diff/patch";
 import type { ActivityRecord } from "../observability/diagnostic-record";
 import type { PullPage, PullSummary } from "../pulls/list/item";
 import type { RepositoryInput } from "../repository/address";
-import type { PullDetailError } from "../repository/errors";
+import type {
+  PullDetailError,
+  ReviewSupersededError,
+} from "../repository/errors";
 import type { AuthStatus, Credentials, GitHubChallenge } from "./account";
 import type { BranchApi, DesktopBranchApi } from "./branches";
 import type { ChatDelta, ReviewChatRequest, ReviewChatResult } from "./chat";
@@ -137,7 +140,7 @@ export interface RepositoryFailureReply {
   retryAfterMs?: number;
   providerStatus?: number;
   staleFileDiff?: true;
-  code?: typeof PullDetailError.code;
+  code?: typeof PullDetailError.code | typeof ReviewSupersededError.code;
 }
 export type RepositoryReply<T> = { value: T } | RepositoryFailureReply;
 

@@ -420,9 +420,37 @@ it("uses the session grant for all branch operations, preserves stale errors and
       )
     ).cached,
   ).toBeUndefined();
+  const runs = logs.filter(
+    (r) => r.action === "reviewExecution" && r.outcome === "completed",
+  );
+  expect(runs.map((r) => r.context?.reviewScope)).toEqual([
+    "branch",
+    "branch-overview-only",
+    "branch-file",
+  ]);
+  expect(
+    runs.map((r) => [r.metrics?.filesReviewed, r.metrics?.fileCacheHits]),
+  ).toEqual([
+    [1, 0],
+    [1, 1],
+    [1, 0],
+  ]);
+  expect(logs).toContainEqual(
+    expect.objectContaining({
+      action: "readReviewSnapshot",
+      outcome: "completed",
+    }),
+  );
   for (const records of [logs, web]) {
     expect(
-      records.filter((r) => r.outcome === "completed").map((r) => r.action),
+      records
+        .filter(
+          (r) =>
+            r.outcome === "completed" &&
+            r.action !== "reviewExecution" &&
+            r.action !== "readReviewSnapshot",
+        )
+        .map((r) => r.action),
     ).toEqual([
       "listBranches",
       "getBranchComparison",
@@ -498,6 +526,14 @@ it("reserves shared review capacity, lets reads continue, and releases a cancell
   expect(
     records.filter((r) => r.action === "reviewBranch").map((r) => r.outcome),
   ).toEqual(["started", "cancelled"]);
+  expect(records).toContainEqual(
+    expect.objectContaining({
+      action: "reviewExecution",
+      outcome: "cancelled",
+      context: expect.objectContaining({ reviewScope: "branch" }),
+      metrics: expect.objectContaining({ totalMs: expect.any(Number) }),
+    }),
+  );
   expect(JSON.stringify(records)).not.toMatch(
     /private-|privateData|a{40}|b{40}/,
   );

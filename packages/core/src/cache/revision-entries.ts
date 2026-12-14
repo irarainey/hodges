@@ -8,7 +8,7 @@ import type { ReviewGuidance, ReviewLength } from "../contracts/review-options";
 import { recordFileCacheMiss } from "../observability/review-metrics";
 import type { PullDetails } from "../pulls/context";
 import { sameComparison, stampAtRevision } from "../pulls/list/review-stamp";
-import { RepositoryError } from "../repository/errors";
+import { ReviewSupersededError } from "../repository/errors";
 import { outdatedReviewHead } from "../repository/object-id";
 import { highestReviewLevel } from "../review/reports/risk";
 import { fileReviewHistory } from "./file-review-history";
@@ -360,7 +360,7 @@ export class RevisionEntries {
       },
       savePull(report: PullReport) {
         if (entry.wordingEpoch !== wordingEpoch)
-          throw new RepositoryError(
+          throw new ReviewSupersededError(
             "The PR wording changed during synthesis. Regenerate the PR review.",
           );
         const saved = {

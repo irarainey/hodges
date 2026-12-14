@@ -44,6 +44,7 @@ export {
   PullDetailError,
   RepositoryAccessError,
   RepositoryError,
+  ReviewSupersededError,
   StaleFileDiffError,
 } from "./errors";
 export { repositoryErrorReply } from "./failure-reply";

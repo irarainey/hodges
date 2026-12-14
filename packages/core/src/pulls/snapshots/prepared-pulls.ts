@@ -63,7 +63,7 @@ export class PreparedPulls {
   }> {
     this.clearTicket();
     const generation = this.generation;
-    let reads = 0;
+    const source = { reads: 0, readMs: 0 };
     const { details, entries, ctx, displayOnly } = await loadSnapshot(
       grant,
       credentials,
@@ -71,9 +71,7 @@ export class PreparedPulls {
       signal,
       reviewPatchChars,
       undefined,
-      () => {
-        reads++;
-      },
+      source,
       this.cache,
       onPreview,
     );
@@ -134,7 +132,7 @@ export class PreparedPulls {
       url: grant.url,
       number,
       expires: Date.now() + 30_000,
-      data: { details, entries, deferred, root: ctx.root.href, reads },
+      data: { details, entries, deferred, root: ctx.root.href, ...source },
     };
     this.expiry = setTimeout(() => this.clearTicket(), 30_000);
     this.expiry.unref();

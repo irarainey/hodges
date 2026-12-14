@@ -151,7 +151,11 @@ export class CopilotService implements AnalysisEngine {
       {
         model,
         ...pullReviewPrompt(evidence, budget),
-        action: evidence.scope === "commit" ? "assessCommit" : "assessPull",
+        action: evidence.branchComparison
+          ? "assessBranch"
+          : evidence.scope === "commit"
+            ? "assessCommit"
+            : "assessPull",
         drafts,
         guidance,
         maxOutputTokens: budget.maxOutputTokens,

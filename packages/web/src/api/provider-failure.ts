@@ -4,6 +4,7 @@ import {
   RepositoryAccessError,
   RepositoryError,
   RepositoryRateLimitError,
+  ReviewSupersededError,
 } from "@workspace/core/repositories";
 
 export function providerFailure(
@@ -11,6 +12,8 @@ export function providerFailure(
   hostStatus?: number,
 ) {
   if (typeof detail.error !== "string") return;
+  if ("code" in detail && detail.code === ReviewSupersededError.code)
+    return new ReviewSupersededError(detail.error);
   const upstream =
     "providerStatus" in detail ? detail.providerStatus : undefined;
   if (

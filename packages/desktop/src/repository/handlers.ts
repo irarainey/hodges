@@ -247,7 +247,7 @@ export function registerRepositoryHandlers(
     },
   );
   registerDisplayReads(handleRepository, session, requests, store);
-  registerBranchHandlers(handleRepository, session, engine, requests);
+  registerBranchHandlers(handleRepository, session, engine, requests, activity);
   handleRepository(
     channels.getFileChange,
     "Could not load this file diff.",

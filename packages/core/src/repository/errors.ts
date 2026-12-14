@@ -12,6 +12,16 @@ export class RepositoryError extends Error {
 
 export class RepositoryAccessError extends RepositoryError {}
 
+export class ReviewSupersededError extends RepositoryError {
+  static readonly code = "HODGES-REVIEW-SUPERSEDED";
+
+  constructor(
+    message = "The PR changed while it was being reviewed. Refresh and review the new revision.",
+  ) {
+    super(message);
+  }
+}
+
 export function isProviderServerStatus(value: unknown): value is number {
   return (
     typeof value === "number" &&

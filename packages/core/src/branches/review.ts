@@ -1,5 +1,9 @@
 import type { BranchReview } from "../contracts/branches";
 import type { CachedFileReport, PullReport } from "../contracts/reports";
+import {
+  recordReviewMetric,
+  withReviewFile,
+} from "../observability/review-metrics";
 import { isChangedFilePath } from "../pulls/changed-files";
 import { RepositoryError } from "../repository/errors";
 import { reviewWithModels } from "../review/models/rubberduck";
@@ -51,6 +55,7 @@ async function assessComparison(job: BranchJob) {
     },
     changes,
     async (evidence) => {
+      recordReviewMetric("finalAssessments");
       if (job.chats) chatEvidence = evidence;
       const { value, ...panel } = await reviewWithModels<PullReport>(
         reviewers,
@@ -80,7 +85,11 @@ async function assessComparison(job: BranchJob) {
     undefined,
     undefined,
     undefined,
-    overviewGrouping(job, (groups) => progress({ kind: "synthesis", groups })),
+    overviewGrouping(
+      job,
+      (groups) => progress({ kind: "synthesis", groups }),
+      job.prepareGroups,
+    ),
   );
   const failed = changes.flatMap((change) =>
     "reviewFailed" in change ? [change.path] : [],
@@ -135,7 +144,14 @@ export async function reviewBranchFile(
       throw new RepositoryError(
         "Select a changed file from this branch comparison.",
       );
-    const result = await branchFileAssessment(job)(selected);
+    recordReviewMetric("fileCacheNotChecked");
+    const result = await withReviewFile(1, () =>
+      branchFileAssessment(job)(selected),
+    ).catch((error: unknown) => {
+      job.signal.throwIfAborted();
+      recordReviewMetric("filesFailed");
+      throw error;
+    });
     return { result, files: [result] };
   });
 }

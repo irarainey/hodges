@@ -3,6 +3,7 @@ import {
   PullDetailError,
   RepositoryAccessError,
   RepositoryError,
+  ReviewSupersededError,
   StaleFileDiffError,
 } from "../repository/errors";
 import { RepositoryRateLimitError } from "../repository/rate-limit";
@@ -40,6 +41,7 @@ function exceptionType(error: Error) {
     return "RepositoryRateLimitError";
   if (error instanceof RepositoryAccessError) return "RepositoryAccessError";
   if (error instanceof StaleFileDiffError) return "StaleFileDiffError";
+  if (error instanceof ReviewSupersededError) return "ReviewSupersededError";
   if (error instanceof RepositoryError) return "RepositoryError";
   if (error instanceof ReviewFormatError) return "ReviewFormatError";
   if (error instanceof ReviewError) return "ReviewError";
@@ -67,6 +69,8 @@ const descriptions = {
   "repository-access": "Repository access failed.",
   "repository-service": "The repository provider returned a server error.",
   "stale-diff": "The file diff is out of date.",
+  "review-superseded":
+    "The review inputs changed before the result could be published.",
   repository: "The repository request failed.",
   "storage-permission": "Storage access was denied.",
   "storage-full": "Storage is full.",

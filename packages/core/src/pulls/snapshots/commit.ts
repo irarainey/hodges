@@ -2,6 +2,7 @@ import type { CacheScope } from "../../cache/sqlite-store";
 import type { Credentials } from "../../contracts/account";
 import type { CommitFileList } from "../../contracts/commit-files";
 import { reviewPatchChars } from "../../diff/preview";
+import { withSourceReadPhase } from "../../observability/source-read-metrics";
 import type { RepositoryGrant } from "../../repository/address";
 import { RepositoryError } from "../../repository/errors";
 import { gitlabCommitUrl } from "../../repository/gitlab-urls";
@@ -231,6 +232,6 @@ export async function readCommitSnapshot(
     resolveEntry: undefined,
     prRevision: source.revision,
     isHead,
-    verifyHead,
+    verifyHead: () => withSourceReadPhase("freshness", verifyHead),
   };
 }
