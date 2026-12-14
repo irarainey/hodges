@@ -114,6 +114,8 @@ const actions = {
   prepareFileLink: "prepare file link",
   restoreDivider: "restore divider position",
   saveDivider: "save divider position",
+  restoreSidebarLists: "restore sidebar list visibility",
+  saveSidebarLists: "save sidebar list visibility",
   restoreZoom: "restore zoom",
   saveZoom: "save zoom",
   restoreTheme: "restore theme",

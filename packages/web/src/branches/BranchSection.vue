@@ -39,7 +39,7 @@ async function remove(name: string) {
 </script>
 
 <template>
-  <section class="shrink-0 border-b border-border text-sm" aria-labelledby="branches-heading">
+  <section class="queue-list-pane workspace-scroll text-sm" aria-labelledby="branches-heading">
     <div class="flex items-center justify-between gap-1 px-3 pt-2 pb-1">
       <h2 id="branches-heading" class="text-sm font-semibold">Branches</h2>
       <Button ref="trigger" type="button" size="icon-xs" variant="ghost" aria-controls="branch-picker"
@@ -58,7 +58,7 @@ async function remove(name: string) {
       <Button v-if="error" type="button" size="xs" variant="outline" @click="picker.retry()">Retry loading branches</Button>
     </form>
     <p v-if="!names.length && !opened" class="px-3 pb-2 text-center text-xs text-muted-foreground">Add a branch to compare it with the default branch.</p>
-    <ul v-if="names.length" aria-label="Selected branches" class="pull-list workspace-scroll max-h-[min(34dvh,18rem)]">
+    <ul v-if="names.length" aria-label="Selected branches" class="pull-list workspace-scroll">
       <BranchCard v-for="name in names" :key="name" :name="name" :selected="selected === name" :saving="saving" :card="controller.card(name)"
         @open="emit('open', name)" @review="controller.reviewCard(name)" @refresh="controller.refresh(name)"
         @cancel="controller.cancelCard(name)" @remove="remove(name)" />

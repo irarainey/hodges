@@ -42,14 +42,20 @@
   height: 1.5rem;
   padding: 0.125rem 0.375rem;
 }
-.queue > .notice {
+.queue-list-pane {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.queue > .notice,
+.queue-list-pane > .notice {
   margin-inline: 0.75rem;
 }
 .pull-list {
   container: pull-list / inline-size;
   scrollbar-gutter: stable;
   flex: 1;
-  min-height: 0;
+  min-height: 3rem;
   padding: 0.5rem;
 }
 .queue-item {

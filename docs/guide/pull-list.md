@@ -2,6 +2,10 @@
 
 Select a connected repository in the left pane. **Branches** shows branches you choose to follow. **Pull requests** (**Merge requests** on GitLab) lists open requests without you having to add them.
 
+Open **View → Panels** and select **Branches** or **Pull requests** (**Merge requests** on GitLab) to show or hide that list. A checkmark means the panel is visible. If the sidebar is hidden, choose **View → Show sidebar** first. A single visible list fills the space below the repository selector. Hiding a list doesn't close the review you're reading.
+
+When both lists are visible, drag the divider up or down to give one more room. You can also focus it with **Tab** and use the **Up** and **Down** arrow keys. Hodges remembers your list choices and divider position on this device.
+
 ## Understand a branch before opening a PR or MR
 
 1. Push your branch to the connected repository. Hodges reads what is on GitHub.com, GitLab.com or Azure DevOps Services; it can't read your working tree or commits you haven't pushed.

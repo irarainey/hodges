@@ -13,6 +13,7 @@ import { watchHostedDiagnostics } from "../api/hosted-diagnostics";
 import ApplicationPreferences from "../preferences/ApplicationPreferences.vue";
 import { usePreferences } from "../preferences/preferences";
 import { useWorkspaceProfile } from "../preferences/workspace-profile";
+import { useSidebarLists } from "../workspace/sidebar-lists";
 import { useWorkspace } from "../workspace/workspace";
 import ApplicationMenus from "./ApplicationMenus.vue";
 import DesktopTitleBar from "./DesktopTitleBar.vue";
@@ -26,6 +27,8 @@ if (!desktop) useEventListener(document, ["click", "auxclick"], (event: MouseEve
 });
 const zoom = useUiZoom();
 zoom.restore();
+const sidebarLists = useSidebarLists();
+sidebarLists.restore();
 watchEffect(() => document.documentElement.style.setProperty("--ui-zoom", String(zoom.factor)));
 useEventListener(window, "keydown", zoom.shortcut, { capture: true });
 const zoomControls = ref<HTMLElement>();
@@ -97,9 +100,11 @@ try {
 // outcomes may be reported once the host confirms existing consent.
 const zoomRestoreFailed = !!zoom.notice;
 const themeRestoreFailed = !!themeNotice.value;
+const sidebarRestoreFailed = !!sidebarLists.notice;
 function reportStartup() {
   if (zoomRestoreFailed) webActivity("restoreZoom")("failed");
   if (themeRestoreFailed) webActivity("restoreTheme")("failed");
+  if (sidebarRestoreFailed) webActivity("restoreSidebarLists")("failed");
 }
 if (desktop) reportStartup();
 else watchHostedDiagnostics(profile, reportStartup);
@@ -174,6 +179,7 @@ onMounted(() => {
   <main :class="homeLayout ?? 'form-page'">
     <p v-if="zoom.notice" class="notice" role="status">{{ zoom.notice }}</p>
     <p v-if="themeNotice" class="notice" role="status">{{ themeNotice }}</p>
+    <p v-if="sidebarLists.notice" class="notice" role="status">{{ sidebarLists.notice }}</p>
     <p v-if="session.statusError" class="notice" role="alert">{{ session.statusError }}</p>
     <p v-if="profile.notice" class="notice" role="status">{{ profile.notice }}</p>
     <div v-if="profile.error" class="notice">

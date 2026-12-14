@@ -2,6 +2,10 @@
 
 ## 2.0.0
 
+### Added
+
+- Choose which [sidebar lists](docs/guide/pull-list.md) to show from the **View** menu, or drag the divider when both are visible. Hodges remembers your choices and the split when you restart.
+
 ### Changed
 
 - The Windows app now runs on Electrobun. It uses Microsoft's WebView2 Runtime instead of shipping its own copy of Chromium, making both Windows downloads smaller.

@@ -1,18 +1,50 @@
 <script setup lang="ts">
-import { ExternalLink } from "@lucide/vue";
+import { Check, ChevronRight, ExternalLink } from "@lucide/vue";
 import { useEventListener } from "@vueuse/core";
 import { displayName, userGuideUrl } from "@workspace/core/contracts";
 import { ref } from "vue";
 import { useRouter } from "vue-router";
+import { useSidebarLists } from "../workspace/sidebar-lists";
 import { useWorkspace } from "../workspace/workspace";
 import { useUiZoom } from "./ui-zoom";
 
 const props = defineProps<{ desktop?: boolean; inWorkspace: boolean }>();
 const emit = defineEmits<{ preferences: []; about: []; quit: [] }>();
 const workspace = useWorkspace();
+const lists = useSidebarLists();
 const router = useRouter();
 const zoom = useUiZoom();
 const helpMenu = ref<HTMLElement>();
+const panelsMenu = ref<HTMLElement>();
+const panelsTrigger = ref<HTMLButtonElement>();
+const panelKeys = ["branches", "requests"] as const;
+
+function openPanels(focus = false) {
+  if (!workspace.queueVisible || !panelsMenu.value) return;
+  panelsMenu.value.showPopover();
+  if (focus) panelsMenu.value.querySelector("button")?.focus();
+}
+
+function leavePanelPicker(event: FocusEvent) {
+  if (event.currentTarget instanceof HTMLElement && event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget))
+    panelsMenu.value?.hidePopover();
+}
+
+function navigatePanels(event: KeyboardEvent) {
+  if (!(event.target instanceof HTMLButtonElement)) return;
+  const items = Array.from(panelsMenu.value?.querySelectorAll("button") ?? []);
+  const index = items.indexOf(event.target);
+  if (event.key === "ArrowLeft" || event.key === "Escape") {
+    panelsMenu.value?.hidePopover();
+    panelsTrigger.value?.focus();
+  } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    items[(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+  } else if (event.key === "Home") items[0]?.focus();
+  else if (event.key === "End") items.at(-1)?.focus();
+  else return;
+  event.preventDefault();
+  event.stopPropagation();
+}
 
 function openDocumentation() {
   helpMenu.value?.hidePopover();
@@ -55,7 +87,20 @@ function switchOpenMenu(event: PointerEvent) {
       <button v-if="inWorkspace" type="button" popovertarget="application-view" popovertargetaction="hide"
         @click="router.push({ path: '/setup', query: { step: 'repositories' } })">Manage repositories</button>
       <button v-if="inWorkspace" type="button" popovertarget="application-view" popovertargetaction="hide" aria-controls="review-queue"
-        @click="workspace.queueVisible = !workspace.queueVisible">{{ workspace.queueVisible ? "Hide" : "Show" }} {{ workspace.terms.short }} list</button>
+        :aria-expanded="workspace.queueVisible" @click="workspace.queueVisible = !workspace.queueVisible">{{ workspace.queueVisible ? "Hide" : "Show" }} sidebar</button>
+      <div v-if="inWorkspace" class="panel-picker" @focusout="leavePanelPicker"
+        @pointerleave="event => { if (event.pointerType === 'mouse') panelsMenu?.hidePopover(); }">
+        <button ref="panelsTrigger" id="panels-trigger" type="button" aria-haspopup="menu" popovertarget="application-panels" popovertargetaction="show"
+          :disabled="!workspace.queueVisible" @pointerenter="event => { if (event.pointerType === 'mouse') openPanels(); }"
+          @click="openPanels(true)" @keydown.right.prevent="openPanels(true)">Panels <ChevronRight :size="14" aria-hidden="true" /></button>
+        <div v-if="workspace.queueVisible" ref="panelsMenu" id="application-panels" popover role="menu" aria-labelledby="panels-trigger" @keydown="navigatePanels">
+          <button v-for="panel in panelKeys" :key="panel" type="button" role="menuitemcheckbox" :aria-checked="lists.visible[panel]"
+            :aria-controls="panel === 'branches' ? 'followed-branches' : 'open-pulls'" @click="lists.toggle(panel)">
+            <Check :size="14" aria-hidden="true" :class="{ invisible: !lists.visible[panel] }" />
+            {{ panel === "branches" ? "Branches" : `${workspace.terms.title}s` }}
+          </button>
+        </div>
+      </div>
       <hr v-if="inWorkspace">
       <button type="button" popovertarget="application-view" popovertargetaction="hide" :disabled="!zoom.canZoomIn" @click="zoom.zoomIn">Zoom in <span class="shortcut"><kbd>Ctrl</kbd> + <kbd>+</kbd></span></button>
       <button type="button" popovertarget="application-view" popovertargetaction="hide" :disabled="!zoom.canZoomOut" @click="zoom.zoomOut">Zoom out <span class="shortcut"><kbd>Ctrl</kbd> + <kbd>-</kbd></span></button>
@@ -85,9 +130,10 @@ button, a {
   padding-inline: 12px;
   text-decoration: none;
 }
-:is(button, a):hover, :is(button, a):focus-visible {
+:is(button:enabled, a):hover, :is(button, a):focus-visible {
   background: var(--accent);
 }
+button:disabled { opacity: 0.5; }
 :is(button, a):focus-visible {
   outline-offset: -2px;
 }
@@ -111,11 +157,11 @@ button, a {
   color: inherit;
   box-shadow: 0 4px 12px #0004;
 }
-.browser-menus [popover] {
+.browser-menus > [popover] {
   left: auto;
   right: anchor(right);
 }
-[popover] > :is(button, a) {
+[popover] > :is(button, a), .panel-picker > button {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -124,7 +170,21 @@ button, a {
   padding: 6px 12px;
   text-align: start;
 }
-button:disabled { opacity: 0.5; }
+#panels-trigger { anchor-name: --panels-trigger; }
+.panel-picker:has(:popover-open) > button { background: var(--accent); }
+#application-panels {
+  position-anchor: --panels-trigger;
+  top: anchor(top);
+  left: anchor(right);
+  position-try-fallbacks: flip-inline, --panels-over-view;
+}
+@position-try --panels-over-view {
+  left: anchor(left);
+}
+#application-panels > button {
+  justify-content: flex-start;
+  gap: 0.5rem;
+}
 .shortcut { color: var(--muted-foreground); font-size: 0.8rem; white-space: nowrap; }
 kbd {
   display: inline-block;
