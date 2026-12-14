@@ -21,15 +21,16 @@ The model connection and read-only repository access are separate. See [Set up y
 
 ### Windows desktop
 
-Desktop development requires Windows x64, WebView2 and the Bun VS Code extension for F5. The first build prepares the pinned Electrobun toolchain. The [desktop host](packages/desktop/src/app/main.ts) runs the shared UI in a sandboxed WebView2 workspace with a custom title bar. The host owns repository grants, model credentials and reviews in `%LOCALAPPDATA%\HodgesElectrobun`; it never opens or converts a 1.x profile.
+Desktop development requires Windows x64 and the Microsoft Edge WebView2 Runtime. Install the Bun VS Code extension if you want to use F5. The first build prepares the pinned Electrobun toolchain. The [desktop host](packages/desktop/src/app/main.ts) uses the same `%LOCALAPPDATA%\HodgesElectrobun` profile as an installed 2.x build. Close the installed app before launching from source. For testing without your account or saved reviews, use the packaged smoke check below.
 
 Build the [portable ZIP and Inno Setup installer](docs/windows-packaging.md) with `bun run dist:win`. To exercise a release without installing it or using a real account, run the packaged smoke check from the repository root in an interactive Windows session:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File packages\desktop\test\packaged\smoke.ps1 -Zip dist\Hodges-2.0.0-x64.zip
+$version = (Get-Content -Raw .\package.json | ConvertFrom-Json).version
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\packages\desktop\test\packaged\smoke.ps1 -Zip ".\dist\Hodges-$version-x64.zip"
 ```
 
-It extracts a disposable copy and uses local fixtures for sign-in, repository access, review completion, cancellation, failure and restart. For a live comparison, run 1.7.0, record the repository, PR or branch, commit and model, then uninstall it. Install 2.0.0, reconnect and repeat the same review. No second installer identity or credential import is needed.
+The check extracts a disposable copy and exercises sign-in, repository access, review completion, cancellation, failure and restart using local fixtures. It doesn't install the app or measure live provider latency. To compare live builds, use the [review timings in the diagnostic log](docs/diagnostics.md#a-review-is-slow).
 
 ## Check a change
 

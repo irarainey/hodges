@@ -4,11 +4,13 @@ The Windows app and browser offer the same review tools, but they don't share co
 
 | If you want to…                           | Choose this route                                                                                                                                                                             |
 | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Install Hodges for your Windows account   | [Run the Setup EXE](../windows-packaging.md#install-with-the-setup-exe). No administrator rights or certificate import required.                                                              |
+| Install Hodges for your Windows account   | [Run the Setup EXE](../windows-packaging.md#install-with-the-setup-exe) as your normal Windows user.                                                                                          |
 | Try the Windows app without installing it | [Use the portable ZIP](../windows-packaging.md#use-the-portable-zip).                                                                                                                         |
 | Review in a browser                       | If your team runs Hodges, open the address they gave you. To run it yourself, [start the published Docker image](../../DEVELOPERGUIDE.md#run-with-docker), then open `http://localhost:3000`. |
 
-**Moving from Hodges 1.x?** The Windows app starts with a fresh profile. Whether you used the APPX or the Setup EXE, the 2.x Inno Setup installer can't transfer or import your repository connections. Sign in and [connect your repositories again](repository-access.md).
+Both Windows downloads use the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/). If it's missing from your PC, install the Evergreen Runtime before opening Hodges. The ZIP and installer use the same connections and saved reviews for your Windows account.
+
+**Moving from Hodges 1.x?** If you installed the APPX or Setup EXE, close and uninstall it before running the 2.x installer. The new app can't import your 1.x repository connections, preferences or saved reviews. Sign in and [connect your repositories again](repository-access.md). Switching between the ZIP and installer **within 2.x** doesn't require this step.
 
 On a Windows 11 Arm PC, the same x64 download relies on [Windows emulation](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation). Hodges doesn't publish a native Arm64 package. On Windows 10 on Arm, use the browser version instead.
 
