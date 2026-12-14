@@ -191,10 +191,7 @@ onMounted(() => {
     </div>
     <p v-else-if="!profile.ready" class="notice" role="status">Loading workspace preferences…</p>
     <RouterView v-else-if="session.status" :key="setupGeneration" />
-    <p v-else-if="session.busy" class="notice" role="status">
-      Checking account…
-    </p>
-    <Button v-else variant="outline" @click="session.refresh()"
+    <Button v-else-if="!session.busy" variant="outline" @click="session.refresh()"
       >Retry account check</Button
     >
   </main>
@@ -223,7 +220,7 @@ onMounted(() => {
       @click="preferences?.open('accounts')">{{ connectionLabel }}</button>
     <RouterLink v-else-if="profile.ready && session.status && !session.busy" class="status-model" :to="connectionStep"
       :aria-label="`Open account setup: ${connectionLabel}`" title="Open account setup">{{ connectionLabel }}</RouterLink>
-    <span v-else><span class="sr-only">Account connection: </span><strong>{{ connectionLabel }}</strong></span>
+    <span v-else role="status"><span class="sr-only">Account connection: </span><strong>{{ connectionLabel }}</strong></span>
   </footer>
   <ApplicationPreferences v-if="inWorkspace" ref="preferences" :theme="theme" :set-theme="setTheme" :theme-notice="themeNotice" />
   <dialog ref="about" class="compact-dialog" aria-labelledby="about-title">
