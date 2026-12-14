@@ -91,17 +91,3 @@ export function diagnosticMetrics(counts: Readonly<Record<string, number>>) {
   }
   return metrics;
 }
-
-const exitReasons = [
-  "clean-exit",
-  "abnormal-exit",
-  "killed",
-  "crashed",
-  "oom",
-  "launch-failed",
-  "integrity-failure",
-  "memory-eviction",
-] as const;
-export function rendererExitReason(reason?: string) {
-  return exitReasons.find((allowed) => allowed === reason);
-}

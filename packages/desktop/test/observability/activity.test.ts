@@ -126,12 +126,10 @@ it("writes both desktop sources in order in one opt-in session file and stops im
   diagnostics.renderer(record);
   diagnostics.renderer({ ...record, action: "private-renderer\ninjection" });
   diagnostics.renderer({ ...record, metrics: { "private-injected": 1 } });
-  diagnostics.renderer({ ...record, rendererExit: "private-exception" });
   diagnostics.renderer({
     ...record,
     context: { provider: "private-repository" },
   });
-  log("rendererExit")("failed", undefined, undefined, { rendererExit: "oom" });
   log("reviewExecution")("failed", undefined, undefined, {
     metrics: { sdkSends: 4, modelDispatches: NaN, "private-counter": 7 },
   });
@@ -140,14 +138,13 @@ it("writes both desktop sources in order in one opt-in session file and stops im
   expect(readdirSync(session)).toEqual(["hodges.log"]);
   const main = readFileSync(join(session, "hodges.log"), "utf8");
   expect(main.split("\n")[0]).toMatch(
-    /^# Hodges \d+\.\d+\.\d+ \| desktop \| \S+ \S+ \| (?:Electron|Bun|Node) [\d.]+ \| Copilot SDK \d+\.\d+\.\d+/,
+    /^# Hodges \d+\.\d+\.\d+ \| desktop \| \S+ \S+ \| (?:Bun|Node) [\d.]+ \| Copilot SDK \d+\.\d+\.\d+/,
   );
   expect(main.match(/^# Hodges /gm)).toHaveLength(1);
   expect(main).toContain("request window close: completed");
   expect(main).toContain("change window: failed");
   expect(main).toMatch(/WARN +\[desktop #\d+\] sign in: denied/);
   expect(main).toMatch(/ERROR \[desktop #\d+\] review file: failed/);
-  expect(main).toMatch(/desktop interface exited: failed.*\(oom\)/);
   expect(main).toMatch(/review execution: failed.*sdkSends=4/);
   expect(main).not.toContain("modelDispatches");
   expect(main).not.toMatch(/application|private-|\[web #/);
@@ -155,7 +152,7 @@ it("writes both desktop sources in order in one opt-in session file and stops im
     main.match(/\[desktop interface #10\] copy text: completed/g),
   ).toHaveLength(1);
   expect(main.indexOf("copy text: completed")).toBeLessThan(
-    main.indexOf("desktop interface exited"),
+    main.indexOf("review execution: failed"),
   );
   diagnostics.close();
   const resumed = open();

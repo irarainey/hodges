@@ -69,7 +69,7 @@ it("preserves the recovery action across the desktop queue bridge", async () => 
   );
 });
 
-it("keeps the PR validation code across preload and ignores unrecognised error codes", async () => {
+it("keeps the PR validation code across the bridge and ignores unrecognised error codes", async () => {
   const records = captureActivity(webActivity);
   const api = loggedWebClient(new IpcApiClient(bridge));
   mock.invoke

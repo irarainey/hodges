@@ -1,9 +1,6 @@
 import type { ApiClient } from "../contracts/api";
 import { PullDetailError } from "../repository/errors";
-import type {
-  DiagnosticMetrics,
-  rendererExitReason,
-} from "./diagnostic-details";
+import type { DiagnosticMetrics } from "./diagnostic-details";
 import { type FailureReason, isFailureReason } from "./failure";
 import type { HostDiagnosticContext } from "./host-diagnostics";
 import { isPullActivity, isPullDiagnosticKey } from "./pull-correlation";
@@ -106,7 +103,6 @@ const actions = {
   updateDiagnostics: "save diagnostic settings",
   restoreWindow: "restore window position",
   saveWindow: "save window position",
-  rendererExit: "desktop interface exited",
   reviewExecution: "review execution",
   readReviewSnapshot: "read review snapshot",
   renderSplitDiff: "render split diff",
@@ -150,7 +146,6 @@ export interface ActivityRecord {
   reason?: FailureReason;
   context?: HostDiagnosticContext;
   metrics?: DiagnosticMetrics;
-  rendererExit?: ReturnType<typeof rendererExitReason>;
 }
 
 function natural(value: unknown): value is number {
@@ -166,7 +161,6 @@ export function isRendererRecord(record: unknown): record is ActivityRecord {
     source === "web" &&
     !("metrics" in record) &&
     !("context" in record) &&
-    !("rendererExit" in record) &&
     typeof action === "string" &&
     Object.hasOwn(actions, action) &&
     (!("pullKey" in record) ||
@@ -204,7 +198,7 @@ export function diagnosticLine(
     : "";
   const code =
     reason === "unexpected-pr-details" ? ` code=${PullDetailError.code}` : "";
-  return `${new Date().toISOString()} ${level} [${source} #${operation}] ${actions[action]}: ${outcome === "timedOut" ? "timed out" : outcome}${durationMs === undefined ? "" : ` (${durationMs} ms)`}${httpStatus ? ` HTTP ${httpStatus}` : ""}${reason ? ` (${reason})` : ""}${code}${pr ? ` pr=${pr}` : ""}${record.rendererExit ? ` (${record.rendererExit})` : ""}${context}${metrics}\n`;
+  return `${new Date().toISOString()} ${level} [${source} #${operation}] ${actions[action]}: ${outcome === "timedOut" ? "timed out" : outcome}${durationMs === undefined ? "" : ` (${durationMs} ms)`}${httpStatus ? ` HTTP ${httpStatus}` : ""}${reason ? ` (${reason})` : ""}${code}${pr ? ` pr=${pr}` : ""}${context}${metrics}\n`;
 }
 
 export function diagnosticConsole(record: ActivityRecord, pr?: string) {
