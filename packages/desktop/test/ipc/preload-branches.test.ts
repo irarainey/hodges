@@ -117,9 +117,9 @@ it("routes live branch progress by request and revision and requires a valid ter
     },
   };
   mock.invoke.mockImplementationOnce(async (_, input) => {
-    events.emit(channels.progress, {}, "another-request", progress);
-    events.emit(channels.progress, {}, input.id, progress);
-    events.emit(channels.progress, {}, input.id, {
+    events.emit(channels.progress, "another-request", progress);
+    events.emit(channels.progress, input.id, progress);
+    events.emit(channels.progress, input.id, {
       ...progress,
       revision: "b".repeat(64),
     });
@@ -138,7 +138,7 @@ it("routes live branch progress by request and revision and requires a valid ter
   const pending = review();
   const id = mock.invoke.mock.lastCall?.[1].id;
   controller.abort();
-  events.emit(channels.progress, {}, id, progress);
+  events.emit(channels.progress, id, progress);
   release();
   await expect(pending).rejects.toMatchObject({ name: "AbortError" });
   expect(mock.send).toHaveBeenCalledExactlyOnceWith(channels.cancel, id);

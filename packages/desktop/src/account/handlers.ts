@@ -4,15 +4,15 @@ import {
   GitHubLogin,
   GitHubLoginError,
 } from "@workspace/core/github-login";
-import { clipboard } from "electron";
 import { channels } from "../ipc/channels";
-import type { RegisterInvoke } from "../ipc/main-handlers";
-import type { Vault } from "./vault";
+import type { RegisterInvoke } from "../ipc/command-handlers";
+import type { ProfileVault } from "./profile-vault";
 
 export function registerAccountHandlers(
   handle: RegisterInvoke,
-  vault: Vault,
+  vault: ProfileVault,
   resetAccess: () => void,
+  copyCode: (code: string) => void,
 ) {
   let githubLogin: Promise<GitHubLogin> | undefined;
   handle(
@@ -40,7 +40,7 @@ export function registerAccountHandlers(
     async (_, displayedCode) => {
       if (!githubLogin)
         throw new GitHubLoginError("No GitHub sign-in in progress.");
-      clipboard.writeText((await githubLogin).userCodeForCopy(displayedCode));
+      copyCode((await githubLogin).userCodeForCopy(displayedCode));
     },
   );
   handle(channels.checkGitHub, "Could not finish GitHub sign-in", async () => {
@@ -70,4 +70,7 @@ export function registerAccountHandlers(
     resetAccess();
     await vault.write(null);
   });
+  return () => {
+    githubLogin = undefined;
+  };
 }

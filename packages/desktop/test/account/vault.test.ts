@@ -1,32 +1,26 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GitHubConnection } from "@workspace/core/github-login";
-import { safeStorage } from "electron";
 import { expect, it, vi } from "vitest";
 import { registerAccountHandlers } from "../../src/account/handlers";
-import { Vault } from "../../src/account/vault";
+import { ProfileVault } from "../../src/account/profile-vault";
 import { channels } from "../../src/ipc/channels";
 
-vi.mock("electron", () => ({
-  safeStorage: {
-    isAsyncEncryptionAvailable: vi.fn(async () => true),
-    getSelectedStorageBackend: () => "gnome_libsecret",
-    encryptStringAsync: vi.fn(async (value: string) =>
-      Buffer.from(Buffer.from(value).toString("base64")),
-    ),
-    decryptStringAsync: async (value: Buffer) => ({
-      result: Buffer.from(value.toString(), "base64").toString(),
-      shouldReEncrypt: false,
-    }),
-  },
-}));
+const protection = {
+  encrypt: vi.fn(async (value: string) =>
+    Buffer.from(Buffer.from(value).toString("base64")),
+  ),
+  decrypt: async (bytes: Buffer) =>
+    Buffer.from(bytes.toString(), "base64").toString(),
+};
+const open = (file: string) => new ProfileVault(file, protection);
 
 it("persists approved and rotated tokens across restarts without losing grants or restoring a signed-out account", async () => {
   const directory = await mkdtemp(join(tmpdir(), "hodges-vault-test-"));
   try {
     const file = join(directory, "credentials.bin");
-    const vault = new Vault(file);
+    const vault = open(file);
     const grant = {
       auth: "github",
       url: "https://github.com/org/repo",
@@ -38,7 +32,7 @@ it("persists approved and rotated tokens across restarts without losing grants o
       token: "access-1",
       refresh: { clientId: "fixture", token: "refresh-1" },
     });
-    const reopened = new Vault(file);
+    const reopened = open(file);
     const credentials = await reopened.read();
     if (!(credentials instanceof GitHubConnection))
       throw new Error("Expected device sign-in");
@@ -51,7 +45,7 @@ it("persists approved and rotated tokens across restarts without losing grants o
         Response.json({ access_token: "access-3", refresh_token: "refresh-3" }),
       );
     expect(await credentials.currentToken("access-1")).toBe("access-2");
-    const saved = await new Vault(file).profile();
+    const saved = await open(file).profile();
     expect(saved?.repositories).toEqual([grant]);
     if (!(saved?.credentials instanceof GitHubConnection))
       throw new Error("Expected saved rotation");
@@ -70,16 +64,13 @@ it("persists approved and rotated tokens across restarts without losing grants o
   }
 });
 
-it("opens a legacy login, retains multiple repository grants across restarts and clears them on sign-out", async () => {
+it("retains multiple repository grants across restarts and clears them on sign-out", async () => {
   const directory = await mkdtemp(join(tmpdir(), "hodges-vault-test-"));
   try {
     const file = join(directory, "credentials.bin");
-    const credentials = { mode: "github", token: "fake-device-token" };
-    await writeFile(
-      file,
-      Buffer.from(JSON.stringify(credentials)).toString("base64"),
-    );
-    const vault = new Vault(file);
+    const credentials = { mode: "github", token: "fake-device-token" } as const;
+    const vault = open(file);
+    await vault.write(credentials);
     expect(await vault.profile()).toEqual({ credentials, repositories: [] });
     const a = { auth: "github", url: "https://github.com/org/repo" } as const;
     const b = {
@@ -95,7 +86,7 @@ it("opens a legacy login, retains multiple repository grants across restarts and
     await Promise.all(
       [a, b, gitlab].map((grant) => vault.saveRepository(grant)),
     );
-    const restarted = new Vault(file);
+    const restarted = open(file);
     expect(await restarted.profile()).toEqual({
       credentials,
       repositories: [a, b, gitlab],
@@ -104,7 +95,7 @@ it("opens a legacy login, retains multiple repository grants across restarts and
       /fake-pat|fake-project-token/,
     );
     const handlers = vi.fn();
-    registerAccountHandlers(handlers, restarted, vi.fn());
+    registerAccountHandlers(handlers, restarted, vi.fn(), vi.fn());
     const status = handlers.mock.calls.find(
       ([channel]) => channel === channels.status,
     )?.[2];
@@ -122,7 +113,7 @@ it("opens a legacy login, retains multiple repository grants across restarts and
       lookup.mockRestore();
     }
     await restarted.removeRepository(b.url);
-    expect(await new Vault(file).profile()).toEqual({
+    expect(await open(file).profile()).toEqual({
       credentials,
       repositories: [a, gitlab],
     });
@@ -145,40 +136,20 @@ it("keeps the saved login intact if OS-backed encryption is unavailable", async 
   const directory = await mkdtemp(join(tmpdir(), "hodges-vault-test-"));
   try {
     const file = join(directory, "credentials.bin");
-    const vault = new Vault(file);
+    const vault = open(file);
     const credentials = {
       mode: "github",
       token: "fake-device-token",
     } as const;
     await vault.write(credentials);
     const saved = await readFile(file);
-    vi.mocked(safeStorage.isAsyncEncryptionAvailable).mockResolvedValueOnce(
-      false,
+    protection.encrypt.mockRejectedValueOnce(
+      new Error("OS-backed encryption unavailable"),
     );
     await expect(vault.write(credentials)).rejects.toThrow("OS-backed");
     expect(await readFile(file)).toEqual(saved);
     expect(await vault.read()).toEqual(credentials);
   } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
-});
-
-it("rejects Linux's fixed-key fallback even when a keyring was selected", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "hodges-vault-test-"));
-  const platform = vi
-    .spyOn(process, "platform", "get")
-    .mockReturnValue("linux");
-  try {
-    const file = join(directory, "credentials.bin");
-    vi.mocked(safeStorage.encryptStringAsync).mockResolvedValueOnce(
-      Buffer.from("v10fallback"),
-    );
-    await expect(
-      new Vault(file).write({ mode: "github", token: "fake-device-token" }),
-    ).rejects.toThrow("OS-backed");
-    await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });
-  } finally {
-    platform.mockRestore();
     await rm(directory, { recursive: true, force: true });
   }
 });

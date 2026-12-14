@@ -1,6 +1,5 @@
 param(
-    [Parameter(Mandatory)][string]$Product,
-    [Parameter(Mandatory)][string]$OutputDirectory
+    [Parameter(Mandatory)][string]$Product
 )
 $ErrorActionPreference = 'Stop'
 
@@ -25,7 +24,4 @@ if (-not $cert) {
         -KeyAlgorithm RSA -KeyLength 2048 -HashAlgorithm SHA256 -NotAfter $now.AddYears(3)
 }
 
-[void][IO.Directory]::CreateDirectory($OutputDirectory)
-$publicCert = Join-Path $OutputDirectory "$Product-Local.cer"
-Export-Certificate -Cert $cert -FilePath $publicCert -Type CERT -Force | Out-Null
-@{ thumbprint = $cert.Thumbprint; publisher = $cert.Subject; signTool = $signTool } | ConvertTo-Json -Compress
+@{ thumbprint = $cert.Thumbprint; signTool = $signTool } | ConvertTo-Json -Compress

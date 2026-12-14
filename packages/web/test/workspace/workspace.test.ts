@@ -13,8 +13,13 @@ import { loggedWebClient, webActivity } from "../../src/api/activity";
 import { HttpApiClient } from "../../src/api/http";
 import { apiKey } from "../../src/api/injection";
 import { useWorkspaceProfile } from "../../src/preferences/workspace-profile";
+import {
+  branchHeight,
+  queueWidth,
+  useDividerPosition,
+} from "../../src/workspace/divider-position";
 import { usePullWorkspace } from "../../src/workspace/pull-workspace";
-import { queueWidth, useWorkspace } from "../../src/workspace/workspace";
+import { useWorkspace } from "../../src/workspace/workspace";
 
 function launch(api: ApiClient = new HttpApiClient()) {
   const pinia = createPinia();
@@ -225,6 +230,7 @@ it("uses the default split and reports an unusable saved position", () => {
       throw new Error("private-storage-path");
     },
   });
+
   const workspace = launch();
   expect(workspace.readQueueWidth()).toBe(queueWidth.initial);
   expect(workspace.layoutNotice).toContain("invalid");
@@ -233,6 +239,31 @@ it("uses the default split and reports an unusable saved position", () => {
   expect(
     records.filter((r) => r.outcome === "failed").map((r) => r.action),
   ).toEqual(["restoreDivider", "saveDivider"]);
+  expect(JSON.stringify(records)).not.toContain("private-");
+});
+
+it("restores the branch split separately from the sidebar width and rejects positions that hide a list", () => {
+  const storage = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+  });
+  launch().saveQueueWidth(32);
+  const split = () => useDividerPosition("branchHeightPercent");
+  expect(split().read()).toBe(branchHeight.initial);
+  split().save(62.5);
+  expect(split().read()).toBe(62.5);
+  expect(launch().readQueueWidth()).toBe(32);
+  const records = captureActivity(webActivity);
+  for (const invalid of ["0", "100", "private-invalid-layout"]) {
+    storage.set("hodges.branchHeightPercent", invalid);
+    const reopened = split();
+    expect(reopened.read()).toBe(branchHeight.initial);
+    expect(reopened.notice.value).toContain("invalid");
+  }
+  expect(
+    records.filter((r) => r.outcome === "failed").map((r) => r.action),
+  ).toEqual(["restoreDivider", "restoreDivider", "restoreDivider"]);
   expect(JSON.stringify(records)).not.toContain("private-");
 });
 

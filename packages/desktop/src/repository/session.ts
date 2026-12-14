@@ -23,10 +23,10 @@ import {
   guidanceForRepository,
   workspacePreferences,
 } from "@workspace/core/workspace-preferences";
-import type { Vault } from "../account/vault";
+import type { ProfileVault } from "../account/profile-vault";
 
 export type RepositoryVault = Pick<
-  Vault,
+  ProfileVault,
   "read" | "profile" | "saveRepository" | "removeRepository"
 >;
 
@@ -34,8 +34,13 @@ export function createRepositorySession(
   vault: RepositoryVault,
   store?: CacheScope,
   preferenceScope?: CacheScope,
+  document?: AbortSignal,
 ) {
   let sourceLifetime = new AbortController();
+  const lifetime = () =>
+    document
+      ? AbortSignal.any([document, sourceLifetime.signal])
+      : sourceLifetime.signal;
 
   const reviews = new ReviewCache(store);
   const slots = new SessionReviewSlots();
@@ -72,7 +77,7 @@ export function createRepositorySession(
     if (!input || typeof input !== "object" || !("url" in input))
       throw new RepositoryError("Invalid repository request.");
     const { url } = parseRepository(input.url);
-    const signal = sources.signal(url, sourceLifetime.signal);
+    const signal = sources.signal(url, lifetime());
     const profile = await vault.profile();
     const grant = profile?.repositories.find((item) => item.url === url);
     signal.throwIfAborted();
@@ -87,7 +92,7 @@ export function createRepositorySession(
     const grant = validateGrant(input);
     await connecting.connect(
       grant.url,
-      sourceLifetime.signal,
+      lifetime(),
       async (signal) => {
         const profile = await vault.profile();
         if (!profile) throw new RepositoryError("Sign in first.");
@@ -140,7 +145,7 @@ export function createRepositorySession(
     clearReviewData,
     reset,
     get signal() {
-      return sourceLifetime.signal;
+      return lifetime();
     },
     slots,
     preferences,

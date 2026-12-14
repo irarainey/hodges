@@ -133,7 +133,7 @@ export interface ApiClient extends BranchApi {
   ): Promise<void>;
 }
 
-// Structured replies preserve recovery information across Electron's context bridge.
+// Structured replies preserve recovery information across the desktop bridge.
 export interface RepositoryFailureReply {
   error: string;
   reconnect?: true;
@@ -144,7 +144,6 @@ export interface RepositoryFailureReply {
 }
 export type RepositoryReply<T> = { value: T } | RepositoryFailureReply;
 
-// Electron can proxy callbacks across contextBridge, but not AbortSignal.
 export interface DiagnosticSettings {
   enabled: boolean;
   directory: string;

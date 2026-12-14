@@ -1,5 +1,11 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
-import type { Rectangle } from "electron";
+
+interface Rectangle {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
 export interface WindowState extends Rectangle {
   maximized: boolean;

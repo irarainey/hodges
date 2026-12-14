@@ -15,21 +15,14 @@ import { workspacePreferences } from "@workspace/core/workspace-preferences";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { fixtureScores } from "../../../core/test/fixtures/risk-scores";
 import { channels } from "../../src/ipc/channels";
-import { trustedHandlers } from "../../src/ipc/main-handlers";
+import {
+  type CommandHandler,
+  commandHandlers,
+} from "../../src/ipc/command-handlers";
 import type { DesktopRequests } from "../../src/ipc/requests";
 import { registerRepositoryHandlers } from "../../src/repository/handlers";
 import { createRepositorySession } from "../../src/repository/session";
 
-const ipc = vi.hoisted(() => ({
-  handle:
-    vi.fn<
-      (
-        channel: string,
-        handler: (event: unknown, input: unknown) => Promise<unknown>,
-      ) => void
-    >(),
-}));
-vi.mock("electron", () => ({ ipcMain: ipc }));
 vi.mock("@workspace/core/branches", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@workspace/core/branches")>()),
   getBranchHead: vi.fn(),
@@ -123,7 +116,10 @@ it("keeps branch reads and reviews in the trusted repository session and discard
   const logs: ActivityRecord[] = [];
   let trusted = false;
   const activity = activityLog("desktop", (r) => logs.push(r));
-  const { handleRepository } = trustedHandlers(activity, () => trusted);
+  const commands = new Map<string, CommandHandler>();
+  const { handleRepository } = commandHandlers(activity, (key, fn) =>
+    commands.set(key, fn),
+  );
   const reset = registerRepositoryHandlers(
     handleRepository,
     {
@@ -140,9 +136,9 @@ it("keeps branch reads and reviews in the trusted repository session and discard
   );
   const send = vi.fn();
   const invoke = (channel: string, input: object) => {
-    const handler = ipc.handle.mock.calls.find(([key]) => key === channel)?.[1];
+    const handler = commands.get(channel);
     expect.assert(handler);
-    return handler({ senderFrame: { send } }, input);
+    return handler({ trusted: () => trusted, send }, input);
   };
   const id = randomUUID();
   const input = {

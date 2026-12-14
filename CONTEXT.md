@@ -12,7 +12,7 @@ Apply [Human-First Engineering](https://humanfirstengineering.dev/framework) whe
 - `CRITICAL` — Keep one browser-safe UI contract for web and desktop. Preserve completion, failure and cancellation across HTTP and IPC; an interrupted stream is not success. [Reason](docs/adr/0002-one-ui-contract.md)
 - `CRITICAL` — Credentials belong to the host. Do not persist them in the renderer, log them, or return exchanged tokens to it. Desktop persistence requires OS-backed encryption; there is no plaintext fallback. [Reason](docs/adr/0003-host-trust.md)
 - `CRITICAL` — Isolate hosted credentials and work by session. Preserve cookie, origin, input and expiry checks; allow hosted bring-your-own-key requests only to operator-approved endpoints. [Reason](docs/adr/0003-host-trust.md)
-- `CRITICAL` — Keep the Electron renderer sandboxed and context-isolated, with Node integration off. Validate the sender and input in main; never expose raw IPC or filesystem access. Render untrusted output as text. [Reason](docs/adr/0003-host-trust.md)
+- `CRITICAL` — Keep the desktop workspace sandboxed and isolated from native bindings, with no Node or Bun integration. Validate the sender and input in the host; never expose raw IPC or filesystem access to the workspace. Render untrusted output as text. [Reason](docs/adr/0003-host-trust.md)
 - `CRITICAL` — Run the connection probe with explicit credentials in an isolated environment and working directory. No ambient login, general shell or repository tools. Tests must not use a developer's account. [Reason](docs/adr/0004-isolated-probe.md)
 - `CRITICAL` — Keep the pinned Copilot SDK behind the core adapter and ship its matching platform runtime. Do not silently substitute a different SDK. [Reason](docs/adr/0005-sdk-runtime.md)
 

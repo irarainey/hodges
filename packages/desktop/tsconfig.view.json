@@ -1,0 +1,14 @@
+{
+  "extends": "../web/tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "paths": {
+      "@/*": ["../web/src/*"]
+    }
+  },
+  "include": [
+    "src/view/**/*.ts",
+    "../web/node_modules/vite/client.d.ts",
+    "../web/src/**/*.d.ts"
+  ]
+}

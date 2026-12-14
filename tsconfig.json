@@ -1,8 +1,4 @@
 {
   "extends": "./tsconfig.base.json",
-  "include": [
-    "packages/core/**/*.ts",
-    "packages/server/**/*.ts",
-    "packages/desktop/**/*.ts"
-  ]
+  "include": ["packages/core/**/*.ts", "packages/server/**/*.ts"]
 }

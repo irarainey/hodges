@@ -15,6 +15,7 @@ import PullListSort from "../review/queue/PullListSort.vue";
 import PullQueueFilters from "../review/queue/PullQueueFilters.vue";
 import PullQueueRow from "../review/queue/PullQueueRow.vue";
 import ReviewProgress from "../review/reports/ReviewProgress.vue";
+import BranchPullSplit from "./BranchPullSplit.vue";
 import type { PullWorkspaceController } from "./pull-workspace";
 import { useWorkspace } from "./workspace";
 
@@ -83,75 +84,77 @@ function goToPage(index: number) {
       >
     </div>
   </header>
-  <BranchSection :controller="branches" @open="name => emit('branch', name)" />
-  <h2 class="px-3 pt-2 text-sm font-semibold">{{ terms.title }}s</h2>
-  <div v-if="pullQueue" class="shrink-0 border-b border-border">
-    <ToolbarRoot :aria-label="`${terms.title} list tools`" class="grid grid-cols-2 gap-1 p-1">
-      <ToolbarButton v-for="tool in tools" :key="tool.key" as-child>
-        <Button type="button" size="xs" :variant="openTool === tool.key ? 'secondary' : 'ghost'"
-          :aria-controls="`pull-${tool.key}-options`" :aria-expanded="openTool === tool.key"
-          @click="openTool = openTool === tool.key ? undefined : tool.key">
-          {{ tool.label }}
-          <span v-if="tool.key === 'filter' && activeFilterCount" class="rounded-full bg-sky-100 px-1.5 text-sky-800 tabular-nums dark:bg-sky-950 dark:text-sky-200">
-            {{ activeFilterCount }}<span class="sr-only"> active {{ activeFilterCount === 1 ? "filter" : "filters" }}</span>
-          </span>
-          <ChevronDown aria-hidden="true" :class="{ 'rotate-180': openTool === tool.key }" />
-        </Button>
-      </ToolbarButton>
-    </ToolbarRoot>
-    <PullListSort :expanded="openTool === 'sort'" :sort="selection" :saving="savingSort" :error="sortError" @change="setSort" />
-    <PullQueueFilters :expanded="openTool === 'filter'" :items="items" :tags="pullQueue.tags.value"
-      :saving="pullQueue.savingFilters.value" :error="pullQueue.filterError.value"
-      :matches="rows.length" @change="pullQueue.setTags" />
-  </div>
   <p v-if="workspace.layoutNotice" class="notice" role="status">{{ workspace.layoutNotice }}</p>
   <p v-if="workspace.repositoryNotice" class="notice" role="alert">{{ workspace.repositoryNotice }}</p>
-  <p v-if="session.status?.mode === 'signed-out'" class="notice">
-    Sign in again to read your saved repositories.
-    <RouterLink :to="{ path: '/setup', query: { repository } }"
-      >Sign in</RouterLink
-    >
-  </p>
-  <template v-else>
-    <ReviewProgress v-if="refreshing === 'all' && !items.length" aria-hidden="true"
-      class="flex-1 justify-center" :label="`Loading ${terms.noun}s…`" />
-    <div v-if="queueError" class="notice flex flex-col items-start gap-2" role="alert">
-      <p>{{ queueError.message }}</p>
-      <Button v-if="queueError.reconnect" as-child size="sm" variant="outline"><RouterLink :to="{ path: '/setup', query: { step: 'repositories', repository } }">Reconnect repository</RouterLink></Button>
-      <Button v-else size="sm" variant="outline" @click="pullQueue?.refresh(queueError.number)">Retry refresh</Button>
+  <BranchPullSplit>
+    <template #branches><BranchSection :controller="branches" @open="name => emit('branch', name)" /></template>
+    <h2 id="open-pulls-heading" class="px-3 pt-2 text-sm font-semibold">{{ terms.title }}s</h2>
+    <div v-if="pullQueue" class="shrink-0 border-b border-border">
+      <ToolbarRoot :aria-label="`${terms.title} list tools`" class="grid grid-cols-2 gap-1 p-1">
+        <ToolbarButton v-for="tool in tools" :key="tool.key" as-child>
+          <Button type="button" size="xs" :variant="openTool === tool.key ? 'secondary' : 'ghost'"
+            :aria-controls="`pull-${tool.key}-options`" :aria-expanded="openTool === tool.key"
+            @click="openTool = openTool === tool.key ? undefined : tool.key">
+            {{ tool.label }}
+            <span v-if="tool.key === 'filter' && activeFilterCount" class="rounded-full bg-sky-100 px-1.5 text-sky-800 tabular-nums dark:bg-sky-950 dark:text-sky-200">
+              {{ activeFilterCount }}<span class="sr-only"> active {{ activeFilterCount === 1 ? "filter" : "filters" }}</span>
+            </span>
+            <ChevronDown aria-hidden="true" :class="{ 'rotate-180': openTool === tool.key }" />
+          </Button>
+        </ToolbarButton>
+      </ToolbarRoot>
+      <PullListSort :expanded="openTool === 'sort'" :sort="selection" :saving="savingSort" :error="sortError" @change="setSort" />
+      <PullQueueFilters :expanded="openTool === 'filter'" :items="items" :tags="pullQueue.tags.value"
+        :saving="pullQueue.savingFilters.value" :error="pullQueue.filterError.value"
+        :matches="rows.length" @change="pullQueue.setTags" />
     </div>
-    <template v-if="pullQueue">
-      <p v-if="!pageItems.length && !queueError && (refreshing === undefined || refreshing === 'poll')" class="flex flex-1 items-center justify-center px-3 py-2 text-center text-xs text-muted-foreground">
-        {{ items.length ? `No ${terms.noun}s match these filters.` : `No open ${terms.noun}s.` }}
-      </p>
-      <ul v-if="pageItems.length" class="pull-list workspace-scroll">
-        <PullQueueRow v-for="{ pr, assessment } in pageItems" :key="pr.number" :pr="pr" :assessment="assessment" :repository="repository"
-          :new-comments="commentUpdates.recent.has(pr.number)"
-          :preview="pullQueue.isPreview(pr.number)"
-          :selected="!branches.selected.value && selected?.number === pr.number" :state="pullReviews?.states.get(pr.number)"
-          :change="pullQueue.badges.value.get(pr.number)" :refreshing="refreshing === pr.number" :refresh-disabled="refreshing !== undefined"
-          :commit-phase="commitsByPull.get(pr.number)?.phase" :file-phase="fileReviews?.pullNumber === pr.number ? fileActivity?.phase : undefined"
-          @open="emit('open', pr)" @refresh="pullQueue.refresh(pr.number)" @review="pullReviews?.review(pr.number)" @cancel="cancelReview(pr.number)" />
-      </ul>
-      <div v-if="pageCount > 1" class="pagination">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Previous page"
-          :disabled="page === 1"
-          @click="goToPage(page - 1)"
-          ><ChevronLeft /></Button
-        >
-        <span>Page {{ page }}</span>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Next page"
-          :disabled="page >= pageCount"
-          @click="goToPage(page + 1)"
-          ><ChevronRight /></Button
-        >
+    <p v-if="session.status?.mode === 'signed-out'" class="notice">
+      Sign in again to read your saved repositories.
+      <RouterLink :to="{ path: '/setup', query: { repository } }"
+        >Sign in</RouterLink
+      >
+    </p>
+    <template v-else>
+      <ReviewProgress v-if="refreshing === 'all' && !items.length" aria-hidden="true"
+        class="flex-1 justify-center" :label="`Loading ${terms.noun}s…`" />
+      <div v-if="queueError" class="notice flex flex-col items-start gap-2" role="alert">
+        <p>{{ queueError.message }}</p>
+        <Button v-if="queueError.reconnect" as-child size="sm" variant="outline"><RouterLink :to="{ path: '/setup', query: { step: 'repositories', repository } }">Reconnect repository</RouterLink></Button>
+        <Button v-else size="sm" variant="outline" @click="pullQueue?.refresh(queueError.number)">Retry refresh</Button>
       </div>
+      <template v-if="pullQueue">
+        <p v-if="!pageItems.length && !queueError && (refreshing === undefined || refreshing === 'poll')" class="flex flex-1 items-center justify-center px-3 py-2 text-center text-xs text-muted-foreground">
+          {{ items.length ? `No ${terms.noun}s match these filters.` : `No open ${terms.noun}s.` }}
+        </p>
+        <ul v-if="pageItems.length" class="pull-list workspace-scroll">
+          <PullQueueRow v-for="{ pr, assessment } in pageItems" :key="pr.number" :pr="pr" :assessment="assessment" :repository="repository"
+            :new-comments="commentUpdates.recent.has(pr.number)"
+            :preview="pullQueue.isPreview(pr.number)"
+            :selected="!branches.selected.value && selected?.number === pr.number" :state="pullReviews?.states.get(pr.number)"
+            :change="pullQueue.badges.value.get(pr.number)" :refreshing="refreshing === pr.number" :refresh-disabled="refreshing !== undefined"
+            :commit-phase="commitsByPull.get(pr.number)?.phase" :file-phase="fileReviews?.pullNumber === pr.number ? fileActivity?.phase : undefined"
+            @open="emit('open', pr)" @refresh="pullQueue.refresh(pr.number)" @review="pullReviews?.review(pr.number)" @cancel="cancelReview(pr.number)" />
+        </ul>
+        <div v-if="pageCount > 1" class="pagination">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Previous page"
+            :disabled="page === 1"
+            @click="goToPage(page - 1)"
+            ><ChevronLeft /></Button
+          >
+          <span>Page {{ page }}</span>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Next page"
+            :disabled="page >= pageCount"
+            @click="goToPage(page + 1)"
+            ><ChevronRight /></Button
+          >
+        </div>
+      </template>
     </template>
-  </template>
+  </BranchPullSplit>
 </template>

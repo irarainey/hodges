@@ -15,7 +15,7 @@ Under **Display**, choose a light or dark theme (dark is the default). **Show PR
 
 Under **List refresh**, choose how often Hodges checks the selected repository: 1, 5, 10, 20 or 30 minutes (default 5). The same interval applies whichever repository you select. Turn off **Automatically refresh the list** to refresh by hand. You can keep the list up to date without starting model reviews.
 
-To give the diff more room, drag the divider beside the list or conversation, or use **View → Hide PR list** (**Hide MR list** on GitLab). The same menu lets you show the list again. **View → Zoom in** and **Zoom out** resize the workspace; `Ctrl` + `0` resets zoom.
+To give the diff more room, drag the divider beside the sidebar or conversation, or choose **View → Hide sidebar**. **Show sidebar** brings it back without changing [which lists are visible](pull-list.md#choose-which-lists-to-show). **View → Zoom in** and **Zoom out** resize the workspace; `Ctrl` + `0` resets zoom.
 
 <a name="description-images"></a>
 

@@ -2,13 +2,13 @@
 
 You can reopen a saved review or conversation without asking the model again. A branch and a PR have separate histories, even if the PR uses that branch. Opening a PR doesn't move your branch chats into it. Hodges still needs repository access to show saved evidence.
 
-**Windows app:** Reviews and chats stay on this device for up to 90 days after they're saved. Hodges may remove older entries sooner to keep the cache within its size limit. Credentials stay in a separate, OS-protected vault.
+**Windows app:** The installer and portable ZIP use the same profile for your Windows account. Removing the app doesn't clear that profile. Reviews and chats are kept for up to 90 days; Hodges can remove the oldest entries sooner to make room. Windows encrypts saved credentials separately.
 
 **Browser:** Reviews and chats belong to a session that expires one hour after it starts, even if you're still working. On a fresh GitHub sign-in, that clock starts when Hodges issues the code, not when you approve it. The same browser can resume an unexpired session after a restart if the host keeps the [server data](../local-data.md#sessions-and-storage).
 
 Neither version encrypts saved reviews, conversations or cached source on disk. Protect the device, the server's data directory and any backups as you would the repository. Browser preferences belong to that browser, not to your GitHub account.
 
-To start fresh without signing out, choose [**Preferences → Diagnostics → Clear local review data…**](preferences.md#diagnostics). This clears review data for every repository on this desktop installation or in your current browser session. Refresh any other open browser tabs to discard their on-screen copies.
+To start fresh without signing out, choose [**Preferences → Diagnostics → Clear local review data…**](preferences.md#diagnostics). This clears review data for every repository in your desktop profile or current browser session. Refresh any other open browser tabs to discard their on-screen copies.
 
 ## Reconnect, remove a repository or sign out
 
@@ -25,6 +25,6 @@ After signing back in, [reconnect the saved repositories you need](repository-ac
 
 For a repository error, use the [recovery steps for its HTTP status](repository-access.md#if-a-repository-read-fails). For a model connection problem, try **Preferences → Account → Test connection** with the sample change.
 
-If you need to report a problem, [enable diagnostic logging](preferences.md#record-diagnostics) before reproducing it. Note the action, time and outcome from your chosen desktop log folder or the hosted server console. Don't share tokens, sign-in codes or a browser network trace.
+If you need to report a problem, [enable diagnostic logging](preferences.md#diagnostics) before reproducing it. Note the action, time and outcome from your chosen desktop log folder or the hosted server console. Don't share tokens, sign-in codes or a browser network trace.
 
 [Guide contents](../../USERGUIDE.md)

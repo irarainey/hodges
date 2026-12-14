@@ -7,7 +7,7 @@ AppId={#WindowsAppId}
 AppName={#Product}
 AppVersion={#ProductVersion}
 AppPublisher={#Product}
-VersionInfoVersion={#GetVersionNumbersString(AppSource + "\" + Product + ".exe")}
+VersionInfoVersion={#ProductVersion}
 DefaultDirName={userpf}\{#Product}
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -21,14 +21,14 @@ WizardSmallImageFile=..\resources\wizard-header.png
 WizardImageBackColor=#eaf2f8
 WizardImageBackColorDynamicDark=#203043
 UninstallDisplayName={#Product}
-UninstallDisplayIcon={app}\{#Product}.exe
+UninstallDisplayIcon={app}\bin\launcher.exe
 SolidCompression=yes
 
 [Files]
 Source: "{#AppSource}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{userprograms}\{#Product}"; Filename: "{app}\{#Product}.exe"; AppUserModelID: "{#WindowsAppId}"
+Name: "{userprograms}\{#Product}"; Filename: "{app}\bin\launcher.exe"; WorkingDir: "{app}\bin"; AppUserModelID: "{#WindowsAppId}"
 
 [Code]
 const
@@ -41,6 +41,8 @@ var
   UninstallerStarted: Boolean;
 
 function InitializeSetup: Boolean;
+var
+  Version: String;
 begin
   { Per-user install paths and the registered uninstaller must not be used with an elevated token. }
   Result := not IsAdmin;
@@ -48,6 +50,10 @@ begin
     Log(ElevatedSetupMessage);
     if not WizardSilent then
       SuppressibleMsgBox(ElevatedSetupMessage, mbError, MB_OK, IDOK);
+  end else if RegQueryStringValue(HKCU64, UninstallKey, 'DisplayVersion', Version) and
+    (Copy(Version, 1, 2) = '1.') then begin
+    Result := False;
+    SuppressibleMsgBox('Uninstall Hodges 1.x first, then run Setup again. Your saved data is not removed.', mbError, MB_OK, IDOK);
   end;
 end;
 

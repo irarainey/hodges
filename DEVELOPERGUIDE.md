@@ -13,15 +13,28 @@ Install the Bun version pinned in [`package.json`](package.json) and Node 24 LTS
 | Command           | What it starts                                                                                |
 | ----------------- | --------------------------------------------------------------------------------------------- |
 | `bun run dev`     | Web UI at `http://localhost:5173` and API at `127.0.0.1:3000`. Press **Ctrl+C** to stop both. |
-| `bun run desktop` | Builds the same UI and opens it in Electron.                                                  |
+| `bun run desktop` | Builds the same UI and opens it in Electrobun on Windows.                                     |
 
-In VS Code, open the repository root and install dependencies as above. In **Run and Debug**, choose **Desktop** or **Website** and press **F5**. Desktop launches Electron with the main-process debugger. Website starts both dev servers and opens Edge when Vite is ready. Stop the website's terminal launch with **Shift+F5** to stop its servers and browser session.
+In VS Code, open the repository root and install dependencies as above. In **Run and Debug**, choose **Desktop** or **Website** and press **F5**. Desktop builds and launches the Electrobun host with the Bun debugger. Website starts both dev servers and opens Edge when Vite is ready. Stop the website's terminal launch with **Shift+F5** to stop its servers and browser session.
 
 The model connection and read-only repository access are separate. See [Set up your account connection](docs/guide/setup.md) and [Connect a repository](docs/guide/repository-access.md). [GitHub App registration](docs/github-app.md) is only needed if your build uses a different GitHub App.
 
+### Windows desktop
+
+Desktop development requires Windows x64 and the Microsoft Edge WebView2 Runtime. Install the Bun VS Code extension if you want to use F5. The first build prepares the pinned Electrobun toolchain. The [desktop host](packages/desktop/src/app/main.ts) uses the same `%LOCALAPPDATA%\HodgesElectrobun` profile as an installed 2.x build. Close the installed app before launching from source. For testing without your account or saved reviews, use the packaged smoke check below.
+
+The packaged smoke check uses the [portable ZIP](docs/windows-packaging.md#build-the-windows-packages), not the installer. To check a change in the packaged app, build the ZIP with `bun run dist:zip`, then run this command from the repository root in an interactive Windows session:
+
+```powershell
+$version = (Get-Content -Raw .\package.json | ConvertFrom-Json).version
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\packages\desktop\test\packaged\smoke.ps1 -Zip ".\dist\Hodges-$version-x64.zip"
+```
+
+The check extracts a disposable copy and exercises sign-in, repository access, review completion, cancellation, failure and restart using local fixtures. It doesn't install the app or measure live provider latency. To compare live builds, use the [review timings in the diagnostic log](docs/diagnostics.md#a-review-is-slow).
+
 ## Check a change
 
-From the repository root, run `bun run check`. It runs lint, type-checking, the tests, the [SDK smoke test](#copilot-runtime) and the build, in that order. It stops at the first failure. To repeat just one step, use its [package script](package.json), for example `bun run typecheck`.
+For a routine change, run the tests that cover it and `bun lint` from the repository root. You don't need to rebuild the Windows installer. For the full set of checks, `bun run check` runs lint, type-checking, tests, the [SDK smoke test](#copilot-runtime) and the build, stopping at the first failure.
 
 The [CI workflow](.github/workflows/ci.yml) runs `bun run test` on both Windows and Linux. To reproduce a failure, use the same OS and pass the failed test file to that command. A Vitest timeout is a test-runner limit, not a [model request deadline](docs/guide/review-order.md#how-long-will-hodges-wait).
 
@@ -53,7 +66,9 @@ Open [http://localhost:3000](http://localhost:3000). The port mapping limits acc
 
 ## Package a release
 
-Windows packages and Docker images use the `version` in the root [`package.json`](package.json). See [Windows packaging](docs/windows-packaging.md#build-the-windows-packages) to build the unsigned Setup EXE, signed APPX and portable ZIP for the release assets. Publishing a GitHub release or running **Build and Publish Docker Image** manually pushes both the version tag and `latest`. A GitHub release tag must match the version; a leading `v` is also accepted and preserved as an extra image tag.
+Windows packages and Docker images use the `version` in the root [`package.json`](package.json). For a Windows release, run `bun run dist:win` and attach the ZIP and Setup EXE from the top-level `dist` directory. See [Windows packaging](docs/windows-packaging.md#build-the-windows-packages) for prerequisites.
+
+Publishing a GitHub release or running **Build and Publish Docker Image** manually pushes the Docker image with both the version tag and `latest`. A GitHub release tag must match the version; a leading `v` is also accepted and preserved as an extra image tag.
 
 ## How the app fits together
 
@@ -75,6 +90,6 @@ Start with the [PR prompt](packages/core/src/copilot/prompts/pull-request.md) or
 
 The [core adapter](packages/core/src/copilot/service.ts) uses `@microsoft/copilot-sdk`, pinned in the [core manifest](packages/core/package.json). Keep its matching optional platform package installed: it contains the runtime that Hodges starts as a separate process. No separate CLI login or download is needed. When upgrading, recheck the SDK patch: it keeps raw SDK and subprocess output out of application logs and makes failed tool or permission replies reject the waiting review.
 
-Bun runs the SDK on the web server and in Docker; Electron runs it in its Node main process. `bun run sdk:smoke` runs the real SDK and CLI against a simulated local provider. It tests a keyless connection, then reviews and chat with a test key. It doesn't use your account or contact a live model.
+Bun runs the SDK on both hosts, including the packaged Windows app. `bun run sdk:smoke` runs the real SDK and CLI against a simulated local provider. It tests a keyless connection, then reviews and chat with a test key. It doesn't use your account or contact a live model.
 
 Run `bun run bench:batch` to compare individual file calls with small batches using the real SDK and a loopback provider. It checks which response belongs to which file, malformed responses and call counts, not live-model quality. Production reviews files individually.

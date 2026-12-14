@@ -12,10 +12,11 @@ import { reviewReferences } from "../content/MarkdownText";
 import { requestTerms, requestTermsKey } from "../repository/provider-presentation";
 import { useConversationNavigation } from "../review/chat/conversation-navigation";
 import ReviewChatPanel from "../review/chat/ReviewChatPanel.vue";
+import { queueWidth } from "./divider-position";
 import PullDetails from "./PullDetails.vue";
 import PullList from "./PullList.vue";
 import type { PullWorkspaceController } from "./pull-workspace";
-import { queueWidth, useWorkspace } from "./workspace";
+import { useWorkspace } from "./workspace";
 
 const workspace = useWorkspace();
 const initialQueueWidth = workspace.readQueueWidth();
@@ -125,8 +126,8 @@ function openBranch(name: string) {
     </ResizablePanel>
     <div v-if="!workspace.narrow" class="queue-edge" :class="{ 'is-collapsed': workspace.queueCollapsed }">
       <Button type="button" size="icon-sm" variant="ghost" aria-controls="review-queue"
-        :aria-expanded="workspace.queueVisible" :aria-label="`${workspace.queueVisible ? 'Hide' : 'Show'} ${terms.short} list`"
-        :title="`${workspace.queueVisible ? 'Hide' : 'Show'} ${terms.short} list`"
+        :aria-expanded="workspace.queueVisible" :aria-label="`${workspace.queueVisible ? 'Hide' : 'Show'} sidebar`"
+        :title="`${workspace.queueVisible ? 'Hide' : 'Show'} sidebar`"
         @click="workspace.queueVisible = !workspace.queueVisible">
         <PanelLeftClose v-if="workspace.queueVisible" /><PanelLeftOpen v-else />
       </Button>
@@ -136,8 +137,8 @@ function openBranch(name: string) {
       :disabled="workspace.narrow"
       with-handle
       class="workspace-grip"
-      :title="`Resize ${terms.short} list`"
-      :aria-label="`Resize ${terms.short} list`"
+      title="Resize sidebar"
+      aria-label="Resize sidebar"
       @pointerdown="startResize"
       @pointermove="moveResize"
       @lostpointercapture="drag = undefined"

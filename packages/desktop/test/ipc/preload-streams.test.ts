@@ -26,8 +26,8 @@ it("only shows live wording and saved overviews for the active details request a
   const records = captureActivity(webActivity);
   let finish!: () => void;
   mock.invoke.mockImplementationOnce((_, { id }) => {
-    events.emit(channels.detailPreview, {}, "another-request", wording);
-    events.emit(channels.detailPreview, {}, id, wording);
+    events.emit(channels.detailPreview, "another-request", wording);
+    events.emit(channels.detailPreview, id, wording);
     return new Promise((resolve) => {
       finish = () => resolve({ value: {} });
     });
@@ -43,7 +43,7 @@ it("only shows live wording and saved overviews for the active details request a
   expect(shown).toHaveBeenCalledExactlyOnceWith(wording);
   const id = mock.invoke.mock.calls[0][1].id;
   controller.abort();
-  events.emit(channels.detailPreview, {}, id, wording);
+  events.emit(channels.detailPreview, id, wording);
   finish();
   await expect(pending).rejects.toMatchObject({ name: "AbortError" });
   expect(mock.send.mock.calls).toEqual([[channels.cancel, id]]);
@@ -97,10 +97,10 @@ it("delivers only the current list preview and never completes an aborted page",
   );
   const { id, stream } = mock.invoke.mock.calls[0][1];
   expect(stream).toBe(true);
-  events.emit(channels.listPreview, {}, "another", page);
-  events.emit(channels.listPreview, {}, id, page);
+  events.emit(channels.listPreview, "another", page);
+  events.emit(channels.listPreview, id, page);
   controller.abort();
-  events.emit(channels.listPreview, {}, id, page);
+  events.emit(channels.listPreview, id, page);
   release();
   await expect(pending).rejects.toMatchObject({ name: "AbortError" });
   expect(mock.send).toHaveBeenCalledWith(channels.cancel, id);
@@ -112,7 +112,7 @@ it("reports renderer rejection of malformed progress even when main returns a va
   const records = captureActivity(webActivity);
   const api = loggedWebClient(new IpcApiClient(bridge));
   mock.invoke.mockImplementationOnce(async (_, input) => {
-    events.emit(channels.progress, {}, input.id, { kind: "private-event" });
+    events.emit(channels.progress, input.id, { kind: "private-event" });
     return {
       value: {
         level: "low",
@@ -353,10 +353,10 @@ it.each([7, "feature/chat#7"])(
   async (subject) => {
     const onText = vi.fn();
     mock.invoke.mockImplementationOnce(async (_, { streamId }) => {
-      events.emit(channels.chatText, {}, "another request", "wrong reply");
-      events.emit(channels.chatText, {}, streamId, "A partial reply");
-      events.emit(channels.chatText, {}, "another request", null);
-      events.emit(channels.chatText, {}, streamId, null);
+      events.emit(channels.chatText, "another request", "wrong reply");
+      events.emit(channels.chatText, streamId, "A partial reply");
+      events.emit(channels.chatText, "another request", null);
+      events.emit(channels.chatText, streamId, null);
       return { error: "Connection lost" };
     });
     const result = new IpcApiClient(bridge).reviewChat(
@@ -445,12 +445,12 @@ it("forwards only this request's text, drops events after cancel, and removes it
   const registerCancel = vi.fn<(abort: () => void) => void>();
   const done = bridge.testConnection(onText, registerCancel);
   const id = mock.invoke.mock.calls[0]?.[1];
-  events.emit(channels.text, {}, "different", "ignored");
-  events.emit(channels.text, {}, id, "hello");
+  events.emit(channels.text, "different", "ignored");
+  events.emit(channels.text, id, "hello");
   const abort = registerCancel.mock.calls[0]?.[0];
   abort?.();
   abort?.();
-  events.emit(channels.text, {}, id, "late");
+  events.emit(channels.text, id, "late");
   fail();
   await expect(done).rejects.toThrow();
   expect(onText.mock.calls).toEqual([["hello"]]);
@@ -490,10 +490,10 @@ it("delivers only matching review progress and removes the listener on cancellat
     kind: "checking-description",
     key: input.resumeDescription,
   };
-  events.emit(channels.progress, {}, "other", event);
-  events.emit(channels.progress, {}, input.id, event);
+  events.emit(channels.progress, "other", event);
+  events.emit(channels.progress, input.id, event);
   controller.abort();
-  events.emit(channels.progress, {}, input.id, event);
+  events.emit(channels.progress, input.id, event);
   finish({ value: {} });
   await expect(done).rejects.toMatchObject({ name: "AbortError" });
   expect(onProgress.mock.calls).toEqual([[event]]);

@@ -11,19 +11,12 @@ import {
   pullComment,
 } from "../../../core/test/fixtures/inline-comment";
 import { channels } from "../../src/ipc/channels";
-import { trustedHandlers } from "../../src/ipc/main-handlers";
+import {
+  type CommandHandler,
+  commandHandlers,
+} from "../../src/ipc/command-handlers";
 import { registerRepositoryHandlers } from "../../src/repository/handlers";
 
-const ipc = vi.hoisted(() => ({
-  handle:
-    vi.fn<
-      (
-        channel: string,
-        handler: (event: unknown, input: unknown) => Promise<unknown>,
-      ) => void
-    >(),
-}));
-vi.mock("electron", () => ({ ipcMain: ipc }));
 vi.mock("@workspace/core/inline-comments", () => ({
   readInlineComments: vi.fn(),
   readPullComments: vi.fn(),
@@ -41,9 +34,10 @@ it("restricts inline comments to trusted, granted reads and discards results aft
   };
   const lines: string[] = [];
   let trusted = false;
-  const { handleRepository } = trustedHandlers(
+  const commands = new Map<string, CommandHandler>();
+  const { handleRepository } = commandHandlers(
     activityLog("desktop", (r) => lines.push(diagnosticLine(r))),
-    () => trusted,
+    (key, fn) => commands.set(key, fn),
   );
   const profile = vi.fn(async () => ({ credentials, repositories: [grant] }));
   const reset = registerRepositoryHandlers(
@@ -61,45 +55,42 @@ it("restricts inline comments to trusted, granted reads and discards results aft
     },
     { activeReviews: new Map() },
   );
-  const invoke = ipc.handle.mock.calls.find(
-    ([channel]) => channel === channels.getInlineComments,
-  )?.[1];
+  const invoke = commands.get(channels.getInlineComments);
   expect.assert(invoke);
-  const discussion = ipc.handle.mock.calls.find(
-    ([channel]) => channel === channels.getPullComments,
-  )?.[1];
+  const discussion = commands.get(channels.getPullComments);
+  const owner = { trusted: () => trusted, send: vi.fn() };
   expect.assert(discussion);
-  await expect(discussion({}, request)).resolves.toEqual({
+  await expect(discussion(owner, request)).resolves.toEqual({
     desktopError: "Access denied",
   });
-  await expect(invoke({}, request)).resolves.toEqual({
+  await expect(invoke(owner, request)).resolves.toEqual({
     desktopError: "Access denied",
   });
   expect(profile).not.toHaveBeenCalled();
   trusted = true;
   await expect(
-    discussion({}, { ...request, url: `${url}-other` }),
+    discussion(owner, { ...request, url: `${url}-other` }),
   ).resolves.toMatchObject({ reconnect: true });
   expect(readPullComments).not.toHaveBeenCalled();
   vi.mocked(readPullComments).mockResolvedValueOnce([pullComment]);
-  await expect(discussion({}, request)).resolves.toEqual({
+  await expect(discussion(owner, request)).resolves.toEqual({
     value: [pullComment],
   });
   await expect(
-    invoke({}, { ...request, url: `${url}-other` }),
+    invoke(owner, { ...request, url: `${url}-other` }),
   ).resolves.toMatchObject({ reconnect: true });
   for (const invalid of [
     { number: 0 },
     { revision: "b".repeat(40) },
     { id: null },
   ]) {
-    await expect(invoke({}, { ...request, ...invalid })).resolves.toMatchObject(
-      { error: expect.stringContaining("Invalid") },
-    );
+    await expect(
+      invoke(owner, { ...request, ...invalid }),
+    ).resolves.toMatchObject({ error: expect.stringContaining("Invalid") });
   }
   expect(readInlineComments).not.toHaveBeenCalled();
   vi.mocked(readInlineComments).mockResolvedValueOnce([inlineComment]);
-  await expect(invoke({}, request)).resolves.toEqual({
+  await expect(invoke(owner, request)).resolves.toEqual({
     value: [inlineComment],
   });
   expect(readInlineComments).toHaveBeenLastCalledWith(
@@ -116,9 +107,9 @@ it("restricts inline comments to trusted, granted reads and discards results aft
         release = () => resolve([inlineComment]);
       }),
   );
-  const pending = invoke({}, request);
+  const pending = invoke(owner, request);
   await vi.waitFor(() => expect(readInlineComments).toHaveBeenCalledTimes(2));
-  await expect(invoke({}, request)).resolves.toMatchObject({
+  await expect(invoke(owner, request)).resolves.toMatchObject({
     error: expect.stringContaining("Duplicate"),
   });
   const signal = vi.mocked(readInlineComments).mock.calls[1][4];
