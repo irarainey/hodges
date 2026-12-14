@@ -12,17 +12,32 @@ import { queueSummary } from "../api/summary-queue";
 import type { usePreferences } from "../preferences/preferences";
 import { reviewProgressPatch } from "../review/overview/progress-state";
 import type { PullReviewState } from "../review/overview/pull-reviews";
+import {
+  canWriteBranchOverview,
+  completedResult,
+  restoreFailures,
+  savedEvidence,
+} from "./branch-review-evidence";
 
-type FileActivity = { path: string; running?: boolean; error?: string };
-interface State {
+type FileActivity = {
+  path: string;
+  phase?: "queued" | "running";
+  error?: string;
+};
+type Job = {
+  request: AbortController;
+  automatic: boolean;
+  reconcile?: () => Promise<void>;
+};
+export interface BranchReviewState {
   revision: string;
   list: { target: string; files: string; commits: string };
-  newHead: boolean;
   review?: BranchReview;
   completed: Map<string, CachedFileReport>;
   events: Map<string, ReviewProgress>;
   progress?: PullReviewState;
-  job?: { request: AbortController; automatic: boolean };
+  job?: Job;
+  restoring?: AbortController;
   file?: FileActivity;
   error?: string;
   notice?: string;
@@ -41,77 +56,95 @@ export function createBranchReviews(
   repository: string,
   preferences: ReturnType<typeof usePreferences>,
   stale: (comparison: BranchComparison, message: string) => void,
+  reviewed: (comparison: BranchComparison) => void,
+  readSaved: (branch: string, signal: AbortSignal) => Promise<BranchComparison>,
 ) {
-  const states = shallowReactive(new Map<string, State>());
-  function end(state: State, request: AbortController) {
+  const states = shallowReactive(new Map<string, BranchReviewState>());
+  function end(state: BranchReviewState, request: AbortController) {
     if (state.job?.request !== request) return;
     state.job = undefined;
     state.progress = undefined;
     for (const [path, event] of state.events)
       if (event.kind === "file-start") state.events.delete(path);
   }
-  function cancel(state: State, notify = true) {
+  function cancel(state: BranchReviewState, notify = true) {
     if (!state.job) return;
-    const { request } = state.job;
+    const { request, reconcile } = state.job;
     request.abort();
     end(state, request);
     state.file = undefined;
-    if (notify) state.notice = "Branch review cancelled.";
+    if (notify) {
+      state.notice = "Branch review cancelled.";
+      return reconcile?.();
+    }
   }
   function forget(name: string) {
     const state = states.get(name);
-    if (state) cancel(state, false);
+    if (state) {
+      cancel(state, false);
+      state.restoring?.abort();
+    }
     states.delete(name);
   }
-  function open(data: BranchComparison, changedHead: boolean) {
+  function open(data: BranchComparison) {
     const saved = states.get(data.branch);
     if (saved?.revision === data.revision && saved.job) return saved;
-    const newHead = changedHead || !!saved?.newHead;
     forget(data.branch);
-    const files = data.cached?.files ?? [];
-    const completed = shallowReactive(
-      new Map(files.map((file) => [file.path, file])),
+    const events = shallowReactive(
+      new Map<string, ReviewProgress>(
+        saved?.revision === data.revision ? saved.events : undefined,
+      ),
     );
-    const events = shallowReactive(new Map<string, ReviewProgress>());
-    if (saved?.revision === data.revision) {
-      for (const [path, event] of saved.events)
-        if (event.kind === "file-error" && !completed.has(path))
-          events.set(path, event);
-    }
-    for (const path of data.cached?.overview?.failedFilePaths ?? []) {
-      if (!completed.has(path) && !events.has(path))
-        events.set(path, {
-          kind: "file-error",
-          revision: data.revision,
-          path,
-          message: "The file review failed. Review this file again to retry.",
-        });
-    }
-    const state = shallowReactive<State>({
+    restoreFailures(data, events);
+    const state = shallowReactive<BranchReviewState>({
       revision: data.revision,
       list: {
         target: data.defaultBranch,
         files: countLabel(data.files, "file"),
         commits: countLabel(data.commits, "commit"),
       },
-      newHead,
-      completed,
       events,
-      review: data.cached?.overview && {
-        revision: data.revision,
-        overview: data.cached.overview,
-        files,
-      },
+      ...savedEvidence(data),
     });
     states.set(data.branch, state);
+    if (state.review) reviewed(data);
     return state;
   }
-  function failed(
-    state: State,
+  async function reconcile(state: BranchReviewState, data: BranchComparison) {
+    const request = new AbortController();
+    state.restoring = request;
+    try {
+      const saved = await readSaved(data.branch, request.signal);
+      if (request.signal.aborted) return;
+      if (saved.revision !== data.revision)
+        throw new StaleFileDiffError(
+          "The branch comparison changed. Refresh and try again.",
+        );
+      Object.assign(state, savedEvidence(saved));
+      restoreFailures(saved, state.events);
+      if (state.review) reviewed(saved);
+    } catch (cause) {
+      if (!request.signal.aborted) {
+        forget(data.branch);
+        stale(
+          data,
+          cause instanceof Error
+            ? cause.message
+            : "Could not check the saved review. Refresh to try again.",
+        );
+      }
+    } finally {
+      if (state.restoring === request) state.restoring = undefined;
+    }
+  }
+  async function interrupted(
+    state: BranchReviewState,
     data: BranchComparison,
+    job: Job,
     cause: unknown,
     path?: string,
   ) {
+    if (job.request.signal.aborted) return;
     const message =
       cause instanceof Error
         ? cause.message
@@ -119,7 +152,9 @@ export function createBranchReviews(
     if (cause instanceof StaleFileDiffError) {
       forget(data.branch);
       stale(data, message);
-    } else if (path !== undefined) {
+      return;
+    }
+    if (path !== undefined) {
       state.file = { path, error: message };
       state.events.set(path, {
         kind: "file-error",
@@ -128,14 +163,30 @@ export function createBranchReviews(
         message,
       });
     } else state.error = message;
+    end(state, job.request);
+    await job.reconcile?.();
   }
-  function begin(state: State, automatic: boolean) {
-    const request = new AbortController();
-    state.job = { request, automatic };
+  function begin(state: BranchReviewState, automatic: boolean): Job {
+    const job = { request: new AbortController(), automatic };
+    state.job = job;
     state.error = undefined;
     state.notice = undefined;
     state.file = undefined;
-    return request;
+    return job;
+  }
+  function admitted(
+    state: BranchReviewState,
+    data: BranchComparison,
+    job: Job,
+  ) {
+    // Keep progress distinct from the last committed snapshot. If the reply is
+    // interrupted, only the host knows whether it committed a replacement.
+    const { completed, review } = state;
+    job.reconcile = () => {
+      state.completed = completed;
+      state.review = review;
+      return reconcile(state, data);
+    };
   }
   async function review(
     data: BranchComparison,
@@ -146,25 +197,25 @@ export function createBranchReviews(
     if (
       !state ||
       state.job ||
+      state.restoring ||
       state.revision !== data.revision ||
       !data.files.items.length ||
-      (overviewOnly && !state.completed.size)
+      (overviewOnly && !canWriteBranchOverview(data, state.completed))
     )
       return;
-    const request = begin(state, automatic);
+    const job = begin(state, automatic);
+    const { request } = job;
+    const committed = state.completed;
     const model = preferences.reviewModel,
       length = preferences.reviewLength;
-    if (!overviewOnly) {
-      state.events.clear();
-      state.completed.clear();
-      state.review = undefined;
-    }
     state.progress = { phase: "queued", overviewOnly };
     try {
       const result = await queueSummary(
         automatic ? "queueAutomaticBranch" : "queueManualBranch",
         { repository, signal: request.signal },
         () => {
+          admitted(state, data, job);
+          if (!overviewOnly) state.events.clear();
           state.progress = {
             phase: overviewOnly ? "running" : "files",
             overviewOnly,
@@ -178,13 +229,22 @@ export function createBranchReviews(
             length,
             overviewOnly ? { overviewOnly: true } : undefined,
             (event) => {
-              if (request.signal.aborted || event.revision !== data.revision)
+              if (
+                request.signal.aborted ||
+                state.job !== job ||
+                event.revision !== data.revision ||
+                (overviewOnly && event.kind !== "synthesis")
+              )
                 return;
               state.progress = {
                 ...state.progress,
                 ...reviewProgressPatch(state.progress, event),
               };
               if (event.kind === "file-done") {
+                if (state.completed === committed) {
+                  state.completed = shallowReactive(new Map(committed));
+                  state.review = undefined;
+                }
                 state.completed.set(event.file.path, event.file);
                 state.events.set(event.file.path, event);
               } else if ("path" in event) state.events.set(event.path, event);
@@ -197,25 +257,11 @@ export function createBranchReviews(
         throw new StaleFileDiffError(
           "The branch comparison changed. Refresh and try again.",
         );
-      const listed = new Map(data.files.items.map((file) => [file.path, file]));
-      for (const { path, report } of result.files) {
-        const fingerprint = listed.get(path)?.fingerprint;
-        if (fingerprint) {
-          const previous = state.completed.get(path);
-          state.completed.set(path, {
-            path,
-            fingerprint,
-            report,
-            ...(previous?.discussed &&
-              report.chatId &&
-              previous.report.chatId === report.chatId && { discussed: true }),
-          });
-        }
-      }
+      state.completed = completedResult(data, result, state.completed);
       state.review = result;
-      state.newHead = false;
+      reviewed(data);
     } catch (cause) {
-      if (!request.signal.aborted) failed(state, data, cause);
+      await interrupted(state, data, job, cause);
     } finally {
       end(state, request);
     }
@@ -226,24 +272,26 @@ export function createBranchReviews(
     if (
       !state ||
       state.job ||
+      state.restoring ||
       state.revision !== data.revision ||
-      !file?.patch ||
-      file.partial ||
+      !file ||
+      (!file.deferred && (!file.patch || file.partial || !file.fingerprint)) ||
       excludedFileCategory(path)
     )
       return;
-    const request = begin(state, false);
+    const job = begin(state, false);
+    const { request } = job;
     const model = preferences.reviewModel,
       length = preferences.reviewLength;
-    state.file = { path, running: true };
+    state.file = { path, phase: "queued" };
     try {
       const result = await queueSummary(
         "queueBranchFile",
         { repository, signal: request.signal },
         () => {
+          admitted(state, data, job);
+          state.file = { path, phase: "running" };
           state.events.delete(path);
-          state.completed.delete(path);
-          state.review = undefined;
           return api.reviewBranchFile(
             repository,
             data.branch,
@@ -256,15 +304,22 @@ export function createBranchReviews(
         },
       );
       if (request.signal.aborted) return;
-      if (result.path !== path || result.fingerprint !== file.fingerprint)
+      const fingerprint =
+        file.fingerprint ?? state.completed.get(path)?.fingerprint;
+      if (
+        result.path !== path ||
+        (fingerprint && result.fingerprint !== fingerprint) ||
+        (result.report.reviewedHead && result.report.reviewedHead !== data.head)
+      )
         throw new StaleFileDiffError(
           "The file diff changed. Refresh the comparison before reviewing it.",
         );
       state.completed.set(path, result);
+      state.review = undefined;
       state.events.delete(path);
       state.file = undefined;
     } catch (cause) {
-      if (!request.signal.aborted) failed(state, data, cause, path);
+      await interrupted(state, data, job, cause, path);
     } finally {
       end(state, request);
     }

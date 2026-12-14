@@ -1,6 +1,7 @@
 import type { BranchComparison, BranchReview } from "@workspace/core/contracts";
 import { StaleFileDiffError } from "@workspace/core/repositories";
 import { expect, it, onTestFinished, vi } from "vitest";
+import { nextTick } from "vue";
 import { useWorkspaceProfile } from "../../src/preferences/workspace-profile";
 import { deferred, launch, repo, report } from "../workspace/fixture";
 
@@ -118,10 +119,39 @@ it("doesn't mistake a base-only comparison change for a pushed commit", async ()
       base: "c".repeat(40),
       revision: "c".repeat(64),
     });
+
   await branches.open(topic);
   await branches.refresh();
   expect(branches.review.value).toBeUndefined();
   expect(run).not.toHaveBeenCalled();
+});
+
+it("applies both automatic switches from one save and remembers the push across review profiles", async () => {
+  const { tips, branches, prefs, profile, run, refresh } = await setup();
+  prefs.autoSummarise = false;
+  tips.set(topic, "b");
+  await refresh();
+  await branches.open(topic);
+  Object.assign(profile.settings, {
+    autoSummarise: true,
+    autoReviewNewHead: false,
+  });
+  await nextTick();
+  expect(run).not.toHaveBeenCalled();
+
+  prefs.reviewGuidance = "Explain who can see this change.";
+  await vi.waitFor(() => expect(branches.reading.value).toBe(false));
+  branches.close();
+  profile.settings.models.github = "another-model";
+  await nextTick();
+  expect(branches.card(topic).status).toBe("New commits");
+  await branches.open(topic);
+  expect(run).not.toHaveBeenCalled();
+  prefs.autoReviewNewHead = true;
+  await vi.waitFor(() =>
+    expect(branches.review.value?.revision).toBe("b".repeat(64)),
+  );
+  expect(run).toHaveBeenCalledOnce();
 });
 
 it("refreshes the named card without changing the open pane or reviewing an unchanged branch", async () => {

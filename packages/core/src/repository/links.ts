@@ -2,7 +2,7 @@ import { sourceDiffLines } from "../diff/lines";
 import type { FilePatch } from "../diff/patch";
 import { parseRepository, validatePullNumber } from "./address";
 import { RepositoryError } from "./errors";
-import { isGitObjectId } from "./object-id";
+import { gitObjectIdFor, isGitObjectId } from "./object-id";
 import { isPinnedBlobLineUrl } from "./source-line";
 
 export function pullRequestUrl(repository: string, number: number) {
@@ -17,8 +17,8 @@ export function pullRequestUrl(repository: string, number: number) {
 }
 
 export function commitUrl(repository: string, hash: string) {
-  if (!isGitObjectId(hash)) return;
   const repo = parseRepository(repository);
+  if (!gitObjectIdFor(repo.provider)(hash)) return;
   return `${repo.url}/${repo.provider === "gitlab" ? "-/" : ""}commit/${hash}`;
 }
 
@@ -173,7 +173,9 @@ export function isRepositoryPageUrl(url: string) {
       url,
     );
   const match =
-    /^(https:\/\/[^/]+\/.+?)\/(?:-\/)?commit\/([a-fA-F0-9]{40})$/.exec(url);
+    /^(https:\/\/[^/]+\/.+?)\/(?:-\/)?commit\/([a-fA-F0-9]{40}(?:[a-fA-F0-9]{24})?)$/.exec(
+      url,
+    );
   try {
     if (azureContents)
       return parseRepository(azureContents[1]).url === azureContents[1];

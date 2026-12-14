@@ -137,7 +137,7 @@ it("browses without inference, reviews one file, and rewrites from host-owned ev
     .mockRejectedValueOnce(new Error("File assessment failed."))
     .mockResolvedValue(file);
   run.mockResolvedValue({ revision, overview, files: [file] });
-  compare.mockResolvedValueOnce({
+  compare.mockResolvedValue({
     ...data,
     cached: { files: [file], overview },
   });
@@ -145,12 +145,11 @@ it("browses without inference, reviews one file, and rewrites from host-owned ev
   expect(run).not.toHaveBeenCalled();
   await branches.runFile(file.path);
   expect(branches.fileActivity.value?.error).toBe("File assessment failed.");
-  expect(branches.review.value).toBeUndefined();
-  expect(branches.completed.value.has(file.path)).toBe(false);
+  expect(branches.review.value?.overview).toEqual(overview);
+  expect(branches.completed.value.get(file.path)).toEqual(file);
   await branches.refresh();
-  expect(branches.hostFiles.value.get(file.path)).toMatchObject({
-    kind: "file-error",
-  });
+  expect(branches.review.value?.overview).toEqual(overview);
+  expect(branches.completed.value.get(file.path)).toEqual(file);
   await branches.runFile(file.path);
   expect(assess).toHaveBeenCalledTimes(2);
   expect(branches.fileActivity.value).toBeUndefined();

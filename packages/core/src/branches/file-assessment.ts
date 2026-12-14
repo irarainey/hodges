@@ -32,15 +32,16 @@ export function branchFileAssessment(job: BranchJob) {
     if (!patch || partial || !fingerprint)
       throw new RepositoryError(branchErrors.unavailable);
     const change = boundedPatch(file, patch);
-    const report = await assessFile(
+    const assessed = await assessFile(
       change,
       patch,
       job.comparison.revision,
       undefined,
-      job.comparison.head,
+      undefined,
       () => [],
     );
     job.signal.throwIfAborted();
+    const report = { ...assessed, reviewedHead: job.comparison.head };
     const result = { path: file.path, fingerprint, report };
     return job.chats?.file(result) ?? result;
   };
@@ -64,17 +65,25 @@ export async function assessBranchFiles(job: BranchJob) {
   let failure: ReviewError | undefined;
   async function processFile(index: number) {
     const entry = eligible[index];
-    const { patch, partial, fingerprint, ...file } = entry;
-    if (!patch || partial) {
+    const { patch, partial, fingerprint, deferred, fullChangedLines, ...file } =
+      entry;
+    const saved = job.overviewOnly ? job.prior?.get(file.path) : undefined;
+    const verifiedDeferred =
+      !!deferred &&
+      !!saved &&
+      saved.fingerprint === fingerprint &&
+      fullChangedLines !== undefined;
+    if ((!patch || partial) && !verifiedDeferred) {
       recordReviewMetric("filesUnavailable");
-      const reason = branchErrors.unavailable;
+      const reason = deferred
+        ? branchErrors.deferred
+        : branchErrors.unavailable;
       changes[index] = { ...file, unavailable: reason };
       await progress({ kind: "file-unavailable", path: file.path, reason });
       return;
     }
     let result: CachedFileReport;
     if (job.overviewOnly) {
-      const saved = job.prior?.get(file.path);
       if (!saved || saved.fingerprint !== fingerprint) {
         recordFileCacheMiss(!!saved);
         recordReviewMetric("filesFailed");
@@ -114,7 +123,15 @@ export async function assessBranchFiles(job: BranchJob) {
       }
     }
     results[index] = result;
-    changes[index] = { ...file, patch, partial, review: result.report };
+    // The independently reviewed patch can exceed the remaining overview
+    // budget. Include its checked assessment and line count, not invented text.
+    changes[index] = {
+      ...file,
+      patch: patch ?? "",
+      partial,
+      review: result.report,
+      ...(verifiedDeferred && { fullChangedLines }),
+    };
     firstFileReady();
     recordReviewedFile(result.report);
     await progress({ kind: "file-done", file: result });
@@ -139,7 +156,11 @@ export async function assessBranchFiles(job: BranchJob) {
   )
     throw failure;
   if (eligible.length && !files.length)
-    throw new RepositoryError(branchErrors.incomplete);
+    throw new RepositoryError(
+      eligible.some((file) => file.deferred)
+        ? branchErrors.noRetainedDiffs
+        : branchErrors.incomplete,
+    );
   if (files.length) await job.saveFiles?.(files);
   return { changes, files, excluded };
 }

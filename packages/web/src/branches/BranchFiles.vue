@@ -12,7 +12,7 @@ import type { BranchWorkspace } from "./branch-workspace";
 
 const props = defineProps<{ controller: BranchWorkspace; reviews: BranchFileReviews }>();
 const emit = defineEmits<{ chat: [id: string]; explain: [selection: LineChatSelection] }>();
-const { comparison, repository, completed, hostFiles, reviewing, fileActivity } = props.controller;
+const { comparison, repository, completed, hostFiles, reviewing, fileActivity, restoring } = props.controller;
 const selected = defineModel<string>("selected");
 const collapsedGroups = ref<string[]>([]);
 const filter = ref<RiskFilter>("all");
@@ -36,7 +36,7 @@ function collapse(groups: string[]) {
     <p v-if="selected && !visibleFile" class="muted text-xs">Filter by Exactly → All files to show the selected file.</p>
     <ChangedFiles v-if="comparison.files.items.length" v-model:selected="visibleFile" :collapsed-groups="collapsedGroups" @update:collapsed-groups="collapse"
       :repository="repository" :reviews="reviews" :files="comparison.files.items" :ranked-groups="matchingGroups" :risk-filter="filter"
-      :host-files="hostFiles" :head-commit="comparison.head" :revision="comparison.revision" :review-disabled="reviewing || fileActivity?.running" @cancel-whole="controller.cancel"
+      :host-files="hostFiles" :head-commit="comparison.head" :revision="comparison.revision" :review-disabled="restoring || reviewing || !!fileActivity?.phase" @cancel-whole="controller.cancel"
       @chat="emit('chat', $event)" @explain="emit('explain', $event)">
       <template #filter>
         <FileRiskFilter :filter="filter" :disabled="false" :match-count="matchCount" :total="comparison.files.items.length" @apply="applyFilter" />

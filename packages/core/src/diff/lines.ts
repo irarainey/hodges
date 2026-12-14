@@ -73,6 +73,19 @@ export function changedDiffLines(patch: string): ChangedDiffLine[] {
   return changed;
 }
 
+export function countPatchChanges(patch: string) {
+  let count = 0,
+    inHunk = false;
+  for (let start = 0; start < patch.length; ) {
+    if (patch.startsWith("@@ ", start)) inHunk = true;
+    else if (inHunk && (patch[start] === "+" || patch[start] === "-")) count++;
+    const end = patch.indexOf("\n", start);
+    if (end < 0) break;
+    start = end + 1;
+  }
+  return count;
+}
+
 export function findingLines(
   changed: ChangedDiffLine[],
   finding: Pick<FileFinding, "side" | "startLine" | "endLine">,

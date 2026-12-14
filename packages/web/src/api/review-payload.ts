@@ -93,7 +93,10 @@ function report(
   );
 }
 
-function fileReport(value: unknown): value is FileReport {
+function fileReport(
+  value: unknown,
+  objectId: typeof isGitObjectId,
+): value is FileReport {
   if (!report(value, "file") || scorecardProfile(value.scores) === "mixed")
     return false;
   const { findings, scores } = value;
@@ -107,7 +110,7 @@ function fileReport(value: unknown): value is FileReport {
       "headCommit" in value ||
       "fileReviews" in value
     ) &&
-    (value.reviewedHead === undefined || isGitObjectId(value.reviewedHead)) &&
+    (value.reviewedHead === undefined || objectId(value.reviewedHead)) &&
     (value.context === undefined ||
       value.context === "deleted" ||
       value.context === "whole-file") &&
@@ -125,13 +128,16 @@ function fileReport(value: unknown): value is FileReport {
   );
 }
 
-export function isCachedFileReport(value: unknown): value is CachedFileReport {
+export function isCachedFileReport(
+  value: unknown,
+  objectId = isGitObjectId,
+): value is CachedFileReport {
   return (
     record(value) &&
     typeof value.path === "string" &&
     typeof value.fingerprint === "string" &&
     (value.discussed === undefined || value.discussed === true) &&
-    fileReport(value.report)
+    fileReport(value.report, objectId)
   );
 }
 
@@ -208,10 +214,11 @@ function validDescriptionCheck(value: unknown) {
 export function isReviewResult(
   value: unknown,
   scope: ReviewScope,
+  objectId = isGitObjectId,
 ): value is ReviewResult {
   if (scope === "file")
     return (
-      fileReport(value) &&
+      fileReport(value, objectId) &&
       (!("overviewCurrent" in value) || value.overviewCurrent === true)
     );
   return (
@@ -234,12 +241,10 @@ export function isReviewResult(
     (value.coverage === undefined ||
       validReviewCoverage(value.coverage, scope)) &&
     (value.revision === undefined || typeof value.revision === "string") &&
-    (value.headCommit === undefined ||
-      (typeof value.headCommit === "string" &&
-        /^[a-f0-9]{40}$/i.test(value.headCommit))) &&
+    (value.headCommit === undefined || objectId(value.headCommit)) &&
     (value.fileReviews === undefined ||
       (Array.isArray(value.fileReviews) &&
-        value.fileReviews.every(isCachedFileReport)))
+        value.fileReviews.every((file) => isCachedFileReport(file, objectId))))
   );
 }
 
@@ -253,7 +258,7 @@ export function checkCachedReviews(cached: unknown) {
           /^[a-f0-9]{40}$/i.test(cached.outdatedHead))) &&
       (cached.pull === undefined || isReviewResult(cached.pull, "whole PR")) &&
       Array.isArray(cached.files) &&
-      cached.files.every(isCachedFileReport) &&
+      cached.files.every((file) => isCachedFileReport(file)) &&
       (cached.commitHistory === undefined ||
         (Array.isArray(cached.commitHistory) &&
           cached.commitHistory.every(
@@ -295,7 +300,10 @@ function validBatchProgress(value: unknown) {
   );
 }
 
-export function isReviewProgress(value: unknown): value is ReviewProgress {
+export function isReviewProgress(
+  value: unknown,
+  objectId = isGitObjectId,
+): value is ReviewProgress {
   return (
     record(value) &&
     (value.revision === undefined || typeof value.revision === "string") &&
@@ -310,7 +318,7 @@ export function isReviewProgress(value: unknown): value is ReviewProgress {
         Number.isSafeInteger(value.total) &&
         value.total >= 0) ||
       (value.kind === "file-done" &&
-        isCachedFileReport(value.file) &&
+        isCachedFileReport(value.file, objectId) &&
         (value.reused === undefined || value.reused === true)) ||
       (value.kind === "file-error" &&
         typeof value.path === "string" &&

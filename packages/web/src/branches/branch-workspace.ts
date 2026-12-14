@@ -15,8 +15,8 @@ import { webActivity } from "../api/activity";
 import { useApiClient } from "../api/injection";
 import { usePreferences } from "../preferences/preferences";
 import { useWorkspaceProfile } from "../preferences/workspace-profile";
-import { compactReviewActivity } from "../review/overview/activity-label";
 import { useVisibleDetailRead } from "../workspace/visible-detail-read";
+import { branchCard } from "./branch-card";
 import { createBranchPicker } from "./branch-picker";
 import { createBranchReviews } from "./branch-reviews";
 import { createBranchUpdates } from "./branch-updates";
@@ -61,6 +61,17 @@ export function useBranchWorkspace(
         return;
       comparison.value = undefined;
       readError.value = message;
+    },
+    (data) => updates.reviewed(data),
+    async (branch, signal) => {
+      const saved = await compare(branch, signal);
+      if (
+        !signal.aborted &&
+        comparison.value?.branch === branch &&
+        comparison.value.revision === saved.revision
+      )
+        comparison.value = saved;
+      return saved;
     },
   );
   const reviewNewCommits = () =>
@@ -110,7 +121,7 @@ export function useBranchWorkspace(
           );
       }
       const newHead = updates.compared(data);
-      const state = jobs.open(data, newHead);
+      const state = jobs.open(data);
       if (selected.value === name) comparison.value = data;
       defaultBranch.value = data.defaultBranch;
       if (newHead && reviewNewCommits() && !state.review)
@@ -119,6 +130,9 @@ export function useBranchWorkspace(
   });
   const current = computed(
     () => comparison.value && jobs.states.get(comparison.value.branch),
+  );
+  const unreviewedPush = computed(
+    () => selected.value && updates.tracked.get(selected.value)?.unreviewedPush,
   );
   const review = computed(() => current.value?.review);
   const error = computed(
@@ -197,7 +211,7 @@ export function useBranchWorkspace(
         const state =
           busy && previous.revision === result.revision
             ? previous
-            : jobs.open(result, newHead);
+            : jobs.open(result);
         comparison.value = result;
         readError.value = "";
         defaultBranch.value = result.defaultBranch;
@@ -236,7 +250,7 @@ export function useBranchWorkspace(
       profile.ready &&
       preferences.autoSummarise &&
       !review.value &&
-      (!current.value?.newHead || preferences.autoReviewNewHead)
+      (!unreviewedPush.value || preferences.autoReviewNewHead)
     )
       return startReview(false, true);
   }
@@ -251,7 +265,7 @@ export function useBranchWorkspace(
       read.clear();
       reading.value = false;
       notice.value = "Comparison cancelled.";
-    } else if (current.value?.job) jobs.cancel(current.value);
+    } else if (current.value?.job) return jobs.cancel(current.value);
   }
   function reset() {
     generation++;
@@ -267,34 +281,13 @@ export function useBranchWorkspace(
     const active = name === selected.value;
     const state =
       active && !comparison.value ? undefined : jobs.states.get(name);
-    const tracking = updates.tracked.get(name);
-    const activity =
-      (active && reading.value) ||
-      (tracking?.change === "pending" && tracking.request)
-        ? "Loading comparison"
-        : compactReviewActivity(
-            state?.progress?.phase,
-            state?.file?.running ? "running" : undefined,
-          );
-    let status: string | undefined;
-    if (active && readError.value) status = "Comparison unavailable";
-    else if (tracking?.error) status = "Refresh failed";
-    else if (state?.error || state?.file?.error) status = "Review failed";
-    else if (!state?.review) {
-      if (state?.completed.size) status = "Partially reviewed";
-      else if (tracking?.change || state?.newHead) status = "New commits";
-      else if (state) status = "Not reviewed";
-    }
-    return {
-      loadingDetails: active && reading.value,
-      refreshing: (active && reading.value) || !!tracking?.request,
-      target: state?.list.target ?? configuredBase.value ?? defaultBranch.value,
-      files: state?.list.files,
-      commits: state?.list.commits,
-      level: state?.review?.overview.level,
-      activity,
-      status,
-    };
+    return branchCard(
+      state,
+      updates.tracked.get(name),
+      active && reading.value,
+      active ? readError.value : "",
+      configuredBase.value ?? defaultBranch.value,
+    );
   }
   watch(
     names,
@@ -309,8 +302,7 @@ export function useBranchWorkspace(
   watch(
     () => profile.ready && preferences.autoSummarise,
     (enabled) => {
-      if (enabled) void maybeAutoReview();
-      else
+      if (!enabled)
         for (const state of jobs.states.values())
           if (state.job?.automatic) jobs.cancel(state);
     },
@@ -328,10 +320,21 @@ export function useBranchWorkspace(
       if (base !== previousBase) {
         picker.close();
         defaultBranch.value = base;
-        updates.reset();
-      } else updates.pause();
+      }
+      updates.pause();
       jobs.clear();
       if (selected.value) void load("settings");
+    },
+  );
+  // A preference save can change both switches and the review profile at once.
+  watch(
+    [
+      () => profile.ready && preferences.autoSummarise,
+      () => preferences.autoReviewNewHead,
+    ],
+    ([enabled, pushes], [wasEnabled]) => {
+      if (enabled && (!wasEnabled || (pushes && unreviewedPush.value)))
+        void maybeAutoReview();
     },
   );
   watch(
@@ -354,6 +357,7 @@ export function useBranchWorkspace(
     comparison,
     review,
     reading,
+    restoring: computed(() => !!current.value?.restoring),
     reviewing: computed(() => !!current.value?.progress?.phase),
     progress: computed(() => current.value?.progress),
     completed: computed(() => current.value?.completed ?? emptyFiles),
@@ -364,8 +368,8 @@ export function useBranchWorkspace(
         ? jobs.reviewFile(comparison.value, path)
         : undefined,
     cancelFile: (path: string) => {
-      if (current.value?.file?.running && current.value.file.path === path)
-        jobs.cancel(current.value);
+      if (current.value?.file?.phase && current.value.file.path === path)
+        return jobs.cancel(current.value);
     },
     error,
     notice: computed(() => notice.value || current.value?.notice || ""),

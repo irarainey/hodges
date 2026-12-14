@@ -1,8 +1,9 @@
 import type { BranchComparison } from "@workspace/core/contracts";
 import { shallowReactive } from "vue";
 
-interface Tracked {
+export interface Tracked {
   head?: string;
+  unreviewedPush?: boolean;
   // An unloaded change needs no further comparison until opened. A pending
   // change still needs to complete (or retry) the refresh that discovered it.
   change?: "unloaded" | "pending";
@@ -57,6 +58,7 @@ export function createBranchUpdates(options: {
       state.error = undefined;
       if (state.head !== undefined && state.head !== head) {
         state.change = "pending";
+        state.unreviewedPush = true;
         options.invalidate(name);
       }
       state.head = head;
@@ -104,6 +106,7 @@ export function createBranchUpdates(options: {
     if (!state) return false;
     const changed =
       !!state.change || (state.head !== undefined && state.head !== head);
+    if (changed) state.unreviewedPush = true;
     state.head = head;
     state.change = undefined;
     state.error = undefined;
@@ -115,6 +118,10 @@ export function createBranchUpdates(options: {
     pause,
     select,
     compared,
+    reviewed({ branch, head }: BranchComparison) {
+      const state = tracked.get(branch);
+      if (state?.head === head) state.unreviewedPush = false;
+    },
     refreshCard(name: string) {
       const state = tracked.get(name);
       if (state && options.available())
@@ -126,6 +133,7 @@ export function createBranchUpdates(options: {
       pause();
       for (const state of tracked.values()) {
         state.head = undefined;
+        state.unreviewedPush = false;
         state.change = undefined;
         state.error = undefined;
       }

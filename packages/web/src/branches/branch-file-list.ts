@@ -20,11 +20,18 @@ export function branchFileReviews(controller: BranchWorkspace) {
               patch,
               revision: comparison.value?.revision,
             }
-          : {
-              ...file,
-              kind: "unavailable",
-              reason: "No text diff was available for this file.",
-            },
+          : file.deferred
+            ? {
+                kind: "deferred",
+                reason:
+                  "This diff exceeded the comparison’s preview budget. Review this file on its own to assess it.",
+                fingerprint: file.fingerprint,
+              }
+            : {
+                ...file,
+                kind: "unavailable",
+                reason: "No text diff was available for this file.",
+              },
       );
     }
     return changes;
@@ -35,9 +42,11 @@ export function branchFileReviews(controller: BranchWorkspace) {
     if (
       saved &&
       !saved.report.previous &&
-      change?.kind === "patch" &&
-      !change.partial &&
-      change.fingerprint === saved.fingerprint
+      ((change?.kind === "patch" &&
+        !change.partial &&
+        change.fingerprint === saved.fingerprint) ||
+        (change?.kind === "deferred" &&
+          (!change.fingerprint || change.fingerprint === saved.fingerprint)))
     )
       return saved.report.chatId;
   }
@@ -74,7 +83,6 @@ export function branchFileReviews(controller: BranchWorkspace) {
     }
   }
   function visibleFile(path: string) {
-    if (fileActivity.value?.running && fileActivity.value.path === path) return;
     return completed.value.get(path);
   }
   const files = {
@@ -89,10 +97,11 @@ export function branchFileReviews(controller: BranchWorkspace) {
     stateFor(path) {
       const local = fileActivity.value;
       if (local?.path === path) {
-        if (local.running) return { kind: "running" };
+        if (local.phase) return { kind: local.phase };
         if (local.error) return { kind: "error", message: local.error };
       }
       const change = previews.value.get(path);
+      if (change?.kind === "deferred") return;
       if (change?.kind === "unavailable") return change;
       if (change?.partial)
         return { kind: "unavailable", reason: "The text diff is incomplete." };

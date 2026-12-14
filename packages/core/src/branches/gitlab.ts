@@ -1,20 +1,57 @@
-import { displayPatchChars } from "../diff/preview";
+import { createHash } from "node:crypto";
+import { boundedBody } from "../diff/file-contents";
 import { isRecord } from "../pulls/context";
-import { gitlabFile } from "../pulls/gitlab-diffs";
-import { isGitObjectId } from "../repository/object-id";
-import { invalid } from "./errors";
+import { completeGitlabDiff, gitlabFile } from "../pulls/gitlab-diffs";
+import { RepositoryError } from "../repository/errors";
+import { gitObjectIdFor } from "../repository/object-id";
+import { branchErrors, invalid } from "./errors";
 import { branchPatches } from "./patches";
 import type { BranchReader } from "./refs";
+
+const gitlabId = gitObjectIdFor("gitlab");
+const maxCompareResponseBytes = 8 * 1024 * 1024;
+
+async function readCompare(reader: BranchReader, from: string, to: string) {
+  // GitLab's compare endpoint does not paginate. Bound the decoded body,
+  // including commit metadata and JSON escaping, before parsing any rows.
+  const url = new URL("repository/compare", reader.root);
+  url.search = new URLSearchParams({ from, to, straight: "false" }).toString();
+  try {
+    const response = await reader.request(url);
+    const body = await boundedBody(response, maxCompareResponseBytes).catch(
+      (cause) => {
+        throw new RepositoryError(
+          branchErrors.interruptedComparison,
+          undefined,
+          { cause },
+        );
+      },
+    );
+    reader.signal.throwIfAborted();
+    if (!body) throw new RepositoryError(branchErrors.compareLimit);
+    try {
+      return JSON.parse(new TextDecoder().decode(body)) as unknown;
+    } catch (cause) {
+      return invalid(cause);
+    }
+  } finally {
+    reader.signal.throwIfAborted();
+  }
+}
 
 export async function gitlabComparison(
   reader: BranchReader,
   base: string,
   head: string,
+  selected?: string,
 ) {
+  const sameFormat = (id: unknown): id is string =>
+    gitlabId(id) && id.length === head.length;
+  if (!gitlabId(head) || !sameFormat(base)) return invalid();
   const { data: ancestor } = await reader.get(
     `/repository/merge_base?refs[]=${base}&refs[]=${head}`,
   );
-  if (!isRecord(ancestor) || !isGitObjectId(ancestor.id)) return invalid();
+  if (!isRecord(ancestor) || !sameFormat(ancestor.id)) return invalid();
   const mergeBase = ancestor.id.toLowerCase();
   if (mergeBase === head)
     return {
@@ -22,11 +59,7 @@ export async function gitlabComparison(
       files: { items: [], truncated: false },
       commits: { items: [], truncated: false },
     };
-  const { data } = await reader.get("/repository/compare", {
-    from: base,
-    to: head,
-    straight: "false",
-  });
+  const data = await readCompare(reader, base, head);
   if (
     !isRecord(data) ||
     !isRecord(data.commit) ||
@@ -38,11 +71,7 @@ export async function gitlabComparison(
   )
     return invalid();
   const commits = data.commits.slice(0, 100).map((row) => {
-    if (
-      !isRecord(row) ||
-      !isGitObjectId(row.id) ||
-      typeof row.title !== "string"
-    )
+    if (!isRecord(row) || !sameFormat(row.id) || typeof row.title !== "string")
       return invalid();
     const time =
       typeof row.committed_date === "string"
@@ -54,15 +83,26 @@ export async function gitlabComparison(
       ...(Number.isFinite(time) && { committedAt: time }),
     };
   });
-  const patches = branchPatches();
+  const patches = branchPatches(selected);
   const files = data.diffs.slice(0, 300).map((row) => {
     if (!isRecord(row)) return invalid();
-    const entry = gitlabFile(row, mergeBase, head, 1, displayPatchChars);
+    const { file, row: metadata } = gitlabFile(row, mergeBase, head, 1);
+    if (!patches.wanted(file.path)) return { ...file, partial: true };
+    const mode = metadata.modeChange;
+    const diff = row.diff;
+    const patch =
+      typeof mode === "string"
+        ? [mode, typeof diff === "string" && diff].filter(Boolean).join("\n")
+        : diff;
     return patches.take(
-      entry.file,
-      row.diff,
-      !!entry.row.providerPartial || !!entry.row.submodule,
-      entry.row.patchId,
+      file,
+      patch,
+      typeof diff !== "string" ||
+        !completeGitlabDiff(row, diff) ||
+        !!metadata.submodule,
+      typeof patch === "string"
+        ? createHash("sha256").update(patch).digest("hex")
+        : undefined,
     );
   });
   return {

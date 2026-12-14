@@ -1,10 +1,15 @@
 import { setImmediate } from "node:timers/promises";
-import { afterEach, expect, it, vi } from "vitest";
-import { getBranchComparison, reviewBranch } from "../../src/branches/review";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
+import {
+  getBranchComparison,
+  reviewBranch,
+  reviewBranchFile,
+} from "../../src/branches/review";
 import { ReviewCache } from "../../src/cache/review-cache";
 import type { PullAssessments } from "../../src/contracts/analysis-engine";
 import type { ReviewProgress } from "../../src/contracts/review-options";
 import { StaleFileDiffError } from "../../src/repository/errors";
+import { reviewRequestTimeout } from "../../src/review/models/policy";
 import { ReviewError } from "../../src/review/reports/errors";
 import { fixtureScores } from "../fixtures/risk-scores";
 import {
@@ -19,6 +24,44 @@ import {
 } from "./fixture";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("renews the standalone branch deadline between completed blocks", async () => {
+  const response = data();
+  response.files[0] = {
+    filename: "long.ts",
+    status: "added",
+    additions: 1700,
+    deletions: 0,
+    patch: `@@ -0,0 +1,1700 @@\n${"+row\n".repeat(1700)}`,
+  };
+  provider(response);
+  const { revision } = await compare();
+  const options = request(revision);
+  options.slots.setLimit(1);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const model = engine();
+  model.summariseFile.mockImplementation(async (_, _file, signal) => {
+    vi.advanceTimersByTime(reviewRequestTimeout(undefined, true) / 2 + 1);
+    signal.throwIfAborted();
+    return {
+      level: "ok",
+      scores: fixtureScores(0),
+      summary: "One block.",
+      findings: [],
+    };
+  });
+  const reviewed = await reviewBranchFile(
+    { ...model, combineFileSummaries: async () => ({ summary: "Combined." }) },
+    { ...options, path: "long.ts" },
+  );
+  expect(reviewed.report).toMatchObject({
+    reviewedChunks: 2,
+    summary: "Combined.",
+  });
+});
 
 it("reviews only complete eligible diffs and synthesises their evidence without PR metadata", async () => {
   provider();

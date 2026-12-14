@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ArrowLeft } from "@lucide/vue";
 import type { LineChatSelection } from "@workspace/core/contracts";
-import { excludedFileCategory } from "@workspace/core/risk";
 import { computed } from "vue";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
@@ -18,11 +17,12 @@ import ReviewToolbar from "../workspace/ReviewToolbar.vue";
 import BranchCommits from "./BranchCommits.vue";
 import BranchFiles from "./BranchFiles.vue";
 import type { BranchFileReviews } from "./branch-file-list";
+import { canWriteBranchOverview } from "./branch-review-evidence";
 import type { BranchWorkspace } from "./branch-workspace";
 
 const props = defineProps<{ controller: BranchWorkspace; fileReviews: BranchFileReviews; narrow: boolean; chatOpen: boolean }>();
 const emit = defineEmits<{ back: []; toggleChat: []; chat: [id?: string, lines?: LineChatSelection] }>();
-const { repository, selected, comparison, review, completed, fileActivity, progress, reading, reviewing, error, notice, runReview, writeOverview, cancel } = props.controller;
+const { repository, selected, comparison, review, completed, fileActivity, progress, reading, reviewing, restoring, error, notice, runReview, writeOverview, cancel } = props.controller;
 const tab = defineModel<string>("tab", { default: "overview" });
 const selectedFile = defineModel<string>("selectedFile");
 const counts = computed(() => summariseFileReviews(comparison.value?.files.items ?? [], completed.value, comparison.value?.head));
@@ -36,9 +36,8 @@ const commitCount = computed(() => {
   const commits = comparison.value?.commits;
   return commits && { count: commits.items.length, truncated: commits.truncated };
 });
-const activity = computed(() => reviewActivityLabel(progress.value, fileActivity.value?.running ? "running" : undefined, undefined, "branch"));
-const canWrite = computed(() => completed.value.size > 0 && comparison.value?.files.items.every(file =>
-  excludedFileCategory(file.path) || !file.patch || file.partial || completed.value.has(file.path)));
+const activity = computed(() => restoring.value ? "Checking saved reviews…" : reviewActivityLabel(progress.value, fileActivity.value?.phase, undefined, "branch"));
+const canWrite = computed(() => canWriteBranchOverview(comparison.value, completed.value));
 </script>
 
 <template>
@@ -60,17 +59,17 @@ const canWrite = computed(() => completed.value.size > 0 && comparison.value?.fi
       <template v-if="progress?.phase === 'running'" #overview-icon>
         <ReviewProgress compact :label="pullActivity(progress, 'branch')" />
       </template>
-      <template v-if="filePhase || fileActivity?.running" #files-icon>
+      <template v-if="filePhase || fileActivity?.phase" #files-icon>
         <ReviewProgress compact :preparing="filePhase" :count="progress?.fileCount" />
       </template>
       <template #actions>
         <ReviewActionButton v-if="comparison?.files.items.length" subject="whole branch" :idle-label="review ? 'Review all files again' : 'Review all files'"
-          :disabled="!!fileActivity?.running || progress?.overviewOnly" :busy="reviewing && !progress?.overviewOnly" @click="reviewing ? cancel() : runReview()" />
+          :disabled="restoring || !!fileActivity?.phase || progress?.overviewOnly" :busy="reviewing && !progress?.overviewOnly" @click="reviewing ? cancel() : runReview()" />
       </template>
     </ReviewToolbar>
     <TabsContent v-if="comparison || !error" value="overview" class="section-body">
       <ReportCard class="overview-report" branch review-subject="branch overview"
-        :report="reviewing ? undefined : review?.overview" :busy="progress?.overviewOnly" :read-only="!canWrite || reviewing || !!fileActivity?.running"
+        :report="review?.overview" :busy="progress?.overviewOnly" :read-only="!canWrite || restoring || reviewing || !!fileActivity?.phase"
         :error="comparison ? error : undefined" :progress-label="activity ?? (reading ? 'Loading branch details…' : undefined)"
         @summarise="writeOverview" @cancel="cancel" @chat="emit('chat', $event)">
         <template v-if="progress?.writingSince !== undefined" #progress-detail><OverviewElapsed :since="progress.writingSince" /></template>

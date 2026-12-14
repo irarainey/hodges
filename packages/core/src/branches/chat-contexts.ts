@@ -11,7 +11,10 @@ type Source = NonNullable<ChatContext["branchSource"]>;
 // An Azure file can become unreadable even though the commits and paths still exist.
 export function branchWitnesses(comparison: BranchComparison) {
   const files = new Map(
-    comparison.files.items.map((file) => [file.path, file.fingerprint]),
+    comparison.files.items.map((file) => [
+      file.path,
+      file.partial && !file.deferred ? undefined : file.fingerprint,
+    ]),
   );
   const overview = digest([
     comparison.files.truncated,
@@ -19,7 +22,7 @@ export function branchWitnesses(comparison: BranchComparison) {
       f.path,
       f.previousPath,
       f.status,
-      f.fingerprint,
+      f.deferred ? null : f.fingerprint,
       f.partial,
     ]),
     comparison.commits,
@@ -30,9 +33,17 @@ export function branchWitnesses(comparison: BranchComparison) {
 export function branchSource(
   comparison: BranchComparison,
   witness: string,
+  deferred?: [string, string][],
 ): Source {
   const { base, head, defaultBranch, revision } = comparison;
-  return { base, head, defaultBranch, revision, witness };
+  return {
+    base,
+    head,
+    defaultBranch,
+    revision,
+    witness,
+    ...(deferred?.length && { deferred }),
+  };
 }
 
 export function branchChatContexts(
@@ -53,8 +64,8 @@ export function branchChatContexts(
     file(file: CachedFileReport): CachedFileReport {
       const entry = entries.get(file.path);
       if (
-        !entry?.patch ||
-        entry.partial ||
+        !entry ||
+        ((!entry.patch || entry.partial) && !entry.deferred) ||
         entry.fingerprint !== file.fingerprint
       )
         return file;
@@ -70,14 +81,18 @@ export function branchChatContexts(
           branchSource: branchSource(comparison, file.fingerprint),
           evidence: {
             comparison: comparisonInfo,
-            change: boundedPatch(
-              {
-                path: entry.path,
-                previousPath: entry.previousPath,
-                status: entry.status,
-              },
-              entry.patch,
-            ),
+            ...(entry.patch
+              ? {
+                  change: boundedPatch(
+                    {
+                      path: entry.path,
+                      previousPath: entry.previousPath,
+                      status: entry.status,
+                    },
+                    entry.patch,
+                  ),
+                }
+              : { savedReviewOnly: true }),
           },
         },
         { identity: [revision, file.fingerprint] },
@@ -96,6 +111,9 @@ export function branchChatContexts(
           branchSource: branchSource(
             comparison,
             branchWitnesses(comparison).overview,
+            files
+              .filter((file) => entries.get(file.path)?.deferred)
+              .map((file) => [file.path, file.fingerprint]),
           ),
           evidence: {
             comparison: comparisonInfo,

@@ -13,6 +13,10 @@ Use the card's **…** menu to **Refresh branch**, **Review** (or **Review again
 
 **Commits** lists up to 100 commits; select an ID to open it on the provider's website. The file list shows up to 300 files. Hodges flags incomplete lists and skips files without a complete text diff. If either branch moves during review, refresh the comparison. A branch has no request description, posted comments or approvals. Individual commit reviews are available on PRs and MRs, not standalone branches.
 
+If a large branch leaves no room for a file's preview, choose **Review** on that file. Hodges reads its diff separately. A file the provider can't supply in full still won't receive a rating. **Rewrite overview** can use a verified individual review even when the preview didn't fit.
+
+GitLab sends branch comparisons in a single response. If it exceeds 8 MiB, Hodges stops without assigning a rating. Choose a closer target in **Preferences → Repos** if that matches what you want to review, or review the MR instead.
+
 ## Find a pull request
 
 Select a PR title to open it, or use the card's **…** menu to refresh, review or cancel. You can open a PR as soon as its title appears. Counts and ratings load afterwards. Filtering by approval or risk waits for those checks.

@@ -43,7 +43,13 @@ export function usePullWorkspace(repository: string) {
   );
   const pullQueue = shallowRef<ReturnType<typeof createPullQueue>>();
   const pullReviews = shallowRef<ReturnType<typeof createPullReviews>>();
-  const pane = useSelectedPull(repository, active, pullQueue, pullReviews);
+  const pullVisible = computed(
+    () =>
+      active.value &&
+      !branches.selected.value &&
+      (!workspace.narrow || !workspace.mobileQueueVisible),
+  );
+  const pane = useSelectedPull(repository, pullVisible, pullQueue, pullReviews);
   const {
     selected,
     selectedFile,
@@ -57,11 +63,7 @@ export function usePullWorkspace(repository: string) {
     closeFileFor,
   } = pane;
   const openPull = computed(() =>
-    active.value &&
-    !branches.selected.value &&
-    (!workspace.narrow || !workspace.mobileQueueVisible)
-      ? selected.value?.number
-      : undefined,
+    pullVisible.value ? selected.value?.number : undefined,
   );
   const commentUpdates = createCommentUpdates(() => openPull.value);
   const fileRiskFilter = useFileRiskFilter(
@@ -126,9 +128,6 @@ export function usePullWorkspace(repository: string) {
       }
     return ids;
   });
-  function cancelReview(number: number) {
-    pullReviews.value?.cancel(number);
-  }
   function generated(
     result: PullReviewResult,
     number: number,
@@ -273,11 +272,11 @@ export function usePullWorkspace(repository: string) {
           if (!current) commitsByPull.delete(number);
           if (selected.value?.number !== number) return;
           if (!current) return close();
-          const reviewNewHead =
+          const reviewPush =
             change === "New commits" &&
-            preferences.autoSummarise &&
-            preferences.autoReviewNewHead;
-          void load(current, reviewNewHead ? "new-head" : "refresh");
+            (!pullVisible.value ||
+              (preferences.autoSummarise && preferences.autoReviewNewHead));
+          void load(current, reviewPush ? "new-head" : "refresh");
         },
         {
           read: () => profile.settings.pullFilters[repository] ?? [],
@@ -383,7 +382,7 @@ export function usePullWorkspace(repository: string) {
     commitReviews,
     currentChatIds,
     commitsByPull,
-    cancelReview,
+    cancelReview: (number: number) => pullReviews.value?.cancel(number),
     open(pr: PullSummary) {
       branches.picker.close();
       const resume =

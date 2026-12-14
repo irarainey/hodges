@@ -26,7 +26,11 @@ import {
 } from "../observability/review-metrics";
 import { withSourceReadPhase } from "../observability/source-read-metrics";
 import type { RepositoryGrant } from "../repository/address";
-import { RepositoryError, StaleFileDiffError } from "../repository/errors";
+import {
+  RepositoryError,
+  ReviewSupersededError,
+  StaleFileDiffError,
+} from "../repository/errors";
 import type { ReviewJob } from "../review/job";
 import { type ReviewLifetime, withReviewLifetime } from "../review/lifetime";
 import {
@@ -35,11 +39,16 @@ import {
 } from "../review/models/available";
 import type { SessionReviewSlots } from "../review/scheduler";
 import { branchChatContexts } from "./chat-contexts";
-import { getBranchComparison, verifyBranchComparison } from "./comparison";
+import {
+  getBranchComparison,
+  verifyBranchComparison,
+  verifyDeferredBranchFiles,
+} from "./comparison";
 import { branchErrors } from "./errors";
 import {
   type BranchReviewSettings,
   branchReviewCache,
+  branchReviewProfile,
   branchSettings,
 } from "./saved-review";
 
@@ -78,6 +87,13 @@ export interface BranchJob extends ReviewLifetime {
   saveFiles?: (files: CachedFileReport[]) => Promise<void>;
 }
 
+// Cache writers are acquired after the provider read. Also order same-file jobs
+// at request time so a slow snapshot cannot claim a writer after its replacement.
+const activeFiles = new WeakMap<
+  SessionReviewSlots,
+  Map<string, ReviewLifetime["stop"]>
+>();
+
 export async function withBranchJob<T>(
   service: BranchService,
   request: BranchRequest,
@@ -108,7 +124,31 @@ export async function withBranchJob<T>(
       recordSelectedModels(models, credentials);
       recordReviewMetric("concurrencyLimit", slots.capacity);
       recordReviewMetric("modelCount", models.length || 1);
-      return withReviewLifetime(request.signal, model, file, execute);
+      return withReviewLifetime(
+        request.signal,
+        model,
+        file,
+        async (lifetime) => {
+          if (!file || typeof branch !== "string") return execute(lifetime);
+          const key = JSON.stringify([
+            grant.url,
+            branch,
+            revision,
+            path,
+            ...branchReviewProfile(credentials, settings),
+          ]);
+          const active =
+            activeFiles.get(slots) ?? new Map<string, ReviewLifetime["stop"]>();
+          activeFiles.set(slots, active);
+          active.get(key)?.(new ReviewSupersededError(branchErrors.superseded));
+          active.set(key, lifetime.stop);
+          try {
+            return await execute(lifetime);
+          } finally {
+            if (active.get(key) === lifetime.stop) active.delete(key);
+          }
+        },
+      );
     },
     request.metrics,
     request.activity,
@@ -130,6 +170,7 @@ export async function withBranchJob<T>(
             branch,
             signal,
             request.targetBranch,
+            path,
           ),
         ),
     );
@@ -161,12 +202,25 @@ export async function withBranchJob<T>(
         throw new RepositoryError(branchErrors.unavailable);
       }
     }
-    const cache = branchReviewCache(
+    const saved = branchReviewCache(
       grant.url,
       credentials,
       comparison,
       settings,
-    )?.begin(
+    );
+    if (overviewOnly && saved) {
+      await withSourceReadPhase("fileEvidence", () =>
+        verifyDeferredBranchFiles(
+          grant,
+          credentials,
+          comparison,
+          saved.savedPaths(),
+          signal,
+        ),
+      );
+      signal.throwIfAborted();
+    }
+    const cache = saved?.begin(
       path !== undefined ? "file" : overviewOnly ? "overview" : "all",
       path,
     );

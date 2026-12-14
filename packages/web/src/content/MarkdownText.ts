@@ -30,6 +30,7 @@ export const reviewReferences: InjectionKey<ComputedRef<References>> =
 
 interface LinkContext extends References {
   pattern: RegExp;
+  hashLength: number;
 }
 
 function linkedText(text: string, refs?: LinkContext): VNodeChild {
@@ -48,7 +49,7 @@ function linkedText(text: string, refs?: LinkContext): VNodeChild {
         href = pullRequestUrl(refs.repository, number);
     } else {
       const matches =
-        hash.length === 40
+        hash.length === 64 || hash.length === refs.hashLength
           ? [hash]
           : [...refs.commits].filter((id) => id.startsWith(hash.toLowerCase()));
       if (matches.length === 1) href = commitUrl(refs.repository, matches[0]);
@@ -175,7 +176,7 @@ function nodes(
     } else if (token.type === "code_inline") {
       parent.push(
         h("code", [
-          !inLink && /^(?:[#!][1-9]\d*|[a-f0-9]{7,40})$/i.test(token.content)
+          !inLink && /^(?:[#!][1-9]\d*|[a-f0-9]{7,64})$/i.test(token.content)
             ? linkedText(token.content, refs)
             : token.content,
         ]),
@@ -214,9 +215,14 @@ export default defineComponent({
       const { repository } = references.value;
       const pattern =
         requestTerms(repository).prefix === "!"
-          ? /(?<![\w/#!-])(?:(?:(MR|merge request)\s+)?!([1-9]\d*)\b|([a-f0-9]{7,40})\b)/gi
+          ? /(?<![\w/#!-])(?:(?:(MR|merge request)\s+)?!([1-9]\d*)\b|([a-f0-9]{7,64})\b)/gi
           : /(?<![\w/#-])(?:(?:(PR|pull request)\s+)?#([1-9]\d*)\b|([a-f0-9]{7,40})\b)/gi;
-      return { ...references.value, pattern };
+      const hashLength = [...references.value.commits].some(
+        (id) => id.length === 64,
+      )
+        ? 64
+        : 40;
+      return { ...references.value, pattern, hashLength };
     });
     return () => {
       if (props.plain) return h("p", [linkedText(props.text, refs?.value)]);

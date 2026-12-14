@@ -7,4 +7,5 @@ export type DisplayPatch = Omit<FilePatch, "fingerprint"> & {
 };
 export type DisplayChange =
   | DisplayPatch
+  | { kind: "deferred"; reason: string; fingerprint?: string }
   | Extract<FileChange, { kind: "unavailable" }>;

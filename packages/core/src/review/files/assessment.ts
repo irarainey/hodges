@@ -43,6 +43,7 @@ type PatchAssessmentJob = Pick<
   | "credentials"
   | "length"
   | "guidance"
+  | "blockCompleted"
 >;
 
 export function createFileAssessment(job: ReviewJob | PatchAssessmentJob) {
@@ -259,7 +260,7 @@ export function createFileAssessment(job: ReviewJob | PatchAssessmentJob) {
           if (!result.checkedSources?.length)
             checkpoint?.reports.set(index, report);
           completed++;
-          pull?.blockCompleted?.();
+          job.blockCompleted?.();
           await notify();
         },
         selection.models.length || 1,
@@ -310,7 +311,7 @@ export function createFileAssessment(job: ReviewJob | PatchAssessmentJob) {
             ),
           { retryFileFormat: true },
         );
-        pull?.blockCompleted?.();
+        job.blockCompleted?.();
         return value;
       },
     ).catch((error: unknown) => {

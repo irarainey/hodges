@@ -89,9 +89,10 @@ it("reflows all commit prose breaks without joining paragraphs, list items or co
 
 it("links GitLab merge requests, not issue numbers or MRs from a different project", async () => {
   const repository = "https://gitlab.com/group/subgroup/project";
+  const sha = "abc12345".repeat(8);
   const app = createSSRApp(() =>
     h(MarkdownText, {
-      text: "See `!12`, MR !7 and merge request !8. Not #12, other/project!12 or !9.",
+      text: `See \`!12\`, MR !7, merge request !8 and \`${sha}\` (or ${sha.slice(0, 40)}). Not #12, other/project!12 or !9.`,
     }),
   );
   app.provide(
@@ -99,11 +100,15 @@ it("links GitLab merge requests, not issue numbers or MRs from a different proje
     computed(() => ({
       repository,
       pulls: new Set([12]),
-      commits: new Set<string>(),
+      commits: new Set([sha]),
     })),
   );
   const html = await renderToString(app);
-  expect(html.match(/<a /g)).toHaveLength(3);
+  expect(html.match(/<a /g)).toHaveLength(5);
+  expect(html).toContain(`href="${repository}/-/commit/${sha}"`);
+  expect(html).not.toContain(
+    `href="${repository}/-/commit/${sha.slice(0, 40)}"`,
+  );
   for (const id of [12, 7, 8])
     expect(html).toContain(`href="${repository}/-/merge_requests/${id}"`);
 });

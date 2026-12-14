@@ -11,6 +11,7 @@ import {
   shallowReactive,
   shallowRef,
   toRef,
+  watch,
 } from "vue";
 import { useSession } from "../account/session";
 import { useApiClient } from "../api/injection";
@@ -34,7 +35,7 @@ type DetailIntent = "open" | "refresh" | "new-head" | "sync";
 
 export function useSelectedPull(
   repository: string,
-  active: ComputedRef<boolean>,
+  visible: ComputedRef<boolean>,
   pullQueue: ShallowRef<ReturnType<typeof createPullQueue> | undefined>,
   pullReviews: ShallowRef<ReturnType<typeof createPullReviews> | undefined>,
 ) {
@@ -44,7 +45,7 @@ export function useSelectedPull(
   const reviewModel = toRef(preferences, "reviewModel");
   const selected = ref<PullSummary>();
   const selectedFile = ref<string>();
-  const displayRead = useVisibleDetailRead(active);
+  const displayRead = useVisibleDetailRead(visible);
   const preview = useOpeningPreview();
   const details = shallowRef<ReviewedPullDetails>();
   const detailError = ref("");
@@ -53,7 +54,7 @@ export function useSelectedPull(
   const commitsByPull = shallowReactive(
     new Map<number, ReturnType<typeof createCommitReviews>>(),
   );
-  let detailVersion = 0;
+  const automaticRequested = ref(false);
   let retryLoad: (() => Promise<void>) | undefined;
 
   function closeFileFor(number: number) {
@@ -88,7 +89,7 @@ export function useSelectedPull(
       fileReviews.value?.completed,
       commitReviews.value?.current.report?.level,
     );
-    ++detailVersion;
+    automaticRequested.value = false;
     displayRead.clear();
     preview.clear();
     retryLoad = undefined;
@@ -112,6 +113,7 @@ export function useSelectedPull(
 
   function autoReviewEnabled(state?: PullReviewState) {
     return (
+      visible.value &&
       preferences.autoSummarise &&
       (!state?.outdatedHead || preferences.autoReviewNewHead)
     );
@@ -120,8 +122,7 @@ export function useSelectedPull(
   function maybeAutoReview(refreshOverview = false) {
     const number = selected.value?.number;
     const reviews = pullReviews.value;
-    if (!active.value || !details.value || !reviews || number === undefined)
-      return;
+    if (!details.value || !reviews || number === undefined) return;
     const state = reviews.states.get(number);
     if (state?.phase || !autoReviewEnabled(state)) return;
     if (state?.report && !refreshOverview && !state.outdatedHead) {
@@ -135,7 +136,7 @@ export function useSelectedPull(
     const number = selected.value?.number;
     const reviews = pullReviews.value;
     if (
-      !active.value ||
+      !visible.value ||
       !preferences.autoSummarise ||
       !preferences.autoReviewDescription ||
       number === undefined ||
@@ -371,16 +372,15 @@ export function useSelectedPull(
     }
   }
   function setAutomatic(enabled: boolean) {
-    if (!enabled) {
-      pullReviews.value?.cancelAutomatic();
-    } else if (details.value) {
-      // Review the displayed details, unless the same preferences save changes their profile.
-      const version = detailVersion;
-      queueMicrotask(() => {
-        if (version === detailVersion) maybeAutoReview();
-      });
-    }
+    automaticRequested.value = enabled && !!details.value;
+    if (!enabled) pullReviews.value?.cancelAutomatic();
   }
+  // Apply the saved preferences together, only when these details are displayed.
+  watch([automaticRequested, visible], ([requested, displayed]) => {
+    if (!requested || !displayed) return;
+    automaticRequested.value = false;
+    maybeAutoReview();
+  });
   return {
     selected,
     selectedFile,

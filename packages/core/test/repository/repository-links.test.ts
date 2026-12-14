@@ -28,6 +28,26 @@ it.each([
   },
 );
 
+it("opens SHA-256 source and commit links only on GitLab", () => {
+  const sha = "ab".repeat(32);
+  const gitlab = "https://gitlab.com/group/subgroup/project";
+  expect(commitUrl(gitlab, sha)).toBe(`${gitlab}/-/commit/${sha}`);
+  const source = sourceLineUrl(gitlab, sha, "src/run", 2);
+  expect.assert(source);
+  expect(source).toBe(`${gitlab}/-/blob/${sha}/src/run#L2`);
+  expect(isRepositoryPageUrl(`${gitlab}/-/commit/${sha}`)).toBe(true);
+  expect(isRepositoryPageUrl(source)).toBe(true);
+  for (const repo of [
+    "https://github.com/example/repo",
+    "https://dev.azure.com/org/proj/_git/repo",
+  ]) {
+    expect(commitUrl(repo, sha)).toBeUndefined();
+    expect(sourceLineUrl(repo, sha, "src/run", 2)).toBeUndefined();
+    expect(isRepositoryPageUrl(`${repo}/commit/${sha}`)).toBe(false);
+    expect(isRepositoryPageUrl(`${repo}/blob/${sha}/src/run#L2`)).toBe(false);
+  }
+});
+
 it("opens a nested GitLab project, MR, commit and selected diff line, never forwarding a comment", async () => {
   const project = "https://gitlab.com/example/team/project";
   const pull = `${project}/-/merge_requests/12`;

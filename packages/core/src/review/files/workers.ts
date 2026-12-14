@@ -1,7 +1,11 @@
 import type { ReviewCache } from "../../cache/review-cache";
 import type { CachedFileReport } from "../../contracts/reports";
 import type { ReviewProgress } from "../../contracts/review-options";
-import { changedDiffLines, findingLines } from "../../diff/lines";
+import {
+  changedDiffLines,
+  countPatchChanges,
+  findingLines,
+} from "../../diff/lines";
 import { reviewContext } from "../../diff/patch";
 import { snapshotChange } from "../../diff/snapshot-change";
 import { recordHandledException } from "../../observability/host-diagnostics";
@@ -257,17 +261,4 @@ export async function assessListedFiles(
   await progress({ kind: "files-listed", total: entries.length });
   await slots.runFileWorkers(entries.length, signal, worker);
   return { changes, postChangeFiles, fileResults, reusedFiles, reviewFailure };
-}
-
-function countPatchChanges(patch: string) {
-  let count = 0,
-    inHunk = false;
-  for (let start = 0; start < patch.length; ) {
-    if (patch.startsWith("@@ ", start)) inHunk = true;
-    else if (inHunk && (patch[start] === "+" || patch[start] === "-")) count++;
-    const end = patch.indexOf("\n", start);
-    if (end < 0) break;
-    start = end + 1;
-  }
-  return count;
 }

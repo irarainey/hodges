@@ -119,10 +119,11 @@ const visibleGroups = computed(() => {
       const report = cached;
       const progress = props.hostFiles?.get(file.path);
       const host = progress?.revision === props.revision ? progress : undefined;
+      const deferred = "previews" in props.reviews && props.reviews.previews.get(file.path)?.kind === "deferred";
       const local = props.reviews.stateFor(file.path);
       const wholeFile = host?.kind === "file-start" && local?.kind !== "running" && local?.kind !== "queued";
       const state = wholeFile ? { kind: "running" as const, chunk: host.chunk }
-        : local ?? (host?.kind === "file-unavailable" ? { kind: "unavailable" as const, reason: host.reason } : undefined);
+        : local ?? (host?.kind === "file-unavailable" && !deferred ? { kind: "unavailable" as const, reason: host.reason } : undefined);
       const progressLabel = state?.kind === "running" ? "Reviewing…"
         : state?.kind === "queued" ? "Waiting to start file review…" : undefined;
       const actionInRow = selected.value !== file.path || (!!progressLabel && !report) || (props.reviewDisabled && !progressLabel);
@@ -293,8 +294,8 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
             :aria-label="`Changes to ${file.path}`"
           >
             <UserComments :comments="unplaced" />
-            <ReportCard v-if="!excluded && (progressLabel || report || change?.kind === 'patch')" :file-path="file.path"
-              :report="report" :branch="!pullUrl" :outdated-head="outdatedHead" :historical="!!report?.chatId && reviews.currentChatId?.(file.path) !== report.chatId" :can-review="change?.kind === 'patch' && canReview"
+            <ReportCard v-if="!excluded && (progressLabel || report || change?.kind === 'patch' || change?.kind === 'deferred')" :file-path="file.path"
+              :report="report" :branch="!pullUrl" :outdated-head="outdatedHead" :historical="!!report?.chatId && reviews.currentChatId?.(file.path) !== report.chatId" :can-review="(change?.kind === 'patch' || change?.kind === 'deferred') && canReview"
               :error="state?.kind === 'error' ? state.message : undefined"
               :busy="!!progressLabel" :progress-label="progressLabel" :action-in-row="actionInRow"
               :waiting="state?.kind === 'queued'"
@@ -314,7 +315,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
               </template>
             </ReportCard>
             <details v-if="report?.findings.length && (change || error) && !displayedReport" class="px-3 pb-3">
-              <summary>Notes from the previous diff</summary>
+              <summary>{{ change?.kind === 'deferred' ? 'Notes from the reviewed diff' : 'Notes from the previous diff' }}</summary>
               <ul><li v-for="finding in report.findings" :key="`${finding.side}:${finding.startLine}:${finding.comment}`">{{ finding.comment }}</li></ul>
             </details>
             <template v-if="state?.kind === 'stale' || error instanceof StaleFileDiffError">

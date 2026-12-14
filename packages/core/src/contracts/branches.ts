@@ -18,6 +18,10 @@ export interface BranchFile extends FileSummary {
   patch?: string;
   fingerprint?: string;
   partial: boolean;
+  /** The aggregate budget omitted the preview. A targeted read can try this file on its own. */
+  deferred?: true;
+  /** Only present with a verified complete fingerprint for a deferred patch. */
+  fullChangedLines?: number;
 }
 
 export interface BranchComparison {
