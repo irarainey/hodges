@@ -1,336 +1,176 @@
-import { join } from "node:path";
-import { activityLog, type FinishActivity } from "@workspace/core/activity-log";
+import { dlopen } from "bun:ffi";
+import { mkdirSync } from "node:fs";
+import { dirname, isAbsolute, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { displayName } from "@workspace/core/contracts";
+import Electrobun, { BrowserWindow, Screen } from "electrobun/main";
 import {
-  appName,
-  displayName,
-  githubDeviceUrl,
-  userGuideUrl,
-} from "@workspace/core/contracts";
-import { CopilotService } from "@workspace/core/copilot";
-import { githubInstallationUrl } from "@workspace/core/github-login";
-import { currentPullKey } from "@workspace/core/host-diagnostics";
-import {
-  connectionRequestTimeoutMs,
-  isRepositoryPageUrl,
-  modelRequestDeadline,
-} from "@workspace/core/repositories";
-import { SqliteStore } from "@workspace/core/sqlite-store";
-import {
-  app,
-  BrowserWindow,
-  dialog,
-  type IpcMainEvent,
-  type IpcMainInvokeEvent,
-  ipcMain,
-  protocol,
-  screen,
-  session,
-  shell,
-} from "electron";
-import { registerAccountHandlers } from "../account/handlers";
-import { Vault } from "../account/vault";
-import { channels } from "../ipc/channels";
-import { trustedHandlers } from "../ipc/main-handlers";
-import { type DesktopRequests, isRequestId } from "../ipc/requests";
-import { desktopDiagnostics } from "../observability/diagnostics";
-import { registerRepositoryHandlers } from "../repository/handlers";
+  type DesktopDocument,
+  desktopPage,
+  inDesktopPage,
+} from "../ipc/document";
 import { loadWindowState, saveWindowState } from "../window/state";
-import { windowsAppId } from "../window/windows-app-id";
-import { webAssets } from "./web-assets";
+import { desktopServices } from "./services";
+import { serveWorkspace } from "./workspace-assets";
 
-app.setName(appName);
-if (process.platform === "win32") app.setAppUserModelId(windowsAppId);
-app.enableSandbox();
-protocol.registerSchemesAsPrivileged([
-  { scheme: "app", privileges: { standard: true, secure: true } },
-]);
-const page = `app://${appName}/index.html`;
-let window: BrowserWindow | null = null;
-const log = activityLog("desktop", undefined, currentPullKey);
-process.on("uncaughtExceptionMonitor", (error) =>
-  log("application")("failed", undefined, error),
-);
-const requests: DesktopRequests = { activeReviews: new Map() };
-
-function abortModelRequests() {
-  requests.chatReads?.abort();
-  requests.chatReads = undefined;
-  requests.connectionTest?.controller.abort();
-  for (const controller of requests.activeReviews.values()) controller.abort();
-}
-
-function trusted(event: IpcMainEvent | IpcMainInvokeEvent) {
-  const frame = event.senderFrame;
-  return Boolean(
-    window &&
-      !window.isDestroyed() &&
-      event.sender === window.webContents &&
-      frame &&
-      frame === event.sender.mainFrame &&
-      frame.url.split("#")[0] === page,
+async function start() {
+  const root = process.env.LOCALAPPDATA;
+  if (
+    process.platform !== "win32" ||
+    process.arch !== "x64" ||
+    !root ||
+    !isAbsolute(root)
+  )
+    throw new Error("Windows x64 with local application data is required.");
+  const directory = join(root, "HodgesElectrobun");
+  mkdirSync(directory, { recursive: true });
+  // SQLite releases this single-profile writer lock even if the native host crashes.
+  const lock = new DatabaseSync(join(directory, "instance.sqlite"));
+  lock.exec("BEGIN EXCLUSIVE");
+  const assets = serveWorkspace(
+    join(import.meta.dir, "../views/ui"),
+    directory,
   );
-}
-
-function installApi(
-  database: SqliteStore,
-  diagnostics: ReturnType<typeof desktopDiagnostics>,
-) {
-  const vault = new Vault(join(app.getPath("userData"), "credentials.bin"));
-  const service = new CopilotService({
-    activity: log,
-    stateDirectory: join(app.getPath("userData"), "runtime"),
+  const placementFile = join(directory, "window-state.json");
+  const primary = Screen.getPrimaryDisplay();
+  let restoreFailed = false;
+  let placement = loadWindowState(
+    placementFile,
+    [
+      primary.workArea,
+      ...Screen.getAllDisplays()
+        .filter((display) => display.id !== primary.id)
+        .map((display) => display.workArea),
+    ],
+    () => {
+      restoreFailed = true;
+    },
+  );
+  const window = new BrowserWindow({
+    title: displayName,
+    frame: placement,
+    titleBarStyle: "hiddenInset",
+    sandbox: true,
+    renderer: "native",
+    allowedProtocols: { views: true, appData: false },
+    navigationRules: JSON.stringify(["^*", desktopPage, `${desktopPage}#*`]),
+    url: desktopPage,
   });
-  const { handle, handleRepository } = trustedHandlers(log, trusted);
-  handle(channels.getDiagnostics, "Cannot read diagnostic settings", async () =>
-    diagnostics.settings(),
-  );
-  handle(
-    channels.updateDiagnostics,
-    "Cannot save diagnostic settings. Choose a writable folder and try again.",
-    async (_, input) => diagnostics.update(input),
-  );
-  handle(
-    channels.chooseDiagnosticFolder,
-    "Cannot choose a log folder",
-    async () =>
-      diagnostics.choose(async () => {
-        if (!window) throw new Error("Window unavailable");
-        const result = await dialog.showOpenDialog(window, {
-          title: "Choose diagnostic log folder",
-          defaultPath: diagnostics.settings().directory,
-          properties: ["openDirectory", "createDirectory"],
-        });
-        return result.canceled ? null : (result.filePaths[0] ?? null);
-      }),
-  );
-  ipcMain.on(channels.recordActivity, (event, record: unknown) => {
-    if (trusted(event)) diagnostics.renderer(record);
+  if (placement.maximized) window.maximize();
+  if (placement.fullScreen) window.setFullScreen(true);
+  const capturePlacement = () => {
+    if (window.isMinimized()) return;
+    const maximized = window.isMaximized();
+    const fullScreen = window.isFullScreen();
+    placement = {
+      ...(maximized || fullScreen ? placement : window.getFrame()),
+      maximized,
+      fullScreen,
+    };
+  };
+  window.on("move", capturePlacement);
+  window.on("resize", capturePlacement);
+  // The sandboxed preload does not install Electrobun's drag-region helpers.
+  // Bind the same two operations to this window only, not a renderer-supplied ID.
+  const move = dlopen(join(dirname(process.execPath), "libNativeWrapper.dll"), {
+    startWindowMove: { args: ["ptr"], returns: "void" },
+    stopWindowMove: { args: [], returns: "void" },
   });
-  const resetRepositoryAccess = registerRepositoryHandlers(
-    handleRepository,
-    vault,
-    service,
-    requests,
-    database.scope("desktop"),
-    database.scope("desktop-preferences"),
-    log,
-  );
-  function resetAccess() {
-    resetRepositoryAccess();
-    abortModelRequests();
-  }
-  handle(
-    channels.windowControl,
-    "Cannot change the window",
-    async (_, action) => {
-      if (!window) throw new Error("Window unavailable");
+  const view = window.webview;
+  const services = desktopServices(directory, {
+    copyCode: (code) => Electrobun.Utils.clipboardWriteText(code),
+    openExternal: (url) => Electrobun.Utils.openExternal(url),
+    async chooseFolder(startingFolder) {
+      const [path] = await Electrobun.Utils.openFileDialog({
+        startingFolder,
+        canChooseFiles: false,
+        canChooseDirectory: true,
+        allowsMultipleSelection: false,
+      });
+      return path || null;
+    },
+    control(action) {
       switch (action) {
+        case "begin-caption-drag": {
+          const handle = window.ptr;
+          if (!handle) throw new Error("Window unavailable.");
+          return move.symbols.startWindowMove(handle);
+        }
+        case "end-caption-drag":
+          return move.symbols.stopWindowMove();
         case "minimize":
           return window.minimize();
         case "toggle-maximize":
           return window.isMaximized() ? window.unmaximize() : window.maximize();
         case "close":
-          return window.close();
         case "quit":
-          return app.quit();
+          return window.close();
         default:
-          throw new Error("Unknown window action");
+          throw new Error("Unknown window action.");
       }
     },
-  );
-  registerAccountHandlers(handle, vault, resetAccess);
-  handle(
-    channels.test,
-    "Connection test did not complete",
-    async (event, id) => {
-      if (
-        requests.connectionTest ||
-        requests.activeReviews.size ||
-        !isRequestId(id)
-      )
-        throw new Error("Invalid or busy");
-      const controller = new AbortController();
-      const signal = modelRequestDeadline(connectionRequestTimeoutMs).signal(
-        controller.signal,
-      );
-      requests.connectionTest = { id, controller };
-      try {
-        const credentials = await vault.read();
-        if (!credentials) throw new Error("Not signed in");
-        signal.throwIfAborted();
-        await service.testConnection(
-          credentials,
-          (text) => {
-            if (!signal.aborted && trusted(event)) {
-              event.senderFrame?.send(channels.text, id, text);
-            }
-          },
-          signal,
-        );
-        signal.throwIfAborted();
-      } finally {
-        requests.connectionTest = undefined;
-      }
-    },
-  );
-  ipcMain.on(channels.cancel, (event, id: unknown) => {
-    if (!trusted(event)) return;
-    if (typeof id !== "string") return;
-    log("cancelRequest")("completed");
-    requests.activeReviews.get(id)?.abort();
-    if (requests.connectionTest?.id === id)
-      requests.connectionTest.controller.abort();
-    if (requests.preview?.id === id) requests.preview.controller.abort();
-    requests.displayReads?.get(id)?.abort();
   });
-}
-
-async function openWindow() {
-  const placementPath = join(app.getPath("userData"), "window-state.json");
-  const primary = screen.getPrimaryDisplay();
-  const placement = loadWindowState(
-    placementPath,
-    [
-      primary.workArea,
-      ...screen
-        .getAllDisplays()
-        .filter((display) => display.id !== primary.id)
-        .map((display) => display.workArea),
-    ],
-    (error) => log("restoreWindow")("failed", undefined, error),
-  );
-  const view = new BrowserWindow({
-    x: placement.x,
-    y: placement.y,
-    width: placement.width,
-    height: placement.height,
-    show: false,
-    resizable: true,
-    movable: true,
-    title: displayName,
-    icon:
-      process.platform === "win32"
-        ? join(app.getAppPath(), "icon.ico")
-        : join(app.getAppPath(), "web", "android-chrome-512x512.png"),
-    frame: false,
-    webPreferences: {
-      preload: join(app.getAppPath(), "preload.cjs"),
-      contextIsolation: true,
-      sandbox: true,
-      nodeIntegration: false,
-      webviewTag: false,
-      devTools: !app.isPackaged,
-    },
-  });
-  window = view;
-  view.once("ready-to-show", () => {
-    if (placement.maximized) view.maximize();
-    if (placement.fullScreen) view.setFullScreen(true);
-    view.show();
-  });
-  view.on("close", () =>
-    saveWindowState(
-      placementPath,
-      {
-        ...view.getNormalBounds(),
-        maximized: view.isMaximized(),
-        fullScreen: view.isFullScreen(),
-      },
-      (error) => log("saveWindow")("failed", undefined, error),
-    ),
-  );
-  if (process.platform !== "darwin") view.removeMenu();
-  view.webContents.setWindowOpenHandler(({ url }) => {
-    if (
-      url === userGuideUrl ||
-      url === githubDeviceUrl ||
-      url === githubInstallationUrl() ||
-      isRepositoryPageUrl(url)
-    ) {
-      const finish = log(
-        url === userGuideUrl ? "openDocumentation" : "openProviderPage",
-      );
-      void shell.openExternal(url).then(
-        () => finish("completed"),
-        (error) => finish("failed", undefined, error),
-      );
-    } else log("openProviderPage")("denied");
-    return { action: "deny" };
-  });
-  view.webContents.on("will-navigate", (event) => event.preventDefault());
-  view.webContents.on("will-attach-webview", (event) => event.preventDefault());
-  view.webContents.on("render-process-gone", (_, details) => {
-    abortModelRequests();
-    log("rendererExit")(
-      details.reason === "clean-exit" ? "completed" : "failed",
-      undefined,
-      undefined,
-      {
-        rendererExit: details.reason,
-      },
+  let doc: DesktopDocument | undefined;
+  if (restoreFailed) services.log("restoreWindow")("failed");
+  services.log("application")("completed");
+  let generation = 0;
+  let closed = false;
+  let drained = Promise.resolve();
+  function revoke() {
+    generation++;
+    if (doc) {
+      move.symbols.stopWindowMove();
+      drained = doc.revoke();
+      doc = undefined;
+    }
+    return drained;
+  }
+  const channel = `host-message-${view.id}`;
+  const receive = (event: { data: { detail: unknown } }) =>
+    doc?.receive(event.data.detail);
+  Electrobun.events.on(channel, receive);
+  view.on("will-navigate", revoke);
+  view.on("dom-ready", async () => {
+    if (closed) return;
+    const cleanup = revoke();
+    const owner = generation;
+    await cleanup;
+    if (generation !== owner) return;
+    doc = services.open((grant, message) =>
+      view.executeJavascript(
+        inDesktopPage(
+          `window.hodgesReceive(${JSON.stringify(grant)}, ${JSON.stringify(message)})`,
+        ),
+      ),
+    );
+    view.executeJavascript(
+      inDesktopPage(
+        `window.hodgesConnect(${JSON.stringify(doc.grant)}, ${JSON.stringify(assets.origin)})`,
+      ),
     );
   });
-  view.webContents.on("did-start-navigation", (_event, _url, sameDocument) => {
-    if (!sameDocument) abortModelRequests();
+  window.on("close", async () => {
+    closed = true;
+    saveWindowState(placementFile, placement, () =>
+      services.log("saveWindow")("failed"),
+    );
+    Electrobun.events.off(channel, receive);
+    await revoke();
+    await assets.close();
+    services.close();
+    move.close();
+    lock.close();
+    Electrobun.Utils.quit();
   });
-  view.on("closed", () => {
-    abortModelRequests();
-    window = null;
-  });
-  await view.loadURL(page);
 }
-
-if (!app.requestSingleInstanceLock()) {
-  app.quit();
-} else {
-  let finishStartup: FinishActivity | undefined;
-  app.on("second-instance", () => {
-    if (window?.isMinimized()) window.restore();
-    window?.focus();
+try {
+  await start();
+} catch {
+  await Electrobun.Utils.showMessageBox({
+    type: "error",
+    title: displayName,
+    message:
+      "Cannot open Hodges 2. Close any other Hodges 2 window and check that Local App Data is writable.",
   });
-  app
-    .whenReady()
-    .then(async () => {
-      const database = new SqliteStore(
-        join(app.getPath("userData"), "hodges.sqlite"),
-      );
-      const diagnostics = desktopDiagnostics(
-        database.scope("desktop-diagnostics"),
-        join(app.getPath("home"), "Hodges", "log"),
-        log,
-      );
-      app.once("will-quit", () => {
-        diagnostics.close();
-        database.close();
-      });
-      finishStartup = log("application");
-      session.defaultSession.setPermissionCheckHandler(() => false);
-      session.defaultSession.setPermissionRequestHandler(
-        (_wc, _permission, cb) => cb(false),
-      );
-      session.defaultSession.on("will-download", (event) =>
-        event.preventDefault(),
-      );
-      protocol.handle(
-        "app",
-        await webAssets(join(app.getAppPath(), "web"), appName),
-      );
-      installApi(database, diagnostics);
-      await openWindow();
-      finishStartup("completed");
-      app.on("activate", () => {
-        if (!window) void openWindow();
-      });
-    })
-    .catch((error) => {
-      (finishStartup ?? log("application"))("failed", undefined, error);
-      dialog.showErrorBox(
-        displayName,
-        "Unable to start Hodges. Check that its local data folder is accessible.",
-      );
-      app.exit(1);
-    });
-  app.on("window-all-closed", () => {
-    if (process.platform !== "darwin") app.quit();
-  });
+  Electrobun.Utils.quit();
 }

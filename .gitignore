@@ -9,3 +9,7 @@ coverage/
 hodges.sqlite*
 session.key
 .mypy_cache/
+packages/desktop/.hutch/
+packages/desktop/.cottontail-tmp/
+packages/desktop/build/
+packages/desktop/artifacts/

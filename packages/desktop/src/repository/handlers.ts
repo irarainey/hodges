@@ -38,8 +38,14 @@ export function registerRepositoryHandlers(
   store?: CacheScope,
   preferenceScope?: CacheScope,
   activity?: ReturnType<typeof activityLog>,
+  document?: AbortSignal,
 ) {
-  const session = createRepositorySession(vault, store, preferenceScope);
+  const session = createRepositorySession(
+    vault,
+    store,
+    preferenceScope,
+    document,
+  );
   const {
     slots,
     savedRepository,

@@ -19,9 +19,15 @@ jobs:
           - name: Lint
             runner: ubuntu-latest
             script: lint
-          - name: Build
+          - name: Build website
             runner: ubuntu-latest
             script: build
+          - name: Typecheck
+            runner: windows-latest
+            script: typecheck
+          - name: Build Windows release
+            runner: windows-latest
+            script: dist:win
           - name: Tests (Linux)
             runner: ubuntu-latest
             script: test

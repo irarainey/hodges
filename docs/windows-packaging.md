@@ -4,13 +4,13 @@
 
 Download only `Hodges-<version>-x64-setup.exe` from the intended [GitHub release](https://github.com/irarainey/hodges/releases) and open it normally. Setup installs Hodges for your Windows account and adds it to the Start menu. No certificate import is needed. Setup refuses to run with administrator rights, including from an elevated terminal, so it never installs, repairs or launches the per-user uninstaller with those rights. Silent installs have the same restriction. The installer is unsigned, so Windows may show an unknown-publisher warning and some organizations may block it.
 
-**Switching from the Hodges 1.x APPX?** The Inno Setup installer can't transfer or import your existing repository connections. After installation, [connect your repositories again](guide/repository-access.md).
+**Moving from Hodges 1.x?** Close and uninstall 1.x before running the 2.x installer. Whether you used the APPX or the Setup EXE, the installer can't transfer or import your repository connections. The Electrobun app starts with a separate profile. Sign in and [connect your repositories again](guide/repository-access.md).
 
-If you already installed Hodges using the Setup EXE, close Hodges and run the newer Setup EXE to update. Run the **same version** again to choose **Repair** (restore the application files in their existing folder) or **Remove** (open the uninstaller for confirmation). You can also uninstall from **Settings → Apps → Installed apps → Hodges**. Neither option removes the credentials, settings or reviews in your user profile. Silent installs do not show the maintenance choices.
+If you already installed Hodges 2.x using the Setup EXE, close Hodges and run the newer Setup EXE to update. Run the **same version** again to choose **Repair** (restore the application files in their existing folder) or **Remove** (open the uninstaller for confirmation). You can also uninstall from **Settings → Apps → Installed apps → Hodges**. Neither option removes the credentials, settings or reviews in your user profile. Silent installs do not show the maintenance choices.
 
 ## Use the portable ZIP
 
-Download the Windows x64 `.zip` from [GitHub Releases](https://github.com/irarainey/hodges/releases), extract the whole ZIP and run `Hodges.exe`. You don't need to install the app or import a certificate. Windows may warn about an unfamiliar publisher. Hodges keeps credentials and settings in your Windows user profile, not in the extracted folder. It uses the operating system to protect saved credentials.
+Download the Windows x64 `.zip` from [GitHub Releases](https://github.com/irarainey/hodges/releases), extract the whole ZIP and run `bin\launcher.exe`. Both packages use the Microsoft Edge WebView2 Runtime. You don't need to install Hodges or import a certificate to use the ZIP. Windows may warn about an unfamiliar publisher. Credentials and settings live under `%LOCALAPPDATA%\HodgesElectrobun`, not in the extracted folder. Windows DPAPI protects saved credentials.
 
 ## Build the Windows packages
 
@@ -21,9 +21,11 @@ Build the release packages from the repository root on Windows x64 with x64 Bun 
 | `bun run dist:win` | Portable `Hodges-<version>-x64.zip` and unsigned `Hodges-<version>-x64-setup.exe`. |
 | `bun run dist:zip` | Portable ZIP only; no Inno Setup dependency.                                       |
 
+`dist:win` prints the full path of each finished file. The ZIP is available in `dist` before Inno Setup starts; if the installer step fails, the ZIP remains there.
+
 The packages are x64 only. See the [installation guide](guide/install.md) for options on Arm PCs. Building the packages doesn't install the app, trust a certificate or publish a release. Attach the ZIP and Setup EXE from `dist:win` to the matching GitHub release.
 
-The packages keep the native Copilot runtime outside the app archive. They include US and UK English for Electron's built-in UI and leave out unused SDK search tools and automation plugins, dependency type declarations, source maps and Zod's development sources. Local debug builds can still include source maps.
+The packages include the Electrobun launcher, Bun, the shared UI and the matching native Copilot runtime. They don't bundle Electron or Chromium. Setup and the ZIP contain the same application.
 
 The Windows executable and its windows use the same multi-size `icon.ico`. The Setup wizard uses transparent Hodges artwork on the welcome and finish pages and in the page header; its Polar theme follows the Windows light or dark setting. If you change [`images/logo-1000.png`](../images/logo-1000.png), regenerate the Windows artwork with Python and Pillow from the repository root:
 

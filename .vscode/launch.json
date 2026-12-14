@@ -3,18 +3,12 @@
   "configurations": [
     {
       "name": "Desktop",
-      "type": "node",
+      "type": "bun",
       "request": "launch",
-      "preLaunchTask": "Hodges: Prepare desktop",
-      "cwd": "${workspaceFolder}${pathSeparator}packages${pathSeparator}desktop",
-      "runtimeExecutable": "${workspaceFolder}${pathSeparator}packages${pathSeparator}desktop${pathSeparator}node_modules${pathSeparator}.bin${pathSeparator}electron",
-      "windows": {
-        "runtimeExecutable": "${workspaceFolder}\\packages\\desktop\\node_modules\\electron\\dist\\electron.exe"
-      },
-      "runtimeArgs": ["dist${pathSeparator}app"],
-      "env": { "ELECTRON_RUN_AS_NODE": null },
-      "outputCapture": "std",
-      "outFiles": ["${workspaceFolder}/packages/desktop/dist/runtime/main.mjs"]
+      "preLaunchTask": "Hodges: Build desktop",
+      "cwd": "${workspaceFolder}\\packages\\desktop\\build\\dev-win-x64\\Hodges-dev\\bin",
+      "runtime": "${workspaceFolder}\\packages\\desktop\\build\\dev-win-x64\\Hodges-dev\\bin\\bun.exe",
+      "program": "${workspaceFolder}\\packages\\desktop\\build\\dev-win-x64\\Hodges-dev\\Resources\\main.js"
     },
     {
       "name": "Website",

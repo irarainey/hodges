@@ -10,26 +10,35 @@ import {
   RepositoryError,
   repositoryErrorReply,
 } from "@workspace/core/repositories";
-import { type IpcMainInvokeEvent, ipcMain } from "electron";
 import { loggedInvoke } from "../observability/activity";
 import { channels, type InvokeChannel } from "./channels";
 import type { RegisterRepositoryHandler } from "./requests";
 
-export function trustedHandlers(
+export interface CommandOwner {
+  trusted(): boolean;
+  send(channel: string, id: string, value: unknown): void;
+}
+export type CommandHandler = (
+  owner: CommandOwner,
+  input: unknown,
+) => Promise<unknown>;
+export function commandHandlers(
   log: ReturnType<typeof activityLog>,
-  trusted: (event: IpcMainInvokeEvent) => boolean,
+  register: (channel: InvokeChannel, handler: CommandHandler) => void,
 ) {
-  type Handler = (event: IpcMainInvokeEvent, arg: unknown) => Promise<unknown>;
-  function handle(channel: InvokeChannel, errorMessage: string, fn: Handler) {
-    ipcMain.handle(channel, async (event, arg: unknown) => {
-      const allowed = trusted(event);
+  function handle(
+    channel: InvokeChannel,
+    errorMessage: string,
+    fn: CommandHandler,
+  ) {
+    register(channel, async (event, arg: unknown) => {
+      const allowed = event.trusted();
       try {
         return await loggedInvoke(log, channel, allowed, arg, () =>
           fn(event, arg),
         );
       } catch (error) {
-        // Electron prints rejected invoke handlers to stderr. Return only the
-        // public failure; preload restores the rejection for the caller.
+        // Only a public failure crosses the bridge; the caller restores the rejection.
         return {
           desktopError: !allowed
             ? "Access denied"
@@ -54,8 +63,8 @@ export function trustedHandlers(
         try {
           return {
             value: await fn(input, (id, progress) => {
-              if (trusted(event))
-                event.senderFrame?.send(
+              if (event.trusted())
+                event.send(
                   channel === channels.listPullRequests
                     ? channels.listPreview
                     : channel === channels.getPullDetails
@@ -81,4 +90,4 @@ export function trustedHandlers(
   return { handle, handleRepository };
 }
 
-export type RegisterInvoke = ReturnType<typeof trustedHandlers>["handle"];
+export type RegisterInvoke = ReturnType<typeof commandHandlers>["handle"];

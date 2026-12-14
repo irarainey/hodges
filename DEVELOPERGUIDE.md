@@ -13,11 +13,23 @@ Install the Bun version pinned in [`package.json`](package.json) and Node 24 LTS
 | Command           | What it starts                                                                                |
 | ----------------- | --------------------------------------------------------------------------------------------- |
 | `bun run dev`     | Web UI at `http://localhost:5173` and API at `127.0.0.1:3000`. Press **Ctrl+C** to stop both. |
-| `bun run desktop` | Builds the same UI and opens it in Electron.                                                  |
+| `bun run desktop` | Builds the same UI and opens it in Electrobun on Windows.                                     |
 
-In VS Code, open the repository root and install dependencies as above. In **Run and Debug**, choose **Desktop** or **Website** and press **F5**. Desktop launches Electron with the main-process debugger. Website starts both dev servers and opens Edge when Vite is ready. Stop the website's terminal launch with **Shift+F5** to stop its servers and browser session.
+In VS Code, open the repository root and install dependencies as above. In **Run and Debug**, choose **Desktop** or **Website** and press **F5**. Desktop builds and launches the Electrobun host with the Bun debugger. Website starts both dev servers and opens Edge when Vite is ready. Stop the website's terminal launch with **Shift+F5** to stop its servers and browser session.
 
 The model connection and read-only repository access are separate. See [Set up your account connection](docs/guide/setup.md) and [Connect a repository](docs/guide/repository-access.md). [GitHub App registration](docs/github-app.md) is only needed if your build uses a different GitHub App.
+
+### Windows desktop
+
+Desktop development requires Windows x64, WebView2 and the Bun VS Code extension for F5. The first build prepares the pinned Electrobun toolchain. The [desktop host](packages/desktop/src/app/main.ts) runs the shared UI in a sandboxed WebView2 workspace with a custom title bar. The host owns repository grants, model credentials and reviews in `%LOCALAPPDATA%\HodgesElectrobun`; it never opens or converts a 1.x profile.
+
+Build the [portable ZIP and Inno Setup installer](docs/windows-packaging.md) with `bun run dist:win`. To exercise a release without installing it or using a real account, run the packaged smoke check from the repository root in an interactive Windows session:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File packages\desktop\test\packaged\smoke.ps1 -Zip dist\Hodges-2.0.0-x64.zip
+```
+
+It extracts a disposable copy and uses local fixtures for sign-in, repository access, review completion, cancellation, failure and restart. For a live comparison, run 1.7.0, record the repository, PR or branch, commit and model, then uninstall it. Install 2.0.0, reconnect and repeat the same review. No second installer identity or credential import is needed.
 
 ## Check a change
 
@@ -75,6 +87,6 @@ Start with the [PR prompt](packages/core/src/copilot/prompts/pull-request.md) or
 
 The [core adapter](packages/core/src/copilot/service.ts) uses `@microsoft/copilot-sdk`, pinned in the [core manifest](packages/core/package.json). Keep its matching optional platform package installed: it contains the runtime that Hodges starts as a separate process. No separate CLI login or download is needed. When upgrading, recheck the SDK patch: it keeps raw SDK and subprocess output out of application logs and makes failed tool or permission replies reject the waiting review.
 
-Bun runs the SDK on the web server and in Docker; Electron runs it in its Node main process. `bun run sdk:smoke` runs the real SDK and CLI against a simulated local provider. It tests a keyless connection, then reviews and chat with a test key. It doesn't use your account or contact a live model.
+Bun runs the SDK on both hosts, including the packaged Windows app. `bun run sdk:smoke` runs the real SDK and CLI against a simulated local provider. It tests a keyless connection, then reviews and chat with a test key. It doesn't use your account or contact a live model.
 
 Run `bun run bench:batch` to compare individual file calls with small batches using the real SDK and a loopback provider. It checks which response belongs to which file, malformed responses and call counts, not live-model quality. Production reviews files individually.

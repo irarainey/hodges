@@ -14,38 +14,22 @@ import {
   type RepositoryGrant,
   validateGrant,
 } from "@workspace/core/repositories";
-import { safeStorage } from "electron";
 
 interface Profile {
   credentials: DeviceCredentials | Extract<Credentials, { mode: "byok" }>;
   repositories: RepositoryGrant[];
 }
 
-const encryptionRequired = "An OS-backed credential store is required";
-
-async function requireEncryption() {
-  if (
-    !(await safeStorage.isAsyncEncryptionAvailable()) ||
-    (process.platform === "linux" &&
-      ["basic_text", "unknown"].includes(
-        safeStorage.getSelectedStorageBackend(),
-      ))
-  ) {
-    throw new Error(encryptionRequired);
-  }
-}
-
-function requireProtectedBytes(bytes: Buffer) {
-  // On Linux the async encryptor can fall back to the fixed-key v10 provider
-  // even when a keyring was selected. Never accept or persist its output.
-  if (process.platform === "linux" && bytes.toString("latin1", 0, 3) === "v10")
-    throw new Error(encryptionRequired);
-}
-
-export class Vault implements AuthProvider {
+export class ProfileVault implements AuthProvider {
   private pending = Promise.resolve();
   private connection?: GitHubConnection;
-  constructor(private readonly file: string) {}
+  constructor(
+    private readonly file: string,
+    private readonly protection: {
+      encrypt(value: string): Promise<Buffer>;
+      decrypt(bytes: Buffer): Promise<string>;
+    },
+  ) {}
 
   private async load(): Promise<Profile | null> {
     let bytes: Buffer;
@@ -55,13 +39,7 @@ export class Vault implements AuthProvider {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
       throw error;
     }
-    await requireEncryption();
-    requireProtectedBytes(bytes);
-    const { result } = await safeStorage.decryptStringAsync(bytes);
-    const data = JSON.parse(result);
-    // Existing installations stored the model credentials directly.
-    if (data?.mode)
-      return { credentials: validateCredentials(data), repositories: [] };
+    const data = JSON.parse(await this.protection.decrypt(bytes));
     if (!Array.isArray(data?.repositories))
       throw new Error("Invalid saved configuration");
     let credentials: Profile["credentials"] = validateCredentials(
@@ -175,9 +153,7 @@ export class Vault implements AuthProvider {
         await rm(this.file, { force: true });
         return;
       }
-      await requireEncryption();
-      const bytes = await safeStorage.encryptStringAsync(JSON.stringify(value));
-      requireProtectedBytes(bytes);
+      const bytes = await this.protection.encrypt(JSON.stringify(value));
       const temp = `${this.file}.${randomUUID()}`;
       try {
         await writeFile(temp, bytes, { flag: "wx", mode: 0o600 });

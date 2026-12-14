@@ -4,6 +4,7 @@
 
 ### Changed
 
+- The Windows app now runs on Electrobun and WebView2 instead of Electron. It starts with a fresh profile: sign in and reconnect repositories; 1.x credentials, preferences and reviews are not imported.
 - Windows releases now offer only the [portable ZIP and Inno Setup installer](docs/windows-packaging.md). The APPX and its separate signing certificate are no longer distributed.
 
 ## 1.7.0

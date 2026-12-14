@@ -1,25 +1,25 @@
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { cp } from "node:fs/promises";
-import { createRequire } from "node:module";
+import { createReadStream, createWriteStream, existsSync } from "node:fs";
+import { access, mkdir, readFile, rename, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import rootManifest from "../../../package.json" with { type: "json" };
-import { displayName } from "../../core/src/config/app.ts";
-import manifest from "../package.json" with { type: "json" };
-import { windowsAppId } from "../src/window/windows-app-id.ts";
+import { pipeline } from "node:stream/promises";
+import { createZstdDecompress } from "node:zlib";
+import config from "../electrobun.config";
 
-const { build } = createRequire(import.meta.url)(
-  "electron-builder",
-) as typeof import("electron-builder");
+const mode = process.argv[2];
+if (mode !== "zip" && mode !== "installer")
+  throw new Error("Choose zip or installer.");
+if (process.platform !== "win32" || process.arch !== "x64")
+  throw new Error("Package Hodges Desktop on Windows with x64 Bun.");
+
+const { name, version, identifier } = config.app;
 const desktop = resolve(import.meta.dirname, "..");
-const release = resolve(desktop, "..", "..", "dist");
-const mode = process.argv[2] ?? "local";
-if ((mode !== "local" && mode !== "zip") || process.argv.length > 3)
-  throw new Error("Expected release mode: local or zip.");
+const release = resolve(desktop, "../../dist");
+const work = join(desktop, "dist", "windows");
+const bundle = join(work, "unpacked");
+const artifact = `${name}-${version}-x64`;
 
 function findInnoCompiler() {
-  if (process.platform !== "win32" || process.arch !== "x64")
-    throw new Error("Build the Windows installer on Windows with x64 Node.");
   const candidates = process.env.ISCC_PATH
     ? [process.env.ISCC_PATH]
     : [
@@ -30,79 +30,134 @@ function findInnoCompiler() {
   const compiler = candidates.find((path) => existsSync(path));
   if (!compiler)
     throw new Error(
-      "Install Inno Setup 6.6 or later in the 6.x series, or set ISCC_PATH to its ISCC.exe.",
+      "Install Inno Setup 6.6 or later in the 6.x series, or set ISCC_PATH.",
     );
   return compiler;
 }
 
-const compiler = mode === "zip" ? undefined : findInnoCompiler();
-// Windows PowerShell must discover its own PKI modules, not inherit pwsh's.
-delete process.env.PSModulePath;
-const signing = JSON.parse(
-  execFileSync(
-    "powershell.exe",
-    [
-      "-NoProfile",
-      "-NonInteractive",
-      "-ExecutionPolicy",
-      "RemoteSigned",
-      "-File",
-      join(import.meta.dirname, "local-signing.ps1"),
-      "-Product",
-      displayName,
-    ],
-    { encoding: "utf8" },
-  ),
-) as { thumbprint: string; signTool: string };
-process.env.SIGNTOOL_PATH = signing.signTool;
-await build({
-  projectDir: join(desktop, "dist", "app"),
-  config: {
-    appId: windowsAppId,
-    productName: displayName,
-    electronVersion: manifest.devDependencies.electron,
-    directories: {
-      output: release,
-      buildResources: join(desktop, "resources"),
-    },
-    files: ["**/*", "!**/node_modules{,/**/*}"],
-    npmRebuild: false,
-    win: {
-      icon: "icon.ico",
-      electronLanguages: ["en-US", "en-GB"],
-      target: ["zip"],
-      artifactName: `${displayName}-\${version}-\${arch}.\${ext}`,
-      forceCodeSigning: true,
-      signtoolOptions: {
-        certificateSha1: signing.thumbprint,
-        signingHashAlgorithms: ["sha256"],
-      },
-    },
-    // Native SDK libraries and sidecars must stay on real filesystem paths.
-    afterPack: ({ appOutDir }) =>
-      cp(
-        join(desktop, "dist", "runtime"),
-        join(appOutDir, "resources", "runtime"),
-        { recursive: true },
-      ),
-  },
-  publish: "never",
-});
+async function publish(file: string) {
+  const destination = join(release, file);
+  await rename(join(work, file), destination);
+  console.log(`Created ${destination}`);
+}
 
-if (compiler) {
-  const setupName = `${displayName}-${rootManifest.version}-x64-setup`;
+await mkdir(release, { recursive: true });
+console.log(`Windows release output: ${release}`);
+await rm(work, { recursive: true, force: true });
+await mkdir(bundle, { recursive: true });
+try {
+  // The stable build directory contains a first-run installer wrapper. Only
+  // the release archive holds the runnable application suitable for ZIP/Inno.
+  const tar = join(work, "stable.tar");
+  await pipeline(
+    createReadStream(
+      join(desktop, "artifacts", `stable-win-x64-${name}.tar.zst`),
+    ),
+    createZstdDecompress(),
+    createWriteStream(tar),
+  );
+  execFileSync("tar.exe", [
+    "-xf",
+    tar,
+    "--strip-components",
+    "1",
+    "-C",
+    bundle,
+  ]);
+  await rm(tar);
+  const resources = join(bundle, "Resources");
+  const info = JSON.parse(
+    await readFile(join(resources, "version.json"), "utf8"),
+  );
+  const build = JSON.parse(
+    await readFile(join(resources, "build.json"), "utf8"),
+  );
+  if (
+    info.version !== version ||
+    info.identifier !== identifier ||
+    info.channel !== "stable" ||
+    build.buildEnvironment !== "stable" ||
+    build.updateAuthority !== "none"
+  )
+    throw new Error("Unexpected Windows release identity or channel.");
+  for (const required of [
+    "app/bun/index.js",
+    "app/bun/node_modules/@microsoft/copilot-sdk-win32-x64/package.json",
+    "app/bun/prompts/review.md",
+    "app/views/desktop/index.html",
+    "app/views/desktop/broker.js",
+    "app/views/ui/index.html",
+    "app/views/ui/desktop.js",
+    "app/views/ui/desktop.css",
+  ])
+    await access(join(resources, required));
+
+  delete process.env.PSModulePath;
+  const signing = JSON.parse(
+    execFileSync(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "RemoteSigned",
+        "-File",
+        join(import.meta.dirname, "local-signing.ps1"),
+        "-Product",
+        name,
+      ],
+      { encoding: "utf8" },
+    ),
+  ) as { signTool: string; thumbprint: string };
   execFileSync(
-    compiler,
+    signing.signTool,
     [
-      "/Q",
-      `/O${release}`,
-      `/F${setupName}`,
-      `/DAppSource=${join(release, "win-unpacked")}`,
-      `/DProduct=${displayName}`,
-      `/DProductVersion=${rootManifest.version}`,
-      `/DWindowsAppId=${windowsAppId}`,
-      join(import.meta.dirname, "installer.iss"),
+      "sign",
+      "/fd",
+      "sha256",
+      "/s",
+      "My",
+      "/sha1",
+      signing.thumbprint,
+      join(bundle, "bin", "launcher.exe"),
+      join(bundle, "bin", "bun.exe"),
     ],
     { stdio: "inherit" },
   );
+
+  const zip = `${artifact}.zip`;
+  console.log(`Building ${zip}...`);
+  execFileSync("tar.exe", [
+    "-a",
+    "-cf",
+    join(work, zip),
+    "-C",
+    bundle,
+    "bin",
+    "Resources",
+  ]);
+  await publish(zip);
+
+  if (mode === "installer") {
+    const compiler = findInnoCompiler();
+    const setup = `${artifact}-setup`;
+    console.log(`Building ${setup}.exe...`);
+    execFileSync(
+      compiler,
+      [
+        "/Q",
+        `/O${work}`,
+        `/F${setup}`,
+        `/DAppSource=${bundle}`,
+        `/DProduct=${name}`,
+        `/DProductVersion=${version}`,
+        `/DWindowsAppId=${identifier}`,
+        join(import.meta.dirname, "installer.iss"),
+      ],
+      { stdio: "inherit" },
+    );
+    await publish(`${setup}.exe`);
+  }
+} finally {
+  await rm(work, { recursive: true, force: true });
 }

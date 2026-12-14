@@ -9,10 +9,8 @@ export function diagnosticHeader(host: "desktop" | "server") {
         : process.platform === "linux"
           ? "Linux"
           : process.platform;
-  const runtime = process.versions.electron
-    ? `Electron ${process.versions.electron}`
-    : process.versions.bun
-      ? `Bun ${process.versions.bun}`
-      : `Node ${process.versions.node}`;
+  const runtime = process.versions.bun
+    ? `Bun ${process.versions.bun}`
+    : `Node ${process.versions.node}`;
   return `# Hodges ${manifest.version} | ${host} | ${platform} ${process.arch} | ${runtime} | Copilot SDK ${manifest.dependencies["@microsoft/copilot-sdk"]}`;
 }

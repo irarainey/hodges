@@ -1,5 +1,5 @@
 ---
-description: "Hodges UI styling, wording and interaction across browser and Electron"
+description: "Hodges UI styling, wording and interaction across browser and desktop"
 applyTo: "packages/web/src/**/*.vue,packages/web/src/**/*.css,packages/web/index.html"
 ---
 

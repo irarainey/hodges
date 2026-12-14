@@ -5,18 +5,13 @@ import { RepositoryRateLimitError } from "@workspace/core/repositories";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { repositoryResult } from "../../../web/src/api/ipc-request";
 import { channels } from "../../src/ipc/channels";
-import { trustedHandlers } from "../../src/ipc/main-handlers";
+import {
+  type CommandHandler,
+  commandHandlers,
+} from "../../src/ipc/command-handlers";
 
-const ipc = vi.hoisted(() => ({
-  handle:
-    vi.fn<
-      (
-        channel: string,
-        handler: (event: unknown, arg: unknown) => Promise<unknown>,
-      ) => void
-    >(),
-}));
-vi.mock("electron", () => ({ ipcMain: ipc }));
+const register = vi.fn<(key: string, handler: CommandHandler) => void>();
+const owner = { trusted: () => true, send: vi.fn() };
 
 it("preserves a GitHub throttle across the desktop reply without logging the rejected request", async () => {
   const lines: string[] = [];
@@ -31,7 +26,7 @@ it("preserves a GitHub throttle across the desktop reply without logging the rej
     }),
   );
   onTestFinished(() => fetch.mockRestore());
-  trustedHandlers(log, () => true).handleRepository(
+  commandHandlers(log, register).handleRepository(
     channels.getPullDetails,
     "Cannot read PR",
     async () =>
@@ -45,9 +40,9 @@ it("preserves a GitHub throttle across the desktop reply without logging the rej
         7,
       ),
   );
-  const handle = ipc.handle.mock.lastCall?.[1];
+  const handle = register.mock.lastCall?.[1];
   expect.assert(handle);
-  const reply = await handle({}, {});
+  const reply = await handle(owner, {});
   expect(reply).toMatchObject({
     providerStatus: 403,
     retryAfterMs: expect.any(Number),
@@ -116,7 +111,7 @@ it.each([true, false])(
         return Response.json({ id });
       });
     onTestFinished(() => fetch.mockRestore());
-    trustedHandlers(log, () => true).handleRepository(
+    commandHandlers(log, register).handleRepository(
       channels.getPullDetails,
       "Cannot read PR",
       async () =>
@@ -136,9 +131,9 @@ it.each([true, false])(
           7,
         ),
     );
-    const handle = ipc.handle.mock.lastCall?.[1];
+    const handle = register.mock.lastCall?.[1];
     expect.assert(handle);
-    await expect(handle({}, {})).resolves.toEqual({
+    await expect(handle(owner, {})).resolves.toEqual({
       error: "The provider returned unexpected pull request details.",
       code: "HODGES-PR-INVALID-DETAILS",
     });

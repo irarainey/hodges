@@ -11,6 +11,10 @@
       "!**/release",
       "!**/out",
       "!**/node_modules",
+      "!**/.hutch",
+      "!**/.cottontail-tmp",
+      "!**/build",
+      "!**/artifacts",
       "!bun.lock"
     ]
   },

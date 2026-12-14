@@ -2,24 +2,12 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "Hodges: Prepare desktop",
-      "type": "process",
-      "command": "bun",
-      "args": ["--print", "require('electron')"],
-      "dependsOn": "Hodges: Build desktop",
-      "options": {
-        "cwd": "${workspaceFolder}${pathSeparator}packages${pathSeparator}desktop"
-      },
-      "problemMatcher": []
-    },
-    {
       "label": "Hodges: Build desktop",
       "type": "process",
       "command": "bun",
-      "args": ["run", "build"],
+      "args": ["run", "build:dev"],
       "options": {
-        "cwd": "${workspaceFolder}",
-        "env": { "HODGES_DEBUG_SOURCEMAPS": "1" }
+        "cwd": "${workspaceFolder}${pathSeparator}packages${pathSeparator}desktop"
       },
       "problemMatcher": []
     }
