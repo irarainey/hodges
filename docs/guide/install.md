@@ -5,9 +5,10 @@ The Windows app and browser offer the same review tools, but they don't share co
 | If you want to…                           | Choose this route                                                                                                                                                                             |
 | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Install Hodges for your Windows account   | [Run the Setup EXE](../windows-packaging.md#install-with-the-setup-exe). No administrator rights or certificate import required.                                                              |
-| Install Hodges as a Windows app package   | [Install the APPX and its public signing certificate](../windows-packaging.md#install-the-appx-from-a-release).                                                                               |
 | Try the Windows app without installing it | [Use the portable ZIP](../windows-packaging.md#use-the-portable-zip).                                                                                                                         |
 | Review in a browser                       | If your team runs Hodges, open the address they gave you. To run it yourself, [start the published Docker image](../../DEVELOPERGUIDE.md#run-with-docker), then open `http://localhost:3000`. |
+
+**Switching from the Hodges 1.x APPX?** The Inno Setup installer can't transfer or import your existing repository connections. After installation, [connect your repositories again](repository-access.md).
 
 On a Windows 11 Arm PC, the same x64 download relies on [Windows emulation](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation). Hodges doesn't publish a native Arm64 package. On Windows 10 on Arm, use the browser version instead.
 

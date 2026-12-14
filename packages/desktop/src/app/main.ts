@@ -39,9 +39,7 @@ import { windowsAppId } from "../window/windows-app-id";
 import { webAssets } from "./web-assets";
 
 app.setName(appName);
-// Installed APPX windows use the shell's package identity; the ZIP has none.
-if (process.platform === "win32" && !process.windowsStore)
-  app.setAppUserModelId(windowsAppId);
+if (process.platform === "win32") app.setAppUserModelId(windowsAppId);
 app.enableSandbox();
 protocol.registerSchemesAsPrivileged([
   { scheme: "app", privileges: { standard: true, secure: true } },

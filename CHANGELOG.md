@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0
+
+### Changed
+
+- Windows releases now offer only the [portable ZIP and Inno Setup installer](docs/windows-packaging.md). The APPX and its separate signing certificate are no longer distributed.
+
 ## 1.7.0
 
 ### Added

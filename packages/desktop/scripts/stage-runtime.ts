@@ -6,10 +6,8 @@ import { fileURLToPath } from "node:url";
 // standard Node resolution tree instead of shipping workspace links or all Bun deps.
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const modules = join(root, "dist", "runtime", "node_modules");
-if (process.platform !== "win32" || !["x64", "arm64"].includes(process.arch))
-  throw new Error(
-    "Build APPX on Windows x64 or ARM64 matching the target architecture",
-  );
+if (process.platform !== "win32" || process.arch !== "x64")
+  throw new Error("Build the Windows packages on Windows with x64 Bun.");
 await rm(modules, { recursive: true, force: true });
 await mkdir(modules, { recursive: true });
 const staged = new Map<string, string>();
