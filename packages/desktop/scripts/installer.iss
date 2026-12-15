@@ -24,12 +24,23 @@ UninstallDisplayName={#Product}
 UninstallDisplayIcon={app}\bin\launcher.exe
 SolidCompression=yes
 
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
 [Files]
 Source: "{#WebView2Setup}"; Flags: dontcopy
 Source: "{#AppSource}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+[InstallDelete]
+Type: files; Name: "{userprograms}\{#Product}.lnk"; Check: IsLegacyStartMenuShortcut
+
 [Icons]
-Name: "{userprograms}\{#Product}"; Filename: "{app}\bin\launcher.exe"; WorkingDir: "{app}\bin"; AppUserModelID: "{#WindowsAppId}"
+Name: "{userprograms}\{#Product}\{#Product}"; Filename: "{app}\bin\launcher.exe"; WorkingDir: "{app}\bin"; AppUserModelID: "{#WindowsAppId}"
+Name: "{userprograms}\{#Product}\{cm:UninstallProgram,{#Product}}"; Filename: "{uninstallexe}"; Flags: preventpinning
+Name: "{userdesktop}\{#Product}"; Filename: "{app}\bin\launcher.exe"; WorkingDir: "{app}\bin"; AppUserModelID: "{#WindowsAppId}"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\bin\launcher.exe"; WorkingDir: "{app}\bin"; Description: "{cm:LaunchProgram,{#Product}}"; Flags: postinstall nowait skipifsilent; Check: IsFirstInstall
 
 [Code]
 const
@@ -42,6 +53,28 @@ var
   MaintenancePage: TInputOptionWizardPage;
   InstalledDir: String;
   UninstallerStarted: Boolean;
+
+function IsFirstInstall: Boolean;
+begin
+  Result := InstalledDir = '';
+end;
+
+function IsLegacyStartMenuShortcut: Boolean;
+var
+  Path: String;
+  Shell, Shortcut: Variant;
+begin
+  Result := False;
+  Path := ExpandConstant('{userprograms}\{#Product}.lnk');
+  if IsFirstInstall or not FileExists(Path) then Exit;
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    Shortcut := Shell.CreateShortcut(Path);
+    Result := CompareText(Shortcut.TargetPath, AddBackslash(InstalledDir) + 'bin\launcher.exe') = 0;
+  except
+    Log('Could not verify the old Hodges shortcut. Leaving it in place.');
+  end;
+end;
 
 function HasWebView2Version(Root: Integer): Boolean;
 var
@@ -108,20 +141,25 @@ begin
   end;
 end;
 
-function FindSameVersionInstall(var Dir: String): Boolean;
+function RegisteredInstallDir: String;
+begin
+  if not RegQueryStringValue(HKCU64, UninstallKey, 'Inno Setup: App Path', Result) then
+    Result := '';
+end;
+
+function IsSameVersion: Boolean;
 var
   Version: String;
 begin
   Result :=
     RegQueryStringValue(HKCU64, UninstallKey, 'DisplayVersion', Version) and
-    (Version = '{#ProductVersion}') and
-    RegQueryStringValue(HKCU64, UninstallKey, 'Inno Setup: App Path', Dir) and
-    (Dir <> '');
+    (Version = '{#ProductVersion}');
 end;
 
 procedure InitializeWizard;
 begin
-  if WizardSilent or not FindSameVersionInstall(InstalledDir) then
+  InstalledDir := RegisteredInstallDir;
+  if WizardSilent or IsFirstInstall or not IsSameVersion then
     Exit;
   MaintenancePage := CreateInputOptionPage(wpWelcome,
     'Repair or remove {#Product}',
@@ -140,14 +178,14 @@ end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
 var
-  Dir, Uninstaller: String;
+  Uninstaller: String;
   ErrorCode: Integer;
 begin
   Result := True;
   if MaintenancePage = nil then Exit;
   if CurPageID <> MaintenancePage.ID then Exit;
   Result := False;
-  if not FindSameVersionInstall(Dir) or (CompareText(Dir, InstalledDir) <> 0) then begin
+  if not IsSameVersion or (CompareText(RegisteredInstallDir, InstalledDir) <> 0) then begin
     MsgBox('The installed copy has changed. Close Setup and run it again.', mbError, MB_OK);
     Exit;
   end;

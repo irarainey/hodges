@@ -2,7 +2,9 @@
 
 ## Install with the Setup EXE
 
-Download `Hodges-<version>-x64-setup.exe` from the intended [GitHub release](https://github.com/irarainey/hodges/releases). Open it as your normal Windows user. It adds Hodges to your Start menu. Setup won't run as administrator, even for a silent install or repair. The installer is unsigned, so Windows may warn about an unknown publisher and some organisations may block it.
+Download `Hodges-<version>-x64-setup.exe` from the intended [GitHub release](https://github.com/irarainey/hodges/releases). Open it as your normal Windows user. Setup won't run as administrator, even for a silent install or repair. The installer is unsigned, so Windows may warn about an unknown publisher and some organisations may block it.
+
+Setup adds **Hodges** and **Uninstall Hodges** to the **Hodges** folder in your Start menu. **Create a desktop shortcut** is off by default. Setup remembers your choice on updates. On a first install, leave **Launch Hodges** checked to open the app when you select **Finish**. Updates, repairs and silent installs don't launch Hodges.
 
 Setup checks for the [WebView2 Runtime](guide/install.md) before installing or repairing Hodges. If it's missing, choose **Yes** to run Microsoft's Evergreen installer. It needs internet access. Setup checks again before continuing. For a silent deployment, install WebView2 first: silent Setup stops if it's missing. You can remove Hodges without WebView2.
 

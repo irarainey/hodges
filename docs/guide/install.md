@@ -4,7 +4,7 @@ The Windows app and browser offer the same review tools, but they don't share co
 
 | If you want to…                           | Choose this route                                                                                                                                                                             |
 | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Install Hodges for your Windows account   | [Run the Setup EXE](../windows-packaging.md#install-with-the-setup-exe) as your normal Windows user.                                                                                          |
+| Install Hodges for your Windows account   | [Run the Setup EXE](../windows-packaging.md#install-with-the-setup-exe) as your normal Windows user. Leave **Launch Hodges** checked to open the app when Setup finishes.                     |
 | Try the Windows app without installing it | [Download the portable ZIP](../windows-packaging.md#use-the-portable-zip), extract it and open `hodges.exe` in the extracted folder.                                                          |
 | Review in a browser                       | If your team runs Hodges, open the address they gave you. To run it yourself, [start the published Docker image](../../DEVELOPERGUIDE.md#run-with-docker), then open `http://localhost:3000`. |
 
