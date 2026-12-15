@@ -10,7 +10,6 @@ import RepositoryLabel from "./RepositoryLabel.vue";
 const props = defineProps<{ disabled: boolean; usesGitHubSignIn: (url: string) => boolean }>();
 const emit = defineEmits<{
   connect: [url: string, method: "github" | "token"];
-  removed: [label: string];
   move: [url: string, target: string];
 }>();
 const workspace = useWorkspace();
@@ -77,7 +76,7 @@ function drop(event: DragEvent, target: string) {
         <Button v-if="!connected && usesGitHubSignIn(url)" type="button" size="xs" variant="outline" :disabled="disabled" @click="emit('connect', url, 'github')">Connect with GitHub</Button>
         <Button type="button" size="xs" variant="outline" :disabled="disabled" @click="emit('connect', url, 'token')">{{ connected ? "Update" : "Enter token" }}</Button>
       </div>
-      <RemoveRepositoryButton :url="url" compact :disabled="disabled" @removed="emit('removed', $event)" />
+      <RemoveRepositoryButton :url="url" compact :disabled="disabled" />
     </li>
   </ul>
 </template>

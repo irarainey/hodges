@@ -8,7 +8,6 @@ import { useWorkspace } from "../workspace/workspace";
 import { repositoryProviders } from "./provider-presentation";
 
 const props = defineProps<{ url: string; disabled?: boolean; compact?: boolean }>();
-const emit = defineEmits<{ removed: [label: string] }>();
 const api = useApiClient();
 const workspace = useWorkspace();
 const dialog = ref<HTMLDialogElement>();
@@ -30,7 +29,6 @@ async function remove() {
     await api.removeRepository(url);
     await workspace.forget(url);
     dialog.value?.close();
-    emit("removed", repo.value.label);
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : "Could not remove this repository.";
   } finally {
