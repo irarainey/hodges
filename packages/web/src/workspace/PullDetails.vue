@@ -312,8 +312,7 @@ watch(details, () => {
           Some files are not shown here. Open the {{ terms.short }} on {{ providerName }} for the full list.
         </p>
       </TabsContent>
-      <TabsContent v-if="discussionCount" value="comments" class="section-body space-y-2">
-        <p class="muted text-sm">Comments on the {{ terms.short }} as a whole. For comments on a file, open <strong>Files</strong>.</p>
+      <TabsContent v-if="discussionCount" value="comments" class="section-body">
         <UserComments :comments="discussion" />
       </TabsContent>
     </Tabs>
