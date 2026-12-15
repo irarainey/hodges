@@ -21,7 +21,7 @@ The model connection and read-only repository access are separate. See [Set up y
 
 ### Windows desktop
 
-Desktop development requires Windows x64 and the Microsoft Edge WebView2 Runtime. Install the Bun VS Code extension if you want to use F5. The first build prepares the pinned Electrobun toolchain. The [desktop host](packages/desktop/src/app/main.ts) uses the same `%LOCALAPPDATA%\HodgesElectrobun` profile as an installed 2.x build. Close the installed app before launching from source. For testing without your account or saved reviews, use the packaged smoke check below.
+Desktop development requires Windows x64 and the Microsoft Edge WebView2 Runtime. Install the Bun VS Code extension if you want to use F5. The first build prepares the pinned Electrobun toolchain. The [desktop host](packages/desktop/src/app/main.ts), installed app and portable ZIP share the `%LOCALAPPDATA%\HodgesElectrobun` profile. Close any running copy before launching from source, or Hodges will activate the existing window instead. For testing without your account or saved reviews, use the packaged smoke check below.
 
 The packaged smoke check uses the [portable ZIP](docs/windows-packaging.md#build-the-windows-packages), not the installer. To check a change in the packaged app, build the ZIP with `bun run dist:zip`, then run this command from the repository root in an interactive Windows session:
 
@@ -30,7 +30,7 @@ $version = (Get-Content -Raw .\package.json | ConvertFrom-Json).version
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\packages\desktop\test\packaged\smoke.ps1 -Zip ".\dist\Hodges-$version-x64.zip"
 ```
 
-The check extracts a disposable copy and exercises sign-in, repository access, review completion, cancellation, failure and restart using local fixtures. It doesn't install the app or measure live provider latency. To compare live builds, use the [review timings in the diagnostic log](docs/diagnostics.md#a-review-is-slow).
+The check extracts a disposable copy, checks the executable names and icons, and starts `hodges.exe` from the ZIP's top level. It checks that a second launch restores the minimised window, then exercises sign-in, repository access, review completion, cancellation, failure and restart using local fixtures. It doesn't install the app or measure live provider latency. To compare live builds, use the [review timings in the diagnostic log](docs/diagnostics.md#a-review-is-slow).
 
 ## Check a change
 
