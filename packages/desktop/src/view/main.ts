@@ -149,6 +149,12 @@ async function start() {
     return null;
   };
   await import("../../../web/src/app/main");
+  // Let WebView2 paint the workspace before revealing the native window.
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() =>
+      client.send(channels.windowControl, "workspace-ready"),
+    ),
+  );
 }
 void start().catch(() =>
   notice(

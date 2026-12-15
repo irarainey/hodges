@@ -47,9 +47,12 @@ async function start() {
       restoreFailed = true;
     },
   );
+  // WebView2 paints this opaque ARGB colour before it can read the page CSS.
+  process.env.WEBVIEW2_DEFAULT_BACKGROUND_COLOR = "FF121519";
   const window = new BrowserWindow({
     title: displayName,
     frame: placement,
+    hidden: true,
     titleBarStyle: "hiddenInset",
     sandbox: true,
     renderer: "native",
@@ -57,8 +60,6 @@ async function start() {
     navigationRules: JSON.stringify(["^*", desktopPage, `${desktopPage}#*`]),
     url: desktopPage,
   });
-  if (placement.maximized) window.maximize();
-  if (placement.fullScreen) window.setFullScreen(true);
   markWindow(directory, window.ptr);
   const capturePlacement = () => {
     if (window.isMinimized()) return;
@@ -70,8 +71,6 @@ async function start() {
       fullScreen,
     };
   };
-  window.on("move", capturePlacement);
-  window.on("resize", capturePlacement);
   // The sandboxed preload does not install Electrobun's drag-region helpers.
   // Bind the same two operations to this window only, not a renderer-supplied ID.
   const move = dlopen(join(dirname(process.execPath), "libNativeWrapper.dll"), {
@@ -93,6 +92,8 @@ async function start() {
     },
     control(action) {
       switch (action) {
+        case "workspace-ready":
+          return showWindow();
         case "begin-caption-drag": {
           const handle = window.ptr;
           if (!handle) throw new Error("Window unavailable.");
@@ -118,6 +119,19 @@ async function start() {
   services.log("application")("completed");
   let generation = 0;
   let closed = false;
+  let shown = false;
+  function showWindow() {
+    if (shown || closed) return;
+    shown = true;
+    clearTimeout(showFallback);
+    if (placement.maximized) window.maximize();
+    if (placement.fullScreen) window.setFullScreen(true);
+    window.show();
+    window.on("move", capturePlacement);
+    window.on("resize", capturePlacement);
+  }
+  // Keep the window reachable even if WebView2 never signals readiness.
+  const showFallback = setTimeout(showWindow, 5000);
   let drained = Promise.resolve();
   function revoke() {
     generation++;
@@ -154,6 +168,7 @@ async function start() {
   });
   window.on("close", async () => {
     closed = true;
+    clearTimeout(showFallback);
     saveWindowState(placementFile, placement, () =>
       services.log("saveWindow")("failed"),
     );
