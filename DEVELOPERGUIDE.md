@@ -23,7 +23,7 @@ The model connection and read-only repository access are separate. See [Set up y
 
 Desktop development requires Windows x64 and the Microsoft Edge WebView2 Runtime. Install the Bun VS Code extension if you want to use F5. The first build prepares the pinned Electrobun toolchain. The [desktop host](packages/desktop/src/app/main.ts), installed app and portable ZIP share the `%LOCALAPPDATA%\HodgesElectrobun` profile. Close any running copy before launching from source, or Hodges will activate the existing window instead. For testing without your account or saved reviews, use the packaged smoke check below.
 
-The packaged smoke check uses the [portable ZIP](docs/windows-packaging.md#build-the-windows-packages), not the installer. To check a change in the packaged app, build the ZIP with `bun run dist:zip`, then run this command from the repository root in an interactive Windows session:
+The packaged smoke check uses the [portable ZIP](docs/windows-packaging.md#build-the-windows-packages) from `bun run dist:win`, not the installer. With the ZIP in `dist`, run this command from the repository root in an interactive Windows session:
 
 ```powershell
 $version = (Get-Content -Raw .\package.json | ConvertFrom-Json).version
@@ -66,7 +66,7 @@ Open [http://localhost:3000](http://localhost:3000). The port mapping limits acc
 
 ## Package a release
 
-Windows packages and Docker images use the `version` in the root [`package.json`](package.json). For a Windows release, run `bun run dist:win` and attach the ZIP and Setup EXE from the top-level `dist` directory. See [Windows packaging](docs/windows-packaging.md#build-the-windows-packages) for prerequisites.
+Windows packages and Docker images use the `version` in the root [`package.json`](package.json). For a Windows release, [configure signing](docs/windows-packaging.md#sign-a-windows-release) and run `bun run dist:win`. Attach the ZIP and Setup EXE from the top-level `dist` directory. Without the signing card, use `bun run check:win` for the same packaging check as CI.
 
 Publishing a GitHub release or running **Build and Publish Docker Image** manually pushes the Docker image with both the version tag and `latest`. A GitHub release tag must match the version; a leading `v` is also accepted and preserved as an extra image tag.
 

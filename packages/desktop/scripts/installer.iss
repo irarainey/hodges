@@ -3,6 +3,9 @@
 #endif
 
 [Setup]
+SignTool=HodgesRelease
+SignedUninstaller=yes
+SignToolRetryCount=0
 AppId={#WindowsAppId}
 AppName={#Product}
 AppVersion={#ProductVersion}

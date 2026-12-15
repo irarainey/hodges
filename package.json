@@ -13,7 +13,7 @@
     "build": "bun run --cwd packages/web build && bun run --cwd packages/desktop build --if-supported",
     "desktop": "bun run --cwd packages/desktop start",
     "dist:win": "bun run --cwd packages/desktop dist:win",
-    "dist:zip": "bun run --cwd packages/desktop dist:zip",
+    "check:win": "bun run --cwd packages/desktop check:win",
     "typecheck": "tsc --noEmit && bun run --cwd packages/web typecheck && bun run --cwd packages/desktop typecheck",
     "test": "vitest run",
     "lint": "biome check . && node packages/web/scripts/check-source-size.mjs",
