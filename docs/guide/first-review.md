@@ -31,7 +31,7 @@ Above the author's text, **Hodges says…** explains the [description verdict](r
 
 Open **Overview** and look under **Hodges says…**. It describes the changes Hodges reviewed, not any later edits. While a review runs, you can read finished explanations in **Files** or choose **Cancel review**. Your [review settings](preferences.md#review-runs) control what happens after a push.
 
-The overview starts with the main change. If the editor now keeps the draft, a new test for a failed save helps explain that behaviour. An independent change, such as a new default retry limit, gets its own explanation. To inspect a file the overview doesn't name, open **Files**. [Files by risk rating and Hodges review notes](risk.md#find-the-reason-behind-a-rating) can help you choose where to look first.
+The overview starts with the main change. If the editor now keeps the draft, a new test for a failed save helps explain that behaviour. An independent change, such as a new default retry limit, gets its own explanation. Look for a heading such as **Failed saves keep the draft**. **Sources · 3** beside it means three changed files contributed to that explanation.
 
 ### When a file is reviewed in blocks
 
@@ -43,12 +43,14 @@ The diff you see can be shorter than the diff Hodges reviewed. In a PR, choose *
 
 ## Follow one behaviour into the diff
 
-In **Files**, expand a group such as **Code**, **Tests** or **Configuration**. Collapsing a group or choosing **Show more files** changes what you see, not which files Hodges reviews.
+Select the heading marked [**Sources**](review-order.md#trace-a-change-to-its-files). Read the short descriptions above the paths, where available, and select the editor file. Hodges switches to **Files** and scrolls to the open file.
 
-1. In **Files**, expand the editor file. The diff appears below its review. Read the additions and deletions side by side or in one column. Switching layouts doesn't call the model.
+If there's no heading or the file you want isn't listed under it, open **Files** directly. Expand a group such as **Code**, **Tests** or **Configuration**. [Files by risk rating and Hodges review notes](risk.md#find-the-reason-behind-a-rating) can help you choose where to look first. Collapsing a group or choosing **Show more files** changes what you see, not which files Hodges reviews.
+
+1. Read the diff below the editor file's review. Compare the additions and deletions side by side or in one column. Switching layouts doesn't call the model.
 2. Find the line that clears the draft. Does it run after every save attempt, or only after a successful one? Select the lines and choose **Explain these lines** if you need help with the condition.
 3. Check whether autosave uses the same function as the **Save** button. If it does, the change matters in both places. If a caller isn't in the diff, read it in the repository.
-4. Look for or run a test that lets the save time out, then checks that the draft is still there.
+4. If you came from **Sources**, choose **Back to overview** in the file header. The editor file closes and the same source list is open. Select the test file and check whether it lets the save time out, then verifies that the draft is still there. Run the test yourself if you can.
 
 You may finish with an explanation you can give someone else, or with a precise question the diff doesn't answer. Either is more useful than treating a rating as approval.
 
