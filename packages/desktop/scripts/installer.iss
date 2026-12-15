@@ -9,6 +9,9 @@ AppVersion={#ProductVersion}
 AppPublisher={#Product}
 VersionInfoVersion={#ProductVersion}
 DefaultDirName={userpf}\{#Product}
+DefaultGroupName={#Product}
+UsePreviousGroup=no
+DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -35,8 +38,8 @@ Source: "{#AppSource}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 Type: files; Name: "{userprograms}\{#Product}.lnk"; Check: IsLegacyStartMenuShortcut
 
 [Icons]
-Name: "{userprograms}\{#Product}\{#Product}"; Filename: "{app}\bin\launcher.exe"; WorkingDir: "{app}\bin"; AppUserModelID: "{#WindowsAppId}"
-Name: "{userprograms}\{#Product}\{cm:UninstallProgram,{#Product}}"; Filename: "{uninstallexe}"; Flags: preventpinning
+Name: "{group}\{#Product}"; Filename: "{app}\bin\launcher.exe"; WorkingDir: "{app}\bin"; AppUserModelID: "{#WindowsAppId}"
+Name: "{group}\{cm:UninstallProgram,{#Product}}"; Filename: "{uninstallexe}"; Flags: preventpinning
 Name: "{userdesktop}\{#Product}"; Filename: "{app}\bin\launcher.exe"; WorkingDir: "{app}\bin"; AppUserModelID: "{#WindowsAppId}"; Tasks: desktopicon
 
 [Run]
