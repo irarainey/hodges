@@ -5,6 +5,9 @@ $scratch = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath())
 try {
   & tar.exe -xf $archive -C $scratch.FullName
   if ($LASTEXITCODE) { throw 'Could not extract the portable package.' }
+  if (Get-ChildItem -LiteralPath $scratch.FullName -Recurse -Filter 'MicrosoftEdgeWebview2Setup.exe') {
+    throw 'Only Inno Setup should include the WebView2 bootstrapper.'
+  }
   foreach ($old in 'Hodges.cmd', 'bin\launcher.exe', 'bin\hodges.exe') {
     if (Test-Path -LiteralPath (Join-Path $scratch.FullName $old)) {
       throw "Unexpected extra ZIP launcher: $old."

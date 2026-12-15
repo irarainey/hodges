@@ -25,6 +25,7 @@ UninstallDisplayIcon={app}\bin\launcher.exe
 SolidCompression=yes
 
 [Files]
+Source: "{#WebView2Setup}"; Flags: dontcopy
 Source: "{#AppSource}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
@@ -34,11 +35,61 @@ Name: "{userprograms}\{#Product}"; Filename: "{app}\bin\launcher.exe"; WorkingDi
 const
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#WindowsAppId}_is1';
   ElevatedSetupMessage = '{#Product} installs for your Windows account. Close Setup and open it again without using "Run as administrator".';
+  WebView2Key = 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
+  WebView2Required = 'Hodges needs the Microsoft Edge WebView2 Runtime. Install the Evergreen Runtime, then try again. For offline PCs, use Microsoft''s Evergreen Standalone Installer.';
 
 var
   MaintenancePage: TInputOptionWizardPage;
   InstalledDir: String;
   UninstallerStarted: Boolean;
+
+function HasWebView2Version(Root: Integer): Boolean;
+var
+  Value: String;
+  Version: Int64;
+begin
+  Result := RegQueryStringValue(Root, WebView2Key, 'pv', Value) and
+    StrToVersion(Value, Version) and (Version > 0);
+end;
+
+function HasWebView2: Boolean;
+begin
+  Result := HasWebView2Version(HKCU64) or HasWebView2Version(HKLM32);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ExitCode: Integer;
+  Progress: TOutputMarqueeProgressWizardPage;
+begin
+  Result := '';
+  if HasWebView2 then Exit;
+  Result := WebView2Required;
+  if WizardSilent then begin
+    Log(Result);
+    Exit;
+  end;
+  if SuppressibleMsgBox('Hodges needs the Microsoft Edge WebView2 Runtime to display its window.' + #13#10#13#10 +
+    'Run Microsoft''s Evergreen installer now? It needs an internet connection to download the runtime.',
+    mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) <> IDYES then Exit;
+
+  Progress := CreateOutputMarqueeProgressPage('Installing WebView2',
+    'Microsoft is downloading and installing the Evergreen Runtime.');
+  Progress.Show;
+  try
+    Progress.Animate;
+    ExtractTemporaryFile('MicrosoftEdgeWebview2Setup.exe');
+    if not Exec(ExpandConstant('{tmp}\MicrosoftEdgeWebview2Setup.exe'), '/silent /install', '',
+      SW_SHOWNORMAL, ewWaitUntilTerminated, ExitCode) then begin
+      Result := 'Could not start Microsoft''s installer. ' + WebView2Required;
+      Exit;
+    end;
+  finally
+    Progress.Hide;
+  end;
+  if HasWebView2 then Result := ''
+  else Result := 'WebView2 installation did not finish. ' + WebView2Required;
+end;
 
 function InitializeSetup: Boolean;
 var

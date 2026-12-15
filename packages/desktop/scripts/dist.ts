@@ -230,6 +230,24 @@ try {
     // The installed runtime keeps its original taskbar artwork.
     await rename(installerRuntime, runtime);
     const compiler = findInnoCompiler();
+    const bootstrapper = join(work, "MicrosoftEdgeWebview2Setup.exe");
+    console.log(
+      "Downloading and verifying Microsoft's WebView2 bootstrapper...",
+    );
+    execFileSync(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "RemoteSigned",
+        "-File",
+        join(import.meta.dirname, "webview2-bootstrapper.ps1"),
+        "-Destination",
+        bootstrapper,
+      ],
+      { stdio: "inherit" },
+    );
     const setup = `${artifact}-setup`;
     console.log(`Building ${setup}.exe...`);
     execFileSync(
@@ -239,6 +257,7 @@ try {
         `/O${work}`,
         `/F${setup}`,
         `/DAppSource=${bundle}`,
+        `/DWebView2Setup=${bootstrapper}`,
         `/DProduct=${name}`,
         `/DProductVersion=${version}`,
         `/DWindowsAppId=${identifier}`,

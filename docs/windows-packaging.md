@@ -4,6 +4,8 @@
 
 Download `Hodges-<version>-x64-setup.exe` from the intended [GitHub release](https://github.com/irarainey/hodges/releases). Open it as your normal Windows user. It adds Hodges to your Start menu. Setup won't run as administrator, even for a silent install or repair. The installer is unsigned, so Windows may warn about an unknown publisher and some organisations may block it.
 
+Setup checks for the [WebView2 Runtime](guide/install.md) before installing or repairing Hodges. If it's missing, choose **Yes** to run Microsoft's Evergreen installer. It needs internet access. Setup checks again before continuing. For a silent deployment, install WebView2 first: silent Setup stops if it's missing. You can remove Hodges without WebView2.
+
 **Upgrading from 1.x:** Uninstall the 1.x APPX or Setup installation first. The 2.x installer can't import those repository connections. Follow the [installation guide](guide/install.md) to start with a new profile.
 
 If you already installed Hodges 2.x using the Setup EXE, close Hodges and run the newer Setup EXE to update. Run the **same version** again to choose **Repair** (restore the application files in their existing folder) or **Remove** (open the uninstaller for confirmation). You can also uninstall from **Settings → Apps → Installed apps → Hodges**. Neither option removes the credentials, settings or reviews in your user profile. Silent installs do not show the maintenance choices.
@@ -14,7 +16,9 @@ If you already installed Hodges 2.x using the Setup EXE, close Hodges and run th
 2. In File Explorer, right-click the ZIP and choose **Extract All**. Use a new folder each time you update.
 3. Open the extracted folder and double-click **hodges.exe**. If Windows hides file extensions, look for **hodges** with the Hodges icon and the type **Application**.
 
-Keep `hodges.exe`, `bin` and `Resources` together. To move Hodges, move the whole folder. If you want a desktop shortcut, create one to `hodges.exe` rather than moving the executable. You don't need to open anything inside `bin` or install Bun. The app requires the [WebView2 Runtime](guide/install.md).
+Keep `hodges.exe`, `bin` and `Resources` together. To move Hodges, move the whole folder. If you want a desktop shortcut, create one to `hodges.exe` rather than moving the executable. You don't need to open anything inside `bin` or install Bun.
+
+If the launcher can't find [WebView2](guide/install.md), it offers to open Microsoft's download page. The ZIP doesn't install it for you. Install the Evergreen Runtime, then open `hodges.exe` again.
 
 **Updating or switching builds:** Close Hodges before opening the new copy. Otherwise, opening Hodges again brings the existing window to the front, even if it's minimised. If you made a shortcut, point it to the new copy.
 
@@ -29,7 +33,7 @@ Build from the repository root on Windows x64 with the [local prerequisites](../
 | `bun run dist:win` | Portable `Hodges-<version>-x64.zip` and unsigned `Hodges-<version>-x64-setup.exe`. |
 | `bun run dist:zip` | Portable ZIP only; no Inno Setup dependency.                                       |
 
-`dist:win` prints the full path of each finished file. The ZIP is available in `dist` before Inno Setup starts; if the installer step fails, the ZIP remains there.
+`dist:win` prints the full path of each finished file. After publishing the ZIP to `dist`, it downloads Microsoft's [Evergreen bootstrapper](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution) and verifies its Microsoft signature before including it in Setup. This step needs internet access. If it fails, the ZIP remains available. `dist:zip` doesn't download or bundle the bootstrapper.
 
 The packages are x64 only. See the [installation guide](guide/install.md) for options on Arm PCs. Building the packages doesn't install the app or publish a release. Attach the ZIP and Setup EXE from `dist:win` to the matching GitHub release.
 
