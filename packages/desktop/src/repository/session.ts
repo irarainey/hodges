@@ -9,11 +9,10 @@ import {
   RepositoryLifetimes,
 } from "@workspace/core/pull-details";
 import {
-  checkExpectedAccess,
   parseRepository,
   RepositoryAccessError,
   RepositoryError,
-  validateGrant,
+  repositoryConnection,
 } from "@workspace/core/repositories";
 import { ReviewCache } from "@workspace/core/review-cache";
 import { ReviewChats } from "@workspace/core/review-chat";
@@ -47,7 +46,7 @@ export function createRepositorySession(
   const prepared = new PreparedPulls(store);
   const descriptionImages = new DescriptionImageCache();
   const sources = new RepositoryLifetimes();
-  const connecting = new PendingRepositoryConnections();
+  const connecting = new PendingRepositoryConnections(sources);
   let chats: ReviewChats | undefined;
   let transientChats: SqliteStore | undefined;
   function reviewChats() {
@@ -89,31 +88,30 @@ export function createRepositorySession(
   }
 
   async function connect(input: unknown) {
-    const grant = validateGrant(input);
+    const request = repositoryConnection(input);
     await connecting.connect(
-      grant.url,
+      request,
       lifetime(),
       async (signal) => {
         const profile = await vault.profile();
+        signal.throwIfAborted();
         if (!profile) throw new RepositoryError("Sign in first.");
-        checkExpectedAccess(
-          input,
-          profile.repositories.find(({ url }) => url === grant.url),
-        );
-        return checkRepositoryConnection(
+        const grant = request.resolve(profile.repositories);
+        const seedTarget = await checkRepositoryConnection(
           preferences,
           grant,
           profile.credentials,
           signal,
         );
+        return { grant, seedTarget };
       },
-      async (seedTarget) => {
+      async ({ grant, seedTarget }) => {
         await vault.saveRepository(grant);
         forgetRepository(grant.url);
         seedTarget?.();
       },
     );
-    return grant.url;
+    return request.url;
   }
 
   async function remove(input: unknown) {

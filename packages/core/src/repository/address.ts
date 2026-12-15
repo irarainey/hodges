@@ -4,9 +4,14 @@ export type RepositoryGrant =
   | { url: string; auth: "github" }
   | { url: string; auth: "token"; token: string };
 
-export type RepositoryInput = RepositoryGrant & {
-  expectedAccess?: "disconnected" | "token";
-};
+export type RepositoryInput =
+  | (RepositoryGrant & { expectedAccess?: "disconnected" | "token" })
+  | {
+      url: string;
+      auth: "token";
+      tokenFrom: string;
+      expectedAccess: "disconnected";
+    };
 
 // A batch choice shown in one window must not overwrite a different access
 // method established in another. This condition is not part of a saved grant.
@@ -151,4 +156,55 @@ export function validateGrant(input: unknown): RepositoryGrant {
     return { url: repo.url, auth: "token", token: input.token };
   }
   throw new RepositoryError("Enter a read-only token for this repository.");
+}
+
+type Repository = ReturnType<typeof parseRepository>;
+
+export function sameRepositoryOwner(a: Repository, b: Repository) {
+  // The first component is the GitHub owner, GitLab root group or Azure organisation.
+  return (
+    a.provider === b.provider &&
+    a.label.split("/")[0].toLowerCase() === b.label.split("/")[0].toLowerCase()
+  );
+}
+
+function connectionInput(input: unknown) {
+  if (!input || typeof input !== "object" || !("tokenFrom" in input))
+    return validateGrant(input);
+  if (
+    !("url" in input) ||
+    !("auth" in input) ||
+    input.auth !== "token" ||
+    "token" in input ||
+    !("expectedAccess" in input) ||
+    input.expectedAccess !== "disconnected"
+  )
+    throw new RepositoryError("Invalid saved token request.");
+  const target = parseRepository(input.url);
+  const source = parseRepository(input.tokenFrom);
+  if (!sameRepositoryOwner(target, source) || target.url === source.url)
+    throw new RepositoryError("Enter a token for this repository owner.");
+  return { url: target.url, tokenFrom: source.url };
+}
+
+// A saved-token reference is a connection request, never a persisted grant.
+export function repositoryConnection(input: unknown) {
+  const request = connectionInput(input);
+  return {
+    url: request.url,
+    tokenFrom: "tokenFrom" in request ? request.tokenFrom : undefined,
+    resolve(repositories: readonly RepositoryGrant[]): RepositoryGrant {
+      checkExpectedAccess(
+        input,
+        repositories.find((item) => item.url === request.url),
+      );
+      if (!("tokenFrom" in request)) return request;
+      const saved = repositories.find((item) => item.url === request.tokenFrom);
+      if (saved?.auth !== "token")
+        throw new RepositoryError(
+          "The saved token is no longer available. Enter a token.",
+        );
+      return { url: request.url, auth: "token", token: saved.token };
+    },
+  };
 }

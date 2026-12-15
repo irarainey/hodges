@@ -10,7 +10,10 @@ import {
   PreparedPulls,
   RepositoryLifetimes,
 } from "@workspace/core/pull-details";
-import type { RepositoryGrant } from "@workspace/core/repositories";
+import type {
+  RepositoryGrant,
+  repositoryConnection,
+} from "@workspace/core/repositories";
 import { ReviewCache } from "@workspace/core/review-cache";
 import { ReviewChats } from "@workspace/core/review-chat";
 import { SessionReviewSlots } from "@workspace/core/review-scheduler";
@@ -42,7 +45,7 @@ class Session implements AuthProvider {
   readonly expires: number;
   private credentials: Credentials | null;
   private timer: ReturnType<typeof setTimeout>;
-  private readonly connecting = new PendingRepositoryConnections();
+  private readonly connecting = new PendingRepositoryConnections(this.sources);
 
   constructor(
     private state: SavedSession,
@@ -111,13 +114,17 @@ class Session implements AuthProvider {
     this.prepared.clear();
   }
   connect(
-    grant: RepositoryGrant,
-    validate: (signal: AbortSignal) => Promise<(() => void) | undefined>,
+    request: ReturnType<typeof repositoryConnection>,
+    validate: (
+      grant: RepositoryGrant,
+      signal: AbortSignal,
+    ) => Promise<(() => void) | undefined>,
   ) {
+    const grant = request.resolve(this.repositories);
     return this.connecting.connect(
-      grant.url,
+      request,
       this.lifetime.signal,
-      validate,
+      (signal) => validate(grant, signal),
       (seedTarget) => {
         this.setGrant(grant);
         seedTarget?.();

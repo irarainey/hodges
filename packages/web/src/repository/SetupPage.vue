@@ -61,8 +61,8 @@ onMounted(() => {
 const existing = workspace.repositories.find(
   (url) => url === route.query.repository,
 );
-const { url, address, service, separateToken, token, canReuse, needsToken, usesGitHubSignIn, selectSaved, grant, cancelUpdate, clearDraft } =
-  useRepositoryAccess(existing ?? "", () => session.status?.mode === "github");
+const { url, address, service, separateToken, token, canReuse, needsToken, savedTokenFrom, usesGitHubSignIn, selectSaved, grant, cancelUpdate, clearDraft } =
+  useRepositoryAccess(existing ?? "", () => session.status);
 const pending = ref(false);
 const repositoryError = ref("");
 const errorMessage = ref<HTMLElement>();
@@ -83,7 +83,8 @@ watch(url, () => {
 const updatingAccess = computed(() => !!address.value.repo &&
   workspace.connectedRepositories.includes(address.value.repo.url));
 const accessHelp = computed(() => [
-  service.value && needsToken.value ? repositoryProviders[service.value].tokenHelp : "",
+  savedTokenFrom.value ? `Saved token from ${parseRepository(savedTokenFrom.value).label}. Choose Connect repository to check it, or enter a different token.`
+    : service.value && needsToken.value ? repositoryProviders[service.value].tokenHelp : "",
   updatingAccess.value ? "Update clears this repository’s saved reviews and chats." : "",
 ].filter(Boolean).join(" "));
 async function closeUpdate() {
@@ -122,7 +123,7 @@ async function useSavedRepository(saved: string, method: "github" | "token") {
 function submitRepository() {
   if (busy.value) return;
   const repo = address.value.repo;
-  if (repo && needsToken.value) {
+  if (repo && needsToken.value && !savedTokenFrom.value) {
     const others = workspace.relatedRepositories({ url: repo.url, auth: "token" });
     if (others.length) {
       tokenReuse.value?.open(others);
@@ -255,7 +256,8 @@ async function connect(alsoUpdate: RepositoryTarget[] = []) {
             id="repo-token"
             v-model.trim="token"
             type="password"
-            required
+            :placeholder="savedTokenFrom ? '••••••••' : undefined"
+            :required="!savedTokenFrom"
             autocomplete="off"
             aria-describedby="repo-access-help"
           />

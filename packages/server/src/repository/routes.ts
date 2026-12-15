@@ -13,10 +13,9 @@ import {
 import { readCommitFiles, readOpenPull } from "@workspace/core/pull-details";
 import { readPullPage } from "@workspace/core/pull-queue";
 import {
-  checkExpectedAccess,
   parseRepository,
   RepositoryError,
-  validateGrant,
+  repositoryConnection,
   validatePage,
   validatePullNumber,
   validateReviewLength,
@@ -76,9 +75,8 @@ export function registerRepositoryRoutes(
           noteHostFailure(error);
           return c.json({ error: "Invalid repository settings." }, 400);
         }
-        const grant = validateGrant(input);
-        checkExpectedAccess(input, session.grant(grant.url));
-        await session.connect(grant, async (signal) =>
+        const request = repositoryConnection(input);
+        await session.connect(request, async (grant, signal) =>
           checkRepositoryConnection(
             await workspacePreferencesFor(c),
             grant,
@@ -86,7 +84,7 @@ export function registerRepositoryRoutes(
             signal,
           ),
         );
-        return c.json(grant.url);
+        return c.json(request.url);
       }
       const { url } = parseRepository(c.req.query("url"));
       const grant = session.grant(url);

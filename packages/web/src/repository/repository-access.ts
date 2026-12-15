@@ -1,6 +1,9 @@
+import type { AuthStatus } from "@workspace/core/contracts";
 import {
   parseRepository,
   RepositoryError,
+  type RepositoryInput,
+  sameRepositoryOwner,
   validateGrant,
 } from "@workspace/core/repositories";
 import { computed, ref, watch } from "vue";
@@ -10,7 +13,7 @@ import { webActivity } from "../app/interface-errors";
 // even when both projects are on the same host.
 export function useRepositoryAccess(
   initialUrl: string,
-  githubSignIn: () => boolean,
+  status: () => AuthStatus | null,
 ) {
   const url = ref(initialUrl);
   const token = ref("");
@@ -24,20 +27,40 @@ export function useRepositoryAccess(
     }
   });
   const service = computed(() => address.value.repo?.provider);
-  const canReuse = computed(() => service.value === "github" && githubSignIn());
+  const canReuse = computed(
+    () => service.value === "github" && status()?.mode === "github",
+  );
+  const tokenSource = computed(() => {
+    const repo = address.value.repo;
+    const account = status();
+    if (
+      !repo ||
+      !account ||
+      account.mode === "signed-out" ||
+      account.needsReconnect ||
+      account.connectedRepositories?.includes(repo.url)
+    )
+      return;
+    return account.tokenRepositories
+      ?.slice()
+      .reverse()
+      .find((source) => sameRepositoryOwner(repo, parseRepository(source)));
+  });
   const needsToken = computed(
     () => !!service.value && (!canReuse.value || separateToken.value),
   );
-  watch(
-    [service, needsToken],
-    ([provider], [previous]) => {
-      token.value = "";
-      if (provider !== previous) separateToken.value = false;
-    },
-    { flush: "sync" },
+  const savedTokenFrom = computed(() =>
+    needsToken.value && !token.value ? tokenSource.value : undefined,
   );
   watch(
-    url,
+    [url, canReuse, tokenSource],
+    () => {
+      separateToken.value = canReuse.value && !!tokenSource.value;
+    },
+    { immediate: true, flush: "sync" },
+  );
+  watch(
+    [url, needsToken],
     () => {
       token.value = "";
     },
@@ -45,14 +68,24 @@ export function useRepositoryAccess(
   );
 
   function usesGitHubSignIn(saved: string) {
-    return githubSignIn() && parseRepository(saved).provider === "github";
+    return (
+      status()?.mode === "github" &&
+      parseRepository(saved).provider === "github"
+    );
   }
   function selectSaved(saved: string, method: "github" | "token") {
     url.value = saved;
     token.value = "";
     separateToken.value = canReuse.value && method === "token";
   }
-  function grant() {
+  function grant(): RepositoryInput {
+    if (savedTokenFrom.value && address.value.repo)
+      return {
+        url: address.value.repo.url,
+        auth: "token",
+        tokenFrom: savedTokenFrom.value,
+        expectedAccess: "disconnected",
+      };
     return validateGrant(
       needsToken.value
         ? { url: url.value, auth: "token", token: token.value }
@@ -76,6 +109,7 @@ export function useRepositoryAccess(
     service,
     canReuse,
     needsToken,
+    savedTokenFrom,
     usesGitHubSignIn,
     selectSaved,
     grant,

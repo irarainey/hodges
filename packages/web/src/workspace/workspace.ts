@@ -3,6 +3,7 @@ import {
   type PullSummary,
   parseRepository,
   type RepositoryInput,
+  sameRepositoryOwner,
 } from "@workspace/core/repositories";
 import { defineStore } from "pinia";
 import { computed, ref, toRef } from "vue";
@@ -84,14 +85,10 @@ export const useWorkspace = defineStore("workspace", () => {
       .filter((url) => {
         if (url === repo.url) return false;
         const other = parseRepository(url);
-        if (other.provider !== repo.provider) return false;
+        if (!sameRepositoryOwner(repo, other)) return false;
         if (input.auth === "token")
           return !connected.has(url) || tokens.has(url);
-        return (
-          !connected.has(url) &&
-          other.provider === "github" &&
-          other.label.split("/")[0] === repo.label.split("/")[0]
-        );
+        return !connected.has(url) && other.provider === "github";
       })
       .map(
         (url): RepositoryTarget => ({
@@ -120,8 +117,8 @@ export const useWorkspace = defineStore("workspace", () => {
         ...new Set([...(status.connectedRepositories ?? []), url]),
       ];
       const tokens = new Set(status.tokenRepositories);
+      tokens.delete(url);
       if (grant.auth === "token") tokens.add(url);
-      else tokens.delete(url);
       status.tokenRepositories = [...tokens];
       return url;
     };
@@ -145,6 +142,7 @@ export const useWorkspace = defineStore("workspace", () => {
         checkSession();
         // Don't add new targets or replace a connection that is no longer eligible.
         if (
+          "tokenFrom" in input ||
           !repositories.value.includes(target.url) ||
           !eligible.some(
             ({ url, expectedAccess }) =>

@@ -25,19 +25,18 @@ const token = {
   token: "private-replacement",
 } as const;
 
-function setup() {
-  const saved = {
-    ...defaultPreferences(),
-    repositories: [
-      first,
-      denied,
-      second,
-      third,
-      appGrant,
-      otherOwner,
-      otherProvider,
-    ],
-  };
+function setup(
+  repositories = [
+    first,
+    denied,
+    second,
+    third,
+    appGrant,
+    otherOwner,
+    otherProvider,
+  ],
+) {
+  const saved = { ...defaultPreferences(), repositories };
   const api = new HttpApiClient();
   vi.spyOn(api, "getPreferences").mockResolvedValue(saved);
   vi.spyOn(api, "updatePreferences").mockResolvedValue(saved);
@@ -67,20 +66,13 @@ function setup() {
 it("updates just the entered repository by default and checks only confirmed token targets on opt-in", async () => {
   const { workspace, connect, records, session, profile } = setup();
   const offered = workspace.relatedRepositories(token);
-  expect(offered.map(({ url }) => url)).toEqual([
-    denied,
-    second,
-    third,
-    otherOwner,
-  ]);
+  expect(offered.map(({ url }) => url)).toEqual([denied, second, third]);
   await workspace.connectRepository(token);
   expect(connect).toHaveBeenCalledExactlyOnceWith(token);
   connect.mockClear();
   // The dialog showed a specific set, not any repository added before submission.
-  const result = await workspace.connectRepository(
-    token,
-    offered.filter(({ url }) => url !== otherOwner),
-  );
+  profile.settings.repositories.push("https://github.com/private-owner/later");
+  const result = await workspace.connectRepository(token, offered);
   expect(connect.mock.calls.map(([grant]) => grant)).toEqual([
     token,
     ...[denied, second, third].map((url) => ({
@@ -102,6 +94,29 @@ it("updates just the entered repository by default and checks only confirmed tok
   expect(JSON.stringify([profile.settings, session.status])).not.toContain(
     token.token,
   );
+});
+
+it("limits Azure updates to the same organisation, including across projects, even for a stale target list", async () => {
+  const url = "https://dev.azure.com/one/project/_git/a";
+  const same = "https://dev.azure.com/ONE/another/_git/b";
+  const other = "https://dev.azure.com/one-more/project/_git/c";
+  const { workspace, connect, session } = setup([url, same, other]);
+  session.status = {
+    mode: "github",
+    connectedRepositories: [url, same, other],
+    tokenRepositories: [url, same, other],
+  };
+  const change = { ...token, url };
+  const offered = workspace.relatedRepositories(change);
+  expect(offered).toEqual([{ url: same, expectedAccess: "token" }]);
+  const result = await workspace.connectRepository(change, [
+    ...offered,
+    { url: other, expectedAccess: "token" },
+  ]);
+  expect(connect.mock.calls.map(([input]) => input.url)).toEqual([url, same]);
+  expect(result.failed).toEqual([
+    { url: other, message: "No longer eligible for this update." },
+  ]);
 });
 
 it("reconnects only disconnected saved GitHub repositories with the same owner, continuing past an inaccessible one", async () => {

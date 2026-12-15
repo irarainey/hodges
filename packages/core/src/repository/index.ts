@@ -36,6 +36,8 @@ export {
   parseRepository,
   type RepositoryGrant,
   type RepositoryInput,
+  repositoryConnection,
+  sameRepositoryOwner,
   validateGrant,
   validatePullNumber,
 } from "./address";
