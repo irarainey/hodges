@@ -115,6 +115,7 @@ export const usePreferences = defineStore("preferences", () => {
         : [],
   );
   const modelLabel = computed(() => {
+    if (modelsLoading.value) return "Checking availability…";
     if (!activeModel.value)
       return githubConnection.value ? "Copilot default" : "None";
     const missing = unavailableModels(selectedModels.value);

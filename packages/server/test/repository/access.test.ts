@@ -12,6 +12,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+function azureRead(pathname: string) {
+  return Response.json(
+    pathname.endsWith("/pullrequests")
+      ? { value: [] }
+      : { id: "00000000-0000-0000-0000-000000000001" },
+  );
+}
+
 it("reports only repository addresses granted to the current sign-in, including after signing out and back in", async () => {
   const api = app();
   const first = await login(api);
@@ -22,11 +30,7 @@ it("reports only repository addresses granted to the current sign-in, including 
     const auth = new Headers(init?.headers).get("Authorization");
     if (auth !== `Basic ${btoa(":private-fixture-pat")}`)
       return new Response(null, { status: 401 });
-    return Response.json(
-      pathname.endsWith("/pullrequests")
-        ? { value: [] }
-        : { id: "00000000-0000-0000-0000-000000000001" },
-    );
+    return azureRead(pathname);
   });
   const status = async (Cookie: string) =>
     (await api.request("/api/auth", { headers: { Cookie } })).json();
@@ -60,6 +64,92 @@ it("reports only repository addresses granted to the current sign-in, including 
     expect((await queue(api, next, grant.url)).ok).toBe(true);
   }
   expect((await status(next)).connectedRepositories).toEqual([github, azure]);
+});
+
+it("checks a saved token for just the new repository in the same session and organisation", async () => {
+  const api = app();
+  const cookie = await login(api);
+  const otherSession = await login(api);
+  const provider = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (input) =>
+      azureRead(new URL(String(input)).pathname),
+    );
+  const token = "private-azure-pat";
+  const source = { url: azure, auth: "token", token };
+  expect((await connect(api, cookie, source)).ok).toBe(true);
+  provider.mockClear();
+  const input = {
+    url: "https://dev.azure.com/ACME/Other/_git/Project",
+    auth: "token",
+    tokenFrom: azure,
+    expectedAccess: "disconnected",
+  };
+  for (const response of [
+    await connect(api, otherSession, input),
+    await connect(api, cookie, { ...input, url: github }),
+    await connect(api, cookie, {
+      ...input,
+      url: input.url.replace("ACME", "other"),
+    }),
+    await connect(api, cookie, { ...input, expectedAccess: "token" }),
+    await connect(api, cookie, { ...input, token: "unexpected" }),
+  ])
+    expect(response.ok).toBe(false);
+  expect(provider).not.toHaveBeenCalled();
+
+  provider.mockResolvedValueOnce(new Response(null, { status: 401 }));
+  expect((await connect(api, cookie, input)).ok).toBe(false);
+  expect((await queue(api, cookie, input.url)).status).toBe(403);
+  const response = await connect(api, cookie, input);
+  expect(await response.json()).toBe(input.url);
+  for (const [endpoint, init] of provider.mock.calls) {
+    expect(String(endpoint)).toContain("/ACME/Other/_apis/git/repositories/");
+    expect(new Headers(init?.headers).get("Authorization")).toBe(
+      `Basic ${btoa(`:${token}`)}`,
+    );
+  }
+  provider.mockClear();
+  expect((await connect(api, cookie, input)).ok).toBe(false);
+  expect(provider).not.toHaveBeenCalled();
+  const status = await api.request("/api/auth", {
+    headers: { Cookie: cookie },
+  });
+  expect(await status.json()).toMatchObject({
+    tokenRepositories: [azure, input.url],
+  });
+});
+
+it("does not save new access when the token source is removed during the provider check", async () => {
+  const api = app();
+  const cookie = await login(api);
+  const provider = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () => Response.json([]));
+  const source = { url: github, auth: "token", token: "private-source" };
+  expect((await connect(api, cookie, source)).ok).toBe(true);
+  provider.mockImplementationOnce(async () => {
+    await api.request(
+      `/api/repositories?${new URLSearchParams({ url: github })}`,
+      {
+        method: "DELETE",
+        headers: { Cookie: cookie },
+      },
+    );
+    return Response.json([]);
+  });
+  const url = "https://github.com/acme/new";
+  const result = await connect(api, cookie, {
+    url,
+    auth: "token",
+    tokenFrom: github,
+    expectedAccess: "disconnected",
+  });
+  expect(result.status).toBe(400);
+  expect(await result.json()).toMatchObject({
+    error: expect.stringContaining("connection has changed"),
+  });
+  expect((await queue(api, cookie, url)).status).toBe(403);
 });
 
 it("rejects a stale batch choice without checking the token or replacing a working grant", async () => {

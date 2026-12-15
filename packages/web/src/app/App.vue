@@ -197,7 +197,7 @@ onMounted(() => {
   </main>
   <footer class="status-bar">
     <div class="flex flex-wrap items-center">
-      <span>{{ modelNoun }}: <button type="button" class="status-model" :disabled="!inWorkspace" aria-haspopup="dialog" :aria-label="`Change review ${modelNoun.toLowerCase()}: ${settings.modelLabel}`" :title="`Change review ${modelNoun.toLowerCase()}`" @click="preferences?.open('model')">{{ settings.modelLabel }}</button></span>
+      <span role="status">{{ modelNoun }}: <button type="button" class="status-model" :disabled="!inWorkspace" aria-haspopup="dialog" :aria-label="`Change review ${modelNoun.toLowerCase()}: ${settings.modelLabel}`" :title="`Change review ${modelNoun.toLowerCase()}`" @click="preferences?.open('model')">{{ settings.modelLabel }}</button></span>
       <span id="pr-refresh-status" role="status" class="inline-flex flex-wrap"></span>
     </div>
     <fieldset v-if="zoom.percent !== 100" ref="zoomControls" class="status-zoom">

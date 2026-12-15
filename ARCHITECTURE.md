@@ -159,7 +159,9 @@ A PR missing from a page may just have moved. The workspace checks whether it's 
 
 On both hosts, removing a repository cancels any pending connection check for that address before removing its grant. A newer connection attempt supersedes an older one, but does not replace a working grant until validation succeeds.
 
-Setup can submit a newly entered token for an explicitly confirmed list of saved repositories on its provider. GitHub sign-in instead reconnects disconnected repositories belonging to the same GitHub owner. Both use the normal per-repository access check, not a provider-wide grant. Status exposes which connected addresses use separate tokens, never the tokens themselves. This keeps working GitHub sign-ins out of token rotation and avoids a host API for retrieving or reusing stored secrets.
+Setup limits token updates to an explicitly confirmed list under the same GitHub owner, GitLab top-level group or Azure DevOps organisation. GitHub sign-in instead reconnects disconnected repositories belonging to the same GitHub owner. Neither path replaces a working GitHub sign-in on another repository.
+
+For a new connection, Setup can suggest the most recently saved token under that provider and owner. Status exposes repository addresses, never tokens. Setup sends the source address, and the host checks the owner and resolves the token within the current session or desktop vault. Removing or replacing the source cancels a pending check. The provider must confirm read access before the host saves a separate grant for the new repository; a shared owner alone doesn't imply access.
 
 On a details cache miss, the host reads commit and file lists in parallel. On GitHub it also overlaps up to three pages of each list when the provider advertises a last page. The [one-use handoff](packages/core/src/pulls/snapshots/patches.ts) keeps the patches that fit its budget. Review can start with those; workers share a page fetch for the rest and verify each patch against the evidence seen on open. Restored display data cannot issue a snapshot ticket.
 

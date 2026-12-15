@@ -9,7 +9,7 @@ const azure = "https://dev.azure.com/org/proj/_git/repo";
 
 it("discards a cancelled token update and starts the next repository with a clean form", () => {
   const records = captureActivity(webActivity);
-  const form = useRepositoryAccess("", () => true);
+  const form = useRepositoryAccess("", () => ({ mode: "github" }));
   const url = "https://github.com/private-owner/private-project";
   form.selectSaved(url, "token");
   form.token.value = "private-draft-token";
@@ -27,7 +27,7 @@ it("discards a cancelled token update and starts the next repository with a clea
 });
 
 it("reconnects a GitLab subgroup project with its own token, never the active GitHub sign-in", () => {
-  const form = useRepositoryAccess(github, () => true);
+  const form = useRepositoryAccess(github, () => ({ mode: "github" }));
   expect(form.grant()).toEqual({ url: github, auth: "github" });
   expect(form.usesGitHubSignIn(github)).toBe(true);
   expect(form.usesGitHubSignIn(gitlab)).toBe(false);
@@ -49,13 +49,56 @@ it("reconnects a GitLab subgroup project with its own token, never the active Gi
   expect(form.grant()).toEqual({ url: github, auth: "github" });
 });
 
+it("offers the latest same-organisation token without copying it into the form, and allows an override", () => {
+  const other = "https://dev.azure.com/ORG/other/_git/saved";
+  const unrelated = "https://dev.azure.com/org-two/proj/_git/repo";
+  const sources = [azure, other, unrelated, "https://gitlab.com/org/repo"];
+  const form = useRepositoryAccess("", () => ({
+    mode: "github",
+    connectedRepositories: sources,
+    tokenRepositories: sources,
+  }));
+  form.url.value = "https://org@dev.azure.com/org/new/_git/project";
+  expect(form.savedTokenFrom.value).toBe(other);
+  expect(form.token.value).toBe("");
+  expect(form.grant()).toEqual({
+    url: "https://dev.azure.com/org/new/_git/project",
+    auth: "token",
+    tokenFrom: other,
+    expectedAccess: "disconnected",
+  });
+  form.token.value = "private-new";
+  expect(form.savedTokenFrom.value).toBeUndefined();
+  expect(form.grant()).toMatchObject({ auth: "token", token: "private-new" });
+  form.url.value = "https://dev.azure.com/org-three/new/_git/project";
+  expect(form.token.value).toBe("");
+  expect(form.grant).toThrow(/token/i);
+  form.selectSaved(azure, "token");
+  expect(form.grant).toThrow(/token/i);
+});
+
+it("honours an explicit GitHub sign-in even when the owner has a saved token", () => {
+  const form = useRepositoryAccess("", () => ({
+    mode: "github",
+    connectedRepositories: [github],
+    tokenRepositories: [github],
+  }));
+  const url = "https://github.com/example/new";
+  form.url.value = url;
+  expect(form.savedTokenFrom.value).toBe(github);
+  form.selectSaved(url, "github");
+  expect(form.grant()).toEqual({ auth: "github", url });
+  form.url.value = "https://github.com/example-two/new";
+  expect(form.savedTokenFrom.value).toBeUndefined();
+});
+
 it.each([
   "https://gitlab.company.example/group/proj",
   "http://gitlab.com/group/proj",
   `${gitlab}/-/merge_requests/3`,
   `${gitlab}?access_token=hidden`,
 ])("does not offer or submit credentials for unsupported address %s", (url) => {
-  const form = useRepositoryAccess(url, () => false);
+  const form = useRepositoryAccess(url, () => ({ mode: "byok" }));
   expect(form.address.value.error).toMatch(/repository URL/i);
   expect(form.needsToken.value).toBe(false);
   expect(form.grant).toThrow();

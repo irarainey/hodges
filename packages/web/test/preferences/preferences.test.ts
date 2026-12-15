@@ -237,12 +237,14 @@ it("shares discovery between model pickers and ignores a list from a disconnecte
   const prefs = usePreferences(pinia);
   session.status = { mode: "github", login: "first" };
   const first = prefs.loadModels();
+  expect(prefs.modelLabel).toBe("Checking availability…");
   await prefs.loadModels();
   expect(list).toHaveBeenCalledTimes(1);
   session.status = { mode: "signed-out" };
   session.status = { mode: "github", login: "next" };
   await prefs.loadModels();
   expect(prefs.modelsError).toBe("Catalog unavailable");
+  expect(prefs.modelLabel).toBe("Copilot default");
   await prefs.loadModels(true);
   finishOld([{ id: "old", name: "Previous account only" }]);
   await first;
@@ -270,7 +272,7 @@ it("uses the picker names for the status bar and review credits without opening 
   expect(list).not.toHaveBeenCalled();
   profile.settings.models.github = catalog[1].id;
   const credits = prefs.useModelNames(() => [catalog[1].id, catalog[0].id]);
-  expect(prefs.modelLabel).toBe("Loading…");
+  expect(prefs.modelLabel).toBe("Checking availability…");
   expect(credits.value).toBeUndefined();
   expect(list).toHaveBeenCalledOnce();
   finish(catalog);

@@ -13,6 +13,10 @@
 - Windows releases now offer only the [portable ZIP and Inno Setup installer](docs/windows-packaging.md). The APPX is no longer distributed.
 - The startup account check now shows its progress in the status bar. If it fails, the main pane still shows the error and a retry button.
 
+### Fixed
+
+- When [replacing a repository token](docs/guide/repository-access.md#replace-a-repository-token), **Check and update all** now checks only repositories under the same Azure DevOps organisation, GitHub owner or GitLab top-level group. In 1.7.0, it could also try the token on repositories belonging to other accounts on the same provider.
+
 ## 1.7.0
 
 ### Added

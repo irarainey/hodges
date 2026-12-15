@@ -61,13 +61,11 @@ onMounted(() => {
 const existing = workspace.repositories.find(
   (url) => url === route.query.repository,
 );
-const { url, address, service, separateToken, token, canReuse, needsToken, usesGitHubSignIn, selectSaved, grant, cancelUpdate, clearDraft } =
-  useRepositoryAccess(existing ?? "", () => session.status?.mode === "github");
+const { url, address, service, separateToken, token, canReuse, needsToken, savedTokenFrom, usesGitHubSignIn, selectSaved, grant, cancelUpdate, clearDraft } =
+  useRepositoryAccess(existing ?? "", () => session.status);
 const pending = ref(false);
 const repositoryError = ref("");
 const errorMessage = ref<HTMLElement>();
-const notice = ref("");
-const savedMessage = ref<HTMLElement>();
 const tokenReuse = ref<InstanceType<typeof TokenReuseDialog>>();
 const lifetime = new AbortController();
 onScopeDispose(() => lifetime.abort());
@@ -78,12 +76,12 @@ watch([step, () => session.status], () => {
 }, { flush: "sync" });
 watch(url, () => {
   repositoryError.value = "";
-  notice.value = "";
 }, { flush: "sync" });
 const updatingAccess = computed(() => !!address.value.repo &&
   workspace.connectedRepositories.includes(address.value.repo.url));
 const accessHelp = computed(() => [
-  service.value && needsToken.value ? repositoryProviders[service.value].tokenHelp : "",
+  savedTokenFrom.value ? `Saved token from ${parseRepository(savedTokenFrom.value).label}. Choose Connect repository to check it, or enter a different token.`
+    : service.value && needsToken.value ? repositoryProviders[service.value].tokenHelp : "",
   updatingAccess.value ? "Update clears this repository’s saved reviews and chats." : "",
 ].filter(Boolean).join(" "));
 async function closeUpdate() {
@@ -98,11 +96,9 @@ const orderError = ref("");
 async function moveRepository(repo: string, target: string) {
   if (busy.value) return;
   savingOrder.value = true;
-  notice.value = "";
   orderError.value = "";
   try {
     await workspace.moveRepository(repo, target);
-    notice.value = "Repository order saved.";
   } catch (cause) {
     orderError.value = cause instanceof Error ? cause.message : "Could not save the repository order.";
   } finally {
@@ -112,7 +108,6 @@ async function moveRepository(repo: string, target: string) {
 async function useSavedRepository(saved: string, method: "github" | "token") {
   selectSaved(saved, method);
   repositoryError.value = "";
-  notice.value = "";
   if (method === "github") await connect();
   else {
     await nextTick();
@@ -122,7 +117,7 @@ async function useSavedRepository(saved: string, method: "github" | "token") {
 function submitRepository() {
   if (busy.value) return;
   const repo = address.value.repo;
-  if (repo && needsToken.value) {
+  if (repo && needsToken.value && !savedTokenFrom.value) {
     const others = workspace.relatedRepositories({ url: repo.url, auth: "token" });
     if (others.length) {
       tokenReuse.value?.open(others);
@@ -134,7 +129,6 @@ function submitRepository() {
 async function connect(alsoUpdate: RepositoryTarget[] = []) {
   if (pending.value) return;
   repositoryError.value = "";
-  notice.value = "";
   const { repo, error } = address.value;
   if (!repo) {
     repositoryError.value = error;
@@ -142,23 +136,21 @@ async function connect(alsoUpdate: RepositoryTarget[] = []) {
   }
   pending.value = true;
   try {
-    const { updated, failed } = await workspace.connectRepository(grant(), alsoUpdate, lifetime.signal);
+    const { failed } = await workspace.connectRepository(grant(), alsoUpdate, lifetime.signal);
     clearDraft();
-    notice.value = updated.length === 1 ? `Read access confirmed for ${repo.label}.`
-      : `Read access confirmed for ${updated.length} repositories, including ${repo.label}.`;
     if (failed.length) repositoryError.value = failed.map(({ url, message }) =>
       `${parseRepository(url).label}: ${message}`).join("\n");
-    await nextTick();
-    (failed.length ? errorMessage : savedMessage).value?.focus();
   } catch (cause) {
     repositoryError.value =
       cause instanceof Error
         ? cause.message
         : "Could not connect the repository.";
-    await nextTick();
-    errorMessage.value?.focus();
   } finally {
     pending.value = false;
+  }
+  if (repositoryError.value) {
+    await nextTick();
+    errorMessage.value?.focus();
   }
 }
 </script>
@@ -205,10 +197,9 @@ async function connect(alsoUpdate: RepositoryTarget[] = []) {
   </template>
   <template v-else>
     <h1>{{ workspace.repositories.length ? "Manage repositories" : "Connect a repository" }}</h1>
-    <p v-if="notice" ref="savedMessage" tabindex="-1" role="status" class="notice success">{{ notice }}</p>
-    <p v-if="orderError" role="alert" class="notice">{{ orderError }}</p>
     <SavedRepositoryList v-if="workspace.repositories.length" :disabled="busy" :uses-git-hub-sign-in="usesGitHubSignIn"
-      @connect="useSavedRepository" @move="moveRepository" @removed="notice = `Removed ${$event} from the workspace.`" />
+      @connect="useSavedRepository" @move="moveRepository" />
+    <p v-if="orderError" role="alert" class="text-sm text-destructive">{{ orderError }}</p>
     <TokenReuseDialog ref="tokenReuse" @choose="connect" />
     <form @submit.prevent="submitRepository">
       <fieldset class="form-card" :disabled="busy">
@@ -255,7 +246,8 @@ async function connect(alsoUpdate: RepositoryTarget[] = []) {
             id="repo-token"
             v-model.trim="token"
             type="password"
-            required
+            :placeholder="savedTokenFrom ? '••••••••' : undefined"
+            :required="!savedTokenFrom"
             autocomplete="off"
             aria-describedby="repo-access-help"
           />

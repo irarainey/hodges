@@ -5,12 +5,14 @@ import { RepositoryError } from "./errors";
 export class PendingRepositoryConnections {
   private readonly attempts = new Map<string, AbortController>();
 
+  constructor(private readonly sources: RepositoryLifetimes) {}
+
   cancel(url: string) {
     this.attempts.get(url)?.abort();
   }
 
   async connect<T>(
-    url: string,
+    { url, tokenFrom }: { url: string; tokenFrom?: string },
     lifetime: AbortSignal,
     validate: (signal: AbortSignal) => Promise<T>,
     save: (validated: T) => void | Promise<void>,
@@ -18,14 +20,17 @@ export class PendingRepositoryConnections {
     this.cancel(url);
     const attempt = new AbortController();
     this.attempts.set(url, attempt);
-    const signal = AbortSignal.any([lifetime, attempt.signal]);
+    const access = tokenFrom
+      ? this.sources.signal(tokenFrom, attempt.signal)
+      : attempt.signal;
+    const signal = AbortSignal.any([lifetime, access]);
     try {
       const validated = await validate(signal);
       signal.throwIfAborted();
       await save(validated);
       signal.throwIfAborted();
     } catch (error) {
-      if (attempt.signal.aborted)
+      if (access.aborted)
         throw new RepositoryError(
           "This repository connection has changed. Reconnect it in Setup.",
         );

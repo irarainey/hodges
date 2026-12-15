@@ -79,8 +79,12 @@ function Get-WorkspaceRuntime {
 
 function Open-Workspace {
   $launch = [Diagnostics.ProcessStartInfo]::new()
-  $launch.FileName = Join-Path $bin 'launcher.exe'
-  $launch.WorkingDirectory = $bin
+  $launch.FileName = Join-Path $Bundle 'hodges.exe'
+  $launch.WorkingDirectory = $Bundle
+  if (!(Test-Path -LiteralPath $launch.FileName)) {
+    $launch.FileName = Join-Path $bin 'launcher.exe'
+    $launch.WorkingDirectory = $bin
+  }
   $launch.UseShellExecute = $false
   $launch.RedirectStandardOutput = $true
   $launch.RedirectStandardError = $true

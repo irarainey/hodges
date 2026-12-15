@@ -19,6 +19,45 @@ import type {
   RegisterRepositoryHandler,
 } from "../../src/ipc/requests";
 import { registerRepositoryHandlers } from "../../src/repository/handlers";
+import { createRepositorySession } from "../../src/repository/session";
+
+it("checks a GitLab token from the vault only within its top-level group before saving new access", async () => {
+  const credentials = { mode: "github", token: "fixture" } as const;
+  const source = {
+    url: "https://gitlab.com/team/one/project",
+    auth: "token",
+    token: "private-vault-token",
+  } as const;
+  const saveRepository = vi.fn();
+  const host = createRepositorySession({
+    profile: async () => ({ credentials, repositories: [source] }),
+    read: async () => credentials,
+    saveRepository,
+    removeRepository: vi.fn(),
+  });
+  const provider = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () => Response.json([]));
+  onTestFinished(() => provider.mockRestore());
+  const input = {
+    url: "https://gitlab.com/team/two/new",
+    auth: "token",
+    tokenFrom: source.url,
+    expectedAccess: "disconnected",
+  };
+  await expect(
+    host.connect({ ...input, url: "https://gitlab.com/other/one/new" }),
+  ).rejects.toThrow(/owner/);
+  expect(provider).not.toHaveBeenCalled();
+  provider.mockResolvedValueOnce(new Response(null, { status: 403 }));
+  await expect(host.connect(input)).rejects.toThrow(/403/);
+  expect(saveRepository).not.toHaveBeenCalled();
+  await expect(host.connect(input)).resolves.toBe(input.url);
+  expect(saveRepository).toHaveBeenCalledExactlyOnceWith({
+    ...source,
+    url: input.url,
+  });
+});
 
 it("sends the live description before a desktop listing and aborts only that display request", async () => {
   const url = "https://github.com/private-org/private-project";
