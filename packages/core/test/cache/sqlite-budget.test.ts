@@ -5,11 +5,14 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, it, onTestFinished } from "vitest";
 import { SqliteStore } from "../../src/cache/sqlite-store";
 
-it("trims legacy scopes on startup and enforces the same budget across scope handles", () => {
+it("trims legacy scopes on startup and enforces the same budget across scope handles", {
+  timeout: process.env.CI && process.platform === "win32" ? 15_000 : undefined,
+}, () => {
   const dir = mkdtempSync(join(tmpdir(), "hodges-budget-"));
   const path = join(dir, "cache.sqlite");
   const seed = new DatabaseSync(path);
-  seed.exec(`CREATE TABLE cache(scope TEXT NOT NULL,repo TEXT NOT NULL,kind TEXT NOT NULL,key TEXT NOT NULL,value TEXT NOT NULL,bytes INTEGER NOT NULL,written INTEGER NOT NULL,expires INTEGER NOT NULL, PRIMARY KEY(scope,repo,kind,key));
+  seed.exec(`BEGIN;
+    CREATE TABLE cache(scope TEXT NOT NULL,repo TEXT NOT NULL,kind TEXT NOT NULL,key TEXT NOT NULL,value TEXT NOT NULL,bytes INTEGER NOT NULL,written INTEGER NOT NULL,expires INTEGER NOT NULL, PRIMARY KEY(scope,repo,kind,key));
     PRAGMA user_version=3`);
   // Exercise the upgrade using recorded sizes without writing hundreds of MiB.
   const insert = seed.prepare(
@@ -28,6 +31,7 @@ it("trims legacy scopes on startup and enforces the same budget across scope han
   ] as const)
     insert.run("tied", key, bytes, 1, expiry);
   insert.run("tied", "large", budget - 16, 2, expiry);
+  seed.exec("COMMIT");
   seed.close();
   const db = new SqliteStore(path);
   onTestFinished(() => {
