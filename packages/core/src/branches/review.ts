@@ -4,7 +4,7 @@ import {
   recordReviewMetric,
   withReviewFile,
 } from "../observability/review-metrics";
-import { isChangedFilePath } from "../pulls/changed-files";
+import { isChangedFilePath } from "../pulls/changed-file-path";
 import { RepositoryError } from "../repository/errors";
 import { reviewWithModels } from "../review/models/rubberduck";
 import { overviewGrouping } from "../review/overview/groups";
@@ -51,6 +51,7 @@ async function assessComparison(job: BranchJob) {
     {
       title: "",
       description: "",
+      revision: comparison.revision,
       files: comparison.files,
       commits: comparison.commits,
     },

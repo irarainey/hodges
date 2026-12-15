@@ -1,12 +1,12 @@
 import type { PullEvidence } from "../overview/evidence";
 
-export const directOverviewReceiptThreshold = 8;
+export const strictOverviewRatingThreshold = 8;
 
 export function overviewReceiptSource(evidence?: PullEvidence) {
   if (evidence?.scope !== "whole PR") return;
   if (evidence.groupOutcomes)
     return { name: "groupOutcomes", inputs: evidence.groupOutcomes };
-  if (evidence.coverage.reviewed >= directOverviewReceiptThreshold)
+  if (evidence.coverage.reviewed > 0)
     return { name: "changes", inputs: evidence.changes };
 }
 

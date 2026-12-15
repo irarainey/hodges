@@ -3,11 +3,8 @@ import { azureVersions } from "../diff/azure-versions";
 import { countPatchChanges } from "../diff/lines";
 import { versionsPatch } from "../diff/versions-patch";
 import { recordHandledException } from "../observability/host-diagnostics";
-import {
-  azureDiffQuery,
-  azureFileEntries,
-  isChangedFilePath,
-} from "../pulls/changed-files";
+import { isChangedFilePath } from "../pulls/changed-file-path";
+import { azureDiffQuery, azureFileEntries } from "../pulls/changed-files";
 import { commitTime } from "../pulls/commit-time";
 import { isRecord } from "../pulls/context";
 import { hasDuplicatePaths } from "../pulls/github-files";

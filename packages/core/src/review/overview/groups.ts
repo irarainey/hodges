@@ -14,6 +14,7 @@ import type { SessionReviewSlots } from "../scheduler";
 import { batchBytes, overviewBatches } from "./batches";
 import type { ChangeEvidence, DigestFinding, PullEvidence } from "./evidence";
 import { digest, digestRow, displayPath, jsonBytes } from "./evidence-digest";
+import { sourcePaths, withSourcePaths } from "./provenance";
 
 export type OverviewNote = { path: string; summary: string };
 export type OverviewInput = OverviewNote | (OverviewNote & DigestFinding);
@@ -78,8 +79,7 @@ export function overviewGrouping(
 const noteBytes = 4_800;
 const finalNoteBytes = 14_000;
 
-// Each outcome cites the positions of its inputs. Keep its first supporting
-// path on the host: a model cannot invent a file or silently skip an input.
+// The first path orients the model; full membership stays on the host.
 export function parseOverviewNotes(text: string, inputs: OverviewInput[]) {
   const { outcomes } = parseData(text);
   const invalid = () =>
@@ -99,10 +99,15 @@ export function parseOverviewNotes(text: string, inputs: OverviewInput[]) {
       !refs[index].length
     )
       throw invalid();
-    notes.push({
-      path: inputs[refs[index][0]].path,
-      summary: outcome.summary.trim(),
-    });
+    notes.push(
+      withSourcePaths(
+        {
+          path: inputs[refs[index][0]].path,
+          summary: outcome.summary.trim(),
+        },
+        refs[index].flatMap((ref) => [...sourcePaths(inputs[ref])]),
+      ),
+    );
   }
   if (jsonBytes(notes) > noteBytes)
     throw new ReviewFormatError(
@@ -121,7 +126,9 @@ function fileInputs(row: OverviewInput): OverviewInput[] {
     );
   const mid = Math.floor(chars.length / 2);
   return [chars.slice(0, mid), chars.slice(mid)].flatMap((part) =>
-    fileInputs({ ...row, summary: part.join("") }),
+    fileInputs(
+      withSourcePaths({ ...row, summary: part.join("") }, sourcePaths(row)),
+    ),
   );
 }
 
@@ -155,10 +162,13 @@ export async function coverOverview(
   const inputs = reviews.flatMap((c) => {
     for (const f of c.review.findings)
       findings[f.kind] = (findings[f.kind] ?? 0) + 1;
-    return fileInputs({ ...digestRow(c), summary: c.review.summary });
+    return fileInputs(
+      withSourcePaths({ ...digestRow(c), summary: c.review.summary }, [c.path]),
+    );
   });
   const combine = async (group: OverviewInput[]) => {
-    const key = cache && cacheKey([cache.profile, group]);
+    const key =
+      cache && cacheKey([cache.profile, group, group.map(sourcePaths)]);
     const saved = key && cache?.notes.get(key);
     if (saved) {
       recordReviewMetric("overviewGroupCacheHits");

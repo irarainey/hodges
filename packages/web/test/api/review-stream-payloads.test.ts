@@ -36,6 +36,35 @@ describe("review stream payloads", () => {
   });
   const event = (kind: string, payload: unknown) =>
     `event: ${kind}\ndata: ${JSON.stringify(payload)}\n\n`;
+  it("preserves structured overview sources through the review stream", async () => {
+    const sources = {
+      revision: "private-comparison",
+      sections: [{ paths: ["private\tworker\njob.ts", "private-test.ts"] }],
+    };
+    await expect(
+      read(event("done", { ...pull, sources }), false),
+    ).resolves.toMatchObject({ sources });
+  });
+  it.each([
+    { revision: "", sections: [{ paths: ["private.ts"] }] },
+    { revision: "private-comparison", sections: [] },
+    { revision: "private-comparison", sections: [{ paths: [] }] },
+    {
+      revision: "private-comparison",
+      sections: [{ paths: ["private.ts", "private.ts"] }],
+    },
+    {
+      revision: "private-comparison",
+      sections: [{ paths: ["private\0path.ts"] }],
+    },
+  ])(
+    "rejects malformed source metadata before displaying a review",
+    async (sources) => {
+      await expect(
+        read(event("done", { ...pull, sources }), false),
+      ).rejects.toThrow("Invalid review event");
+    },
+  );
   it("reads file commit IDs from the details response and rejects non-commit link targets", async () => {
     const file = {
       path: "jobs.ts",

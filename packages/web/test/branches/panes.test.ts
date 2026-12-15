@@ -10,6 +10,7 @@ import { renderToString } from "vue/server-renderer";
 import { fixtureScores } from "../../../core/test/fixtures/risk-scores";
 import { apiKey } from "../../src/api/injection";
 import BranchCommits from "../../src/branches/BranchCommits.vue";
+import BranchDetails from "../../src/branches/BranchDetails.vue";
 import BranchFiles from "../../src/branches/BranchFiles.vue";
 import BranchSection from "../../src/branches/BranchSection.vue";
 import { branchFileReviews } from "../../src/branches/branch-file-list";
@@ -113,6 +114,50 @@ async function open() {
     render(h(BranchFiles, { controller: branches, reviews }));
   return { branches, api, comments, reviews, renderFiles, render };
 }
+
+it("adds collapsed sources to the branch overview while leaving older saved explanations unchanged", async () => {
+  const { branches, api, reviews, render } = await open();
+  const show = () =>
+    render(
+      h(BranchDetails, {
+        controller: branches,
+        fileReviews: reviews,
+        narrow: false,
+        chatOpen: false,
+      }),
+    );
+  vi.mocked(api.getBranchComparison).mockResolvedValueOnce({
+    ...comparison,
+    cached: {
+      ...comparison.cached,
+      files: comparison.cached?.files ?? [],
+      overview: report,
+    },
+  });
+  await branches.refresh();
+  expect(await show()).not.toContain("data-source-section");
+  vi.mocked(api.getBranchComparison).mockResolvedValueOnce({
+    ...comparison,
+    cached: {
+      files: comparison.cached?.files ?? [],
+      overview: {
+        ...report,
+        summary:
+          "There are two main changes implemented in this PR.\n\n### Jobs resume\n- Restore work.\n\n### Drafts survive\n- Keep local edits.",
+        sources: {
+          revision: comparison.revision,
+          sections: [{ paths: ["new.ts", "next.ts"] }, { paths: ["next.ts"] }],
+        },
+      },
+    },
+  });
+  await branches.refresh();
+  const html = await show();
+  expect(html).toContain('data-source-section="0"');
+  expect(html).toContain("2 files");
+  expect(html).not.toMatch(/<details[^>]*data-source-section="0"[^>]* open/);
+  expect(html).not.toContain("Supporting changed files");
+});
 
 it("groups branch files, offers the risk filter, and leaves incomplete or missing diffs out of review", async () => {
   const { renderFiles, comments } = await open();

@@ -58,6 +58,10 @@
 }
 .file-header {
   column-gap: inherit;
+  padding-block: 0.25rem;
+}
+.file-header:has(.file-back) {
+  grid-template-columns: minmax(0, 1fr) auto max-content max-content;
 }
 .file-header-cancel-last {
   grid-template-columns: minmax(0, 1fr) fit-content(28%) max-content;

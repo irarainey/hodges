@@ -156,7 +156,7 @@ export class CopilotService implements AnalysisEngine {
           : evidence.scope === "commit"
             ? "assessCommit"
             : "assessPull",
-        drafts,
+        drafts: drafts?.map(({ sources: _sources, ...draft }) => draft),
         guidance,
         maxOutputTokens: budget.maxOutputTokens,
         evidence,

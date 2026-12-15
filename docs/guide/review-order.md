@@ -35,6 +35,12 @@ Hodges skips the check if the description is empty or no file was reviewed. A fa
 
 Hodges uses the file explanations and diffs to write the **Overview**. A single-change overview opens with its effect. For several changes, it gives the count and a heading for each, most important first. For example, **Failed jobs resume at their last checkpoint** explains what a change does; the bullets beneath can describe when recovery works and where it stops. The order is not a ranking of file risk scores.
 
+Select a change heading marked **Sources** to see the files behind it. The number beside the heading tells you how many files are in the list. The explanation stays visible whether the list is open or closed. Overviews without subheadings have no source controls.
+
+Each source shows its path and, when available, a short file-review excerpt. Select the path to open its diff in **Files**. Use **Back to overview** on the right of the file header to close the diff and return to the same source list. The button appears only when you open a file from **Sources**. Following a source temporarily shows all files without changing your saved risk filter.
+
+Sources belong to the reviewed comparison. If that comparison is no longer displayed, Hodges shows the paths but does not open newer code as if it supported the saved explanation. Older saved overviews may have no sources; **Rewrite overview** can add them using the available file reviews. Sources make a model's explanation inspectable, not independently verified, and a linked test does not mean the test passed.
+
 Rerunning a complete, saved **PR or MR** overview keeps its change count if the source, target and file list still match. The explanations and ratings can change. An incomplete review doesn't establish a count.
 
 On a PR, a description rated **Good** can supply a useful detail for the overview. If the wording could give the wrong impression, **Description** explains why. The risk rating comes from the files, not the wording.

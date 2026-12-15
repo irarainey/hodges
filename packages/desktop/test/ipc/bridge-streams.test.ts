@@ -19,6 +19,10 @@ it("only shows live wording and saved overviews for the active details request a
       summary: "A private-overview.",
       level: "low",
       scores: fixtureScores(1),
+      sources: {
+        revision: "private-comparison",
+        sections: [{ paths: ["private-worker.ts"] }],
+      },
     },
   };
   const controller = new AbortController();
@@ -51,6 +55,37 @@ it("only shows live wording and saved overviews for the active details request a
   expect(shown).toHaveBeenCalledOnce();
   expect(records.map((r) => r.outcome)).toEqual(["started", "cancelled"]);
   expect(JSON.stringify(records)).not.toMatch(/private-|874532/);
+});
+
+it("preserves and validates overview sources across the IPC review boundary without logging their paths", async () => {
+  const records = captureActivity(webActivity);
+  const api = loggedWebClient(new IpcApiClient(bridge));
+  const report = {
+    summary: "Jobs resume after a restart.",
+    scores: fixtureScores(0),
+    level: "ok",
+    sources: {
+      revision: "private-comparison",
+      sections: [{ paths: ["private-worker.ts"] }],
+    },
+  };
+  mock.invoke.mockResolvedValueOnce({ value: report });
+  await expect(
+    api.summarisePull("private-repo", 73466, new AbortController().signal),
+  ).resolves.toMatchObject(report);
+  mock.invoke.mockResolvedValueOnce({
+    value: { ...report, sources: { ...report.sources, sections: [] } },
+  });
+  await expect(
+    api.summarisePull("private-repo", 73466, new AbortController().signal),
+  ).rejects.toThrow("Invalid review result.");
+  expect(records.map(({ outcome }) => outcome)).toEqual([
+    "started",
+    "completed",
+    "started",
+    "failed",
+  ]);
+  expect(JSON.stringify(records)).not.toMatch(/private-|73466/);
 });
 
 it("refreshes the PR list with previews explicitly disabled when no callback is supplied", async () => {

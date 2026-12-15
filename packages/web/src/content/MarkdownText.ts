@@ -207,6 +207,7 @@ export default defineComponent({
       default: false,
     },
     plain: Boolean,
+    inline: Boolean,
   },
   setup(props, { slots }) {
     const references = inject(reviewReferences, undefined);
@@ -227,22 +228,21 @@ export default defineComponent({
     return () => {
       if (props.plain) return h("p", [linkedText(props.text, refs?.value)]);
       const preview = slots.descriptionImage;
-      const tokens = (preview ? descriptionMarkdown : markdown).parse(
-        props.text,
-        {},
-      );
+      const parser = preview ? descriptionMarkdown : markdown;
+      const tokens = props.inline
+        ? parser.parseInline(props.text, {})
+        : parser.parse(props.text, {});
+      const render = () =>
+        nodes(
+          tokens,
+          Boolean(globalThis.window?.desktopApi),
+          props.reflow,
+          refs?.value,
+          preview && ((src, alt) => preview({ src, alt })),
+        );
+      if (props.inline) return h("span", { class: "markdown" }, render());
       return props.reflow || tokens.some(isFormatted)
-        ? h(
-            "div",
-            { class: "markdown-text markdown" },
-            nodes(
-              tokens,
-              Boolean(globalThis.window?.desktopApi),
-              props.reflow,
-              refs?.value,
-              preview && ((src, alt) => preview({ src, alt })),
-            ),
-          )
+        ? h("div", { class: "markdown-text markdown" }, render())
         : h("p", { class: "markdown-text" }, [
             linkedText(props.text, refs?.value),
           ]);

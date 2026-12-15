@@ -9,6 +9,7 @@ import type { FileBreakdown } from "../review/reports/file-breakdown";
 import type { FileFinding } from "../review/reports/file-findings";
 import { isReviewProse } from "../review/reports/prose";
 import type { RiskLevel, RiskScores } from "../review/reports/risk";
+import type { OverviewSources } from "./overview-sources";
 import type { ReviewBudget } from "./review-options";
 
 function plainLine(text: string) {
@@ -207,6 +208,7 @@ export function isDescriptionVerdict(
 export interface PullReport extends ReviewSummary {
   findings?: never;
   changeCount?: number;
+  sources?: OverviewSources;
   failedFilePaths?: string[];
   descriptionCheck?: {
     key: string;
@@ -258,7 +260,10 @@ export function descriptionCheckStatus(
 }
 
 export interface PullOpenPreview extends PullDescription, PullTabBadges {
-  savedOverview?: Pick<PullReport, "summary" | "level" | "scores" | "coverage">;
+  savedOverview?: Pick<
+    PullReport,
+    "summary" | "level" | "scores" | "coverage" | "sources"
+  >;
 }
 
 export type PullOpenUpdate = { tabBadges: PullTabBadges } | PullOpenPreview;

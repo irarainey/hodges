@@ -3,6 +3,7 @@ import type { ReviewBudget } from "../../contracts/review-options";
 import { changedDiffLines, findingLines } from "../../diff/lines";
 import type { PullDetails } from "../../pulls/context";
 import type { PullEvidence } from "../overview/evidence";
+import { overviewReportSources } from "../overview/report-sources";
 import {
   ReviewError,
   ReviewFormatError,
@@ -197,19 +198,29 @@ export function parsePullReport(
   if (source) {
     const { outcomeRefs, ...rest } = data;
     const fields = summaryFields(rest, budget, profile);
+    const body = opening?.body ?? fields.summary;
+    const refs =
+      opening?.copiedLine && Array.isArray(outcomeRefs)
+        ? outcomeRefs.slice(1)
+        : outcomeRefs;
     if (
-      !coversEveryInput(outcomeRefs, source.inputs.length, (index) => {
+      !coversEveryInput(refs, source.inputs.length, (index) => {
         const row = source.inputs[index];
         return "review" in row || "summary" in row;
       }) ||
-      outcomeRefs.length !==
-        (opening?.source ?? fields.summary).split("\n").filter(Boolean).length
+      refs.length !== body.split("\n").filter(Boolean).length
     )
       throw new ReviewFormatError(
         `Include outcomeRefs: one array per nonblank summary line, in order. Use zero-based positions in ${source.name}. Account for every completed review or grouped outcome. Cite related inputs together on the line explaining their shared change; only add prose if a high-level change is missing.`,
         "missing-evidence",
       );
-    return { ...fields, ...count };
+    const sources = overviewReportSources(
+      body,
+      refs,
+      source,
+      evidence?.revision,
+    );
+    return { ...fields, ...count, ...(sources && { sources }) };
   }
   const minimum = evidence?.commitMinimum;
   if (!minimum) return { ...summaryFields(data, budget, profile), ...count };

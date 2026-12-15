@@ -11,6 +11,7 @@ import type {
   PullEvidence,
   Severity,
 } from "./evidence";
+import { withSourcePaths } from "./provenance";
 
 export const jsonBytes = (value: unknown) =>
   Buffer.byteLength(JSON.stringify(value));
@@ -43,6 +44,10 @@ export function displayPath(path: string) {
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 export function digestRow(change: ChangeEvidence): DigestFinding {
+  return withSourcePaths(digestDetails(change), [change.path]);
+}
+
+function digestDetails(change: ChangeEvidence): DigestFinding {
   const file = {
     path: displayPath(change.path),
     status: excerpt(change.status, 32),

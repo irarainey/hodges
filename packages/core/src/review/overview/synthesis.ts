@@ -4,7 +4,7 @@ import type { FindingCheck } from "../../diff/patch";
 import { recordHandledException } from "../../observability/host-diagnostics";
 import { timeOverviewPhase } from "../../observability/review-metrics";
 import type { PullDetails } from "../../pulls/context";
-import { overviewReceiptSource } from "../reports/input-coverage";
+import { strictOverviewRatingThreshold } from "../reports/input-coverage";
 import {
   supportedAggregate,
   UnsupportedAggregateRating,
@@ -247,7 +247,9 @@ export async function synthesisePull(
     if (!(error instanceof UnsupportedAggregateRating)) throw error;
     if (
       minimum ||
-      overviewReceiptSource(evidence) ||
+      (evidence.scope === "whole PR" &&
+        (evidence.groupOutcomes ||
+          evidence.coverage.reviewed >= strictOverviewRatingThreshold)) ||
       evidence.expectedChangeCount !== undefined
     )
       throw error;

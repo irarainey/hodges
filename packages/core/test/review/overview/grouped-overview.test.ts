@@ -129,11 +129,21 @@ it("reuses exact validated groups after a late push, but never the final overvie
         inputs,
       ),
   );
-  const write = vi.fn(async () => ({
-    scores,
-    summary: "Reads can stop.",
-    level: "ok" as const,
-  }));
+  const write = vi.fn<PullAssessments["summarisePull"]>(async (_, evidence) =>
+    parsePullReport(
+      JSON.stringify({
+        changeCount: 1,
+        scores,
+        summary: "Reads can stop.",
+        outcomeRefs: [
+          (evidence.groupOutcomes ?? evidence.changes).map((_, i) => i),
+        ],
+      }),
+      reviewBudget("whole PR"),
+      evidence.profile,
+      evidence,
+    ),
+  );
   write.mockImplementationOnce(async () => {
     state.head = "2".repeat(40);
     state.edited = files[0];
@@ -168,6 +178,7 @@ it("reuses exact validated groups after a late push, but never the final overvie
   await expect(run("first-model")).resolves.toMatchObject({
     headCommit: state.head,
     summary: "Reads can stop.",
+    sources: { sections: [{ paths: files }] },
   });
   expect(combine).toHaveBeenCalledOnce();
   expect(
@@ -398,6 +409,10 @@ it("carries all 500 full reviews and a change past character 200 through multipl
     "### Workspaces migrate on startup",
   ]);
   expect(seen.sort()).toEqual(paths);
+  expect("sources" in result && result.sources?.sections).toEqual([
+    { paths: [paths.at(-1)] },
+    { paths },
+  ]);
   expect(leafSizes.some(({ count }) => count === 48)).toBe(true);
   expect(
     leafSizes.some(({ count, bytes }) => count < 48 && bytes > 24_000),

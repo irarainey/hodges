@@ -9,6 +9,7 @@ import { summariseFileReviews } from "../review/files/file-list";
 import { pullActivity, reviewActivityLabel } from "../review/overview/activity-label";
 import OverviewElapsed from "../review/overview/OverviewElapsed.vue";
 import PullReviewSummary from "../review/overview/PullReviewSummary.vue";
+import { useOverviewSourceNavigation } from "../review/overview/source-navigation";
 import ReportCard from "../review/reports/ReportCard.vue";
 import ReviewActionButton from "../review/reports/ReviewActionButton.vue";
 import ReviewProgress from "../review/reports/ReviewProgress.vue";
@@ -38,6 +39,15 @@ const commitCount = computed(() => {
 });
 const activity = computed(() => restoring.value ? "Checking saved reviews…" : reviewActivityLabel(progress.value, fileActivity.value?.phase, undefined, "branch"));
 const canWrite = computed(() => canWriteBranchOverview(comparison.value, completed.value));
+useOverviewSourceNavigation({
+  identity: () => selected.value,
+  revision: () => comparison.value?.revision,
+  report: () => review.value?.overview,
+  files: () => comparison.value?.files.items ?? [],
+  describe: path => props.fileReviews.visibleFile(path)?.report.summary,
+  tab,
+  selected: selectedFile,
+});
 </script>
 
 <template>
