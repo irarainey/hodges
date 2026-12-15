@@ -16,8 +16,8 @@ import { NtExecutable, NtExecutableResource, Resource } from "resedit";
 import config from "../electrobun.config";
 
 const mode = process.argv[2];
-if (mode !== "zip" && mode !== "installer")
-  throw new Error("Choose zip or installer.");
+if (mode !== "installer" && mode !== "check")
+  throw new Error("Choose installer or check.");
 if (process.platform !== "win32" || process.arch !== "x64")
   throw new Error("Package Hodges Desktop on Windows with x64 Bun.");
 
@@ -27,6 +27,20 @@ const release = resolve(desktop, "../../dist");
 const work = join(desktop, "dist", "windows");
 const bundle = join(work, "unpacked");
 const artifact = `${name}-${version}-x64`;
+const signingScript = join(import.meta.dirname, "windows-signing.ps1");
+const powershellArgs = [
+  "-NoProfile",
+  "-NonInteractive",
+  "-ExecutionPolicy",
+  "RemoteSigned",
+  "-File",
+];
+
+function innoSigningCommand() {
+  // Inno expands $q to a quote and $f to the quoted file being signed.
+  const script = signingScript.replaceAll("$", "$$$$");
+  return `/SHodgesRelease=powershell.exe ${powershellArgs.join(" ")} $q${script}$q -Certum $f`;
+}
 
 function findInnoCompiler() {
   const candidates = process.env.ISCC_PATH
@@ -107,6 +121,19 @@ async function prepareExecutable(
   await writeFile(file, new Uint8Array(exe.generate()));
 }
 
+if (mode === "installer") {
+  // Pin every signing step, including Inno's subprocesses, to the same certificate.
+  const pin = resolve(desktop, "../../.local/signing-thumbprint.txt");
+  if (!existsSync(pin))
+    throw new Error(
+      `Save the Certum code-signing certificate thumbprint in ${pin}.`,
+    );
+  const thumbprint = (await readFile(pin, "utf8")).trim();
+  if (!/^[a-f0-9]{40}$/i.test(thumbprint))
+    throw new Error(`Expected a 40-digit hexadecimal thumbprint in ${pin}.`);
+  process.env.HODGES_SIGNING_THUMBPRINT = thumbprint;
+}
+
 await mkdir(release, { recursive: true });
 console.log(`Windows release output: ${release}`);
 await rm(work, { recursive: true, force: true });
@@ -167,43 +194,22 @@ try {
   const installerRuntime = join(work, "bun.exe");
   buildPortableLauncher(portableLauncher);
   await prepareExecutable(portableLauncher, "launcher");
-  const executables = [portableLauncher, runtime];
-  if (mode === "installer") {
-    await copyFile(runtime, installerRuntime);
-    await prepareExecutable(installerRuntime, "runtime");
-    await prepareExecutable(launcher, "launcher");
-    executables.push(installerRuntime, launcher);
-  }
+  await copyFile(runtime, installerRuntime);
+  await prepareExecutable(installerRuntime, "runtime");
+  await prepareExecutable(launcher, "launcher");
   await prepareExecutable(runtime, "portable-runtime");
 
   delete process.env.PSModulePath;
-  const signing = JSON.parse(
-    execFileSync(
-      "powershell.exe",
-      [
-        "-NoProfile",
-        "-NonInteractive",
-        "-ExecutionPolicy",
-        "RemoteSigned",
-        "-File",
-        join(import.meta.dirname, "local-signing.ps1"),
-        "-Product",
-        name,
-      ],
-      { encoding: "utf8" },
-    ),
-  ) as { signTool: string; thumbprint: string };
   execFileSync(
-    signing.signTool,
+    "powershell.exe",
     [
-      "sign",
-      "/fd",
-      "sha256",
-      "/s",
-      "My",
-      "/sha1",
-      signing.thumbprint,
-      ...executables,
+      ...powershellArgs,
+      signingScript,
+      ...(mode === "installer" ? ["-Certum"] : ["-Product", name]),
+      portableLauncher,
+      runtime,
+      installerRuntime,
+      launcher,
     ],
     { stdio: "inherit" },
   );
@@ -224,47 +230,57 @@ try {
     "bin",
     "Resources",
   ]);
-  await publish(zip);
 
+  // The installed runtime keeps its original taskbar artwork.
+  await rename(installerRuntime, runtime);
+  const compiler = findInnoCompiler();
+  const bootstrapper = join(work, "MicrosoftEdgeWebview2Setup.exe");
+  console.log("Downloading and verifying Microsoft's WebView2 bootstrapper...");
+  execFileSync(
+    "powershell.exe",
+    [
+      ...powershellArgs,
+      join(import.meta.dirname, "webview2-bootstrapper.ps1"),
+      "-Destination",
+      bootstrapper,
+    ],
+    { stdio: "inherit" },
+  );
+  const setup = `${artifact}-setup`;
+  console.log(
+    mode === "check"
+      ? "Checking installer without output..."
+      : `Building ${setup}.exe...`,
+  );
+  execFileSync(
+    compiler,
+    [
+      "/Q",
+      mode === "check" ? "/O-" : `/O${work}`,
+      `/F${setup}`,
+      `/DAppSource=${bundle}`,
+      `/DWebView2Setup=${bootstrapper}`,
+      `/DProduct=${name}`,
+      `/DProductVersion=${version}`,
+      `/DWindowsAppId=${identifier}`,
+      innoSigningCommand(),
+      join(import.meta.dirname, "installer.iss"),
+    ],
+    { stdio: "inherit" },
+  );
   if (mode === "installer") {
-    // The installed runtime keeps its original taskbar artwork.
-    await rename(installerRuntime, runtime);
-    const compiler = findInnoCompiler();
-    const bootstrapper = join(work, "MicrosoftEdgeWebview2Setup.exe");
-    console.log(
-      "Downloading and verifying Microsoft's WebView2 bootstrapper...",
-    );
     execFileSync(
       "powershell.exe",
       [
-        "-NoProfile",
-        "-NonInteractive",
-        "-ExecutionPolicy",
-        "RemoteSigned",
-        "-File",
-        join(import.meta.dirname, "webview2-bootstrapper.ps1"),
-        "-Destination",
-        bootstrapper,
+        ...powershellArgs,
+        signingScript,
+        "-Certum",
+        "-VerifyOnly",
+        join(work, `${setup}.exe`),
       ],
       { stdio: "inherit" },
     );
-    const setup = `${artifact}-setup`;
-    console.log(`Building ${setup}.exe...`);
-    execFileSync(
-      compiler,
-      [
-        "/Q",
-        `/O${work}`,
-        `/F${setup}`,
-        `/DAppSource=${bundle}`,
-        `/DWebView2Setup=${bootstrapper}`,
-        `/DProduct=${name}`,
-        `/DProductVersion=${version}`,
-        `/DWindowsAppId=${identifier}`,
-        join(import.meta.dirname, "installer.iss"),
-      ],
-      { stdio: "inherit" },
-    );
+    await publish(zip);
     await publish(`${setup}.exe`);
   }
 } finally {

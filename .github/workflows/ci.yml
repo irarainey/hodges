@@ -25,9 +25,9 @@ jobs:
           - name: Typecheck
             runner: windows-latest
             script: typecheck
-          - name: Build Windows release
+          - name: Check Windows packaging
             runner: windows-latest
-            script: dist:win
+            script: check:win
           - name: Tests (Linux)
             runner: ubuntu-latest
             script: test

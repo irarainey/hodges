@@ -11,7 +11,7 @@
 
 - The Windows app now runs on Electrobun. It uses Microsoft's WebView2 Runtime instead of shipping its own copy of Chromium, making both Windows downloads smaller.
 - On Windows, upgrading from 1.x starts a new profile. Sign in and reconnect your repositories; the app can't import your old connections, preferences or saved reviews. See the [upgrade instructions](docs/guide/install.md).
-- Windows releases now offer only the [portable ZIP and Inno Setup installer](docs/windows-packaging.md). The APPX is no longer distributed.
+- Windows releases now offer only the [portable ZIP and Inno Setup installer](docs/windows-packaging.md). The installer, uninstaller, launchers and bundled Bun runtimes are digitally signed. The APPX is no longer distributed.
 - The startup account check now shows its progress in the status bar. If it fails, the main pane still shows the error and a retry button.
 
 ### Fixed

@@ -9,7 +9,7 @@
     "build:dev": "bun scripts/build.ts dev",
     "start": "bun run build:dev && electrobun run --env=dev",
     "dist:win": "bun run build && bun scripts/dist.ts installer",
-    "dist:zip": "bun run build && bun scripts/dist.ts zip",
+    "check:win": "bun run build && bun scripts/dist.ts check",
     "typecheck": "electrobun prepare && bun scripts/check-host.ts && bun run --cwd ../web vue-tsc -p ../desktop/tsconfig.view.json"
   },
   "dependencies": {
