@@ -26,6 +26,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
+          framework: ["vue", "pinia", "vue-router"],
           // Split the lazy diff editor at dependency roots so Rollup keeps each
           // subsystem with its prerequisites, without loading Monaco at startup.
           "editor-options": [
