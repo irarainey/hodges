@@ -6,7 +6,7 @@ You can reopen a saved review or conversation without asking the model again. A 
 
 **Browser:** Reviews and chats belong to a session that expires one hour after it starts, even if you're still working. On a fresh GitHub sign-in, that clock starts when Hodges issues the code, not when you approve it. The same browser can resume an unexpired session after a restart if the host keeps the [server data](../local-data.md#sessions-and-storage).
 
-Neither version encrypts saved reviews, conversations or cached source on disk. Protect the device, the server's data directory and any backups as you would the repository. Browser preferences belong to that browser, not to your GitHub account.
+Saved overviews can include [source file paths](review-order.md#trace-a-change-to-its-files) and the comparison they refer to. Neither version encrypts saved reviews, conversations or cached source on disk. Protect the device, the server's data directory and any backups as you would the repository. Browser preferences belong to that browser, not to your GitHub account.
 
 To start fresh without signing out, choose [**Preferences → Diagnostics → Clear local review data…**](preferences.md#diagnostics). This clears review data for every repository in your desktop profile or current browser session. Refresh any other open browser tabs to discard their on-screen copies.
 

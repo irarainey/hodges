@@ -24,7 +24,7 @@ Reopening a current overview doesn't rerun its file reviews. A **branch** review
 
 On a **GitHub or Azure DevOps PR**, Hodges can reuse a file review and its chat after a push if the diff, context and settings still match. A file that needed a second check for a serious finding is reviewed again: a caller or safeguard might have changed elsewhere. On a **GitLab MR**, each file review is tied to both commits being compared. A new push means a new file review even if the changed lines look the same.
 
-Suppose today's push changes only the editor's timeout handler. Open the editor diff to inspect that fix, **Commits** to see what the latest commit did, or **Overview** to understand the whole PR. If automatic re-review is off, the saved overview stays available until you request a new one.
+Suppose today's push changes only the editor's timeout handler. Open the editor diff to inspect that fix, **Commits** to see what the latest commit did, or **Overview** to understand the whole PR. If automatic re-review is off, the saved overview stays available until you request a new one. Its [**Sources**](review-order.md#trace-a-change-to-its-files) still describe the earlier comparison. Hodges won't open a newer diff from those links, even if the filename hasn't changed.
 
 ## Ask for a fresh explanation
 

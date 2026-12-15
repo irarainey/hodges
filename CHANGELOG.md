@@ -4,7 +4,7 @@
 
 ### Added
 
-- Select a change heading marked **Sources** in a [PR, MR or branch overview](docs/guide/review-order.md#3-overview-how-do-the-edits-work-together) to see the files behind it. Select a file to open its diff, then use **Back to overview** to return to the same change.
+- Expand a heading marked [**Sources**](docs/guide/review-order.md#trace-a-change-to-its-files) in a PR, MR or branch overview to see the files behind it. Select a path to open its diff, then use **Back to overview** in the file header to close the diff and return to the same heading.
 - Show or hide [branches and open requests](docs/guide/pull-list.md#choose-which-lists-to-show) independently under **View → Panels**. Drag the divider when both are visible. Hodges remembers your choices and the split when you restart.
 
 ### Changed

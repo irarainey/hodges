@@ -24,7 +24,7 @@ Hodges stores workspace preferences separately from the sign-in session. These i
 
 Theme, zoom, [sidebar list visibility and divider positions](guide/pull-list.md#choose-which-lists-to-show) are stored in the browser itself. Restoring the server's data directory doesn't restore a browser's layout.
 
-The server creates `hodges.sqlite` and a random `session.key`. It encrypts model credentials (including rotating GitHub refresh tokens) and repository grants with AES-256-GCM before writing them. **Hodges does not encrypt review text, conversations, cached source or workspace preferences** (including repository addresses, filters and custom review guidance). Protect the volume and backups as private source data, using disk encryption if required. Never put this directory in source control or a web-served directory.
+The server creates `hodges.sqlite` and a random `session.key`. It encrypts model credentials (including rotating GitHub refresh tokens) and repository grants with AES-256-GCM before writing them. **Hodges does not encrypt saved reviews, conversations, cached source or workspace preferences.** Reviews can include changed file paths and comparison revisions. Preferences include repository addresses, filters and custom review guidance. Protect the volume and backups as private source data, using disk encryption if required. Never put this directory in source control or a web-served directory.
 
 `HODGES_DATA_DIR` does not relocate the model runtime. The server account also needs a writable home directory: each SDK runtime gets a temporary working directory under `~/.hodges/runtime`, removed when the runtime shuts down. It is not needed to restore a session.
 

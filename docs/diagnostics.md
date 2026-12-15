@@ -16,6 +16,8 @@ The `#` number pairs the start and end of **one operation from one source**. It'
 
 For a branch, start with the action rather than a PR number. `list repository branches` loads the picker, `check selected branch tip` checks for a push, and `compare branch to default` fetches changes against the configured target. `review branch` and `review branch file` are model reviews, not refreshes.
 
+For [**Sources**](guide/review-order.md#trace-a-change-to-its-files), look for `toggle overview sources`, `open overview source` and `return to overview`. These record navigation, not the heading, path or excerpt. A completed `open overview source` means the interface selected the file, not that its diff finished loading.
+
 ## A PR won't open, or a count looks wrong
 
 `list open PRs` gives totals for the page. Open or refresh the PR, then check `read PR details` or `check PR status` for its individual counts. For example, `approvals=2 approvedByMe=no` means two approvals, neither yours. `unknown` is not zero; `2+` means at least two. On Azure, `azureReviewerList` and `azureViewerVote` help distinguish an incomplete list from an unknown vote.
@@ -79,7 +81,9 @@ On host errors, `exception` names a recognised exception class and `description`
 
 For rejected review prose, `field` distinguishes `summary`, `score-reason` and `finding-comment`. For example, `field=score-reason rule=unbalanced-backticks` means a score explanation had an unmatched backtick, not that the JSON was unreadable. For scorecard errors, look for the rule and, when known, `scoreArea`: `scoreArea=correctness rule=score-reason-length` means the correctness reason was too long. `rule=scorecard-extra-area` means a key was unexpected; the log never prints that key or the rejected text.
 
-For `summary-word-limit`, compare `actualWords` with `allowedWords`. Both refer to the displayed summary, including Hodges' opening when present. The writer gets a separate budget for its own text, with room for headings and a target below the maximum. Description checks distinguish an unrecognised verdict, a malformed explanation, a reason that's too long or poorly formatted, an invalid note, and copied wording without logging any of the text.
+For an overview, `rule=missing-evidence` can mean the model omitted a completed review, returned invalid references or left a section without a reviewed source. It doesn't necessarily mean a provider failed to return a diff.
+
+For `summary-word-limit`, compare `actualWords` with `allowedWords`. Both refer to the displayed summary, including Hodges' opening when present but excluding source lists and excerpts. The writer gets a separate budget for its own text, with room for headings and a target below the maximum. Description checks distinguish an unrecognised verdict, a malformed explanation, a reason that's too long or poorly formatted, an invalid note, and copied wording without logging any of the text.
 
 If you report a problem, share the relevant failure line rather than a network trace or a full transcript. Logs omit account identities, credentials, local installation paths, repository file paths, URLs, prompts, diffs, answers and raw exception text. Model names outside the list of recognised public names appear as `custom-or-unlisted`.
 

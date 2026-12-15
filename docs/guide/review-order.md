@@ -35,11 +35,7 @@ Hodges skips the check if the description is empty or no file was reviewed. A fa
 
 Hodges uses the file explanations and diffs to write the **Overview**. A single-change overview opens with its effect. For several changes, it gives the count and a heading for each, most important first. For example, **Failed jobs resume at their last checkpoint** explains what a change does; the bullets beneath can describe when recovery works and where it stops. The order is not a ranking of file risk scores.
 
-Select a change heading marked **Sources** to see the files behind it. The number beside the heading tells you how many files are in the list. The explanation stays visible whether the list is open or closed. Overviews without subheadings have no source controls.
-
-Each source shows its path and, when available, a short file-review excerpt. Select the path to open its diff in **Files**. Use **Back to overview** on the right of the file header to close the diff and return to the same source list. The button appears only when you open a file from **Sources**. Following a source temporarily shows all files without changing your saved risk filter.
-
-Sources belong to the reviewed comparison. If that comparison is no longer displayed, Hodges shows the paths but does not open newer code as if it supported the saved explanation. Older saved overviews may have no sources; **Rewrite overview** can add them using the available file reviews. Sources make a model's explanation inspectable, not independently verified, and a linked test does not mean the test passed.
+To check an explanation against the code, [expand a heading marked **Sources**](#trace-a-change-to-its-files).
 
 Rerunning a complete, saved **PR or MR** overview keeps its change count if the source, target and file list still match. The explanations and ratings can change. An incomplete review doesn't establish a count.
 
@@ -56,6 +52,20 @@ The coverage note tells you how many files were reviewed and whether any reviews
 The overview explains each distinct serious failure at task level: who is affected, when and what can go wrong. The [file note](risk.md#find-the-reason-behind-a-rating) gives its precise cause at the changed line and still makes sense when copied on its own. Related reports of the same failure needn't become several warnings; different failure modes must remain visible.
 
 **On GitLab**, Hodges needs a complete list of files and commits before it starts a whole-MR review. For example, GitLab may report `1000+` changed files without identifying them all. If GitLab leaves out a file's diff, Hodges tries to compare the old and new versions in the connected project. If the list is incomplete or an eligible file still has no reviewable diff, you won't get a new overall rating. You can still open listed files and read their individual reviews when available.
+
+### Trace a change to its files
+
+In a PR, MR or branch **Overview**, select the heading itself to show or hide its **Sources**. With the keyboard, use **Tab** to focus the heading and **Enter** or **Space** to toggle it. The list starts closed. The explanation stays visible either way.
+
+**Sources · 3** means three distinct changed files contributed to this section, not that every file supports every bullet. A file can appear under more than one heading. Use the list to check the explanation, not as proof that it's correct or that a linked test passed.
+
+Select a path to open its diff. When available, a short excerpt from the file review appears above the path. Hodges opens the file's group, scrolls to the file and temporarily shows all files without changing your saved risk filter.
+
+Choose **Back to overview** on the right of the file header to close the file and return to the same expanded heading. The button appears only on the file you opened from **Sources**. Switching straight to the **Overview** tab also closes that file.
+
+**No Sources label?** An overview without subheadings has no source controls. Older saved reviews can also lack sources. Browse **Files** directly, or use [**Rewrite overview**](updates.md#ask-for-a-fresh-explanation) with matching file reviews.
+
+**Can't open a path?** Wait for the comparison to load. Hodges enables a path only if the displayed comparison matches the reviewed one and the file is listed. [After a push](updates.md#know-what-gets-reviewed-again), a saved overview can still show paths from the earlier comparison.
 
 ## How long will Hodges wait?
 
