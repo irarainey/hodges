@@ -1,7 +1,7 @@
 .markdown-text {
   white-space: pre-wrap;
   max-width: 80ch;
-  line-height: 1.65;
+  line-height: 1.55;
 }
 .markdown-text.markdown {
   white-space: normal;
@@ -105,10 +105,10 @@
     margin-block-start: 1rem;
   }
   & > :is(ul, ol) > li + li {
-    margin-block-start: 0.5rem;
+    margin-block-start: 0.3rem;
   }
   & li > :is(ul, ol),
   & li li + li {
-    margin-block-start: 0.25rem;
+    margin-block-start: 0.15rem;
   }
 }
