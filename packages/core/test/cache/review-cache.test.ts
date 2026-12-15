@@ -41,14 +41,21 @@ it("restores both current and previous overviews without their legacy walkthroug
   const db = new SqliteStore(":memory:");
   onTestFinished(() => db.close());
   const scope = db.scope("workspace");
-  const legacy = { ...report, walkthrough: { steps: [{ path: "old.ts" }] } };
+  const saved = {
+    ...report,
+    sources: {
+      revision: details.revision ?? "old",
+      sections: [{ paths: [file.path] }],
+    },
+  };
+  const legacy = { ...saved, walkthrough: { steps: [{ path: "old.ts" }] } };
   new ReviewCache(scope).beginPull(url, 1, details).savePull(legacy);
   const cache = new ReviewCache(scope);
-  expect(cache.restore(url, 1, details).cached?.pull).toEqual(report);
+  expect(cache.restore(url, 1, details).cached?.pull).toEqual(saved);
   expect(
     cache.restoreDisplayed(url, 1, { ...details, revision: "next" }).cached
       ?.pull,
-  ).toEqual({ ...report, previous: true });
+  ).toEqual({ ...saved, previous: true });
 });
 
 it.each(["memory", "sqlite"])(

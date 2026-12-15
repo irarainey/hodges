@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowDown, ArrowUp, ChevronRight, MessageSquare, MessagesSquare } from "@lucide/vue";
+import { ArrowDown, ArrowLeft, ArrowUp, ChevronRight, MessageSquare, MessagesSquare } from "@lucide/vue";
 import { useIntersectionObserver } from "@vueuse/core";
 import type { ReviewProgress as HostProgress, LineChatSelection } from "@workspace/core/contracts";
 import type { FileChange } from "@workspace/core/file-change";
@@ -20,6 +20,7 @@ import UserComments from "../../diff/UserComments.vue";
 import { useWorkspaceProfile } from "../../preferences/workspace-profile";
 import CommitPill from "../../repository/CommitPill.vue";
 import { useRequestTerms } from "../../repository/provider-presentation";
+import { useOverviewSources } from "../overview/source-navigation";
 import ReportCard from "../reports/ReportCard.vue";
 import ReviewActionButton from "../reports/ReviewActionButton.vue";
 import ReviewProgress from "../reports/ReviewProgress.vue";
@@ -45,6 +46,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ cancelWhole: []; refresh: [path: string]; chat: [id: string]; explain: [selection: LineChatSelection] }>();
 const zoom = useUiZoom();
+const sources = useOverviewSources();
 const terms = useRequestTerms();
 const selected = defineModel<string>("selected");
 const profile = useWorkspaceProfile();
@@ -179,15 +181,15 @@ watch([selected, alignment], ([path, target], _, onCleanup) => {
     if (!row || !pane || !panel) return;
     const top = row.getBoundingClientRect().top;
     const bounds = pane.getBoundingClientRect();
-    if (!target && top >= bounds.top && top < bounds.bottom) return;
+    const fromSource = sources?.takeSourceFocus(path);
+    if (!target && !fromSource && top >= bounds.top && top < bounds.bottom) return;
     // A short or still-loading last diff otherwise clamps scrollTop before its header.
     const offset = row.getBoundingClientRect().top - panel.getBoundingClientRect().top;
     panel.style.minHeight = `${offset / zoom.factor + pane.clientHeight}px`;
     onCleanup(() => panel.style.removeProperty("min-height"));
-    if (target?.direction) {
-      const focus = row.querySelector<HTMLButtonElement>(`[data-file-nav="${target.direction}"]:enabled`)
-        ?? row.querySelector<HTMLButtonElement>(".file-disclosure");
-      focus?.focus({ preventScroll: true });
+    if (fromSource || target?.direction) {
+      const control = target?.direction && row.querySelector<HTMLButtonElement>(`[data-file-nav="${target.direction}"]:enabled`);
+      (control ?? row.querySelector<HTMLButtonElement>(".file-disclosure"))?.focus({ preventScroll: true });
     }
     pane.scrollTop += (row.getBoundingClientRect().top - pane.getBoundingClientRect().top) / zoom.factor;
   });
@@ -281,6 +283,10 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
               <Badge v-else-if="state?.kind === 'unavailable'" variant="secondary" class="whitespace-normal">Not reviewed: {{ state.reason ?? "No text diff available." }}</Badge>
               <Badge v-if="outdatedHead" variant="outline" class="border-red-300 text-red-900 dark:border-red-800 dark:text-red-200" :title="`File reviewed at ${outdatedHead.slice(0, 7)}; the ${pullUrl ? terms.short : 'branch'} head has changed.`">Out of date</Badge>
               <small v-if="retainedAfterFailure" class="muted">Showing the last successful file review.</small>
+              <Button v-if="selected === file.path && sources?.active.value" type="button" size="xs" variant="quiet"
+                class="file-back relative ms-auto me-2" @click="sources.back">
+                <ArrowLeft aria-hidden="true" />Back to overview
+              </Button>
             </div>
             <ReviewProgress v-if="selected !== file.path && progressLabel" class="file-row-progress min-w-0 justify-self-end" :label="progressLabel" :queued="state?.kind === 'queued'" />
             <ReviewActionButton v-if="actionInRow && (progressLabel || canReview)" class="file-row-action relative col-start-3 justify-self-start" :busy="!!progressLabel"

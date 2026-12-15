@@ -6,7 +6,6 @@ import {
 } from "../observability/diagnostic-record";
 import type { PullEvidence } from "../review/overview/evidence";
 import { findingKindLabels } from "../review/reports/file-findings";
-import { directOverviewReceiptThreshold } from "../review/reports/input-coverage";
 import { overviewBodyWords } from "../review/reports/overview-opening";
 import { type ReviewProfile, scorecards } from "../review/reports/risk";
 
@@ -62,10 +61,6 @@ export function formatReviewInstructions(
     .replaceAll("{{scores}}", JSON.stringify(scores))
     .replaceAll("{{findingKinds}}", Object.keys(findingKindLabels).join(", "))
     .replaceAll("{{reasonChars}}", String(reasonChars))
-    .replaceAll(
-      "{{directOverviewReceiptThreshold}}",
-      String(directOverviewReceiptThreshold),
-    )
     .replaceAll("{{length}}", length)
     .replaceAll(
       "{{summaryFormat}}",

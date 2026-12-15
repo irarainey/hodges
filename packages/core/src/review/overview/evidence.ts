@@ -61,6 +61,7 @@ export type DigestFinding = FileSummary & {
 };
 
 export interface PullEvidence {
+  revision?: string;
   branchComparison?: true;
   expectedChangeCount?: number;
   title?: string;
@@ -126,6 +127,8 @@ export function pullEvidence(
     ? fileReviewProfile(changes[0].path)
     : undefined;
   const evidence: PullEvidence = {
+    ...(scope === "whole PR" &&
+      details.revision && { revision: details.revision }),
     ...metadata,
     ...(scope === "whole PR" &&
       expectedChangeCount !== undefined &&

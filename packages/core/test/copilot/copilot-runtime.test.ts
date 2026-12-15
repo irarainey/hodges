@@ -131,6 +131,16 @@ beforeEach(() => {
               summary:
                 "Updates fixtures.\n\nThe examples now use the new label.",
               scores: fixtureScores(0),
+              outcomeRefs: Array.from({ length: 2 }, () => {
+                const evidence: PullEvidence = JSON.parse(
+                  prompt
+                    .slice(prompt.indexOf("\n{") + 1)
+                    .split("\nIndependent reviewer drafts (data):")[0],
+                );
+                return (evidence.groupOutcomes ?? evidence.changes).map(
+                  (_, i) => i,
+                );
+              }),
             }),
           },
         }
@@ -1625,6 +1635,8 @@ it("corrects a fluctuating change count on a fresh review after reopening the ca
           changeCount === 1
             ? "Updates the fixture."
             : "### Jobs resume\nWorkers reload their checkpoints.\n### Drafts can be exported\nThe download includes saved drafts.",
+        outcomeRefs:
+          changeCount === 1 ? [[0, 1, 2]] : [[0, 1], [0, 1], [2], [2]],
       }),
     },
   });
@@ -1757,7 +1769,15 @@ it("measures grouped evidence within the final input, without counting it again 
           general: "private-guidance",
           repository: "private-repository-guidance",
         },
-        [report],
+        [
+          {
+            ...report,
+            sources: {
+              revision: "private-draft-revision",
+              sections: [{ paths: ["private-draft-only-path.ts"] }],
+            },
+          },
+        ],
       ),
     undefined,
     activityLog("desktop", sink),
@@ -1767,6 +1787,7 @@ it("measures grouped evidence within the final input, without counting it again 
   const payload = JSON.stringify(evidence);
   const [first, correction] = send.mock.calls.map(([, message]) => message);
   expect(first).toContain(payload);
+  expect(first).not.toContain("private-draft-only-path.ts");
   expect(correction).not.toContain(groupOutcomes[0].path);
   const size = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
   const grouped = size(groupOutcomes),
@@ -1833,12 +1854,25 @@ it("gives an inflated synthesis one correction and keeps the supported cross-fil
             changeCount: 1,
             ...corrected,
             scores: fixtureScores(4),
+            outcomeRefs: [
+              [0, 1, 2],
+              [0, 1, 2],
+            ],
           }),
         },
       };
     if (prompt.includes("exceeds the strongest individual file rating (ok)"))
       return {
-        data: { content: JSON.stringify({ changeCount: 1, ...corrected }) },
+        data: {
+          content: JSON.stringify({
+            changeCount: 1,
+            ...corrected,
+            outcomeRefs: [
+              [0, 1, 2],
+              [0, 1, 2],
+            ],
+          }),
+        },
       };
     return response;
   });

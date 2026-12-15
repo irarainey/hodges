@@ -26,6 +26,7 @@ import DescriptionStatusPill from "../review/overview/DescriptionStatusPill.vue"
 import OverviewElapsed from "../review/overview/OverviewElapsed.vue";
 import PullReviewSummary from "../review/overview/PullReviewSummary.vue";
 import { currentDescriptionCheck, currentDescriptionStatus, descriptionProgressLabel, missingDescriptionReason, reviewableDescriptionKey } from "../review/overview/pull-reviews";
+import { useOverviewSourceNavigation } from "../review/overview/source-navigation";
 import ApprovalPill from "../review/queue/ApprovalPill.vue";
 import PullStatusBadges from "../review/queue/PullStatusBadges.vue";
 import PullTimestamp from "../review/queue/PullTimestamp";
@@ -126,10 +127,24 @@ watch(discussionCount, count => {
   if (!count && tab.value === "comments") tab.value = "overview";
 });
 const { selection: riskFilter, save: saveRiskFilter, disabled: filterDisabled, error: filterError } = props.controller.fileRiskFilter;
+const sourceNavigation = useOverviewSourceNavigation({
+  identity: () => selected.value?.number,
+  revision: () => details.value?.revision,
+  report: () => details.value ? overviewResult.value?.report : savedOverview.value,
+  files: () => details.value?.files.items ?? [],
+  describe: path => fileReviews.value?.visibleFile(path)?.report.summary,
+  tab,
+  selected: selectedFile,
+});
+const shownRiskFilter = computed(() => sourceNavigation.revealAll.value ? "all" : riskFilter.value);
+function applyRiskFilter(value: typeof riskFilter.value) {
+  sourceNavigation.revealAll.value = false;
+  return saveRiskFilter(value);
+}
 const { matchingGroups, matchCount, visibleFile } = useVisibleFileList(
   () => details.value?.files.items ?? [],
   (...args) => fileReviews.value?.rankFiles(...args) ?? [],
-  selectedFile, riskFilter,
+  selectedFile, shownRiskFilter,
 );
 watch([fileReviews, () => tab.value === "files" ? nearbyPreviews(matchingGroups.value.flatMap(group =>
   collapsedFileGroups.value.includes(group.label) ? [] : group.ranked), visibleFile.value) : []],
@@ -279,7 +294,7 @@ watch(details, () => {
       </TabsContent>
       <TabsContent v-if="details" value="files" class="section-body">
         <p v-if="filterError" role="alert" class="notice">{{ filterError }}</p>
-        <p v-if="riskFilter !== 'all' && selectedFile && !visibleFile" class="muted text-xs">
+        <p v-if="shownRiskFilter !== 'all' && selectedFile && !visibleFile" class="muted text-xs">
           Filter by Exactly → All files to show the selected file.
         </p>
         <ChangedFiles
@@ -291,7 +306,7 @@ watch(details, () => {
           :reviews="fileReviews"
           :files="details.files.items"
           :ranked-groups="matchingGroups"
-          :risk-filter="riskFilter"
+          :risk-filter="shownRiskFilter"
           :host-files="selectedReview?.files"
           :preparing="awaitingFileResults || (!!selectedReview?.files && selectedReview.phase === 'queued')"
           :revision="details.revision"
@@ -303,8 +318,8 @@ watch(details, () => {
           @refresh="refreshDetails"
         >
           <template #filter>
-            <FileRiskFilter :key="selected.number" :filter="riskFilter" :disabled="filterDisabled"
-              :match-count="matchCount" :total="details.files.items.length" @apply="saveRiskFilter" />
+            <FileRiskFilter :key="selected.number" :filter="shownRiskFilter" :disabled="filterDisabled"
+              :match-count="matchCount" :total="details.files.items.length" @apply="applyRiskFilter" />
           </template>
         </ChangedFiles>
         <p v-else-if="!details.files.truncated">No changed files.</p>

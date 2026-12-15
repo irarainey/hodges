@@ -1,4 +1,5 @@
 import {
+  isOverviewSources,
   isReviewNarrative,
   type PullOpenUpdate,
   type ReviewedPullDetails,
@@ -156,6 +157,9 @@ export function checkPullOpenPreview(value: unknown): PullOpenUpdate {
   const level = overallRisk(overview.scores);
   if (overview.level !== level)
     throw new Error("Invalid saved PR overview rating.");
+  const sources = overview.sources;
+  if (sources !== undefined && !isOverviewSources(sources, overview.summary))
+    throw new Error("Invalid saved PR overview sources.");
   const coverage = overview.coverage;
   if (coverage !== undefined && !validReviewCoverage(coverage, "whole PR"))
     throw new Error("Invalid saved PR overview coverage.");
@@ -165,6 +169,7 @@ export function checkPullOpenPreview(value: unknown): PullOpenUpdate {
       summary: overview.summary,
       scores: overview.scores,
       level,
+      ...(sources && { sources }),
       ...(coverage && { coverage }),
     },
   };

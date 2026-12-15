@@ -7,10 +7,14 @@ import {
 } from "../../src/branches/review";
 import { ReviewCache } from "../../src/cache/review-cache";
 import type { PullAssessments } from "../../src/contracts/analysis-engine";
-import type { ReviewProgress } from "../../src/contracts/review-options";
+import {
+  type ReviewProgress,
+  reviewBudget,
+} from "../../src/contracts/review-options";
 import { StaleFileDiffError } from "../../src/repository/errors";
 import { reviewRequestTimeout } from "../../src/review/models/policy";
 import { ReviewError } from "../../src/review/reports/errors";
+import { parsePullReport } from "../../src/review/reports/parse";
 import { fixtureScores } from "../fixtures/risk-scores";
 import {
   ancestor,
@@ -67,11 +71,27 @@ it("reviews only complete eligible diffs and synthesises their evidence without 
   provider();
   const { revision } = await compare();
   const model = engine();
+  model.summarisePull.mockImplementationOnce(async (_, evidence) =>
+    parsePullReport(
+      JSON.stringify({
+        changeCount: 1,
+        summary: "The editor keeps drafts when a save fails.",
+        scores: fixtureScores(0),
+        outcomeRefs: [[0]],
+      }),
+      reviewBudget("whole PR"),
+      evidence.profile,
+      evidence,
+    ),
+  );
   const result = await reviewBranch(model, request(revision));
   expect(result).toMatchObject({
     revision,
     files: [{ path: "draft.ts", report: { reviewedHead: head } }],
-    overview: { coverage: { reviewed: 1, listed: 2, excludedFiles: 1 } },
+    overview: {
+      coverage: { reviewed: 1, listed: 2, excludedFiles: 1 },
+      sources: { revision, sections: [{ paths: ["draft.ts"] }] },
+    },
   });
   expect(model.checkDescription).not.toHaveBeenCalled();
   expect(model.summariseFile).toHaveBeenCalledTimes(1);

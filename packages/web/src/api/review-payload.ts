@@ -6,6 +6,7 @@ import {
   isDescriptionVerdict,
   isFileBreakdown,
   isFileFinding,
+  isOverviewSources,
   isReviewChatId,
   isReviewNarrative,
   type PullReport,
@@ -105,6 +106,7 @@ function fileReport(
       "coverage" in value ||
       "failedFilePaths" in value ||
       "descriptionCheck" in value ||
+      "sources" in value ||
       "walkthrough" in value ||
       "revision" in value ||
       "headCommit" in value ||
@@ -226,6 +228,9 @@ export function isReviewResult(
     !("findings" in value) &&
     (value.changeCount === undefined ||
       (scope === "whole PR" && count(value.changeCount))) &&
+    (value.sources === undefined ||
+      (scope === "whole PR" &&
+        isOverviewSources(value.sources, String(value.summary)))) &&
     (value.failedFilePaths === undefined ||
       (scope === "whole PR" &&
         Array.isArray(value.failedFilePaths) &&

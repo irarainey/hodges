@@ -303,6 +303,11 @@ export {
   type PullComment,
 } from "./inline-comments";
 export {
+  isOverviewSources,
+  type OverviewSources,
+  splitOverviewSummary,
+} from "./overview-sources";
+export {
   type CachedFileReport,
   type CommitAuditEntry,
   type DescriptionVerdict,

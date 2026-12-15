@@ -50,7 +50,11 @@ export function overviewBodyWords(max: number, count?: number) {
 
 const word = `(?:${[...units, ...tens, ...scales.map(([, name]) => name), "and"].join("|")})`;
 // Saved reviews and reconciliation drafts may still have the earlier opening.
-const countedSentence = `There are (\\d+|${word}(?:[ -]${word})*) main changes (?:to review|implemented in this (?:PR|MR))\\.`;
+const countedSentence = `There are (\\d+|${word}(?:[ -]${word})*) main changes (?:to review|implemented in this (?:PR|MR)|on this branch)\\.`;
+const countOnly = new RegExp(`^${countedSentence}$`, "u");
+export function isOverviewCountNotice(text: string) {
+  return countOnly.test(text);
+}
 const savedNotice = new RegExp(`^${countedSentence}(?=\\s|$)`, "u");
 const copiedNotice = new RegExp(
   `^(- )?${countedSentence}([ \\t]*\\n+|[ \\t]+|$)`,
@@ -120,6 +124,7 @@ export function overviewOpening(
     );
   return {
     summary: `${countNotice(inWords(count))}\n\n${body}`,
-    source,
+    body,
+    copiedLine: separate,
   };
 }

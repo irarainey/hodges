@@ -10,6 +10,7 @@ import {
 import { isGitObjectId } from "../repository/object-id";
 import { azureChangeDetails } from "./azure-change-diagnostics";
 import { pinnedAzureDiff } from "./azure-diff-cache";
+import { isChangedFilePath } from "./changed-file-path";
 import {
   type FileSummary,
   invalid,
@@ -38,15 +39,6 @@ import { comparisonEvidence } from "./snapshots/comparison-evidence";
 import { displayListing } from "./snapshots/display-listing";
 import { savedPatchBody, savePatchBody } from "./snapshots/patch-bodies";
 import type { ProviderFile } from "./snapshots/patches";
-
-export function isChangedFilePath(path: unknown): path is string {
-  return (
-    typeof path === "string" &&
-    path.length > 0 &&
-    path.length <= 4096 &&
-    !path.includes("\0")
-  );
-}
 
 function azureFile(
   change: Record<string, unknown>,

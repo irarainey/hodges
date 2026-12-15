@@ -14,7 +14,14 @@ it("budgets the model's breakdown separately from the counted opening and logs o
     scope: "whole PR",
     expectedChangeCount: 2,
     profile: "code",
-    changes: [],
+    changes: [
+      {
+        path: "private-fixture.ts",
+        status: "modified",
+        severity: "ok",
+        summary: "Adds recovery and export.",
+      },
+    ],
     partial: false,
     reviewedChangedLines: 5,
     highestFileScore: 0,
@@ -31,7 +38,12 @@ it("budgets the model's breakdown separately from the counted opening and logs o
     .join(" ")}\n### Export\n- private-fixture`;
   const parse = (summary: string) =>
     parsePullReport(
-      JSON.stringify({ changeCount: 2, summary, scores: fixtureScores(0) }),
+      JSON.stringify({
+        changeCount: 2,
+        summary,
+        outcomeRefs: [[], [0], [], [0]],
+        scores: fixtureScores(0),
+      }),
       budget,
       "code",
       evidence,

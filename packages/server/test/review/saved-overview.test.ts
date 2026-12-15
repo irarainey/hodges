@@ -10,6 +10,36 @@ import {
 
 afterEach(() => vi.restoreAllMocks());
 
+it("returns comparison-bound sources in the review, saved overview preview and restored report", async () => {
+  const f = fixture(1, 80);
+  f.summarisePull.mockImplementationOnce(async (_, evidence) => {
+    expect.assert(evidence.revision);
+    return {
+      ...report,
+      sources: {
+        revision: evidence.revision,
+        sections: [{ paths: ["f0.ts"] }],
+      },
+    };
+  });
+  const review = await f.client.summarisePull(repo, 1, signal());
+  expect.assert("sources" in review);
+  expect(review.sources?.sections).toEqual([{ paths: ["f0.ts"] }]);
+  const show = vi.fn();
+  const details = await f.client.getPullDetails(
+    repo,
+    1,
+    undefined,
+    undefined,
+    signal(),
+    show,
+  );
+  expect(details.cached?.pull?.sources).toEqual(review.sources);
+  expect(show.mock.lastCall?.[0].savedOverview?.sources).toEqual(
+    review.sources,
+  );
+});
+
 it("keeps the description verdict in every opening update when restoring a previous review profile", async () => {
   const f = fixture(1, 80, undefined, undefined, async () => clearWording);
   f.describe("Restart interrupted jobs.");

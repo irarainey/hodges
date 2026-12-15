@@ -96,7 +96,14 @@
   max-width: none;
   overflow-wrap: anywhere;
 }
-.overview-report .report-body > .markdown {
+.overview-sources h3 {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 650;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.overview-report :is(.report-body > .markdown, .overview-change > .markdown) {
   & > h3 {
     font-size: 0.9375rem;
     line-height: 1.4;
@@ -111,4 +118,10 @@
   & li li + li {
     margin-block-start: 0.15rem;
   }
+}
+.overview-narrative > * + * {
+  margin-block-start: 1rem;
+}
+.overview-sources + .markdown {
+  margin-block-start: 0.65rem;
 }

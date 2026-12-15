@@ -7,6 +7,7 @@ import CopyButton from "../../content/CopyButton.vue";
 import MarkdownText from "../../content/MarkdownText";
 import { usePreferences } from "../../preferences/preferences";
 import { useRequestTerms } from "../../repository/provider-presentation";
+import OverviewText from "../overview/OverviewText.vue";
 import ReviewActionButton from "./ReviewActionButton.vue";
 import ReviewProgress from "./ReviewProgress.vue";
 import RiskBreakdown from "./RiskBreakdown.vue";
@@ -19,6 +20,7 @@ const summary = computed(() => {
   const text = props.report?.summary ?? "";
   return props.filePath || props.commit ? text : displayOverviewSummary(text, props.branch ? "branch" : terms.short);
 });
+const sources = computed(() => !props.filePath && !props.commit && props.report && "sources" in props.report ? props.report.sources : undefined);
 const modelNames = usePreferences().useModelNames(() => props.report?.usedModels ?? (props.report?.model ? [props.report.model] : []));
 const savedFileChat = computed(() => !!props.filePath && props.historical);
 const chatHint = computed(() => {
@@ -116,7 +118,8 @@ function panelNote(panel: PanelCoverage, subject: string) {
     <div v-if="report || $slots.default" class="report-body">
       <template v-if="report">
         <small v-if="report.previous && !outdatedHead">Saved review; the changes or review settings may differ now.</small>
-        <MarkdownText :text="summary" reflow />
+        <OverviewText v-if="sources" :text="summary" :sources="sources" />
+        <MarkdownText v-else :text="summary" reflow />
       </template>
       <slot />
       <details v-if="report && !(report.coverage?.excludedFiles && !report.coverage.listed)">

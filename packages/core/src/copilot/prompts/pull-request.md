@@ -25,6 +25,6 @@ Rate only the combined consequences of the final change. highestFileScore is a c
 Return only JSON:
 {"changeCount":1,"summary":"What the branch changes for the reader.","scores":{{scores}}}
 
-When groupOutcomes is present, also return "outcomeRefs": one array per nonblank summary line, in order, including any subheadings, citing zero-based positions in groupOutcomes. Account for every grouped outcome. Otherwise, when coverage.reviewed is at least {{directOverviewReceiptThreshold}}, use the same format but cite positions in changes. Include every entry that has a review or summary; an entry with neither is a coverage gap, not an outcome. In all other cases omit outcomeRefs.
+When any file has been reviewed, also return "outcomeRefs": one array per nonblank summary line, in order, including any subheadings. Cite zero-based positions in groupOutcomes when present, otherwise in changes. Account for every grouped outcome or every entry that has a review or summary; an entry with neither is a coverage gap, not an outcome. Each change section needs supporting evidence. Cite only inputs that support that line, not every file in the PR. These references let the reader open the supporting changed files; do not put paths, links or citation markers in the prose. If no file has been reviewed, omit outcomeRefs.
 
 For example, [[0,1,2,3,4,5]] supports one paragraph about one feature, not six bullets. Reuse an index when it supports another point. Keep indexes out of the prose.

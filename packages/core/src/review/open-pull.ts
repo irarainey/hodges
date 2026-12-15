@@ -185,7 +185,7 @@ export async function openReviewedPull(
         lifetime.throwIfAborted();
         const preview = { ...wording, ...shared };
         if (!allowed) return onPreview(preview);
-        const { summary, scores, level } = saved.report;
+        const { summary, scores, level, sources } = saved.report;
         const fullCoverage = opening.coverage();
         await onPreview({
           ...preview,
@@ -193,6 +193,7 @@ export async function openReviewedPull(
             summary,
             scores,
             level,
+            ...(sources && { sources }),
             ...(fullCoverage && { coverage: fullCoverage }),
           },
         });

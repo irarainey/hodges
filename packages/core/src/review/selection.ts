@@ -17,7 +17,8 @@ import {
   withReviewFile,
 } from "../observability/review-metrics";
 import { withSourceReadPhase } from "../observability/source-read-metrics";
-import { isChangedFilePath, selectedFile } from "../pulls/changed-files";
+import { isChangedFilePath } from "../pulls/changed-file-path";
+import { selectedFile } from "../pulls/changed-files";
 import { RepositoryError, StaleFileDiffError } from "../repository/errors";
 import { isGitObjectId } from "../repository/object-id";
 import { createFileAssessment } from "./files/assessment";
