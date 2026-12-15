@@ -12,7 +12,7 @@ If you already installed Hodges 2.x using the Setup EXE, close Hodges and run th
 
 Download `Hodges-<version>-x64.zip` from [GitHub Releases](https://github.com/irarainey/hodges/releases), extract the whole ZIP to a folder and open `bin\launcher.exe`. Keep `bin` and `Resources` together. The app runs from that folder and requires the [WebView2 Runtime](guide/install.md).
 
-The ZIP is portable, but your profile isn't stored beside it. Both Windows packages use `%LOCALAPPDATA%\HodgesElectrobun` for connections and saved reviews. Close the running copy before opening another. To update a ZIP installation, extract the new ZIP to a fresh folder and run its launcher.
+The ZIP is portable, but your profile isn't stored beside it. Both Windows packages use `%LOCALAPPDATA%\HodgesElectrobun` for connections and saved reviews. Opening Hodges again brings the existing window to the front, even if it's minimised. To switch builds, close Hodges first. To update a ZIP installation, extract the new ZIP to a fresh folder and run its launcher.
 
 ## Build the Windows packages
 

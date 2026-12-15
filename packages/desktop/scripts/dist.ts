@@ -1,9 +1,17 @@
 import { execFileSync } from "node:child_process";
 import { createReadStream, createWriteStream, existsSync } from "node:fs";
-import { access, mkdir, readFile, rename, rm } from "node:fs/promises";
+import {
+  access,
+  mkdir,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createZstdDecompress } from "node:zlib";
+import { NtExecutable, NtExecutableResource, Resource } from "resedit";
 import config from "../electrobun.config";
 
 const mode = process.argv[2];
@@ -39,6 +47,26 @@ async function publish(file: string) {
   const destination = join(release, file);
   await rename(join(work, file), destination);
   console.log(`Created ${destination}`);
+}
+
+// Windows can fall back to the window owner's file description instead of the shortcut.
+async function setTaskbarName(file: string) {
+  const exe = NtExecutable.from(await readFile(file), { ignoreCert: true });
+  const resources = NtExecutableResource.from(exe);
+  const [existing] = Resource.VersionInfo.fromEntries(resources.entries);
+  const info = existing ?? Resource.VersionInfo.createEmpty();
+  if (!existing) {
+    info.lang = 1033;
+    info.setFileVersion(version);
+  }
+  info.setProductVersion(version);
+  info.setStringValues(
+    { lang: 1033, codepage: 1200 },
+    { FileDescription: name, ProductName: name },
+  );
+  info.outputToResourceEntries(resources.entries);
+  resources.outputResource(exe);
+  await writeFile(file, new Uint8Array(exe.generate()));
 }
 
 await mkdir(release, { recursive: true });
@@ -92,6 +120,11 @@ try {
   ])
     await access(join(resources, required));
 
+  const executables = ["launcher.exe", "bun.exe"].map((file) =>
+    join(bundle, "bin", file),
+  );
+  for (const executable of executables) await setTaskbarName(executable);
+
   delete process.env.PSModulePath;
   const signing = JSON.parse(
     execFileSync(
@@ -119,8 +152,7 @@ try {
       "My",
       "/sha1",
       signing.thumbprint,
-      join(bundle, "bin", "launcher.exe"),
-      join(bundle, "bin", "bun.exe"),
+      ...executables,
     ],
     { stdio: "inherit" },
   );

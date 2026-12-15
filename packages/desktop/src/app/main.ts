@@ -1,7 +1,6 @@
 import { dlopen } from "bun:ffi";
 import { mkdirSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { displayName } from "@workspace/core/contracts";
 import Electrobun, { BrowserWindow, Screen } from "electrobun/main";
 import {
@@ -9,7 +8,9 @@ import {
   desktopPage,
   inDesktopPage,
 } from "../ipc/document";
+import { acquireProfile, markWindow } from "../window/single-instance";
 import { loadWindowState, saveWindowState } from "../window/state";
+import { setTaskbarIdentity } from "../window/taskbar";
 import { desktopServices } from "./services";
 import { serveWorkspace } from "./workspace-assets";
 
@@ -22,11 +23,11 @@ async function start() {
     !isAbsolute(root)
   )
     throw new Error("Windows x64 with local application data is required.");
+  const taskbarReady = !Electrobun.app.isPackaged || setTaskbarIdentity();
   const directory = join(root, "HodgesElectrobun");
   mkdirSync(directory, { recursive: true });
-  // SQLite releases this single-profile writer lock even if the native host crashes.
-  const lock = new DatabaseSync(join(directory, "instance.sqlite"));
-  lock.exec("BEGIN EXCLUSIVE");
+  const lock = await acquireProfile(directory);
+  if (!lock) return Electrobun.Utils.quit();
   const assets = serveWorkspace(
     join(import.meta.dir, "../views/ui"),
     directory,
@@ -58,6 +59,7 @@ async function start() {
   });
   if (placement.maximized) window.maximize();
   if (placement.fullScreen) window.setFullScreen(true);
+  markWindow(directory, window.ptr);
   const capturePlacement = () => {
     if (window.isMinimized()) return;
     const maximized = window.isMaximized();
@@ -111,6 +113,7 @@ async function start() {
     },
   });
   let doc: DesktopDocument | undefined;
+  if (!taskbarReady) services.log("windowControl")("failed");
   if (restoreFailed) services.log("restoreWindow")("failed");
   services.log("application")("completed");
   let generation = 0;

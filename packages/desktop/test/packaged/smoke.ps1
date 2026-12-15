@@ -5,6 +5,12 @@ $scratch = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath())
 try {
   & tar.exe -xf $archive -C $scratch.FullName
   if ($LASTEXITCODE) { throw 'Could not extract the portable package.' }
+  foreach ($file in 'launcher.exe', 'bun.exe') {
+    $info = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $scratch.FullName "bin\$file"))
+    if ($info.FileDescription -ne 'Hodges' -or $info.ProductName -ne 'Hodges') {
+      throw "Unexpected Windows taskbar name for $file."
+    }
+  }
   & (Join-Path $PSScriptRoot 'drive-workspace.ps1') -Bundle $scratch.FullName
   # Never start an authenticated SDK against GitHub: replace it only in this disposable copy.
   $sdk = Join-Path $scratch.FullName 'Resources\app\bun\node_modules\@microsoft\copilot-sdk'

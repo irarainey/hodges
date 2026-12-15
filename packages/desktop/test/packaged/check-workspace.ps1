@@ -26,6 +26,25 @@ $null = Wait-For 'Hodges restore button' { $state.Current.WindowVisualState -eq 
 # A second host must not acquire the same profile until this window closes.
 & (Join-Path $bin 'bun.exe') -e "const db=new (require('node:sqlite').DatabaseSync)(process.argv[1]); try {db.exec('BEGIN EXCLUSIVE'); process.exitCode=1} catch(e) {if(e.errcode!==5) throw e} finally {db.close()}" (Join-Path $scratch.FullName 'HodgesElectrobun\instance.sqlite')
 if ($LASTEXITCODE -ne 0) { throw 'Profile writer lock did not exclude a second host.' }
+Click-Button 'Minimise'
+$null = Wait-For 'minimised workspace' { $state.Current.WindowVisualState -eq 'Minimized' }
+$second = [Diagnostics.Process]::Start($launcher.StartInfo)
+try {
+  if (!$second.WaitForExit(15000) -or $second.ExitCode -ne 0) {
+    throw 'Launching Hodges again did not exit cleanly.'
+  }
+  $null = Wait-For 'original workspace restored by a second launch' {
+    !$windowProcess.HasExited -and $state.Current.WindowVisualState -eq 'Normal'
+  }
+} finally {
+  if (!$second.HasExited) {
+    foreach ($child in (Get-CimInstance Win32_Process -Filter "ParentProcessId = $($second.Id)")) {
+      Stop-Process -Id $child.ProcessId -Force
+    }
+    if (!$second.HasExited) { Stop-Process -Id $second.Id -Force }
+  }
+  $second.Dispose()
+}
 $setupLink.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 if ($GitHub) {
   Select-Item 'Use GitHub Copilot'
