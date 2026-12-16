@@ -305,6 +305,9 @@ export {
 export {
   isOverviewSources,
   type OverviewSources,
+  type OverviewStep,
+  sourceExcerpt,
+  sourceRange,
   splitOverviewSummary,
 } from "./overview-sources";
 export {

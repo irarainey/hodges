@@ -7,7 +7,9 @@ Score only what the patch changes. When context is "whole-file", postChangeFile 
 When context is "deleted", review the loss of the file, not the quality of its old implementation. Explain what it provided. Removed code no longer executes. Score 0 where the removal itself shows no adverse consequence; a possible unseen caller is not a reason to raise the score. Equally, do not claim the file was unused, all callers migrated, or a replacement exists. No repository-wide reference search was performed.
 
 Return only JSON:
-{"summary":"What this file changes for a caller or reader.","scores":0,"findings":[]}
+{"summary":"What this file changes for a caller or reader.","scores":0,"findings":[],"sourceLine":"+15"}
+
+For navigation, give sourceLine when one changed line or short range best shows the behaviour in the summary, even with no findings. Use the signed line format below. Omit it if the file has several independent changes or you cannot locate the lines confidently. This is not a finding and does not affect scoring.
 
 Use scores:0 only if every area was assessed and none has added risk. Otherwise use all keys in {{scores}}. Use 0 for an OK area. For 1, 2 or null, give one short reason on a single line, at most {{reasonChars}} characters including spaces: {"score":2,"reason":"A failed save blocks export until the user retries."}. Keep the detail in the summary, not the reason. For null, name the missing fact. For a serious score use the number 3 or 4; the finding supplies the reason.
 

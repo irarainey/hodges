@@ -1,10 +1,29 @@
-import type { FileFinding } from "../review/reports/file-findings";
-
 export interface ChangedDiffLine {
   side: "before" | "after";
   line: number;
   patchIndex: number;
   hunk: number;
+}
+
+export interface ChangedRange {
+  side: ChangedDiffLine["side"];
+  startLine: number;
+  endLine: number;
+}
+
+export function readChangedRange(value: unknown): ChangedRange | undefined {
+  if (typeof value !== "string") return;
+  const match = /^([+-])([1-9]\d*)(?::([1-9]\d*))?$/u.exec(value);
+  if (!match) return;
+  const startLine = Number(match[2]);
+  const endLine = Number(match[3] ?? match[2]);
+  if (
+    !Number.isSafeInteger(endLine) ||
+    endLine < startLine ||
+    endLine - startLine >= 12
+  )
+    return;
+  return { side: match[1] === "+" ? "after" : "before", startLine, endLine };
 }
 
 // Git can suppress the leading space on an empty context line.
@@ -73,6 +92,38 @@ export function changedDiffLines(patch: string): ChangedDiffLine[] {
   return changed;
 }
 
+export interface SourceLocation {
+  header: string;
+  hunk: number;
+  range?: ChangedRange;
+}
+
+// The numeric header identifies the same block in the reviewed and displayed
+// patches, even if one excerpt omits earlier blocks.
+export function sourceBlocks(patch: string) {
+  const lines = changedDiffLines(patch);
+  const changed = new Set(lines.map(({ hunk }) => hunk));
+  const hunks = new Map<string, number | undefined>();
+  const headers = patch.match(/^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/gm) ?? [];
+  for (const [id, header] of headers.entries()) {
+    if (changed.has(id)) hunks.set(header, hunks.has(header) ? undefined : id);
+  }
+  function locate(header?: string, line?: string): SourceLocation | undefined {
+    const range = readChangedRange(line);
+    const rows = range && findingLines(lines, range);
+    if (line !== undefined && !rows?.length) return;
+    const key = header ?? (rows && headers[rows[0].hunk]);
+    if (!key) return;
+    const hunk = hunks.get(key);
+    if (hunk === undefined || (rows && rows[0].hunk !== hunk)) return;
+    return { header: key, hunk, range };
+  }
+  return {
+    locate,
+    only: changed.size === 1 ? headers[lines[0].hunk] : undefined,
+  };
+}
+
 export function countPatchChanges(patch: string) {
   let count = 0,
     inHunk = false;
@@ -88,7 +139,7 @@ export function countPatchChanges(patch: string) {
 
 export function findingLines(
   changed: ChangedDiffLine[],
-  finding: Pick<FileFinding, "side" | "startLine" | "endLine">,
+  finding: ChangedRange,
 ) {
   const { side, startLine, endLine } = finding;
   const lines = changed.filter(

@@ -16,6 +16,7 @@ import {
   type ReviewSelection,
   withinFileFindingLimit,
 } from "@workspace/core/contracts";
+import { readChangedRange } from "@workspace/core/diff-lines";
 import { isGitObjectId } from "@workspace/core/repositories";
 import {
   isRiskScores,
@@ -112,6 +113,7 @@ function fileReport(
       "headCommit" in value ||
       "fileReviews" in value
     ) &&
+    (value.sourceLine === undefined || !!readChangedRange(value.sourceLine)) &&
     (value.reviewedHead === undefined || objectId(value.reviewedHead)) &&
     (value.context === undefined ||
       value.context === "deleted" ||
@@ -226,6 +228,7 @@ export function isReviewResult(
   return (
     report(value, scope) &&
     !("findings" in value) &&
+    !("sourceLine" in value) &&
     (value.changeCount === undefined ||
       (scope === "whole PR" && count(value.changeCount))) &&
     (value.sources === undefined ||

@@ -55,15 +55,17 @@ The overview explains each distinct serious failure at task level: who is affect
 
 ### Trace a change to its files
 
-In a PR, MR or branch **Overview**, select the heading itself to show or hide its **Sources**. With the keyboard, use **Tab** to focus the heading and **Enter** or **Space** to toggle it. The list starts closed. The explanation stays visible either way.
+In a PR, MR or branch **Overview**, select a heading marked **Sources** to show or hide its evidence. For a single change, **Sources** can appear below the explanation instead. With the keyboard, use **Tab** to focus the control and **Enter** or **Space** to toggle it. The list starts closed. The explanation stays visible either way.
 
 **Sources · 3** means three distinct changed files contributed to this section, not that every file supports every bullet. A file can appear under more than one heading. Use the list to check the explanation, not as proof that it's correct or that a linked test passed.
 
-Select a path to open its diff. When available, a short excerpt from the file review appears above the path. Hodges opens the file's group, scrolls to the file and temporarily shows all files without changing your saved risk filter.
+Choose **Follow this change** to open the first available source, even if there's only one. Or select any path to go there directly. **Previous** and **Next** follow the same order as **Sources**: code and configuration first, then tests, then supporting documentation. Two steps can point to different blocks of the same file. This is a reading order, not a risk ranking or a guarantee of the order the code runs in.
 
-Choose **Back to overview** on the right of the file header to close the file and return to the same expanded heading. The button appears only on the file you opened from **Sources**. Switching straight to the **Overview** tab also closes that file.
+**After** refers to the new version and **Before** to the old one. Where possible, Hodges scrolls to the specific lines added or removed and marks them in blue. If it can identify only the block, the marked range includes surrounding context. **File diff** means no specific block was identified. If the linked lines aren't in the displayed excerpt, Hodges says so rather than highlighting a different edit.
 
-**No Sources label?** An overview without subheadings has no source controls. Older saved reviews can also lack sources. Browse **Files** directly, or use [**Rewrite overview**](updates.md#ask-for-a-fresh-explanation) with matching file reviews.
+Hodges temporarily shows all files without changing your saved risk filter. **Back to overview** closes the file and restores focus to the expanded source list. Switching straight to the **Overview** tab also closes that file. Following the evidence doesn't ask the model for another explanation.
+
+**No Sources label?** Older saved reviews may have no sources or only file links. Browse **Files** directly, or use [**Rewrite overview**](updates.md#ask-for-a-fresh-explanation) with matching file reviews.
 
 **Can't open a path?** Wait for the comparison to load. Hodges enables a path only if the displayed comparison matches the reviewed one and the file is listed. [After a push](updates.md#know-what-gets-reviewed-again), a saved overview can still show paths from the earlier comparison.
 

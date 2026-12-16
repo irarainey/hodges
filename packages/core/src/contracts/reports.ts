@@ -103,6 +103,7 @@ interface ReviewSummary {
 }
 
 export interface FileReport extends ReviewSummary {
+  sourceLine?: string;
   reviewedHead?: string;
   reviewedChunks?: number;
   contentsDiff?: true;

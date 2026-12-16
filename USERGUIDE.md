@@ -21,7 +21,7 @@ In this guide, **PR** means pull request on GitHub or Azure DevOps; on GitLab th
 
 - [Choose which sidebar lists to show](docs/guide/pull-list.md#choose-which-lists-to-show) and give branches or open requests more room.
 - [Review a pushed branch](docs/guide/pull-list.md#understand-a-branch-before-opening-a-pr-or-mr) against its target, or [find an open PR](docs/guide/pull-list.md#find-a-pull-request) by author, title or risk.
-- <a name="open-a-pull-request"></a><a name="read-the-results"></a><a name="overview-understand-the-change"></a>[Understand your first change](docs/guide/first-review.md). Use [**Sources**](docs/guide/review-order.md#trace-a-change-to-its-files) to follow an overview heading to the files behind it.
+- <a name="open-a-pull-request"></a><a name="read-the-results"></a><a name="overview-understand-the-change"></a>[Understand your first change](docs/guide/first-review.md). Use [**Sources**](docs/guide/review-order.md#trace-a-change-to-its-files) to follow one behaviour across the diff, from the code that changes it to the tests that check it.
 - [See how a review runs](docs/guide/review-order.md). Read file results as they finish and see how Hodges builds the overview.
 - <a name="files-follow-a-finding-to-the-diff"></a><a name="interpret-a-rating"></a><a name="where-the-score-comes-from"></a>[Read risk ratings and line notes](docs/guide/risk.md). Use **Files by risk rating** and **Hodges review notes** to decide which changes to inspect.
 - <a name="ask-follow-up-questions"></a><a name="comment-on-selected-lines"></a>[Ask about a change](docs/guide/questions.md). Discuss a review, select lines for an explanation or return to an earlier question.

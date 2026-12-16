@@ -1,4 +1,5 @@
 import type { InlineComment } from "@workspace/core/contracts";
+import type { ChangedRange } from "@workspace/core/diff-lines";
 import type { DiffLineRange } from "@workspace/core/repositories";
 import { editor, languages, Uri } from "monaco-editor/editor";
 import EditorWorker from "monaco-editor/editor/editor.worker.js?worker";
@@ -158,11 +159,12 @@ export function showHunk(
     for (const item of disposables) item.dispose();
   }
   try {
-    viewModel = diff.createViewModel({
+    const comparison = diff.createViewModel({
       original: model(hunk.before, "before", oldPath),
       modified: model(hunk.after, "after", newPath),
     });
-    diff.setModel(viewModel);
+    viewModel = comparison;
+    diff.setModel(comparison);
     const lineNumbers = (side: DiffSide) => (line: number) =>
       line <= side.count ? String(side.start + line - 1) : "";
     diff
@@ -207,6 +209,27 @@ export function showHunk(
     fitContent();
     return {
       dispose,
+      markSource(range: ChangedRange) {
+        const pane = panes[range.side];
+        const offset = hunk[range.side].start - 1;
+        const start = range.startLine - offset;
+        const marker = pane.createDecorationsCollection([
+          {
+            range: {
+              startLineNumber: start,
+              startColumn: 1,
+              endLineNumber: range.endLine - offset,
+              endColumn: 1,
+            },
+            options: { isWholeLine: true, className: "source-lines" },
+          },
+        ]);
+        return {
+          ready: comparison.waitForDiff(),
+          top: () => pane.getTopForLineNumber(start, true),
+          clear: () => marker.clear(),
+        };
+      },
       annotate(
         notes: DiffAnnotation[],
         comments: InlineComment[],

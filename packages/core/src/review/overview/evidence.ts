@@ -26,7 +26,7 @@ import type { OverviewSource } from "./source-context";
 
 export type Assessment = Pick<
   FileReport,
-  "summary" | "scores" | "findings" | "context" | "findingCheck"
+  "summary" | "scores" | "findings" | "context" | "findingCheck" | "sourceLine"
 >;
 
 export type Coverage = NonNullable<PullReport["coverage"]>;
