@@ -272,6 +272,47 @@ it("uses the current Azure iteration or its tracked positions, retaining text re
           { ...thread, id: 35, pullRequestThreadContext: null },
           { ...thread, id: 36, isDeleted: true },
           { ...thread, id: 37, threadContext: { filePath: "/renamed.ts" } },
+          {
+            ...thread,
+            id: 38,
+            threadContext: { filePath: "renamed.ts" },
+            pullRequestThreadContext: {
+              iterationContext: prior,
+              trackingCriteria: { ...current, origFilePath: "/old.ts" },
+            },
+          },
+          {
+            ...thread,
+            id: 39,
+            threadContext: { filePath: "/renamed.ts" },
+            pullRequestThreadContext: {
+              iterationContext: prior,
+              trackingCriteria: {
+                ...current,
+                origRightFileStart: { line: 12 },
+              },
+            },
+          },
+          {
+            ...thread,
+            id: 40,
+            threadContext: { filePath: "/old.ts" },
+            pullRequestThreadContext: {
+              iterationContext: prior,
+              trackingCriteria: prior,
+            },
+          },
+          {
+            ...thread,
+            id: 41,
+            pullRequestThreadContext: {
+              iterationContext: current,
+              trackingCriteria: {
+                firstComparingIteration: 0,
+                secondComparingIteration: 0,
+              },
+            },
+          },
         ],
       },
       { headers: { "x-ms-continuationtoken": token } },
@@ -281,6 +322,8 @@ it("uses the current Azure iteration or its tracked positions, retaining text re
     { ...display, id: "30:1", path: "/renamed.ts" },
     { ...display, id: "30:2", parentId: "30:1", path: "/renamed.ts" },
     { id: "37:1", path: "/renamed.ts", author, createdAt, body },
+    { id: "38:1", path: "renamed.ts", author, createdAt, body },
+    { ...display, id: "41:1", path: "/renamed.ts" },
     { ...display, id: "32:1", path: "/old.ts", side: "old", line: 2 },
   ]);
 });

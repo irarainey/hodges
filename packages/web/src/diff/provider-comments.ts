@@ -6,8 +6,12 @@ import {
 } from "@workspace/core/contracts";
 import type { sourceDiffLines } from "@workspace/core/diff-lines";
 import type { FileSummary } from "@workspace/core/pull-details";
-import { parsePullRequestUrl } from "@workspace/core/repositories";
+import {
+  parsePullRequestUrl,
+  parseRepository,
+} from "@workspace/core/repositories";
 import { computed, ref, shallowRef, watch } from "vue";
+import { webActivity, webPullActivity } from "../api/activity";
 
 // Keep discussion in the visible pane, never on a FileChange or FileReport.
 export function useProviderComments(
@@ -15,33 +19,73 @@ export function useProviderComments(
   visiblePull: () => string | undefined,
   revision: () => string | undefined,
   commentCount: () => number | undefined,
+  files: () => FileSummary[],
+  refresh?: () => number | undefined,
 ) {
   const noComments = computed(() => commentCount() === 0);
-  return useCommentRead<FileComment>(() => {
+  const current = computed(() => {
     const url = visiblePull();
-    if (!url || noComments.value) return;
-    const pull = parsePullRequestUrl(url);
-    const comparison = revision();
-    return (signal) => {
-      if (!pull) throw new Error("This isn't a pull or merge request URL.");
-      if (!isInlineCommentRevision(comparison))
-        throw new Error(
-          "The provider hasn't identified both sides of this diff.",
+    return url && !noComments.value ? parsePullRequestUrl(url) : undefined;
+  });
+  const state = useCommentRead<FileComment>(
+    () => {
+      if (!visiblePull() || noComments.value) return;
+      const pull = current.value;
+      const comparison = revision();
+      return (signal) => {
+        if (!pull) throw new Error("This isn't a pull or merge request URL.");
+        if (!isInlineCommentRevision(comparison))
+          throw new Error(
+            "The provider hasn't identified both sides of this diff.",
+          );
+        return api.getInlineComments(
+          pull.repository,
+          pull.number,
+          comparison,
+          signal,
         );
-      return api.getInlineComments(
-        pull.repository,
-        pull.number,
-        comparison,
-        signal,
-      );
-    };
-  }, commentCount);
+      };
+    },
+    commentCount,
+    undefined,
+    refresh,
+  );
+  const byFile = computed(() => {
+    const pull = current.value;
+    return commentsByFile(
+      files(),
+      state.comments.value,
+      !!pull && parseRepository(pull.repository).provider === "azure",
+    );
+  });
+  watch(state.comments, (comments) => {
+    const pull = current.value;
+    if (
+      !pull ||
+      state.loading.value ||
+      state.error.value ||
+      !webActivity.enabled()
+    )
+      return;
+    const finish = webPullActivity(
+      "matchFileComments",
+      pull.repository,
+      pull.number,
+    );
+    let matched = 0;
+    for (const group of byFile.value.values()) matched += group.length;
+    finish("completed", undefined, undefined, {
+      commentCounts: { returned: comments.length, matched },
+    });
+  });
+  return { ...state, byFile };
 }
 
 export function useCommentRead<T>(
   reader: () => ((signal: AbortSignal) => Promise<T[]>) | undefined,
   commentCount: () => number | undefined,
   version: () => string | undefined = () => undefined,
+  refresh: () => number | undefined = () => undefined,
 ) {
   const comments = shallowRef<T[]>([]);
   const loading = ref(false);
@@ -50,6 +94,7 @@ export function useCommentRead<T>(
   const request = computed(reader);
   let total: number | undefined;
   let stamp: string | undefined;
+  let recheckEmpty = false;
   watch(
     [request, commentCount, version],
     ([load, count, current], [previous]) => {
@@ -58,7 +103,12 @@ export function useCommentRead<T>(
         stamp = current;
         return;
       }
-      // The first known count or version describes this read, not an update.
+      // A read started before the first count may have missed a new comment.
+      // Keep a pending read and recheck it only if it comes back empty.
+      if (load && total === undefined && count !== undefined && count > 0) {
+        if (loading.value) recheckEmpty = true;
+        else if (!comments.value.length) retry.value++;
+      }
       if (
         (count !== undefined && total !== undefined && count !== total) ||
         (current !== undefined && stamp !== undefined && current !== stamp)
@@ -70,8 +120,9 @@ export function useCommentRead<T>(
     { immediate: true },
   );
   watch(
-    [request, retry],
+    [request, retry, refresh],
     async ([load], [previous], cleanup) => {
+      recheckEmpty = false;
       if (load !== previous) comments.value = [];
       error.value = "";
       loading.value = false;
@@ -81,7 +132,9 @@ export function useCommentRead<T>(
       loading.value = true;
       try {
         const result = await load(controller.signal);
-        if (!controller.signal.aborted) comments.value = result;
+        if (controller.signal.aborted) return;
+        if (recheckEmpty && !result.length) retry.value++;
+        else comments.value = result;
       } catch (cause) {
         if (!controller.signal.aborted) {
           comments.value = [];
@@ -99,20 +152,28 @@ export function useCommentRead<T>(
   return { comments, error, loading, reload: () => retry.value++ };
 }
 
-export function commentsByFile(files: FileSummary[], comments: FileComment[]) {
+export function commentsByFile(
+  files: FileSummary[],
+  comments: FileComment[],
+  azure = false,
+) {
   const result = new Map<string, FileComment[]>();
-  const current = new Set(files.map((file) => file.path));
+  const current = new Map(files.map((file) => [file.path, file.path]));
   const renamed = new Map(
     files.flatMap((file) =>
       file.previousPath ? [[file.previousPath, file.path] as const] : [],
     ),
   );
   for (const comment of comments) {
-    const path = current.has(comment.path)
-      ? comment.path
-      : comment.side === "old"
-        ? renamed.get(comment.path)
-        : undefined;
+    const resolve = (path: string) =>
+      current.get(path) ??
+      (comment.side === "old" ? renamed.get(path) : undefined);
+    const raw = comment.path;
+    const path =
+      resolve(raw) ??
+      (azure
+        ? resolve(raw.startsWith("/") ? raw.slice(1) : `/${raw}`)
+        : undefined);
     if (!path) continue;
     const items = result.get(path);
     if (items) items.push(comment);

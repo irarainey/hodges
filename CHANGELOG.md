@@ -6,6 +6,10 @@
 
 - [**Follow this change**](docs/guide/first-review.md#follow-one-behaviour-into-the-diff) in **Overview → Sources** takes you through the evidence for one behaviour on a PR, MR or pushed branch. Use **Previous** and **Next** to follow code and configuration, then tests and supporting documentation. Hodges scrolls to matching lines or blocks in the inline or side-by-side diff. **Back to overview** returns to the same explanation.
 
+### Fixed
+
+- File comments and their icons could be missing from **Files** even when the PR or MR showed the correct comment count. Hodges now retries an empty result if the count arrives later, and a manual refresh reloads comments even when the count hasn't changed. On Azure DevOps, Hodges also recognises whole-file comments and matches paths with or without a leading slash.
+
 ## 2.0.0
 
 ### Added

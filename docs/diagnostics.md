@@ -26,6 +26,8 @@ For [**Sources**](guide/review-order.md#trace-a-change-to-its-files), look for `
 
 For **PR discussion unavailable** (**MR discussion unavailable** on GitLab), look for `read PR discussion`. The **Comments** tab won't appear if the discussion couldn't load. For **File comments unavailable**, look for `read PR inline comments` instead. Choose **Retry loading comments** for a temporary failure. If the diff changed, refresh the PR details first. Neither log entry includes comments or authors.
 
+After a successful file comment read, `match file comments` shows how many comments the interface received (`returned`), how many matched changed files (`matched`) and how many had no matching path (`skipped`). These counts exclude general discussion and comments the provider couldn't place on the current comparison. No file paths or comment text are logged.
+
 ## A review is slow
 
 For a PR review, start with `queue manual PR review` or `queue automatic PR review`. A `completed` queue entry means the request got a turn, not that the review finished. `read review snapshot` measures the time spent fetching or checking the changes.

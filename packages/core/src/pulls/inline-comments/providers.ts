@@ -128,7 +128,12 @@ function azurePosition(thread: Record<string, unknown>, iteration: number) {
   if (!isRecord(context) || !isRecord(pull)) return;
   // If tracked, threadContext is in the tracked comparison. Otherwise it is
   // in the comparison where the thread was created. orig* is never current.
-  const diff = pull.trackingCriteria ?? pull.iterationContext;
+  const tracking = pull.trackingCriteria;
+  const untracked =
+    isRecord(tracking) &&
+    tracking.firstComparingIteration === 0 &&
+    tracking.secondComparingIteration === 0;
+  const diff = tracking == null || untracked ? pull.iterationContext : tracking;
   if (!isRecord(diff) || diff.secondComparingIteration !== iteration) return;
   const right = context.rightFileStart != null || context.rightFileEnd != null;
   const left = context.leftFileStart != null || context.leftFileEnd != null;
@@ -136,7 +141,14 @@ function azurePosition(thread: Record<string, unknown>, iteration: number) {
     !right &&
     !left &&
     typeof context.filePath === "string" &&
-    !pull.trackingCriteria
+    // A line thread that lost its position is not a whole-file comment.
+    !(
+      isRecord(tracking) &&
+      (tracking.origLeftFileStart != null ||
+        tracking.origLeftFileEnd != null ||
+        tracking.origRightFileStart != null ||
+        tracking.origRightFileEnd != null)
+    )
   )
     return { path: context.filePath };
   if (right === left || (left && diff.firstComparingIteration !== iteration))

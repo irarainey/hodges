@@ -1,7 +1,10 @@
+import { diagnosticLine, isRendererRecord } from "@workspace/core/activity-log";
 import type { ApiClient, InlineComment } from "@workspace/core/contracts";
 import { sourceDiffLines } from "@workspace/core/diff-lines";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { effectScope, nextTick, ref } from "vue";
+import { captureActivity } from "../../../core/test/fixtures/capture-activity";
+import { webActivity } from "../../src/api/activity";
 import { threadComments } from "../../src/diff/comment-threads";
 import {
   commentsByFile,
@@ -136,6 +139,96 @@ it("places comments and replies on the provider's side and keeps off-screen comm
   expect(locations.outside).toEqual([outside]);
 });
 
+it.each(["pending", "finished"])(
+  "rechecks an empty %s read once when the first positive count arrives",
+  async (phase) => {
+    const first = deferred<InlineComment[]>();
+    const count = ref<number>();
+    const read = vi
+      .fn()
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValue([]);
+    const scope = effectScope();
+    onTestFinished(() => scope.stop());
+    const state = scope.run(() =>
+      useCommentRead<InlineComment>(
+        () => read,
+        () => count.value,
+      ),
+    );
+    expect.assert(state);
+    if (phase === "finished") {
+      first.resolve([]);
+      await nextTick();
+    }
+    count.value = 3;
+    await nextTick();
+    if (phase === "pending") {
+      expect(read).toHaveBeenCalledTimes(1);
+      first.resolve([]);
+    }
+    await vi.waitFor(() => expect(state.loading.value).toBe(false));
+    expect(read).toHaveBeenCalledTimes(2);
+    count.value = undefined;
+    await nextTick();
+    count.value = 3;
+    await nextTick();
+    expect(read).toHaveBeenCalledTimes(2);
+  },
+);
+
+it("matches Azure file and old-side paths after refresh and logs only validated counts", async () => {
+  const records = captureActivity(webActivity);
+  const refresh = ref(0);
+  const path = "/private-current.ts";
+  const files = [{ path, previousPath: "/private-old.ts", status: "renamed" }];
+  const comments = [
+    { ...comment, path: "private-current.ts" },
+    { ...comment, id: "2", side: "old" as const, path: "private-old.ts" },
+    { ...comment, id: "3", path: "private-old.ts" },
+    { ...comment, id: "4", path: "PRIVATE-CURRENT.ts" },
+  ];
+  expect(commentsByFile(files, comments).size).toBe(0);
+  const getInlineComments = vi
+    .fn<ApiClient["getInlineComments"]>()
+    .mockResolvedValueOnce([])
+    .mockResolvedValue(comments);
+  const scope = effectScope();
+  onTestFinished(() => scope.stop());
+  const state = scope.run(() =>
+    useProviderComments(
+      { getInlineComments },
+      () =>
+        "https://dev.azure.com/private-org/project/_git/tool/pullrequest/86753",
+      () => JSON.stringify(["a".repeat(40), "b".repeat(40)]),
+      () => 4,
+      () => files,
+      () => refresh.value,
+    ),
+  );
+  expect.assert(state);
+  await nextTick();
+  expect(state.byFile.value.size).toBe(0);
+  refresh.value++;
+  await nextTick();
+  await nextTick();
+  expect(state.byFile.value.get(path)).toEqual(comments.slice(0, 2));
+  expect(getInlineComments).toHaveBeenCalledTimes(2);
+  const record = records.at(-1);
+  expect.assert(record);
+  expect(isRendererRecord(record)).toBe(true);
+  expect(diagnosticLine(record)).toContain("returned=4 matched=2 skipped=2");
+  expect(JSON.stringify(records)).not.toMatch(/private|86753|example\.ts/i);
+  for (const commentCounts of [
+    { returned: 2, matched: 3 },
+    { returned: "private", matched: 0 },
+    { returned: 2, matched: 1, path },
+  ]) {
+    expect(isRendererRecord({ ...record, commentCounts })).toBe(false);
+  }
+  expect(isRendererRecord({ ...record, action: "getPullDetails" })).toBe(false);
+});
+
 it("doesn't read disabled discussion and ignores late replies after a retarget or opt-out", async () => {
   const old = deferred<InlineComment[]>(),
     current = deferred<InlineComment[]>();
@@ -155,6 +248,7 @@ it("doesn't read disabled discussion and ignores late replies after a retarget o
       () => url.value,
       () => revision.value,
       () => count.value,
+      () => [],
     ),
   );
   expect.assert(state);

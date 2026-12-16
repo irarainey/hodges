@@ -10,6 +10,7 @@ const pullActions = new Set<Activity>([
   "getFileChange",
   "getDescriptionImage",
   "getInlineComments",
+  "matchFileComments",
   "getPullComments",
   "getCommitFiles",
   "toggleCommitFiles",
