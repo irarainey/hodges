@@ -26,7 +26,11 @@ For [**Sources**](guide/review-order.md#trace-a-change-to-its-files), look for `
 
 For **PR discussion unavailable** (**MR discussion unavailable** on GitLab), look for `read PR discussion`. The **Comments** tab won't appear if the discussion couldn't load. For **File comments unavailable**, look for `read PR inline comments` instead. Choose **Retry loading comments** for a temporary failure. If the diff changed, refresh the PR details first. Neither log entry includes comments or authors.
 
-After a successful file comment read, `match file comments` shows how many comments the interface received (`returned`), how many matched changed files (`matched`) and how many had no matching path (`skipped`). These counts exclude general discussion and comments the provider couldn't place on the current comparison. No file paths or comment text are logged.
+The PR total includes general discussion (`discussionComments` on `read PR discussion`). For file comments, `match file comments` shows how many the interface received (`returned`), how many matched changed files (`matched`) and how many had no matching path (`skipped`). `unplacedComments` on `read PR inline comments` counts threads and replies returned with a path but no confirmed location in this diff. They still count towards the file's speech bubble if the path matches.
+
+For Azure DevOps, `azureMissingSpan` means no usable line range, `azureMissingIteration` means no confirmed revision for a range, and `azureOtherComparison` counts positions from a different comparison that can't be checked against the current one. `azureRestoredLines` counts comments and replies placed by comparing earlier pushes with the current one, including edits and renames.
+
+On `read PR details`, compare `filesWithCommit` with `changedFiles` to see how many files have a confirmed commit link. These counts don't include paths, commit IDs or comment text.
 
 ## A review is slow
 

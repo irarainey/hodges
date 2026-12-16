@@ -9,7 +9,6 @@ export async function azureFileOrigins(
   wanted: ReadonlySet<string>,
   takeRead: () => boolean,
   singleParent: (commit: CommitSummary) => Promise<string | undefined>,
-  pathBudget: number,
 ) {
   const touches = new Map<string, string[]>();
   for (const { id } of commits) {
@@ -27,8 +26,6 @@ export async function azureFileOrigins(
     if (ids.length === 1) found.set(path, ids[0]);
     else repeated.push({ path, ids });
   }
-  if (repeated.length <= pathBudget) return found;
-
   // Two touches on the same side of a merge can still be ordered by ancestry.
   // Stop at a merge or an unknown parent; leave competing branches to path history.
   const members = new Map(commits.map((c) => [c.id, c]));

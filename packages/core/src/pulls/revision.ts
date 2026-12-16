@@ -31,12 +31,12 @@ export interface FileSource {
   revision?: string;
 }
 
-export async function fileSource({
-  github,
-  gitlab,
-  pr,
-  read,
-}: PullContext): Promise<FileSource> {
+export type AzureIterations = Map<number, { head: string; base?: string }>;
+
+export async function fileSource(
+  { github, gitlab, pr, read }: PullContext,
+  history?: AzureIterations,
+): Promise<FileSource> {
   if (gitlab) {
     const refs = pr.diff_refs;
     if (
@@ -69,10 +69,13 @@ export async function fileSource({
         );
     return { before, after, revision: revision(after, before) };
   }
-  return latestIteration((await read("/iterations")).data);
+  return latestIteration((await read("/iterations")).data, history);
 }
 
-export function latestIteration(data: unknown): FileSource {
+export function latestIteration(
+  data: unknown,
+  history?: AzureIterations,
+): FileSource {
   const iterations = list(object(data, "iterations").value, "iterations");
   let latest = 0;
   let committedAt: number | undefined;
@@ -82,15 +85,22 @@ export function latestIteration(data: unknown): FileSource {
     const id = iteration.id;
     if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1)
       return invalid("iteration.id");
+    const source = isRecord(iteration.sourceRefCommit)
+      ? iteration.sourceRefCommit.commitId
+      : undefined;
+    const base = isRecord(iteration.commonRefCommit)
+      ? iteration.commonRefCommit.commitId
+      : undefined;
+    if (history && isGitObjectId(source))
+      history.set(id, {
+        head: source,
+        base: isGitObjectId(base) ? base : undefined,
+      });
     if (id > latest) {
       latest = id;
       committedAt = commitTime(iteration.sourceRefCommit);
-      before = isRecord(iteration.commonRefCommit)
-        ? iteration.commonRefCommit.commitId
-        : undefined;
-      after = isRecord(iteration.sourceRefCommit)
-        ? iteration.sourceRefCommit.commitId
-        : undefined;
+      before = base;
+      after = source;
     }
   }
   if (!latest)

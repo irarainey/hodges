@@ -139,6 +139,28 @@ it("places comments and replies on the provider's side and keeps off-screen comm
   expect(locations.outside).toEqual([outside]);
 });
 
+it("counts unplaced Azure threads on a renamed file without moving current new-side lines", () => {
+  const file = {
+    path: "/now.ts",
+    previousPath: "/before.ts",
+    status: "rename, edit",
+  };
+  const unplaced = {
+    id: "2",
+    path: "before.ts",
+    unplaced: true as const,
+    body: comment.body,
+    author: comment.author,
+    createdAt: comment.createdAt,
+  };
+  const index = commentsByFile(
+    [file],
+    [unplaced, { ...comment, path: "before.ts" }],
+    true,
+  );
+  expect(index.get(file.path)).toEqual([unplaced]);
+});
+
 it.each(["pending", "finished"])(
   "rechecks an empty %s read once when the first positive count arrives",
   async (phase) => {

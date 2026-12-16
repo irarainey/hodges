@@ -81,8 +81,16 @@ it("reports Azure pill counts for a page and the evidence for one PR without ide
           allChangesIncluded: true,
           changes: [{ changeType: "edit", item: { path: "/private-file" } }],
         });
-      if (path.endsWith("/commits") || path.endsWith("/threads"))
-        return Response.json({ value: [] });
+      if (path.endsWith("/commits"))
+        return Response.json({
+          value: [
+            {
+              commitId: row.lastMergeSourceCommit.commitId,
+              comment: "private-message",
+            },
+          ],
+        });
+      if (path.endsWith("/threads")) return Response.json({ value: [] });
       throw new Error("Unexpected provider read");
     });
   onTestFinished(() => fetch.mockRestore());
@@ -121,6 +129,7 @@ it("reports Azure pill counts for a page and the evidence for one PR without ide
   );
   expect(open.feedback.approvedByMe).toBe(true);
   expect(open.feedback.authoredByMe).toBe(true);
+  expect(lines.at(-1)).toContain("filesWithCommit=1");
   expect(lines.at(-1)).toContain(
     "azureReviewerList=partial azureViewerVote=approved",
   );

@@ -3,7 +3,7 @@ import {
   isFileComment,
 } from "../../contracts/inline-comments";
 import { isRecord } from "../context";
-import { azureThreadComments, gitlabNote, positive } from "./posted";
+import { gitlabNote, positive } from "./posted";
 
 type Anchor = Pick<InlineComment, "path" | "side" | "line"> | { path: string };
 
@@ -117,64 +117,6 @@ export function* gitlabComments(
       if (!position) continue;
       const posted = gitlabNote(note, root.id);
       const result = posted && { ...posted, ...position };
-      if (isFileComment(result)) yield result;
-    }
-  }
-}
-
-function azurePosition(thread: Record<string, unknown>, iteration: number) {
-  const context = thread.threadContext,
-    pull = thread.pullRequestThreadContext;
-  if (!isRecord(context) || !isRecord(pull)) return;
-  // If tracked, threadContext is in the tracked comparison. Otherwise it is
-  // in the comparison where the thread was created. orig* is never current.
-  const tracking = pull.trackingCriteria;
-  const untracked =
-    isRecord(tracking) &&
-    tracking.firstComparingIteration === 0 &&
-    tracking.secondComparingIteration === 0;
-  const diff = tracking == null || untracked ? pull.iterationContext : tracking;
-  if (!isRecord(diff) || diff.secondComparingIteration !== iteration) return;
-  const right = context.rightFileStart != null || context.rightFileEnd != null;
-  const left = context.leftFileStart != null || context.leftFileEnd != null;
-  if (
-    !right &&
-    !left &&
-    typeof context.filePath === "string" &&
-    // A line thread that lost its position is not a whole-file comment.
-    !(
-      isRecord(tracking) &&
-      (tracking.origLeftFileStart != null ||
-        tracking.origLeftFileEnd != null ||
-        tracking.origRightFileStart != null ||
-        tracking.origRightFileEnd != null)
-    )
-  )
-    return { path: context.filePath };
-  if (right === left || (left && diff.firstComparingIteration !== iteration))
-    return;
-  const start = right ? context.rightFileStart : context.leftFileStart;
-  const end = right ? context.rightFileEnd : context.leftFileEnd;
-  const point = end ?? start;
-  if (
-    !isRecord(point) ||
-    (start != null &&
-      (!isRecord(start) ||
-        !positive(start.line) ||
-        !positive(point.line) ||
-        point.line < start.line))
-  )
-    return;
-  return anchor(context.filePath, right ? "new" : "old", point.line);
-}
-
-export function* azureComments(rows: unknown[], iteration: number) {
-  for (const thread of rows) {
-    if (!isRecord(thread)) continue;
-    const position = azurePosition(thread, iteration);
-    if (!position) continue;
-    for (const posted of azureThreadComments(thread)) {
-      const result = { ...posted, ...position };
       if (isFileComment(result)) yield result;
     }
   }

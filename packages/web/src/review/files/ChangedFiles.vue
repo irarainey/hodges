@@ -317,7 +317,6 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
             :aria-label="`Changes to ${file.path}`"
           >
             <SourceSteps v-if="step" :missing-block="!!step.hunk && !!change && !sourceLocation" />
-            <UserComments :comments="unplaced" />
             <ReportCard v-if="!excluded && (progressLabel || report || change?.kind === 'patch' || change?.kind === 'deferred')" :file-path="file.path"
               :report="report" :branch="!pullUrl" :outdated-head="outdatedHead" :historical="!!report?.chatId && reviews.currentChatId?.(file.path) !== report.chatId" :can-review="(change?.kind === 'patch' || change?.kind === 'deferred') && canReview"
               :error="state?.kind === 'error' ? state.message : undefined"
@@ -361,6 +360,10 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
                 :source-location="sourceLocation" :report="displayedReport" :revision="change.revision" @source-ready="sourceLayout++" @explain="emit('explain', $event)" />
               <div v-else class="px-3 py-2"><p class="notice">{{ change.reason }} <a v-if="pullUrl" :href="pullUrl" target="_blank" rel="noopener noreferrer">Open the {{ terms.short }}</a></p></div>
             </template>
+            <details v-if="unplaced.length" class="px-3 py-2 text-sm">
+              <summary>Other user comments on this file ({{ unplaced.length }})</summary>
+              <UserComments :comments="unplaced" />
+            </details>
           </section>
         </li>
       </TransitionGroup>

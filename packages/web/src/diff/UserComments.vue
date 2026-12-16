@@ -21,6 +21,10 @@ const rows = computed(() => threadComments(props.comments));
           <span v-if="comment.parentId" class="text-xs text-muted-foreground">Reply<template v-if="replyTo"> to <bdi>{{ replyTo }}</bdi></template></span>
           <time class="text-xs text-muted-foreground" :datetime="comment.createdAt">{{ new Date(comment.createdAt).toLocaleString() }}</time>
           <span v-if="'side' in comment && comment.side" class="text-xs text-muted-foreground">{{ comment.side === "old" ? "Before" : "After" }} line {{ comment.line }}</span>
+          <span v-else-if="'reported' in comment && comment.reported" class="text-xs text-muted-foreground">Reported on {{ comment.reported.side === "old" ? "Before" : "After" }} line {{ comment.reported.line }}<template v-if="comment.reported.iteration"> in iteration {{ comment.reported.iteration }}</template> · Not confirmed in this diff</span>
+          <span v-else-if="'unplaced' in comment && comment.unplaced" class="text-xs text-muted-foreground">No confirmed location in this diff</span>
+          <span v-else-if="'path' in comment" class="text-xs text-muted-foreground">Whole file</span>
+          <span v-if="'earlierVersion' in comment && comment.earlierVersion" class="text-xs text-muted-foreground">On an earlier version of this line</span>
         </header>
         <PullMarkdown class="cursor-text select-text" :text="comment.body" :comment="comment" reflow />
       </article>

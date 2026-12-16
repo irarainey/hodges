@@ -10,11 +10,24 @@ export interface InlineComment extends PullComment {
   path: string;
   side: "old" | "new";
   line: number;
+  earlierVersion?: true;
+}
+
+interface ReportedLocation {
+  side: "old" | "new";
+  line: number;
+  iteration?: number;
 }
 
 export type FileComment =
   | InlineComment
-  | (PullComment & { path: string; side?: never; line?: never });
+  | (PullComment & {
+      path: string;
+      side?: never;
+      line?: never;
+      unplaced?: true;
+      reported?: ReportedLocation;
+    });
 
 export const maxInlineComments = 1000;
 
@@ -63,9 +76,8 @@ function hasPath(
   );
 }
 
-export function isInlineComment(value: unknown): value is InlineComment {
+function hasLine(value: object) {
   return (
-    hasPath(value, 2) &&
     "side" in value &&
     (value.side === "old" || value.side === "new") &&
     "line" in value &&
@@ -75,8 +87,40 @@ export function isInlineComment(value: unknown): value is InlineComment {
   );
 }
 
+export function isInlineComment(value: unknown): value is InlineComment {
+  return (
+    (hasPath(value, 2) ||
+      (hasPath(value, 3) &&
+        "earlierVersion" in value &&
+        value.earlierVersion === true)) &&
+    hasLine(value)
+  );
+}
+
+function isReportedLocation(value: unknown): value is ReportedLocation {
+  return (
+    !!value &&
+    typeof value === "object" &&
+    hasLine(value) &&
+    Object.keys(value).length === 2 + Number("iteration" in value) &&
+    (!("iteration" in value) ||
+      (typeof value.iteration === "number" &&
+        Number.isSafeInteger(value.iteration) &&
+        value.iteration > 0))
+  );
+}
+
 export function isFileComment(value: unknown): value is FileComment {
-  return hasPath(value, 0) || isInlineComment(value);
+  return (
+    hasPath(value, 0) ||
+    ((hasPath(value, 1) ||
+      (hasPath(value, 2) &&
+        "reported" in value &&
+        isReportedLocation(value.reported))) &&
+      "unplaced" in value &&
+      value.unplaced === true) ||
+    isInlineComment(value)
+  );
 }
 
 function commentList<T extends PullComment>(

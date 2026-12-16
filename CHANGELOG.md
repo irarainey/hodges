@@ -8,7 +8,8 @@
 
 ### Fixed
 
-- File comments and their icons could be missing from **Files** even when the PR or MR showed the correct comment count. Hodges now retries an empty result if the count arrives later, and a manual refresh reloads comments even when the count hasn't changed. On Azure DevOps, Hodges also recognises whole-file comments and matches paths with or without a leading slash.
+- Fixed missing comments and icons in **Files**. On Azure DevOps, comments now follow their lines when a later push moves them.
+- Restored missing links to the last commit that changed a file on Azure DevOps, especially for deleted files.
 
 ## 2.0.0
 

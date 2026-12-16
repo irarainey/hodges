@@ -8,7 +8,7 @@ type Pills = Pick<
   | "approvalCount"
   | "minimumApprovals"
   | "commentCount"
-> & { draft?: boolean };
+> & { draft?: boolean; filesWithCommit?: number };
 
 function count(value: unknown) {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
@@ -36,6 +36,9 @@ export function pullPillDetails(pull: Pills) {
     comments: count(pull.commentCount) ?? "unknown",
     approvedByMe: flag(pull.approvedByMe),
     conflict: flag(pull.hasConflicts),
+    ...(count(pull.filesWithCommit) !== undefined && {
+      filesWithCommit: pull.filesWithCommit,
+    }),
   };
 }
 

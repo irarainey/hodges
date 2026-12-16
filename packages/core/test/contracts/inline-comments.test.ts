@@ -19,6 +19,23 @@ it("requires a canonical comparison with full source and base commit IDs", () =>
 
 it("rejects unknown fields, invalid positions and duplicate IDs at the display boundary", () => {
   expect(isInlineComments([inlineComment])).toBe(true);
+  expect(isInlineComments([{ ...inlineComment, earlierVersion: true }])).toBe(
+    true,
+  );
+  const { side, line, ...file } = inlineComment;
+  const reported = { side, line, iteration: 2 };
+  expect(isInlineComments([{ ...file, unplaced: true, reported }])).toBe(true);
+  for (const bad of [
+    { line: 0 },
+    { side: "other" },
+    { iteration: -1 },
+    { extra: "private" },
+  ])
+    expect(
+      isInlineComments([
+        { ...file, unplaced: true, reported: { ...reported, ...bad } },
+      ]),
+    ).toBe(false);
   expect(
     isInlineComments([{ ...inlineComment, parentId: "another-comment" }]),
   ).toBe(true);
@@ -26,6 +43,9 @@ it("rejects unknown fields, invalid positions and duplicate IDs at the display b
     { line: 0 },
     { line: 1.5 },
     { side: "any" },
+    { unplaced: true },
+    { reported },
+    { earlierVersion: false },
     { path: "x\0y" },
     { createdAt: "not a date" },
     { privateToken: "secret" },

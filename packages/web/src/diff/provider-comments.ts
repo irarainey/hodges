@@ -165,9 +165,11 @@ export function commentsByFile(
     ),
   );
   for (const comment of comments) {
+    const previous =
+      comment.side === "old" ||
+      (azure && "unplaced" in comment && comment.unplaced);
     const resolve = (path: string) =>
-      current.get(path) ??
-      (comment.side === "old" ? renamed.get(path) : undefined);
+      current.get(path) ?? (previous ? renamed.get(path) : undefined);
     const raw = comment.path;
     const path =
       resolve(raw) ??
