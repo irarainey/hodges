@@ -9,6 +9,7 @@ import { RepositoryError, StaleFileDiffError } from "../../repository/errors";
 import { isRecord, object, type PullContext, pullContext } from "../context";
 import { type AzureIterations, fileSource } from "../revision";
 import { azureFileComments } from "./azure";
+import { githubThreadStatus } from "./github-status";
 import { commentPages } from "./pages";
 import { githubPositions, gitlabComments } from "./providers";
 
@@ -102,6 +103,7 @@ export async function inlineCommentsInContext(
       (await fileSource({ ...ctx, pr })).revision !== revision
     )
       throw stale();
+    if (expectedRevision) await githubThreadStatus(ctx, result, signal);
   }
   signal.throwIfAborted();
   return { comments: [...result.values()], head: after };

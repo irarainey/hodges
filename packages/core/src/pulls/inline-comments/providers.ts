@@ -115,7 +115,7 @@ export function* gitlabComments(
       const position =
         note.position == null ? current : gitlabPosition(note.position, refs);
       if (!position) continue;
-      const posted = gitlabNote(note, root.id);
+      const posted = gitlabNote(note, root);
       const result = posted && { ...posted, ...position };
       if (isFileComment(result)) yield result;
     }

@@ -96,24 +96,27 @@ export async function reviewWithModels<T>(
               throw error;
             }
           }
-          return slots.run(signal, async (): Promise<Attempt<T>> => {
-            await start();
-            if (previous)
-              recordReviewMetric(
-                single ? "singleModelRetries" : "rubberduckRetries",
-              );
-            try {
-              return {
-                ok: true,
-                value: await budgets[i].run(() => assess(ids[i], ...drafts)),
-              };
-            } catch (error) {
-              signal.throwIfAborted();
-              if (isReviewInterruption(error)) throw error;
-              recordHandledException("model-attempt", error);
-              return { ok: false, error };
-            }
-          });
+          return slots.runModel(
+            signal,
+            start,
+            async (): Promise<Attempt<T>> => {
+              if (previous)
+                recordReviewMetric(
+                  single ? "singleModelRetries" : "rubberduckRetries",
+                );
+              try {
+                return {
+                  ok: true,
+                  value: await budgets[i].run(() => assess(ids[i], ...drafts)),
+                };
+              } catch (error) {
+                signal.throwIfAborted();
+                if (isReviewInterruption(error)) throw error;
+                recordHandledException("model-attempt", error);
+                return { ok: false, error };
+              }
+            },
+          );
         }),
       );
       signal.throwIfAborted();

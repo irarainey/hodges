@@ -73,6 +73,7 @@ export function createDesktopBridge(port: DesktopPort): DesktopBridge {
     [channels.getPullDetails]: channels.detailPreview,
     [channels.summarisePull]: channels.progress,
     [channels.reviewBranch]: channels.progress,
+    [channels.reviewBranchFile]: channels.progress,
   } as const;
 
   function progressiveRequest<P, T>(
@@ -170,17 +171,21 @@ export function createDesktopBridge(port: DesktopPort): DesktopBridge {
         register,
         onProgress,
       ),
-    reviewBranchFile: (url, branch, revision, path, register, model, length) =>
-      cancellable(register, (id) =>
-        invoke(channels.reviewBranchFile, {
-          url,
-          branch,
-          revision,
-          path,
-          model,
-          length,
-          id,
-        }),
+    reviewBranchFile: (
+      url,
+      branch,
+      revision,
+      path,
+      register,
+      model,
+      length,
+      onProgress,
+    ) =>
+      progressiveRequest(
+        channels.reviewBranchFile,
+        { url, branch, revision, path, model, length },
+        register,
+        onProgress,
       ),
     listPullRequests: (url, page, model, length, register, onPreview) =>
       progressiveRequest(

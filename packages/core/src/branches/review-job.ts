@@ -238,7 +238,11 @@ export async function withBranchJob<T>(
       );
     const progress = async (event: ReviewProgress) => {
       signal.throwIfAborted();
-      if (!overviewOnly || event.kind === "synthesis") {
+      if (
+        !overviewOnly ||
+        event.kind === "synthesis" ||
+        event.kind === "model-calls"
+      ) {
         try {
           await request.progress?.({ ...event, revision: comparison.revision });
         } catch (error) {
@@ -248,6 +252,7 @@ export async function withBranchJob<T>(
       }
       signal.throwIfAborted();
     };
+    if (request.progress) slots.trackCalls(lifetime, progress);
     const run = (engine: PullAssessments) => {
       const list = engine.availableModels?.bind(engine);
       return assess({

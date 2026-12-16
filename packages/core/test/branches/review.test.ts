@@ -197,9 +197,11 @@ it("awaits the successful, unavailable and failed file notifications before writ
       expect.objectContaining({ kind: "file-unavailable", path: "huge.ts" }),
     ]),
   );
-  expect(events.slice(-2)).toEqual([
+  expect(events.slice(-4)).toEqual([
     { kind: "synthesis", revision },
     { kind: "synthesis", revision, writing: true },
+    { kind: "model-calls", running: 1, queued: 0, revision },
+    { kind: "model-calls", running: 0, queued: 0, revision },
   ]);
   expect(result.overview).toMatchObject({
     failedFilePaths: ["retry.ts"],
@@ -308,7 +310,9 @@ it("announces large overview groups after the file work and before writing", asy
     );
   expect(groups[0]).toMatchObject({ completed: 0 });
   expect(groups.at(-1)?.completed).toBe(groups[0].total);
-  expect(events.at(-1)).toMatchObject({ kind: "synthesis", writing: true });
+  expect(events.findLast((event) => event.kind === "synthesis")).toMatchObject({
+    writing: true,
+  });
   combine.mockClear();
   await reviewBranch(service, options);
   expect(combine).not.toHaveBeenCalled();

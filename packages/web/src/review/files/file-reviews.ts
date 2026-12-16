@@ -175,7 +175,7 @@ export function createFileReviews(
       if (saved && saved.fingerprint !== fingerprint) invalidateDiff(path);
       const action = automatic ? "queueAutomaticFile" : "queueManualFile";
       const queued = { repository, number, signal: job.signal };
-      const result = await queueSummary(action, queued, () => {
+      const result = await queueSummary(action, queued, (track) => {
         states.set(path, { kind: "running" });
         return api.summarisePull(
           repository,
@@ -189,6 +189,7 @@ export function createFileReviews(
           length,
           options?.(),
           (event) => {
+            track(event);
             if (
               !job.signal.aborted &&
               event.kind === "file-start" &&

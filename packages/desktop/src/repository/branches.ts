@@ -109,6 +109,9 @@ export function registerBranchHandlers(
             profile(),
           );
         } else {
+          const stream = "stream" in input ? input.stream : undefined;
+          if (stream !== undefined && typeof stream !== "boolean")
+            throw new RepositoryError("Invalid review progress request.");
           const common = {
             ...profile(),
             activity,
@@ -118,6 +121,11 @@ export function registerBranchHandlers(
             revision: "revision" in input ? input.revision : undefined,
             signal,
             slots: session.slots,
+            progress: stream
+              ? (event: ReviewProgress) => {
+                  if (!signal.aborted) sendProgress(id, event);
+                }
+              : undefined,
           };
           if (action === "file") {
             result = await reviewBranchFile(engine, {
@@ -127,23 +135,14 @@ export function registerBranchHandlers(
           } else {
             const overviewOnly =
               "overviewOnly" in input ? input.overviewOnly : undefined;
-            const stream = "stream" in input ? input.stream : undefined;
             if (overviewOnly !== undefined && overviewOnly !== true)
               throw new RepositoryError(
                 "Invalid overview-only review request.",
               );
-            if (stream !== undefined && typeof stream !== "boolean")
-              throw new RepositoryError("Invalid review progress request.");
-            const progress = stream
-              ? (event: ReviewProgress) => {
-                  if (!signal.aborted) sendProgress(id, event);
-                }
-              : undefined;
             result = await reviewBranch(engine, {
               ...common,
               checkpoints: session.reviews.checkpoints,
               overviewOnly,
-              progress,
             });
           }
         }

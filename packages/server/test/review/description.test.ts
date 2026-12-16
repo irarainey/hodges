@@ -216,10 +216,10 @@ it("checks wording between files and overview, and replaces its explanation when
   );
   try {
     await vi.waitFor(() =>
-      expect(events.at(-1)).toMatchObject({
-        kind: "checking-description",
-        key: details.descriptionKey,
-      }),
+      expect(events.slice(-2)).toMatchObject([
+        { kind: "checking-description", key: details.descriptionKey },
+        { kind: "model-calls", running: 1, queued: 0 },
+      ]),
     );
     expect(check).toHaveBeenCalledExactlyOnceWith(
       expect.anything(),
@@ -253,9 +253,9 @@ it("checks wording between files and overview, and replaces its explanation when
   };
   await expect(result).resolves.toMatchObject({ ...report, descriptionCheck });
   expect(
-    events.map((e) =>
-      e.kind === "synthesis" && e.writing ? "writing" : e.kind,
-    ),
+    events
+      .filter((e) => e.kind !== "model-calls")
+      .map((e) => (e.kind === "synthesis" && e.writing ? "writing" : e.kind)),
   ).toEqual([
     "files-listed",
     "file-start",

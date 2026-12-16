@@ -31,6 +31,8 @@ Above the author's text, **Hodges says…** explains the [description verdict](r
 
 Open **Overview** and look under **Hodges says…**. It describes the changes Hodges reviewed, not any later edits. While a review runs, you can read finished explanations in **Files** or choose **Cancel review**. Your [review settings](preferences.md#review-runs) control what happens after a push.
 
+The status bar shows running reviews across all repositories in this window. **Not started** counts files that Hodges hasn't begun reviewing. **Queued** counts only model calls waiting for a free slot. Hodges requests calls as it works through the files, so you can see **18 not started** even when there are **0 queued** calls. A single file can also use several models at once.
+
 The overview starts with the main change. If the editor now keeps the draft, a new test for a failed save helps explain that behaviour. An independent change, such as a new default retry limit, gets its own explanation. Look for a heading such as **Failed saves keep the draft**. **Sources · 3** beside it means three changed files contributed to that explanation.
 
 ### When a file is reviewed in blocks
@@ -67,6 +69,8 @@ Posted comments belong to a PR or MR, not to a standalone branch. You don't need
 On Azure DevOps, **On an earlier version of this line** means a later push replaced the line. Open **Other user comments on this file** below the diff for whole-file comments and threads that Hodges couldn't place in this diff. If Azure supplies a previous line and iteration, Hodges shows them there.
 
 Each **User comment** has a speech bubble, the author's name and the posting time in your time zone. **Reply to** names the person being answered. If the original comment isn't visible, a known reply is labelled **Reply** and stands on its own. On GitHub, general PR comments appear as separate posts; replies to file comments can be nested.
+
+**Open**, **Resolved** and **Closed** describe the thread, not the PR. Replies share the thread's status. An amber speech bubble in **Files** means at least one thread is open. The number still counts all comments and replies. If the provider doesn't report a status, Hodges leaves the label off.
 
 Screenshots in comments and replies follow the [same image preference](preferences.md#images-in-descriptions-and-comments) as the description. If automatic loading is off, choose **Show image** beside the screenshot you want to see.
 

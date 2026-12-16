@@ -42,14 +42,27 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0.15rem 1rem;
+  row-gap: 0.15rem;
   padding: 0.25rem 0.8rem;
   border-top: 1px solid var(--border);
   background: var(--panel);
   color: var(--muted-foreground);
   font-size: 0.73rem;
   overflow-wrap: anywhere;
+}
+.status-bar > :first-child {
+  margin-inline-end: auto;
+}
+.status-items {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.status-items > span,
+.status-bar > :not(:first-child) {
+  border-inline-start: 1px solid var(--border);
+  margin-inline-start: 0.75rem;
+  padding-inline-start: 0.75rem;
 }
 .status-bar strong {
   font-weight: 550;
@@ -58,7 +71,6 @@
 .status-zoom {
   display: inline-flex;
   align-items: center;
-  margin-left: auto;
   font-variant-numeric: tabular-nums;
 }
 .status-zoom button {

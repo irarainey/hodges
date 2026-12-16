@@ -214,7 +214,7 @@ export function createBranchReviews(
       const result = await queueSummary(
         automatic ? "queueAutomaticBranch" : "queueManualBranch",
         { repository, signal: request.signal },
-        () => {
+        (track) => {
           admitted(state, data, job);
           if (!overviewOnly) state.events.clear();
           state.progress = {
@@ -233,7 +233,12 @@ export function createBranchReviews(
               if (
                 request.signal.aborted ||
                 state.job !== job ||
-                event.revision !== data.revision ||
+                event.revision !== data.revision
+              )
+                return;
+              track(event);
+              if (
+                event.kind === "model-calls" ||
                 (overviewOnly && event.kind !== "synthesis")
               )
                 return;
@@ -302,7 +307,7 @@ export function createBranchReviews(
       const result = await queueSummary(
         "queueBranchFile",
         { repository, signal: request.signal },
-        () => {
+        (track) => {
           admitted(state, data, job);
           state.file = { path, phase: "running" };
           state.events.delete(path);
@@ -314,6 +319,7 @@ export function createBranchReviews(
             request.signal,
             model,
             length,
+            track,
           );
         },
       );

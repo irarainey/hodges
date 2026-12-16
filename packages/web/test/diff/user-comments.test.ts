@@ -18,6 +18,8 @@ it("keeps the comment count, places a line thread in context and collapses other
   const repository = "https://dev.azure.com/org/project/_git/tool";
   const path = "/file.ts";
   const file = { path, status: "edit" };
+  const resolved = { path: "/resolved.ts", status: "edit" };
+  const files = [file, resolved];
   const common = { path, author: "Reader", createdAt: "2026-12-10T12:00:00Z" };
   const comments: FileComment[] = [
     {
@@ -28,9 +30,22 @@ it("keeps the comment count, places a line thread in context and collapses other
       earlierVersion: true,
       body: "Inline reply",
     },
-    { ...common, id: "2", unplaced: true, body: "Unplaced reply" },
+    {
+      ...common,
+      id: "2",
+      status: "open",
+      unplaced: true,
+      body: "Unplaced reply",
+    },
     { ...common, id: "3", body: "Whole file" },
     { ...common, id: "4", side: "old", line: 73, body: "Outside reply" },
+    {
+      ...common,
+      id: "5",
+      path: resolved.path,
+      status: "resolved",
+      body: "Done",
+    },
   ];
   const read = provider.useProviderComments;
   const spy = vi
@@ -41,9 +56,9 @@ it("keeps the comment count, places a line thread in context and collapses other
         () => undefined,
         () => undefined,
         () => undefined,
-        () => [file],
+        () => files,
       ),
-      byFile: computed(() => provider.commentsByFile([file], comments, true)),
+      byFile: computed(() => provider.commentsByFile(files, comments, true)),
     }));
   onTestFinished(() => spy.mockRestore());
   const app = createSSRApp({
@@ -55,8 +70,10 @@ it("keeps the comment count, places a line thread in context and collapses other
           pullUrl: `${repository}/pullrequest/7`,
           revision: "current",
           selected: path,
-          files: [file],
-          rankedGroups: [{ label: "Code", ranked: [{ file }] }],
+          files,
+          rankedGroups: [
+            { label: "Code", ranked: files.map((file) => ({ file })) },
+          ],
           riskFilter: "all",
           collapsedGroups: [],
           reviews: {
@@ -83,7 +100,12 @@ it("keeps the comment count, places a line thread in context and collapses other
     .use(pinia)
     .provide(apiKey, api);
   const html = await renderToString(app);
-  expect(html).toContain("User comments on /file.ts");
+  expect(html).toMatch(
+    /User comments on \/file\.ts \(includes open comments\)">\s*<svg[^>]*text-amber-800[^>]*>.*?<\/svg>\s*4</s,
+  );
+  expect(html).toMatch(
+    /User comments on \/resolved\.ts">\s*<svg(?![^>]*text-amber)[^>]*>/,
+  );
   expect(html).toMatch(
     /<code>\+after<\/code>.*After line 9.*On an earlier version of this line.*Inline reply.*<code> end<\/code>/s,
   );
@@ -111,11 +133,12 @@ it("distinguishes threads without a confirmed position from whole-file comments"
       return () =>
         h(UserComments, {
           comments: [
-            { ...file, id: "1", unplaced: true },
-            { ...file, id: "2" },
+            { ...file, id: "1", unplaced: true, status: "open" },
+            { ...file, id: "2", status: "closed" },
             {
               ...file,
               id: "3",
+              status: "resolved",
               unplaced: true,
               reported: { side: "new", line: 45, iteration: 2 },
             },
@@ -125,6 +148,12 @@ it("distinguishes threads without a confirmed position from whole-file comments"
   });
   const html = await renderToString(app);
   expect(html.match(/No confirmed location in this diff/g)).toHaveLength(1);
+  const pills = html.matchAll(
+    /<span[^>]*data-slot="badge"[^>]*>(.*?)<\/span>/gs,
+  );
+  expect(
+    Array.from(pills, ([, text]) => text.replace(/<!--.*?-->/g, "").trim()),
+  ).toEqual(["Open", "Closed", "Resolved"]);
   expect(html).toContain("Whole file");
   expect(html).toMatch(
     /Reported on After line 45.*in iteration 2.*Not confirmed in this diff/,

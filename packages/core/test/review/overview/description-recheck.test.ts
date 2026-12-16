@@ -176,7 +176,11 @@ it("rechecks a paginated, cold-cache PR with identical file evidence but no indi
       ...original,
       description: f.pull.body,
     });
-    expect(progress.map((e) => e.kind)).toEqual(["checking-description"]);
+    expect(progress).toMatchObject([
+      { kind: "checking-description" },
+      { kind: "model-calls", running: 1, queued: 0 },
+      { kind: "model-calls", running: 0, queued: 0 },
+    ]);
     expect(f.engine.summariseFile).toHaveBeenCalledTimes(count);
     expect(f.engine.summarisePull).toHaveBeenCalledOnce();
   } finally {

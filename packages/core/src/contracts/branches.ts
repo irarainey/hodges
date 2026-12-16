@@ -96,6 +96,7 @@ export interface BranchApi {
     signal: AbortSignal,
     model?: string,
     length?: ReviewLength,
+    onProgress?: (event: ReviewProgress) => void,
   ): Promise<CachedFileReport>;
 }
 
@@ -141,5 +142,6 @@ export interface DesktopBranchApi {
     registerCancel: RegisterCancel,
     model?: string,
     length?: ReviewLength,
+    onProgress?: (event: ReviewProgress) => void,
   ): Promise<RepositoryReply<CachedFileReport>>;
 }

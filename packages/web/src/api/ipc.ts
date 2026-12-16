@@ -131,9 +131,11 @@ export class IpcApiClient implements ApiClient {
     signal: AbortSignal,
     model?: string,
     length?: ReviewLength,
+    onProgress?: (event: ReviewProgress) => void,
   ) {
-    return cancellable(signal, (register) =>
-      repositoryResult(
+    return progressiveRead(
+      signal,
+      (register, receive) =>
         this.bridge.reviewBranchFile(
           url,
           branch,
@@ -142,9 +144,12 @@ export class IpcApiClient implements ApiClient {
           register,
           model,
           length,
+          receive,
         ),
-      ),
-    ).then((value) => checkBranchFileReview(value, path, url));
+      (value) => checkBranchFileReview(value, path, url),
+      (event: ReviewProgress) => checkBranchProgress(event, revision, url),
+      onProgress,
+    );
   }
   listPullRequests(
     url: string,

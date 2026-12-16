@@ -43,7 +43,7 @@ function* gitlabDiscussions(rows: unknown[]) {
     const root = discussion.notes[0];
     if (!generalNote(root) || root.system === true) continue;
     for (const row of discussion.notes) {
-      const comment = generalNote(row) && gitlabNote(row, root.id);
+      const comment = generalNote(row) && gitlabNote(row, root);
       if (comment) yield comment;
     }
   }

@@ -121,13 +121,23 @@ export function httpBranches(
         (value) => checkBranchReview(value, revision, url),
         onProgress,
       ),
-    reviewBranchFile: (url, branch, revision, path, signal, model, length) =>
+    reviewBranchFile: (
+      url,
+      branch,
+      revision,
+      path,
+      signal,
+      model,
+      length,
+      onProgress,
+    ) =>
       response(
         "/review-file",
         { url, branch, revision, path, ...profile(model, length) },
         signal,
         "POST",
         (value) => checkBranchFileReview(value, path, url),
+        onProgress,
       ),
   };
 }

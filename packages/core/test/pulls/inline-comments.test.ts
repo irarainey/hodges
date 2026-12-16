@@ -41,13 +41,16 @@ const display = { path, side: "new", line: 9, author, createdAt, body };
 
 function provider(
   read: (endpoint: string, params: URLSearchParams) => Response,
+  threads?: (request: RequestInit) => Response,
 ) {
   const spy = vi
     .spyOn(globalThis, "fetch")
     .mockImplementation(async (input, init) => {
-      expect(init?.method).toBe("GET");
       expect(init?.redirect).toBe("error");
       const url = new URL(String(input));
+      if (threads && url.href === "https://api.github.com/graphql" && init)
+        return threads(init);
+      expect(init?.method).toBe("GET");
       return read(`${url.origin}${url.pathname}`, url.searchParams);
     });
   onTestFinished(() => spy.mockRestore());
@@ -66,38 +69,102 @@ it("follows GitHub page numbers on the granted PR, accepting current sides and r
     user: { login: author, email: "private@example.org" },
     body,
   };
-  const spy = provider((endpoint, params) => {
-    if (endpoint === ghPull) return Response.json(pull);
-    expect(endpoint).toBe(`${ghPull}/comments`);
-    if (params.get("page") === "1") {
-      return Response.json(
-        [
-          note,
-          { ...note, id: 2, line: null, original_line: 9, position: null },
-          { ...note, id: 3, subject_type: "file", position: null, line: null },
-          { ...note, id: 4, side: "LEFT", line: 17 },
-          { ...note, id: 5, commit_id: base },
-          { ...note, id: 6, line: undefined, position: 9 },
-        ],
-        { headers: { link: '<https://other.invalid/private>; rel="next"' } },
-      );
-    }
-    expect(params.get("page")).toBe("2");
-    const reply = { created_at: createdAt, user: note.user, body: "reply" };
-    return Response.json([
-      note,
-      { ...reply, id: 7, in_reply_to_id: 1, path },
-      { ...reply, id: 8, in_reply_to_id: 2 },
-    ]);
-  });
+  const spy = provider(
+    (endpoint, params) => {
+      if (endpoint === ghPull) return Response.json(pull);
+      expect(endpoint).toBe(`${ghPull}/comments`);
+      if (params.get("page") === "1") {
+        return Response.json(
+          [
+            note,
+            { ...note, id: 2, line: null, original_line: 9, position: null },
+            {
+              ...note,
+              id: 3,
+              subject_type: "file",
+              position: null,
+              line: null,
+            },
+            { ...note, id: 4, side: "LEFT", line: 17 },
+            { ...note, id: 5, commit_id: base },
+            { ...note, id: 6, line: undefined, position: 9 },
+          ],
+          { headers: { link: '<https://other.invalid/private>; rel="next"' } },
+        );
+      }
+      expect(params.get("page")).toBe("2");
+      const reply = { created_at: createdAt, user: note.user, body: "reply" };
+      return Response.json([
+        note,
+        { ...reply, id: 7, in_reply_to_id: 1, path },
+        { ...reply, id: 8, in_reply_to_id: 2 },
+      ]);
+    },
+    (request) => {
+      expect(request.method).toBe("POST");
+      const { query, variables } = JSON.parse(String(request.body));
+      expect(query).toMatch(/^query ReviewThreads/);
+      expect(query).not.toContain("mutation");
+      expect(variables).toMatchObject({
+        owner: "acme",
+        name: "tool",
+        number: 7,
+      });
+      const second = variables.after === "next";
+      return Response.json({
+        data: {
+          repository: {
+            pullRequest: {
+              reviewThreads: {
+                nodes: [
+                  {
+                    isResolved: !second,
+                    comments: {
+                      nodes: [{ fullDatabaseId: second ? "3" : "1" }],
+                    },
+                  },
+                ],
+                pageInfo: { hasNextPage: !second, endCursor: "next" },
+              },
+            },
+          },
+        },
+      });
+    },
+  );
   const comments = await readInlineComments(gh, credentials, 7, revision);
   expect(comments).toEqual([
-    { ...display, id: "1" },
-    { path, author, createdAt, body, id: "3" },
+    { ...display, id: "1", status: "resolved" },
+    { path, author, createdAt, body, id: "3", status: "open" },
     { ...display, id: "4", side: "old", line: 17 },
-    { ...display, id: "7", parentId: "1", body: "reply" },
+    { ...display, id: "7", parentId: "1", body: "reply", status: "resolved" },
   ]);
   expect(isInlineComments(comments)).toBe(true);
+  expect(spy).toHaveBeenCalledTimes(6);
+});
+
+it("keeps GitHub comments without guessing a status when review threads are unavailable", async () => {
+  const spy = provider(
+    (endpoint) => {
+      if (endpoint === ghPull) return Response.json(pull);
+      return Response.json([
+        {
+          id: 1,
+          commit_id: head,
+          path,
+          side: "RIGHT",
+          line: 9,
+          created_at: createdAt,
+          user: { login: author },
+          body,
+        },
+      ]);
+    },
+    () => Response.json({ errors: [{ message: "private" }] }),
+  );
+  expect(await readInlineComments(gh, credentials, 7, revision)).toEqual([
+    { ...display, id: "1" },
+  ]);
   expect(spy).toHaveBeenCalledTimes(4);
 });
 
@@ -142,7 +209,7 @@ it("reads GitLab discussion replies on the current diff refs and uses the rename
       [
         {
           notes: [
-            note,
+            { ...note, resolvable: true, resolved: true },
             {
               ...note,
               id: 22,
@@ -171,11 +238,12 @@ it("reads GitLab discussion replies on the current diff refs and uses the rename
     );
   });
   expect(await readInlineComments(gl, credentials, 7, revision)).toEqual([
-    { ...display, id: "21", side: "old", line: 2 },
+    { ...display, id: "21", side: "old", line: 2, status: "resolved" },
     {
       ...display,
       id: "22",
       parentId: "21",
+      status: "resolved",
       side: "old",
       line: 2,
       body: "reply",
@@ -293,7 +361,12 @@ it("uses the current Azure iteration or its tracked positions, retaining text re
           { ...thread, id: 34, threadContext: null },
           { ...thread, id: 35, pullRequestThreadContext: null },
           { ...thread, id: 36, isDeleted: true },
-          { ...thread, id: 37, threadContext: { filePath: "/renamed.ts" } },
+          {
+            ...thread,
+            id: 37,
+            status: "active",
+            threadContext: { filePath: "/renamed.ts" },
+          },
           {
             ...thread,
             id: 38,
@@ -371,7 +444,14 @@ it("uses the current Azure iteration or its tracked positions, retaining text re
       reported: { side: "old", line: 2, iteration: 2 },
     },
     { ...unplaced(35), reported: { side: "new", line: 9 } },
-    { id: "37:1", path: "/renamed.ts", author, createdAt, body },
+    {
+      id: "37:1",
+      path: "/renamed.ts",
+      author,
+      createdAt,
+      body,
+      status: "open",
+    },
     { id: "38:1", path: "renamed.ts", author, createdAt, body },
     { ...unplaced(39), reported: { side: "new", line: 12, iteration: 2 } },
     unplaced(40, "/old.ts"),
@@ -1086,7 +1166,13 @@ it("keeps GitLab general replies in the discussion, but never reclassifies an ou
     if (endpoint === glPull) return Response.json({ iid: 7 });
     expect(endpoint).toBe(`${glPull}/discussions`);
     return Response.json([
-      { notes: [note, { ...note, type: "DiscussionNote", id: 11 }] },
+      {
+        notes: [
+          { ...note, resolvable: true, resolved: false },
+          { ...note, type: "DiscussionNote", id: 11 },
+        ],
+      },
+      { notes: [{ ...note, id: 15, resolvable: false, resolved: false }] },
       {
         notes: [
           { ...note, id: 12, type: "DiffNote" },
@@ -1099,10 +1185,11 @@ it("keeps GitLab general replies in the discussion, but never reclassifies an ou
   expect(
     (
       await readPullComments(gl, credentials, 7, new AbortController().signal)
-    ).map(({ id, parentId }) => [id, parentId]),
+    ).map(({ id, parentId, status }) => [id, parentId, status]),
   ).toEqual([
-    ["10", undefined],
-    ["11", "10"],
+    ["10", undefined, "open"],
+    ["11", "10", "open"],
+    ["15", undefined, undefined],
   ]);
 });
 
@@ -1125,6 +1212,7 @@ it("reads general Azure threads without needing a diff iteration and excludes de
         {
           id: 1,
           threadContext: null,
+          status: "fixed",
           comments: [
             note,
             { ...note, id: 2, parentCommentId: 1 },
@@ -1134,15 +1222,21 @@ it("reads general Azure threads without needing a diff iteration and excludes de
         },
         { id: 2, threadContext: { filePath: "/doc.md" }, comments: [note] },
         { id: 3, isDeleted: true, comments: [note] },
+        { id: 4, status: "closed", comments: [note] },
+        { id: 5, status: "pending", comments: [note] },
+        { id: 6, status: "unknown", comments: [note] },
       ],
     });
   });
   expect(
     (
       await readPullComments(az, credentials, 7, new AbortController().signal)
-    ).map(({ id, parentId }) => [id, parentId]),
+    ).map(({ id, parentId, status }) => [id, parentId, status]),
   ).toEqual([
-    ["1:1", undefined],
-    ["1:2", "1:1"],
+    ["1:1", undefined, "resolved"],
+    ["1:2", "1:1", "resolved"],
+    ["4:1", undefined, "closed"],
+    ["5:1", undefined, "open"],
+    ["6:1", undefined, undefined],
   ]);
 });

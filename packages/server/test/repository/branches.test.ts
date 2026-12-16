@@ -113,6 +113,53 @@ function fixture(includeRelease = false) {
   };
 }
 
+it("streams only this file's model calls as they wait, run and finish", async () => {
+  const { client, session, summariseFile } = fixture();
+  const api = client();
+  const signal = new AbortController().signal;
+  const { revision } = await api.getBranchComparison(url, branch, signal);
+  session.slots.setLimit(1);
+  let release!: () => void;
+  const busy = session.slots.run(
+    signal,
+    () =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+  );
+  const progress = vi.fn();
+  const pending = api.reviewBranchFile(
+    url,
+    branch,
+    revision,
+    "private-file.ts",
+    signal,
+    undefined,
+    undefined,
+    progress,
+  );
+  try {
+    await vi.waitFor(() =>
+      expect(progress).toHaveBeenCalledExactlyOnceWith({
+        kind: "model-calls",
+        running: 0,
+        queued: 1,
+        revision,
+      }),
+    );
+    expect(summariseFile).not.toHaveBeenCalled();
+  } finally {
+    release();
+    await busy;
+  }
+  await expect(pending).resolves.toMatchObject({ path: "private-file.ts" });
+  expect(progress.mock.calls.map(([event]) => event)).toEqual([
+    { kind: "model-calls", running: 0, queued: 1, revision },
+    { kind: "model-calls", running: 1, queued: 0, revision },
+    { kind: "model-calls", running: 0, queued: 0, revision },
+  ]);
+});
+
 it("seeds the provider target on connection and uses the signed workspace target for listings, reviews and chats", async () => {
   const host = fixture(true);
   host.session.forget(url);
