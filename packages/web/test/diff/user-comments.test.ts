@@ -149,11 +149,13 @@ it("distinguishes threads without a confirmed position from whole-file comments"
   const html = await renderToString(app);
   expect(html.match(/No confirmed location in this diff/g)).toHaveLength(1);
   const pills = html.matchAll(
-    /<span[^>]*data-slot="badge"[^>]*>(.*?)<\/span>/gs,
+    /<span[^>]*data-slot="badge"[^>]*>(?:<!--\[-->)*([^<]+)(?:<!--\]-->)*<\/span>/g,
   );
-  expect(
-    Array.from(pills, ([, text]) => text.replace(/<!--.*?-->/g, "").trim()),
-  ).toEqual(["Open", "Closed", "Resolved"]);
+  expect(Array.from(pills, ([, text]) => text.trim())).toEqual([
+    "Open",
+    "Closed",
+    "Resolved",
+  ]);
   expect(html).toContain("Whole file");
   expect(html).toMatch(
     /Reported on After line 45.*in iteration 2.*Not confirmed in this diff/,
