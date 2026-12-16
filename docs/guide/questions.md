@@ -4,7 +4,9 @@ If an explanation skips the step you're trying to understand, you don't have to 
 
 ## Ask about a review or a few lines
 
-On a branch, PR or MR, choose **Ask Hodges** on the **Overview** to ask how changes fit together, or on a **file review** for a question about one path: “I see how storage reports a timeout. Where does the editor use that result?” On a PR or MR you can also ask about a reviewed commit. Hodges can explain the evidence it received; it can't search the rest of the repository or run a test. Asking doesn't change the rating.
+Choose **Ask Hodges** on the **Overview** to ask how changes fit together, or on a **file review** for a question about one path: “I see how storage reports a timeout. Where does the editor use that result?” On a PR or MR you can also ask about a reviewed commit. Asking doesn't change the rating.
+
+You can switch to a general engineering question, such as “When should I retry a timed-out save?” Hodges can explain alternatives, but it can't search the rest of the repository or run a test. For claims about this project, check the [evidence it received](first-review.md#what-a-review-shares).
 
 Branch chats use the comparison with the [branch review target](preferences.md#repos). If the target or either tip changes, an earlier conversation stays readable while Hodges can still verify its original evidence. Start a conversation on the new comparison for follow-ups.
 

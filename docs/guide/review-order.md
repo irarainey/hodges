@@ -2,19 +2,29 @@
 
 # How a review runs
 
-**Files first, overview last.** You can read file reviews as they finish. For a pushed branch, Hodges uses the changes since the branch and its target last shared a commit. For a PR or MR, it uses the request's comparison and checks the author's description before writing the overview. [Reviewing one commit in a request](updates.md#find-whats-new) is a separate action.
+**Files first, overview last.** You can read file reviews as they finish. For a pushed branch, Hodges uses the changes since the branch and its target last shared a commit. For a PR or MR, it uses the request's comparison and checks the author's description when available. [Reviewing one commit in a request](updates.md#inspect-a-commit) is a separate action.
 
 Explanations aim to show the relevant difference and its consequence, not just name the implementation: "Failed saves used to clear the draft; they now keep it so you can retry." A new feature doesn't need an invented "before". A specific unknown belongs beside the claim it limits, such as whether autosave uses the changed handler. Seeing a test assertion isn't evidence that it ran or passed.
 
+## Read the status bar
+
+The status bar combines activity across repositories in this window. The counts measure different things:
+
+- **Reviews running** counts active branch, PR, MR and commit reviews, including overview rewrites and description checks. A standalone file review counts under files instead.
+- **Files in progress** counts files being checked, once per file even if it's split into blocks. **Not started** counts files still waiting to be checked.
+- **Model calls in flight** counts calls using a [review slot](preferences.md#how-many-calls-run-at-once). **Queued** counts calls waiting for a slot.
+
+You can see **18 not started** and **0 queued** because Hodges requests calls as it reaches each file. A saved review may need no call, while [Rubberduck](models.md#what-three-models-do-for-one-file) can use several for one file. Calls can continue after the last file finishes while Hodges writes the overview.
+
 ## 1. Files: what changed here?
 
-Hodges asks about the changed lines in each eligible file. On a PR it can also use the updated file for context or [reuse a matching review](updates.md#know-what-gets-reviewed-again). Code, configuration and documentation have different [scorecards](risk.md); images, PDFs and data formats such as CSV are skipped.
+Hodges asks about the changed lines in each eligible file. On a PR it can also use the updated file for context or [reuse a matching review](updates.md#know-what-gets-reviewed-again). See [risk ratings](risk.md) for the scorecards and excluded file types.
+
+**Missing diff or a rename?** If the provider omits a diff, Hodges can sometimes reconstruct it from the old and new versions. For a reported rename, Hodges checks whether the contents match before treating it as a move without edits. If Hodges can't verify the change, **Files** explains why the file wasn't reviewed.
 
 The number on **Files** normally tells you how many changed files the provider listed. While Hodges checks files, it shows progress instead, such as **3/8**. That means three checks finished, not three new reviews: a result can be reused, a diff can be unavailable or a review can fail. The overview shows how many file reviews were reused and how many were written this run. Open **Files** to read each result as it arrives.
 
 Beside the first file group, choose **Exactly** or **At least**, pick a risk level, then select **Filter**. For example, **At least** **Medium** shows Medium, Risky and Dangerous files. With **Exactly**, choose **Not rated** for reviews without a rating, **Not reviewed** for files without a displayed review, or **All files** to clear the filter. Filtering doesn't skip files during review or change the overview. On a PR or MR, Hodges remembers the filter for that request.
-
-Before showing a line note about a serious problem, Hodges checks the claim again. On a PR, a changed caller or test can supply evidence that the file alone doesn't show.
 
 ## 2. Description: does the wording match the files?
 
@@ -37,23 +47,21 @@ Hodges uses the file explanations and diffs to write the **Overview**. A single-
 
 If the work looks mostly like a refactor, the overview explains what moved and what still works the same. For example, moving retries into a shared helper doesn't introduce retries. Changing the limit from three attempts to five does change behaviour, even if it's one line in a large move. Hodges compares the old and new code across files, including renames, where the evidence allows. Identical text alone can't tell you whether callers still reach it.
 
-To check an explanation against the code, [expand a heading marked **Sources**](#trace-a-change-to-its-files).
-
 Rerunning a complete, saved **PR or MR** overview keeps its change count if the source, target and file list still match. The explanations and ratings can change. An incomplete review doesn't establish a count.
 
 On a PR, a description rated **Good** can supply a useful detail for the overview. If the wording could give the wrong impression, **Description** explains why. The risk rating comes from the files, not the wording.
 
 If the full diffs don't fit in one request, Hodges uses summaries and findings. Unlike the description check, the overview must account for **every completed file review**. When even the summaries won't fit, the primary model reads them in groups. The overview shows how many groups are ready before the final explanation is written. Those are groups of file reviews, not a count of distinct changes. If a group fails, you see an error rather than an overview that silently leaves out files.
 
-After a push, Hodges can reuse a group's explanation in the same session if its evidence, model and instructions still match. It still writes a new overview from the whole set. **Writing the final PR overview** means the model has started that step. The timer shows elapsed time, not an estimate of time remaining.
+After a push, Hodges can reuse a group's explanation in the same session if its evidence, model and instructions still match. It writes a new overview from the whole set. **Writing the final PR overview** means the model has started that step. The timer shows elapsed time, not an estimate of time remaining.
 
-A new API, its callers and its tests can share one explanation, even if they were reviewed in different groups. If adopting that API requires a migration, the overview can mention it in the same point. An unrelated change to how operators restore backups still deserves its own explanation. The [review length](preferences.md#review-style) controls the depth of these explanations, not which high-level changes count.
+A new API, its callers and its tests can share one explanation even if they were reviewed in different groups. The [review length](preferences.md#review-style) controls the depth of these explanations, not which high-level changes count.
 
 The coverage note tells you how many files were reviewed and whether any reviews failed, diffs were missing or the provider's list was incomplete. To repeat just the overview, see [Ask for a fresh explanation](updates.md#ask-for-a-fresh-explanation).
 
-The overview explains each distinct serious failure at task level: who is affected, when and what can go wrong. The [file note](risk.md#find-the-reason-behind-a-rating) gives its precise cause at the changed line and still makes sense when copied on its own. Related reports of the same failure needn't become several warnings; different failure modes must remain visible.
+For a serious problem, the overview explains who is affected, when and what can go wrong. The [file note](risk.md#find-the-reason-behind-a-rating) points to the cause at the changed line.
 
-**On GitLab**, Hodges needs a complete list of files and commits before it starts a whole-MR review. For example, GitLab may report `1000+` changed files without identifying them all. If GitLab leaves out a file's diff, Hodges tries to compare the old and new versions in the connected project. If the list is incomplete or an eligible file still has no reviewable diff, you won't get a new overall rating. You can still open listed files and read their individual reviews when available.
+**On GitLab**, Hodges needs complete file and commit lists before starting a whole-MR review. For example, GitLab may report `1000+` changed files without identifying them all. If either list is incomplete or Hodges can't verify an eligible file's change, you won't get a new overall rating. You can still open listed files and read their individual reviews when available.
 
 ### Trace a change to its files
 

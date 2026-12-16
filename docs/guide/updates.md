@@ -28,10 +28,13 @@ Suppose today's push changes only the editor's timeout handler. Open the editor 
 
 ## Ask for a fresh explanation
 
-In the toolbar of a branch, PR or MR, **Review all files again** reruns the whole review. **Rewrite overview** uses matching file reviews instead. For more targeted updates:
+On a branch, PR or MR, use the toolbar to **Review all files again**. On a PR or MR, repeating a completed review of the same source commit starts fresh. After a push or an interrupted review, Hodges can still reuse matching results.
+
+To avoid repeating the whole review, choose a narrower action:
 
 | Where                                | What runs                                                                                                                                            |
 | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Overview** → **Rewrite overview**  | Uses matching file reviews without rerunning the files or description check. With no saved overview, the button says **Write overview**.             |
 | **Description** tab (PR or MR only)  | With a current overview and matching file reviews, rechecks just the title and description. It doesn't change the saved overview or its risk rating. |
 | A row in **Files**                   | Reviews only that file. You don't need to open the diff first.                                                                                       |
 | A row in **Commits** (PR or MR only) | Reviews that commit against its first parent, not the whole request.                                                                                 |
@@ -40,6 +43,6 @@ An open file stays in place and shows progress. If you cancel its re-review or i
 
 If a whole-branch review succeeds for some files and fails for another, **Files** can still show the last successful review for the failed file if its diff matches. That report isn't counted or used in the partial overview. Choose **Review again** on the file to retry it.
 
-A file review doesn't start another PR overview, even with automatic reviews on. If the file evidence or models change on the same commit, the overview still shows its saved rating. Choose **Rewrite overview** when you want it to use the latest file reviews. Only a change to the PR's source commit marks the rating **Previous risk**.
+Reviewing one file doesn't update the PR overview, even with automatic reviews on. To include that result, choose **Rewrite overview**. Changing models or reviewing a file again doesn't mark the saved rating **Previous risk**. Only a different source commit does.
 
 [Adjust your review preferences](preferences.md) · [Guide contents](../../USERGUIDE.md)

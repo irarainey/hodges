@@ -6,7 +6,7 @@
 
 **Hodges helps developers understand changes to their codebase.** A coding agent can change a dozen files while you're still working out how the first two fit together. Hodges explains what behaves differently and points you to the diff so you can check the explanation yourself.
 
-You don't need to wait for a pull request. **[Review a pushed branch](docs/guide/pull-list.md#understand-a-branch-before-opening-a-pr-or-mr)** to see what your work would change before you ask a teammate to review it. You can also open a pull request (PR) on GitHub or Azure DevOps, or a merge request (MR) on GitLab. Both routes let you compare the old and new code and ask about unfamiliar lines. Hodges reads from the connected repository, not your local working copy.
+You don't need to wait for a pull request. **[Review a pushed branch](docs/guide/pull-list.md#understand-a-branch-before-opening-a-pr-or-mr)** to check your work before sharing it with a teammate. Hodges also reads pull requests (PRs) on GitHub.com and Azure DevOps Services, and merge requests (MRs) on GitLab.com. It reads from the connected repository, not your local working copy.
 
 [GitHub Copilot](docs/guide/setup.md) is the recommended way to review changes and ask follow-up questions, whether your repository is on GitHub, GitLab or Azure DevOps. You can also [use another model provider](docs/guide/setup.md#if-you-use-another-model-provider).
 
@@ -14,11 +14,12 @@ You don't need to wait for a pull request. **[Review a pushed branch](docs/guide
 
 ## Features
 
-- **Understand the whole change.** The **Overview** connects edits across files. Expand **Sources** and choose [**Follow this change**](docs/guide/first-review.md#follow-one-behaviour-into-the-diff) to step through the code and tests behind one behaviour. On a PR or MR, **Description** also checks whether the title and description match what the code does.
+- **Understand the whole change.** The **Overview** explains what behaves differently, even when most of the work is moving or renaming code. On a PR or MR, **Description** checks the title and description against the reviewed files.
+- **Check the explanation.** Expand **Sources** and choose [**Follow this change**](docs/guide/first-review.md#follow-one-behaviour-into-the-diff) to step through the code, configuration and tests behind one behaviour.
 - **Decide which lines to inspect.** Read each file's explanation alongside its diff, side by side or inline. [Risk ratings and line notes](docs/guide/risk.md) point you to changes worth a closer look and explain what could go wrong. A review doesn't have to find a problem.
 - **Ask a follow-up question.** Ask about the overview or a reviewed file, or select lines in the diff and choose **Explain these lines**. You can [reopen saved reviews and conversations](docs/guide/saved-work.md) without asking the model again.
 - **Read the PR discussion.** See [posted comments](docs/guide/first-review.md#read-user-comments) without sending them to the model. To reply, open the discussion on the repository website.
-- **Review at your own pace.** Let Hodges review new commits on a followed branch or open PR after a push, or start reviews yourself. On a PR or MR, you can also [review a single commit](docs/guide/updates.md#find-whats-new).
+- **Review at your own pace.** Let Hodges update a review after a push to a followed branch or the request you're reading, or start reviews yourself. On a PR or MR, you can also [review a single commit](docs/guide/updates.md#inspect-a-commit).
 - **Find what to review next.** Switch between connected repositories, sort open requests by recent activity or time open, and [filter the list](docs/guide/pull-list.md) by author, risk or your own approval.
 - **Personalise your reviews.** Choose the model and review length. Add [general guidance](docs/guide/preferences.md#personalise-reviews-with-additional-instructions) for all reviews or [repository guidance](docs/guide/preferences.md#repos) for a concern specific to one codebase.
 - **Get another perspective.** With [Rubberduck](docs/guide/models.md#get-a-second-opinion-with-rubberduck), up to three models review the same change independently. A lead model brings their assessments together for you to consider.
@@ -26,15 +27,11 @@ You don't need to wait for a pull request. **[Review a pushed branch](docs/guide
 
 ## How research shapes a review
 
-Hodges' reviews are based on research into [how developers understand code changes](https://www.microsoft.com/en-us/research/publication/expectations-outcomes-and-challenges-of-modern-code-review/) and [how they review related edits](https://doi.org/10.7717/peerj-cs.193). Hodges reviews the files first, then explains what the edits do together. For example, instead of listing a new button, its code and its tests, the review can tell you: “If an upload fails, you can retry without choosing the file again.”
-
-[Research on AI advice](https://doi.org/10.1145/3449287) shows that people can trust an explanation even when it's wrong. That's why Hodges points you back to the diff, where you can check the claim yourself. These studies guided the design; they didn't test Hodges. [Read more about the research](docs/guide/review-order.md#why-explanations-take-this-shape).
+Hodges reviews the files first, then explains related edits together. Instead of listing a new button, its code and its tests, the review can tell you: “If an upload fails, you can retry without choosing the file again.” A convincing explanation can still be wrong, so you can check it against the diff. [Research on code review and AI advice](docs/guide/review-order.md#why-explanations-take-this-shape) guided these choices; the studies didn't test Hodges.
 
 ## Getting started
 
-**[Start with the Hodges user guide](USERGUIDE.md).** It takes you from installation and sign-in to connecting a repository and [reviewing your first change](docs/guide/first-review.md).
-
-Download the Windows app from [GitHub Releases](https://github.com/irarainey/hodges/releases), or open the Hodges address your team provides. The [installation guide](docs/guide/install.md) also explains how to run it in a browser with Docker. See the [changelog](CHANGELOG.md) for release notes.
+Download the Windows app from [GitHub Releases](https://github.com/irarainey/hodges/releases), open your team's Hodges address or [run it with Docker](DEVELOPERGUIDE.md#run-with-docker). The **[user guide](USERGUIDE.md)** takes you from sign-in to [reviewing your first change](docs/guide/first-review.md). See the [changelog](CHANGELOG.md) for release notes.
 
 ## Why the name?
 

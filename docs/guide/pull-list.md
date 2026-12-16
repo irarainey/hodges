@@ -17,9 +17,9 @@ One visible list fills the space below the repository selector. When both are vi
 
 Choose **Review** or **Review again** from a card's **…** menu to run a review without leaving what you're reading. The branch card shows progress and lets you cancel. When you reopen Hodges, previously loaded branch cards recover their counts and saved rating after Hodges checks the comparison; this does not start a review. **Refresh branch** checks one card. **Remove from list** doesn't delete the branch.
 
-**Commits** lists up to 100 commits; select an ID to open it on the provider's website. The file list shows up to 300 files. Hodges flags incomplete lists and skips files without a complete text diff. If either branch moves during review, refresh the comparison. A branch has no request description, posted comments or approvals. Individual commit reviews are available on PRs and MRs, not standalone branches.
+**Commits** lists up to 100 commits and **Files** lists up to 300 files. Hodges flags incomplete lists. If either branch moves during review, refresh the comparison. A branch has no request description, posted comments or approvals. [Individual commit reviews](updates.md#inspect-a-commit) are available on PRs and MRs, not standalone branches.
 
-If a large branch leaves no room for a file's preview, choose **Review** on that file. Hodges reads its diff separately. A file the provider can't supply in full still won't receive a rating. **Rewrite overview** can use a verified individual review even when the preview didn't fit.
+If a large branch leaves no room for a file's preview, choose **Review** on that file. Hodges reads its diff separately. A [verified rename](review-order.md#1-files-what-changed-here) can be reviewed even without changed lines. [**Rewrite overview**](updates.md#ask-for-a-fresh-explanation) can use the individual review even when the preview didn't fit.
 
 GitLab sends branch comparisons in a single response. If it exceeds 8 MiB, Hodges stops without assigning a rating. Choose a closer target in **Preferences → Repos** if that matches what you want to review, or review the MR instead.
 
