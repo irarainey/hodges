@@ -409,10 +409,16 @@ it("carries all 500 full reviews and a change past character 200 through multipl
     "### Workspaces migrate on startup",
   ]);
   expect(seen.sort()).toEqual(paths);
-  expect("sources" in result && result.sources?.sections).toEqual([
-    { paths: [paths.at(-1)] },
-    { paths },
-  ]);
+  expect.assert("sources" in result && result.sources);
+  const [migration, adapters] = result.sources.sections;
+  expect(migration.paths).toEqual([paths.at(-1)]);
+  expect(migration.steps?.[0]).toMatchObject({
+    path: paths.at(-1),
+    hunk: "@@ -1 +1 @@",
+  });
+  expect(adapters.paths).toEqual(paths);
+  expect(adapters.steps?.[0].hunk).toBeUndefined();
+  expect(adapters.steps?.[1].hunk).toBe("@@ -1 +1 @@");
   expect(leafSizes.some(({ count }) => count === 48)).toBe(true);
   expect(
     leafSizes.some(({ count, bytes }) => count < 48 && bytes > 24_000),

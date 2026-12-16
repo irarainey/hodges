@@ -2,7 +2,7 @@
 import { MessageSquare } from "@lucide/vue";
 import { useEventListener } from "@vueuse/core";
 import type { FileReport, InlineComment, LineChatSelection } from "@workspace/core/contracts";
-import { sourceDiffLines } from "@workspace/core/diff-lines";
+import { type SourceLocation, sourceDiffLines } from "@workspace/core/diff-lines";
 import { azureFileSelectionUrl, type DiffLineRange, parsePullRequestUrl, preparePullDiffLink } from "@workspace/core/repositories";
 import { computed, ref, shallowReactive, shallowRef, useTemplateRef, watch } from "vue";
 import { Button } from "@/components/ui/button";
@@ -29,8 +29,9 @@ const props = defineProps<{
   comments: InlineComment[];
   pullUrl?: string;
   revision?: string;
+  sourceLocation?: SourceLocation;
 }>();
-const emit = defineEmits<{ explain: [selection: LineChatSelection] }>();
+const emit = defineEmits<{ explain: [selection: LineChatSelection]; sourceReady: [] }>();
 const terms = useRequestTerms();
 function diffActivity(action: "renderExtendedDiff" | "renderSplitDiff" | "prepareFileLink" | "handOffLink") {
   const pull = props.pullUrl ? parsePullRequestUrl(props.pullUrl) : undefined;
@@ -42,6 +43,17 @@ const menu = useTemplateRef<InstanceType<typeof LineCommentMenu>>("commentMenu")
 const coordinates = computed(() => sourceDiffLines(props.change.patch));
 const selectionNotice = ref("");
 const extended = ref(false);
+watch(() => props.sourceLocation, () => { extended.value = false; });
+function marksSource(row: number) {
+  const source = props.sourceLocation;
+  if (!source) return false;
+  const line = coordinates.value.get(row);
+  if (line?.hunk !== source.hunk) return false;
+  if (!source.range) return true;
+  const { side, startLine, endLine } = source.range;
+  const number = line[side];
+  return number !== undefined && number >= startLine && number <= endLine;
+}
 const commentZones = shallowReactive(new Map<HTMLElement, InlineComment[]>());
 const fullPatch = computed(() => props.change.patch + (props.change.extra ?? ""));
 const placed = computed(() => locateComments(
@@ -289,6 +301,9 @@ function goTo(id: number) {
       <SplitDiffBlock
         v-if="block.hunk"
         ref="editors"
+        :class="{ 'source-block': block.hunk.id === sourceLocation?.hunk && !sourceLocation.range }"
+        :source-range="block.hunk.id === sourceLocation?.hunk ? sourceLocation.range : undefined"
+        @source-ready="emit('sourceReady')"
         :hunk="block.hunk"
         :selection="selection"
         :comment-label="lineAction"
@@ -305,7 +320,7 @@ function goTo(id: number) {
       <div v-else class="file-diff">
         <p v-if="split" class="muted">Inline excerpt</p>
         <template v-for="({ text, line, marked, notes: attached }, i) in rows.slice(block.offset, block.offset + block.length)" :key="i">
-          <div class="unified-row" :data-patch-row="block.offset + i" :class="{ added: line && !line.before, removed: line && !line.after, 'comment-range': selectedRows && block.offset + i >= selectedRows.first && block.offset + i <= selectedRows.last, 'comment-end': selectedRows?.last === block.offset + i }">
+          <div class="unified-row" :data-patch-row="block.offset + i" :class="{ 'source-block': marksSource(block.offset + i), added: line && !line.before, removed: line && !line.after, 'comment-range': selectedRows && block.offset + i >= selectedRows.first && block.offset + i <= selectedRows.last, 'comment-end': selectedRows?.last === block.offset + i }">
             <button v-if="line && lineAction" type="button" :disabled="!!pullUrl && !linkFor" :aria-label="lineAction" :title="lineAction" @click="$event.detail === 0 && openUnifiedLine(block.offset + i)"><MessageSquare aria-hidden="true" /></button>
             <span class="line-number" title="Before"><span v-if="line?.before" class="sr-only">Before line </span>{{ line?.before }}</span>
             <span class="line-number" title="After"><span v-if="line?.after" class="sr-only">After line </span>{{ line?.after }}</span>

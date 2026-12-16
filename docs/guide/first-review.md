@@ -43,14 +43,15 @@ The diff you see can be shorter than the diff Hodges reviewed. In a PR, choose *
 
 ## Follow one behaviour into the diff
 
-Select the heading marked [**Sources**](review-order.md#trace-a-change-to-its-files). Read the short descriptions above the paths, where available, and select the editor file. Hodges switches to **Files** and scrolls to the open file.
+Expand [**Sources**](review-order.md#trace-a-change-to-its-files) for **Failed saves keep the draft**. Choose **Follow this change** to start at the first step, or select a path to start there. Hodges switches to **Files**. A label such as **After 42–48** points to lines in the new code. When Hodges can match the lines or their surrounding block in the displayed diff, it scrolls there and marks them in blue.
 
-If there's no heading or the file you want isn't listed under it, open **Files** directly. Expand a group such as **Code**, **Tests** or **Configuration**. [Files by risk rating and Hodges review notes](risk.md#find-the-reason-behind-a-rating) can help you choose where to look first. Collapsing a group or choosing **Show more files** changes what you see, not which files Hodges reviews.
+If there's no source list or the file you want isn't listed, open **Files** directly. Expand a group such as **Code**, **Tests** or **Configuration**. [Files by risk rating and Hodges review notes](risk.md#find-the-reason-behind-a-rating) can help you choose where to look first. Collapsing a group or choosing **Show more files** changes what you see, not which files Hodges reviews.
 
 1. Read the diff below the editor file's review. Compare the additions and deletions side by side or in one column. Switching layouts doesn't call the model.
 2. Find the line that clears the draft. Does it run after every save attempt, or only after a successful one? Select the lines and choose **Explain these lines** if you need help with the condition.
 3. Check whether autosave uses the same function as the **Save** button. If it does, the change matters in both places. If a caller isn't in the diff, read it in the repository.
-4. If you came from **Sources**, choose **Back to overview** in the file header. The editor file closes and the same source list is open. Select the test file and check whether it lets the save time out, then verifies that the draft is still there. Run the test yourself if you can.
+4. Use **Next** to reach the test. Does it let the save time out and then check that the draft is still there? Use **Previous** to compare the assertion with the condition in the editor. Run the test yourself if you can.
+5. Choose **Back to overview** to close the file and return to the same expanded source list.
 
 You may finish with an explanation you can give someone else, or with a precise question the diff doesn't answer. Either is more useful than treating a rating as approval.
 

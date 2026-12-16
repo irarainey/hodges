@@ -309,3 +309,15 @@
 .file-diff .hunk {
   color: var(--primary);
 }
+.source-block,
+.monaco-comparison .source-lines {
+  border-inline-start: 3px solid var(--primary);
+}
+.monaco-comparison .source-lines {
+  background: color-mix(in srgb, var(--primary) 20%, transparent);
+}
+.source-block .block-range,
+.unified-row.source-block .line-number {
+  background: var(--selected);
+  color: var(--primary);
+}

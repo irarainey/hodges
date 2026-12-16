@@ -39,7 +39,19 @@ describe("review stream payloads", () => {
   it("preserves structured overview sources through the review stream", async () => {
     const sources = {
       revision: "private-comparison",
-      sections: [{ paths: ["private\tworker\njob.ts", "private-test.ts"] }],
+      sections: [
+        {
+          paths: ["private\tworker\njob.ts", "private-test.ts"],
+          steps: [
+            {
+              path: "private-test.ts",
+              label: "Check the failure case",
+              hunk: "@@ -3 +3,2 @@",
+              line: "+4",
+            },
+          ],
+        },
+      ],
     };
     await expect(
       read(event("done", { ...pull, sources }), false),
@@ -49,6 +61,15 @@ describe("review stream payloads", () => {
     { revision: "", sections: [{ paths: ["private.ts"] }] },
     { revision: "private-comparison", sections: [] },
     { revision: "private-comparison", sections: [{ paths: [] }] },
+    {
+      revision: "private-comparison",
+      sections: [
+        {
+          paths: ["private.ts"],
+          steps: [{ path: "other.ts", label: "Unrelated" }],
+        },
+      ],
+    },
     {
       revision: "private-comparison",
       sections: [{ paths: ["private.ts", "private.ts"] }],
@@ -572,6 +593,12 @@ describe("review stream payloads", () => {
       false,
     ],
     ["PR in file progress", "progress", fileDone(pull), false],
+    [
+      "invalid navigation range",
+      "progress",
+      fileDone({ ...file, sourceLine: "+7:1" }),
+      false,
+    ],
     [
       "PR in completed file list",
       "done",

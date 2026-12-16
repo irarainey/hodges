@@ -1,3 +1,4 @@
+import { type ChangedRange, readChangedRange } from "../../diff/lines";
 import {
   type FileReviewProfile,
   type FileRiskArea,
@@ -18,12 +19,9 @@ export const findingKindLabels = {
   guidance: "Misleading guidance",
 } as const;
 
-export interface FileFinding {
+export interface FileFinding extends ChangedRange {
   area: FileRiskArea;
   kind: keyof typeof findingKindLabels;
-  side: "before" | "after";
-  startLine: number;
-  endLine: number;
   comment: string;
 }
 export const maxFindingChars = 96;
@@ -97,18 +95,16 @@ export function readFinding(value: unknown, areas: FileAreas) {
     !("kind" in value)
   )
     return;
-  const match = /^([+-])([1-9]\d*)(?::([1-9]\d*))?$/u.exec(value.line);
-  if (!match || match[0] !== value.line) return;
+  const range = readChangedRange(value.line);
+  if (!range) return;
   const finding = {
     area: value.area,
     kind: value.kind,
     comment:
-      match[1] === "+"
+      range.side === "after"
         ? "comment" in value && value.comment
         : "removal" in value && value.removal,
-    side: match[1] === "+" ? "after" : "before",
-    startLine: Number(match[2]),
-    endLine: Number(match[3] ?? match[2]),
+    ...range,
   };
   if (hasFindingShape(finding, areas))
     return { ...finding, comment: finding.comment.trim() };

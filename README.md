@@ -14,7 +14,7 @@ You don't need to wait for a pull request. **[Review a pushed branch](docs/guide
 
 ## Features
 
-- **Understand the whole change.** The **Overview** connects edits across files. Expand a heading marked **Sources** to [trace the explanation to the diff](docs/guide/first-review.md#follow-one-behaviour-into-the-diff). On a PR or MR, **Description** also checks whether the title and description match what the code does.
+- **Understand the whole change.** The **Overview** connects edits across files. Expand **Sources** and choose [**Follow this change**](docs/guide/first-review.md#follow-one-behaviour-into-the-diff) to step through the code and tests behind one behaviour. On a PR or MR, **Description** also checks whether the title and description match what the code does.
 - **Decide which lines to inspect.** Read each file's explanation alongside its diff, side by side or inline. [Risk ratings and line notes](docs/guide/risk.md) point you to changes worth a closer look and explain what could go wrong. A review doesn't have to find a problem.
 - **Ask a follow-up question.** Ask about the overview or a reviewed file, or select lines in the diff and choose **Explain these lines**. You can [reopen saved reviews and conversations](docs/guide/saved-work.md) without asking the model again.
 - **Read the PR discussion.** See [posted comments](docs/guide/first-review.md#read-user-comments) without sending them to the model. To reply, open the discussion on the repository website.

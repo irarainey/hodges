@@ -1,6 +1,10 @@
 import type { FileReport, PullReport } from "../../contracts/reports";
 import type { ReviewBudget } from "../../contracts/review-options";
-import { changedDiffLines, findingLines } from "../../diff/lines";
+import {
+  changedDiffLines,
+  findingLines,
+  readChangedRange,
+} from "../../diff/lines";
 import type { PullDetails } from "../../pulls/context";
 import type { PullEvidence } from "../overview/evidence";
 import { overviewReportSources } from "../overview/report-sources";
@@ -196,7 +200,7 @@ export function parsePullReport(
       : {};
   const source = overviewReceiptSource(evidence);
   if (source) {
-    const { outcomeRefs, ...rest } = data;
+    const { outcomeRefs, sourceSteps, ...rest } = data;
     const fields = summaryFields(rest, budget, profile);
     const body = opening?.body ?? fields.summary;
     const refs =
@@ -219,6 +223,7 @@ export function parsePullReport(
       refs,
       source,
       evidence?.revision,
+      sourceSteps,
     );
     return { ...fields, ...count, ...(sources && { sources }) };
   }
@@ -294,7 +299,7 @@ export function parseFileReport(
   patch: string,
   profile: FileReviewProfile = "code",
 ): FileReport {
-  const data = parseData(content);
+  const { sourceLine, ...data } = parseData(content);
   const areas = scorecards[profile];
   if (!Array.isArray(data.findings) || !withinFileFindingLimit(data.findings)) {
     throw new ReviewFormatError(
@@ -303,7 +308,8 @@ export function parseFileReport(
     );
   }
   const findings: FileFinding[] = [];
-  const changed = data.findings.length ? changedDiffLines(patch) : [];
+  const range = readChangedRange(sourceLine);
+  const changed = data.findings.length || range ? changedDiffLines(patch) : [];
   for (const value of data.findings) {
     const finding = readFinding(value, areas);
     if (!finding)
@@ -371,5 +377,11 @@ export function parseFileReport(
       }),
     );
   const fields = summaryFields(data, budget, profile);
-  return { ...fields, findings };
+  return {
+    ...fields,
+    findings,
+    ...(typeof sourceLine === "string" &&
+      range &&
+      findingLines(changed, range).length > 0 && { sourceLine }),
+  };
 }

@@ -119,7 +119,12 @@ function panelNote(panel: PanelCoverage, subject: string) {
       <template v-if="report">
         <small v-if="report.previous && !outdatedHead">Saved review; the changes or review settings may differ now.</small>
         <OverviewText v-if="sources" :text="summary" :sources="sources" />
-        <MarkdownText v-else :text="summary" reflow />
+        <template v-else>
+          <MarkdownText :text="summary" reflow />
+          <small v-if="!filePath && !commit && report.coverage?.reviewed && !readOnly">
+            This overview has no source links. Open Files to inspect the diff or choose Rewrite overview to update the explanation.
+          </small>
+        </template>
       </template>
       <slot />
       <details v-if="report && !(report.coverage?.excludedFiles && !report.coverage.listed)">

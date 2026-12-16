@@ -4,6 +4,7 @@ import { reviewBudget } from "../../../src/contracts/review-options";
 import { parseOverviewNotes } from "../../../src/review/overview/groups";
 import { synthesisePull } from "../../../src/review/overview/synthesis";
 import {
+  parseFileReport,
   parsePullReport,
   ReviewFormatError,
 } from "../../../src/review/reports/parse";
@@ -20,6 +21,228 @@ const details = {
   files: { items: [], truncated: false },
   commits: { items: [], truncated: false },
 };
+
+it("keeps ordered steps only for cited inputs and real changed hunks in the same section", async () => {
+  const paths = ["private-worker.ts", "private-store.ts", "private-export.ts"];
+  const first = "@@ -1 +1 @@";
+  const second = "@@ -10,2 +10,0 @@";
+  const result = await synthesisePull(
+    details,
+    paths.map((path) => ({
+      path,
+      status: "modified",
+      patch: `${first} function worker\n-old\n+new\n${second}\n-old\n-more`,
+      partial: false,
+      review: { summary: "Updates the workflow.", scores, findings: [] },
+    })),
+    async (evidence) =>
+      parsePullReport(
+        JSON.stringify({
+          changeCount: 2,
+          summary,
+          scores,
+          outcomeRefs: [[0], [1], [2], [2]],
+          sourceSteps: [
+            [
+              { input: 1, label: "Read the saved position", hunk: first },
+              { input: 2, label: "Unrelated change", hunk: first },
+              { input: 1, label: "Duplicate", hunk: first },
+              { input: 0, label: "Restart the job" },
+              { input: 1, label: "Stop clearing progress", hunk: second },
+            ],
+            [
+              { input: 2, label: "Unseen block", hunk: "@@ -99 +99 @@" },
+              { input: 2, label: "<script>private</script>" },
+              { input: 9, label: "Invented file" },
+            ],
+          ],
+        }),
+        reviewBudget("whole PR"),
+        "code",
+        evidence,
+      ),
+    new AbortController().signal,
+  );
+  expect(result.sources?.sections).toEqual([
+    {
+      paths: paths.slice(0, 2),
+      steps: [
+        { path: paths[1], label: "Read the saved position", hunk: first },
+        { path: paths[0], label: "Restart the job" },
+        { path: paths[1], label: "Stop clearing progress", hunk: second },
+      ],
+    },
+    { paths: [paths[2]] },
+  ]);
+  expect(isOverviewSources(result.sources, result.summary)).toBe(true);
+});
+
+const block = "@@ -40,3 +40,5 @@";
+const patchWithContext = `@@ -2 +2 @@\n-old\n+other\n${block} function save\n keep\n-reset\n+preserve\n+notify\n+return\n end`;
+
+it("resolves distinct steps in one block and drops unverified line precision", async () => {
+  const path = "worker.ts";
+  const result = await synthesisePull(
+    details,
+    [
+      {
+        path,
+        status: "modified",
+        patch: patchWithContext,
+        partial: false,
+        review: { summary: "Keep the draft.", scores, findings: [] },
+      },
+    ],
+    async (evidence) =>
+      parsePullReport(
+        JSON.stringify({
+          summary: "Keep the draft.",
+          scores,
+          changeCount: 1,
+          outcomeRefs: [[0]],
+          sourceSteps: [
+            [
+              { input: 0, label: "Stop resetting", line: "-41" },
+              {
+                input: 0,
+                label: "Keep and notify",
+                hunk: block,
+                line: "+41:42",
+              },
+              { input: 0, label: "Unchanged context", line: "+40" },
+              { input: 0, label: "Crosses context", line: "+43:44" },
+              { input: 0, label: "Wrong block", hunk: block, line: "+2" },
+            ],
+          ],
+        }),
+        reviewBudget("whole PR"),
+        "code",
+        evidence,
+      ),
+    new AbortController().signal,
+  );
+  expect(result.sources?.sections[0].steps).toEqual([
+    { path, label: "Stop resetting", hunk: block, line: "-41" },
+    { path, label: "Keep and notify", hunk: block, line: "+41:42" },
+    { path, label: "Wrong block", hunk: block },
+  ]);
+  expect(isOverviewSources(result.sources, result.summary)).toBe(true);
+});
+
+it("uses the file review's changed lines for summary-only evidence, but not for unrelated sections", async () => {
+  const read = (sourceLine: string) =>
+    parseFileReport(
+      JSON.stringify({
+        summary: "Keep the draft.",
+        scores: 0,
+        findings: [],
+        sourceLine,
+      }),
+      reviewBudget("file"),
+      patchWithContext,
+    );
+  expect(read("+40").sourceLine).toBeUndefined();
+  const review = read("+41:42");
+  expect(review.findings).toEqual([]);
+  const files = ["draft.ts", "shared.ts"].map((path) => ({
+    path,
+    status: "modified",
+    patch: patchWithContext,
+    partial: false,
+    review,
+  }));
+  const result = await synthesisePull(
+    details,
+    files,
+    async (evidence) =>
+      parsePullReport(
+        JSON.stringify({
+          summary,
+          scores,
+          changeCount: 2,
+          outcomeRefs: [[0], [1], [1], [1]],
+        }),
+        reviewBudget("whole PR"),
+        "code",
+        {
+          ...evidence,
+          changes: [],
+          groupOutcomes: files.map(({ path, review }) => ({
+            path,
+            summary: review.summary,
+          })),
+        },
+      ),
+    new AbortController().signal,
+  );
+  expect(result.sources?.sections[0].steps?.[0]).toMatchObject({
+    path: "draft.ts",
+    hunk: block,
+    line: "+41:42",
+  });
+  expect(result.sources?.sections[0].steps?.[1].line).toBeUndefined();
+  expect(result.sources?.sections[1].steps).toBeUndefined();
+});
+
+it("does not infer a block from an ambiguous, incomplete or sampled file citation", async () => {
+  const patch = "@@ -4 +4 @@\n-old\n+new";
+  const files = [
+    { path: "multiple.ts", patch: `${patch}\n@@ -10 +10 @@\n-before\n+after` },
+    { path: "partial.ts", patch, partial: true },
+    { path: "excerpt.ts", patch, fullChangedLines: 50 },
+    { path: "clipped.ts", patch: "@@ -4 +4,2 @@\n-old\n+new" },
+  ];
+  const report = await synthesisePull(
+    details,
+    files.map((file) => ({
+      status: "modified",
+      partial: false,
+      ...file,
+      review: { summary: "Restore the checkpoint.", scores, findings: [] },
+    })),
+    async (evidence) =>
+      parsePullReport(
+        JSON.stringify({
+          summary: "Jobs resume.",
+          scores,
+          changeCount: 1,
+          outcomeRefs: [[0, 1, 2, 3]],
+        }),
+        reviewBudget("whole PR"),
+        "code",
+        evidence,
+      ),
+    new AbortController().signal,
+  );
+  expect(report.sources?.sections).toEqual([
+    { paths: files.map((file) => file.path) },
+  ]);
+});
+
+it("rejects stored steps that escape their section or contain invalid labels or coordinates", () => {
+  const step = { path: "worker.ts", label: "Resume the job" };
+  for (const steps of [
+    [{ ...step, path: "other.ts" }],
+    [{ ...step, label: "multi\nline" }],
+    [{ ...step, hunk: "@@ -0,0 +0,0 @@" }],
+    [{ ...step, line: "+41" }],
+    [{ ...step, hunk: block, line: "-43" }],
+    [{ ...step, hunk: block, line: "+41:45" }],
+    [{ ...step, hunk: block, line: "+41:40" }],
+    [step, step],
+    [null],
+  ]) {
+    expect(
+      isOverviewSources(
+        {
+          revision,
+          sections: [{ paths: [step.path], steps }],
+        },
+        "The job resumes.",
+      ),
+    ).toBe(false);
+  }
+});
 
 it("links each section to its reviewed files even on a small PR and after an opening is copied", async () => {
   const paths = [

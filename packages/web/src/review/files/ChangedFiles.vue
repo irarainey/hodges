@@ -2,6 +2,7 @@
 import { ArrowDown, ArrowLeft, ArrowUp, ChevronRight, MessageSquare, MessagesSquare } from "@lucide/vue";
 import { useIntersectionObserver } from "@vueuse/core";
 import type { ReviewProgress as HostProgress, LineChatSelection } from "@workspace/core/contracts";
+import { sourceBlocks } from "@workspace/core/diff-lines";
 import type { FileChange } from "@workspace/core/file-change";
 import type { FileSummary } from "@workspace/core/pull-details";
 import { outdatedReviewHead, StaleFileDiffError } from "@workspace/core/repositories";
@@ -20,6 +21,7 @@ import UserComments from "../../diff/UserComments.vue";
 import { useWorkspaceProfile } from "../../preferences/workspace-profile";
 import CommitPill from "../../repository/CommitPill.vue";
 import { useRequestTerms } from "../../repository/provider-presentation";
+import SourceSteps from "../overview/SourceSteps.vue";
 import { useOverviewSources } from "../overview/source-navigation";
 import ReportCard from "../reports/ReportCard.vue";
 import ReviewActionButton from "../reports/ReviewActionButton.vue";
@@ -76,6 +78,13 @@ const fileComments = computed(() => selected.value ? byFile.value.get(selected.v
 const lineComments = computed(() => fileComments.value.filter(c => c.side !== undefined));
 const error = ref<Error>();
 const matchingDiff = computed(() => change.value?.kind === "patch" && change.value.revision === props.revision);
+const step = computed(() => sources?.current.value);
+const sourceLocation = computed(() => {
+  const preview = change.value;
+  if (step.value?.hunk && preview?.kind === "patch" && preview.path === step.value.path && matchingDiff.value)
+    return sourceBlocks(preview.patch).locate(step.value.hunk, step.value.line);
+});
+const sourceLayout = ref(0);
 const unplaced = computed(() => error.value || (change.value && !matchingDiff.value) ? fileComments.value : fileComments.value.filter(c => !c.side));
 const batchSize = 50;
 const visibleCount = ref(batchSize);
@@ -159,7 +168,7 @@ function openFileChat(path: string, id: string) {
   showReview(path);
   emit("chat", id);
 }
-watch([selected, alignment], ([path, target], _, onCleanup) => {
+watch([selected, alignment, () => step.value?.position, sourceLocation, sourceLayout], ([path, target, , location], _, onCleanup) => {
   if (target && path !== target.path) {
     alignment.value = undefined;
     return;
@@ -182,16 +191,21 @@ watch([selected, alignment], ([path, target], _, onCleanup) => {
     const top = row.getBoundingClientRect().top;
     const bounds = pane.getBoundingClientRect();
     const fromSource = sources?.takeSourceFocus(path);
-    if (!target && !fromSource && top >= bounds.top && top < bounds.bottom) return;
+    const steps = row.querySelector<HTMLElement>(".source-steps");
+    const block = location && row.querySelector<HTMLElement>("[data-source-offset], .source-block");
+    if (!block && !target && !fromSource && top >= bounds.top && top < bounds.bottom) return;
     // A short or still-loading last diff otherwise clamps scrollTop before its header.
-    const offset = row.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+    const destination = block && steps
+      ? block.getBoundingClientRect().top - steps.getBoundingClientRect().height + (Number(block.dataset.sourceOffset ?? 0) - parseFloat(getComputedStyle(pane).paddingTop)) * zoom.factor
+      : top;
+    const offset = destination - panel.getBoundingClientRect().top;
     panel.style.minHeight = `${offset / zoom.factor + pane.clientHeight}px`;
     onCleanup(() => panel.style.removeProperty("min-height"));
     if (fromSource || target?.direction) {
       const control = target?.direction && row.querySelector<HTMLButtonElement>(`[data-file-nav="${target.direction}"]:enabled`);
-      (control ?? row.querySelector<HTMLButtonElement>(".file-disclosure"))?.focus({ preventScroll: true });
+      (steps ?? control ?? row.querySelector<HTMLButtonElement>(".file-disclosure"))?.focus({ preventScroll: true });
     }
-    pane.scrollTop += (row.getBoundingClientRect().top - pane.getBoundingClientRect().top) / zoom.factor;
+    pane.scrollTop += (destination - bounds.top) / zoom.factor;
   });
   onCleanup(() => cancelAnimationFrame(frame));
 }, { immediate: true, flush: "post" });
@@ -283,7 +297,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
               <Badge v-else-if="state?.kind === 'unavailable'" variant="secondary" class="whitespace-normal">Not reviewed: {{ state.reason ?? "No text diff available." }}</Badge>
               <Badge v-if="outdatedHead" variant="outline" class="border-red-300 text-red-900 dark:border-red-800 dark:text-red-200" :title="`File reviewed at ${outdatedHead.slice(0, 7)}; the ${pullUrl ? terms.short : 'branch'} head has changed.`">Out of date</Badge>
               <small v-if="retainedAfterFailure" class="muted">Showing the last successful file review.</small>
-              <Button v-if="selected === file.path && sources?.active.value" type="button" size="xs" variant="quiet"
+              <Button v-if="selected === file.path && sources?.active.value && !step" type="button" size="xs"
                 class="file-back relative ms-auto me-2" @click="sources.back">
                 <ArrowLeft aria-hidden="true" />Back to overview
               </Button>
@@ -300,6 +314,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
             ref="expanded"
             :aria-label="`Changes to ${file.path}`"
           >
+            <SourceSteps v-if="step" :missing-block="!!step.hunk && !!change && !sourceLocation" />
             <UserComments :comments="unplaced" />
             <ReportCard v-if="!excluded && (progressLabel || report || change?.kind === 'patch' || change?.kind === 'deferred')" :file-path="file.path"
               :report="report" :branch="!pullUrl" :outdated-head="outdatedHead" :historical="!!report?.chatId && reviews.currentChatId?.(file.path) !== report.chatId" :can-review="(change?.kind === 'patch' || change?.kind === 'deferred') && canReview"
@@ -310,7 +325,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
               @chat="id => openFileChat(file.path, id)"
               @summarise="reviews.review(file.path, loadedChange)" @cancel="cancelReview(file.path, wholeFile)">
               <template #navigation>
-                <nav v-if="neighbours?.previous || neighbours?.next" aria-label="File review navigation"
+                <nav v-if="!step && (neighbours?.previous || neighbours?.next)" aria-label="File review navigation"
                   class="inline-flex items-center gap-1">
                   <Button type="button" size="icon-xs" variant="quiet" data-file-nav="previous" aria-label="Previous file review"
                     :title="neighbours.previous ? `Previous file review: ${neighbours.previous.path}` : 'No previous file review'"
@@ -341,7 +356,7 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
                 Only part of the diff is displayed here. <template v-if="pullUrl"><a :href="pullUrl" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">Open the {{ terms.short }}</a> for the provider’s view.</template>
               </p>
               <FileComparison v-if="change.kind === 'patch'" :key="`${pullUrl}:${change.fingerprint}`" :change="change" :pull-url="pullUrl" :comments="matchingDiff ? lineComments : []"
-                :report="displayedReport" :revision="change.revision" @explain="emit('explain', $event)" />
+                :source-location="sourceLocation" :report="displayedReport" :revision="change.revision" @source-ready="sourceLayout++" @explain="emit('explain', $event)" />
               <div v-else class="px-3 py-2"><p class="notice">{{ change.reason }} <a v-if="pullUrl" :href="pullUrl" target="_blank" rel="noopener noreferrer">Open the {{ terms.short }}</a></p></div>
             </template>
           </section>

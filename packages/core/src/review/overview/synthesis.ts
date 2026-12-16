@@ -27,6 +27,7 @@ import {
 } from "./evidence";
 import { displayPath, excerpt, jsonBytes } from "./evidence-digest";
 import { coverOverview, type OverviewGrouping } from "./groups";
+import { resolveSourceLocations } from "./report-sources";
 import { overviewContext } from "./source-context";
 
 type RatedFile = {
@@ -240,6 +241,10 @@ export async function synthesisePull(
     signal.throwIfAborted();
     return {
       ...supportedAggregate(report, ceiling, reviewedTip?.score, minimum),
+      ...(report.sources &&
+        report.sources.revision === details.revision && {
+          sources: resolveSourceLocations(report.sources, changes),
+        }),
       coverage: evidence.coverage,
     };
   } catch (error) {

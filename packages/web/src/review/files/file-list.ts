@@ -8,7 +8,6 @@ import type { FileSummary } from "@workspace/core/pull-details";
 import { isGitObjectId } from "@workspace/core/repositories";
 import {
   excludedFileCategory,
-  type FileReviewProfile,
   fileReviewProfile,
   highestReviewLevel,
   riskLevelsAscending,
@@ -170,11 +169,16 @@ export function adjacentFileReviews(
   return { previous: neighbour(-1), next: neighbour(1) };
 }
 
+export function changedFileCategory(path: string) {
+  const category = excludedFileCategory(path) ?? fileReviewProfile(path);
+  if ((category === "code" || category === "configuration") && isTestPath(path))
+    return "tests";
+  return category;
+}
+
 export function groupChangedFiles(files: readonly FileSummary[]) {
   const groups: Record<
-    | FileReviewProfile
-    | "tests"
-    | NonNullable<ReturnType<typeof excludedFileCategory>>,
+    ReturnType<typeof changedFileCategory>,
     { label: string; files: FileSummary[] }
   > = {
     code: { label: "Code", files: [] },
@@ -185,13 +189,7 @@ export function groupChangedFiles(files: readonly FileSummary[]) {
     data: { label: "Data", files: [] },
     pdf: { label: "PDFs", files: [] },
   };
-  for (const file of files) {
-    const category =
-      excludedFileCategory(file.path) ?? fileReviewProfile(file.path);
-    const test =
-      (category === "code" || category === "configuration") &&
-      isTestPath(file.path);
-    groups[test ? "tests" : category].files.push(file);
-  }
+  for (const file of files)
+    groups[changedFileCategory(file.path)].files.push(file);
   return Object.values(groups).filter((group) => group.files.length > 0);
 }
