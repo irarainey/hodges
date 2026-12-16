@@ -321,10 +321,10 @@ export function isReviewProgress(
       validBatchProgress(value.groups) &&
       validDescriptionCheck(value.descriptionCheck)) ||
       (value.kind === "checking-description" && isDescriptionKey(value.key)) ||
-      (value.kind === "files-listed" &&
-        typeof value.total === "number" &&
-        Number.isSafeInteger(value.total) &&
-        value.total >= 0) ||
+      (value.kind === "files-listed" && count(value.total)) ||
+      (value.kind === "model-calls" &&
+        count(value.running) &&
+        count(value.queued)) ||
       (value.kind === "file-done" &&
         isCachedFileReport(value.file, objectId) &&
         (value.reused === undefined || value.reused === true)) ||

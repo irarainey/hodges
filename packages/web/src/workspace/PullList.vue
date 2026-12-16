@@ -51,12 +51,12 @@ function goToPage(index: number) {
 
 <template>
   <Teleport defer to="#pr-refresh-status">
-    <span v-if="refreshing !== undefined" class="ms-3 inline-flex items-center gap-1">
+    <span v-if="refreshing !== undefined" class="inline-flex items-center gap-1">
       <RefreshCw aria-hidden="true" class="size-3 motion-safe:animate-spin" />
       {{ pullQueue?.enriching.value ? `Loading ${terms.short} counts and ratings…` : typeof refreshing === "number" ? `Refreshing ${terms.short} ${terms.prefix}${refreshing}…` : `Refreshing ${terms.short}s…` }}
     </span>
-    <span v-else-if="refreshResult" class="ms-3"><template v-if="refreshResult.number">{{ terms.short }} <RepositoryLink :repository="repository" :reference="refreshResult.number" />: </template>{{ refreshResult.text }}</span>
-    <span v-if="unreadPull" class="ms-3">New comments on your {{ terms.short }}
+    <span v-else-if="refreshResult"><template v-if="refreshResult.number">{{ terms.short }} <RepositoryLink :repository="repository" :reference="refreshResult.number" />: </template>{{ refreshResult.text }}</span>
+    <span v-if="unreadPull">New comments on your {{ terms.short }}
       <button type="button" class="status-model" :aria-label="`Open ${terms.short} ${terms.prefix}${unreadPull.number} with new comments`" @click="emit('open', unreadPull, true)">{{ terms.prefix }}{{ unreadPull.number }}</button><template v-if="commentUpdates.unread.size > 1"> and {{ commentUpdates.unread.size - 1 }} more</template>.
     </span>
   </Teleport>

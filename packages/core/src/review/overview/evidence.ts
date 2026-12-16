@@ -33,7 +33,9 @@ export type Coverage = NonNullable<PullReport["coverage"]>;
 
 export type Severity = RiskLevel | "unrated" | "unavailable" | "failed";
 
-export type ChangeEvidence = FileSummary &
+type OverviewFile = FileSummary & { matchingTextPath?: string };
+
+export type ChangeEvidence = OverviewFile &
   (
     | {
         patch: string;
@@ -45,7 +47,7 @@ export type ChangeEvidence = FileSummary &
     | { reviewFailed: true; partial: boolean }
   );
 
-export type DigestFinding = FileSummary & {
+export type DigestFinding = OverviewFile & {
   severity: Severity;
   partial?: true;
   summary?: string;
@@ -82,6 +84,11 @@ export interface PullEvidence {
   profile: ReviewProfile;
   changes: (ChangeEvidence | DigestFinding)[];
   coverage: Coverage;
+  pathChanges?: {
+    listedRenames: number;
+    unreviewedRenames: number;
+    matchingTextPairs: number;
+  };
   largestFolders?: { folder: string; files: number }[];
   postChangeFiles?: OverviewSource[];
   groupOutcomes?: OverviewNote[];

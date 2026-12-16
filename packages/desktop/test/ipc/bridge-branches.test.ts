@@ -171,6 +171,8 @@ it("validates the selected file and rejects malformed cached reports before disp
       findings: [],
     },
   };
+  const progress = vi.fn();
+  const calls = { kind: "model-calls", running: 2, queued: 1, revision };
   const readFile = () =>
     api.reviewBranchFile(
       url,
@@ -180,12 +182,18 @@ it("validates the selected file and rejects malformed cached reports before disp
       signal,
       "private-model",
       "short",
+      progress,
     );
   mock.invoke
     .mockResolvedValueOnce({ value: { ...file, path: "private-other.ts" } })
-    .mockResolvedValueOnce({ value: file });
+    .mockImplementationOnce(async (_, input) => {
+      events.emit(channels.progress, input.id, calls);
+      return { value: file };
+    });
   await expect(readFile()).rejects.toThrow("Invalid branch file review");
   await expect(readFile()).resolves.toEqual(file);
+  expect(progress).toHaveBeenCalledExactlyOnceWith(calls);
+  expect(events.listenerCount(channels.progress)).toBe(0);
   expect(mock.invoke).toHaveBeenLastCalledWith(channels.reviewBranchFile, {
     url,
     branch,
@@ -193,6 +201,7 @@ it("validates the selected file and rejects malformed cached reports before disp
     path,
     model: "private-model",
     length: "short",
+    stream: true,
     id: expect.any(String),
   });
   const comparison = {

@@ -11,8 +11,9 @@ import {
   withContext,
 } from "./file-contents";
 import type { FileChange, Selection } from "./patch";
-import { boundedPatch, modified, removed } from "./preview";
+import { boundedPatch, modified, removed, renamed } from "./preview";
 import type { StreamedText } from "./streamed-patch";
+import { renamePatch } from "./versions-patch";
 
 type Version = string | StreamedText;
 type Result =
@@ -136,24 +137,13 @@ export async function gitlabChange(
     signal.throwIfAborted();
     if (!original || !updated)
       return unavailable("A pinned GitLab file version is unavailable.");
-    if (
-      file.status === "renamed" &&
-      file.previousPath &&
-      file.previousPath !== file.path &&
-      (await sameContents(original, updated, signal))
-    ) {
+    if (renamed(file) && (await sameContents(original, updated, signal))) {
       signal.throwIfAborted();
-      const patch = [
-        ...(typeof row.modeChange === "string" ? [row.modeChange] : []),
-        "similarity index 100%",
-        `rename from ${file.previousPath}`,
-        `rename to ${file.path}`,
-      ].join("\n");
       return {
         change: {
           ...boundedPatch(
             file,
-            patch,
+            renamePatch(file, row.modeChange),
             false,
             JSON.stringify([entry.before, entry.after]),
           ),

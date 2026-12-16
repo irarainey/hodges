@@ -15,6 +15,23 @@ import { explainGitHub404 } from "./github-access";
 import { providerHttpFailure } from "./provider-http";
 import { RepositoryRateLimitError } from "./rate-limit";
 
+// The REST comment list doesn't expose resolution. Keep the sole GraphQL
+// operation fixed here: callers supply neither a query nor a destination.
+const threadQuery = `query ReviewThreads($owner: String!, $name: String!, $number: Int!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 100, after: $after) {
+        nodes { isResolved comments(first: 1) { nodes { fullDatabaseId } } }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+  }
+}`;
+
+type FileAccept =
+  | "application/vnd.github.raw+json"
+  | "application/octet-stream";
+
 // Only send individual representation validators, never a wildcard, list,
 // malformed provider header, or an arbitrarily large value from storage.
 export function isEntityTag(tag: unknown): tag is string {
@@ -68,11 +85,19 @@ export function repositoryReader(
   // One reader serves one operation. In-flight siblings may finish, but no
   // optional read, fallback or token-renewal retry should start after a throttle.
   let rateLimit: RepositoryRateLimitError | undefined;
-  async function request(
+  function request(
     endpoint: URL,
     ifNoneMatch?: string,
-    accept?: "application/vnd.github.raw+json" | "application/octet-stream",
+    accept?: FileAccept,
     method: "GET" | "HEAD" = "GET",
+  ) {
+    return readResponse(endpoint, { method }, ifNoneMatch, accept);
+  }
+  async function readResponse(
+    endpoint: URL,
+    operation: { method: "GET" | "HEAD" } | { method: "POST"; body: string },
+    ifNoneMatch?: string,
+    accept?: FileAccept,
   ) {
     // Keep the checked destination independent of the caller during token renewal.
     const destination = new URL(endpoint.href);
@@ -91,10 +116,13 @@ export function repositoryReader(
       throw new RepositoryError("Invalid provider cache validator.");
     const timeout = AbortSignal.timeout(15000);
     const init = {
-      method,
+      ...operation,
       redirect: "error",
       headers: {
         ...headers,
+        ...(operation.method === "POST" && {
+          "Content-Type": "application/json",
+        }),
         ...(accept && { Accept: accept }),
         ...(ifNoneMatch && { "If-None-Match": ifNoneMatch }),
       },
@@ -214,6 +242,18 @@ export function repositoryReader(
       return rateLimit;
     },
     ...(gitlab && { gitlab: true as const }),
+    ...(github && {
+      reviewThreads: (number: number, after?: string) => {
+        const [owner, name] = repo.label.split("/");
+        return readResponse(new URL("/graphql", api), {
+          method: "POST",
+          body: JSON.stringify({
+            query: threadQuery,
+            variables: { owner, name, number, after },
+          }),
+        });
+      },
+    }),
     get,
     request,
     pullsUrl,

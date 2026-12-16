@@ -164,7 +164,13 @@ export async function pullContext(
 }
 
 export function pullResources(
-  { github, gitlab, get, request }: ReturnType<typeof repositoryReader>,
+  {
+    github,
+    gitlab,
+    get,
+    request,
+    reviewThreads,
+  }: ReturnType<typeof repositoryReader>,
   root: URL,
   number: number,
 ) {
@@ -180,6 +186,9 @@ export function pullResources(
   return {
     github,
     ...(gitlab && { gitlab }),
+    ...(reviewThreads && {
+      reviewThreads: (after?: string) => reviewThreads(number, after),
+    }),
     root,
     read,
     endpoint,

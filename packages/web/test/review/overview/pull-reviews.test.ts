@@ -5,6 +5,7 @@ import type {
 } from "@workspace/core/contracts";
 import { expect, it, vi } from "vitest";
 import { fixtureScores } from "../../../../core/test/fixtures/risk-scores";
+import { reviewActivity } from "../../../src/api/summary-queue";
 import { reviewActivityLabel } from "../../../src/review/overview/activity-label";
 import {
   createPullReviews,
@@ -101,6 +102,19 @@ it("tracks host file progress and ignores events arriving after cancellation", a
   if (!progress) throw new Error("Expected a progress listener");
   progress({ kind: "files-listed", total: 4 });
   progress({ kind: "file-start", path: "a.ts" });
+  progress({
+    kind: "file-start",
+    path: "a.ts",
+    chunk: { completed: 1, total: 2 },
+  });
+  progress({ kind: "model-calls", running: 3, queued: 2 });
+  expect(reviewActivity.value).toEqual({
+    running: 1,
+    callsRunning: 3,
+    filesRunning: 1,
+    filesQueued: 3,
+    callsQueued: 2,
+  });
   expect(reviews.states.get(7)?.files?.has("a.ts")).toBe(true);
   const count = () => reviews.states.get(7)?.fileCount;
   expect(count()).toEqual({ checked: 0, total: 4 });
@@ -117,6 +131,10 @@ it("tracks host file progress and ignores events arriving after cancellation", a
     reused: true,
   });
   expect(count()).toEqual({ checked: 2, total: 4, reused: 1 });
+  expect(reviewActivity.value).toMatchObject({
+    filesRunning: 1,
+    filesQueued: 1,
+  });
   progress({
     kind: "file-error",
     path: "failed.ts",
@@ -127,6 +145,10 @@ it("tracks host file progress and ignores events arriving after cancellation", a
     file: { path: "a.ts", fingerprint: "new", report: file },
   });
   expect(count()).toEqual({ checked: 4, total: 4, reused: 1, reviewed: 1 });
+  expect(reviewActivity.value).toMatchObject({
+    filesRunning: 0,
+    filesQueued: 0,
+  });
   progress({ kind: "checking-description", key: "original" });
   expect(descriptionProgress()).toBe("Checking the MR title and description…");
   expect(descriptionProgress("edited")).toBeUndefined();
@@ -172,6 +194,14 @@ it("tracks host file progress and ignores events arriving after cancellation", a
     currentDescriptionStatus(reviews.states.get(7), "original"),
   ).toBeUndefined();
   progress({ kind: "file-start", path: "late.ts" });
+  progress({ kind: "model-calls", running: 1, queued: 3 });
+  expect(reviewActivity.value).toEqual({
+    running: 0,
+    callsRunning: 0,
+    filesRunning: 0,
+    filesQueued: 0,
+    callsQueued: 0,
+  });
   expect(reviews.states.get(7)?.files).toBeUndefined();
   finish(report);
   await pending;

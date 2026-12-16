@@ -161,8 +161,8 @@ watch(details, () => {
 
 <template>
   <Teleport defer to="#pr-refresh-status">
-    <span v-if="savedOverview && tab === 'overview'" class="ms-3">Updating {{ terms.short }} details…</span>
-    <span v-if="cachedImageChecks" class="ms-3">Checking cached images for updates…</span>
+    <span v-if="savedOverview && tab === 'overview'">Updating {{ terms.short }} details…</span>
+    <span v-if="cachedImageChecks">Checking cached images for updates…</span>
   </Teleport>
   <template v-if="selected">
     <Button v-if="workspace.narrow" size="sm" variant="ghost" @click="emit('back')"

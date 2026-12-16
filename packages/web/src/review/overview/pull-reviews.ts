@@ -236,7 +236,7 @@ export function createPullReviews(
       const action =
         trigger === "automatic" ? "queueAutomaticPull" : "queueManualPull";
       const queued = { repository, number, signal: request.signal };
-      const result = await queueSummary(action, queued, () => {
+      const result = await queueSummary(action, queued, (track) => {
         if (!resumeDescription)
           update(number, { phase: overviewOnly ? "running" : "files" });
         return api.summarisePull(
@@ -253,11 +253,13 @@ export function createPullReviews(
             ...(overviewOnly && { overviewOnly: true }),
           },
           resumeDescription
-            ? undefined
+            ? track
             : (event) => {
                 if (request.signal.aborted) return;
+                if (event.kind === "model-calls") return track(event);
                 if (overviewOnly && event.kind !== "synthesis") return;
                 if (listed && event.revision !== listed.revision) return;
+                track(event);
                 if (event.kind === "files-listed") listed = event;
                 if (!matchesRevision(number, event.revision)) {
                   if (!listed) return;

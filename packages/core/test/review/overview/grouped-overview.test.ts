@@ -217,6 +217,70 @@ it("balances a 132-file overview without adding a model call or changing its inp
   ).toBe(true);
 });
 
+it("sends both sides of a possible move to their groups even when they sort into different batches", async () => {
+  const review = { scores, summary: common.repeat(3), findings: [] };
+  const changes = paths.slice(0, 60).map((path) => ({
+    path,
+    status: "modified",
+    partial: false,
+    patch: "+retry",
+    review,
+  }));
+  const first = {
+    ...changes[0],
+    status: "delete",
+    patch: "@@ -1 +0,0 @@\n-retry()",
+  };
+  const last = {
+    ...changes[59],
+    status: "add",
+    patch: "@@ -0,0 +1 @@\n+retry()",
+  };
+  const groups: OverviewInput[][] = [];
+  await synthesisePull(
+    {
+      title: "",
+      description: "",
+      commits: { items: [], truncated: false },
+      files: { items: [], truncated: false },
+    },
+    [first, ...changes.slice(1, -1), last],
+    async (evidence) => {
+      expect(evidence.coverage.digest?.omittedFileDetails).toBeGreaterThan(0);
+      expect(evidence.pathChanges?.matchingTextPairs).toBe(1);
+      return { scores, summary: common, level: "ok" };
+    },
+    signal(),
+    "branch",
+    0,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    {
+      slots: new SessionReviewSlots(),
+      async combine(inputs) {
+        groups.push(inputs);
+        return [{ path: inputs[0].path, summary: common }];
+      },
+    },
+  );
+  const batch = (path: string) =>
+    groups.find((group) => group.some((item) => item.path === path));
+  expect(batch(first.path)).not.toBe(batch(last.path));
+  for (const [file, other] of [
+    [first, last],
+    [last, first],
+  ])
+    expect(batch(file.path)).toContainEqual(
+      expect.objectContaining({
+        path: file.path,
+        matchingTextPath: other.path,
+        summary: review.summary,
+      }),
+    );
+});
+
 it("carries an already validated group through a merge without sending it to the model again", async () => {
   const changes = paths.slice(0, 193).map((path) => ({
     path,

@@ -4,7 +4,7 @@ import { isRecord } from "../pulls/context";
 import { githubFile } from "../pulls/github-files";
 import { isGitObjectId } from "../repository/object-id";
 import { invalid } from "./errors";
-import { branchPatches } from "./patches";
+import { branchPatches, verifiedBranchRename } from "./patches";
 import type { BranchReader } from "./refs";
 
 export async function githubComparison(
@@ -58,7 +58,8 @@ export async function githubComparison(
   )
     return invalid();
   const patches = branchPatches(selected);
-  const files = data.files.map((value) => {
+  const files = [];
+  for (const value of data.files) {
     if (
       !isRecord(value) ||
       typeof value.filename !== "string" ||
@@ -70,8 +71,12 @@ export async function githubComparison(
       1,
       patches.wanted(value.filename) ? displayPatchChars : undefined,
     );
-    return patches.take(file, value.patch, !!row.providerPartial, row.patchId);
-  });
+    const patch =
+      !value.patch && !patches.full && patches.wanted(file.path)
+        ? await verifiedBranchRename(reader, file, mergeBase, head, row)
+        : value.patch;
+    files.push(patches.take(file, patch, !!row.providerPartial, row.patchId));
+  }
   return {
     mergeBase,
     files: { items: files, truncated: files.length === 300 },

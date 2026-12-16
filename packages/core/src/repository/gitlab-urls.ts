@@ -1,5 +1,5 @@
 import { RepositoryError } from "./errors";
-import { isGitObjectId } from "./object-id";
+import { gitObjectIdFor, isGitObjectId } from "./object-id";
 import { isPinnedFile } from "./pinned-file";
 
 export function gitlabCommitUrl(root: URL, sha: string) {
@@ -9,7 +9,7 @@ export function gitlabCommitUrl(root: URL, sha: string) {
 }
 
 export function gitlabRawFileUrl(root: URL, path: string, version: string) {
-  if (!isPinnedFile(path, version))
+  if (!isPinnedFile(path, version, gitObjectIdFor("gitlab")))
     throw new RepositoryError("Invalid GitLab file path or commit ID.");
   const url = new URL(`repository/files/${encodeURIComponent(path)}/raw`, root);
   url.searchParams.set("ref", version);

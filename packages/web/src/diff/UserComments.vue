@@ -2,6 +2,7 @@
 import { MessageSquare } from "@lucide/vue";
 import type { FileComment, PullComment } from "@workspace/core/contracts";
 import { computed } from "vue";
+import { Badge } from "@/components/ui/badge";
 import PullMarkdown from "../content/PullMarkdown.vue";
 import { threadComments } from "./comment-threads";
 
@@ -17,6 +18,14 @@ const rows = computed(() => threadComments(props.comments));
           <span class="inline-flex items-center gap-1 rounded-full border border-current px-2 text-xs font-medium text-primary">
             <MessageSquare aria-hidden="true" class="size-3.5" />User comment
           </span>
+          <Badge v-if="comment.status" as="span" variant="outline" class="border-current py-0"
+            :class="{
+              'text-amber-800 dark:text-amber-300': comment.status === 'open',
+              'text-emerald-800 dark:text-emerald-300': comment.status === 'resolved',
+              'text-muted-foreground': comment.status === 'closed',
+            }">
+            {{ comment.status === "open" ? "Open" : comment.status === "closed" ? "Closed" : "Resolved" }}
+          </Badge>
           <strong><bdi>{{ comment.author }}</bdi></strong>
           <span v-if="comment.parentId" class="text-xs text-muted-foreground">Reply<template v-if="replyTo"> to <bdi>{{ replyTo }}</bdi></template></span>
           <time class="text-xs text-muted-foreground" :datetime="comment.createdAt">{{ new Date(comment.createdAt).toLocaleString() }}</time>

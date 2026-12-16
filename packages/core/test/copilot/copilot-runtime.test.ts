@@ -885,16 +885,22 @@ it("starts under a model slot and reuses idle runtimes, never sessions", async (
   const signal = new AbortController().signal;
   const release = gate();
   const blockers = [1, 2].map(() => slots.run(signal, () => release.promise));
-  const queued = vi.spyOn(slots, "run");
+  const progress = vi.fn();
   const job = summariseSelection(service, {
     grant: { url: "https://github.com/example/fixture", auth: "github" },
     number: 1,
     signal,
     credentials,
-    execution: { concurrency: 2, slots },
+    execution: { concurrency: 2, slots, progress },
   });
   try {
-    await vi.waitFor(() => expect(queued).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() =>
+      expect(progress).toHaveBeenCalledWith({
+        kind: "model-calls",
+        running: 0,
+        queued: 2,
+      }),
+    );
     expect(clients).toHaveLength(0);
     expect(existsSync(stateDirectory)).toBe(false);
   } finally {

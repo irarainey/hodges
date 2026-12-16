@@ -68,7 +68,7 @@ export function createCommitReviews(
     setState(commit, { phase: "queued" });
     try {
       const queued = { repository, number, signal };
-      const result = await queueSummary("queueCommit", queued, () => {
+      const result = await queueSummary("queueCommit", queued, (track) => {
         setState(commit, { phase: "running" });
         return api.summarisePull(
           repository,
@@ -81,6 +81,7 @@ export function createCommitReviews(
           (event) => {
             if (signal.aborted || (event.revision && event.revision !== commit))
               return;
+            track(event);
             const state = states.value.get(commit);
             if (event.kind === "files-listed")
               setState(commit, {

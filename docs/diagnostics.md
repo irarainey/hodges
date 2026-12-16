@@ -16,7 +16,7 @@ The `#` number pairs the start and end of **one operation from one source**. It'
 
 For a branch, start with the action rather than a PR number. `list repository branches` loads the picker, `check selected branch tip` checks for a push, and `compare branch to default` fetches changes against the configured target. `review branch` and `review branch file` are model reviews, not refreshes.
 
-For [**Sources**](guide/review-order.md#trace-a-change-to-its-files), look for `toggle overview sources`, `open overview source` and `return to overview`. These record navigation, not the heading, path or excerpt. A completed `open overview source` means the interface selected the file, not that its diff finished loading.
+For [**Sources**](guide/review-order.md#trace-a-change-to-its-files), look for `toggle overview sources`. Choosing a path records `open overview source`; **Follow this change** records `follow overview change`. Trace the remaining steps with `next overview source`, `previous overview source` and `return to overview`. These events record navigation, not the heading, path or excerpt. Selecting a file doesn't mean its diff finished loading.
 
 ## A PR won't open, or a count looks wrong
 
@@ -34,13 +34,15 @@ On `read PR details`, compare `filesWithCommit` with `changedFiles` to see how m
 
 ## A review is slow
 
-For a PR review, start with `queue manual PR review` or `queue automatic PR review`. A `completed` queue entry means the request got a turn, not that the review finished. `read review snapshot` measures the time spent fetching or checking the changes.
+For a PR review, start with `queue manual PR review` or `queue automatic PR review`. A `completed` queue entry means the request got a turn, not that the review finished. This is separate from the [status bar's **queued** count](guide/review-order.md#read-the-status-bar), which measures model calls waiting for a slot. `read review snapshot` measures the time spent fetching or checking the changes.
 
 To compare desktop builds, use the same commit, model, review settings and action in each. A full review and **Rewrite overview** do different work. Compare the timestamps of the host's `review PR: started` (or `review branch: started`) and the matching `review execution: started`. That gap measures setup before the review itself. Use `review execution: completed` for the review duration, not `application: completed`, which doesn't measure how long it took the window to become usable.
 
 Then look at `review execution`. PR and branch runs both have an operation number: match it to `reviewRun` on each model attempt. `reviewScope=branch`, `branch-file` or `branch-overview-only` identifies branch work without logging the branch name. The clock starts on the host: `firstFileMs` is the time to the first file result, not the time since you clicked the review button. `totalMs` includes cleanup. `fileCacheHits` counts reused results; `fileAssessments` counts new assessments (a large file can have several); `sdkSends` counts requests to the model SDK. Calls can overlap, so don't add their durations.
 
 `sourceReads` counts provider requests. Compare `snapshotReads`, `fileEvidenceReads` and `freshnessReads` to see whether Hodges was loading the comparison, checking file evidence or verifying that results were still current. Each has a matching `ReadMs` field (for example `freshnessReadMs`): these sum the time until response headers or fetch failure, not body processing or model time. Overlapping requests can add up to more than wall-clock time. On a prepared snapshot hit, `preparedSnapshotReads` and `preparedSnapshotReadMs` show the part already spent opening the PR. They are included in the snapshot figures and the read total; don't add them again.
+
+### Why were files reviewed again?
 
 If `fileCacheHits=0`, check `reviewScope` and `freshRequested`. `reviewScope=overview-only` means Hodges must reuse current file reviews or stop; `whole` means it can review files. A fresh request isn't proof that Hodges discarded saved work: it resets the file cache only for a rerun of an already reviewed head. The following counts explain individual file decisions without naming the files:
 
@@ -53,9 +55,13 @@ Excluded files and unreadable patches don't imply a cache miss. An interrupted r
 
 On a whole-PR run, `fileCacheNoHistory` means there was no retained file history for that path. `fileCacheOtherProfile` means none of its history could confirm the current review settings and prompt instructions. `fileCacheEvidenceChanged` means the patch or review context didn't match, and `fileCacheCheckRequired` means a previous finding needs checking again. These counts explain misses above; don't add them to the miss total. A new commit can trigger a whole-PR update that verifies every eligible file but reuses unchanged reviews. Only `reviewScope=commit` refers to a review of that commit's own changes.
 
+### Compare model calls and usage
+
 To track first-pass success, divide `fileFirstPassAccepted` by `fileFirstPassAttempts` across comparable runs. These count initial SDK sends for individual file or block drafts, once per reviewer. Cached results, corrections, fresh-session retries, finding checks and combining drafts or blocks don't count. An overview-only run has no file drafts and no rate.
 
 `providerDurationMs` sums the call durations reported by the model provider; parallel calls can make it longer than `totalMs`. `inputTokens`, `outputTokens` and `cacheReadTokens` sum only the usage fields the SDK reports. A missing field is unknown, not zero. These counts are not a bill.
+
+### Why is the overview still running?
 
 If all the files have finished but the overview hasn't, look for `combine review evidence`. On a large review, several of these calls can run before `assess PR` or `assess branch`. They combine completed reviews; they don't review the files again. `overviewGroupCacheHits` counts groups reused without another model call, including groups of earlier summaries. A hit does not skip the final overview.
 

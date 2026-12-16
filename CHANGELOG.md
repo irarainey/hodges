@@ -5,9 +5,16 @@
 ### Added
 
 - [**Follow this change**](docs/guide/first-review.md#follow-one-behaviour-into-the-diff) in **Overview → Sources** takes you through the evidence for one behaviour on a PR, MR or pushed branch. Use **Previous** and **Next** to follow code and configuration, then tests and supporting documentation. Hodges scrolls to matching lines or blocks in the inline or side-by-side diff. **Back to overview** returns to the same explanation.
+- Comments and replies show **Open**, **Resolved** or **Closed** when the provider reports a thread status.
+- The status bar shows active reviews, file progress and how many model calls are in flight or queued across repositories.
+
+### Changed
+
+- PR, MR and branch [overviews](docs/guide/review-order.md#3-overview-how-do-the-edits-work-together) now compare behaviour before and after the change across files, including moves and renames. When the work is mostly a refactor, Hodges explains what moved, what stayed the same and which edits still change behaviour.
 
 ### Fixed
 
+- Hodges can now review a file move even when the provider omits the diff, if it can verify that the old and new contents match.
 - Fixed missing comments and icons in **Files**. On Azure DevOps, comments now follow their lines when a later push moves them.
 - Restored missing links to the last commit that changed a file on Azure DevOps, especially for deleted files.
 

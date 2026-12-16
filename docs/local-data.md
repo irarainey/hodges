@@ -24,11 +24,15 @@ Hodges stores workspace preferences separately from the sign-in session. These i
 
 Theme, zoom, [sidebar list visibility and divider positions](guide/pull-list.md#choose-which-lists-to-show) are stored in the browser itself. Restoring the server's data directory doesn't restore a browser's layout.
 
-The server creates `hodges.sqlite` and a random `session.key`. It encrypts model credentials (including rotating GitHub refresh tokens) and repository grants with AES-256-GCM before writing them. **Hodges does not encrypt saved reviews, conversations, cached source or workspace preferences.** Reviews can include changed file paths and comparison revisions. Preferences include repository addresses, filters and custom review guidance. Protect the volume and backups as private source data, using disk encryption if required. Never put this directory in source control or a web-served directory.
+### Protect the data directory
+
+The server creates `hodges.sqlite` and a random `session.key`. It encrypts model credentials (including rotating GitHub refresh tokens) and repository grants with AES-256-GCM before writing them. **Hodges does not encrypt saved reviews, conversations, cached source or workspace preferences.** Protect the volume and backups as private source data, using disk encryption if required. Never put this directory in source control or a web-served directory.
 
 `HODGES_DATA_DIR` does not relocate the model runtime. The server account also needs a writable home directory: each SDK runtime gets a temporary working directory under `~/.hodges/runtime`, removed when the runtime shuts down. It is not needed to restore a session.
 
 On POSIX the directory and key must be owned by the server account, with no group or other access (normally `0700` and `0600`). On Windows, startup uses Windows PowerShell to verify that the directory and key are owned by the server account, `SYSTEM` or the local `Administrators` group, and grant access only to those identities. This includes inherited permissions and permissions the directory grants to new files. If Hodges cannot verify the ACLs, it refuses to start. Use a private parent directory and correct the permissions in **Properties → Security → Advanced**; for an existing installation, keep the original key. Tightening permissions does not revoke any credentials that were already exposed.
+
+### Back up or reset the server
 
 To back up, stop the server and copy the whole directory, including its key and any SQLite journal files. Without the key, Hodges can't recover saved credentials. Restoring a backup can bring back cleared reviews or undo a sign-out or repository removal in Hodges if the saved session hasn't expired. It can't make a token revoked at GitHub, GitLab or Azure DevOps valid again.
 

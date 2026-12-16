@@ -47,6 +47,16 @@ export function modified(status: string) {
   return !removed(status) && !/^(?:added|add)$/i.test(status);
 }
 
+export function renamed(
+  file: FileSummary,
+): file is FileSummary & { previousPath: string } {
+  return (
+    !!file.previousPath &&
+    file.previousPath !== file.path &&
+    file.status.split(",").some((flag) => /^renamed?$/i.test(flag.trim()))
+  );
+}
+
 export function boundedPatch(
   file: FileSummary & { revision?: string },
   source: string,

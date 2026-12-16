@@ -71,6 +71,7 @@ export type ReviewBudget = ReturnType<typeof reviewBudget>;
 export type BatchProgress = { completed: number; total: number };
 
 export type ReviewProgress = { revision?: string } & (
+  | { kind: "model-calls"; running: number; queued: number }
   | { kind: "files-listed"; total: number }
   | {
       kind: "file-start";

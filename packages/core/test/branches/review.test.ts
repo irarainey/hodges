@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import {
@@ -28,6 +29,36 @@ import {
 } from "./fixture";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("checks a GitHub branch rename against the listed blob, not the zero line counts", async () => {
+  const comparison = data();
+  const file = {
+    filename: "new.ts",
+    previous_filename: "src/old.ts",
+    status: "renamed",
+    additions: 0,
+    deletions: 0,
+    sha: createHash("sha1").update("blob 4\0same").digest("hex"),
+  };
+  comparison.files = [file];
+  const { fetch } = provider(comparison);
+  const fixture = fetch.getMockImplementation();
+  if (!fixture) throw Error("Missing provider");
+  let before = "same";
+  fetch.mockImplementation(async (url, init) => {
+    if (url.pathname.endsWith("/contents/src/old.ts")) {
+      expect(url.searchParams.get("ref")).toBe(ancestor);
+      return new Response(before);
+    }
+    return fixture(url, init);
+  });
+  expect((await compare()).files.items[0]).toMatchObject({
+    partial: false,
+    patch: "similarity index 100%\nrename from src/old.ts\nrename to new.ts",
+  });
+  before = "different";
+  expect((await compare()).files.items[0]).toMatchObject({ partial: true });
+});
 
 it("renews the standalone branch deadline between completed blocks", async () => {
   const response = data();
@@ -197,9 +228,11 @@ it("awaits the successful, unavailable and failed file notifications before writ
       expect.objectContaining({ kind: "file-unavailable", path: "huge.ts" }),
     ]),
   );
-  expect(events.slice(-2)).toEqual([
+  expect(events.slice(-4)).toEqual([
     { kind: "synthesis", revision },
     { kind: "synthesis", revision, writing: true },
+    { kind: "model-calls", running: 1, queued: 0, revision },
+    { kind: "model-calls", running: 0, queued: 0, revision },
   ]);
   expect(result.overview).toMatchObject({
     failedFilePaths: ["retry.ts"],
@@ -308,7 +341,9 @@ it("announces large overview groups after the file work and before writing", asy
     );
   expect(groups[0]).toMatchObject({ completed: 0 });
   expect(groups.at(-1)?.completed).toBe(groups[0].total);
-  expect(events.at(-1)).toMatchObject({ kind: "synthesis", writing: true });
+  expect(events.findLast((event) => event.kind === "synthesis")).toMatchObject({
+    writing: true,
+  });
   combine.mockClear();
   await reviewBranch(service, options);
   expect(combine).not.toHaveBeenCalled();

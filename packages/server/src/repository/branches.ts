@@ -126,18 +126,8 @@ export function registerBranchRoutes(
         revision: c.req.query("revision"),
         slots: session.slots,
       };
-      if (action === "file") {
-        const file = await reviewJob(session, () =>
-          reviewBranchFile(engine, {
-            ...common,
-            signal,
-            path: c.req.query("path"),
-          }),
-        );
-        signal.throwIfAborted();
-        return compressibleJson(c, file);
-      }
-      const overviewOnly = c.req.query("overviewOnly");
+      const overviewOnly =
+        action === "review" ? c.req.query("overviewOnly") : undefined;
       if (overviewOnly !== undefined && overviewOnly !== "true")
         throw new RepositoryError("Invalid overview-only review request.");
       return await readRepositoryResponse(
@@ -145,15 +135,19 @@ export function registerBranchRoutes(
         signal,
         session.lifetime.signal,
         (lifetime, progress?: (event: ReviewProgress) => Promise<void>) =>
-          reviewJob(session, () =>
-            reviewBranch(engine, {
-              ...common,
+          reviewJob(session, async () => {
+            const request = { ...common, signal: lifetime, progress };
+            if (action === "file")
+              return reviewBranchFile(engine, {
+                ...request,
+                path: c.req.query("path"),
+              });
+            return reviewBranch(engine, {
+              ...request,
               checkpoints: session.reviews.checkpoints,
-              signal: lifetime,
               overviewOnly: overviewOnly === "true" ? true : undefined,
-              progress,
-            }),
-          ),
+            });
+          }),
         "progress",
       );
     } catch (error) {

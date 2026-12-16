@@ -152,6 +152,8 @@ it("reopens a verified overview, invalidates it on individual review and rewrite
   expect(progress.mock.calls.map(([event]) => event.kind)).toEqual([
     "synthesis",
     "synthesis",
+    "model-calls",
+    "model-calls",
   ]);
   expect((await open()).cached).toEqual({
     files: [file],

@@ -154,6 +154,90 @@ it("provides available raw patches and original assessments when the entire payl
   expect(evidence.coverage).not.toHaveProperty("digest");
 });
 
+const oldFile = {
+  ...writer,
+  path: "legacy/save.ts",
+  status: "removed",
+  patch: "@@ -1,2 +0,0 @@\n-export function save() {\n-  return persist(); }",
+};
+const newFile = {
+  ...writer,
+  path: "storage/write.ts",
+  status: "added",
+  patch: "@@ -0,0 +1,2 @@\n+export function save() {\n+  return persist(); }\n",
+};
+
+it.each([false, true])(
+  "links moved text but keeps edited and unreviewable renames distinct (digest: %s)",
+  async (digest) => {
+    const edited = {
+      ...writer,
+      path: "storage/retry.ts",
+      previousPath: "legacy/retry.ts",
+      status: "edit, rename",
+      patch: "@@ -1 +1 @@\n-attempts = 3\n+attempts = 5",
+      review: {
+        ...writer.review,
+        summary: "Retries now allow five attempts instead of three.",
+      },
+    };
+    const unavailable = {
+      ...missing,
+      status: "renamed",
+      previousPath: "old.bin",
+    };
+    const evidence = await synthesise([
+      newFile,
+      edited,
+      oldFile,
+      unavailable,
+      ...(digest
+        ? [{ ...writer, patch: "x".repeat(maxPullEvidenceBytes) }]
+        : []),
+    ]);
+    expect(Boolean(evidence.coverage.digest)).toBe(digest);
+    if (digest)
+      expect(evidence.pathChanges).toEqual({
+        listedRenames: 2,
+        unreviewedRenames: 1,
+        matchingTextPairs: 1,
+      });
+    expect(evidence.changes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          path: oldFile.path,
+          matchingTextPath: newFile.path,
+        }),
+        expect.objectContaining({
+          path: newFile.path,
+          matchingTextPath: oldFile.path,
+        }),
+        expect.objectContaining(unavailable),
+        expect.objectContaining({
+          path: edited.path,
+          previousPath: edited.previousPath,
+          ...(digest
+            ? { summary: edited.review.summary }
+            : { patch: edited.patch }),
+        }),
+      ]),
+    );
+    expect(evidence.coverage.reviewed).toBe(evidence.changes.length - 1);
+  },
+);
+
+it("doesn't pair ambiguous copies, partial files or different final newlines", async () => {
+  for (const candidates of [
+    [newFile, { ...newFile, path: "copy.ts" }],
+    [{ ...newFile, partial: true }],
+    [{ ...newFile, patch: `${newFile.patch}\\ No newline at end of file` }],
+    [{ ...newFile, patch: newFile.patch.replace("persist", "discard") }],
+  ]) {
+    const evidence = await synthesise([oldFile, ...candidates]);
+    expect(evidence.changes.some((file) => file.matchingTextPath)).toBe(false);
+  }
+});
+
 it("switches from raw patches to a digest at the exact size of the serialized UTF-8 envelope", async () => {
   const row = { ...writer, patch: '+"quoted" 😀\n' };
   const extra =

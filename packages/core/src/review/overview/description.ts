@@ -36,6 +36,7 @@ export function descriptionEvidence(
     coverage,
     files: selected.map((change) => ({
       path: change.path,
+      ...(change.previousPath && { previousPath: change.previousPath }),
       status: change.status,
       ...("partial" in change && change.partial && { partial: true }),
       summary:

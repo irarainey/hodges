@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Info, Minus, Plus, SlidersHorizontal } from "@lucide/vue";
+import { Info, LoaderCircle, Minus, Plus, SlidersHorizontal } from "@lucide/vue";
 import { useEventListener } from "@vueuse/core";
 import { appName, displayName, userGuideUrl } from "@workspace/core/contracts";
 import { TooltipContent, TooltipProvider, TooltipRoot, TooltipTrigger } from "reka-ui";
@@ -10,6 +10,7 @@ import { version } from "../../../desktop/package.json";
 import { providerNames, useSession } from "../account/session";
 import { webActivity } from "../api/activity";
 import { watchHostedDiagnostics } from "../api/hosted-diagnostics";
+import { reviewActivity } from "../api/summary-queue";
 import ApplicationPreferences from "../preferences/ApplicationPreferences.vue";
 import { usePreferences } from "../preferences/preferences";
 import { useWorkspaceProfile } from "../preferences/workspace-profile";
@@ -42,6 +43,17 @@ const about = ref<HTMLDialogElement>();
 const session = useSession();
 const settings = usePreferences();
 const modelNoun = computed(() => settings.selectedModels.length > 1 ? "Models" : "Model");
+const activityLabels = computed(() => {
+  const { running, filesRunning, filesQueued, callsRunning, callsQueued } = reviewActivity.value;
+  const labels: string[] = [];
+  if (running)
+    labels.push(`${running} ${running === 1 ? "review" : "reviews"} running`);
+  if (filesRunning || filesQueued)
+    labels.push(`${filesRunning} ${filesRunning === 1 ? "file" : "files"} in progress, ${filesQueued} not started`);
+  if (running || filesRunning || filesQueued)
+    labels.push(`${callsRunning} model ${callsRunning === 1 ? "call" : "calls"} in flight, ${callsQueued} queued`);
+  return labels;
+});
 const connectionLabel = computed(() => {
   const status = session.status;
   if (session.progress) return session.progress;
@@ -198,7 +210,13 @@ onMounted(() => {
   <footer class="status-bar">
     <div class="flex flex-wrap items-center">
       <span role="status">{{ modelNoun }}: <button type="button" class="status-model" :disabled="!inWorkspace" aria-haspopup="dialog" :aria-label="`Change review ${modelNoun.toLowerCase()}: ${settings.modelLabel}`" :title="`Change review ${modelNoun.toLowerCase()}`" @click="preferences?.open('model')">{{ settings.modelLabel }}</button></span>
-      <span id="pr-refresh-status" role="status" class="inline-flex flex-wrap"></span>
+      <span role="status" aria-atomic="true" class="status-items tabular-nums">
+        <span v-for="(label, index) in activityLabels" :key="index" class="inline-flex items-center gap-1">
+          <LoaderCircle v-if="index === 0" aria-hidden="true" class="size-3 text-primary motion-safe:animate-spin" />
+          {{ label }}
+        </span>
+      </span>
+      <span id="pr-refresh-status" role="status" class="status-items"></span>
     </div>
     <fieldset v-if="zoom.percent !== 100" ref="zoomControls" class="status-zoom">
       <legend class="sr-only">UI zoom</legend>

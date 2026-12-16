@@ -6,9 +6,9 @@ Download `Hodges-<version>-x64-setup.exe` from the intended [GitHub release](htt
 
 Setup adds **Hodges** and **Uninstall Hodges** to the **Hodges** folder in your Start menu. **Create a desktop shortcut** is off by default. Setup remembers your choice on updates. On a first install, leave **Launch Hodges** checked to open the app when you select **Finish**. Updates, repairs and silent installs don't launch Hodges.
 
-Setup checks for the [WebView2 Runtime](guide/install.md) before installing or repairing Hodges. If it's missing, choose **Yes** to run Microsoft's Evergreen installer. It needs internet access. Setup checks again before continuing. For a silent deployment, install WebView2 first: silent Setup stops if it's missing. You can remove Hodges without WebView2.
+Setup checks for the [WebView2 Runtime](guide/install.md#windows-requirements-and-upgrades) before installing or repairing Hodges. If it's missing, choose **Yes** to run Microsoft's Evergreen installer. It needs internet access. Setup checks again before continuing. For a silent deployment, install WebView2 first: silent Setup stops if it's missing. You can remove Hodges without WebView2.
 
-**Upgrading from 1.x:** Uninstall the 1.x APPX or Setup installation first. The 2.x installer can't import those repository connections. Follow the [installation guide](guide/install.md) to start with a new profile.
+**Upgrading from 1.x?** Follow the [upgrade instructions](guide/install.md#windows-requirements-and-upgrades) before running Setup.
 
 If you already installed Hodges 2.x using the Setup EXE, close Hodges and run the newer Setup EXE to update. Run the **same version** again to choose **Repair** (restore the application files in their existing folder) or **Remove** (open the uninstaller for confirmation). You can also uninstall from **Settings → Apps → Installed apps → Hodges**. Neither option removes the credentials, settings or reviews in your user profile. Silent installs do not show the maintenance choices.
 
@@ -20,7 +20,7 @@ If you already installed Hodges 2.x using the Setup EXE, close Hodges and run th
 
 Keep `hodges.exe`, `bin` and `Resources` together. To move Hodges, move the whole folder. If you want a desktop shortcut, create one to `hodges.exe` rather than moving the executable. You don't need to open anything inside `bin` or install Bun.
 
-If the launcher can't find [WebView2](guide/install.md), it offers to open Microsoft's download page. The ZIP doesn't install it for you. Install the Evergreen Runtime, then open `hodges.exe` again.
+If the launcher can't find WebView2, [install the runtime](guide/install.md#windows-requirements-and-upgrades) and reopen `hodges.exe`.
 
 **Updating or switching builds:** Close Hodges before opening the new copy. Otherwise, opening Hodges again brings the existing window to the front, even if it's minimised. If you made a shortcut, point it to the new copy.
 

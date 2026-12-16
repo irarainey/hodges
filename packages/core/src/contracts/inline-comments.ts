@@ -1,6 +1,7 @@
 export interface PullComment {
   id: string;
   parentId?: string;
+  status?: "open" | "resolved" | "closed";
   author: string;
   createdAt: string;
   body: string;
@@ -48,8 +49,15 @@ function hasCommentFields(
     boundedText(value.id, 128) &&
     (!("parentId" in value) ||
       (boundedText(value.parentId, 128) && value.parentId !== value.id)) &&
+    (!("status" in value) ||
+      value.status === "open" ||
+      value.status === "resolved" ||
+      value.status === "closed") &&
     Object.keys(value).length ===
-      4 + extraFields + Number("parentId" in value) &&
+      4 +
+        extraFields +
+        Number("parentId" in value) +
+        Number("status" in value) &&
     "author" in value &&
     boundedText(value.author, 512) &&
     "createdAt" in value &&

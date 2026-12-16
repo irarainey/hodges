@@ -1,7 +1,50 @@
+import type { ReviewProgress } from "@workspace/core/contracts";
 import { afterEach, expect, it, vi } from "vitest";
-import { fileReport, fixture, repo, signal } from "../fixtures/review-flow";
+import {
+  fileReport,
+  fixture,
+  gate,
+  repo,
+  signal,
+} from "../fixtures/review-flow";
 
 afterEach(() => vi.restoreAllMocks());
+
+it("counts concurrent reviewers of one file and moves a waiting call into a free slot", async () => {
+  const hold = gate();
+  const f = fixture(1, 80, async () => {
+    await hold.promise;
+    return fileReport;
+  });
+  const calls: ReviewProgress[] = [];
+  const pending = f.client.summarisePull(
+    repo,
+    1,
+    signal(),
+    undefined,
+    "lead,second,third",
+    undefined,
+    { concurrency: 2 },
+    (event) => {
+      if (event.kind === "model-calls") calls.push(event);
+    },
+  );
+  try {
+    await vi.waitFor(() =>
+      expect(calls.at(-1)).toMatchObject({ running: 2, queued: 1 }),
+    );
+    expect(f.summariseFile).toHaveBeenCalledTimes(2);
+    await f.client.setReviewConcurrency(3);
+    await vi.waitFor(() =>
+      expect(calls.at(-1)).toMatchObject({ running: 3, queued: 0 }),
+    );
+    expect(f.summariseFile).toHaveBeenCalledTimes(3);
+  } finally {
+    hold.resolve();
+    await pending;
+  }
+  expect(calls.at(-1)).toMatchObject({ running: 0, queued: 0 });
+});
 
 it("runs queue reviews with bounded parallelism and regenerates only the final synthesis on a warm large PR", async () => {
   let active = 0,

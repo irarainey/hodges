@@ -61,6 +61,29 @@ it("asks for impact-first ordering both within large-PR groups and across the fi
   expect(overviewGroupPrompt.prompt).toContain("original array indexes");
 });
 
+it("compares behaviour across moves without treating a refactor as a new feature", () => {
+  const file = reviewPrompt("file", reviewBudget("file"));
+  expect(file.instruction).toMatch(/previousPath to path/);
+  expect(file.instruction).toMatch(/don't invent changed lines/i);
+  expect(fileSummaryPrompt(reviewBudget("file")).instruction).toMatch(
+    /removals with additions across blocks/i,
+  );
+  expect(overviewGroupPrompt.instruction).toMatch(
+    /matchingTextPath.*another group/i,
+  );
+  const final = reviewPrompt("whole PR", reviewBudget("whole PR", "short"));
+  expect(final.instruction).toMatch(
+    /compare the old and new behaviour across files and groups/i,
+  );
+  expect(final.instruction).toMatch(/mainly a refactor.*first explanation/i);
+  expect(final.instruction).toMatch(
+    /behaviour also changes.*priority by impact/i,
+  );
+  expect(final.instruction).toMatch(
+    /neither identical text nor a rename proves equivalent behaviour/i,
+  );
+});
+
 it("requires a section per outcome even in short multi-change overviews, not in file or commit reviews", () => {
   const { instruction } = reviewPrompt(
     "whole PR",

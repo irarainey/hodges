@@ -1,6 +1,28 @@
 import { createTwoFilesPatch, OMIT_HEADERS } from "diff";
 import type { FileSummary } from "../pulls/context";
+import { renamed } from "./preview";
 import { type StreamedText, streamedPatch } from "./streamed-patch";
+
+// Call only after comparing the pinned versions, never for an omitted diff.
+export function renamePatch(
+  file: FileSummary & { previousPath: string },
+  modeChange?: unknown,
+) {
+  const path = (name: string) =>
+    /[\r\n]/.test(name) ? JSON.stringify(name) : name;
+  return [
+    ...(typeof modeChange === "string" ? [modeChange] : []),
+    "similarity index 100%",
+    `rename from ${path(file.previousPath)}`,
+    `rename to ${path(file.path)}`,
+  ].join("\n");
+}
+
+function unchanged(file: FileSummary, identity?: string) {
+  return renamed(file)
+    ? { patch: renamePatch(file), identity }
+    : { reason: "There are no changed lines of text." };
+}
 
 export async function versionsPatch(
   file: FileSummary,
@@ -13,8 +35,7 @@ export async function versionsPatch(
 > {
   signal.throwIfAborted();
   if (typeof before === "string" && typeof after === "string") {
-    if (before === after)
-      return { reason: "There are no changed lines of text." };
+    if (before === after) return unchanged(file);
     let lines = 0;
     for (const text of [before, after]) {
       for (let i = 0; i < text.length; i++) {
@@ -35,7 +56,6 @@ export async function versionsPatch(
     }
   }
   const result = await streamedPatch(before, after, signal);
-  return result.patch
-    ? result
-    : { reason: result.reason ?? "There are no changed lines of text." };
+  if (result.reason !== undefined || result.patch) return result;
+  return unchanged(file, result.identity);
 }

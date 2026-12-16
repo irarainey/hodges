@@ -86,6 +86,7 @@ export function summariseSelection(
   async function run(engine: PullAssessments, lifetime: ReviewLifetime) {
     const { signal } = lifetime;
     const slots = execution.slots ?? new SessionReviewSlots();
+    if (execution.progress) slots.trackCalls(lifetime, execution.progress);
     if (execution.concurrency !== undefined)
       slots.setLimit(execution.concurrency);
     recordReviewMetric("concurrencyLimit", slots.capacity);

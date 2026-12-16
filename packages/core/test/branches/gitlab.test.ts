@@ -26,10 +26,12 @@ function gitlab({
   refs = { base, head, ancestor },
   diffs,
   response,
+  raw,
 }: {
   refs?: { base: string; head: string; ancestor: string };
   diffs?: Record<string, unknown>[];
   response?: () => Response;
+  raw?: (path: string, ref: string | null) => Response;
 } = {}) {
   const fetch = vi.fn(async (url: URL, init: RequestInit) => {
     expect(init.method).toBe("GET");
@@ -68,6 +70,8 @@ function gitlab({
       expect(params.getAll("refs[]")).toEqual([refs.base, refs.head]);
       return Response.json({ id: refs.ancestor });
     }
+    if (raw && path.startsWith("/repository/files/"))
+      return raw(path, params.get("ref"));
     if (path !== "/repository/compare")
       throw Error("Unexpected GitLab request");
     expect(Object.fromEntries(params)).toEqual({
@@ -125,6 +129,47 @@ it("keeps a GitLab SHA-256 comparison, including the reviewed head, verifiable w
   );
   refs.ancestor = ancestor;
   await expect(compare()).rejects.toThrow("unexpected branch comparison");
+});
+
+it("keeps GitLab branch mode and rename metadata only for verified equal contents", async () => {
+  let after = "same";
+  const refs = {
+    head: "a".repeat(64),
+    base: "b".repeat(64),
+    ancestor: "c".repeat(64),
+  };
+  gitlab({
+    refs,
+    diffs: [
+      {
+        old_path: "before.sh",
+        new_path: "after.sh",
+        renamed_file: true,
+        a_mode: "100644",
+        b_mode: "100755",
+        diff: "",
+      },
+    ],
+    raw(path, ref) {
+      if (path === "/repository/files/before.sh/raw" && ref === refs.ancestor)
+        return new Response("same");
+      if (path === "/repository/files/after.sh/raw" && ref === refs.head)
+        return new Response(after);
+      throw Error("Unexpected file version");
+    },
+  });
+  const compare = () =>
+    getBranchComparison(project, credentials, branch, signal);
+  expect((await compare()).files.items[0]).toMatchObject({
+    partial: false,
+    patch:
+      "old mode 100644\nnew mode 100755\nsimilarity index 100%\nrename from before.sh\nrename to after.sh",
+  });
+  after = "different";
+  expect((await compare()).files.items[0]).toMatchObject({
+    partial: true,
+    patch: "old mode 100644\nnew mode 100755",
+  });
 });
 
 it("includes old and new modes in patch identity and reviewed evidence, not as proof of omitted text", async () => {

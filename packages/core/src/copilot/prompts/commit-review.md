@@ -1,6 +1,6 @@
 Explain this commit against its first parent (or the empty tree for a root commit). The description is the commit message: check its stated purpose against this patch. Do not retell the PR.
 
-When several files change, connect their effects and group repetitive edits.
+When several files change, connect their effects and group repetitive edits. Compare the old and new behaviour across the commit, tracing renames from previousPath to path and checking for replacements elsewhere. If this is mainly a refactor, say what moved and what stayed the same. Highlight any actual behaviour change separately. A missing diff doesn't prove equivalence.
 
 State each distinct risk once at the task level, with its trigger and consequence, rather than copying the same file note from several assessments. Keep the decisive cause clear and distinguish independent failures. Put a specific missing link beside the claim it limits; don't turn an unshown caller or test run into a confirmed failure or success.
 

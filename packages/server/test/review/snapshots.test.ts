@@ -204,8 +204,13 @@ it("opens and reviews one snapshot, streams progress before completion, and veri
   );
   try {
     await vi.waitFor(() =>
-      expect(events.filter((e) => e.kind === "file-start")).toHaveLength(2),
+      expect(events.at(-1)).toMatchObject({
+        kind: "model-calls",
+        running: 2,
+        queued: 0,
+      }),
     );
+    expect(events.filter((e) => e.kind === "file-start")).toHaveLength(2);
     expect(events[0]).toMatchObject({ kind: "files-listed", total: 20 });
     expect(f.summarisePull).not.toHaveBeenCalled();
   } finally {
@@ -228,7 +233,11 @@ it("opens and reviews one snapshot, streams progress before completion, and veri
   );
   expect(result.coverage?.reviewed).toBe(20);
   expect(events.filter((e) => e.kind === "file-done")).toHaveLength(20);
-  expect(events.at(-1)?.kind).toBe("synthesis");
+  expect(events.slice(-3)).toMatchObject([
+    { kind: "synthesis", writing: true },
+    { kind: "model-calls", running: 1, queued: 0 },
+    { kind: "model-calls", running: 0, queued: 0 },
+  ]);
   expect(f.reads.filter((p) => p.endsWith("/pulls/1"))).toHaveLength(4); // Open, verify listings, claim the ticket, verify before save.
   expect(f.reads.filter((p) => p.endsWith("/commits"))).toHaveLength(1);
   expect(f.reads.filter((p) => p.endsWith("/reviews"))).toHaveLength(1);

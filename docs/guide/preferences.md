@@ -46,7 +46,9 @@ Neither switch starts a separate commit review.
 
 ### How many calls run at once
 
-**Concurrent reviews** limits how many model assessments can run at once (1–12, default 8). Manual and automatic reviews share that limit. A large file starts with one block and can work on up to four at once. Waiting calls go first. Hodges starts an extra block only if there are enough free slots for all its models plus one slot for other work. For example, with three slots and one model, a file can review two blocks in parallel. With Rubberduck, if even the first block has more models than slots, its models take turns.
+**Concurrent reviews** limits how many model assessments can run at once (1–12, default 8). Manual and automatic reviews share that limit. The [status bar](review-order.md#read-the-status-bar) shows how many calls are in flight and how many are waiting.
+
+A large file starts with one block and can work on up to four at once. Waiting calls go first. Hodges starts an extra block only if there are enough free slots for all its models plus one slot for other work. For example, with three slots and one model, a file can review two blocks in parallel. With Rubberduck, if even the first block has more models than slots, its models take turns.
 
 Lower the limit if you're short of memory or your provider is limiting requests. Calls already running can finish. Raising the limit lets waiting work start sooner. The limit spreads calls out; it doesn't reduce their number. To make fewer calls, use fewer models or start reviews manually.
 
@@ -56,13 +58,13 @@ Lower the limit if you're short of memory or your provider is limiting requests.
 
 **Review length** sets a word limit, not a target. Choose **Short** for a concise explanation of each distinct change, or **Long** if you're new to the code and want more context. Choosing a shorter explanation doesn't skip files.
 
-| Length           | File | Small commit | Smallest PR | Largest PR |
-| ---------------- | ---: | -----------: | ----------: | ---------: |
-| Short            |  175 |          250 |         390 |        650 |
-| Medium (default) |  275 |          350 |         585 |      1,000 |
-| Long             |  475 |          550 |         975 |      1,500 |
+| Length           | File | Small commit | Smallest overview | Largest overview |
+| ---------------- | ---: | -----------: | ----------------: | ---------------: |
+| Short            |  175 |          250 |               390 |              650 |
+| Medium (default) |  275 |          350 |               585 |            1,000 |
+| Long             |  475 |          550 |               975 |            1,500 |
 
-For a PR, the limit grows gradually with the number of reviewed files and changed lines. A large but repetitive change can still get a short explanation.
+For a branch, PR or MR overview, the limit grows gradually with the number of reviewed files and changed lines. A large but repetitive change can still get a short explanation.
 
 Commit summaries get 50% more room at 8 reviewed files or 150 reviewed changed lines, and double at 25 files or 600 lines. The file limit stays the same. Length doesn't change how risk is scored or how many line notes a review can include.
 

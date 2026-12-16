@@ -77,6 +77,12 @@ const change = computed(() => {
   return loadedChange.value;
 });
 const fileComments = computed(() => selected.value ? byFile.value.get(selected.value) ?? [] : []);
+const openCommentFiles = computed(() => {
+  const paths = new Set<string>();
+  for (const [path, comments] of byFile.value)
+    if (comments.some(comment => comment.status === "open")) paths.add(path);
+  return paths;
+});
 const lineComments = computed(() => fileComments.value.filter(c => c.side !== undefined));
 const error = ref<Error>();
 const matchingDiff = computed(() => change.value?.kind === "patch" && change.value.revision === props.revision);
@@ -285,8 +291,9 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
               </div>
               <div v-if="file.lastCommit || byFile.has(file.path)" class="inline-flex items-center gap-1.5">
                 <CommitPill v-if="file.lastCommit" :repository="repository" :commit="file.lastCommit" :title="`Last changed in commit ${file.lastCommit}`" :aria-label="`View commit ${file.lastCommit} that last changed ${file.path}`" />
-                <span v-if="byFile.has(file.path)" class="inline-flex shrink-0 items-center gap-1 text-xs tabular-nums text-muted-foreground" :title="`User comments on ${file.path}`">
-                  <MessageSquare aria-hidden="true" class="size-4" />{{ byFile.get(file.path)?.length }}<span class="sr-only">{{ byFile.get(file.path)?.length === 1 ? 'user comment' : 'user comments' }}</span>
+                <span v-if="byFile.has(file.path)" class="inline-flex shrink-0 items-center gap-1 text-xs tabular-nums text-muted-foreground" :title="`User comments on ${file.path}${openCommentFiles.has(file.path) ? ' (includes open comments)' : ''}`">
+                  <MessageSquare aria-hidden="true" class="size-4" :class="{ 'text-amber-800 dark:text-amber-300': openCommentFiles.has(file.path) }" />
+                  {{ byFile.get(file.path)?.length }}<span class="sr-only">{{ byFile.get(file.path)?.length === 1 ? 'user comment' : 'user comments' }}{{ openCommentFiles.has(file.path) ? ', includes open comments' : '' }}</span>
                 </span>
               </div>
               <small v-if="state?.kind === 'running' && state.chunk" class="muted" role="status">{{ state.chunk.completed === state.chunk.total ? "Combining file review…" : `Blocks reviewed: ${state.chunk.completed} of ${state.chunk.total}` }}</small>
