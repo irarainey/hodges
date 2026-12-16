@@ -5,7 +5,7 @@ import { completeGitlabDiff, gitlabFile } from "../pulls/gitlab-diffs";
 import { RepositoryError } from "../repository/errors";
 import { gitObjectIdFor } from "../repository/object-id";
 import { branchErrors, invalid } from "./errors";
-import { branchPatches } from "./patches";
+import { branchPatches, verifiedBranchRename } from "./patches";
 import type { BranchReader } from "./refs";
 
 const gitlabId = gitObjectIdFor("gitlab");
@@ -84,27 +84,46 @@ export async function gitlabComparison(
     };
   });
   const patches = branchPatches(selected);
-  const files = data.diffs.slice(0, 300).map((row) => {
+  const files = [];
+  for (const row of data.diffs.slice(0, 300)) {
     if (!isRecord(row)) return invalid();
     const { file, row: metadata } = gitlabFile(row, mergeBase, head, 1);
-    if (!patches.wanted(file.path)) return { ...file, partial: true };
+    if (!patches.wanted(file.path)) {
+      files.push({ ...file, partial: true });
+      continue;
+    }
     const mode = metadata.modeChange;
     const diff = row.diff;
+    if (!diff && !patches.full) {
+      const move = await verifiedBranchRename(
+        reader,
+        file,
+        mergeBase,
+        head,
+        metadata,
+      );
+      if (move) {
+        files.push(patches.take(file, move));
+        continue;
+      }
+    }
     const patch =
       typeof mode === "string"
         ? [mode, typeof diff === "string" && diff].filter(Boolean).join("\n")
         : diff;
-    return patches.take(
-      file,
-      patch,
-      typeof diff !== "string" ||
-        !completeGitlabDiff(row, diff) ||
-        !!metadata.submodule,
-      typeof patch === "string"
-        ? createHash("sha256").update(patch).digest("hex")
-        : undefined,
+    files.push(
+      patches.take(
+        file,
+        patch,
+        typeof diff !== "string" ||
+          !completeGitlabDiff(row, diff) ||
+          !!metadata.submodule,
+        typeof patch === "string"
+          ? createHash("sha256").update(patch).digest("hex")
+          : undefined,
+      ),
     );
-  });
+  }
   return {
     mergeBase,
     commits: {

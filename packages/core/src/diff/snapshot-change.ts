@@ -78,8 +78,10 @@ export async function snapshotChange(
             "GitHub supplied an incomplete diff and the complete change could not be reconstructed.",
           );
     if (!isGitObjectId(sha)) return missing;
-    if (row.additions === 0 && row.deletions === 0 && file.status === "renamed")
-      return unavailable("Renamed without any changed text lines.");
+    if (file.status === "renamed" && !file.previousPath)
+      return unavailable(
+        "GitHub did not provide the previous path for this rename.",
+      );
     try {
       const readText = async (url: URL, blob?: string) => {
         const body = await pinnedBytes(

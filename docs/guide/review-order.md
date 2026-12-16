@@ -35,6 +35,8 @@ Hodges skips the check if the description is empty or no file was reviewed. A fa
 
 Hodges uses the file explanations and diffs to write the **Overview**. A single-change overview opens with its effect. For several changes, it gives the count and a heading for each, most important first. For example, **Failed jobs resume at their last checkpoint** explains what a change does; the bullets beneath can describe when recovery works and where it stops. The order is not a ranking of file risk scores.
 
+If the work looks mostly like a refactor, the overview explains what moved and what still works the same. For example, moving retries into a shared helper doesn't introduce retries. Changing the limit from three attempts to five does change behaviour, even if it's one line in a large move. Hodges compares the old and new code across files, including renames, where the evidence allows. Identical text alone can't tell you whether callers still reach it.
+
 To check an explanation against the code, [expand a heading marked **Sources**](#trace-a-change-to-its-files).
 
 Rerunning a complete, saved **PR or MR** overview keeps its change count if the source, target and file list still match. The explanations and ratings can change. An incomplete review doesn't establish a count.

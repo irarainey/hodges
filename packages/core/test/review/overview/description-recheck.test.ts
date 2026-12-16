@@ -112,6 +112,78 @@ function repository(count: number) {
 }
 afterEach(() => vi.restoreAllMocks());
 
+it("distinguishes a verified GitHub move from a hidden edit or unreadable original", async () => {
+  const text = "save()\n";
+  const sha = createHash("sha1")
+    .update(`blob ${text.length}\0${text}`)
+    .digest("hex");
+  const ancestor = "a".repeat(40);
+  let before = text;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
+    const url = new URL(String(address));
+    if (url.pathname.endsWith("/1")) return Response.json(pr);
+    if (url.pathname.endsWith("/commits")) return Response.json([]);
+    if (url.pathname.endsWith("/files"))
+      return Response.json([
+        {
+          filename: "store.ts",
+          previous_filename: "old.ts",
+          status: "renamed",
+          additions: 0,
+          deletions: 0,
+          sha,
+        },
+      ]);
+    if (url.pathname.endsWith(`/git/blobs/${sha}`)) return new Response(text);
+    if (url.pathname.includes("/compare/"))
+      return Response.json({ merge_base_commit: { sha: ancestor } });
+    if (
+      url.pathname.endsWith("/contents/old.ts") &&
+      url.searchParams.get("ref") === ancestor
+    )
+      return before
+        ? new Response(before)
+        : new Response(null, { status: 403 });
+    throw Error("Unexpected provider read");
+  });
+  const engine = {
+    summariseFile: vi.fn<PullAssessments["summariseFile"]>(async () => ({
+      ...aggregate,
+      findings: [],
+    })),
+    summarisePull: vi.fn<PullAssessments["summarisePull"]>(
+      async () => aggregate,
+    ),
+    checkDescription: vi.fn<NonNullable<PullAssessments["checkDescription"]>>(
+      async () => ({
+        verdict: "Clear",
+        explanation: { reason: "The description explains the move." },
+      }),
+    ),
+  };
+  await summariseSelection(engine, request);
+  expect(engine.checkDescription.mock.calls[0][1].files[0]).toMatchObject({
+    path: "store.ts",
+    previousPath: "old.ts",
+    status: "renamed",
+  });
+  expect(engine.summarisePull.mock.calls[0][1].changes[0]).toMatchObject({
+    patch: "similarity index 100%\nrename from old.ts\nrename to store.ts",
+  });
+  before = "discard()\n";
+  await summariseSelection(engine, request);
+  expect(engine.summarisePull.mock.calls[1][1].changes[0]).toMatchObject({
+    patch: expect.stringContaining("-discard()\n+save()"),
+  });
+  before = "";
+  await summariseSelection(engine, request);
+  expect(engine.summariseFile).toHaveBeenCalledTimes(2);
+  expect(engine.summarisePull.mock.calls[2][1].changes[0]).toMatchObject({
+    previousPath: "old.ts",
+    unavailable: expect.any(String),
+  });
+});
+
 it("finishes the same file pass when polling sees edited wording and uses the new wording for synthesis", async () => {
   const f = repository(2);
   const cache = new ReviewCache();

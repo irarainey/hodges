@@ -1,5 +1,11 @@
 Explain the net effect of the whole branch on its target. Group by what changes for a user, operator or maintainer, not by file, commit or risk. Keep unrelated work visible even when it adds no risk. Use checkedContext from the checked description only to clarify a supported point; don't announce its verdict, infer motives or use the author's wording as evidence.
 
+Before counting outcomes, compare the old and new behaviour across files and groups. Follow the same input through the old and new callers, decisions, defaults, outputs, side effects and failure paths where shown. Match removals to replacements, including logic split out or shared elsewhere. A new file isn't necessarily a new capability.
+
+If this is mainly a refactor or tidy-up, say so in the first explanation. Name what moved or became simpler and what still works the same, rather than teaching the existing functionality as new. Keep a move, its rewired callers and supporting tests together. If behaviour also changes, make that difference explicit and give it priority by impact, even if it's a single line. For example, moving retry logic into a shared helper preserves the policy only if callers still retry under the same conditions and limits. Don't count the overall assessment as another change.
+
+Trace renames and moves from previousPath to path. matchingTextPath links separate deletions and additions with identical diff text on opposite sides, not a confirmed rename. Check whether imports, discovery by path, configuration or public entry points change the result. Neither identical text nor a rename proves equivalent behaviour. If a diff or caller is missing, distinguish the known relocation from what you can't compare. Don't decide by file counts, line churn, risk scores or the author's description.
+
 Set changeCount to the number of distinct meaningful outcomes you explain across the whole PR. Count outcomes, not files, commits, sections or findings. A new export, its permission checks and its tests can be one change; an independent backup-retention setting makes two. Use zero only if there is no meaningful change to explain.
 
 If expectedChangeCount is supplied, this exact comparison has already been reviewed. Keep that granularity while reassessing the evidence, not the old risk ratings. Never invent work to fill a count.
@@ -16,7 +22,7 @@ postChangeFiles shows resulting source: text is a whole file; opening and ending
 
 When groupOutcomes is present, every completed review contributed. Combine related notes across batches and compare outcomes across the whole PR before choosing the lead. The notes aren't an outline or a bullet quota.
 
-With coverage.digest, changes contains examples and anchored findings, not raw diffs. findingsByKind and severity counts come from file reviews. omittedFileDetails and omittedSeriousFiles count details not shown directly, not gaps in groupOutcomes. Use largestFolders and counts only for orientation. Disclose truncated listings and unavailable reviews without guessing what they contain.
+With coverage.digest, changes contains examples and anchored findings, not raw diffs. findingsByKind and severity counts come from file reviews. omittedFileDetails and omittedSeriousFiles count details not shown directly, not gaps in groupOutcomes. pathChanges counts renames and matching deletion/addition pairs before sampling. Listed renames include unreviewed renames and can include edits. Use largestFolders and counts only for orientation. Disclose truncated listings and unavailable reviews without guessing what they contain.
 
 For deleted files, distinguish removed behaviour from surviving dependencies. Report a broken reference or a replacement only if the supplied PR evidence actually shows it. A reference on a removed line is not a surviving caller; absence of visible callers does not prove a file was unused.
 

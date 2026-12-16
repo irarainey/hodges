@@ -11,6 +11,7 @@ import type {
   PullEvidence,
   Severity,
 } from "./evidence";
+import { pathChangeCounts } from "./moves";
 import { withSourcePaths } from "./provenance";
 
 export const jsonBytes = (value: unknown) =>
@@ -53,6 +54,9 @@ function digestDetails(change: ChangeEvidence): DigestFinding {
     status: excerpt(change.status, 32),
     ...(change.previousPath && {
       previousPath: displayPath(change.previousPath),
+    }),
+    ...(change.matchingTextPath && {
+      matchingTextPath: displayPath(change.matchingTextPath),
     }),
   };
   if ("unavailable" in change)
@@ -147,6 +151,8 @@ export function digest(
     string,
     { folder: string; files: number; example: DigestFinding }
   >();
+  const pathChanges = pathChangeCounts(changes);
+  if (pathChanges) evidence.pathChanges = pathChanges;
   for (const { path, row } of files) {
     const segments = path.split(/[\\/]/u, 3);
     const folder =

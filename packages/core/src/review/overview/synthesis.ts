@@ -27,6 +27,7 @@ import {
 } from "./evidence";
 import { displayPath, excerpt, jsonBytes } from "./evidence-digest";
 import { coverOverview, type OverviewGrouping } from "./groups";
+import { linkMatchingFiles } from "./moves";
 import { resolveSourceLocations } from "./report-sources";
 import { overviewContext } from "./source-context";
 
@@ -202,9 +203,11 @@ export async function synthesisePull(
     scope !== "commit" || minimum
       ? overviewContext(changes, postChangeFiles)
       : undefined;
+  const overviewChanges =
+    scope === "commit" ? changes : linkMatchingFiles(changes);
   const evidence = pullEvidence(
     details,
-    changes,
+    overviewChanges,
     scope === "branch" ? "whole PR" : scope,
     excludedFiles,
     ceiling,
@@ -221,7 +224,7 @@ export async function synthesisePull(
   await timeOverviewPhase("overviewGroupMs", () =>
     coverOverview(
       evidence,
-      changes,
+      overviewChanges,
       maxPullEvidenceBytes - (context?.reserve ?? 0),
       signal,
       grouping,

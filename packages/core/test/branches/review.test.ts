@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import {
@@ -28,6 +29,36 @@ import {
 } from "./fixture";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("checks a GitHub branch rename against the listed blob, not the zero line counts", async () => {
+  const comparison = data();
+  const file = {
+    filename: "new.ts",
+    previous_filename: "src/old.ts",
+    status: "renamed",
+    additions: 0,
+    deletions: 0,
+    sha: createHash("sha1").update("blob 4\0same").digest("hex"),
+  };
+  comparison.files = [file];
+  const { fetch } = provider(comparison);
+  const fixture = fetch.getMockImplementation();
+  if (!fixture) throw Error("Missing provider");
+  let before = "same";
+  fetch.mockImplementation(async (url, init) => {
+    if (url.pathname.endsWith("/contents/src/old.ts")) {
+      expect(url.searchParams.get("ref")).toBe(ancestor);
+      return new Response(before);
+    }
+    return fixture(url, init);
+  });
+  expect((await compare()).files.items[0]).toMatchObject({
+    partial: false,
+    patch: "similarity index 100%\nrename from src/old.ts\nrename to new.ts",
+  });
+  before = "different";
+  expect((await compare()).files.items[0]).toMatchObject({ partial: true });
+});
 
 it("renews the standalone branch deadline between completed blocks", async () => {
   const response = data();

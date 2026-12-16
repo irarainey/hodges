@@ -40,7 +40,12 @@ function azure(fillBudget = false) {
         },
       ]
     : [];
-  const refs = { head, prefixOnly: false, hideOriginal: false };
+  const refs = {
+    head,
+    prefixOnly: false,
+    hideOriginal: false,
+    unchanged: false,
+  };
   const reads: [string | null, string | null][] = [];
   vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
     expect(init.method).toBe("GET");
@@ -130,7 +135,9 @@ function azure(fillBudget = false) {
           ? new Response(null, { status: 403 })
           : Response.json({ content: "before\n" });
       if (name === "/src/new.ts" && version === head)
-        return Response.json({ content: "after\n" });
+        return Response.json({
+          content: refs.unchanged ? "before\n" : "after\n",
+        });
       throw Error("Unexpected path or unpinned item read");
     }
     if (path !== "/commits") throw Error("Unexpected Azure request");
@@ -153,6 +160,35 @@ function azure(fillBudget = false) {
   return { refs, reads };
 }
 afterEach(() => vi.unstubAllGlobals());
+
+it("reviews an Azure relocation only after comparing both paths at their pinned commits", async () => {
+  const { refs, reads } = azure();
+  refs.unchanged = true;
+  const compare = () =>
+    getBranchComparison(project, credentials, branch, signal);
+  const comparison = await compare();
+  expect(reads).toContainEqual(["/old.ts", ancestor]);
+  expect(reads).toContainEqual(["/src/new.ts", head]);
+  const model = engine();
+  await reviewBranch(model, {
+    ...request(comparison.revision),
+    grant: project,
+  });
+  expect(model.summarisePull.mock.calls[0][1]).toMatchObject({
+    reviewedChangedLines: 0,
+    changes: expect.arrayContaining([
+      expect.objectContaining({
+        previousPath: "/old.ts",
+        path: "/src/new.ts",
+        patch:
+          "similarity index 100%\nrename from /old.ts\nrename to /src/new.ts",
+        partial: false,
+      }),
+    ]),
+  });
+  refs.hideOriginal = true;
+  expect((await compare()).files.items[0]).toMatchObject({ partial: true });
+});
 
 it("reads only the selected Azure versions, then reauthorises a budget-deferred review and its conversations", async () => {
   const { reads, refs } = azure(true);
