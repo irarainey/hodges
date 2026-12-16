@@ -6,7 +6,8 @@ type Saved = {
   origins: [string, string][];
   noHistory?: string[];
   nextPath?: string;
-  checkedBulkHistory?: boolean;
+  // Older checkedBulkHistory entries skipped the final few paths.
+  checkedAllPaths?: boolean;
 };
 
 const kind = "file-commits-v1";
@@ -29,7 +30,7 @@ export function fileCommitCache(
     row?.revision === revision && row.root === root ? row : undefined;
   const hit = matching(initial);
   const legacy =
-    azure && !hit?.checkedBulkHistory
+    azure && !hit?.checkedAllPaths
       ? matching(cache?.get<Saved>(repository, kind, String(number)))
       : undefined;
   return {
@@ -49,7 +50,7 @@ export function fileCommitCache(
               ...(latest.noHistory ?? []),
             ]),
           ].filter((path) => !origins.has(path));
-          if (latest.checkedBulkHistory) next.checkedBulkHistory = true;
+          if (latest.checkedAllPaths) next.checkedAllPaths = true;
           if (latest.nextPath !== initial?.nextPath)
             next.nextPath = latest.nextPath;
         } else if (!sameSource(latest, initial)) {

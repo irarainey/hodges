@@ -106,10 +106,11 @@ const api = useApiClient();
 const discussionNumber = computed(() => profile.ready && profile.settings.showInlineComments &&
   comments.value?.hasComments !== false && comments.value?.commentCount !== 0 ? selected.value?.number : undefined);
 const discussionVersion = computed(() => details.value?.version ?? selectedQueueItem.value?.version ?? selected.value?.version);
+const commentRefresh = computed(() => pullQueue.value?.commentRefresh.value ?? 0);
 const { comments: discussion, loading: discussionLoading, error: discussionError, reload: retryDiscussion } = useCommentRead(() => {
   const number = discussionNumber.value;
   if (number !== undefined) return signal => api.getPullComments(repository, number, signal);
-}, () => comments.value?.commentCount, () => discussionVersion.value);
+}, () => comments.value?.commentCount, () => discussionVersion.value, () => commentRefresh.value);
 watch([discussionNumber, discussionVersion, () => comments.value?.commentCount, discussionLoading, discussionError, discussion],
   ([number, version, total, loading, error, rows]) => {
     if (number === undefined || loading) return;
@@ -312,6 +313,7 @@ watch(details, () => {
           :revision="details.revision"
           :head-commit="details.headCommit"
           :comment-count="comments?.commentCount"
+          :comment-refresh="commentRefresh"
           @chat="openChat"
           @explain="openChat(undefined, $event)"
           @cancel-whole="cancelReview(selected.number)"

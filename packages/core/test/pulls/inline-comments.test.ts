@@ -4,6 +4,14 @@ import {
   readPullComments,
 } from "@workspace/core/inline-comments";
 import { expect, it, onTestFinished, vi } from "vitest";
+import {
+  activityLog,
+  diagnosticLine,
+} from "../../src/observability/activity-log";
+import {
+  hostFinish,
+  withHostDiagnostics,
+} from "../../src/observability/host-diagnostics";
 
 const head = "a".repeat(40);
 const base = "b".repeat(40);
@@ -177,7 +185,10 @@ it("reads GitLab discussion replies on the current diff refs and uses the rename
   ]);
 });
 
-function azureProvider(threads: (params: URLSearchParams) => Response) {
+function azureProvider(
+  threads: (params: URLSearchParams) => Response,
+  previousBase?: string,
+) {
   return provider((endpoint, params) => {
     expect(params.get("api-version")).toBe("7.1");
     if (endpoint === `${azRepo}/tool`) return Response.json({ id: repoId });
@@ -186,6 +197,15 @@ function azureProvider(threads: (params: URLSearchParams) => Response) {
     if (endpoint === `${azPull}/iterations`)
       return Response.json({
         value: [
+          ...(previousBase
+            ? [
+                {
+                  id: 2,
+                  sourceRefCommit: { commitId: start },
+                  commonRefCommit: { commitId: previousBase },
+                },
+              ]
+            : []),
           {
             id: 3,
             sourceRefCommit: { commitId: head },
@@ -194,8 +214,10 @@ function azureProvider(threads: (params: URLSearchParams) => Response) {
         ],
       });
     expect(endpoint).toBe(`${azPull}/threads`);
-    expect(params.get("$iteration")).toBe("3");
-    expect(params.get("$baseIteration")).toBe("3");
+    if (params.has("$baseIteration")) {
+      expect(params.get("$iteration")).toBe("3");
+      expect(params.get("$baseIteration")).toBe("3");
+    }
     return threads(params);
   });
 }
@@ -272,17 +294,674 @@ it("uses the current Azure iteration or its tracked positions, retaining text re
           { ...thread, id: 35, pullRequestThreadContext: null },
           { ...thread, id: 36, isDeleted: true },
           { ...thread, id: 37, threadContext: { filePath: "/renamed.ts" } },
+          {
+            ...thread,
+            id: 38,
+            threadContext: { filePath: "renamed.ts" },
+            pullRequestThreadContext: {
+              iterationContext: prior,
+              trackingCriteria: { ...current, origFilePath: "/old.ts" },
+            },
+          },
+          {
+            ...thread,
+            id: 39,
+            threadContext: { filePath: "/renamed.ts" },
+            pullRequestThreadContext: {
+              iterationContext: prior,
+              trackingCriteria: {
+                ...current,
+                origRightFileStart: { line: 12 },
+              },
+            },
+          },
+          {
+            ...thread,
+            id: 40,
+            threadContext: { filePath: "/old.ts" },
+            pullRequestThreadContext: {
+              iterationContext: prior,
+              trackingCriteria: prior,
+            },
+          },
+          {
+            ...thread,
+            id: 41,
+            pullRequestThreadContext: {
+              iterationContext: current,
+              trackingCriteria: {
+                firstComparingIteration: 0,
+                secondComparingIteration: 0,
+              },
+            },
+          },
+          {
+            ...thread,
+            id: 42,
+            threadContext: null,
+            pullRequestThreadContext: {
+              trackingCriteria: {
+                ...current,
+                origFilePath: "/old.ts",
+                origRightFileStart: { line: 99 },
+              },
+            },
+          },
         ],
       },
       { headers: { "x-ms-continuationtoken": token } },
     );
   });
-  expect(await readInlineComments(az, credentials, 7, revision)).toEqual([
+  const unplaced = (id: number, path = "/renamed.ts") => ({
+    id: `${id}:1`,
+    path,
+    author,
+    createdAt,
+    body,
+    unplaced: true,
+  });
+  const comments = await readInlineComments(az, credentials, 7, revision);
+  expect(isInlineComments(comments)).toBe(true);
+  expect(comments).toEqual([
     { ...display, id: "30:1", path: "/renamed.ts" },
     { ...display, id: "30:2", parentId: "30:1", path: "/renamed.ts" },
+    { ...unplaced(31), reported: { side: "new", line: 9, iteration: 2 } },
+    {
+      ...unplaced(33, "/old.ts"),
+      reported: { side: "old", line: 2, iteration: 2 },
+    },
+    { ...unplaced(35), reported: { side: "new", line: 9 } },
     { id: "37:1", path: "/renamed.ts", author, createdAt, body },
+    { id: "38:1", path: "renamed.ts", author, createdAt, body },
+    { ...unplaced(39), reported: { side: "new", line: 12, iteration: 2 } },
+    unplaced(40, "/old.ts"),
+    { ...display, id: "41:1", path: "/renamed.ts" },
+    { ...unplaced(42, "/old.ts"), reported: { side: "new", line: 99 } },
     { ...display, id: "32:1", path: "/old.ts", side: "old", line: 2 },
   ]);
+});
+
+it("fills missing Azure positions per thread, keeping confirmed lines, replies and posted text", async () => {
+  const note = {
+    id: 1,
+    author: { displayName: author },
+    publishedDate: createdAt,
+    content: body,
+    commentType: "text",
+  };
+  const current = { firstComparingIteration: 3, secondComparingIteration: 3 };
+  const thread = (id: number, line?: number) => ({
+    id,
+    comments: [note],
+    threadContext: {
+      filePath: path,
+      ...(line && { rightFileStart: { line } }),
+    },
+    pullRequestThreadContext: { iterationContext: current },
+  });
+  const comparisons: string[] = [];
+  azureProvider((params) => {
+    if (params.has("$baseIteration")) {
+      comparisons.push("both");
+      return Response.json({
+        value: [
+          thread(1, 9),
+          {
+            ...thread(2),
+            comments: [note, { ...note, id: 2, parentCommentId: 1 }],
+          },
+          thread(3),
+          { ...thread(4), threadContext: null },
+        ],
+      });
+    }
+    if (params.has("$iteration")) {
+      comparisons.push("right");
+      expect(params.get("$iteration")).toBe("3");
+      return Response.json({
+        value: [
+          thread(1, 100),
+          { ...thread(2, 45), comments: [{ ...note, content: "different" }] },
+          thread(3),
+          thread(4, 112),
+        ],
+      });
+    }
+    comparisons.push("original");
+    return Response.json({
+      value: [
+        {
+          ...thread(3),
+          threadContext: null,
+          pullRequestThreadContext: {
+            iterationContext: current,
+            trackingCriteria: {
+              origFilePath: path,
+              origLeftFileEnd: { line: 37 },
+            },
+          },
+        },
+      ],
+    });
+  });
+  expect(await readInlineComments(az, credentials, 7, revision)).toEqual([
+    { ...display, id: "1:1" },
+    { ...display, id: "2:1", line: 45 },
+    { ...display, id: "2:2", parentId: "2:1", line: 45 },
+    { ...display, id: "3:1", side: "old", line: 37 },
+    { ...display, id: "4:1", line: 112 },
+  ]);
+  expect(comparisons).toEqual(["both", "right", "original"]);
+});
+
+it.each([base, start])(
+  "recovers empty Azure listings but only reuses Before lines on the same base (%s)",
+  async (previousBase) => {
+    azureProvider(
+      (params) =>
+        Response.json({
+          value: params.has("$iteration")
+            ? []
+            : [
+                {
+                  id: 4,
+                  comments: [
+                    {
+                      id: 1,
+                      author: { displayName: author },
+                      publishedDate: createdAt,
+                      content: body,
+                      commentType: "text",
+                    },
+                  ],
+                  threadContext: { filePath: path, leftFileEnd: { line: 37 } },
+                  pullRequestThreadContext: {
+                    iterationContext: {
+                      firstComparingIteration: 2,
+                      secondComparingIteration: 2,
+                    },
+                  },
+                },
+              ],
+        }),
+      previousBase,
+    );
+    const position = { side: "old", line: 37 };
+    expect(await readInlineComments(az, credentials, 7, revision)).toEqual([
+      {
+        id: "4:1",
+        author,
+        createdAt,
+        body,
+        path,
+        ...(previousBase === base
+          ? position
+          : { unplaced: true, reported: { ...position, iteration: 2 } }),
+      },
+    ]);
+  },
+);
+
+it("keeps the reported Azure line when alternate tracking fails", async () => {
+  const spy = azureProvider((params) => {
+    if (!params.has("$baseIteration"))
+      return new Response(null, { status: 503 });
+    return Response.json({
+      value: [
+        {
+          id: 1,
+          comments: [
+            {
+              id: 1,
+              author: { displayName: author },
+              publishedDate: createdAt,
+              content: body,
+              commentType: "text",
+            },
+          ],
+          threadContext: { filePath: path, rightFileEnd: { line: 45 } },
+          pullRequestThreadContext: {
+            iterationContext: { secondComparingIteration: 2 },
+          },
+        },
+      ],
+    });
+  });
+  const comments = await readInlineComments(az, credentials, 7, revision);
+  expect(comments).toEqual([
+    {
+      id: "1:1",
+      author,
+      createdAt,
+      body,
+      path,
+      unplaced: true,
+      reported: { side: "new", line: 45, iteration: 2 },
+    },
+  ]);
+  expect(spy).toHaveBeenCalledTimes(5);
+});
+
+it("places Azure spans using the live side, ignoring empty tracking fields and zero placeholders", async () => {
+  const current = { firstComparingIteration: 3, secondComparingIteration: 3 };
+  const prior = { firstComparingIteration: 2, secondComparingIteration: 2 };
+  const thread = {
+    comments: [
+      {
+        id: 1,
+        author: { displayName: author },
+        publishedDate: createdAt,
+        content: body,
+        commentType: "text",
+      },
+    ],
+    pullRequestThreadContext: {
+      iterationContext: current,
+      trackingCriteria: {},
+    },
+  };
+  const right = {
+    filePath: path,
+    rightFileStart: { line: 9 },
+    rightFileEnd: { line: 9 },
+  };
+  const both = {
+    ...right,
+    leftFileStart: { line: 4 },
+    leftFileEnd: { line: 4 },
+  };
+  azureProvider(() =>
+    Response.json({
+      value: [
+        {
+          ...thread,
+          id: 1,
+          threadContext: {
+            ...right,
+            leftFileStart: { line: 0 },
+            leftFileEnd: { line: 0 },
+          },
+        },
+        {
+          ...thread,
+          id: 2,
+          threadContext: {
+            filePath: path,
+            leftFileStart: { line: 4 },
+            rightFileEnd: { line: 0 },
+          },
+        },
+        {
+          ...thread,
+          id: 3,
+          threadContext: both,
+          pullRequestThreadContext: {
+            iterationContext: prior,
+            trackingCriteria: { ...current, origLeftFileStart: { line: 18 } },
+          },
+        },
+        { ...thread, id: 4, threadContext: both },
+        {
+          ...thread,
+          id: 5,
+          threadContext: { ...right, rightFileEnd: { line: 0 } },
+        },
+        {
+          ...thread,
+          id: 6,
+          threadContext: { ...right, rightFileEnd: { line: 7 } },
+        },
+        {
+          ...thread,
+          id: 7,
+          threadContext: right,
+          pullRequestThreadContext: {
+            iterationContext: current,
+            trackingCriteria: prior,
+          },
+        },
+      ],
+    }),
+  );
+  const left = { ...display, side: "old", line: 4 };
+  expect(await readInlineComments(az, credentials, 7, revision)).toEqual([
+    { ...display, id: "1:1" },
+    { ...left, id: "2:1" },
+    { ...left, id: "3:1" },
+    { ...display, id: "4:1" },
+    { ...display, id: "5:1" },
+    { id: "6:1", path, author, createdAt, body, unplaced: true },
+    {
+      id: "7:1",
+      path,
+      author,
+      createdAt,
+      body,
+      unplaced: true,
+      reported: { side: "new", line: 9, iteration: 2 },
+    },
+  ]);
+});
+
+it.each([
+  "unchanged",
+  "edited",
+  "partial",
+  "unavailable",
+  "shifted",
+  "replaced",
+  "expanded",
+  "shifted expansion",
+  "multiple removed",
+])(
+  "checks both Azure threads and their replies across pushes even when one has no tracking ID (%s)",
+  async (scenario) => {
+    const revised = ["replaced", "expanded", "shifted expansion"].includes(
+      scenario,
+    );
+    const shifted = scenario === "shifted" || scenario === "shifted expansion";
+    const compareText = revised || shifted || scenario === "multiple removed";
+    const note = {
+      id: 1,
+      author: { displayName: author },
+      publishedDate: createdAt,
+      content: body,
+      commentType: "text",
+    };
+    const spy = provider((endpoint, params) => {
+      if (endpoint === `${azRepo}/tool`) return Response.json({ id: repoId });
+      if (endpoint === azPull)
+        return Response.json({ pullRequestId: 7, repository: { id: repoId } });
+      if (endpoint === `${azPull}/iterations`)
+        return Response.json({
+          value: [
+            {
+              id: 2,
+              sourceRefCommit: { commitId: start },
+              commonRefCommit: { commitId: base },
+            },
+            {
+              id: 3,
+              sourceRefCommit: { commitId: head },
+              commonRefCommit: { commitId: base },
+            },
+          ],
+        });
+      if (endpoint === `${azPull}/threads`)
+        return Response.json({
+          value: [
+            {
+              id: 7,
+              comments: [note, { ...note, id: 2, parentCommentId: 1 }],
+              threadContext: {
+                filePath: "/first.ts",
+                rightFileStart: { line: 112 },
+                rightFileEnd: { line: 112 },
+              },
+              pullRequestThreadContext: {
+                iterationContext: {
+                  firstComparingIteration: 2,
+                  secondComparingIteration: 2,
+                },
+              },
+            },
+            {
+              id: 8,
+              comments: [note, { ...note, id: 2, parentCommentId: 1 }],
+              threadContext: {
+                filePath: path,
+                rightFileStart: { line: 45 },
+                rightFileEnd: { line: 45 },
+              },
+              pullRequestThreadContext: {
+                changeTrackingId: 42,
+                iterationContext: {
+                  firstComparingIteration: 2,
+                  secondComparingIteration: 2,
+                },
+              },
+            },
+          ],
+        });
+      if (endpoint === `${azRepo}/${repoId}/items`) {
+        expect(params.get("path")).toBe("/first.ts");
+        const version = params.get("versionDescriptor.version");
+        expect([start, head]).toContain(version);
+        const lines = Array.from({ length: 120 }, (_, i) => `statement ${i}`);
+        if (version === head) {
+          if (scenario === "replaced") lines[111] = "different";
+          if (scenario === "expanded" || scenario === "shifted expansion")
+            lines.splice(111, 1, "new condition", "updated check");
+          if (scenario === "multiple removed") lines.splice(111, 2, "combined");
+          if (shifted) lines.unshift("inserted");
+        }
+        return Response.json({ content: lines.join("\n") });
+      }
+      expect(endpoint).toBe(`${azPull}/iterations/3/changes`);
+      expect(params.get("$compareTo")).toBe("2");
+      if (scenario === "unavailable")
+        return new Response(null, { status: 503 });
+      return Response.json({
+        changeEntries: [
+          {
+            changeTrackingId: scenario === "edited" ? 42 : 5,
+            item: { path: compareText ? "/first.ts" : "/other.ts" },
+            changeType: "edit",
+          },
+        ],
+        nextSkip: scenario === "partial" ? 100 : 0,
+      });
+    });
+    const first =
+      revised || shifted || ["unchanged", "edited"].includes(scenario)
+        ? {
+            ...display,
+            path: "/first.ts",
+            line: shifted ? 113 : 112,
+            ...(revised && { earlierVersion: true }),
+          }
+        : {
+            path: "/first.ts",
+            author,
+            createdAt,
+            body,
+            unplaced: true,
+            reported: { side: "new", line: 112, iteration: 2 },
+          };
+    const position =
+      scenario === "unchanged" || compareText
+        ? { ...display, line: 45 }
+        : {
+            path,
+            author,
+            createdAt,
+            body,
+            unplaced: true,
+            reported: { side: "new", line: 45, iteration: 2 },
+          };
+    expect(await readInlineComments(az, credentials, 7, revision)).toEqual([
+      { ...first, id: "7:1" },
+      { ...first, id: "7:2", parentId: "7:1" },
+      { ...position, id: "8:1" },
+      { ...position, id: "8:2", parentId: "8:1" },
+    ]);
+    expect(spy).toHaveBeenCalledTimes(compareText ? 8 : 6);
+  },
+);
+
+it.each([
+  { changeType: "edit, rename", threadPath: "/old.ts", outcome: "shifted" },
+  { changeType: 10, threadPath: "/new.ts", outcome: "unchanged" },
+  { changeType: "rename", threadPath: "/old.ts", outcome: "unchanged" },
+  { changeType: "rename, edit", threadPath: "/new.ts", outcome: "revised" },
+  {
+    changeType: "rename, edit",
+    threadPath: "/old.ts",
+    outcome: "untracked revision",
+  },
+  { changeType: "edit", threadPath: "/new.ts", outcome: "revised" },
+  { changeType: "edit, rename", threadPath: "/new.ts", outcome: "removed" },
+  { changeType: "edit, rename", threadPath: "/new.ts", outcome: "mismatch" },
+])(
+  "follows the second Azure thread across pushes ($changeType, $outcome)",
+  async ({ changeType, threadPath, outcome }) => {
+    const note = {
+      id: 1,
+      author: { displayName: author },
+      publishedDate: createdAt,
+      content: body,
+      commentType: "text",
+    };
+    const reads: string[] = [];
+    provider((endpoint, params) => {
+      if (endpoint === `${azRepo}/tool`) return Response.json({ id: repoId });
+      if (endpoint === azPull)
+        return Response.json({ pullRequestId: 7, repository: { id: repoId } });
+      if (endpoint === `${azPull}/iterations`)
+        return Response.json({
+          value: [
+            {
+              id: 2,
+              sourceRefCommit: { commitId: start },
+              commonRefCommit: { commitId: base },
+            },
+            {
+              id: 3,
+              sourceRefCommit: { commitId: head },
+              commonRefCommit: { commitId: base },
+            },
+          ],
+        });
+      if (endpoint === `${azPull}/threads`)
+        return Response.json({
+          value: [
+            {
+              id: 8,
+              comments: [note, { ...note, id: 2, parentCommentId: 1 }],
+              threadContext: {
+                filePath: threadPath,
+                rightFileStart: { line: 45 },
+                rightFileEnd: { line: 45 },
+              },
+              pullRequestThreadContext: {
+                changeTrackingId:
+                  outcome === "untracked revision" ? undefined : 42,
+                iterationContext: {
+                  firstComparingIteration: 2,
+                  secondComparingIteration: 2,
+                },
+              },
+            },
+          ],
+        });
+      if (endpoint === `${azPull}/iterations/3/changes`) {
+        expect(params.get("$compareTo")).toBe("2");
+        return Response.json({
+          changeEntries: [
+            {
+              changeTrackingId: outcome === "mismatch" ? 43 : 42,
+              changeType,
+              originalPath: changeType === "edit" ? "/new.ts" : "/old.ts",
+              item: { path: "/new.ts" },
+            },
+          ],
+        });
+      }
+      expect(endpoint).toBe(`${azRepo}/${repoId}/items`);
+      const version = params.get("versionDescriptor.version");
+      expect([start, head]).toContain(version);
+      const expected =
+        version === start && changeType !== "edit" ? "/old.ts" : "/new.ts";
+      expect(params.get("path")).toBe(expected);
+      reads.push(expected);
+      const lines = Array.from({ length: 60 }, (_, i) => `statement ${i}`);
+      if (version === head) {
+        if (outcome === "shifted") lines.unshift("inserted");
+        if (outcome === "removed") lines.splice(44, 1);
+        if (outcome === "revised" || outcome === "untracked revision")
+          lines[44] = "updated statement";
+      }
+      return Response.json({ content: lines.join("\n") });
+    });
+    const comments = await readInlineComments(az, credentials, 7, revision);
+    expect(isInlineComments(comments)).toBe(true);
+    expect(comments).toHaveLength(2);
+    for (const comment of comments) {
+      if (["removed", "mismatch", "untracked revision"].includes(outcome))
+        expect(comment).toMatchObject({ unplaced: true, path: "/new.ts" });
+      else
+        expect(comment).toMatchObject({
+          path: "/new.ts",
+          side: "new",
+          line: outcome === "shifted" ? 46 : 45,
+          ...(outcome === "revised" && { earlierVersion: true }),
+        });
+    }
+    expect(reads).toHaveLength(outcome === "mismatch" ? 0 : 2);
+  },
+);
+
+it("keeps Azure file threads and replies without guessing lines on PRs without iterations", async () => {
+  const comment = {
+    id: 1,
+    author: { displayName: author },
+    publishedDate: createdAt,
+    content: body,
+    commentType: "text",
+  };
+  provider((endpoint, params) => {
+    if (endpoint === `${azRepo}/tool`) return Response.json({ id: repoId });
+    if (endpoint === azPull)
+      return Response.json({
+        pullRequestId: 7,
+        repository: { id: repoId },
+        supportsIterations: false,
+        lastMergeSourceCommit: { commitId: head },
+        lastMergeTargetCommit: { commitId: base },
+      });
+    expect(endpoint).toBe(`${azPull}/threads`);
+    expect(params.has("$iteration")).toBe(false);
+    expect(params.has("$baseIteration")).toBe(false);
+    return Response.json({
+      value: [
+        {
+          id: 1,
+          threadContext: { filePath: path, rightFileStart: { line: 99 } },
+          comments: [comment, { ...comment, id: 2, parentCommentId: 1 }],
+        },
+        { id: 2, threadContext: null, comments: [comment] },
+        { id: 3, threadContext: { filePath: path }, comments: [comment] },
+      ],
+    });
+  });
+  const lines: string[] = [];
+  const log = activityLog("desktop", (record) =>
+    lines.push(diagnosticLine(record)),
+  );
+  const file = { path, author, createdAt, body };
+  const comments = await withHostDiagnostics(async () => {
+    const finish = hostFinish(log("getInlineComments"));
+    const rows = await readInlineComments(az, credentials, 7, revision);
+    finish("completed");
+    return rows;
+  });
+  const reported = { side: "new", line: 99 };
+  expect(comments).toEqual([
+    { ...file, id: "1:1", unplaced: true, reported },
+    { ...file, id: "1:2", parentId: "1:1", unplaced: true, reported },
+    { ...file, id: "3:1" },
+  ]);
+  await withHostDiagnostics(async () => {
+    const finish = hostFinish(log("getPullComments"));
+    await readPullComments(az, credentials, 7, new AbortController().signal);
+    finish("completed");
+  });
+  expect(lines.join("")).toContain("unplacedComments=2");
+  expect(lines.join("")).toContain("azureMissingIteration=2");
+  expect(lines.join("")).toContain("discussionComments=1");
+  expect(lines.join("")).not.toMatch(
+    /private|renamed\.ts|A reader|dev\.azure\.com/,
+  );
 });
 
 it("rejects repeated Azure cursors rather than looping or returning partial results", async () => {

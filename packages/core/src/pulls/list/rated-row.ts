@@ -57,7 +57,7 @@ export async function rated(
       const { value } = await validatedRead(
         reader,
         url,
-        latestIteration,
+        (data) => latestIteration(data),
         signal,
         cache && { ...cache, kind: "queue-source-iteration-v2" },
       );

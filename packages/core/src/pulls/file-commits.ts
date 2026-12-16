@@ -84,12 +84,13 @@ export async function withFileCommits(
   const { hit, legacy } = saved;
   const bulk =
     azure &&
-    !hit?.checkedBulkHistory &&
+    !hit?.checkedAllPaths &&
     !commits.truncated &&
     members.size === commits.items.length &&
     members.has(head) &&
     members.size <= maxBulkReads &&
-    files.items.length > maxOriginReads;
+    (files.items.length > maxOriginReads ||
+      files.items.some((file) => /delete/i.test(file.status)));
   try {
     const pending = new Set(files.items.map((f) => f.path));
     const noHistory = new Set<string>();
@@ -111,7 +112,7 @@ export async function withFileCommits(
       if (!pending.size) return display();
     }
     const visited = new Set<string>();
-    // A wide Azure PR can need both parents and changed paths for each commit.
+    // Azure can need both parents and changed paths for each commit.
     // Give those shared reads their own allowance; never scale per-file reads.
     let remaining =
       maxOriginReads + (bulk ? Math.min(2 * members.size, maxBulkReads) : 0);
@@ -140,10 +141,11 @@ export async function withFileCommits(
       parents.set(commit.id, id);
       return id;
     }
+    const sharedReadsLeft = () => bulk && remaining > maxOriginReads;
     const readStep = async (commit: CommitSummary) => {
       const id =
         commit.soleParent ||
-        (pending.size > Math.min(remaining, maxOriginReads)
+        (sharedReadsLeft() || pending.size > Math.min(remaining, maxOriginReads)
           ? await singleParent(commit, 1)
           : undefined);
       const parent = id && members.get(id);
@@ -162,9 +164,13 @@ export async function withFileCommits(
         pending.clear();
         break;
       }
-      // Walk a proven linear suffix, never infer ancestry from timestamps.
-      // One commit listing can identify hundreds of files in the same read.
-      if (pending.size <= commits.items.length - visited.size - 1 || !remaining)
+      // Keep walking the proven linear history even for the last few Azure
+      // files: a deleted path can return 404 at the head.
+      if (
+        !remaining ||
+        (!sharedReadsLeft() &&
+          pending.size <= commits.items.length - visited.size - 1)
+      )
         break;
       const step = await readStep(current).catch(recoverListing);
       signal.throwIfAborted();
@@ -192,7 +198,7 @@ export async function withFileCommits(
     if (
       bulk &&
       !listingFailed &&
-      pending.size > Math.max(maxOriginReads, unvisited.length) &&
+      pending.size &&
       unvisited.length <= remaining
     ) {
       const found = await azureFileOrigins(
@@ -201,7 +207,6 @@ export async function withFileCommits(
         pending,
         takeRead,
         (c) => singleParent(c, maxOriginReads).catch(recoverListing),
-        maxOriginReads,
       ).catch(recoverListing);
       if (found)
         for (const [path, id] of found)
@@ -259,8 +264,8 @@ export async function withFileCommits(
     }
     signal.throwIfAborted();
     saved.save({
-      checkedBulkHistory:
-        hit?.checkedBulkHistory || (bulk && !listingFailed) || undefined,
+      checkedAllPaths:
+        hit?.checkedAllPaths || (bulk && !listingFailed) || undefined,
       origins: [...origins],
       noHistory: [...noHistory],
       nextPath,

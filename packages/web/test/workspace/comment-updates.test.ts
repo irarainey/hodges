@@ -1,6 +1,24 @@
 import { assert, expect, it, onTestFinished, vi } from "vitest";
 import { data, launch, pr } from "./fixture";
 
+it("refreshes comments for the open PR only on explicit refresh, even with unchanged metadata", async () => {
+  const { controller, prefs, api } = launch();
+  prefs.autoSummarise = false;
+  const queue = controller.pullQueue.value;
+  assert.isDefined(queue);
+  await vi.waitFor(() => expect(queue.busy.value).toBeUndefined());
+  await controller.open(pr);
+  const initial = queue.commentRefresh.value;
+  vi.mocked(api.getOpenPull).mockResolvedValueOnce({ ...pr, number: 10 });
+  await queue.refresh(10);
+  await queue.refresh(undefined, new AbortController().signal);
+  expect(queue.commentRefresh.value).toBe(initial);
+  await queue.refresh(pr.number);
+  expect(queue.commentRefresh.value).toBe(initial + 1);
+  await queue.refresh();
+  expect(queue.commentRefresh.value).toBe(initial + 2);
+});
+
 it("pulses only for confirmed increases on my PRs, independently of opening them", async () => {
   vi.useFakeTimers();
   onTestFinished(() => {

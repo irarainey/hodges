@@ -96,6 +96,8 @@ export class PreparedPulls {
     const draft = ctx.pr[ctx.github || ctx.gitlab ? "draft" : "isDraft"];
     recordPullPills({
       ...feedback,
+      filesWithCommit: listed.files.items.filter((file) => file.lastCommit)
+        .length,
       changedFiles: {
         count: details.files.items.length,
         truncated: details.files.truncated,

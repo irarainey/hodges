@@ -104,6 +104,7 @@ export function createPullQueue(
   }
   const filtering = createQueueFilters(items, filters, reviewState, isPreview);
   const badges = shallowRef(new Map<number, Change>());
+  const commentRefresh = ref(0);
   const busy = ref<"all" | "poll" | number>();
   const notice = ref<{ text: string; number?: number }>();
   const error = ref<{ message: string; reconnect: boolean; number?: number }>();
@@ -306,6 +307,14 @@ export function createPullQueue(
       preview.value = [];
       confirmed.value = [...next.values()];
       comments?.refresh(next);
+      // An explicit refresh can replace or edit comments without changing the total.
+      if (
+        !poll &&
+        !initialLoad &&
+        open &&
+        (number === undefined || number === open.number)
+      )
+        commentRefresh.value++;
       if (number === undefined) initialized = true;
     } catch (cause) {
       if (!disposed && !poll?.aborted) {
@@ -338,6 +347,7 @@ export function createPullQueue(
     items,
     ...filtering,
     applyFeedback,
+    commentRefresh,
     badges,
     busy,
     enriching: computed(() => !!preview.value.length),

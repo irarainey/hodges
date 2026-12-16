@@ -3,6 +3,7 @@ import {
   isPullComment,
   type PullComment,
 } from "../../contracts/inline-comments";
+import { recordCommentCount } from "../../observability/host-diagnostics";
 import type { RepositoryGrant } from "../../repository/address";
 import { isRecord, type PullContext, pullContext } from "../context";
 import { commentPages } from "./pages";
@@ -75,7 +76,9 @@ export async function readPullComments(
   const signal = AbortSignal.any([lifetime, AbortSignal.timeout(30_000)]);
   try {
     const ctx = await pullContext(grant, credentials, number, signal);
-    return await pullCommentsInContext(ctx, number, signal);
+    const comments = await pullCommentsInContext(ctx, number, signal);
+    recordCommentCount("discussionComments", comments.length);
+    return comments;
   } catch (error) {
     signal.throwIfAborted();
     throw error;

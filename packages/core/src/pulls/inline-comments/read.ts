@@ -3,12 +3,14 @@ import {
   type FileComment,
   isInlineCommentRevision,
 } from "../../contracts/inline-comments";
+import { recordCommentCount } from "../../observability/host-diagnostics";
 import type { RepositoryGrant } from "../../repository/address";
 import { RepositoryError, StaleFileDiffError } from "../../repository/errors";
 import { isRecord, object, type PullContext, pullContext } from "../context";
-import { fileSource } from "../revision";
+import { type AzureIterations, fileSource } from "../revision";
+import { azureFileComments } from "./azure";
 import { commentPages } from "./pages";
-import { azureComments, githubPositions, gitlabComments } from "./providers";
+import { githubPositions, gitlabComments } from "./providers";
 
 export { readPullComments } from "./pull-comments";
 
@@ -32,8 +34,17 @@ export async function readInlineComments(
   const signal = lifetime ? AbortSignal.any([lifetime, timeout]) : timeout;
   try {
     const ctx = await pullContext(grant, credentials, number, signal);
-    return (await inlineCommentsInContext(ctx, number, signal, revision))
-      .comments;
+    const { comments } = await inlineCommentsInContext(
+      ctx,
+      number,
+      signal,
+      revision,
+    );
+    recordCommentCount(
+      "unplacedComments",
+      comments.filter((comment) => "unplaced" in comment).length,
+    );
+    return comments;
   } catch (error) {
     signal.throwIfAborted();
     throw error;
@@ -46,7 +57,8 @@ export async function inlineCommentsInContext(
   signal: AbortSignal,
   expectedRevision?: string,
 ) {
-  const source = await fileSource(ctx);
+  const history: AzureIterations = new Map();
+  const source = await fileSource(ctx, history);
   const { after, iteration, revision } = source;
   signal.throwIfAborted();
   if (
@@ -58,24 +70,27 @@ export async function inlineCommentsInContext(
   const { github, gitlab } = ctx;
   const endpoint = github ? "comments" : gitlab ? "discussions" : "threads";
   const url = new URL(`${ctx.root.href}/${number}/${endpoint}`);
+  if (!github && !gitlab) {
+    const comments = await azureFileComments(
+      ctx,
+      signal,
+      url,
+      iteration,
+      history,
+      !!expectedRevision,
+    );
+    signal.throwIfAborted();
+    return { comments, head: after };
+  }
   let project: (rows: unknown[]) => Iterable<FileComment>;
   if (github) {
     project = githubPositions(after);
     url.searchParams.set("sort", "created");
     url.searchParams.set("direction", "asc");
-  } else if (gitlab) {
+  } else {
     const refs = ctx.pr.diff_refs;
     if (!isRecord(refs)) throw invalid();
     project = (rows) => gitlabComments(rows, refs);
-  } else {
-    // Without an iteration Azure can't establish which revision a line refers to.
-    if (!iteration) return { comments: [], head: after };
-    project = (rows) => azureComments(rows, iteration);
-    url.search = new URLSearchParams({
-      "api-version": "7.1",
-      $iteration: String(iteration),
-      $baseIteration: String(iteration),
-    }).toString();
   }
   const { collect, result } = commentPages<FileComment>(ctx, signal);
   await collect(url, project);

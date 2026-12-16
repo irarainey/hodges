@@ -1,4 +1,5 @@
 import type { ApiClient } from "../contracts/api";
+import { maxInlineComments } from "../contracts/inline-comments";
 import { PullDetailError } from "../repository/errors";
 import type { DiagnosticMetrics } from "./diagnostic-details";
 import { type FailureReason, isFailureReason } from "./failure";
@@ -70,6 +71,7 @@ const actions = {
   filterFilesByRisk: "filter files by risk",
   sortPullList: "sort open PRs",
   toggleFileGroup: "toggle file group",
+  matchFileComments: "match file comments",
   toggleCommitFiles: "toggle commit file list",
   showMoreFiles: "show more files",
   toggleOverviewSources: "toggle overview sources",
@@ -152,10 +154,25 @@ export interface ActivityRecord {
   reason?: FailureReason;
   context?: HostDiagnosticContext;
   metrics?: DiagnosticMetrics;
+  commentCounts?: { returned: number; matched: number };
 }
 
 function natural(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function validCommentCounts(value: unknown) {
+  return (
+    !!value &&
+    typeof value === "object" &&
+    Object.keys(value).length === 2 &&
+    "returned" in value &&
+    natural(value.returned) &&
+    value.returned <= maxInlineComments &&
+    "matched" in value &&
+    natural(value.matched) &&
+    value.matched <= value.returned
+  );
 }
 
 // Renderer IPC is untrusted. Never format a renderer-supplied message, timestamp or path.
@@ -167,6 +184,10 @@ export function isRendererRecord(record: unknown): record is ActivityRecord {
     source === "web" &&
     !("metrics" in record) &&
     !("context" in record) &&
+    (!("commentCounts" in record) ||
+      (action === "matchFileComments" &&
+        outcome === "completed" &&
+        validCommentCounts(record.commentCounts))) &&
     typeof action === "string" &&
     Object.hasOwn(actions, action) &&
     (!("pullKey" in record) ||
@@ -204,7 +225,12 @@ export function diagnosticLine(
     : "";
   const code =
     reason === "unexpected-pr-details" ? ` code=${PullDetailError.code}` : "";
-  return `${new Date().toISOString()} ${level} [${source} #${operation}] ${actions[action]}: ${outcome === "timedOut" ? "timed out" : outcome}${durationMs === undefined ? "" : ` (${durationMs} ms)`}${httpStatus ? ` HTTP ${httpStatus}` : ""}${reason ? ` (${reason})` : ""}${code}${pr ? ` pr=${pr}` : ""}${context}${metrics}\n`;
+  const counts = record.commentCounts;
+  const comments =
+    counts && validCommentCounts(counts)
+      ? ` returned=${counts.returned} matched=${counts.matched} skipped=${counts.returned - counts.matched}`
+      : "";
+  return `${new Date().toISOString()} ${level} [${source} #${operation}] ${actions[action]}: ${outcome === "timedOut" ? "timed out" : outcome}${durationMs === undefined ? "" : ` (${durationMs} ms)`}${httpStatus ? ` HTTP ${httpStatus}` : ""}${reason ? ` (${reason})` : ""}${code}${pr ? ` pr=${pr}` : ""}${context}${metrics}${comments}\n`;
 }
 
 export function diagnosticConsole(record: ActivityRecord, pr?: string) {

@@ -237,10 +237,6 @@ function goTo(id: number) {
   <div ref="root" class="file-comparison">
     <EditorCommentZones :zones="commentZones" />
     <LineCommentMenu v-if="lineAction" ref="commentMenu" :pull="pullUrl" :link-for="linkFor" @explain="emit('explain', $event)" />
-    <details v-if="placed.outside.length" class="px-3 py-2 text-sm">
-      <summary>User comments outside this excerpt ({{ placed.outside.length }})</summary>
-      <UserComments :comments="placed.outside" />
-    </details>
     <div v-if="outsideNotes.length" class="px-3 py-2 text-sm"><strong>Hodges review notes outside this excerpt</strong>
       <p v-for="note in outsideNotes" :key="`${note.side}:${note.startLine}:${note.area}`">
         <component :is="pullUrl ? 'a' : 'span'" :class="{ 'text-primary underline': pullUrl }" :target="pullUrl ? '_blank' : undefined" :rel="pullUrl ? 'noopener noreferrer' : undefined" :href="outsideLink({ side: note.side, start: note.startLine, end: note.endLine })">{{ note.side === "after" ? "Added" : "Removed" }} line {{ note.startLine }}</component>: {{ note.comment }}
@@ -333,5 +329,9 @@ function goTo(id: number) {
       </div>
     </template>
     </template>
+    <details v-if="placed.outside.length" class="px-3 py-2 text-sm">
+      <summary>User comments outside this excerpt ({{ placed.outside.length }})</summary>
+      <UserComments :comments="placed.outside" />
+    </details>
   </div>
 </template>

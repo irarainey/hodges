@@ -97,6 +97,12 @@ export interface HostDiagnosticContext
     | "branch-overview-only";
   freshRequested?: "yes" | "no";
   azureReviewerList?: "complete" | "partial" | "unavailable";
+  discussionComments?: number;
+  unplacedComments?: number;
+  azureMissingSpan?: number;
+  azureMissingIteration?: number;
+  azureOtherComparison?: number;
+  azureRestoredLines?: number;
   azureViewerVote?:
     | "approved"
     | "not-approved"
@@ -193,6 +199,21 @@ export function recordReviewRequest(
 export function recordPullPills(pull: Parameters<typeof pullPillDetails>[0]) {
   const context = active.getStore()?.context;
   if (context) Object.assign(context, pullPillDetails(pull));
+}
+
+export function recordCommentCount(
+  field:
+    | "discussionComments"
+    | "unplacedComments"
+    | "azureMissingSpan"
+    | "azureMissingIteration"
+    | "azureOtherComparison"
+    | "azureRestoredLines",
+  count: number,
+) {
+  const context = active.getStore()?.context;
+  if (context && Number.isSafeInteger(count) && count >= 0)
+    context[field] = count;
 }
 
 export function recordPagePills(items: Parameters<typeof pagePillCounts>[0]) {

@@ -62,7 +62,9 @@ On a PR or MR, a short commit ID beside a file links to the last commit in the r
 Posted comments belong to a PR or MR, not to a standalone branch. You don't need a model review to read them:
 
 - **The PR or MR as a whole:** Open **Comments**, just after **Commits**. The tab appears only when Hodges finds general comments. If everyone commented on files, look in **Files** instead.
-- **A file or line:** In **Files**, a speech bubble after the change type counts the comments and replies Hodges can show for that file. Expand the row. Whole-file comments appear above the diff; line comments sit beside the **Before** or **After** line. For a line beyond the preview, open **User comments outside this excerpt**.
+- **A file or line:** In **Files**, a speech bubble after the change type counts the comments and replies Hodges can show for that file. Expand the row to read line comments beside the **Before** or **After** line. For a line beyond the preview, open **User comments outside this excerpt** below the diff.
+
+On Azure DevOps, **On an earlier version of this line** means a later push replaced the line. Open **Other user comments on this file** below the diff for whole-file comments and threads that Hodges couldn't place in this diff. If Azure supplies a previous line and iteration, Hodges shows them there.
 
 Each **User comment** has a speech bubble, the author's name and the posting time in your time zone. **Reply to** names the person being answered. If the original comment isn't visible, a known reply is labelled **Reply** and stands on its own. On GitHub, general PR comments appear as separate posts; replies to file comments can be nested.
 

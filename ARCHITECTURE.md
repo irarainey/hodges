@@ -44,6 +44,10 @@ GitLab's compare response is not paginated. The host stops reading after 8 MiB o
 
 **Files** [fetches comments for the whole diff](packages/core/src/pulls/inline-comments/read.ts), not separately for each file. It checks both the source and base commits: changing the target can move a line even when the source hasn't changed. The PR pane [fetches general discussion](packages/core/src/pulls/inline-comments/pull-comments.ts) separately. The **Comments** tab appears if that read returns comments, not simply because the PR card has a count.
 
+Azure can return positions for only some threads. [Retry missing locations](packages/core/src/pulls/inline-comments/azure.ts) with right-side tracking, then request original positions if needed. Match by thread ID without replacing posted text or confirmed positions. Replies share their thread's location. Image checks don't run these extra reads.
+
+An earlier Before line can still refer to the same base commit. For After lines, compare up to four earlier pushes with the displayed iteration. A complete comparison can confirm an unchanged path. For up to four edited or renamed files, [compare pinned versions](packages/core/src/pulls/inline-comments/azure-line-mapping.ts) to find surviving lines. When a single line between unchanged neighbours expands into several, mark the thread as referring to an earlier version and place it at the first replacement line. A unique unchanged path suffices if Azure omits the tracking ID; a rewritten line across a rename needs a matching ID. Keep unconfirmed coordinates separate from current diff lines.
+
 Core passes along the provider's reply links. The [renderer](packages/web/src/diff/comment-threads.ts) groups replies with their visible parent; it doesn't guess from timestamps or quoted text. Turning off **Show user comments** stops both display reads, but the PR list still checks counts. Comment text and authors stay out of review evidence, chat and diagnostic logs.
 
 ## Diagnostic logging

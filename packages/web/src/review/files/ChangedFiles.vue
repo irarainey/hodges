@@ -16,7 +16,7 @@ import { webActivity } from "../../app/interface-errors";
 import { useUiZoom } from "../../app/ui-zoom";
 import CopyButton from "../../content/CopyButton.vue";
 import FileComparison from "../../diff/FileComparison.vue";
-import { commentsByFile, useProviderComments } from "../../diff/provider-comments";
+import { useProviderComments } from "../../diff/provider-comments";
 import UserComments from "../../diff/UserComments.vue";
 import { useWorkspaceProfile } from "../../preferences/workspace-profile";
 import CommitPill from "../../repository/CommitPill.vue";
@@ -45,6 +45,7 @@ const props = defineProps<{
   revision?: string;
   headCommit?: string;
   commentCount?: number;
+  commentRefresh?: number;
 }>();
 const emit = defineEmits<{ cancelWhole: []; refresh: [path: string]; chat: [id: string]; explain: [selection: LineChatSelection] }>();
 const zoom = useUiZoom();
@@ -52,11 +53,13 @@ const sources = useOverviewSources();
 const terms = useRequestTerms();
 const selected = defineModel<string>("selected");
 const profile = useWorkspaceProfile();
-const { comments, error: commentError, reload: reloadComments } = useProviderComments(
+const { byFile, error: commentError, reload: reloadComments } = useProviderComments(
   useApiClient(),
   () => profile.ready && profile.settings.showInlineComments ? props.pullUrl : undefined,
   () => props.revision,
   () => props.commentCount,
+  () => props.files,
+  () => props.commentRefresh,
 );
 const collapsedGroups = defineModel<string[]>("collapsedGroups", { required: true });
 function toggleGroup(group: RankedGroup) {
@@ -73,7 +76,6 @@ const change = computed(() => {
   if ("previews" in props.reviews) return selected.value === undefined ? undefined : props.reviews.previews.get(selected.value);
   return loadedChange.value;
 });
-const byFile = computed(() => commentsByFile(props.files, comments.value));
 const fileComments = computed(() => selected.value ? byFile.value.get(selected.value) ?? [] : []);
 const lineComments = computed(() => fileComments.value.filter(c => c.side !== undefined));
 const error = ref<Error>();
@@ -315,7 +317,6 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
             :aria-label="`Changes to ${file.path}`"
           >
             <SourceSteps v-if="step" :missing-block="!!step.hunk && !!change && !sourceLocation" />
-            <UserComments :comments="unplaced" />
             <ReportCard v-if="!excluded && (progressLabel || report || change?.kind === 'patch' || change?.kind === 'deferred')" :file-path="file.path"
               :report="report" :branch="!pullUrl" :outdated-head="outdatedHead" :historical="!!report?.chatId && reviews.currentChatId?.(file.path) !== report.chatId" :can-review="(change?.kind === 'patch' || change?.kind === 'deferred') && canReview"
               :error="state?.kind === 'error' ? state.message : undefined"
@@ -359,6 +360,10 @@ watch([selected, retry, () => props.reviews], async ([path, , reviews], _, onCle
                 :source-location="sourceLocation" :report="displayedReport" :revision="change.revision" @source-ready="sourceLayout++" @explain="emit('explain', $event)" />
               <div v-else class="px-3 py-2"><p class="notice">{{ change.reason }} <a v-if="pullUrl" :href="pullUrl" target="_blank" rel="noopener noreferrer">Open the {{ terms.short }}</a></p></div>
             </template>
+            <details v-if="unplaced.length" class="px-3 py-2 text-sm">
+              <summary>Other user comments on this file ({{ unplaced.length }})</summary>
+              <UserComments :comments="unplaced" />
+            </details>
           </section>
         </li>
       </TransitionGroup>

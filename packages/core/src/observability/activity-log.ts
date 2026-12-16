@@ -18,6 +18,7 @@ export type FinishActivity = (
   cause?: unknown,
   details?: {
     metrics?: Readonly<Record<string, number>>;
+    commentCounts?: ActivityRecord["commentCounts"];
     context?: ActivityRecord["context"];
     reason?: FailureReason;
   },
@@ -91,6 +92,14 @@ export function activityLog(
           source !== "web" &&
           details?.metrics && {
             metrics: diagnosticMetrics(details.metrics),
+          }),
+        ...(action === "matchFileComments" &&
+          outcome === "completed" &&
+          details?.commentCounts && {
+            commentCounts: {
+              returned: details.commentCounts.returned,
+              matched: details.commentCounts.matched,
+            },
           }),
       });
     };
